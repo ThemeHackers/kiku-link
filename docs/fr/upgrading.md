@@ -8,7 +8,7 @@ nav_order: 1.5
 # Mise à niveau depuis une version précédente
 {: .no_toc }
 
-Ce qui change lors d'une mise à niveau depuis une ancienne version, et comment se comportaient les versions précédentes. Les nouveaux utilisateurs peuvent ignorer cette page.
+Les nouveaux utilisateurs peuvent ignorer cette page.
 
 ## Table des matières
 {: .no_toc .text-delta }
@@ -24,7 +24,6 @@ Lancez le programme d'installation par-dessus la v1. Les profils, les associatio
 
 - La page **Prêt à installer** du programme d'installation indique les versions antérieures qu'il désinstallera d'abord (la v1, ou toute 2.0.x).
 - Si la v1 est en cours d'exécution, le programme d'installation vous demande de la fermer.
-- Le programme d'installation désinstalle la v1, mais conserve le dossier des paramètres.
 - Un adaptateur qui a déjà WinUSB (installé avec Zadig) le conserve.
 - Si **Démarrer avec Windows** était activé, Windows démarre désormais la nouvelle version.
 - À son premier démarrage, la v2 copie les paramètres de la v1 dans `%APPDATA%\BlueCaster\backup\v1\` avant de les lire.
@@ -88,7 +87,7 @@ La v2 lit les clés de liaison enregistrées par la v1 : les casques associés a
 - **Grado GW100x** : la 1.0.9 n'avait pas d'encodeur aptX Adaptive et envoyait de l'aptX classique.
 - **LHDC V5** : confirmé pour la première fois à 1000 kbps / 192 kHz sur la v1.1.1-beta.1 ([#50](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/50)). La v2 utilise le même encodeur.
 - **aptX Adaptive** : confirmé pour la première fois avec des EarFun Air Pro 4+ en 48 kHz sur la 2.0.2-beta.6 ([#86](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/86)).
-- **OPPO Enco Free4** : la demande unique de Hi-Res de la 2.0.2-beta.18 n'est pas encore confirmée sur ces écouteurs.
+- **OPPO Enco Free4** : la demande de Hi-Res a été confirmée pour la première fois avec la 2.0.2-beta.17 (LHDC V5 à 1000 kbps / 192 kHz). Depuis la 2.0.2-beta.18, BlueCaster ne la fait plus qu'une fois, et non à chaque connexion.
 - **Huawei FreeBuds Pro 4** : ne proposaient que SBC et AAC sur la 1.0.16. Les versions suivantes les passent en mode « priorité à la qualité sonore » quand LDAC est choisi.
 - **Huawei FreeBuds Neo** : ne proposaient que SBC et AAC sur la 2.0.1. LDAC fonctionne depuis la 2.0.2-beta.13.
 - **EDIFIER W820NB** : LDAC échouait sur la 1.0.16. Une correction est arrivée dans la 1.0.17, mais n'est pas encore confirmée.
@@ -106,8 +105,6 @@ Tous sont corrigés dans la version actuelle :
 - Avant la 2.0.2, Déconnecter conservait la liaison : le casque ne pouvait donc pas se connecter à un téléphone.
 
 ### Ce que les rapports se sont avérés être {#reports}
-
-Tous les rapports liés au sans-fil reçus jusqu'ici, regroupés selon leur cause réelle.
 
 | Cause | Rapports | Exemples |
 |:--|:--|:--|

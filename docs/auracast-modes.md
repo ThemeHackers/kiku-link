@@ -7,10 +7,9 @@ english_only: true
 
 # Auracast modes
 
-This page lists every Auracast layout BlueCaster has, grouped four ways: by channels, by BIG /
-BIS, by the need for an assistant and by sample rate. Each group shows what
-works on which adapter, and the last sections give the settings of the
-scenarios tested so far.
+Every Auracast layout BlueCaster has, grouped by channels, by BIG / BIS, by
+the need for an assistant and by sample rate, with the settings of the
+[scenarios tested so far](#tested-scenarios-and-their-settings).
 
 - Developer mode only.
 - Background: [LE Audio developer note](le-audio-dev.md), "Broadcast".
@@ -31,6 +30,8 @@ scenarios tested so far.
   - The assistant connects to a receiver and tells the receiver which broadcast
     and which BIS to play (Add Source, BIS_Sync).
   - You set up the assistant in the Auracast tab's **Receivers** section or with `--assist`.
+  - With **Assistant adapter**, the assistant connects through a second adapter,
+    in a process of its own. The broadcast's adapter then only broadcasts.
 
 ## The modes
 
@@ -42,17 +43,21 @@ them (`-` and `_` are the same).
 | `stereo` | Channels: Stereo | 1 BIG, 2 BIS (FL FR) |
 | `mono` | Channels: Mono | 1 BIG, 1 BIS (downmix) |
 | `split` | Channels: Left / right separately | 2 BIGs "<name> L" / "<name> R", 1 mono BIS each |
-| `single` | 1 BIG, 4 BIS: FL FR, rear without location | 1 subgroup: FL FR + 2 BIS without a location |
-| `single_located` | 1 BIG, 4 BIS: FL FR BL BR | 1 subgroup: FL FR BL BR |
-| `single_pairs` | 1 BIG, 4 BIS: Two FL FR subgroups | 2 subgroups of FL FR: front, rear |
-| `single_per_bis` | 1 BIG, 4 BIS: One subgroup per BIS | 4 labelled subgroups of 1 BIS |
-| `single_2_1` | 1 BIG, 4 BIS: 2.1, subwoofer pair first | subwoofer FL FR (low passed) + front FL FR |
-| `single_2_1_mono` | 1 BIG, 4 BIS: 2.1, one mono subwoofer BIS | mono subwoofer + front FL FR (3 BIS) |
-| `single_3_1` | 1 BIG, 4 BIS: 3.1 | mono subwoofer + FL FR + centre without a location |
+| `split_located` | The same with **Mark left and right** | As `split`, with the BIS located FL and FR |
+| `single` | Multichannel: FL FR, rear without location | 1 subgroup: FL FR + 2 BIS without a location |
+| `single_located` | Multichannel: FL FR BL BR | 1 subgroup: FL FR BL BR |
+| `single_pairs` | Multichannel: Two FL FR subgroups | 2 subgroups of FL FR: front, rear |
+| `single_per_bis` | Multichannel: One subgroup per BIS | 4 labelled subgroups of 1 BIS |
+| `single_2_1` | Multichannel: 2.1, subwoofer pair first | subwoofer FL FR (low passed) + front FL FR |
+| `single_2_1_mono` | Multichannel: 2.1, one mono subwoofer BIS | mono subwoofer + front FL FR (3 BIS) |
+| `single_3_1` | Multichannel: 3.1 | mono subwoofer + FL FR + centre without a location |
+| `single_5_1` | Multichannel: 5.1 | 1 BIG, 6 BIS: mono subwoofer + FL FR and centre + 2 rear BIS without a location |
+| `single_5_1_pair` | Multichannel: 5.1 on two adapters, Rear + Front | "<name> Rear" (mono subwoofer + RL RR) on the assistant's adapter, "<name> Front" (FL FR + centre) on the broadcast's |
+| `single_5_1_quad` | Multichannel: 5.1 on two adapters, Sub + Quad | "<name> Sub" (mono subwoofer + centre) on the assistant's adapter, "<name> Quad" (FL FR + RL RR) on the broadcast's |
 | `matrix_<front>_<rear>` | Channels: Matrix; Front / Rear each Stereo, Separately, Subgroups or Off | per pair: Stereo = 1 BIG of FL FR; Separately = 2 mono BIGs; Subgroups = 1 BIG of 2 labelled mono subgroups; Off = nothing |
 
-The matrix gives 15 modes (4 × 4 minus `off_off`). In total: 3 basic + 7
-one-BIG + 15 matrix = 25 modes.
+The matrix gives 15 modes (4 × 4 minus `off_off`). In total: 4 basic + 8
+one-BIG + 2 two-adapter + 15 matrix = 29 modes.
 
 Older names are aliases:
 
@@ -65,7 +70,7 @@ Older names are aliases:
 | `subgroups` | `matrix_subgroups_subgroups` |
 
 {: .note }
-Every mode except `stereo`, `mono` and `split` takes the matrix mixer's
+Every mode except `stereo`, `mono`, `split` and `split_located` takes the matrix mixer's
 outputs. To carry more than two channels, these modes need a 5.1 or 7.1 source
 (for example VB-Audio Hi-Fi Cable).
 
@@ -92,18 +97,19 @@ so the one-BIG mode replaces them:
 
 ## By channels
 
-No 5.1 or 7.1 mode exists: the matrix mixes a 5.1 or 7.1 source down to at
-most four outputs. No 3.0 either.
+No 7.1 mode exists: the matrix has six outputs at most, so it mixes a 7.1 source
+down. There is no 3.0 mode either.
 
 | Channels | Modes | Count |
 |---|---|---|
 | 1.0 | `mono` | 1 |
-| 2.0 | `stereo`, `split` | 2 |
+| 2.0 | `stereo`, `split`, `split_located` | 3 |
 | 2.0 | one matrix pair on: `matrix_stereo_off`, `matrix_separate_off`, `matrix_subgroups_off`, `matrix_off_stereo`, `matrix_off_separate`, `matrix_off_subgroups` | 6 |
 | 2.1 | `single_2_1`, `single_2_1_mono` | 2 |
 | 3.1 | `single_3_1` | 1 |
 | 4.0 | `single`, `single_located`, `single_pairs`, `single_per_bis` | 4 |
 | 4.0 | both matrix pairs on (3 × 3) | 9 |
+| 5.1 | `single_5_1`, `single_5_1_pair`, `single_5_1_quad` | 3 |
 
 ## By BIG / BIS
 
@@ -121,14 +127,26 @@ These modes run clean on the BT600 at the right rate (see [By sample rate](#by-s
 | 4 | 2 | `single_pairs`, `single_2_1`, `single_3_1` |
 | 4 | 4 | `single_per_bis` |
 
+`single_5_1` has 6 BIS in 3 subgroups. The BT600 takes at most four BIS in total
+and refuses the fifth with 0x0D. The nRF5340 DK firmware allows six in one BIG.
+
 ### Two BIGs
 
 The BT600 handles at most two BIGs.
 
 | Each BIG | Modes |
 |---|---|
-| 1 mono BIS | `split`, `matrix_separate_off`, `matrix_off_separate` |
+| 1 mono BIS | `split`, `split_located`, `matrix_separate_off`, `matrix_off_separate` |
 | 2 BIS | `matrix_stereo_stereo`, `matrix_stereo_subgroups`, `matrix_subgroups_stereo`, `matrix_subgroups_subgroups` |
+
+### One BIG on each of two adapters
+
+| BIS (assistant's adapter + broadcast's) | Mode |
+|---|---|
+| 3 + 3 | `single_5_1_pair` |
+| 2 + 4 | `single_5_1_quad` |
+
+Apart from the mixer's delays, nothing aligns the two adapters in time.
 
 ### Three or four BIGs
 
@@ -156,7 +174,7 @@ A simple receiver takes the first subgroup.
 |---|---|
 | `mono` | one programme for all |
 | `stereo`, `matrix_stereo_off`, `matrix_off_stereo` | a stereo receiver takes FL FR; one set to left or right takes its BIS |
-| `split`, `matrix_separate_off`, `matrix_off_separate` | broadcast by name |
+| `split`, `split_located`, `matrix_separate_off`, `matrix_off_separate` | broadcast by name |
 | `matrix_stereo_stereo` | "<name> Front" / "<name> Rear" by name |
 | `matrix_stereo_separate`, `matrix_separate_stereo`, `matrix_separate_separate` | a broadcast each, by name (not on the BT600: 3-4 BIGs) |
 
@@ -170,7 +188,9 @@ A simple receiver takes the first subgroup.
 | `matrix_subgroups_subgroups` | the first subgroup of each broadcast |
 | `single_pairs` | the front (first subgroup); the rear needs a picker or an assistant |
 | `single_per_bis` | BIS 1 (FL) only |
-| `single_2_1`, `single_2_1_mono`, `single_3_1` | the subwoofer (first subgroup, e.g. MUVO FLEX by itself); the main pair and centre need a picker or an assistant |
+| `single_2_1`, `single_2_1_mono`, `single_3_1`, `single_5_1` | the subwoofer (first subgroup, e.g. MUVO FLEX by itself); the other speakers need a picker or an assistant |
+| `single_5_1_pair` | the subwoofer from "<name> Rear", FL FR from "<name> Front"; the rest needs a picker or an assistant |
+| `single_5_1_quad` | the subwoofer from "<name> Sub", FL FR from "<name> Quad"; the rest needs a picker or an assistant |
 
 ### Assistant always needed
 
@@ -187,14 +207,22 @@ The Auracast tab's quality picks the preset:
 
 | Quality | Preset | Rate |
 |---|---|---|
-| High | `48_4_2` | 48 kHz, 96 kbit/s per channel |
+| Highest | `48_6_2` | 48 kHz, 124 kbit/s per channel |
+| High (default) | `48_4_2` | 48 kHz, 96 kbit/s |
+| Lighter | `48_2_2` | 48 kHz, 80 kbit/s |
 | Medium | `32_2_2` | 32 kHz, 64 kbit/s |
 | Standard | `24_2_2` | 24 kHz, 48 kbit/s |
+| Low | `16_2_2` | 16 kHz, 32 kbit/s |
 
-- `--le-preset` also takes `16_2_2` and `48_2_2`. These presets are not tested.
+- `--le-preset` takes the same presets. No hardware results are recorded for
+  Highest, Lighter and Low.
 - One BIG has one rate.
-- Only the matrix modes can give the rear a rate of its own (Rear quality,
-  `--auracast-rear-preset`).
+- The matrix modes can give the rear a rate of its own (Rear quality,
+  `--auracast-rear-preset`). In the two-adapter 5.1 modes, each adapter's
+  broadcast has its own quality.
+- The quality can change while the broadcast runs. BlueCaster then recreates the
+  BIG, and receivers on BIS 2 and 3 may stay silent (see
+  [Known problems](#known-problems)).
 
 ### Results on the BT600
 
@@ -217,8 +245,9 @@ The Auracast tab's quality picks the preset:
 
 ### nRF5340 DK
 
-[tools/nrf5340-hci](../tools/nrf5340-hci/README.md): up to four BIGs, four BIS
-in total. Tested with JBL only.
+[tools/nrf5340-hci](../tools/nrf5340-hci/README.md): up to four BIGs and eight BIS
+in total, at most six in one BIG. The results below are from the earlier firmware
+with four BIS, tested with JBL only.
 
 - One BIG of two BIS is stable.
 - Four BIGs start, but at 48 kHz with RTN 2 the air is nearly full and the
@@ -231,8 +260,11 @@ in total. Tested with JBL only.
 - The command lines run `bluecaster-core.exe --cli` with developer mode and
   LE Audio on.
 - `<A>`, `<B>`, ... are the receivers' addresses as BlueCaster lists them (`--le-scan`).
-- In the app, receivers for the **Receivers** section must be saved LE Audio
-  devices with BASS.
+- In the app, receivers for the **Receivers** section must be saved devices with
+  BASS. Some classic speakers have BASS without LE Audio streaming (Avantree
+  Harmony A2) and work too.
+- In the app, choose **Multichannel: 4.0, 2.1–5.1** under Channels, then pick a
+  one-BIG layout under BIS layout.
 
 ### Stereo at the best quality (any receiver)
 
@@ -260,7 +292,7 @@ in total. Tested with JBL only.
   output on it).
 - Tab:
   - Quality Medium (32 kHz), or Standard (24 kHz) if Medium drops.
-  - Channels 1 BIG, 4 BIS, BIS layout "FL FR, rear without location".
+  - Channels: Multichannel, BIS layout "FL FR, rear without location".
   - Who plays what: 4 mono, one speaker per slot.
   - Matrix mixer: Automatic matrix on.
 - CLI test with a tone per channel: `--auracast BlueCaster --auracast-layout single --le-preset 32_2_2 --test-tone-quad --assist <A>=1 --assist <B>=2 --assist <C>=3 --assist <D>=4 --auracast-volume 50`
@@ -278,7 +310,7 @@ in total. Tested with JBL only.
 
 ### 4.0 with earbuds on the front
 
-- Tab: Channels 1 BIG, 4 BIS, "FL FR, rear without location"; Who plays
+- Tab: Channels: Multichannel, "FL FR, rear without location"; Who plays
   what: 1 stereo + 2 mono (the earbuds on the front, two HomeBuddy on the
   rear).
 - CLI: `--auracast BlueCaster --auracast-layout single --le-preset 32_2_2 --assist <E>=1,2 --assist <A>=3 --assist <B>=4 --auracast-volume 50`
@@ -289,7 +321,7 @@ in total. Tested with JBL only.
 
 - Tested:
   - Quality Medium or Standard.
-  - Channels 1 BIG, 4 BIS, BIS layout "2.1: subwoofer pair first, then the main pair".
+  - Channels: Multichannel, BIS layout "2.1: subwoofer pair first, then the main pair".
   - Who plays what: the main pair (two Avantree).
   - Crossover 80 Hz (default).
   - MUVO FLEX joins by itself and takes the first subgroup.
@@ -308,6 +340,17 @@ in total. Tested with JBL only.
 - Result: a third speaker plays the centre. The centre goes without a
   location, which Avantree accept.
 
+### 4.0 and 5.1 with a second adapter
+
+Tested on two ASUS BT600 with HomeBuddy speakers (2026-12-19, #980).
+
+- **4.0** with the assistant on the second adapter was much more stable than on
+  one adapter, and allowed a higher bit rate and sample rate.
+- **5.1** (`single_5_1_pair` and `single_5_1_quad`): the channels were right, and
+  no drift between the adapters was noticed. Longer runs and higher volume are
+  still to be tested.
+- With an Intel AX211 as the assistant's adapter, only one receiver connected.
+
 ### JBL with its own picker
 
 - Quality Standard or High (no 32 kHz).
@@ -320,9 +363,12 @@ in total. Tested with JBL only.
   or "Rear right" seemingly at random, so subgroup choice there is not
   reliable.
 
-## Encryption (not tested yet)
+## Encryption
 
 Any mode can be encrypted. Nothing about encryption depends on the layout.
+
+Encryption works in the emulator, both in the case `encrypted` and by hand with a
+right and a wrong code (2026-11-05). No test with real receivers is recorded.
 
 ### Setting
 
@@ -379,7 +425,10 @@ Any mode can be encrypted. Nothing about encryption depends on the layout.
   usually while the assistant connects.
   - BlueCaster now terminates and creates the BIG again after 5 slow seconds
     (at most 3 times).
-  - Some receivers do not re-sync after that (see the 4.0 scenario).
+  - Some receivers do not re-sync after that, mostly those on BIS 2 and 3 (see
+    the 4.0 scenario). **Reconnect** in a receiver's row sends the
+    broadcast's details to that receiver again. Turning on **Interleaved BIS
+    packing** may also help.
 - **High CPU load**: the loopback capture can stall (once 15 s of silence)
   and the encoder falls behind; dropouts follow.
 - **Two BIGs** lose SDUs on the BT600 at 48 kHz with 2 BIS each.

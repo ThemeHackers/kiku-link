@@ -17,18 +17,34 @@ Sound that cuts out or stops, a connection that fails, or a lower bit rate than 
 
 ## Check these first {#checklist}
 
-Most "poor connection" reports so far came down to one of these causes. Bluetooth shares the 2.4 GHz band with Wi-Fi and other wireless devices, and earbuds have tiny antennas.
+Bluetooth shares the 2.4 GHz band with Wi-Fi and other wireless devices, and earbuds have tiny antennas.
 
 {: .note }
-Try one check at a time and listen for a few minutes in between. If the dropouts stop, you have found the cause. The bug report form has a checkbox for each check.
+Try one check at a time and listen for a few minutes in between.
 
-### 1. Turn off the other Bluetooth adapters in this PC
+```mermaid
+---
+config:
+  flowchart:
+    wrappingWidth: 480
+    rankSpacing: 30
+---
+flowchart TD
+    drop["The sound cuts out"] --> busy{"Does Home show<br>'PC busy'?"}
+    busy -->|"Yes"| pc["The PC delivers the audio too late:<br>check its load, the capture device<br>and virtual cables"]
+    busy -->|"No"| low{"Does it also cut out<br>with SBC or AAC?"}
+    low -->|"Yes"| radio["The bit rate is not the cause:<br>try checks 1 to 4"]
+    low -->|"No"| rate["The link cannot carry the bit rate:<br>try check 5, then 1 to 4"]
+    radio & rate --> rep["Still cutting out?<br>Update (check 6), then report it"]
+```
+
+### 1. Turn off the other Bluetooth adapters in this PC {#1-turn-off-the-other-bluetooth-adapters-in-this-pc}
 
 The PC's built-in Bluetooth keeps transmitting next to BlueCaster's adapter. The headphones' app on the PC may also connect through the built-in adapter, giving the headphones a second link.
 
 **What to do**: disable the built-in adapter in Device Manager, at least for the test. Home shows a notice when BlueCaster detects another active adapter.
 
-### 2. Give the headphones one connection only
+### 2. Give the headphones one connection only {#2-give-the-headphones-one-connection-only}
 
 Every connection uses air time. While multipoint (dual connection) is on, some headphones also offer fewer codecs or a lower bit rate. Sony headphones turn LDAC off. The headphones' companion app counts too, even if you only use it for battery or EQ.
 
@@ -39,13 +55,13 @@ Every connection uses air time. While multipoint (dual connection) is on, some h
 3. Close the companion app on the phone and the PC.
 4. Connect from BlueCaster again.
 
-### 3. Move the adapter
+### 3. Move the adapter {#3-move-the-adapter}
 
 - Use a **USB 2.0 port** or a short USB extension cable. USB 3 ports radiate noise in the 2.4 GHz band.
 - Keep the adapter **away from other wireless receivers**, such as mouse, keyboard and headset dongles.
 - Keep the adapter **in line of sight of the headphones**. An extension cable that brings the adapter onto the desk helps most.
 
-### 4. Keep 2.4 GHz Wi-Fi away from the link
+### 4. Keep 2.4 GHz Wi-Fi away from the link {#4-keep-24-ghz-wi-fi-away-from-the-link}
 
 Put this PC on 5 or 6 GHz Wi-Fi. If you can, move the phone and nearby devices too.
 
@@ -57,7 +73,7 @@ With AFH on Auto, BlueCaster tells the adapter to avoid this PC's 2.4 GHz Wi-Fi 
 
 In one report, this cut LDAC 990 kbps losses from about 1,700 packets in 5 minutes to 33 in 15 minutes. See [Link Quality and AFH](usage#link-quality).
 
-### 5. Give the link headroom
+### 5. Give the link headroom {#5-give-the-link-headroom}
 
 A Bluetooth link carries a little over 1 Mbps at best. LDAC 990 kbps, LHDC V5 900 or 1000 kbps and SBC XQ at a high bitpool leave almost nothing for retransmissions. True-wireless earbuds also relay the audio between the buds.
 
@@ -67,13 +83,13 @@ A Bluetooth link carries a little over 1 Mbps at best. LDAC 990 kbps, LHDC V5 90
 - If the dropouts stay with **SBC or AAC**, the bit rate is not the cause.
 - Pair the headphones with a phone and try the same codec and bit rate in the same spot. If they drop out there too, the limit is on the headphones' side.
 
-### 6. Update BlueCaster
+### 6. Update BlueCaster {#6-update-bluecaster}
 
 Several stutters that sounded like radio problems were app bugs, fixed in the current release ([Updates](usage#updates)).
 
 ## Reading Link Quality {#link-quality}
 
-**Diagnostics > Link Quality** (and the graph on Home) shows whether the problem lies in the radio, the PC or the app. Attach a screenshot taken while the problem happens to your report.
+**Diagnostics > Link Quality** (and the graph on Home) shows whether the problem lies in the radio, the PC or the app.
 
 | What you see | What it means | Points to |
 |:--|:--|:--|
@@ -91,13 +107,13 @@ The headphones tell BlueCaster which codecs and bit rates they accept, and BlueC
 
 - **Huawei FreeBuds** offer LDAC only in "prioritize sound quality" mode with multi-connect off. BlueCaster requests that mode when you choose LDAC with Auto-select off.
 - **LHDC V5 headphones** set a maximum bit rate, often through their app's mode (for example 400 kbps in 96 kHz mode, 1000 kbps in 192 kHz mode).
-- **OPPO earbuds**: BlueCaster requests Hi-Res when LHDC V5 streams with ABR off, and reconnects once. Not confirmed on real earbuds yet.
+- **OPPO earbuds**: BlueCaster requests Hi-Res when LHDC V5 streams with ABR off, and reconnects once. The Enco Free4 reached 1000 kbps this way ([Verified Hardware](hardware#headphones)).
 - **ABR** keeps LHDC V5 at 400 kbps or below, as on Android.
 - A codec that the headphones **hold for another device** is missing while that device is connected ([details](usage#sep-in-use)).
 
 ## Connecting fails {#connecting}
 
-The error on Home says what happened. [Connection Timeouts](usage#connection-timeouts) explains each message. Radio-related messages:
+[Connection Timeouts](usage#connection-timeouts) explains the errors on Home. These are the radio-related ones:
 
 | Message | Cause | What to do |
 |:--|:--|:--|
@@ -125,4 +141,3 @@ If the checks did not find the cause, open a [bug report](https://github.com/Sei
 2. The **diagnostic bundle**: **Diagnostic bundle > Save…** with **Include HCI captures** on, then **Report on GitHub**.
 3. A **screenshot of Link Quality** while the problem happens.
 4. Whether it also happens with **SBC or AAC**, and at a **lower bit rate**.
-5. Your answers to the form's questions on dual connection, other Bluetooth adapters and Wi-Fi.

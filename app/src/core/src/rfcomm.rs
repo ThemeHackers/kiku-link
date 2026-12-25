@@ -11,7 +11,7 @@ use std::time::Instant;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
-use bt_host::{RfcommCloseReason, RfcommError, RfcommEvent};
+use bt_api::{RfcommCloseReason, RfcommError, RfcommEvent};
 use ipc::{ErrorInfo, Event, Method, Msg, RfcommClosed, RfcommData, RfcommOpened, ServerMessage};
 use serde_json::Value;
 use tokio::sync::mpsc;
@@ -105,10 +105,10 @@ impl Channels {
                 const METHOD: &str = "rfcomm.send";
                 let reply = match BASE64.decode(data) {
                     Err(e) => Err(bad_request("rfcomm.bad_request", METHOD, format!("data: {e}"))),
-                    Ok(data) if data.len() > bt_host::RFCOMM_MAX_SEND_BYTES => Err(bad_request(
+                    Ok(data) if data.len() > bt_api::rfcomm::MAX_SEND_BYTES => Err(bad_request(
                         "rfcomm.bad_request",
                         METHOD,
-                        format!("{} bytes, over {}", data.len(), bt_host::RFCOMM_MAX_SEND_BYTES),
+                        format!("{} bytes, over {}", data.len(), bt_api::rfcomm::MAX_SEND_BYTES),
                     )),
                     Ok(data) => self.host_for(*channel_id).map(|h| {
                         if let Some(&device) = self.lock().devices.get(channel_id) {
@@ -139,7 +139,7 @@ impl Channels {
     }
 
     /// The stack, for a channel of this connection
-    fn host_for(&self, channel_id: u32) -> Result<Arc<bt_host::BtHost>, ErrorInfo> {
+    fn host_for(&self, channel_id: u32) -> Result<Arc<dyn bt_api::Host>, ErrorInfo> {
         if !self.lock().owned.contains(&channel_id) {
             return Err(no_channel());
         }
@@ -152,16 +152,16 @@ impl Channels {
 
     fn open(&self, id: u64, address: &str, uuid: &str, started: Instant) {
         const METHOD: &str = "rfcomm.open";
-        let Some(addr) = bt_host::parse_addr(address) else {
+        let Some(addr) = bt_api::parse_addr(address) else {
             let e = bad_request("rfcomm.bad_request", METHOD, format!("address \"{address}\""));
             return self.answer(id, METHOD, started, Err(e));
         };
-        let Some(uuid) = bt_host::parse_uuid(uuid) else {
+        let Some(uuid) = bt_api::parse_uuid(uuid) else {
             let e = bad_request("rfcomm.bad_request", METHOD, format!("uuid \"{uuid}\""));
             return self.answer(id, METHOD, started, Err(e));
         };
-        let service = bt_host::uuid_str(&uuid);
-        if bt_host::is_voice_service(&uuid) {
+        let service = bt_api::uuid_str(&uuid);
+        if bt_api::rfcomm::is_voice_service(&uuid) {
             // BlueCaster's own headset microphone link
             let e = err("rfcomm.service_reserved", "ipc.error.rfcomm_service_reserved");
             return answer_open(&self.out, &self.client, id, &service, started, Err(e));
@@ -257,7 +257,7 @@ impl Channels {
         id: u64,
         method: &'static str,
         started: Instant,
-        reply: Result<bt_host::RfcommReply, ErrorInfo>,
+        reply: Result<bt_api::RfcommReply, ErrorInfo>,
     ) {
         let reply = match reply {
             Ok(r) => r,
@@ -356,9 +356,9 @@ fn open_error(e: RfcommError) -> ErrorInfo {
         RfcommError::NotConnected => err("rfcomm.not_connected", "ipc.error.rfcomm_not_connected"),
         RfcommError::ServiceNotFound => err("rfcomm.service_not_found", "ipc.error.rfcomm_service_not_found"),
         RfcommError::Busy => err("rfcomm.busy", "ipc.error.rfcomm_busy"),
-        RfcommError::Refused(status) => ErrorInfo {
+        RfcommError::Refused(r) => ErrorInfo {
             code: "rfcomm.open_failed".into(),
-            message: Msg { key: "ipc.error.rfcomm_open_failed".into(), args: vec![format!("0x{status:02X}")] },
+            message: Msg { key: "ipc.error.rfcomm_open_failed".into(), args: vec![format!("0x{:02X}", r.status)] },
         },
         RfcommError::NoAnswer | RfcommError::NoChannel => ErrorInfo {
             code: "rfcomm.open_failed".into(),

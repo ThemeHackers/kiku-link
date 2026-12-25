@@ -8,7 +8,7 @@ has_toc: false
 
 # BlueCaster
 
-Windows 向け Bluetooth A2DP オーディオストリーミングツール（全コーデック対応）
+すべてのコーデックに対応した、Windows 向けの高機能 Bluetooth オーディオ送信アプリ
 {: .fs-6 .fw-300 }
 
 BlueCaster は、**LDAC@96 kHz**、**LHDC V5@192 kHz**、**aptX Adaptive** などの Hi-Fi コーデックで、ヘッドホンやイヤホンに音声を送信します。これらのコーデックは Windows 単体では使えません。
@@ -70,7 +70,7 @@ BlueCaster は、**LDAC@96 kHz**、**LHDC V5@192 kHz**、**aptX Adaptive** な�
 {: .note }
 **クラシック aptX だけが必要なら**、Windows がすでに対応しているので、BlueCaster は不要です。
 
-### コーデックについての補足
+### コーデックについての補足 {#codec-notes}
 
 | コーデック | 補足 |
 |:--|:--|
@@ -88,11 +88,11 @@ BlueCaster は、**LDAC@96 kHz**、**LHDC V5@192 kHz**、**aptX Adaptive** な�
 
 | モード | BlueCaster が送る音 | 用途 |
 |:-------|:-----|:-----|
-| **既定のデバイス** | 既定の再生デバイスのすべての音 | シンプルな構成。すべての音をヘッドホンに送る |
+| **既定のデバイス** | 既定の再生デバイスのすべての音 | シンプルな構成。PC のスピーカーからも音が出続ける |
 | **仮想デバイス** | VB-CABLE や VoiceMeeter などの仮想オーディオデバイス | 一部のアプリだけを Bluetooth に送り、ほかの音はスピーカーから出す |
 | **アプリ** | 1 つのアプリの音（Windows 11 / Windows 10 2004 以降） | 1 つのアプリ、またはイコライザーアプリの出力を送る |
 
-**既定のデバイス** では、PC のスピーカーからも音が出続けます。詳しくは[キャプチャモード](usage#capture-modes)を参照してください。
+詳しくは[キャプチャモード](usage#capture-modes)を参照してください。
 
 ## 主な機能
 
@@ -117,17 +117,15 @@ config:
     rankSpacing: 30
 ---
 flowchart TD
-    s1["システムループバック"]
+    s1["既定のデバイス"]
     s2["仮想デバイス"]
-    s3["アプリ（プロセスループバック）"]
-    s1 & s2 & s3 --> cap["WASAPI ループバックキャプチャ (PCM)"]
-    cap --> enc["オーディオエンコーダー:<br>LDAC / aptX 系 / LHDC V5 / Opus / AAC / SBC"]
-    enc --> bt["BTstack: A2DP Source → AVDTP → L2CAP → HCI"]
-    bt --> usb["WinUSB → USB Bluetooth アダプター"]
-    usb -.-> hp["ヘッドホン"]
+    s3["アプリ"]
+    s1 & s2 & s3 --> app["BlueCaster: 音声を取り込み、<br>LDAC / LHDC V5 / aptX などに変換"]
+    app -->|WinUSB| ad["USB Bluetooth アダプター"]
+    ad -. Bluetooth .-> hp["ヘッドホン"]
 ```
 
-BlueCaster は Windows の Bluetooth スタックを使いません。[BTstack](https://github.com/bluekitchen/btstack) が WinUSB を通して USB アダプターを直接制御します。ウィンドウを閉じても音は止まりません（[アーキテクチャ](architecture)）。
+BlueCaster は Windows の Bluetooth スタックを使いません。[BTstack](https://github.com/bluekitchen/btstack) が WinUSB を通して USB アダプターを直接制御します。既定では、ウィンドウを閉じても音は止まりません（[アーキテクチャ](architecture)）。
 
 ## その他のページ
 

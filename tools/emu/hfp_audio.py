@@ -270,7 +270,8 @@ class HfpEmuController(EmuController):
             return
         self.sco_counts[handle][0] += 1
         q.append(bytes(packet.data))
-        if not self.sco_flow_control and len(q) > SCO_BUFFERS:
+        # By bytes: a host on USB sends them in shorter packets
+        if not self.sco_flow_control and sum(map(len, q)) > SCO_BUFFERS * SCO_PACKET_LENGTH:
             q.popleft()
             self.sco_counts[handle][2] += 1
 
@@ -373,6 +374,7 @@ class HfSide:
         self.tx_waits = 0       # send_loop found its controller's queue full
         self.h2_good = self.h2_bad = 0   # mSBC / LC3-SWB: packets with / without the next H2 header
         self.h2_seq = None
+        self.h2_rx = b''
         self.sco = None
         self.sender = None
         self.reporter = None
@@ -445,6 +447,7 @@ class HfSide:
 
     def on_sco_connection(self, sco_link):
         self.sco = sco_link
+        self.h2_rx = b''
         print(f'HFP: audio connection up, SCO 0x{sco_link.handle:04X}, codec {CODEC_NAMES.get(self.codec)}, '
               f'air mode {int(sco_link.air_mode)}', flush=True)
         sco_link.sink = self.on_sco_packet
@@ -468,7 +471,14 @@ class HfSide:
             if len(self.pcm) < 10 * CVSD_RATE:
                 self.pcm.extend(struct.unpack(f'<{len(data) // 2}h', data[:len(data) // 2 * 2]))
             return
-        # 60-byte packets, each one H2 frame: header 0x01 + sequence
+        # 60 bytes on the air, each one H2 frame: header 0x01 + sequence. A
+        # host on USB sends them in packets of 24
+        self.h2_rx += data
+        while len(self.h2_rx) >= ESCO_AIR_BYTES:
+            self.on_h2_frame(self.h2_rx[:ESCO_AIR_BYTES])
+            self.h2_rx = self.h2_rx[ESCO_AIR_BYTES:]
+
+    def on_h2_frame(self, data):
         seq = H2_SEQUENCE.index(data[1]) if len(data) >= 2 and data[0] == 0x01 and data[1] in H2_SEQUENCE else None
         if seq is not None and (self.h2_seq is None or seq == (self.h2_seq + 1) % 4):
             self.h2_good += 1

@@ -35,9 +35,9 @@ cd BlueCaster
 pwsh ./build.ps1
 ```
 
-O haga doble clic en `build.bat` en el Explorador de archivos. `build.bat` ejecuta `build.ps1` y espera a que pulse una tecla al final. `build.bat -Test` le pasa las opciones.
+O haga doble clic en `build.bat` en el Explorador de archivos. `build.bat` ejecuta `build.ps1` y le pasa sus opciones (`build.bat -Test`). Sin opciones, la ventana de la consola permanece abierta hasta que pulse una tecla.
 
-`build.ps1` comprueba primero que Rust y los submódulos estén presentes. Después, el script compila los tres programas en `target/release/`:
+`build.ps1` compila los tres programas en `target/release/`:
 
 | Programa | Función |
 |:--------|:-----|
@@ -53,7 +53,7 @@ Mantenga los tres programas en la misma carpeta.
 | Opción | Efecto |
 |:-------|:-------|
 | `-Debug` | Perfil de desarrollo, `target/debug/` |
-| `-Test` | Ejecuta también las comprobaciones de [Pruebas](#tests) |
+| `-Test` | Ejecuta también las comprobaciones de [Pruebas](#tests), excepto `check_layers.py` |
 | `-Decoder` | Compila también la herramienta de decodificación |
 | `-Emu` | Ejecuta también la [prueba con el emulador](#emu); `-Emu -Codecs sbc,ldac` prueba solo esos códecs |
 | `-Release -Arch x64` o `-Release -Arch arm64` | Ejecuta solo el script de versión; consulte [Paquetes de versión](#release-packages) |
@@ -64,7 +64,24 @@ Mantenga los tres programas en la misma carpeta.
 cargo build --release -p bluecaster-core-exe -p bluecaster-driver -p bluecaster-ui
 ```
 
-## Si ya clonó sin `--recursive`
+## Compilar en Linux {#linux}
+
+En Linux puede compilar el programa de línea de comandos, `bluecaster-core`, y su programa auxiliar `bluecaster-hci-open`. No hay ventana. En Ubuntu 24.04 o Debian, instale los paquetes necesarios y después compile:
+
+```bash
+sudo apt install build-essential cmake pkg-config libpipewire-0.3-dev libclang-dev
+cargo build --release -p bluecaster-core-exe -p bluecaster-hci-open
+```
+
+Las pruebas que capturan sonido necesitan además los paquetes `pipewire`, `pipewire-bin` y `wireplumber`. Las pruebas se ejecutan en su propia sesión de PipeWire, separada de la del escritorio:
+
+```bash
+python3 tools/emu/pipewire_session.py cargo test -p audio-capture --test pipewire -- --test-threads 1
+```
+
+Inicie el programa con `target/release/bluecaster-core --cli`. La [guía de instalación](setup#linux) explica cómo preparar el acceso al adaptador y elegir qué enviar.
+
+## Si ya clonó sin `--recursive` {#if-you-already-cloned-without---recursive}
 
 ```bash
 git submodule update --init --recursive
@@ -82,13 +99,26 @@ BlueCaster/
 │   │   ├── core/           bluecaster-core.exe: núcleo residente, bandeja, servidor IPC, --cli
 │   │   ├── ui/             bluecaster.exe: la ventana y el panel desplegable de la bandeja (GPUI)
 │   │   ├── driver/         bluecaster-driver.exe: asignar / restaurar WinUSB (elevado)
-│   │   └── crates/         Bibliotecas: btstack-sys, hci-transport, bt-host, codec, los crates -sys de los códecs,
-│   │                       pipeline, audio-capture, win-sys, core (bluecaster-core), ipc, le-audio, lc3-sys,
-│   │                       aptx-adaptive (codificador aptX Adaptive), ui-model y ui-host (la lógica de la ventana)
+│   │   └── hci-open/       bluecaster-hci-open: toma un controlador HCI del kernel (Linux)
 │   ├── lang/               Localización (en.json es el original; tools/check_lang.py comprueba los demás)
 │   └── resources/          Icono y manifiesto
+├── crates/                 Bibliotecas, una carpeta por capa
+│   ├── audio/              audio-capture, audio-render, audio-devices, audio-driver-proto, pcm-link, resample, test-signal
+│   ├── codecs/             codec, codec-api, codec-sbc … codec-g722, a2dp-caps, a2dp-sink, aptx-adaptive (codificador aptX Adaptive), le-game-codec,
+│   │                       sbc-voice-sys y los crates -sys de los codificadores
+│   ├── processing/         pipeline, media-queue, le-stream, multi-output, chain-api, spatial-matrix, dsp, speaker-layout
+│   ├── profiles/           le-audio, auracast, voice-link, lan-audio, hid-types, hid-input, input-helper, link-api, vendor-control
+│   ├── stack/              bt-api, bt-config, bt-store, bt-host, btstack-sys, bt-stack-host, bt-stack, bt-engine, bt-proto
+│   ├── transport/          bt-hci, bt-chips, hci-transport, driver-proto, driver-logic, driver-info, hci-open-proto, hci-socket-sys
+│   ├── platform/           win-sys, mac-sys, os-api, os-host, ipc, service-trust, session-host, extern-version
+│   ├── app/                core (bluecaster-core), ui-model y ui-host (la lógica de la ventana)
+│   └── vendored/           nusb, gpui-pre-windows, accesskit-windows (crates de terceros con cambios)
 ├── Cargo.toml              Workspace de Cargo
+├── drivers/                Controladores de Windows propios de BlueCaster, en desarrollo, cada uno en un workspace aparte
+│   ├── bluecaster-usb/     Controlador USB para el adaptador Bluetooth
+│   └── bluecaster-audio/   Cable de audio virtual
 ├── installer/              Script de versión, script de Inno Setup, notas del actualizador (installer/README.md)
+├── packaging/              Linux: regla de udev y scripts para el acceso al adaptador
 ├── compat/                 Encabezados de compatibilidad MSVC para el código de AOSP
 ├── docs/                   Documentación (este sitio)
 ├── extern/                 Bibliotecas de terceros en C (submódulos de git)
@@ -102,7 +132,12 @@ BlueCaster/
 └── tools/
     ├── a2dp_decode/        bluecaster_decode: comprueba / decodifica el flujo multimedia de una captura HCI (.pklg)
     ├── emu/                Prueba de extremo a extremo frente a un receptor Bluetooth virtual (Python)
-    └── linux_sink/         bluecaster_sink: receptor A2DP de medición en Linux (Python, Bumble)
+    ├── linux_sink/         bluecaster_sink: receptor A2DP de medición en Linux (Python, Bumble)
+    ├── nrf5340-hci/        Firmware que convierte un nRF5340 DK en un adaptador para Auracast
+    ├── sign-update/        Firma el instalador para las actualizaciones desde la aplicación
+    ├── ui-shot/            Hace capturas de las pantallas de la ventana
+    ├── check_lang.py       Comprueba los archivos de idioma
+    └── check_layers.py     Comprueba las dependencias entre las capas de crates
 ```
 
 ## Pruebas {#tests}
@@ -112,6 +147,7 @@ cargo fmt --all --check
 cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 python tools/check_lang.py
+python tools/check_layers.py
 ```
 
 `cargo test --workspace` también prueba la ventana. `ui-model` contiene las reglas de las pantallas, las traducciones y el formato, y no necesita ninguna ventana para ejecutarse.
@@ -147,8 +183,7 @@ El script genera estos archivos en `target/dist`:
 
 `tools/emu` transmite todos los códecs desde BlueCaster a un receptor Bluetooth virtual en el mismo PC, sin adaptador ni auriculares.
 
-- Solo funciona en Windows.
-- Necesita **Python 3.11 o posterior**.
+- Funciona en Windows, Linux y macOS. Los comandos siguientes son para Windows. En Linux y macOS, la CI solo ejecuta casos de SBC.
 - Necesita **CMake** (incluido con Visual Studio) para la herramienta de decodificación.
 
 ```bash
@@ -162,9 +197,18 @@ python tools/emu/run_test.py --jobs 8               # lo mismo, pero 8 casos a l
 
 ### Cómo funciona {#how-it-works}
 
+```mermaid
+flowchart LR
+    subgraph emu["emu_sink.py (Bumble)"]
+        c1["Controlador virtual 1"] <-->|"enlace dentro<br>del proceso"| c2["Controlador virtual 2"]
+        c2 <--> sink["Receptor A2DP"]
+    end
+    core["bluecaster-core.exe<br>--cli"] <-->|"H4 over TCP<br>(127.0.0.1)"| c1
+    core -->|"bluecaster.pklg"| dec["bluecaster_decode"]
+    sink -->|"sink.pklg"| dec
+```
+
 1. `emu_sink.py` ejecuta dos controladores virtuales de [Bumble](https://github.com/google/bumble) sobre un enlace dentro del proceso.
-   - BlueCaster se conecta a uno de los controladores como H4 por TCP (`127.0.0.1`).
-   - Un receptor A2DP de Bumble usa el otro controlador y registra su tráfico HCI.
    - El receptor ofrece SBC (compatible con SBC XQ), AAC, aptX, aptX HD, aptX LL, LDAC, LHDC V5, FastStream, Opus, Opus 05, aptX Adaptive y SSC.
 2. `run_test.py` ejecuta `bluecaster-core.exe --cli` para cada códec con opciones de desarrollo:
    - `--hci-tcp`: controlador virtual en lugar de WinUSB
@@ -190,8 +234,16 @@ Un códec supera la prueba cuando se cumple todo esto:
 | `--codecs sbc aac ...` | Probar solo estos códecs (`sbc sbcxq aac aptx aptxhd aptxll ldac lhdcv5 faststream opus opus05`) o casos de negociación (frecuencias de muestreo, bitpools bajos, configuraciones de tramas SBC, aptX Adaptive, SSC, ...; `-h` los enumera); predeterminado: todos |
 | `--le-audio [case ...]` | Ejecutar en su lugar los casos de LE Audio (predeterminado: todos) |
 | `--auracast [case ...]` | Ejecutar en su lugar los casos de Auracast (predeterminado: todos) |
-| `--scan [case ...]` | Ejecutar en su lugar los casos de búsqueda de dispositivos (`eir`, `name-request`) |
-| `--link [case ...]` | Ejecutar en su lugar los casos de enlace (`disconnect`, `device-link`, `device-a2dp`, `device-stream`, `restart-on-link`) |
+| `--scan [case ...]` | Ejecutar en su lugar los casos de búsqueda de dispositivos (`eir`, `name-request`, `le-audio`) |
+| `--sink [case ...]` | Ejecutar en su lugar los casos de la herramienta de receptor A2DP: un teléfono simulado envía a BlueCaster la transmisión de cada códec. También se prueban el volumen, una transmisión simultánea a unos auriculares y la transmisión de BlueCaster a BlueCaster |
+| `--link [case ...]` | Ejecutar en su lugar los casos de enlace (desconexiones, reconexiones, conexiones que abre el dispositivo; `-h` los enumera) |
+| `--voice [case ...]` | Ejecutar en su lugar los casos del micrófono del auricular (HFP) |
+| `--le-pairing [case ...]` | Ejecutar en su lugar los casos que emparejan un mismo dispositivo por LE y por Classic |
+| `--multi [case ...]` | Ejecutar en su lugar los casos con varios auriculares a la vez |
+| `--asha [case ...]` | Ejecutar en su lugar los casos de audífonos |
+| `--hid [case ...]` | Ejecutar en su lugar los casos de teclados y ratones |
+| `--peer [case ...]` | Ejecutar en su lugar los casos del [dispositivo de depuración](../debug-peer) |
+| `--jobs <n>` | Número de casos que se ejecutan a la vez (predeterminado 1) |
 | `--duration <s>` | Segundos de transmisión por códec (predeterminado 5) |
 | `--max-packet <bytes>` | Se pasa a BlueCaster (tamaño máximo del paquete multimedia, consulte [Uso](usage)) |
 | `--bluecaster <exe>` | El núcleo que se prueba (predeterminado `target/release/bluecaster-core.exe`) |
@@ -221,8 +273,7 @@ Los paquetes de Bumble son solo herramientas de prueba y no forman parte de Blue
 
 ## Dependencias {#dependencies}
 
-- Las bibliotecas en C son submódulos de git.
-- Cargo descarga los crates de Rust. Sus versiones están fijadas en `Cargo.lock`, y `cargo deny check` comprueba sus licencias.
+Cargo descarga los crates de Rust. Sus versiones están fijadas en `Cargo.lock`, y `cargo deny check` comprueba sus licencias.
 
 | Biblioteca | Método | Versión fijada | Licencia |
 |:--------|:-------|:---------------|:--------|

@@ -131,6 +131,7 @@ fn put32(o: &mut Vec<u8>, v: u32) {
 /// deflated entries only, each checked against its CRC-32. Directory
 /// entries are left out. None for anything else (ZIP64, encryption, a
 /// broken archive).
+#[cfg_attr(not(windows), allow(dead_code, reason = "VB-Audio's pack is for Windows only"))]
 pub fn read_all(zip: &[u8]) -> Option<Vec<(String, Vec<u8>)>> {
     read_within(zip, u64::MAX)
 }
@@ -220,6 +221,7 @@ mod tests {
 
     /// The archive opens with Windows' own reader (tar.exe, bsdtar) and
     /// gives the files back
+    #[cfg(windows)]
     #[test]
     fn round_trips_through_tar() {
         let mut z = ZipWriter::new((2026, 10, 21, 12, 34, 56));

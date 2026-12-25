@@ -1,10 +1,11 @@
 <#
 .SYNOPSIS
-Drives the BlueCasterUsb test VM from the host: VM power, snapshots, signing,
-deploying, Driver Verifier and crash dumps.
+Drives the test VM of BlueCaster's drivers from the host: VM power, snapshots,
+signing, deploying, Driver Verifier and crash dumps.
 
 .DESCRIPTION
 Nothing here loads a driver on the host. Every driver step runs in the guest over SSH.
+-Driver chooses the driver: usb (BlueCasterUsb, the default) or audio (BlueCasterAudio).
 
   kit                 Make the test certificate, the SSH key and the guest kit (out\kit)
   start | stop        Start the VM / shut it down (stop -Hard: power off)
@@ -15,8 +16,10 @@ Nothing here loads a driver on the host. Every driver step runs in the guest ove
   revert [name]       Go back to a snapshot and start the VM
   sign                Sign the driver package with the test certificate (into out\pkg)
   deploy              sign + copy to the guest + pnputil /add-driver (+ AppFiles)
+  install             deploy + add the first cable, or update the driver of all (audio only)
+  remove              Remove all cables and the package (audio only)
   run <command>       Run a PowerShell command in the guest
-  verifier on|off|query   Driver Verifier on bluecasterusb.sys (on/off restart the guest)
+  verifier on|off|query   Driver Verifier on the driver (on/off restart the guest)
   dump                Fetch the guest's crash dumps into out\dumps and analyze them with kd
   kd                  Live kernel debugging over KDNET (interactive)
 
@@ -24,26 +27,47 @@ Nothing here loads a driver on the host. Every driver step runs in the guest ove
 .\vm.ps1 deploy
 .\vm.ps1 run 'Start-Process -Wait -NoNewWindow C:\bc-test\app\bluecaster-driver.exe list'
 .\vm.ps1 run 'C:\bc-test\app\driver_bringup.exe all'
+.\vm.ps1 install -Driver audio
 #>
 [CmdletBinding()]
 param(
     [Parameter(Position = 0, Mandatory)]
     [ValidateSet('kit', 'start', 'stop', 'restart', 'status', 'wait', 'snapshot', 'revert', 'sign', 'deploy',
-                 'run', 'verifier', 'dump', 'kd')]
+                 'install', 'remove', 'run', 'verifier', 'dump', 'kd')]
     [string]$Action,
     [Parameter(Position = 1, ValueFromRemainingArguments)]
     [string[]]$Rest,
+    [ValidateSet('usb', 'audio')]
+    [string]$Driver = 'usb',
     [switch]$Hard,
     [int]$TimeoutSec = 300
 )
 
 $ErrorActionPreference = 'Stop'
 $Here      = $PSScriptRoot
-$DriverDir = Split-Path $Here -Parent
 $Out       = Join-Path $Here 'out'
 $KeyFile   = Join-Path $HOME '.ssh\bluecaster-testvm'
 $CertName  = 'CN=BlueCaster Test VM (test only)'
 $GuestRoot = 'C:\bc-test'
+
+# What differs between the drivers. Package, AppDir and AppFiles name the
+# config's entries; HardwareId is that of a device the installer creates.
+$Drv = @{
+    usb = @{
+        Dir = Split-Path $Here -Parent; Module = 'bluecasterusb'; Service = 'BlueCasterUsb'
+        Package = 'Package'; AppDir = 'AppDir'; AppFiles = 'AppFiles'
+        DefaultPackage = 'target\release\bluecasterusb_package'
+        GuestDir = 'app'; HardwareId = $null
+    }
+    audio = @{
+        Dir = Join-Path (Split-Path (Split-Path $Here -Parent) -Parent) 'bluecaster-audio'
+        Module = 'bluecasteraudio'; Service = 'BlueCasterAudio'
+        Package = 'AudioPackage'; AppDir = 'AudioAppDir'; AppFiles = 'AudioAppFiles'
+        DefaultPackage = 'target\release\bluecasteraudio_package'
+        GuestDir = 'audio'; HardwareId = 'ROOT\BlueCasterAudio'
+    }
+}[$Driver]
+$GuestApp = "$GuestRoot\$($Drv.GuestDir)"
 
 function Write-Step([string]$Text) { Write-Host "==> $Text" -ForegroundColor Cyan }
 
@@ -60,7 +84,12 @@ function Get-Config {
 }
 
 function Resolve-FromDriverDir([string]$Path) {
-    if ([System.IO.Path]::IsPathRooted($Path)) { $Path } else { Join-Path $DriverDir $Path }
+    if ([System.IO.Path]::IsPathRooted($Path)) { $Path } else { Join-Path $Drv.Dir $Path }
+}
+
+function Get-PackageDir {
+    $path = $Cfg[$Drv.Package]
+    Resolve-FromDriverDir $(if ($path) { $path } else { $Drv.DefaultPackage })
 }
 
 # --- VMware -----------------------------------------------------------------
@@ -185,7 +214,7 @@ function Get-SignTool {
 function Invoke-Sign {
     $cert = Get-TestCert
     if (-not $cert) { throw "No test certificate yet. Run: .\vm.ps1 kit" }
-    $src = Resolve-FromDriverDir $Cfg.Package
+    $src = Get-PackageDir
     if (-not (Test-Path (Join-Path $src '*.inf'))) { throw "No driver package in $src. Build the driver first (cargo wdk build --profile release --sign-mode off)." }
 
     $pkg = Join-Path $Out 'pkg'
@@ -206,6 +235,47 @@ function Invoke-Sign {
     }
     Write-Host "Signed: $($files.Name -join ', ')"
     $pkg
+}
+
+# --- Deploying --------------------------------------------------------------
+# Signs the package, copies it with the config's app files, and stages it.
+function Invoke-Deploy {
+    $pkg = Invoke-Sign
+    Wait-Guest
+
+    $stage = Join-Path $Out 'stage'
+    if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
+    $app = Join-Path $stage $Drv.GuestDir
+    New-Item -ItemType Directory -Force -Path $app | Out-Null
+    # bluecaster-driver.exe looks for the package in a driver folder beside it.
+    Copy-Item $pkg (Join-Path $app 'driver') -Recurse
+    if ($Cfg[$Drv.AppDir]) {
+        foreach ($f in $Cfg[$Drv.AppFiles]) {
+            $p = Join-Path (Resolve-FromDriverDir $Cfg[$Drv.AppDir]) $f
+            if (-not (Test-Path $p)) { throw "Missing app file: $p" }
+            Copy-Item $p $app
+        }
+    }
+
+    Write-Step 'Copying to the guest'
+    Invoke-Guest "if (Test-Path $GuestApp) { Remove-Item $GuestApp -Recurse -Force }; New-Item -ItemType Directory -Force $GuestRoot | Out-Null" | Out-Null
+    Copy-ToGuest $app $GuestRoot
+
+    Write-Step 'pnputil /add-driver'
+    $inf = (Get-ChildItem $pkg -Filter '*.inf' | Select-Object -First 1).Name
+    $code = Invoke-Guest "pnputil /add-driver $GuestApp\driver\$inf"
+    if ($code -ne 0) { throw "pnputil failed in the guest ($code)." }
+}
+
+function Assert-CreatedDevice {
+    if (-not $Drv.HardwareId) { throw "The $Driver driver runs on real hardware. Use deploy, then bind an adapter." }
+}
+
+function Show-Device {
+    Invoke-Guest (@'
+$d = @(Get-PnpDevice -PresentOnly -ErrorAction SilentlyContinue | Where-Object { $_.HardwareID -contains '{HWID}' })
+if ($d) { $d | ForEach-Object { "$($_.InstanceId): $($_.Status), problem $($_.Problem)" } } else { 'No {HWID} device.' }
+'@ -replace '{HWID}', $Drv.HardwareId) | Out-Null
 }
 
 # --- Actions ----------------------------------------------------------------
@@ -287,14 +357,14 @@ switch ($Action) {
         Write-Host "VM running:    $running"
         Write-Host "SSH reachable: $ssh"
         if ($ssh) {
-            Invoke-Guest @'
-$svc = Get-Service BlueCasterUsb -ErrorAction SilentlyContinue
+            Invoke-Guest (@'
+$svc = Get-Service {SERVICE} -ErrorAction SilentlyContinue
 "Driver service: " + $(if ($svc) { $svc.Status } else { 'not installed' })
 "Crash dump:     " + $(if (Test-Path C:\Windows\MEMORY.DMP) { 'waiting (vm.ps1 dump)' } else { 'none' })
 "Minidumps:      " + @(Get-ChildItem C:\Windows\Minidump\*.dmp -ErrorAction SilentlyContinue).Count
 "Test signing:   " + [bool](bcdedit /enum '{current}' | Select-String 'testsigning\s+Yes')
-"Verifier:       " + ((verifier /querysettings | Select-String -SimpleMatch 'bluecasterusb.sys') -ne $null)
-'@ | Out-Null
+"Verifier:       " + ((verifier /querysettings | Select-String -SimpleMatch '{MODULE}.sys') -ne $null)
+'@ -replace '{SERVICE}', $Drv.Service -replace '{MODULE}', $Drv.Module) | Out-Null
         }
     }
 
@@ -326,38 +396,51 @@ $svc = Get-Service BlueCasterUsb -ErrorAction SilentlyContinue
     'sign' { Invoke-Sign | Out-Null }
 
     'deploy' {
-        $pkg = Invoke-Sign
-        Wait-Guest
-
-        $stage = Join-Path $Out 'stage'
-        if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
-        $app = Join-Path $stage 'app'
-        New-Item -ItemType Directory -Force -Path $app | Out-Null
-        # bluecaster-driver.exe looks for the package in a driver folder beside it.
-        Copy-Item $pkg (Join-Path $app 'driver') -Recurse
-        if ($Cfg.AppDir) {
-            foreach ($f in $Cfg.AppFiles) {
-                $p = Join-Path $Cfg.AppDir $f
-                if (-not (Test-Path $p)) { throw "Missing app file: $p" }
-                Copy-Item $p $app
-            }
-        }
-
-        Write-Step 'Copying to the guest'
-        Invoke-Guest "if (Test-Path $GuestRoot\app) { Remove-Item $GuestRoot\app -Recurse -Force }; New-Item -ItemType Directory -Force $GuestRoot | Out-Null" | Out-Null
-        Copy-ToGuest $app $GuestRoot
-
-        Write-Step 'pnputil /add-driver'
-        $inf = (Get-ChildItem $pkg -Filter '*.inf' | Select-Object -First 1).Name
-        $code = Invoke-Guest "pnputil /add-driver $GuestRoot\app\driver\$inf"
-        if ($code -ne 0) { throw "pnputil failed in the guest ($code)." }
+        Invoke-Deploy
+        if ($Drv.HardwareId) { Write-Host 'Deployed. Create the device with: install'; break }
         Write-Host ''
         # bluecaster-driver.exe is a windows-subsystem program: PowerShell does
         # not wait for it unless Start-Process -Wait runs it
-        $exe = "Start-Process -Wait -NoNewWindow $GuestRoot\app\bluecaster-driver.exe"
-        Write-Host "Deployed to $GuestRoot\app. Bind an adapter with:" -ForegroundColor Green
+        $exe = "Start-Process -Wait -NoNewWindow $GuestApp\bluecaster-driver.exe"
+        Write-Host "Deployed to $GuestApp. Bind an adapter with:" -ForegroundColor Green
         Write-Host "  .\vm.ps1 run '$exe list'"
         Write-Host "  .\vm.ps1 run '$exe assign,`"<instance-id>`",--method,driver,--out,$GuestRoot\assign.json'"
+    }
+
+    'install' {
+        Assert-CreatedDevice
+        Invoke-Deploy
+        # The same way as for a user: audio-cable creates every cable
+        Write-Step 'Cables'
+        $code = Invoke-Guest (@'
+$tool = '{APP}\audio-cable.exe'
+if (-not (Test-Path $tool)) { throw 'audio-cable.exe is missing: add it to AudioAppFiles in vm.config.psd1.' }
+if (@(& $tool list) -match '^\d+:') { pnputil /add-driver (Get-ChildItem '{APP}\driver\*.inf')[0].FullName /install } else { & $tool add }
+'@ -replace '{APP}', $GuestApp)
+        # 259: every cable has this driver already; 3010: done, but the guest has to restart
+        if ($code -notin 0, 259, 3010) { throw "Installing the driver failed in the guest ($code)." }
+        if ($code -eq 3010) { Write-Host 'The guest needs a restart.' -ForegroundColor Yellow }
+        Show-Device
+    }
+
+    'remove' {
+        Assert-CreatedDevice
+        Wait-Guest
+        Write-Step "Removing $($Drv.HardwareId) and its package"
+        Invoke-Guest (@'
+$tool = '{APP}\audio-cable.exe'
+if (Test-Path $tool) { & $tool remove-all }
+# What the tool left behind; there should be nothing
+$ids = @(Get-PnpDevice -ErrorAction SilentlyContinue | Where-Object { $_.HardwareID -contains '{HWID}' } | ForEach-Object InstanceId)
+foreach ($id in $ids) { "Left: $id"; pnputil /remove-device $id }
+# Windows keeps its records of the devices' children (the private devices),
+# which have the module's name as their enumerator
+$left = @(Get-PnpDevice -ErrorAction SilentlyContinue | Where-Object InstanceId -like '{MODULE}\*' | ForEach-Object InstanceId)
+foreach ($id in $left) { "Left: $id"; pnputil /remove-device $id }
+$infs = @(Get-WindowsDriver -Online | Where-Object { (Split-Path $_.OriginalFileName -Leaf) -eq '{MODULE}.inf' } | ForEach-Object Driver)
+foreach ($inf in $infs) { pnputil /delete-driver $inf }
+'@ -replace '{HWID}', $Drv.HardwareId -replace '{MODULE}', $Drv.Module -replace '{APP}', $GuestApp) | Out-Null
+        Show-Device
     }
 
     'run' {
@@ -370,9 +453,9 @@ $svc = Get-Service BlueCasterUsb -ErrorAction SilentlyContinue
         switch ($mode) {
             'on' {
                 # Standard checks include I/O verification.
-                Invoke-Guest 'verifier /standard /driver bluecasterusb.sys' | Out-Null
+                Invoke-Guest "verifier /standard /driver $($Drv.Module).sys" | Out-Null
                 Restart-Guest
-                Write-Host 'Driver Verifier is on for bluecasterusb.sys.'
+                Write-Host "Driver Verifier is on for $($Drv.Module).sys."
             }
             'off' {
                 Invoke-Guest 'verifier /reset' | Out-Null
@@ -410,12 +493,12 @@ $svc = Get-Service BlueCasterUsb -ErrorAction SilentlyContinue
             break
         }
 
-        $pdbDir = Resolve-FromDriverDir $Cfg.Package
+        $pdbDir = Get-PackageDir
         $sym = "$pdbDir;srv*$($Cfg.SymbolCache)*https://msdl.microsoft.com/download/symbols"
         foreach ($d in Get-ChildItem $dir -Filter '*.dmp' | Sort-Object Length) {
             $log = "$($d.FullName).txt"
             Write-Step "Analyzing $($d.Name)"
-            & $kd -z $d.FullName -y $sym -logo $log -c '.symfix+; .reload; !analyze -v; lmvm bluecasterusb; q' | Out-Null
+            & $kd -z $d.FullName -y $sym -logo $log -c ".reload; !analyze -v; lmvm $($Drv.Module); q" | Out-Null
             Write-Host "  $log"
         }
         Write-Host ''
@@ -425,7 +508,7 @@ $svc = Get-Service BlueCasterUsb -ErrorAction SilentlyContinue
     'kd' {
         if (-not $Cfg.KdnetKey) { throw 'Set KdnetKey in vm.config.psd1 (guest-setup.ps1 -KdnetHostIp prints it).' }
         $kd = if ($Cfg.Kd) { $Cfg.Kd } else { (Get-Command kd.exe -ErrorAction Stop).Source }
-        $pdbDir = Resolve-FromDriverDir $Cfg.Package
+        $pdbDir = Get-PackageDir
         & $kd -k "net:port=$($Cfg.KdnetPort),key=$($Cfg.KdnetKey)" -y "$pdbDir;srv*$($Cfg.SymbolCache)*https://msdl.microsoft.com/download/symbols"
     }
 }

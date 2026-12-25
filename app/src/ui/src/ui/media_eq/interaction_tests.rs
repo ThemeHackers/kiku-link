@@ -73,7 +73,7 @@ fn focus_field(h: &mut Harness, cx: &mut TestAppContext, w: AnyWindowHandle, e: 
 /// Selects everything in the focused field and types `text` over it
 fn type_over(h: &mut Harness, cx: &mut TestAppContext, w: AnyWindowHandle, text: &str) {
     h.on(cx, w, |window, cx| {
-        window.press("ctrl-a", cx);
+        window.press("secondary-a", cx);
         window.input(text, cx);
     });
 }
@@ -510,4 +510,96 @@ fn the_switch_turns_it_on_with_the_ten_default_points(cx: &mut TestAppContext) {
     h.on(cx, w, |window, cx| window.click("eq-enable", cx));
     assert_eq!(h.last_saved()["media_eq"]["enabled"], false);
     assert_eq!(saved_bands(&h).len(), 10);
+}
+
+// ---- presets ------------------------------------------------------------------
+
+fn preset(name: &str, gain: f32) -> Value {
+    json!({"name": name, "bands": [{"frequency": 1000.0, "gain": gain, "q": 1.0, "band_type": "Peaking"}]})
+}
+
+/// The editor of a streaming device's EQ (one peak of 3 dB), the core with
+/// `presets` saved
+fn open_with_presets(cx: &mut TestAppContext, presets: Value) -> (Harness, AnyWindowHandle, Entity<MediaEqEditor>) {
+    let eq = json!({"enabled": true, "bands": preset("", 3.0)["bands"]});
+    let mut h = Harness::start(cx, state(eq, true));
+    h.answer("media_eq.presets", crate::testing::Answer::Ok(presets));
+    let (window, editor) = h.open(cx, |window, cx| cx.new(|cx| MediaEqEditor::new(ADDR.to_owned(), window, cx)));
+    (h, window, editor)
+}
+
+fn typed_name(e: &Entity<MediaEqEditor>, cx: &TestAppContext) -> String {
+    cx.read(|cx| e.read(cx).preset_input.read(cx).value().to_string())
+}
+
+/// The preset the list shows as chosen
+fn in_use(e: &Entity<MediaEqEditor>, cx: &TestAppContext) -> Option<String> {
+    cx.read(|cx| {
+        let e = e.read(cx);
+        preset_in_use(&e.presets, &e.last_preset, &e.eq(cx).bands).map(|p| p.name.clone())
+    })
+}
+
+#[gpui_kit::test]
+fn choosing_a_preset_saves_its_points_for_the_device(cx: &mut TestAppContext) {
+    let (mut h, w, e) = open_with_presets(cx, json!([preset("Music", 3.0), preset("Games", 6.0)]));
+    // The device's curve is a preset's: shown, its name ready to save again
+    assert_eq!((in_use(&e, cx).as_deref(), typed_name(&e, cx).as_str()), (Some("Music"), "Music"));
+    h.on(cx, w, |window, cx| window.click("eq-preset", cx));
+    let choices = entries(&mut h, cx, w, "choice");
+    assert_eq!(choices.len(), 2);
+    h.on(cx, w, |window, cx| click_at(window, choices[1].0, cx));
+    // One profile.save, as any change of the points; nothing else restarts
+    assert_eq!(saves(&h), 1);
+    assert_eq!(saved_bands(&h)[0].gain, 6.0);
+    assert_eq!(h.last_saved()["media_eq"]["enabled"], true);
+    assert!(!h.methods().iter().any(|m| m.starts_with("stream.")));
+    assert_eq!((in_use(&e, cx).as_deref(), typed_name(&e, cx).as_str()), (Some("Games"), "Games"));
+    // A point moved: no preset's curve any more, nothing to delete
+    let p = point_at(&e, cx, 0);
+    h.on(cx, w, |window, cx| {
+        click_at(window, p, cx);
+        window.press("up", cx);
+    });
+    assert_eq!((saved_bands(&h)[0].gain, in_use(&e, cx)), (6.5, None));
+    h.on(cx, w, |window, cx| window.click("eq-preset-delete", cx));
+    assert!(h.calls("media_eq.preset_delete").is_empty());
+}
+
+#[gpui_kit::test]
+fn the_curve_is_saved_under_a_name_and_deleted(cx: &mut TestAppContext) {
+    let (mut h, w, e) = open_with_presets(cx, json!([]));
+    // No name, nothing saved
+    h.on(cx, w, |window, cx| window.click("eq-preset-save", cx));
+    assert!(h.calls("media_eq.preset_save").is_empty());
+    let input = cx.read(|cx| e.read(cx).preset_input.clone());
+    h.on(cx, w, |window, cx| input.update(cx, |s, cx| s.focus(window, cx)));
+    h.type_text(cx, w, " Music ");
+    h.answer("media_eq.preset_save", crate::testing::Answer::Ok(json!([preset("Music", 3.0)])));
+    h.on(cx, w, |window, cx| window.click("eq-preset-save", cx));
+    let sent = h.calls("media_eq.preset_save");
+    assert_eq!(sent.len(), 1);
+    assert_eq!((&sent[0]["name"], &sent[0]["bands"]), (&json!("Music"), &preset("", 3.0)["bands"]));
+    assert_eq!((in_use(&e, cx).as_deref(), typed_name(&e, cx).as_str()), (Some("Music"), "Music"));
+    // The device's own EQ is not saved again for it
+    assert_eq!(saves(&h), 0);
+    // Deleted: the curve stays the device's
+    h.answer("media_eq.preset_delete", crate::testing::Answer::Ok(json!([])));
+    h.on(cx, w, |window, cx| window.click("eq-preset-delete", cx));
+    assert_eq!(h.calls("media_eq.preset_delete")[0]["name"], "Music");
+    assert_eq!((in_use(&e, cx), typed_name(&e, cx).as_str()), (None, ""));
+    assert_eq!((saves(&h), cx.read(|cx| e.read(cx).eq(cx).bands[0].gain)), (0, 3.0));
+}
+
+#[gpui_kit::test]
+fn a_preset_that_cannot_be_saved_says_so_and_keeps_the_name(cx: &mut TestAppContext) {
+    let (mut h, w, e) = open_with_presets(cx, json!([]));
+    let input = cx.read(|cx| e.read(cx).preset_input.clone());
+    h.on(cx, w, |window, cx| input.update(cx, |s, cx| s.focus(window, cx)));
+    h.type_text(cx, w, "Music");
+    h.answer("media_eq.preset_save", crate::testing::Answer::Err("media_eq.preset_save_failed".into()));
+    h.key(cx, w, "enter");
+    assert_eq!(h.calls("media_eq.preset_save").len(), 1);
+    assert!(cx.read(|cx| app::state(cx).read(cx).notice.is_some()));
+    assert_eq!((in_use(&e, cx), typed_name(&e, cx).as_str()), (None, "Music"));
 }

@@ -90,6 +90,8 @@ fn earbuds_with_noise_control_show_the_rows(cx: &mut TestAppContext) {
     assert!(shows(&mut h, cx, w, "key-noise_off"));
 }
 
+// No key is recorded on other systems yet (os/portable/hotkey.rs)
+#[cfg(windows)]
 #[gpui_kit::test]
 fn a_row_records_the_shortcut_pressed(cx: &mut TestAppContext) {
     let (mut h, w, view) = open(cx, json!({"resync": "ctrl+alt+r"}));
@@ -108,6 +110,8 @@ fn a_row_records_the_shortcut_pressed(cx: &mut TestAppContext) {
 /// The press comes from the test, not the keyboard: no VK_NUMPAD* key is
 /// held, so a digit is the one above the letters and a "+" no key at all
 /// (the numpad's own keys: shortcut_keys' tests)
+// No key is recorded on other systems yet (os/portable/hotkey.rs)
+#[cfg(windows)]
 #[gpui_kit::test]
 fn a_digit_from_the_main_keyboard_stays_a_digit(cx: &mut TestAppContext) {
     let (mut h, w, view) = open(cx, json!({"resync": "ctrl+alt+num1"}));
@@ -168,4 +172,21 @@ fn the_update_notice_opens_the_updates_tab_of_a_new_settings(cx: &mut TestAppCon
     let (_, view) = h.open_sized(cx, (1000., 1400.), |window, cx| cx.new(|cx| Settings::new(window, cx)));
     h.settle(cx);
     assert_eq!(tab(&view, cx), Tab::Updates);
+}
+
+/// Without a tray, start with the system and shortcut keys: no row for them
+#[gpui_kit::test]
+fn a_system_without_a_tray_shows_no_tray_settings(cx: &mut TestAppContext) {
+    use crate::offers::Offers;
+    let (mut h, w, view) = open(cx, json!({}));
+    let rows = ["start-with-windows", "start-minimized", "minimize-to-tray", "flyout-from"];
+    for (offers, there) in [(Offers::WINDOWS, true), (Offers::PORTABLE, false)] {
+        cx.update(|cx| host::set_offers(offers, cx));
+        select(&mut h, cx, &view, Tab::Advanced);
+        select(&mut h, cx, &view, Tab::General);
+        for id in rows {
+            assert_eq!(shows(&mut h, cx, w, id), there, "{id}");
+        }
+        assert!(shows(&mut h, cx, w, "notify-connected"));
+    }
 }

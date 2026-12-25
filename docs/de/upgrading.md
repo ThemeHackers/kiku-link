@@ -8,7 +8,7 @@ nav_order: 1.5
 # Umstieg von früheren Versionen
 {: .no_toc }
 
-Was sich beim Update von einer älteren Version ändert und wie sich frühere Versionen verhalten haben. Neue Nutzer können diese Seite überspringen.
+Neue Nutzer können diese Seite überspringen.
 
 ## Inhalt
 {: .no_toc .text-delta }
@@ -24,7 +24,6 @@ Führen Sie das Installationsprogramm über v1 aus. Profile, Kopfhörer-Kopplung
 
 - Die Seite **Bereit zur Installation** nennt die früheren Versionen, die zuerst deinstalliert werden (v1 oder eine beliebige 2.0.x).
 - Läuft v1 noch, fordert das Installationsprogramm Sie auf, es zu schließen.
-- Das Installationsprogramm deinstalliert v1, behält aber den Einstellungsordner.
 - Ein Adapter, der bereits WinUSB hat (über Zadig), behält es.
 - War **Mit Windows starten** eingeschaltet, startet Windows jetzt die neue Version.
 - Beim ersten Start kopiert v2 die Einstellungen von v1 nach `%APPDATA%\BlueCaster\backup\v1\`, bevor es sie einliest.
@@ -88,7 +87,7 @@ v2 liest die Verbindungsschlüssel, die v1 gespeichert hat. Mit v1 gekoppelte Ko
 - **Grado GW100x**: 1.0.9 hatte keinen aptX-Adaptive-Encoder und sendete klassisches aptX.
 - **LHDC V5**: zuerst bei 1000 kbps / 192 kHz unter v1.1.1-beta.1 bestätigt ([#50](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/50)). v2 verwendet denselben Encoder.
 - **aptX Adaptive**: zuerst an EarFun Air Pro 4+ bei 48 kHz unter 2.0.2-beta.6 bestätigt ([#86](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/86)).
-- **OPPO Enco Free4**: Die einmalige Hi-Res-Anforderung aus 2.0.2-beta.18 ist an diesen Ohrhörern noch nicht bestätigt.
+- **OPPO Enco Free4**: Die Hi-Res-Anforderung wurde zuerst mit 2.0.2-beta.17 bestätigt (LHDC V5 mit 1000 kbps / 192 kHz). Seit 2.0.2-beta.18 fordert BlueCaster Hi-Res nur noch einmal an statt bei jeder Verbindung.
 - **Huawei FreeBuds Pro 4**: boten unter 1.0.16 nur SBC und AAC an. Neuere Versionen schalten sie in den Modus „Klangqualität zuerst“, wenn LDAC gewählt ist.
 - **Huawei FreeBuds Neo**: boten unter 2.0.1 nur SBC und AAC an. LDAC funktioniert seit 2.0.2-beta.13.
 - **EDIFIER W820NB**: LDAC schlug unter 1.0.16 fehl. Eine Korrektur kam mit 1.0.17, ist aber noch nicht bestätigt.
@@ -106,8 +105,6 @@ Alle sind im aktuellen Release behoben:
 - Vor 2.0.2 hielt Trennen die Verbindung, sodass sich die Kopfhörer nicht mit einem Smartphone verbinden konnten.
 
 ### Was hinter den Berichten steckte {#reports}
-
-Alle bisherigen Berichte zur Funkverbindung, gruppiert nach der Ursache, die sich am Ende herausstellte.
 
 | Ursache | Berichte | Beispiele |
 |:--|:--|:--|

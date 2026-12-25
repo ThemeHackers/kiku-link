@@ -1,0 +1,3 @@
+# The key files' bytes as they are on disk: never converted at checkout
+*.tlv -text
+*.descriptor -text

@@ -1,0 +1,11 @@
+{
+  "description": "The PC sends the keyboard lights Num Lock and Scroll Lock (bluecaster-core --hid-leds 5), then gets some input",
+  "steps": [
+    {"do": "start_role", "role": "hid"},
+    {"do": "connect", "connect_timeout": 30},
+    {"wait": "output_report", "match": {"hex": "01 05", "lights": ["num_lock", "scroll_lock"]}, "timeout": 10},
+    {"sleep": 1},
+    {"do": "type", "text": "abc"},
+    {"do": "mouse_move", "dx": 5, "dy": 5}
+  ]
+}

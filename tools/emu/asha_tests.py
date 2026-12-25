@@ -2,7 +2,7 @@
 
 Each case runs bluecaster-core.exe --cli --asha with the test tone (1 kHz
 left, 1.5 kHz right) against emulated hearing aids. The command line starts
-the same sessions the window does (crates/core asha_stream.rs, and the
+the same sessions the window does (crates/app/core asha_stream.rs, and the
 hearing aid beside an A2DP stream of asha.rs):
   asha-pair     emu_asha.py --layout pair: left and right of a pair; the
                 session is given the left one and finds the right one

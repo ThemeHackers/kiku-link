@@ -35,9 +35,9 @@ cd BlueCaster
 pwsh ./build.ps1
 ```
 
-也可以在资源管理器中双击 `build.bat`。`build.bat` 会运行 `build.ps1`，并在结束时等待按键。`build.bat -Test` 会把开关传给脚本。
+也可以在资源管理器中双击 `build.bat`。`build.bat` 会运行 `build.ps1`，并把开关传给它（`build.bat -Test`）。不带开关运行时，控制台窗口会保持打开，直到你按下任意键。
 
-`build.ps1` 先检查 Rust 和子模块是否齐全，然后把三个程序构建到 `target/release/`：
+`build.ps1` 把三个程序构建到 `target/release/`：
 
 | 程序 | 作用 |
 |:--------|:-----|
@@ -48,12 +48,12 @@ pwsh ./build.ps1
 {: .note }
 请将这三个程序放在同一个文件夹中。
 
-### 开关
+### 开关 {#switches}
 
 | 开关 | 作用 |
 |:-------|:-------|
 | `-Debug` | 开发配置，`target/debug/` |
-| `-Test` | 同时运行[测试](#tests)中的检查 |
+| `-Test` | 同时运行[测试](#tests)中的检查，`check_layers.py` 除外 |
 | `-Decoder` | 同时构建解码工具 |
 | `-Emu` | 同时运行[模拟器测试](#emu)；`-Emu -Codecs sbc,ldac` 只测试这些编解码器 |
 | `-Release -Arch x64` 或 `-Release -Arch arm64` | 仅运行发布脚本，请参阅[发布包](#release-packages) |
@@ -64,7 +64,24 @@ pwsh ./build.ps1
 cargo build --release -p bluecaster-core-exe -p bluecaster-driver -p bluecaster-ui
 ```
 
-## 如果克隆时没有使用 `--recursive`
+## 在 Linux 上构建 {#linux}
+
+在 Linux 上可以构建命令行程序 `bluecaster-core` 及其辅助程序 `bluecaster-hci-open`。Linux 上没有窗口。在 Ubuntu 24.04 或 Debian 上，先安装所需的软件包，再构建：
+
+```bash
+sudo apt install build-essential cmake pkg-config libpipewire-0.3-dev libclang-dev
+cargo build --release -p bluecaster-core-exe -p bluecaster-hci-open
+```
+
+捕获声音的测试还需要 `pipewire`、`pipewire-bin` 和 `wireplumber` 软件包。这些测试在自己的 PipeWire 会话中运行，与桌面的会话相互独立：
+
+```bash
+python3 tools/emu/pipewire_session.py cargo test -p audio-capture --test pipewire -- --test-threads 1
+```
+
+使用 `target/release/bluecaster-core --cli` 启动程序。如何设置适配器的访问权限、如何选择要发送的声音，请参阅[安装与设置](setup#linux)。
+
+## 如果克隆时没有使用 `--recursive` {#if-you-already-cloned-without---recursive}
 
 ```bash
 git submodule update --init --recursive
@@ -82,13 +99,26 @@ BlueCaster/
 │   │   ├── core/           bluecaster-core.exe: resident core, tray, IPC server, --cli
 │   │   ├── ui/             bluecaster.exe: the window and the tray flyout (GPUI)
 │   │   ├── driver/         bluecaster-driver.exe: WinUSB assign / restore (elevated)
-│   │   └── crates/         Libraries: btstack-sys, hci-transport, bt-host, codec, the codec -sys crates,
-│   │                       pipeline, audio-capture, win-sys, core (bluecaster-core), ipc, le-audio, lc3-sys,
-│   │                       aptx-adaptive (aptX Adaptive encoder), ui-model and ui-host (the window's logic)
+│   │   └── hci-open/       bluecaster-hci-open: takes over a controller from the kernel (Linux)
 │   ├── lang/               Localization (en.json is the source; tools/check_lang.py checks the others)
 │   └── resources/          Icon and manifest
+├── crates/                 Libraries, one folder per layer
+│   ├── audio/              audio-capture, audio-render, audio-devices, audio-driver-proto, pcm-link, resample, test-signal
+│   ├── codecs/             codec, codec-api, codec-sbc … codec-g722, a2dp-caps, a2dp-sink, aptx-adaptive (aptX Adaptive encoder), le-game-codec,
+│   │                       sbc-voice-sys and the encoders' -sys crates
+│   ├── processing/         pipeline, media-queue, le-stream, multi-output, chain-api, spatial-matrix, dsp, speaker-layout
+│   ├── profiles/           le-audio, auracast, voice-link, lan-audio, hid-types, hid-input, input-helper, link-api, vendor-control
+│   ├── stack/              bt-api, bt-config, bt-store, bt-host, btstack-sys, bt-stack-host, bt-stack, bt-engine, bt-proto
+│   ├── transport/          bt-hci, bt-chips, hci-transport, driver-proto, driver-logic, driver-info, hci-open-proto, hci-socket-sys
+│   ├── platform/           win-sys, mac-sys, os-api, os-host, ipc, service-trust, session-host, extern-version
+│   ├── app/                core (bluecaster-core), ui-model and ui-host (the window's logic)
+│   └── vendored/           nusb, gpui-pre-windows, accesskit-windows (patched third-party crates)
 ├── Cargo.toml              Cargo workspace
+├── drivers/                BlueCaster's own Windows drivers, in development, each a separate workspace
+│   ├── bluecaster-usb/     USB driver for the Bluetooth adapter
+│   └── bluecaster-audio/   Virtual audio cable
 ├── installer/              Release script, Inno Setup script, updater notes (installer/README.md)
+├── packaging/              Linux: udev rule and scripts for adapter access
 ├── compat/                 MSVC compatibility headers for the AOSP code
 ├── docs/                   Documentation (this site)
 ├── extern/                 Third-party C libraries (git submodules)
@@ -102,7 +132,12 @@ BlueCaster/
 └── tools/
     ├── a2dp_decode/        bluecaster_decode: checks / decodes the media stream in an HCI capture (.pklg)
     ├── emu/                End-to-end test against a virtual Bluetooth sink (Python)
-    └── linux_sink/         bluecaster_sink: measuring A2DP receiver on Linux (Python, Bumble)
+    ├── linux_sink/         bluecaster_sink: measuring A2DP receiver on Linux (Python, Bumble)
+    ├── nrf5340-hci/        Firmware that turns an nRF5340 DK into an adapter for Auracast
+    ├── sign-update/        Signs the installer for in-app updates
+    ├── ui-shot/            Takes screenshots of the window's screens
+    ├── check_lang.py       Checks the language files
+    └── check_layers.py     Checks the dependencies between the crate layers
 ```
 
 ## 测试 {#tests}
@@ -112,11 +147,12 @@ cargo fmt --all --check
 cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 python tools/check_lang.py
+python tools/check_layers.py
 ```
 
 `cargo test --workspace` 也会测试窗口。各页面的规则、翻译和格式化都在 `ui-model` 中，无需打开窗口即可运行。
 
-### 在没有核心和适配器的情况下查看页面
+### 在没有核心和适配器的情况下查看页面 {#screens-without-a-core-or-an-adapter}
 
 设置以下环境变量后启动 `bluecaster.exe`：
 
@@ -147,8 +183,7 @@ pwsh installer/build-release.ps1 -Arch x64
 
 `tools/emu` 在同一台 PC 上把 BlueCaster 的每种编解码器串流到虚拟蓝牙接收端，无需适配器或耳机。
 
-- 只能在 Windows 上运行。
-- 需要 **Python 3.11 或更高版本**。
+- 可在 Windows、Linux 和 macOS 上运行。以下命令适用于 Windows。在 Linux 和 macOS 上，CI 只运行 SBC 用例。
 - 构建解码工具需要 **CMake**（随 Visual Studio 附带）。
 
 ```bash
@@ -160,11 +195,20 @@ python tools/emu/run_test.py                        # every codec and negotiatio
 python tools/emu/run_test.py --jobs 8               # same, but 8 cases at a time
 ```
 
-### 工作原理
+### 工作原理 {#how-it-works}
+
+```mermaid
+flowchart LR
+    subgraph emu["emu_sink.py (Bumble)"]
+        c1["虚拟控制器 1"] <-->|"进程内链路"| c2["虚拟控制器 2"]
+        c2 <--> sink["A2DP 接收端"]
+    end
+    core["bluecaster-core.exe<br>--cli"] <-->|"H4 over TCP<br>(127.0.0.1)"| c1
+    core -->|"bluecaster.pklg"| dec["bluecaster_decode"]
+    sink -->|"sink.pklg"| dec
+```
 
 1. `emu_sink.py` 在进程内链路上运行两个 [Bumble](https://github.com/google/bumble) 虚拟控制器。
-   - BlueCaster 通过 H4 over TCP（`127.0.0.1`）连接其中一个控制器。
-   - Bumble A2DP 接收端使用另一个控制器，并记录自身的 HCI 通信。
    - 该接收端提供 SBC（支持 SBC XQ）、AAC、aptX、aptX HD、aptX LL、LDAC、LHDC V5、FastStream、Opus、Opus 05、aptX Adaptive 和 SSC。
 2. `run_test.py` 针对每种编解码器，使用开发选项运行 `bluecaster-core.exe --cli`：
    - `--hci-tcp`：使用虚拟控制器代替 WinUSB
@@ -174,7 +218,7 @@ python tools/emu/run_test.py --jobs 8               # same, but 8 cases at a tim
    - 环境变量 `BLUECASTER_CONFIG_DIR` 让 BlueCaster 使用单独的设置文件夹，因此与虚拟接收端配对不会影响你真实的链接密钥。
 3. 随后用 `bluecaster_decode` 检查两份 HCI 捕获（接收端一侧使用 `--received`）。
 
-### 通过条件
+### 通过条件 {#when-a-codec-passes}
 
 满足以下所有条件，该编解码器才算通过测试：
 
@@ -183,15 +227,23 @@ python tools/emu/run_test.py --jobs 8               # same, but 8 cases at a tim
 - 接收端收到了 BlueCaster 发送的每个媒体数据包和帧，并且至少发送了所请求音频时长的 90%
 - 两端解码后的音频完全相同，并且与测试音一致（LDAC、LHDC V5 和 aptX Adaptive 除外，因为它们没有开源解码器）
 
-### 选项
+### 选项 {#options}
 
 | 选项 | 说明 |
 |:-------|:------------|
 | `--codecs sbc aac ...` | 只测试这些编解码器（`sbc sbcxq aac aptx aptxhd aptxll ldac lhdcv5 faststream opus opus05`）或协商用例（采样率、低 bitpool、SBC 帧配置、aptX Adaptive、SSC 等；`-h` 会列出它们）；默认：全部 |
 | `--le-audio [case ...]` | 改为运行 LE Audio 用例（默认：全部） |
 | `--auracast [case ...]` | 改为运行 Auracast 用例（默认：全部） |
-| `--scan [case ...]` | 改为运行设备扫描用例（`eir`、`name-request`） |
-| `--link [case ...]` | 改为运行链路用例（`disconnect`、`device-link`、`device-a2dp`、`device-stream`、`restart-on-link`） |
+| `--scan [case ...]` | 改为运行设备扫描用例（`eir`、`name-request`、`le-audio`） |
+| `--sink [case ...]` | 改为运行 A2DP 接收工具用例：模拟手机向 BlueCaster 重放每种编解码器的流；此外还测试音量、同时向耳机串流，以及从 BlueCaster 到 BlueCaster 的串流 |
+| `--link [case ...]` | 改为运行链路用例（断开连接、重新连接、由设备发起的连接；`-h` 会列出它们） |
+| `--voice [case ...]` | 改为运行耳机麦克风用例（HFP） |
+| `--le-pairing [case ...]` | 改为运行同一设备同时通过 LE 和经典蓝牙配对的用例 |
+| `--multi [case ...]` | 改为运行使用多副耳机的用例 |
+| `--asha [case ...]` | 改为运行助听器用例 |
+| `--hid [case ...]` | 改为运行键盘和鼠标用例 |
+| `--peer [case ...]` | 改为运行[调试对端](../debug-peer)用例 |
+| `--jobs <n>` | 同时运行的用例数（默认 1） |
 | `--duration <s>` | 每种编解码器的串流秒数（默认 5） |
 | `--max-packet <bytes>` | 传递给 BlueCaster（最大媒体数据包大小，请参阅[使用方法](usage)） |
 | `--bluecaster <exe>` | 要测试的核心（默认 `target/release/bluecaster-core.exe`） |
@@ -200,7 +252,7 @@ python tools/emu/run_test.py --jobs 8               # same, but 8 cases at a tim
 | `--base-port <port>` | 第一个 TCP 端口（默认 9101；LE Audio 用例使用 +100）；同时运行多个测试时请更改此端口 |
 | `--out <dir>` | 输出文件夹（默认 `tools/emu/out`） |
 
-### 结果
+### 结果 {#results}
 
 - 每种编解码器的捕获文件（`bluecaster.pklg`、`sink.pklg`）、日志、`bluecaster_decode` 报告和解码后的 WAV 文件都保存在 `tools/emu/out/<codec>/` 中。
 - 所有编解码器都通过时，退出代码为 0。
@@ -210,7 +262,7 @@ python tools/emu/run_test.py --jobs 8               # same, but 8 cases at a tim
 
 Bumble 软件包仅为测试工具，不属于 BlueCaster（请参阅 THIRD_PARTY_LICENSES.md）。
 
-### Linux 接收器（emu_vhci.py）
+### Linux 接收器（emu_vhci.py） {#linux-receiver-emu_vhcipy}
 
 `emu_vhci.py` 为 Linux 蓝牙堆栈做同样的事。
 
@@ -221,8 +273,7 @@ Bumble 软件包仅为测试工具，不属于 BlueCaster（请参阅 THIRD_PART
 
 ## 依赖项 {#dependencies}
 
-- C 库以 git 子模块形式引入。
-- Rust crate 由 Cargo 获取。版本固定在 `Cargo.lock` 中，`cargo deny check` 会检查它们的许可证。
+Rust crate 由 Cargo 获取。版本固定在 `Cargo.lock` 中，`cargo deny check` 会检查它们的许可证。
 
 | 库 | 方式 | 固定版本 | 许可证 |
 |:--------|:-------|:---------------|:--------|

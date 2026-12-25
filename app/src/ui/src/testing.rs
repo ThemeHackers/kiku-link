@@ -340,7 +340,7 @@ impl Harness {
         r
     }
 
-    /// Presses a key ("backspace", "ctrl-a", "enter") as the platform delivers
+    /// Presses a key ("backspace", "secondary-a", "enter") as the platform delivers
     /// it: the next frame is drawn only after what the key changed reached
     /// the views. gpui-kit's `press` and `input` draw a frame right after the
     /// key, before that; a view that puts its state back into a field while

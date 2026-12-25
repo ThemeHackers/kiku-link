@@ -1,6 +1,5 @@
-//! Share with Windows (developer mode, Intel and MediaTek adapters on
-//! WinUSB, or on BlueCaster's own driver while it is on): on or
-//! off, the adapter, the BLE peripherals Windows may use on it (found by a
+//! Share with Windows (developer mode, adapters on WinUSB, or on
+//! BlueCaster's own driver while it is on): on or off, the adapter, the BLE peripherals Windows may use on it (found by a
 //! scan, or typed), and where the shared radio is. On Tools > Peripherals,
 //! beside BlueCaster's own keyboards and mice. The rules are in
 //! ui_model::view::shared_radio.

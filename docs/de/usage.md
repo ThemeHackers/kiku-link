@@ -18,25 +18,22 @@ nav_order: 2
 
 ## Das Fenster
 
-Das Fenster zeigt Ihre Geräte, und Sie wählen dort deren Codecs und Einstellungen. Starten Sie **BlueCaster** über das Startmenü oder mit `bluecaster.exe`.
+Starten Sie **BlueCaster** über das Startmenü oder mit `bluecaster.exe`.
 
-- Das Menü links führt zu den Seiten: Start, Codecs, Audiogeräte, Adapter, Diagnose, Einstellungen und Info. In einem schmalen Fenster zeigt das Menü nur Symbole.
-- Der Entwicklermodus fügt weitere Seiten hinzu (siehe [Erweiterte Funktionen und Entwicklermodus](advanced)).
+Der Entwicklermodus fügt weitere Seiten hinzu (siehe [Erweiterte Funktionen und Entwicklermodus](advanced)).
 
 {: .note }
-Wenn Sie das Fenster schließen, endet das Streaming nicht. Das Fenster ist nur eine Ansicht von `bluecaster-core.exe`, das im Hintergrund weiterläuft (siehe [Infobereich und Flyout](#tray)).
+Schließen Sie das Fenster, läuft BlueCaster in der Standardeinstellung im Infobereich weiter und streamt weiter (siehe [Minimieren und Schließen](#tray-minimize)). Das Fenster ist nur eine Ansicht von `bluecaster-core.exe`.
 
 ### Start {#home}
 
-Start zeigt für jedes gespeicherte Audiogerät eine Karte mit Zustand und Akkustand. Die Karte des verbundenen Geräts bietet zusätzlich alles, was Sie beim Hören brauchen.
+Start zeigt für jedes gespeicherte Audiogerät eine Karte mit Zustand und Akkustand.
 
 - **Verbinden** / **Trennen**: Es kann immer nur ein Gerät verbunden sein. **Verbinden** bei einem anderen Gerät wechselt zu diesem Gerät.
 - **Lautstärke**: die Lautstärke der Kopfhörer (siehe [Lautstärke](#volume)). Ein Klick auf den Lautsprecher schaltet stumm oder hebt die Stummschaltung auf.
-- **Codec**: der verwendete Codec und seine Bitrate, als Liste.
-  - Mit der Liste wechseln Sie schnell, etwa zwischen einem Codec für Spiele und einem für Musik. Das Gerät verbindet sich mit dem neuen Codec neu.
+- **Codec**: Hier wechseln Sie schnell den Codec, etwa zwischen einem für Spiele und einem für Musik. Das Gerät verbindet sich mit dem neuen Codec neu.
   - Wenn Sie einen Codec wählen, wird die automatische Auswahl ausgeschaltet. Unter Codecs schalten Sie sie wieder ein.
   - Wird ein anderer als der gewählte Codec verwendet, nennt die Codec-Zeile kurz den Grund, z. B. **aptX Adaptive (Opus nicht unterstützt)**. Danach bleibt ein Warnzeichen. Fahren Sie mit der Maus darüber, um den Grund zu sehen.
-- **Verbindungsqualität**: ein kleines Diagramm, während das Gerät streamt.
 - **Ohrhörer-Einstellungen** (experimentell; nur im Entwicklermodus, bis die Funktion mit echten Ohrhörern getestet ist): Die Einstellungen Ihres Modells erscheinen einige Sekunden nach Beginn des Streamings.
   - Der Akku jedes Ohrhörers und des Etuis.
   - Schaltflächen unter dem Kopfhörersymbol (auch in der Seitenleiste und im Flyout des Infobereichs):
@@ -47,19 +44,14 @@ Start zeigt für jedes gespeicherte Audiogerät eine Karte mit Zustand und Akkus
   - Ohrhörer von SoundPEATS, EarFun, UGREEN, 1MORE, Moondrop, Technics, Shokz, Baseus und Haylou kann BlueCaster an ihrem Antwortverhalten erkennen. Wenn die Geräuschkontrolle nicht erscheint, stellen Sie den Hersteller unter [Hersteller](advanced#developer-vendors) auf **Immer**, und verbinden Sie die Ohrhörer dann neu.
   - BlueCaster findet QCY-Ohrhörer über Bluetooth LE. Dafür muss LE Audio oder die Hörgeräte-Funktion eingeschaltet sein.
   - Steuert eine andere App auf diesem PC die Ohrhörer über BlueCaster, zeigen diese Einstellungen die Werte, die in dieser App eingestellt sind. Ändern Sie die Werte in dieser App. Sobald diese App geschlossen wird, übernimmt BlueCaster wieder.
-- **Fehler** zeigen ihre Ursache und, falls vorhanden, eine Schaltfläche, die das Problem behebt (**Durch WinUSB-Treiber ersetzen**, **Bluetooth neu starten**, **Erneut versuchen**, ...).
-- **Hinweise** über den Karten, bis Sie sie schließen: In Windows ist ein anderer Bluetooth-Adapter aktiv, oder OPPO-Ohrhörer haben Hi-Res eingeschaltet (siehe [OPPO Hi-Res](#oppo-hi-res)).
-
-Die Seitenleiste zeigt dieselben Informationen auf jeder Seite für jedes Gerät, das Flyout im Infobereich für das verbundene Gerät.
 
 ### Codecs {#codecs}
 
-Unter Codecs legen Sie fest, welchen Codec jedes Gerät verwendet und mit welchen Einstellungen. Die Standardwerte liefern den besten Klang: Die meisten Geräte brauchen nur **Automatisch**.
+Die Standardwerte liefern den besten Klang: Die meisten Geräte brauchen nur **Automatisch**.
 
 #### Codec-Karten {#codec-cards}
 
 - Jedes gespeicherte Audiogerät hat einen eigenen Abschnitt mit Codec-Karten, die mit der höchsten Klangqualität zuerst, sofern Sie sie nicht selbst anordnen.
-- Jede Karte hat drei Balken: Klangqualität, niedrige Latenz und Stabilität.
 - **Nur unterstützte Codecs anzeigen** (standardmäßig eingeschaltet) blendet die Codecs aus, die ein Gerät bei seiner letzten Verbindung nicht angeboten hat. Schalten Sie den Schalter aus, um auch die Karten mit der Markierung **Nicht unterstützt** zu sehen.
 - Ein Gerät, das noch nie verbunden war (etwa eines aus Windows übernommenes), zeigt nur **SBC**, das jedes Bluetooth-Audiogerät hat, und einen eventuell dafür gewählten Codec.
 - Ohrhörer von Huawei und Honor behalten ihre Karte **LDAC** mit der Markierung **Unbestätigt**, bis sie LDAC aufführen. Diese Ohrhörer führen LDAC womöglich erst auf, wenn Sie es gewählt haben.
@@ -72,17 +64,14 @@ Unter Codecs legen Sie fest, welchen Codec jedes Gerät verwendet und mit welche
 
 - Jedes Gerät verwendet den Codec mit der höchsten Qualität, den es unterstützt, in dieser Reihenfolge: LHDC V5 > LDAC > aptX Adaptive > Opus > aptX HD > aptX > aptX LL > AAC > SBC XQ > SBC.
 - Die automatische Auswahl verwendet die Standardeinstellungen: hohe Qualität, 24 Bit, wo der Codec das unterstützt, und 48 kHz (oder eine andere Rate, die das Gerät aufführt, zuerst 44,1 kHz).
-- Hervorgehoben ist der verwendete Codec bzw. der, den die automatische Auswahl nehmen wird.
-- Ein Klick auf eine Karte fragt, ob die automatische Auswahl ausgeschaltet werden soll. Die Karten lassen sich trotzdem ziehen (siehe [Codec-Reihenfolge](#codec-order)).
 - Solange die automatische Auswahl eingeschaltet ist, bleibt der für jedes Gerät gewählte Codec für später gespeichert.
 
 #### Codec wählen {#choosing-a-codec}
 
 Bei ausgeschalteter automatischer Auswahl wählen Sie mit einem Klick auf eine Karte den Codec dieses Geräts.
 
-- Die Wahl wird sofort gespeichert, und ein streamendes Gerät verbindet sich mit dem neuen Codec neu. Die nächste Wahl wartet, bis das Gerät wieder verbunden ist.
+- Ein streamendes Gerät verbindet sich mit dem neuen Codec neu. Die nächste Wahl wartet, bis das Gerät wieder verbunden ist.
 - Sie können auch eine Karte wählen, die das Gerät nicht unterstützt. Lehnt das Gerät den Codec ab, endet die Verbindung mit einer Fehlermeldung. Wählen Sie eine andere Karte, oder schalten Sie die automatische Auswahl ein.
-- Beendet der Codec eine Verbindung, nennen Start, die Seitenleiste und der Infobereich die Ursache in wenigen Worten, z. B. *LDAC nicht unterstützt*.
 - Bietet das Gerät einen gewählten Codec später nicht mehr an (etwa weil Ohrhörer auf einen anderen Codec umgestellt wurden), verwendet BlueCaster die erste Karte in der Reihenfolge des Geräts, die das Gerät unterstützt (siehe [Ausdrücklich gewählter Codec wird nicht angeboten](#codec-fallback)).
 
 #### Codec-Reihenfolge {#codec-order}
@@ -90,13 +79,12 @@ Bei ausgeschalteter automatischer Auswahl wählen Sie mit einem Klick auf eine K
 - Ziehen Sie die Karten eines Geräts, um seine Codecs in Ihre eigene Reihenfolge zu bringen. Bei ausgeschalteter automatischer Auswahl geht es auch mit Alt und einer Pfeiltaste auf einer Karte.
 - BlueCaster verwendet die erste unterstützte Karte für die automatische Auswahl, für ein Gerät ohne gewählten Codec und anstelle eines gewählten Codecs, den das Gerät nicht unterstützt.
 - FastStream verwendet BlueCaster nur, wenn Sie es wählen, egal wo seine Karte steht.
-- **Codec-Reihenfolge zurücksetzen** stellt die Standardreihenfolge wieder her.
 
 #### Einstellungen je Codec {#codec-settings}
 
 **...** auf einer Karte öffnet die Einstellungen dieses Codecs. Die automatische Auswahl verwendet sie nie.
 
-- Änderungen gelten sofort. Beim verwendeten Codec verbindet sich das Gerät neu, außer bei einer Änderung des **Bitpools**.
+- Wenn Sie eine Einstellung des verwendeten Codecs ändern, verbindet sich das Gerät neu. Nur der **Bitpool** ändert sich ohne neue Verbindung.
 - Jeder Codec behält seine eigenen Einstellungen, ebenso aptX Adaptive und aptX Adaptive LL.
 - Angeboten wird nur, was der Codec unterstützt und das Gerät aufgeführt hat. Schalten Sie **Nur Optionen anzeigen, die *Gerät* unterstützt** aus, um alles zu sehen, gekennzeichnet mit *(nicht unterstützt)*. Das Gerät kann diese zusätzlichen Optionen ablehnen. Schalten Sie den Schalter wieder ein, kehrt alles, was das Gerät nicht aufgeführt hat, zu Automatisch zurück.
   - Bei ausgeschaltetem Schalter reicht der Bitpool von SBC und SBC XQ bis 250 statt 53. So lässt sich testen, wie das Gerät mit hohen Bitraten umgeht. Passt ein SBC-Frame nicht in ein Medienpaket, senkt BlueCaster den Bitpool, bis er passt. Bei einem Bitpool über 53 kann sich das Gerät neu verbinden.
@@ -118,10 +106,7 @@ Bei ausgeschalteter automatischer Auswahl wählen Sie mit einem Klick auf eine K
 
 Die Bitraten von AAC und LHDC V5 bleiben innerhalb des Maximums, das das Gerät aufführt.
 
-**Niedrige Latenz** bei LHDC V5:
-
-- Der Ton kommt früher bei den Kopfhörern an.
-- Ist ABR ausgeschaltet, sinkt die Bitrate, solange die Verbindung nicht mithält (1000, 900, dann 500 kbps). Nach einer Minute ohne Probleme steigt sie wieder.
+**Niedrige Latenz** bei LHDC V5: Ist ABR ausgeschaltet, sinkt die Bitrate, solange die Verbindung nicht mithält (1000, 900, dann 500 kbps). Nach einer Minute ohne Probleme steigt sie wieder.
 
 Der Entwicklermodus fügt weitere Codec-Optionen hinzu, etwa den Frame-Aufbau von SBC (siehe [Codec-Optionen](advanced#developer-codec-options)).
 
@@ -139,13 +124,10 @@ Solange das Mikrofon eines klassischen Geräts geöffnet ist, zeigen die Karten 
 
 - Bei automatischer Auswahl wählt die Anrufverbindung den besten Codec, den beide Seiten unterstützen.
 - Bei ausgeschalteter automatischer Auswahl wählen Sie mit einem Klick auf eine Karte den Anrufcodec. Unterstützen die Kopfhörer ihn nicht, verwendet BlueCaster den nächstniedrigeren.
-- Schließt sich das Mikrofon, kehren die Musikkarten zurück.
 
 Solange das Mikrofon eines LE-Audio-Geräts geöffnet ist, erscheint eine Karte **Mikrofon** (LC3, mono). Bei ausgeschalteter automatischer Auswahl stellt ihr **...** die Abtastrate des Mikrofons ein. Eine Änderung der Rate verbindet das Gerät neu.
 
 ### Audiogeräte {#audio-devices}
-
-Audiogeräte listet die Kopfhörer und Lautsprecher auf, an die BlueCaster streamen kann, jeweils mit eigenen Einstellungen.
 
 #### Gerät hinzufügen {#adding-a-device}
 
@@ -160,17 +142,10 @@ Audiogeräte listet die Kopfhörer und Lautsprecher auf, an die BlueCaster strea
 {: .warning }
 Beim Entfernen eines Geräts werden auch seine Einstellungen und seine Kopplung gelöscht. Das Gerät muss dann neu gekoppelt werden, bevor es sich verbinden kann.
 
-#### Geräteeinstellungen {#device-settings}
-
-| Einstellung | Funktion |
-|:------------|:---------|
-| **Ausgabequelle** | Der Ton, den BlueCaster an das Gerät sendet (siehe [Ausgabequelle](#output-source)) |
-| **Equalizer** | Ein parametrischer EQ für dieses Gerät (siehe [Equalizer](#equalizer)) |
-| **Eingangsquelle** | Das Mikrofon der Kopfhörer (siehe [Eingangsquelle](#input-source)) |
-
 #### Ausgabequelle {#output-source}
 
-- Wählen Sie **Windows-Standard** (der Standard für ein neues Gerät), ein Ausgabegerät unter **Soundgeräte**, ein virtuelles Gerät oder eine Anwendung (siehe [Aufnahmemodi](#capture-modes)).
+- Wählen Sie **Windows-Standard**, ein Ausgabegerät unter **Soundgeräte**, ein virtuelles Gerät oder eine Anwendung (siehe [Aufnahmemodi](#capture-modes)).
+- Womit ein neues Gerät startet, hängt von den installierten Kabeln ab (siehe [Kabel für das Mikrofon](#microphone-cables)).
 - Neben der Liste steht das Format, in dem Windows das aufgenommene Gerät mischt. Das Format wird bernsteinfarben, wenn die Kopfhörer ein anderes Format streamen. Das Streaming funktioniert trotzdem, mit Umrechnung.
 
 #### Eingangsquelle {#input-source}
@@ -180,11 +155,7 @@ Beim Entfernen eines Geräts werden auch seine Einstellungen und seine Kopplung 
 - BlueCaster spielt das Mikrofon in ein virtuelles Audiokabel wie VB-CABLE.
 - Die Liste nennt jedes Kabel nach der Seite, von der Apps aufnehmen (*CABLE Output* bei VB-CABLE). Wählen Sie diese in Ihren Apps als Mikrofon.
 - Solange das Gerät verbunden ist, ist dieses Kabel das Windows-Standardmikrofon. Wird das Gerät getrennt, kehrt der vorherige Standard zurück.
-
-| Modus | Funktion |
-|:------|:---------|
-| **Aus** | Das Mikrofon ist aus |
-| **Auto** | Öffnet das Mikrofon nur, solange eine App davon aufnimmt. Die Wiedergabe behält so die übrige Zeit ihre volle Qualität |
+- **Auto**: Öffnet das Mikrofon nur, solange eine App davon aufnimmt. Die Wiedergabe behält so die übrige Zeit ihre volle Qualität.
 
 **Aus** und die Mikrofon-Schaltfläche auf Start und im Flyout sind dieselbe Einstellung. Die Schaltfläche stellt den vorherigen Modus wieder her.
 
@@ -200,35 +171,49 @@ Die Mikrofon-Schaltfläche neben der Zeile:
 
 | Schaltfläche | Bedeutung |
 |:-------------|:----------|
-| Durchgestrichen | Das Mikrofon ist aus |
 | Gestrichelt | Auto wartet auf eine App |
 | Warnzeichen | Das Mikrofon ließ sich nicht öffnen. Fahren Sie mit der Maus über die Schaltfläche, um den Grund zu sehen |
 
 #### Mikrofon anpassen {#microphone-adjustments}
 
-**Mikrofon anpassen** ganz unten bearbeitet das Mikrofon, bevor Apps es erhalten. Änderungen gelten sofort.
+**Mikrofon anpassen** ganz unten bearbeitet das Mikrofon, bevor Apps es erhalten.
 
 | Regler | Funktion |
 |:-------|:---------|
-| **Mikrofonanpassung verwenden** | Schaltet alle Anpassungen ein oder aus |
 | **Verstärkung** | -12 bis +24 dB. Ein Limiter verhindert, dass ein verstärktes Mikrofon übersteuert |
 | **Rauschunterdrückung** | Entfernt gleichmäßige Hintergrundgeräusche wie einen Lüfter oder Brummen. Verzögert das Mikrofon um etwa 20 ms |
 | **Noise Gate** | Schaltet das Mikrofon stumm, solange es unter dem gewählten Pegel bleibt |
-| **Kompressor** | Gleicht die Lautstärke Ihrer Stimme aus: Leises wird lauter, Lautes leiser. Je höher der Wert, desto stärker der Ausgleich |
+| **Kompressor** | Gleicht die Lautstärke Ihrer Stimme aus: Leises wird lauter, Lautes leiser |
 
 Der **Mikrofon**-Test unter **Diagnose** nimmt das Mikrofon so auf, wie Apps es hören.
 
 #### Kabel für das Mikrofon {#microphone-cables}
 
-Ist ein Kabel installiert, spielt das Mikrofon eines neuen Geräts hinein: zuerst VB-CABLE, sonst das Hi-Fi Cable, außer das Hi-Fi Cable ist die **Ausgabequelle** des Geräts. Ein klassisches Gerät startet auf **Auto**. Ein LE-Audio-Gerät startet auf **Aus**, weil **Auto** bei LE Audio das Mikrofon offen hält.
+Ist ein Kabel installiert, spielt das Mikrofon eines neuen Geräts hinein: zuerst VB-CABLE, sonst das Hi-Fi Cable, außer das Hi-Fi Cable ist die **Ausgabequelle** des Geräts. Das Mikrofon startet auf **Auto**.
 
 | Installierte Kabel | Ton kommt von | Mikrofon spielt in |
 |:-------------------|:--------------|:-------------------|
 | Beide | Dem Hi-Fi Cable | VB-CABLE |
 | Eines | Dem Ton eines Monitors oder Fernsehers, falls vorhanden, sonst der Windows-Standardausgabe | Dieses Kabel |
 | Keines, mit dem Ton eines Monitors oder Fernsehers und einer Soundkarte | Dem Monitor oder Fernseher | Die Soundkarte, auf **Aus** gestellt |
+| Keines, in allen anderen Fällen | Der Windows-Standardausgabe | – |
 
-- *CABLE Input* und *CABLE Output* sind die beiden Enden eines Kabels. Für eine virtuelle Ausgabequelle und das Mikrofon brauchen Sie also zwei Kabel: das Hi-Fi Cable für den Ton und VB-CABLE für das Mikrofon (siehe [Virtuelle Kabel](#virtual-cables)).
+Ein Gerät, das nur LE Audio unterstützt, startet immer mit **Windows-Standard**.
+
+*CABLE Input* und *CABLE Output* sind die beiden Enden eines Kabels. Für eine virtuelle Ausgabequelle und das Mikrofon brauchen Sie also zwei Kabel (siehe [Virtuelle Kabel](#virtual-cables)):
+
+```mermaid
+---
+config:
+  flowchart:
+    wrappingWidth: 480
+    rankSpacing: 30
+---
+flowchart LR
+    apps["Apps"] --> hifi["Hi-Fi Cable"] --> bc1["BlueCaster"] --> hp["Kopfhörer"]
+    mic["Mikrofon der<br>Kopfhörer"] --> bc2["BlueCaster"] --> vb["VB-CABLE"] --> rec["Apps, die das<br>Mikrofon nutzen"]
+```
+
 - Installieren Sie später ein Kabel, richtet BlueCaster die Geräte neu ein, die es automatisch eingerichtet hat. Eine selbst gewählte Ausgabequelle oder ein selbst gewähltes Mikrofon bleibt unverändert.
 - Die Liste **Eingangsquelle** lässt das Kabel weg, das BlueCaster aufnimmt, und die Liste **Ausgabequelle** das Kabel, in das das Mikrofon spielt.
 
@@ -251,6 +236,8 @@ Warnungen unter **Eingangsquelle**:
 | Tastatur verwenden | Wechseln Sie mit Tab zu einem Punkt. Die Pfeiltasten verschieben ihn (mit Umschalt in größeren Schritten), Bild auf / Bild ab ändern Q, Entf löscht ihn |
 | Punkte in einer Datei speichern | **Exportieren**: im Format von Equalizer APO, das auch AutoEq und viele andere EQ-Apps verwenden |
 | Punkte aus einer Datei laden | **Importieren**: ersetzt die Punkte durch die Filter eines parametrischen EQ aus Equalizer APO oder AutoEq (.txt), höchstens 16. Die Vorverstärkung legt BlueCaster selbst fest |
+| Punkte als Voreinstellung speichern | Geben Sie unter **Name der Voreinstellung** einen Namen ein, und klicken Sie auf **Voreinstellung speichern**. Eine Voreinstellung mit demselben Namen wird ersetzt |
+| Zu einer anderen Voreinstellung wechseln | Wählen Sie sie unter **Voreinstellung** aus. Alle Geräte verwenden dieselbe Liste |
 
 - Änderungen gelten während des Streamings, ohne neue Verbindung.
 - Damit Anhebungen nicht übersteuern, senkt BlueCaster den Pegel um die größte Anhebung der Kurve. Wenn Sie ein Band anheben, wird daher der Rest leiser, nicht dieses Band lauter.
@@ -274,8 +261,6 @@ Im Entwicklermodus hat **Alle Audiogeräte** zusätzlich die Registerkarte **Ent
 
 ### Diagnose
 
-Diagnose zeigt, wie gut die Verbindung läuft, und sammelt, was ein Fehlerbericht braucht.
-
 #### Registerkarten und Werkzeuge {#diagnostics-tabs}
 
 | Registerkarte oder Werkzeug | Was sie zeigt |
@@ -284,7 +269,7 @@ Diagnose zeigt, wie gut die Verbindung läuft, und sammelt, was ein Fehlerberich
 | **Funk** | Welche der 79 Bluetooth-Kanäle die Verbindung nutzt, dazu die WLAN-Kanäle und Tipps für eine störungsfreiere Verbindung (siehe [Der Funk-Tab](advanced#radio-tab)) |
 | **Codec-Details** | Im Entwicklermodus, während des Streamings: Mediennutzdaten und Codec-Frames sowie das, was das Gerät aufführt, neben dem, was verwendet wird |
 | **Mikrofon** | Testet das Headset-Mikrofon eines klassischen Geräts: **Aufnehmen** nimmt bis zu 10 Sekunden auf, **Abspielen** spielt die Aufnahme auf den Kopfhörern ab. Für LE Audio noch nicht verfügbar |
-| **Verbindungsablauf** | Die elf Phasen des letzten Verbindungsversuchs, jeweils als OK, Warnung oder Fehler markiert. **Ablauf kopieren** kopiert den Ablauf |
+| **Verbindungsablauf** | Die elf Phasen des letzten Verbindungsversuchs, jeweils als OK, Warnung oder Fehler markiert |
 | **Protokoll** | Das Live-Protokoll, gefiltert nach Stufe, nach Text oder auf den aktuellen Versuch. **Protokollordner öffnen** öffnet die Protokolldateien, die nicht maskiert sind |
 | **HCI-Aufzeichnung starten** | Zeichnet den Bluetooth-Verkehr auf (siehe [Den Medienstream prüfen](advanced#verify-stream)) |
 | **Diagnose kopieren** | Eine Zusammenfassung für einen Fehlerbericht: Version, Betriebssystem, Adapter, Audiogerät, Ablauf, Warnungen und das aktuelle Protokoll |
@@ -314,11 +299,8 @@ BlueCaster zeichnet außerdem ständig einige Daten auf, damit sich auch ein Pro
 
 ### Adapter
 
-Adapter zeigt Ihre USB-Bluetooth-Adapter und richtet deren Treiber und Firmware ein.
-
 #### Adapterliste {#adapter-list}
 
-- Jeder Adapter zeigt Chip, Adresse, USB-ID, Bluetooth-Version, **Treiber** und **Firmware**. Die Liste aktualisiert sich, wenn Sie einen Adapter ein- oder ausstecken.
 - **Treiber** ist **Originaltreiber** (der von Windows oder vom Hersteller installierte) oder **WinUSB** (der, den BlueCaster verwendet).
 - Die meisten Adapter zeigen Adresse und Bluetooth-Version, sobald das Bluetooth von Windows oder BlueCaster sie verwendet hat. Realtek-Adapter zeigen ihre Adresse von Anfang an.
 
@@ -328,51 +310,47 @@ Adapter zeigt Ihre USB-Bluetooth-Adapter und richtet deren Treiber und Firmware 
 - Beim Wiederherstellen erhält Windows außerdem die neueren Kopplungen von BlueCaster für die Geräte, die Windows über diesen Adapter gekoppelt hatte. Diese Geräte verbinden sich in Windows dann ohne erneutes Koppeln.
 - **Bluetooth-Chip** bietet **Firmware herunterladen**, **Downloadseite öffnen** und **Firmware-Ordner öffnen** (siehe [Firmware](setup#firmware)). Adapter anderer Hersteller zeigen, woher ihre Firmware kommt, etwa **Aus dem Treiber von MediaTek** oder **Nicht nötig**.
 - Ein Realtek-Adapter, dessen Firmware aus dem Windows-Treiber von Realtek kommt, zeigt **Eigene Firmware verwenden**. Mit **Firmware des Treibers verwenden** wechseln Sie zurück.
-- Kommt die Firmware aus dem Windows-Treiber des Herstellers, zeigt das Feld **Firmware** den Dateinamen und die Treiberversion.
 
 {: .note }
 **Einschränkung:** Beim Wiederherstellen werden keine LE-Schlüssel nach Windows kopiert. Ein Gerät, das Windows über LE nutzt (LE Audio), muss in Windows neu gekoppelt werden. Im Entwicklermodus lässt sich das Kopieren der LE-Schlüssel ausprobieren (siehe [Debug](advanced#developer-debug)).
 
 #### Adapter, die BlueCaster nicht verwenden kann {#unsupported-adapters}
 
-Ein Adapter, den BlueCaster nicht verwenden kann (einige Modelle von MediaTek und Qualcomm), behält seinen Treiber. Seine Schaltflächen für WinUSB und Firmware sind deaktiviert. Ist **Chip-Tools und nicht unterstützte Adapter** unter **Tools > Tools auswählen** eingeschaltet, können Sie ihm trotzdem WinUSB zuweisen und die Angaben des Chips für einen Bericht auslesen (siehe [Chip](advanced#developer-chip)).
+Ein Adapter, den BlueCaster nicht verwenden kann (einige Modelle von MediaTek, Qualcomm und Realtek), behält seinen Treiber. Seine Schaltflächen für WinUSB und Firmware sind deaktiviert. Ist **Chip-Tools und nicht unterstützte Adapter** unter **Tools > Tools auswählen** eingeschaltet, können Sie ihm trotzdem WinUSB zuweisen und die Angaben des Chips für einen Bericht auslesen (siehe [Chip](advanced#developer-chip)).
 
 #### Bluetooth und WLAN {#adapter-bluetooth-wifi}
 
 - **WLAN-Kanäle meiden**, auf der Registerkarte **Funk**: Automatisch, Aus oder Manuell (siehe [WLAN-Kanäle meiden](#avoid-wifi)).
-- Darunter zeigt die Registerkarte **Funk** dieselbe Kanalkarte wie **Diagnose > Funk** (siehe [Der Funk-Tab](advanced#radio-tab)).
 - **Bluetooth-Stack**: der Zustand von Bluetooth und **Bluetooth neu starten**.
 
 #### Zwei Adapter {#two-adapters}
 
 - Sobald zwei Adapter WinUSB haben, zeigt jede Karte **Diesen Adapter verwenden**. Bluetooth startet dann auf diesem Adapter neu, und ein laufender Stream verbindet sich erneut.
 - **Automatisch wählen** kehrt zum ersten gefundenen Adapter zurück.
-- Der verwendete Adapter ist mit **In Verwendung** markiert. Ein gewählter Adapter, der noch nicht verwendet wird, etwa weil ein anderes Programm ihn belegt, ist mit **Gewählt** markiert.
+- Ein gewählter Adapter, der noch nicht verwendet wird, etwa weil ein anderes Programm ihn belegt, ist mit **Gewählt** markiert.
 
 ### Einstellungen
 
 | Registerkarte | Einstellungen |
 |:----------|:--------------|
 | Allgemein | Darstellung: Sprache, Design (System / Hell / Dunkel)<br>Start: **Mit Windows starten** und **Im Infobereich starten** (siehe [Mit Windows starten](#autostart)), **In den Infobereich minimieren** und **Kleines Fenster öffnen über** (siehe [Infobereich und Flyout](#tray))<br>Benachrichtigungen: **Benachrichtigen, wenn ein Gerät verbunden wird** (standardmäßig an); **Bei niedrigem Akkustand benachrichtigen**: **Unter 20%** (Standard), **Unter 10%**, **Unter 5%** oder **Nie**, einmal pro Verbindung |
-| Tastenkombinationen | Tastenkombinationen für **Verbinden oder trennen**, **Zum nächsten Gerät wechseln**, **Mikrofon-Stummschaltung ein/aus** und **Audioverzögerung zurücksetzen** (siehe [Wachsende Verzögerung](#growing-delay)). Unter **Geräuschkontrolle** gibt es für Ohrhörer mit Geräuschkontrolle eine Tastenkombination für jeden Modus sowie **Nächster Modus** und **Aus**. Drücken Sie die Tastenkombination eines Modus einmal, um den Modus einzuschalten, und erneut, um die Geräuschkontrolle auszuschalten. **Nächster Modus** wechselt zum nächsten Modus, den die Ohrhörer unterstützen. Diese Tastenkombinationen erscheinen im Entwicklermodus oder wenn die verbundenen Ohrhörer Geräuschkontrolle bieten. Wählen Sie zum Festlegen die Schaltfläche aus, und drücken Sie die Tasten: Strg, Alt, Umschalt oder Win zusammen mit einem Buchstaben, einer Ziffer, F1 bis F24, Leertaste, einer Pfeiltaste, Einfg, Entf, Pos1, Ende, Bild auf, Bild ab oder einer Taste des Ziffernblocks außer der Eingabetaste. Die Ziffern und die Kommataste des Ziffernblocks funktionieren nur, wenn die Num-Taste aktiviert ist. Die Tastenkombinationen funktionieren in jeder App, auch in Spielen. Verwendet eine andere App eine Tastenkombination bereits, steht ein Hinweis in der Zeile dieser Tastenkombination. |
+| Tastenkombinationen | Tastenkombinationen für **Verbinden oder trennen**, **Zum nächsten Gerät wechseln**, **Mikrofon-Stummschaltung ein/aus** und **Audioverzögerung zurücksetzen** (siehe [Wachsende Verzögerung](#growing-delay)). |
 | Updates | **Nach Updates suchen**, **Beim Start nach Updates suchen**, **Vorabversionen bei der Updatesuche einbeziehen**, **Jetzt aktualisieren** (siehe [Updates](#updates)) |
 | Erweitert | **Entwicklermodus** (siehe [Erweiterte Funktionen und Entwicklermodus](advanced#developer-mode)), **Einstellungsordner öffnen**, **Einrichtung ausführen**, **Sichern**, **Wiederherstellen**, **Alle Einstellungen zurücksetzen** |
 
-**BlueCaster beenden** steht auf jeder Registerkarte ganz unten. **Info** zeigt die Version, die Lizenzen und den Dialog der virtuellen Audiokabel.
+- Die Tastenkombinationen funktionieren in jeder App, auch in Spielen.
+- Wählen Sie zum Festlegen einer Tastenkombination deren Schaltfläche aus, und drücken Sie die Tasten: Strg, Alt, Umschalt oder Win zusammen mit einem Buchstaben, einer Ziffer, F1 bis F24, Leertaste, einer Pfeiltaste, Einfg, Entf, Pos1, Ende, Bild auf, Bild ab oder einer Taste des Ziffernblocks außer der Eingabetaste. Die Ziffern und die Kommataste des Ziffernblocks funktionieren nur, wenn die Num-Taste aktiviert ist.
+- Unter **Geräuschkontrolle** gibt es für Ohrhörer mit Geräuschkontrolle eine Tastenkombination für jeden Modus sowie **Nächster Modus** und **Aus**. Drücken Sie die Tastenkombination eines Modus einmal, um den Modus einzuschalten, und erneut, um die Geräuschkontrolle auszuschalten. **Nächster Modus** wechselt zum nächsten Modus, den die Ohrhörer unterstützen. Diese Tastenkombinationen erscheinen im Entwicklermodus oder wenn die verbundenen Ohrhörer Geräuschkontrolle bieten.
+
+**Info** zeigt die Version, die Lizenzen und den Dialog der virtuellen Audiokabel.
 
 ### Einrichtung beim ersten Start
 
 Der **Einrichtungsassistent** öffnet sich beim ersten Start, bis Sie ihn einmal abschließen oder überspringen. **Einstellungen > Erweitert > Einrichtung ausführen** öffnet ihn erneut. Siehe [Einrichtung](setup#first-run).
 
-1. Wählen Sie Adapter, Treiber und Firmware. Geräte, die Windows über den Adapter gekoppelt hat, werden zuerst genannt, da sie danach mit Windows nicht mehr funktionieren.
-2. Suchen Sie Ihre Audiogeräte. **Verbinden** speichert ein Gerät mit den besten Einstellungen dafür und verbindet es. **Kopplungen aus Windows übernehmen** übernimmt Geräte, die Windows gekoppelt hat (siehe [Kopplungen aus Windows übernehmen](#import-pairings)). **Weiter** funktioniert auch ohne Gerät.
-3. Legen Sie die **Allgemeinen Einstellungen** fest: Design, **Mit Windows starten** und **Im Infobereich starten** (bei einer ersten Einrichtung beide an), Benachrichtigungen und **Beim Start nach Updates suchen**.
-
 ## Infobereich und Flyout {#tray}
 
-BlueCaster läuft im Infobereich weiter, mit oder ohne Fenster.
-
-- **Linksklick** auf das Symbol im Infobereich öffnet das Flyout: das Gerät und seinen Zustand, **Verbinden** / **Trennen**, die Lautstärke, die Geräteauswahl, den Codec, die Verbindungsqualität und **BlueCaster öffnen**. Mit Esc oder einem Klick an eine andere Stelle blenden Sie das Flyout aus.
+- **Linksklick** auf das Symbol im Infobereich öffnet das Flyout.
 - **Rechtsklick** öffnet das Menü: **BlueCaster öffnen**, die ersten 10 Geräte (ein Klick verbindet das Gerät), beim Streamen an Ohrhörer mit Geräuschkontrolle die Modi der **Geräuschkontrolle**, **Trennen** und **Beenden**.
 - Im Entwicklermodus zeigt **Entwickler > Funktionen > Akkustand im Infobereichssymbol anzeigen** den Akkustand des Geräts, an das gestreamt wird, als Zahl im Symbol. Meldet ein Gerät keinen Akkustand, bleibt das BlueCaster-Symbol.
 
@@ -394,10 +372,7 @@ BlueCaster läuft im Infobereich weiter, mit oder ohne Fenster.
 
 ## Mit Windows starten {#autostart}
 
-**Einstellungen > Allgemein > Mit Windows starten** startet BlueCaster bei der Anmeldung.
-
-- Ist **Im Infobereich starten** eingeschaltet, erscheint nur das Symbol im Infobereich.
-- Ist **Im Infobereich starten** aus (Standard), öffnet sich das Hauptfenster.
+Ist **Einstellungen > Allgemein > Mit Windows starten** eingeschaltet, startet BlueCaster bei der Anmeldung und öffnet das Hauptfenster. Ist zusätzlich **Im Infobereich starten** eingeschaltet, erscheint nur das Symbol im Infobereich. Beide Optionen sind aus, bis die [erste Einrichtung](setup#first-run) sie einschaltet.
 
 ## Einstellungsordner {#settings-folder}
 
@@ -418,9 +393,9 @@ Führen Sie BlueCaster nicht gleichzeitig in zwei Installationen mit demselben O
 
 **Einstellungen > Erweitert > Sicherung** speichert Ihre Einstellungen, Profile, gespeicherten Geräte und Firmwaredateien in einer ZIP-Datei.
 
-- **Sichern** fragt, wo die Datei gespeichert werden soll. Schalten Sie **Kopplungen einschließen** ein, um auch die Kopplungen Ihrer Kopfhörer zu sichern. Die Kopplungsschlüssel bleiben verschlüsselt, daher kann nur dasselbe Windows-Konto sie wiederherstellen.
-- **Wiederherstellen** öffnet eine Sicherung und zeigt, wann sie erstellt wurde. Die Wiederherstellung ersetzt Ihre aktuellen Einstellungen und gespeicherten Geräte und, falls die Sicherung sie enthält, die Kopplungen. Kopplungen, die nicht in der Sicherung sind, bleiben erhalten. Eine Sicherung einer neueren BlueCaster-Version lässt sich nicht wiederherstellen.
-- **Alle Einstellungen zurücksetzen** entfernt Ihre Einstellungen, Profile, gespeicherten Geräte und Kopplungen. Kopfhörer müssen danach erneut gekoppelt werden. Firmwaredateien, Protokolle und der Treiber des Adapters bleiben erhalten. **Zuerst sichern** speichert vor dem Zurücksetzen eine Sicherung.
+- **Sichern**: Schalten Sie **Kopplungen einschließen** ein, um auch die Kopplungen Ihrer Kopfhörer zu sichern. Die Kopplungsschlüssel bleiben verschlüsselt, daher kann nur dasselbe Windows-Konto sie wiederherstellen.
+- **Wiederherstellen** ersetzt Ihre aktuellen Einstellungen und gespeicherten Geräte und, falls die Sicherung sie enthält, die Kopplungen. Kopplungen, die nicht in der Sicherung sind, bleiben erhalten. Eine Sicherung einer neueren BlueCaster-Version lässt sich nicht wiederherstellen.
+- **Alle Einstellungen zurücksetzen** entfernt Ihre Einstellungen, Profile, gespeicherten Geräte und Kopplungen. Kopfhörer müssen danach erneut gekoppelt werden. Firmwaredateien, Protokolle und der Treiber des Adapters bleiben erhalten.
 
 Während der Wiederherstellung oder des Zurücksetzens wird die Wiedergabe beendet, und BlueCaster startet automatisch neu. Protokolle sind nicht Teil einer Sicherung.
 
@@ -439,7 +414,7 @@ Während der Wiederherstellung oder des Zurücksetzens wird die Wiedergabe beend
 bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF
 ```
 
-Strg+C beendet das Streaming. Die CLI gibt Zustand, Codec und Bitrate aus und am Ende die gesendeten und verworfenen Pakete.
+Strg+C beendet das Streaming.
 
 ### Codec-Auswahl
 
@@ -545,7 +520,7 @@ Für den Ton wird das **Hi-Fi Cable** von VB-Audio empfohlen, da es die geringst
 - Solange eines der Kabel fehlt, zeigen **Audiogeräte** und die Einrichtung eine Warnung. **Mehr erfahren** in der Warnung listet beide Kabel auf.
 - **Installieren** bei VB-CABLE lädt das VB-CABLE-Paket von VB-Audio herunter (1,3 MB) und installiert es unverändert. Erscheint das Kabel nicht, starten Sie Windows neu.
 - **Herunterladen** beim Hi-Fi Cable öffnet die Seite von VB-Audio. Das Hi-Fi Cable wird zusammen mit ASIO Bridge installiert.
-- Ein installiertes Kabel hat **Deinstallieren**. Ist das Kabel danach noch aufgeführt, starten Sie Windows neu.
+- Ist ein Kabel nach dem Deinstallieren noch aufgeführt, starten Sie Windows neu.
 
 {: .note }
 Beide Kabel sind Donationware von VB-Audio ([vb-cable.com](https://vb-cable.com/)), und Spenden gehen an VB-Audio. In einem Unternehmen oder einer anderen Organisation verlangt VB-Audio eine Lizenz pro Installation ([Lizenzierung](https://vb-audio.com/Services/licensing.htm)).
@@ -554,8 +529,7 @@ Beide Kabel sind Donationware von VB-Audio ([vb-cable.com](https://vb-cable.com/
 
 Ein freier Ausgang, etwa der HDMI-Ton eines Monitors, kann ein virtuelles Kabel ersetzen.
 
-- BlueCaster nimmt auf, was das gewählte Gerät wiedergibt, und macht das Gerät während des Streamings zur Windows-Standardausgabe.
-- Fehlt das Gerät beim Verbinden (ausgesteckt oder deaktiviert), sendet BlueCaster stattdessen **Windows-Standard**, und der Verbindungsstatus weist darauf hin.
+Fehlt das Gerät beim Verbinden (ausgesteckt oder deaktiviert), sendet BlueCaster stattdessen **Windows-Standard**, und der Verbindungsstatus weist darauf hin.
 
 {: .note }
 Steht die Abtastrate auf Automatisch, fordert BlueCaster bei Windows 48 kHz an (oder eine andere Rate, die die Kopfhörer aufführen), und Windows rechnet um. Das **Standardformat** in den Soundeinstellungen von Windows müssen Sie nicht ändern. Für LDAC mit 96 kHz wählen Sie 96 kHz in den Einstellungen des Codecs.
@@ -585,7 +559,6 @@ Der Modus Anwendung sendet den Ton einer einzelnen App, etwa eines Musikplayers,
 - Die App muss nicht laufen. BlueCaster beginnt zu senden, sobald die App startet, und nimmt die App nach einem Neustart wieder auf.
 - Die App spielt auch weiterhin auf ihrem eigenen Ausgabegerät. Um sie nur auf den Kopfhörern zu hören, schalten Sie dieses Ausgabegerät stumm. Das ändert nichts an dem, was BlueCaster aufnimmt.
 - Der Regler der App im Lautstärkemixer von Windows ändert den Pegel, der an die Kopfhörer gesendet wird. Gesamtlautstärke und Lautstärketasten tun das nicht (mit **Windows-Lautstärke-Sync** ändern sie stattdessen die Lautstärke der Kopfhörer).
-- Unter Windows 10 vor Version 2004 zeigt das Verbinden einen Fehler, der Sie bittet, eine andere Ausgabequelle zu wählen.
 
 {: .warning }
 Schalten Sie die App nicht im Lautstärkemixer von Windows stumm, sonst erhalten auch die Kopfhörer nur Stille.
@@ -597,7 +570,6 @@ Während des Streamings stellt der Regler **Lautstärke** auf Start und im Flyou
 - Der Regler braucht AVRCP Absolute Volume an den Kopfhörern. Sonst ist er deaktiviert.
 - Bei Lautstärke 0 sendet BlueCaster Stille, denn viele Kopfhörer spielen bei ihrer niedrigsten Lautstärke noch leise.
 - Mit dem Mausrad über dem Regler ändern Sie die Lautstärke in Schritten von 2 %.
-- Der Regler folgt den Lautstärketasten und der Touch-Bedienung der Kopfhörer.
 - Die Lautstärke jedes Geräts wird gespeichert und beim Verbinden wiederhergestellt.
 
 #### Windows-Lautstärke-Sync {#windows-volume-sync}
@@ -628,11 +600,24 @@ Die Tasten der Kopfhörer für Wiedergabe/Pause, nächsten und vorherigen Titel 
 
 Eine systemweite Effekt-App (ein Equalizer, ein Klangverbesserer, eine App für virtuellen Surround-Sound, ...) installiert meist ein eigenes virtuelles Ausgabegerät. Die Ausgabequelle entscheidet, ob die Kopfhörer die Effekte erhalten:
 
-| Einstellung | Was bei den Kopfhörern ankommt |
-|:------------|:-------------------------------|
-| Virtuelles Gerät: das eigene virtuelle Gerät der Effekt-App | Der Ton **vor** den Effekten |
-| Anwendung: die Effekt-App | Der Ton **nach** den Effekten (empfohlen) |
-| Virtuelles Gerät: das Ausgabegerät der Effekt-App (z. B. VB-CABLE als deren Ausgabe) | Der Ton nach den Effekten (für Windows-Versionen ohne Modus Anwendung) |
+```mermaid
+---
+config:
+  flowchart:
+    wrappingWidth: 480
+    rankSpacing: 30
+---
+flowchart TD
+    apps["Apps"] --> own["Eigenes virtuelles Gerät<br>der Effekt-App"]
+    own --> fx["Effekt-App"]
+    fx --> out["Ausgabegerät<br>der Effekt-App"]
+    own -.->|"Virtuelles Gerät:<br>vor den Effekten"| bc["BlueCaster"]
+    fx -.->|"Anwendung:<br>nach den Effekten<br>(empfohlen)"| bc
+    out -.->|"Virtuelles Gerät:<br>nach den Effekten"| bc
+    bc --> hp["Bluetooth-Kopfhörer"]
+```
+
+Wählen Sie bei Windows-Versionen ohne Modus Anwendung das Ausgabegerät der Effekt-App, z. B. VB-CABLE als deren Ausgabe.
 
 - Im Modus Anwendung dient das Ausgabegerät der Effekt-App nur als Ziel. Damit der PC still bleibt, wählen Sie eine Ausgabe, die niemand hört (z. B. den HDMI-Ton eines Monitors), oder schalten Sie dieses Gerät stumm. Das Gerät muss aktiviert und angeschlossen sein.
 - Ist das virtuelle Gerät der Effekt-App die Windows-Standardausgabe, senkt seine Lautstärke auch das ab, was die Effekt-App empfängt. Schalten Sie **Windows-Lautstärke-Sync** aus, und verwenden Sie stattdessen die Lautstärke der Kopfhörer.
@@ -661,15 +646,12 @@ Damit Bluetooth-Kopfhörer als Ausgabegerät in Windows erscheinen, wäre ein Au
 
 BlueCaster kodiert drei aptX-Codecs mit [libopenaptx](https://github.com/pali/libopenaptx). Für aptX Adaptive verwendet BlueCaster den Encoder von [AKS-Logic/aptx-adaptive-linux](https://github.com/AKS-Logic/aptx-adaptive-linux) (siehe [aptX-Adaptive-Encoder](advanced#aptx-adaptive-encoder)).
 
-{: .warning }
-**aptX HD und aptX Low Latency** bestehen Round-Trip-Tests (Kodieren/Dekodieren), wurden aber noch nicht mit echten Kopfhörern geprüft.
-
 {: .note }
 **Nur klassisches aptX nötig?** Windows 10 unterstützt klassisches aptX bereits in seinem integrierten Bluetooth-Stack. Dafür brauchen Sie BlueCaster also nicht.
 
 | Codec | Vendor ID / Codec ID | RTP-Header | Status |
 |:------|:---------------------|:-----------|:-------|
-| aptX Adaptive | 0x000000D7 / 0x00AD | Ja | Unterstützt (265-427 kbps, 48 / 96 kHz, 24 Bit) |
+| aptX Adaptive | 0x000000D7 / 0x00AD | Ja | Unterstützt (265-646 kbps, 48 / 96 kHz, 24 Bit) |
 | aptX HD | 0x000000D7 / 0x0024 | Ja | Unterstützt (576 kbps, 24-Bit-Eingang) |
 | aptX | 0x0000004F / 0x0001 | Nein | Unterstützt (352/384 kbps bei 44,1/48 kHz) |
 | aptX Low Latency | 0x0000000A oder 0x000000D7 / 0x0002 | Nein | Unterstützt (352 kbps) |
@@ -686,7 +668,7 @@ aptX Adaptive ist mit echten Kopfhörern bei 48 kHz und 96 kHz bestätigt ([#86]
 
 | Qualität (**...** / `-q`) | R1-Senken | R2-Senken | Pakete |
 |:-------------------------|:----------|:----------|:-------|
-| Hoch (`hq`) | 427 kbps | 427 kbps | 12 ms, 656 Byte |
+| Hoch (`hq`) | 427 kbps | 427 kbps (96 kHz: 646 kbps) | 12 ms (96 kHz: 8 ms), 656 Byte |
 | Niedrige Latenz (`ll`) | 265 kbps | 270 kbps | 10 ms, 348 Byte |
 
 **ABR** senkt die Bitrate um eine Stufe (Standard, dann Mobil: R1 364 / 318 kbps, R2 270 / 204 kbps), solange 3 oder mehr Pakete auf das Senden warten, und erhöht sie wieder nach ~3 s ohne Rückstau. Niedrige Latenz hat kein ABR.
@@ -705,8 +687,7 @@ Kopfhörer führen jeden Codec getrennt auf, daher kann aptX Adaptive innerhalb 
 | App (**Codecs**, Automatisch aus) | Verbindet mit dem ersten Codec in der Reihenfolge des Geräts, den die Kopfhörer anbieten. Das Codec-Abzeichen zeigt kurz, welcher Codec stattdessen verwendet wird und warum |
 | CLI (`-c <codec>`) | Bricht mit einem Fehler ab („Das Gerät unterstützt ... nicht“). Fügen Sie `--fallback` hinzu, um wie die App auszuweichen, oder verwenden Sie `-c auto` |
 
-- Beispiel: Ist Opus gewählt und bieten die Kopfhörer aptX Adaptive, aptX, AAC und SBC an, verwendet BlueCaster aptX Adaptive, nicht aptX.
-- Haben Sie eine Karte gewählt, als die Kopfhörer den Codec nicht anboten, fordert BlueCaster ihn trotzdem an, ohne Ausweichen. Lehnen die Kopfhörer ihn ab, endet die Verbindung mit einem Fehler.
+Beispiel: Ist Opus gewählt und bieten die Kopfhörer aptX Adaptive, aptX, AAC und SBC an, verwendet BlueCaster aptX Adaptive, nicht aptX.
 
 ```mermaid
 ---
@@ -738,8 +719,7 @@ Ein Codec kann fehlen, weil die Kopfhörer zusätzlich mit einem Smartphone oder
 
 ### Abtastrate
 
-- aptX, aptX HD und aptX LL unterstützen nur 44,1 kHz und 48 kHz.
-- BlueCaster wählt eine Rate, die die Kopfhörer aufführen, und Windows rechnet die Aufnahme um. Für aptX müssen Sie die Soundeinstellungen von Windows nicht ändern.
+aptX, aptX HD und aptX LL unterstützen nur 44,1 kHz und 48 kHz.
 
 ### Prüfen, was Ihre Kopfhörer anbieten
 
@@ -818,7 +798,7 @@ Im Entwicklermodus lässt sich einstellen, wie lange ein Paket warten darf, bevo
 
 **Kopplungen aus Windows übernehmen** im Geräteschritt der Einrichtung übernimmt die Kopplungen, die Windows für einen Adapter gespeichert hatte, bevor er auf WinUSB umgestellt wurde. Kopfhörer, die über diesen Adapter mit Windows gekoppelt wurden, verbinden sich dann ohne erneutes Koppeln mit BlueCaster.
 
-- Die Schaltfläche erscheint, wenn Windows über den Adapter ein Gerät gekoppelt hat, das BlueCaster nicht gespeichert hat. Die Liste zeigt diese Geräte, alle angehakt.
+- Die Schaltfläche erscheint, wenn Windows über den Adapter ein Gerät gekoppelt hat, das BlueCaster nicht gespeichert hat.
 - Windows fragt nach Administratorrechten, da nur das System diese Schlüssel lesen darf.
 - Übernommene Kopfhörer werden unter den Namen aus Windows gespeichert und lassen sich sofort verbinden. Ihre LE-Schlüssel werden für LE Audio mit übernommen.
 - Ein Gerät, für das BlueCaster bereits einen Schlüssel hat, behält seinen eigenen.
@@ -832,7 +812,7 @@ Die Kopplungsschlüssel und die Dienste eines Geräts finden Sie unter seiner Ma
 BlueCaster kann auch an LE-Audio-Kopfhörer und -Ohrhörer streamen (LC3), mit Headset-Lautstärke, Medientasten, beiden Ohrhörern eines Paars und einem Modus mit niedriger Latenz für Gaming-Headsets.
 
 {: .warning }
-LE Audio ist **experimentell**. Getestet wurde es an einem Adapter (MediaTek MT7925), mit bekannten Problemen, und mit einem Bluetooth-Emulator. Verwenden Sie zum normalen Hören klassisches Bluetooth-Audio.
+LE Audio ist **experimentell**. Auf einigen Adaptern funktioniert es, etwa mit Realtek RTL8761C, Realtek RTL8922A oder MediaTek MT7922. Auf dem MediaTek MT7925 ist es noch nicht zuverlässig (siehe [Geprüfte Hardware](hardware#bluetooth-adapters)). Verwenden Sie zum normalen Hören klassisches Bluetooth-Audio.
 
 Voraussetzungen:
 
@@ -845,7 +825,7 @@ So verwenden Sie es:
 1. Suchen Sie unter **Audiogeräte** nach Geräten. LE-Audio-Geräte tragen die Markierung **LE Audio**, ein Ohrhörerpaar die Markierung **LE-Audio-Set**: Wählen Sie einen der beiden Ohrhörer. Kopfhörer, die auch klassisches Audio unterstützen, erscheinen nur einmal.
 2. Wählen Sie unter **Codecs** **LC3** (Standard) oder **LC3 LL**: kürzere Frames, für Gaming-Headsets. Aufnehmen lassen sich nur Soundgeräte und virtuelle Geräte.
 3. **Eingangsquelle** schickt auch das Mikrofon der Ohrhörer an den PC.
-4. Unter **Audiogeräte** vertauscht **Links und rechts tauschen** die Kanäle. Bei Ohrhörern legt **Ein Ohrhörer in Gebrauch** fest, was ein einzelner Ohrhörer spielt, solange der andere im Etui ist: beide Kanäle gemischt (Standard), den linken oder rechten Kanal oder seine eigene Seite.
+4. Unter **Audiogeräte** vertauscht **L/R tauschen** die Kanäle. Bei Ohrhörern legt **Einzelner Ohrhörer** fest, was ein einzelner Ohrhörer spielt, solange der andere im Etui ist: beide Kanäle gemischt (Standard), den linken oder rechten Kanal oder seine eigene Seite.
 
 Bei Kopfhörern, die auch klassisches Audio unterstützen, legt die Kopfzeile des Geräts unter **Codecs** fest, wie sie sich verbinden:
 
@@ -860,7 +840,7 @@ Für die Befehlszeile siehe [LE-Audio-Optionen](advanced#le-audio-cli).
 
 BlueCaster prüft GitHub Releases höchstens einmal am Tag auf neue Versionen (**Einstellungen > Updates > Beim Start nach Updates suchen**). **Vorabversionen bei der Updatesuche einbeziehen** bietet auch Betaversionen an.
 
-- Eine neue Version zeigt einen Dialog mit den Neuerungen, **Jetzt aktualisieren** und **Später**. Mit **Später** bleibt das Update bis zur nächsten Version in den Einstellungen verfügbar.
+- Mit **Später** bleibt das Update bis zur nächsten Version in den Einstellungen verfügbar.
 - **Jetzt aktualisieren** lädt das signierte Update herunter. Ist ein Audiogerät verbunden, wartet BlueCaster, bis das Gerät getrennt ist. Dann installiert BlueCaster die neue Version und startet automatisch neu.
 - Eine portable Kopie bietet stattdessen **Download-Seite öffnen**.
 
@@ -910,7 +890,7 @@ Haben Sie die Kopfhörer mit einer älteren BlueCaster-Version gekoppelt und ver
 
 ### Zeitüberschreitungen beim Verbinden {#connection-timeouts}
 
-- Läuft ein Verbindungsversuch in eine Zeitüberschreitung, können Sie es einfach erneut versuchen, ohne BlueCaster neu zu starten.
+- Läuft ein Verbindungsversuch in eine Zeitüberschreitung, können Sie es erneut versuchen, ohne BlueCaster neu zu starten.
 - Achten Sie darauf, dass die Kopfhörer eingeschaltet, in Reichweite und nicht mit einem anderen Gerät verbunden sind.
 
 #### Automatische Wiederholungen {#connection-retries}

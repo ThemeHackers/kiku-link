@@ -197,7 +197,7 @@ impl Setup {
         if n == DEVICE_STEP && snap.profiles.is_empty() {
             self.first = true;
         }
-        if n == LAST && !self.startup_on {
+        if n == LAST && !self.startup_on && host::offers(cx).autostart {
             self.startup_on = true;
             let s = &snap.settings;
             if turns_startup_on(self.first, s.start_with_windows, s.start_minimized) {
@@ -792,43 +792,46 @@ impl Setup {
     /// controls as on Settings, saved at once
     fn step_finish(&self, snap: &Snapshot, cx: &App) -> Div {
         let s = &snap.settings;
+        let offers = host::offers(cx);
         let h3 = |key: &str| div().font_family(theme::FONT_DISPLAY).font_weight(FontWeight::SEMIBOLD).child(t(key));
         div()
             .flex()
             .flex_col()
             .gap(theme::S4)
             .child(ui::first_row(theme_choice(s, cx)))
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(theme::S3)
-                    .child(h3("ui.settings.startup"))
-                    .child(ui::toggle(
-                        "setup-start-with-windows",
-                        t("settings.start_with_windows"),
-                        None,
-                        s.start_with_windows,
-                        false,
-                        |v, _, cx| {
-                            let v = *v;
-                            app::save_settings(move |s| s.start_with_windows = v, cx);
-                        },
-                        cx,
-                    ))
-                    .child(ui::toggle(
-                        "setup-start-minimized",
-                        t("ui.settings.start_minimized"),
-                        Some(t("ui.settings.start_minimized_logon").into()),
-                        s.start_minimized,
-                        !s.start_with_windows,
-                        |v, _, cx| {
-                            let v = *v;
-                            app::save_settings(move |s| s.start_minimized = v, cx);
-                        },
-                        cx,
-                    )),
-            )
+            .when(offers.autostart, |d| {
+                d.child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(theme::S3)
+                        .child(h3("ui.settings.startup"))
+                        .child(ui::toggle(
+                            "setup-start-with-windows",
+                            t("settings.start_with_windows"),
+                            None,
+                            s.start_with_windows,
+                            false,
+                            |v, _, cx| {
+                                let v = *v;
+                                app::save_settings(move |s| s.start_with_windows = v, cx);
+                            },
+                            cx,
+                        ))
+                        .child(ui::toggle(
+                            "setup-start-minimized",
+                            t("ui.settings.start_minimized"),
+                            Some(t("ui.settings.start_minimized_logon").into()),
+                            s.start_minimized,
+                            !s.start_with_windows,
+                            |v, _, cx| {
+                                let v = *v;
+                                app::save_settings(move |s| s.start_minimized = v, cx);
+                            },
+                            cx,
+                        )),
+                )
+            })
             .child(
                 div()
                     .flex()
@@ -955,7 +958,11 @@ impl Setup {
 fn adapter_line(a: &AdapterInfo, dim: bool, cx: &App) -> Div {
     let p = cx.palette();
     let ok = adapter_supported(a);
-    let ids = format!("{} · {}", adapter_ids(a), driver_text(a.driver).text);
+    let ids = if host::offers(cx).adapter_drivers {
+        format!("{} · {}", adapter_ids(a), driver_text(a.driver).text)
+    } else {
+        adapter_ids(a)
+    };
     let ids_line = div().id(ElementId::Name(format!("ids-{}", a.instance_id).into())).text_color(p.text_2).child(ids);
     let ids_line = match adapter_ids_hint(a) {
         Some(hint) => ids_line.tooltip(tip(hint)).into_any_element(),

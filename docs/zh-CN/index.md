@@ -70,7 +70,7 @@ BlueCaster 能以 **LDAC@96 kHz**、**LHDC V5@192 kHz** 和 **aptX Adaptive** �
 {: .note }
 **只需要经典 aptX？** Windows 已经支持经典 aptX，这种情况不需要 BlueCaster。
 
-### 编解码器说明
+### 编解码器说明 {#codec-notes}
 
 | 编解码器 | 说明 |
 |:--|:--|
@@ -88,11 +88,11 @@ BlueCaster 能以 **LDAC@96 kHz**、**LHDC V5@192 kHz** 和 **aptX Adaptive** �
 
 | 模式 | BlueCaster 发送的内容 | 用途 |
 |:-----|:------------|:---------|
-| **默认设备** | 默认播放设备的全部声音 | 设置简单：所有声音都送到耳机 |
+| **默认设备** | 默认播放设备的全部声音 | 设置简单。PC 的扬声器也会继续播放声音 |
 | **虚拟设备** | VB-CABLE 或 VoiceMeeter 等虚拟音频设备 | 把部分应用送到蓝牙，其余仍从扬声器播放 |
 | **应用程序** | 单个应用的声音（Windows 11 / Windows 10 2004+） | 单个应用，或均衡器应用的输出 |
 
-使用**默认设备**时，PC 的扬声器也会继续播放声音。请参阅[捕获模式](usage#capture-modes)。
+请参阅[捕获模式](usage#capture-modes)。
 
 ## 功能
 
@@ -117,17 +117,15 @@ config:
     rankSpacing: 30
 ---
 flowchart TD
-    s1["系统环回"]
+    s1["默认设备"]
     s2["虚拟设备"]
-    s3["应用程序（进程环回）"]
-    s1 & s2 & s3 --> cap["WASAPI 环回捕获（PCM）"]
-    cap --> enc["音频编码器：<br>LDAC / aptX 系列 / LHDC V5 / Opus / AAC / SBC"]
-    enc --> bt["BTstack：A2DP Source → AVDTP → L2CAP → HCI"]
-    bt --> usb["WinUSB → USB 蓝牙适配器"]
-    usb -.-> hp["耳机"]
+    s3["应用程序"]
+    s1 & s2 & s3 --> app["BlueCaster：捕获声音并编码<br>（LDAC、LHDC V5、aptX 等）"]
+    app -->|WinUSB| ad["USB 蓝牙适配器"]
+    ad -. Bluetooth .-> hp["耳机"]
 ```
 
-BlueCaster 绕过 Windows 的蓝牙堆栈：[BTstack](https://github.com/bluekitchen/btstack) 通过 WinUSB 直接控制 USB 适配器。关闭窗口不会中断音频（[架构](architecture)）。
+BlueCaster 绕过 Windows 的蓝牙堆栈：[BTstack](https://github.com/bluekitchen/btstack) 通过 WinUSB 直接控制 USB 适配器。默认情况下，关闭窗口不会中断音频（[架构](architecture)）。
 
 ## 更多内容
 

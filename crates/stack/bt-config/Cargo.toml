@@ -1,0 +1,25 @@
+[package]
+name = "bt-config"
+description = "What a Bluetooth stack is started with, whichever one runs: its configuration, the channels left to Wi-Fi, the media flush time"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+# The A2DP endpoints, LE addresses, developer mode's media switches
+bt-api.workspace = true
+# The capture
+bt-hci.workspace = true
+# The loaders' hooks (progress, the Broadcom patch marks)
+bt-chips.workspace = true
+# Where keyboard and mouse input goes
+hid-types.workspace = true
+# The LE Audio media control backend
+le-audio.workspace = true
+# The media payload's default limit
+media-queue.workspace = true
+tracing.workspace = true
+
+[lints]
+workspace = true

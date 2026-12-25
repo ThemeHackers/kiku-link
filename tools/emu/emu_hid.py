@@ -50,79 +50,13 @@ from bumble.transport import open_transport
 from bumble.transport.common import AsyncPipeSink
 
 from emu_sink import BLUECASTER_ADDRESS, DUAL_MODE_FEATURES, EmuController, PacketLoggerSnooper
+from hid_reports import BUILT_IN_SCRIPT, REPORT_DESCRIPTOR, read_script
 
 HID_ADDRESS = '00:A2:D0:00:00:03'
 HID_RECORD_HANDLE = 0x00010002
+HID_CLASS_OF_DEVICE = 0x0025C0  # Peripheral, combo keyboard / pointing device
 
 log = logging.getLogger('emu_hid')
-
-# Keyboard (ID 1: modifiers, reserved byte, 6-key array; output: the 5
-# boot keyboard lights and 3 bits of padding), mouse (ID 2: 5 buttons, 16-bit
-# relative X / Y, wheel) and consumer keys (ID 3: volume up, volume down,
-# mute, play/pause as 1-bit fields)
-REPORT_DESCRIPTOR = bytes([
-    0x05, 0x01, 0x09, 0x06, 0xA1, 0x01, 0x85, 0x01,
-    0x05, 0x07, 0x19, 0xE0, 0x29, 0xE7, 0x15, 0x00, 0x25, 0x01, 0x75, 0x01, 0x95, 0x08, 0x81, 0x02,
-    0x95, 0x01, 0x75, 0x08, 0x81, 0x01,
-    0x95, 0x06, 0x75, 0x08, 0x15, 0x00, 0x26, 0xFF, 0x00, 0x05, 0x07, 0x19, 0x00, 0x2A, 0xFF, 0x00, 0x81, 0x00,
-    0x05, 0x08, 0x19, 0x01, 0x29, 0x05, 0x15, 0x00, 0x25, 0x01, 0x75, 0x01, 0x95, 0x05, 0x91, 0x02,
-    0x95, 0x01, 0x75, 0x03, 0x91, 0x01,
-    0xC0,
-    0x05, 0x01, 0x09, 0x02, 0xA1, 0x01, 0x85, 0x02, 0x09, 0x01, 0xA1, 0x00,
-    0x05, 0x09, 0x19, 0x01, 0x29, 0x05, 0x15, 0x00, 0x25, 0x01, 0x95, 0x05, 0x75, 0x01, 0x81, 0x02,
-    0x95, 0x01, 0x75, 0x03, 0x81, 0x01,
-    0x05, 0x01, 0x09, 0x30, 0x09, 0x31, 0x16, 0x01, 0x80, 0x26, 0xFF, 0x7F, 0x75, 0x10, 0x95, 0x02, 0x81, 0x06,
-    0x09, 0x38, 0x15, 0x81, 0x25, 0x7F, 0x75, 0x08, 0x95, 0x01, 0x81, 0x06,
-    0xC0, 0xC0,
-    0x05, 0x0C, 0x09, 0x01, 0xA1, 0x01, 0x85, 0x03,
-    0x15, 0x00, 0x25, 0x01, 0x75, 0x01, 0x95, 0x04, 0x09, 0xE9, 0x09, 0xEA, 0x09, 0xE2, 0x09, 0xCD, 0x81, 0x02,
-    0x95, 0x01, 0x75, 0x04, 0x81, 0x01,
-    0xC0,
-])
-
-
-def keyboard(modifiers=0, *keys):
-    return bytes([1, modifiers, 0] + list(keys) + [0] * (6 - len(keys)))
-
-
-def mouse(buttons=0, dx=0, dy=0, wheel=0):
-    return bytes([2, buttons]) + dx.to_bytes(2, 'little', signed=True) + dy.to_bytes(2, 'little', signed=True) \
-        + wheel.to_bytes(1, 'little', signed=True)
-
-
-def consumer(bits=0):
-    return bytes([3, bits])
-
-
-# The built-in script. run_test.py's HID_SCRIPT_EVENTS is what BlueCaster's
-# decoder makes of it: one event per key or button that goes down or up, one
-# per report that moves, one per wheel step report.
-BUILT_IN_SCRIPT = [
-    keyboard(0, 0x04),         # A down: 1
-    keyboard(),                # A up: 1
-    keyboard(0x02, 0x05),      # Left Shift and B down: 2
-    keyboard(),                # both up: 2
-    mouse(dx=10, dy=-5),       # move: 1
-    mouse(dx=-3, dy=7),        # move: 1
-    mouse(buttons=1),          # primary button down: 1
-    mouse(),                   # up: 1
-    mouse(wheel=1),            # wheel: 1
-    consumer(0x01),            # volume up down: 1
-    consumer(),                # up: 1
-    keyboard(0, 0x06),         # C down, left held: 1
-]
-
-
-def read_script(path):
-    """Reports of a script file: one per line in hex, report ID first; '#'
-    starts a comment"""
-    reports = []
-    with open(path, encoding='utf-8') as f:
-        for line in f:
-            line = line.split('#', 1)[0].strip()
-            if line:
-                reports.append(bytes.fromhex(line))
-    return reports
 
 
 def hid_sdp_records(handle):
@@ -202,12 +136,46 @@ class HidDevice(bumble_hid.Device):
 
     on_interrupt_open = None
 
+    def on_device_connection(self, connection):
+        # Bumble takes any link, an LE one too (debug_peer.py has both)
+        if connection.transport == BT_BR_EDR_TRANSPORT:
+            super().on_device_connection(connection)
+
     def on_l2cap_channel_open(self, l2cap_channel):
         super().on_l2cap_channel_open(l2cap_channel)
         channel = 'control' if l2cap_channel.psm == bumble_hid.HID_CONTROL_PSM else 'interrupt'
         print(f'hid: {channel} channel open', flush=True)
         if channel == 'interrupt' and self.on_interrupt_open:
             self.on_interrupt_open()
+
+
+def add_hid_service(device, on_output):
+    """Makes a Bumble device (before or after power on) this keyboard and
+    mouse: its SDP record, its HID channels and the answers on the control
+    channel. on_output(report) gets the output reports (the keyboard
+    lights), report ID first."""
+    device.sdp_service_records[HID_RECORD_HANDLE] = hid_sdp_records(HID_RECORD_HANDLE)
+    hid = HidDevice(device)
+    # Report protocol, as BTstack asks for after a device opened the channels
+    ok = bumble_hid.Device.GetSetReturn.SUCCESS
+    hid.register_set_protocol_cb(lambda mode: bumble_hid.Device.GetSetStatus(status=ok))
+    hid.register_get_protocol_cb(lambda: bumble_hid.Device.GetSetStatus(data=bytes([1]), status=ok))
+    hid.register_get_report_cb(
+        lambda report_id, report_type, size: bumble_hid.Device.GetSetStatus(
+            status=bumble_hid.Device.GetSetReturn.REPORT_ID_NOT_FOUND))
+
+    def on_set_report(report_id, report_type, _size, data):
+        if report_type == bumble_hid.Message.ReportType.OUTPUT_REPORT:
+            on_output(bytes([report_id]) + bytes(data))
+        return bumble_hid.Device.GetSetStatus(status=ok)
+    hid.register_set_report_cb(on_set_report)
+
+    def on_interrupt_data(pdu):
+        # DATA | Output (0xA2): the keyboard lights, report ID first
+        if pdu and pdu[0] == 0xA2:
+            on_output(bytes(pdu[1:]))
+    hid.on(hid.EVENT_INTERRUPT_DATA, on_interrupt_data)
+    return hid
 
 
 async def main(args):
@@ -225,25 +193,10 @@ async def main(args):
         host.snooper = PacketLoggerSnooper(args.capture)
     device = Device(name='BlueCaster Test HID', address=args.address, host=host)
     device.classic_enabled = True
-    device.class_of_device = 0x0025C0  # Peripheral, combo keyboard / pointing device
-    device.sdp_service_records = {HID_RECORD_HANDLE: hid_sdp_records(HID_RECORD_HANDLE)}
+    device.class_of_device = HID_CLASS_OF_DEVICE
     if args.passkey_file:
         device.pairing_config_factory = typing_pairing_config(args.passkey_file)
-    hid = HidDevice(device)
-    # Report protocol, as BTstack asks for after a device opened the channels
-    ok = bumble_hid.Device.GetSetReturn.SUCCESS
-    hid.register_set_protocol_cb(lambda mode: bumble_hid.Device.GetSetStatus(status=ok))
-    hid.register_get_protocol_cb(lambda: bumble_hid.Device.GetSetStatus(data=bytes([1]), status=ok))
-    hid.register_get_report_cb(
-        lambda report_id, report_type, size: bumble_hid.Device.GetSetStatus(
-            status=bumble_hid.Device.GetSetReturn.REPORT_ID_NOT_FOUND))
-    hid.register_set_report_cb(lambda *_: bumble_hid.Device.GetSetStatus(status=ok))
-
-    def on_interrupt_data(pdu):
-        # DATA | Output (0xA2): the keyboard lights, report ID first
-        if pdu and pdu[0] == 0xA2:
-            print(f'hid: output report {pdu[1:].hex(" ")}', flush=True)
-    hid.on(hid.EVENT_INTERRUPT_DATA, on_interrupt_data)
+    hid = add_hid_service(device, lambda report: print(f'hid: output report {report.hex(" ")}', flush=True))
     await device.power_on()
     await device.set_discoverable(True)
     await device.set_connectable(True)

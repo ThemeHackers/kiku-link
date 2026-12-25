@@ -1,0 +1,12 @@
+[package]
+name = "resample"
+description = "Sample rate conversion inside an audio callback: a band-limited streaming converter"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true

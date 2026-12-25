@@ -434,12 +434,12 @@ impl Flyout {
             })
             .child(div().flex_1())
             .child(
-                ui::icon_button("fly-copy", IconName::Copy, t("ui.error.copy_hint"))
+                ui::icon_button("fly-copy", IconName::Copy, t("ui.error.copy"))
                     .on_click(move |_, _, cx| copy_error(&copy_msg, copy_code.as_deref(), cx)),
             )
             .when(is_app_fault(&e.message.key, code.as_deref()), |d| {
                 d.child(
-                    ui::icon_button("fly-report", IconName::Open, t("ui.error.report_hint"))
+                    ui::icon_button("fly-report", IconName::Open, t("ui.diag.report_github"))
                         .on_click(move |_, _, cx| report_error(&report_msg, report_code.as_deref(), cx)),
                 )
             });

@@ -1,5 +1,5 @@
 """BAP unicast cases: the stream set-ups BlueCaster plans from the sink's PACS /
-ASCS (app/src/crates/le-audio/src/presets.rs), one per emu_le_audio_sink.py layout."""
+ASCS (crates/profiles/le-audio/src/presets.rs), one per emu_le_audio_sink.py layout."""
 
 import re
 

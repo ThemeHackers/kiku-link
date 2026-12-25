@@ -147,7 +147,7 @@ pub fn use_agent_with(extra: &[&str]) -> Result<(), String> {
     // The real service (session 0, not a test instance) runs only from the
     // service folder, and its agent is that folder's core
     if service {
-        agent_program(&exe, ipc::service_state::service_core().as_deref(), real_service(core_session))?;
+        agent_program(&exe, service_trust::service_core().as_deref(), real_service(core_session))?;
     }
     // Service mode: only the process the hub started, from our own
     // program, in the session it was started in

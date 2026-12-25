@@ -29,8 +29,8 @@ target-kmdf-version-minor = 31
 crate-type = ["cdylib"]
 # The .sys file name the INF copies (bluecasterusb.sys)
 name = "bluecasterusb"
-# Unit tests of the pure modules run on the host only with the WDK present
-# (build.rs needs it); see README.md "Tests".
+# A test program would link the kernel libraries. What can be tested without
+# a kernel is in the driver-logic crate; see README.md "Tests".
 test = false
 
 [build-dependencies]
@@ -44,7 +44,8 @@ wdk-alloc = "0.4.2"
 wdk-panic = "0.5.0"
 # The usb feature adds usb.h, usbdlib.h, usbioctl.h and wdfusb.h to the bindings.
 wdk-sys = { version = "0.5.2", features = ["usb"] }
-driver-proto = { path = "../../app/src/crates/driver-proto" }
+driver-proto = { path = "../../crates/transport/driver-proto" }
+driver-logic = { path = "../../crates/transport/driver-logic" }
 
 [features]
 default = []

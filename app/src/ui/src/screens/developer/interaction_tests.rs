@@ -8,7 +8,7 @@ use gpui_kit::{AnyWindowHandle, TestAppContext};
 use serde_json::json;
 
 use super::*;
-use crate::testing::{Harness, snapshot};
+use crate::testing::{Harness, click_at, snapshot};
 
 fn open(cx: &mut TestAppContext) -> (Harness, AnyWindowHandle, Entity<Developer>) {
     let mut s = snapshot();
@@ -28,7 +28,7 @@ fn type_into(h: &mut Harness, cx: &mut TestAppContext, w: AnyWindowHandle, d: &E
     let input = cx.read(|cx| d.read(cx).input(n).clone());
     h.on(cx, w, |window, cx| {
         input.update(cx, |s, cx| s.focus(window, cx));
-        window.press("ctrl-a", cx);
+        window.press("secondary-a", cx);
         window.press("backspace", cx);
         window.input(text, cx);
     });
@@ -200,7 +200,7 @@ fn search(h: &mut Harness, cx: &mut TestAppContext, w: AnyWindowHandle, d: &Enti
     let input = cx.read(|cx| d.read(cx).search.clone());
     h.on(cx, w, |window, cx| {
         input.update(cx, |s, cx| s.focus(window, cx));
-        window.press("ctrl-a", cx);
+        window.press("secondary-a", cx);
         window.press("backspace", cx);
         window.input(text, cx);
     });
@@ -282,6 +282,32 @@ fn showing_unsupported_features_is_on_debug(cx: &mut TestAppContext) {
     assert!(!cx.read(|cx| app::core(cx).read(cx).store.assume_supported()));
 }
 
+/// Chooses the core's process priority: the entry `i` of its list
+fn choose_priority(h: &mut Harness, cx: &mut TestAppContext, w: AnyWindowHandle, i: usize) {
+    h.on(cx, w, |window, cx| window.click("dev-core-priority", cx));
+    let entry = h.on(cx, w, |window, _| window.find_all("choice")[i].bounds().center());
+    h.on(cx, w, |window, cx| click_at(window, entry, cx));
+    h.settle(cx);
+}
+
+#[gpui_kit::test]
+fn the_core_priority_is_chosen_in_debug_and_realtime_warns(cx: &mut TestAppContext) {
+    let (mut h, w, d) = open(cx);
+    tab(&mut h, cx, w, &d, Tab::Debug);
+    let warns = |h: &mut Harness, cx: &mut TestAppContext| shows(h, cx, w, "dev-core-priority-warn");
+    assert!(shows(&mut h, cx, w, "dev-core-priority") && !warns(&mut h, cx));
+    for (i, saved) in [(1, "high"), (2, "realtime"), (0, "normal")] {
+        choose_priority(&mut h, cx, w, i);
+        assert_eq!(settings(&h)["dev_debug"]["process_priority"], saved);
+        // The core takes it and says what Windows granted: the warning stays
+        h.edit(cx, |s| {
+            s["dev_debug"]["process_priority"] = json!(saved);
+            s["core_priority"] = json!(if saved == "normal" { "Normal" } else { "High" });
+        });
+        assert_eq!(warns(&mut h, cx), saved == "realtime", "{saved}");
+    }
+}
+
 #[gpui_kit::test]
 fn showing_unsupported_features_rewrites_the_state_and_off_reads_the_cores_again(cx: &mut TestAppContext) {
     let (mut h, _, _) = open(cx);
@@ -328,4 +354,49 @@ fn each_topic_has_its_tab(cx: &mut TestAppContext) {
     for id in ["dev-assume-supported", "dev-feature-services", "dev-feature-pairing-keys", "dev-keys-compare"] {
         assert!(shows(&mut h, cx, w, id), "{id}");
     }
+}
+
+/// What only Windows has is not offered elsewhere, not even by the search
+#[gpui_kit::test]
+fn a_system_without_windows_parts_offers_none(cx: &mut TestAppContext) {
+    let (_h, _, d) = open(cx);
+    let ids = |offers: Offers, cx: &TestAppContext| -> Vec<&'static str> {
+        cx.read(|cx| {
+            let snap = d.read(cx).core.read(cx).snap().cloned().unwrap();
+            let rows = Developer::sections(&snap, offers).into_iter().flat_map(|s| s.rows);
+            rows.filter_map(|r| match r {
+                Row::Switch(f, _) => Some(f.id),
+                Row::ProcessPriority => Some("priority"),
+                Row::KeysCompare => Some("keys"),
+                _ => None,
+            })
+            .collect()
+        })
+    };
+    let (all, portable) = (ids(Offers::WINDOWS, cx), ids(Offers::PORTABLE, cx));
+    let mut gone: Vec<_> = all.into_iter().filter(|id| !portable.contains(id)).collect();
+    gone.sort_unstable();
+    assert_eq!(
+        gone,
+        [
+            "dev-feature-peripherals",
+            "dev-feature-realtek-package-patch",
+            "dev-feature-tray-battery",
+            "dev-hide-cable-warning",
+            "dev-le-keys-to-windows",
+            "dev-own-driver",
+            "dev-usb-priority-completions",
+            "dev-volume-mixer",
+            "keys",
+            "priority",
+        ]
+    );
+    // The tool too, though the settings have it on
+    cx.update(|cx| {
+        let mut s = d.read(cx).settings(cx).unwrap();
+        s.hid_host = true;
+        assert!(offered_tools(&s, cx).contains(&Tool::Hid));
+        host::set_offers(Offers::PORTABLE, cx);
+        assert!(!offered_tools(&s, cx).contains(&Tool::Hid));
+    });
 }

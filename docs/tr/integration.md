@@ -18,7 +18,7 @@ nav_order: 2.7
 Bunu yapan araçlar [Uyumlu araçlar](works-with) sayfasında listelenir.
 
 {: .warning }
-> Protokol sürümler arasında hâlâ değişebilir. Protokolün esas kaynağı [`app/src/crates/ipc/src/protocol.rs`](https://github.com/SeiyaFunaokaJP/BlueCaster/blob/main/app/src/crates/ipc/src/protocol.rs) dosyası ve bu dosyadan oluşturulan, [`app/src/crates/ipc/bindings`](https://github.com/SeiyaFunaokaJP/BlueCaster/tree/main/app/src/crates/ipc/bindings) içindeki TypeScript türleridir. Bu sayfa, bunların nasıl kullanılacağını açıklar ancak tüm alanları listelemez.
+> Protokol sürümler arasında hâlâ değişebilir. Protokolün esas kaynağı [`crates/platform/ipc/src/protocol.rs`](https://github.com/SeiyaFunaokaJP/BlueCaster/blob/main/crates/platform/ipc/src/protocol.rs) dosyası ve bu dosyadan oluşturulan, [`crates/platform/ipc/bindings`](https://github.com/SeiyaFunaokaJP/BlueCaster/tree/main/crates/platform/ipc/bindings) içindeki TypeScript türleridir.
 
 ## İçindekiler
 {: .no_toc .text-delta }
@@ -28,7 +28,9 @@ Bunu yapan araçlar [Uyumlu araçlar](works-with) sayfasında listelenir.
 
 ## Bağlanma {#connecting}
 
-Çekirdek (`bluecaster-core.exe`), BlueCaster çalıştığı sürece pencere açık olsun ya da olmasın çalışır. Çekirdek, hangi kullanıcı adına çalışıyorsa o kullanıcıya ait bir adlandırılmış kanalı dinler:
+Çekirdek (`bluecaster-core.exe`), BlueCaster çalıştığı sürece pencere açık olsun ya da olmasın çalışır. Windows'ta çekirdek, hangi kullanıcı adına çalışıyorsa o kullanıcıya ait bir adlandırılmış kanalı dinler. Linux ve macOS'ta ise bir [Unix etki alanı yuvasını](#socket) dinler.
+
+Kanalın adı şöyledir:
 
 ```
 \\.\pipe\bluecaster-<user SID>
@@ -37,12 +39,28 @@ Bunu yapan araçlar [Uyumlu araçlar](works-with) sayfasında listelenir.
 - `<user SID>`, oturum açmış kullanıcının SID dizesidir (`S-1-5-21-...`). Bu dizeyi örneğin `whoami /user` komutuyla alabilirsiniz.
 - Her kullanıcının kendi çekirdeği ve kanalı vardır. Kanalın DACL'si yalnızca o kullanıcıya izin verir ve uzak istemcileri reddeder.
 - Kanal bayt modunda çalışır.
-- Aynı anda birden çok istemci bağlanabilir (BlueCaster penceresi de bu istemcilerden biridir). Her istemci aynı durumu ve aynı olayları alır.
+- Aynı anda birden çok istemci bağlanabilir (BlueCaster penceresi de bu istemcilerden biridir).
 - Çekirdeğin çalışıp çalışmadığını anlamak için çekirdeğin mutex'ine değil, kanala bakın. Kanal yoksa çekirdek çalışmıyordur.
 - `BLUECASTER_INSTANCE=<name>` ile başlatılan geliştirme derlemeleri bunun yerine `\\.\pipe\bluecaster-<SID>-<name>` kanalını dinler. Böylece yüklü sürümle aynı anda çalışabilirler.
 
 {: .note }
-2.0.x sürümlerine kadar kanalın adı `\\.\pipe\a2dpwb-<user SID>` idi. BlueCaster 3.0.0 **her iki** adla da bağlantı kabul eder ve eski adı 3.0.0'dan sonra en az 6 ay daha korur. İstemciler önce `bluecaster-<user SID>` adını denemeli, başarısız olursa eski ada geçmelidir. Protokol sürümü 1 olarak kalır.
+2.0.x sürümleri dahil olmak üzere önceki sürümlerde kanalın adı `\\.\pipe\a2dpwb-<user SID>` idi. BlueCaster 3.0.0 **her iki** adla da bağlantı kabul eder ve eski adı 3.0.0'dan sonra en az 6 ay daha korur. İstemciler önce `bluecaster-<user SID>` adını denemeli, başarısız olursa eski ada geçmelidir. Protokol sürümü 1 olarak kalır.
+
+### Linux ve macOS'taki yuva {#socket}
+
+Linux ve macOS desteği deneyseldir ve henüz pencere veya bildirim alanı simgesi yoktur. Çekirdeği `bluecaster-core` ile başlatın ve `bluecaster-core --quit` ile durdurun. Çekirdek, akış türünde bir Unix etki alanı yuvasını dinler:
+
+| Sistem | Yol |
+|:-------|:-----|
+| Linux | `$XDG_RUNTIME_DIR/bluecaster/core.sock` |
+| `XDG_RUNTIME_DIR` ayarlanmamış Linux | `<settings folder>/run/core.sock` |
+| macOS | `<settings folder>/run/core.sock` |
+
+- `<settings folder>` ayarlar klasörüdür: Linux'ta `~/.config/bluecaster` (veya `$XDG_CONFIG_HOME/bluecaster`), macOS'ta `~/Library/Application Support/BlueCaster`. `BLUECASTER_CONFIG_DIR` ikisini de geçersiz kılar.
+- Çerçeveler, el sıkışma ve istekler Windows'takiyle aynıdır. Yalnızca Windows'ta bulunan özelliklere yönelik istekler hata döndürür.
+- Yalnızca aynı kullanıcı olarak çalışan programlar bağlanabilir. Klasörün izin modu `0700`, yuvanınki `0600`'dır. Çekirdek ayrıca her istemcinin kullanıcı kimliğini denetler.
+- Çekirdeğin çalışıp çalışmadığını anlamak için yuvaya bağlanın. Çöken bir çekirdek yuva dosyasını geride bırakabilir. Bu nedenle dosyanın var olması tek başına çekirdeğin çalıştığı anlamına gelmez.
+- `BLUECASTER_INSTANCE=<name>` ile başlatılan bir çekirdek, aynı klasördeki `core-<name>.sock` yuvasını dinler.
 
 ### Hizmet kanalı {#the-service-pipe}
 
@@ -52,7 +70,7 @@ BlueCaster hizmeti, Bluetooth klavye ve farelerin oturum açma ekranında çalı
 \\.\pipe\bluecaster-service
 ```
 
-#### Kanalı bulma ve açma
+#### Kanalı bulma ve açma {#finding-and-opening-the-pipe}
 
 - Önce `bluecaster-<user SID>` kanalını, ardından `bluecaster-service` kanalını deneyin.
 - Hizmet, eski adla bir kanal sunmaz.
@@ -62,18 +80,18 @@ BlueCaster hizmeti, Bluetooth klavye ve farelerin oturum açma ekranında çalı
 {: .warning }
 Hizmet kanalı, `GENERIC_WRITE` isteyen istemcileri reddeder. Bu erişim hakkı, kanalın başka bir örneğini oluşturmayı (`FILE_CREATE_PIPE_INSTANCE`) da kapsar. Python'daki `open(..., "r+b")` çağrısı `GENERIC_WRITE` istediğinden bunun yerine `CreateFileW` kullanın (örneğin `ctypes` aracılığıyla).
 
-#### Sunucuyu doğrulama
+#### Sunucuyu doğrulama {#checking-the-server}
 
 Sunucunun gerçekten BlueCaster olduğunu doğrulamak için kanalın sunucu işlem kimliğini (`GetNamedPipeServerProcessId`), `BlueCaster` hizmetinin işlem kimliğiyle (`QueryServiceStatusEx`) karşılaştırın. Hizmet durdurulmuşken başka bir program aynı adla kanal oluşturabilir.
 
-#### Farklı davranan istekler
+#### Farklı davranan istekler {#requests-that-behave-differently}
 
 | Hata | Ne zaman | Ne yapmalı |
 |:--|:--|:--|
 | `ipc.needs_admin` | Geliştirici modu, bağdaştırıcı sürücüleri veya klavye ve fare ekleme gibi bilgisayarın tamamını etkileyen istekler. Araçlar yönetici onayı veremez | Kullanıcıdan değişikliği BlueCaster penceresinde yapmasını isteyin. Pencere, onayı Windows'tan ister |
 | `ipc.not_in_service` | Çekirdek hizmet olarak çalışırken bazı istekler. `app.quit` bunlardan biridir, çünkü hizmetin klavye ve fareler için çalışmaya devam etmesi gerekir | Bunun yerine `app.close` kullanın. `app.close` akışı durdurur, BlueCaster penceresini ve bildirim alanı simgesini kapatır |
 
-### Çerçeveler
+### Çerçeveler {#frames}
 
 Her iki yöndeki her ileti tek bir çerçevedir:
 
@@ -82,7 +100,7 @@ Her iki yöndeki her ileti tek bir çerçevedir:
 
 4 MiB'tan büyük çerçeveler reddedilir.
 
-### El sıkışma
+### El sıkışma {#handshake}
 
 1. İstemci, bağlandıktan sonraki 5 saniye içinde `hello` gönderir:
    ```json
@@ -91,7 +109,7 @@ Her iki yöndeki her ileti tek bir çerçevedir:
    `client`, seçtiğiniz herhangi bir ad ve sürümdür. Bu ad çekirdeğin günlüğünde görünür.
 2. Çekirdek `welcome` ile yanıt verir ya da `reject` ile yanıt verip kanalı kapatır (protokol sürümü yanlışsa veya hello gelmediyse):
    ```json
-   {"type": "welcome", "protocol": 1, "server": "bluecaster-core/2.0.2-beta.12", "features": ["rfcomm"]}
+   {"type": "welcome", "protocol": 1, "server": "bluecaster-core/3.1.9", "features": ["rfcomm", "media_button", "tool_controls", ...]}
    {"type": "reject", "reason": "protocol 2 not supported (core speaks 1)"}
    ```
 3. Çekirdek, durumunun tamamını içeren bir `snapshot` ve ardından `event` iletileri gönderir.
@@ -100,7 +118,7 @@ Protokol sürümü tam olarak eşleşmelidir. Geriye dönük uyumlu eklemeler is
 
 ```mermaid
 sequenceDiagram
-    participant C as Client
+    participant C as İstemci
     participant B as bluecaster-core
     C->>B: hello (protocol 1)
     alt protokol eşleşiyor
@@ -136,14 +154,15 @@ sequenceDiagram
 | `settings` | `settings` |
 | `update` | `update` |
 | `capture` | `capture` |
-| `v1_running`, `verbose`, `crashes` | aynı adlı alan |
+| `hid_check` | `hid_checks` ve `hid_rolled_back` |
+| `v1_running`, `verbose`, `crashes`, `hotkeys_failed`, `audio_endpoints`, `outputs`, `outputs_channel`, `sink`, `pc_link`, `gaia`, `rate_test`, `hid_devices`, `hid_candidates`, `hid_passkey`, `hid_health` | aynı adlı alan |
 
 - `stream.state`, şu değerlerden biridir: `idle`, `connecting`, `streaming`, `reconnecting`, `error`.
 - `stream.message`, nedeni bir [ileti anahtarı](#errors-and-messages) olarak bildirir.
 - Her istemci, durum olaylarını abone olmadan alır.
 - Olay yalnızca bir şey değiştiğinde gönderilir. Bu nedenle bağlantı uzun süre sessiz kalabilir.
 
-### Etkin bağdaştırıcı
+### Etkin bağdaştırıcı {#the-active-adapter}
 
 `adapter.active`, BlueCaster'ın kullandığı USB bağdaştırıcısıdır. Hiçbir bağdaştırıcı açık değilken bu alan `null` olur: ilk taramadan veya bağlantıdan önce ve Bluetooth yeniden başlatılırken.
 
@@ -155,14 +174,30 @@ sequenceDiagram
 - `windows_name`, `chip` ve `bt_version` alanları `null` olabilir.
 - `chip` yalnızca Realtek bağdaştırıcıları için bilinir.
 
-### Revizyonlar
+### Codec kataloğu {#codec-catalogue}
+
+`codec_catalogue`, çekirdeğin codec'lerini listeler. BlueCaster'daki her codec kartı için bir girdi vardır. Çekirdek çalışırken liste değişmez, bu yüzden bunun için bir olay yoktur. Eski çekirdekler bu alanı göndermez.
+
+```json
+{"id": "lhdcv5", "codec": "lhdcv5", "name": "LHDC V5", "built_in": true, "developer": false, "auto": true, "qualities": [{"id": "hq", "kbps": "1000", ...}, ...], "abr": true, "rates": [0, 44100, 48000, 96000, 192000], "depths": [0, 16, 24], "options": [{"key": "lhdcv5_low_latency", "kind": "bool"}], ...}
+```
+
+- `id`, kartın bir profildeki `codec_settings` ve `codec_order` alanlarında kullanılan anahtarıdır.
+- `codec`, bir profilin `codec` alanında kullanılacak değerdir. Yalnızca aptX Adaptive'in düşük gecikme modu olan `aptxadll` için `id` değerinden farklıdır (`codec` değeri `aptxad`, profildeki `quality` değeri `ll` olur).
+- Bu derlemenin aktaramadığı codec'lerde `built_in` değeri `false` olur. `developer`, geliştirici modu gerektiren codec'leri belirtir.
+- `rates` ve `depths` içinde `0`, Otomatik anlamına gelir.
+- `options`, codec'in kendi ayarlarını listeler. Bu anahtarlar profilde ve `codec_settings` girdilerinde kullanılır.
+
+### Revizyonlar {#revisions}
 
 - Her durum olayı bir sonraki revizyon numarasını (`rev` + 1) taşır.
 - Numaralarda boşluk varsa bir olay kaybolmuştur: yeni bir anlık görüntü almak için `state.snapshot` gönderin.
 - İstemci çok yavaş okursa çekirdek, istenmeden de istemciye yeni bir `snapshot` gönderir.
-- Durumla ilgili olmayan olaylar (`link`, `log`, `receiver`, `rfcomm_data`, `rfcomm_closed`, `media_button`) geçerli revizyonu taşır ve revizyonu artırmaz.
+- Durumla ilgili olmayan olaylar (`link`, `log`, `receiver`, `rfcomm_data`, `rfcomm_closed`, `gatt_notification`, `gatt_closed`, `media_button`, `ui_close`) geçerli revizyonu taşır ve revizyonu artırmaz.
 
 Çekirdek kapanırken `bye` olayını gönderir ve kanalı kapatır.
+
+`ui_close`, çekirdek hizmet olarak çalışmaya devam ederken BlueCaster penceresinin kapanmasını ister. Araçlar bu olayı yok sayabilir.
 
 ## İstekler {#requests}
 
@@ -208,13 +243,14 @@ Araçlar için yöntemler:
 | `diag.subscribe` | `logs` (düzey veya `null`), `link` (bool), `receiver` (bool, isteğe bağlı) | `null`; bu bağlantı için `log` / `link` / `receiver` olaylarını başlatır veya durdurur |
 | `diag.info` | `{"mask": bool}` (isteğe bağlı) | `DiagInfo` ("Tanılamayı kopyala" metni) |
 | `rfcomm.open`, `rfcomm.send`, `rfcomm.close` | bkz. [RFCOMM geçişi](#rfcomm-passthrough) | |
+| `gatt.devices`, `gatt.open`, `gatt.read`, `gatt.write`, `gatt.subscribe`, `gatt.close` | bkz. [GATT geçişi](#gatt-passthrough) | |
 
 {: .note }
 Her `diag.subscribe` çağrısında hem `logs` hem de `link` gönderin. Her çağrı iki değeri de ayarlar. Bu nedenle `logs` gönderilmezse günlük olayları kapanır.
 
 Tek bir ayarı değiştirmek için `profile.save` veya `settings.set` yerine [hızlı denetimleri](#quick-controls) kullanın.
 
-#### Dikkatli kullanılmalı
+#### Dikkatli kullanılmalı {#use-with-care}
 
 BlueCaster penceresi bu yöntemleri kullanır. Araçlar bu yöntemleri yalnızca dikkatle kullanmalıdır:
 
@@ -222,19 +258,18 @@ BlueCaster penceresi bu yöntemleri kullanır. Araçlar bu yöntemleri yalnızca
 - `settings.set`: **tüm** ayarları değiştirir. Değişikliğinizi en son alınan `settings` ile birlikte gönderin, hiçbir zaman eksik bir nesne göndermeyin.
 - `device.forget` / `device.rename`
 - `adapter.*`:
-  - `adapter.assign_winusb` ve `adapter.restore_driver` bir UAC istemi gösterir.
+  - `adapter.assign_winusb`, `adapter.assign`, `adapter.restore_driver` ve `adapter.repair` bir UAC istemi gösterir.
   - Geliştirici modunun yonga araçları olan `adapter.probe` ve `adapter.run_script`, Bluetooth yığınını durdurur.
 - `app.quit`
 
-#### Yalnızca pencere için yöntemler
+#### Yalnızca pencere için yöntemler {#window-only-methods}
 
-Bu yöntemler pencerenin kendi ekranlarına hizmet eder ve haber verilmeden değişebilir:
+Yukarıda listelenmeyen tüm yöntemler pencerenin kendi ekranlarına hizmet eder ve haber verilmeden değişebilir. Örnekler:
 
-- `stream.start_custom`
+- diğer `stream.*` ve `settings.*` yöntemleri
 - diğer `device.*` yöntemleri (`device.import_windows_pairings` bir UAC istemi gösterir)
-- `audio.apps`, `audio.input_devices`, `audio.mixer` / `audio.mixer_set`
-- yukarıdaki iki yöntem dışındaki `diag.*` yöntemleri
-- `receiver.*` ve `app.*`
+- diğer `audio.*`, `diag.*` ve `app.*` yöntemleri
+- `auracast.*`, `outputs.*`, `measure.*`, `hid.*` ve `receiver.*`
 
 Parametreleri ve sonuçlarıyla birlikte tam liste, `protocol.rs` içindeki `Method` numaralandırmasıdır.
 
@@ -242,7 +277,24 @@ Parametreleri ve sonuçlarıyla birlikte tam liste, `protocol.rs` içindeki `Met
 
 `welcome.features` içinde `"rfcomm"` olduğunda kullanılabilir (2.0.2-beta.10 ve sonrası). Geçiş sayesinde araçlar, BlueCaster'ın mevcut bağlantısı üzerinden kulaklığın kendi RFCOMM hizmetlerine erişebilir (üretici denetim uygulamalarının kullandığı pil, gürültü denetimi, ekolayzer gibi hizmetler). BlueCaster üzerinden bağlanan kulaklıkları Windows'un kendisi görmez.
 
-### Kanal açma
+```mermaid
+sequenceDiagram
+    participant C as İstemci
+    participant B as bluecaster-core
+    participant H as Kulaklık
+    C->>B: rfcomm.open (address, uuid)
+    B->>H: RFCOMM kanalını aç
+    B-->>C: channel_id, mtu
+    loop Kanal açık olduğu sürece
+        C->>B: rfcomm.send (channel_id, data)
+        B->>H: Veri, çerçeve başına en çok mtu
+        H-->>B: Veri
+        B-->>C: rfcomm_data (channel_id, data)
+    end
+    C->>B: rfcomm.close (channel_id)
+```
+
+### Kanal açma {#opening-a-channel}
 
 `rfcomm.open {address, uuid}` → `{channel_id, mtu}`
 
@@ -251,11 +303,11 @@ Parametreleri ve sonuçlarıyla birlikte tam liste, `protocol.rs` içindeki `Met
 - Yanıt, istek başka açma isteklerinin arkasında sırada beklese bile 20 sn içinde gelir. Bu nedenle en az 25 sn bekleyin.
 - Hatalar: `rfcomm.not_connected`, `rfcomm.service_not_found`, `rfcomm.service_reserved`, `rfcomm.open_failed`, `rfcomm.busy`.
 - Kulaklık seti ve eller serbest hizmetleri (`1108`, `1112`, `111E`, `111F`), UUID biçimi ne olursa olsun `rfcomm.service_reserved` hatasıyla reddedilir. BlueCaster bu hizmetleri kulaklık seti mikrofonu için kullanır.
-- Geçiş için Classic (A2DP) bağlantısı gerekir. LE Audio üzerinden bağlanan bir cihaz için `rfcomm.open` her zaman `rfcomm.not_connected` döndürür.
+- Geçiş için Classic (A2DP) bağlantısı gerekir. LE Audio üzerinden bağlanan bir cihaz için `rfcomm.open` her zaman `rfcomm.not_connected` döndürür. Bu cihazlar için [GATT geçişini](#gatt-passthrough) kullanın.
 - Birçok kulaklık, denetim hizmetinde yalnızca bir istemci kabul eder. Bir istemci kulaklığa kanal açtığı anda BlueCaster kendi denetim kanalını kapatır. İstemcinin çekirdekle bağlantısı sona erdiğinde BlueCaster bu kanalı yeniden açar.
 - İstemci kulaklığı denetlediği sürece BlueCaster, kulaklığın istemciye bildirdiği gürültü denetimi, ekolayzer ve çoklu bağlantı ayarlarını gösterir. Kullanıcılar bu ayarları BlueCaster'da değiştiremez.
 
-### Gönderme ve alma
+### Gönderme ve alma {#sending-and-receiving}
 
 `rfcomm.send {channel_id, data}` → `null`
 
@@ -267,7 +319,7 @@ Parametreleri ve sonuçlarıyla birlikte tam liste, `protocol.rs` içindeki `Met
 {: .warning }
 Büyük miktarda veriyi, örneğin üretici yazılımı güncelleştirmesi sırasında, yavaş gönderin. Kanal, radyo bağlantısını sesle paylaşır ve hızlı toplu yazmalar ses kesintilerine neden olabilir.
 
-### Kanalı kapatma
+### Kanalı kapatma {#closing-a-channel}
 
 `rfcomm.close {channel_id}` → `null`. Yanıt, kapatmadan önce gönderilen veriler iletildikten sonra gelir. Ardından `rfcomm_closed` olayı gelmez.
 
@@ -278,7 +330,57 @@ RFCOMM kanalı, adlandırılmış kanal bağlantısı sona erdiğinde de kapanı
 | `remote` | Cihaz kanalı kapattı veya bağlantı koptu |
 | `disconnected` | A2DP bağlantısı sona erdi |
 | `stopped` | Bluetooth yığını durdu |
-| `overflow` | İstemci, alınan verilerin 1 MiB'tan fazlasını okunmadan bıraktı |
+| `overflow` | İstemci, alınan verilerin 1 MiB'tan fazlasını okumadan bıraktı |
+
+## GATT geçişi {#gatt-passthrough}
+
+`welcome.features` içinde `"gatt"` olduğunda kullanılabilir. RFCOMM geçişi Classic cihazlar için ne yapıyorsa GATT geçişi de LE cihazlar için aynısını yapar. Araçlar, BlueCaster'ın mevcut LE bağlantısı üzerinden kulaklığın kendi GATT hizmetlerine erişebilir (örneğin Qualcomm GAIA, `00001100-d102-11e1-9b23-00025b00a5a5`).
+
+Yalnızca üretici hizmetlerine erişilebilir: 128 bit UUID'ler ve `FD00`-`FFFF` aralığındaki üye UUID'leri (örneğin Fast Pair, `FE2C`). Standart Bluetooth SIG hizmetleri (LE Audio, pil ve cihaz bilgisi gibi, `FD00` altındaki 16 bit UUID'ler) ve işitme cihazı hizmeti (`FDF0`) BlueCaster'a ayrılmıştır. `gatt.open` bu hizmetleri `gatt.service_reserved` hatasıyla reddeder. BlueCaster'ın kendi araçlarından birinin (örneğin Geliştirici > Araçlar > GAIA) o anda kullandığı bir üretici hizmeti de aynı şekilde reddedilir.
+
+UUID'ler `rfcomm.open` ile aynı biçimlerde yazılır. Çekirdek, yanıtlarında küçük harfli tam 128 bit UUID kullanır.
+
+### Cihazı ve hizmetlerini bulma {#finding-the-device-and-its-services}
+
+`gatt.devices` → `GattDevice[]`: BlueCaster'a bağlı LE cihazları, her biri `{address, name, services}` biçiminde. `services`, `gatt.open` ile açılabilen hizmetleri ve her hizmetin özelliklerini (characteristic) `{uuid, properties}` olarak listeler. `properties` şu değerleri içerebilir: `read`, `write`, `write_without_response`, `notify`, `indicate`.
+
+LE Audio üzerinden bağlanan kulak içi kulaklıklar, her kulaklık için bir tane olmak üzere iki cihazdır. Bir üretici hizmeti bunlardan yalnızca birinde veya ikisinde de bulunabilir.
+
+### Oturum açma {#opening-a-session}
+
+`gatt.open {address, service}` → `{session_id, characteristics}`
+
+- `address`, BlueCaster'a bağlı bir LE cihazı olmalıdır (`gatt.devices`). Çekirdek bunun için hiçbir zaman bağlanmaz veya eşleştirme yapmaz (`gatt.not_connected`).
+- Hatalar: `gatt.not_connected`, `gatt.service_not_found`, `gatt.service_reserved`.
+
+### Okuma, yazma ve bildirimler {#reading-writing-and-notifications}
+
+`characteristic`, oturumun `characteristics` listesindeki bir özelliğin UUID'sidir. Her isteğe, cihaz yanıt verdikten sonra yanıt verilir. Bir bağlantının istekleri sırayla çalışır.
+
+| Yöntem | Parametreler | Sonuç |
+|:--|:--|:--|
+| `gatt.read` | `session_id`, `characteristic` | `{data}`, base64; uzun bir değerin tamamı okunur |
+| `gatt.write` | `session_id`, `characteristic`, `data` (base64, en fazla 512 bayt), `without_response` (bool, isteğe bağlı) | `null`. Cihazın yanıtladığı bir Write Request gönderir. `without_response` ile bir Write Command gönderir (en fazla ATT MTU - 3 bayt) |
+| `gatt.subscribe` | `session_id`, `characteristic` | `null`. Bildirimleri (notification) açar. Yalnızca indication destekleyen bir özellikte indication'ı açar |
+| `gatt.close` | `session_id` | `null`. Ardından `gatt_closed` olayı gelmez |
+
+- Bildirimler `gatt_notification` olayları `{session_id, characteristic, data}` olarak yalnızca oturumu açan bağlantıya gelir.
+- Hatalar: `gatt.no_session`, `gatt.no_characteristic`, `gatt.failed` (cihazın ATT hatası, örneğin `0x03` yazmaya izin verilmiyor), `gatt.timeout` (zamanında yanıt gelmedi: istek tamamlanmış da olabilir, tamamlanmamış da), `gatt.bad_request`.
+- `gatt.close` sonrasında bildirimler cihazda açık kalır. Çekirdek bildirimleri artık iletmez.
+- İki istemci aynı hizmeti açarsa ikisi de hizmetin tüm bildirimlerini alır.
+
+{: .warning }
+RFCOMM'da olduğu gibi LE bağlantısı da sesi taşır. Büyük miktarda veriyi yavaş gönderin.
+
+### Oturumun sona ermesi {#end-of-a-session}
+
+Oturum, adlandırılmış kanal bağlantısı sona erdiğinde veya bir `gatt_closed` olayıyla `{session_id, reason}` da sona erer:
+
+| `reason` | Anlamı |
+|:--|:--|
+| `disconnected` | Cihazla LE bağlantısı koptu |
+| `stopped` | Bluetooth yığını durdu |
+| `overflow` | İstemci, bildirimlerin 1 MiB'tan fazlasını okumadan bıraktı |
 
 ## Kulaklık düğmeleri {#headphone-buttons}
 
@@ -301,17 +403,16 @@ RFCOMM kanalı, adlandırılmış kanal bağlantısı sona erdiğinde de kapanı
 
 `welcome.features` içinde `"tool_controls"` olduğunda kullanılabilir. Her yöntem tek bir ayarı değiştirir. Böylece araçların hiçbir zaman profilin tamamını göndermesi gerekmez.
 
-{: .warning }
-**BlueCaster 3.1'e kadar deneyseldir.** Yöntem adları ve parametreler geri bildirimlere göre hâlâ değişebilir. Uyumsuz bir değişiklikte `"tool_controls"` yeni bir özellik adıyla değiştirilir. Böylece araçlar, çekirdeğin hangi sürümü desteklediğini anlayabilir.
+Bu yöntemlerde uyumsuz bir değişiklik olursa `"tool_controls"` yerine yeni bir özellik adı kullanılır. Böylece araçlar, çekirdeğin hangi sürümü desteklediğini anlayabilir.
 
-### Tüm hızlı denetimler için
+### Tüm hızlı denetimler için {#for-every-quick-control}
 
 - `name`, kayıtlı bir profilin adıdır. `name` gönderilmezse akıştaki profil, akış yoksa etkin profil kullanılır.
 - Bilinmeyen bir ad `profile.not_found` döndürür.
 - Değişiklik, BlueCaster penceresinde yapılan bir değişiklik gibi profile kaydedilir ve akışa uygulanır. Her istemci bir `profiles` olayı alır.
 - Geçerli değeri göndermek hiçbir şeyi değiştirmez.
 
-### Mikrofon
+### Mikrofon {#microphone}
 
 - `profile.set_headset_mic`, penceredeki mikrofon modu düğmeleri gibi çalışır:
   - `off`, mikrofonu sessize alır ancak geçerli modu korur.
@@ -321,7 +422,7 @@ RFCOMM kanalı, adlandırılmış kanal bağlantısı sona erdiğinde de kapanı
 - Cihaz için kulaklık seti mikrofonu ayarlanana kadar iki mikrofon yöntemi de `profile.no_mic_output` döndürür.
 - Cihaz bağlanırken iki mikrofon yöntemi de `stream.busy` döndürür.
 
-### Ekolayzer ve ses düzeyi
+### Ekolayzer ve ses düzeyi {#eq-and-volume}
 
 - `profile.set_media_eq`, akışı yeniden bağlamadan çalma ekolayzerini açar veya kapatır. Ekolayzer noktaları korunur.
 - `stream.volume_step`, kulaklığın ses düzeyini `delta` kadar değiştirir ve yeni ses düzeyini (0-127) döndürür.
@@ -339,7 +440,6 @@ RFCOMM kanalı, adlandırılmış kanal bağlantısı sona erdiğinde de kapanı
   - Bilinmeyen alanları yok sayın ve bir iletiyi bu alanlar yüzünden reddetmeyin.
   - Yeni olay türleri de aynı şekilde eklenir: `kind` değerini tanımadığınız olayları atlayın.
 - **3.0.0'daki ad değişikliği** ([#193](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/193)):
-  - Kanal `\\.\pipe\bluecaster-<SID>` olur. Önce `bluecaster-<SID>` adını deneyin, başarısız olursa `a2dpwb-<SID>` adına geçin.
   - Çekirdek, 3.0.0'dan sonra en az 6 ay boyunca aynı protokolle `\\.\pipe\a2dpwb-<SID>` kanalını da dinlemeye devam eder. Eski adın kaldırılması önce sürüm notlarında duyurulur.
   - Çekirdeğin mutex'i `Local\BlueCaster_Core` olur. Çekirdek aynı süre boyunca `Local\A2DPWB_v2_Core` mutex'ini de tutar. Eski kanalın ve eski mutex'in kaldırılması birlikte duyurulur.
 
@@ -385,4 +485,21 @@ while True:
         break
 ```
 
-Yüklü BlueCaster'a dokunmadan bir aracı denemek için `BLUECASTER_INSTANCE` ve `BLUECASTER_CONFIG_DIR` ayarlanmış bir geliştirme derlemesi çalıştırın (bkz. [Derleme](building)) ve o derlemenin kanalına bağlanın.
+Linux ve macOS'ta kanalı açmak yerine yuvaya bağlanın. Kodun geri kalanı aynı kalır:
+
+```python
+import os, socket, sys
+
+runtime = os.environ.get("XDG_RUNTIME_DIR", "")
+if sys.platform == "darwin":
+    path = os.path.expanduser("~/Library/Application Support/BlueCaster/run/core.sock")
+elif os.path.isabs(runtime):
+    path = os.path.join(runtime, "bluecaster", "core.sock")
+else:
+    path = os.path.expanduser("~/.config/bluecaster/run/core.sock")
+sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+sock.connect(path)
+pipe = sock.makefile("rwb", buffering=0)
+```
+
+Yüklü BlueCaster'a dokunmadan bir aracı denemek için `BLUECASTER_INSTANCE` ve `BLUECASTER_CONFIG_DIR` ayarlanmış bir geliştirme derlemesi çalıştırın (bkz. [Derleme](building)) ve o derlemenin kanalına veya yuvasına bağlanın.

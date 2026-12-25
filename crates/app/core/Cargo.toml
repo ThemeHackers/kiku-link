@@ -1,0 +1,95 @@
+[package]
+name = "bluecaster-core"
+description = "BlueCaster's core: the streaming state machine, Bluetooth stack lifecycle, profiles, settings, devices"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "bluecaster_core"
+
+[features]
+default = ["le-game-codec"]
+# Game Mode (vendor codec, experimental): see bluecaster-core-exe
+le-game-codec = ["pipeline/le-game-codec"]
+
+[dependencies]
+# The stack's API (roles, data types), and what a stack is started with
+bt-api.workspace = true
+bt-config.workspace = true
+# The HCI capture
+bt-hci.workspace = true
+# stack.rs: BlueCaster's own stack (bt-host below: BTstack, on Windows only)
+bt-stack-host.workspace = true
+# The key files, read and changed while no stack runs
+bt-store.workspace = true
+# Chip loaders, tables, probe and scripts; the driver store
+bt-chips.workspace = true
+# The link statistics and the encode threads' ends of the stack's queues
+media-queue.workspace = true
+# sink.rs: the A2DP sink tool's decoders (developer mode)
+a2dp-sink.workspace = true
+# LE Audio (experimental): plans, SDU sets, --le-sim-volume, the MCP backend
+le-audio.workspace = true
+# Broadcasts: their configuration, volume, two-adapter split and assistant
+auracast.workspace = true
+hci-transport.workspace = true
+codec = { workspace = true, features = ["default"] }
+pipeline.workspace = true
+# multi_out.rs: one capture for several headphones (fan-out, delays, budget)
+multi-output.workspace = true
+# media_eq.rs: the playback EQ's points as profiles.json keeps them
+dsp.workspace = true
+audio-capture.workspace = true
+# stream.rs, voice.rs: the render devices, through the session host
+session-host.workspace = true
+# voice.rs: headset mode's voice link (codecs, microphone render, uplink)
+voice-link.workspace = true
+# os_hooks.rs: what the core takes from Windows (os-host implements it, and
+# the program hands it in)
+os-api.workspace = true
+# adapter.rs: USB devices and their drivers, as data
+driver-info.workspace = true
+input-helper.workspace = true
+hid-input.workspace = true
+# compat.rs: the 2.0.x pipe and mutex names (defined next to the new ones)
+ipc.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+thiserror.workspace = true
+# update.rs (and firmware.rs): GitHub Releases API (rustls, the system proxy as v1's WinHTTP),
+# version precedence, and the local date of the daily check
+ureq = { version = "3.3", default-features = false, features = ["rustls", "win-system-proxy"] }
+semver = "1"
+time = { version = "0.3", features = ["local-offset"] }
+# receiver.rs: the broadcast address of every IPv4 network (discovery)
+if-addrs = "0.15"
+# firmware.rs: checks the Realtek files fetched from linux-firmware
+sha2 = "0.10"
+# pc_link.rs: the PC audio link's sender and receiver
+lan-audio.workspace = true
+# vendor (re-exported): the headphone makers' own control protocols
+vendor-control.workspace = true
+# pc_link_keys.rs: the keys' plain text wiped after use
+zeroize = "1"
+
+[target.'cfg(windows)'.dependencies]
+# stack.rs: BTstack, the stack that runs unless BLUECASTER_STACK says otherwise
+bt-host.workspace = true
+
+[dev-dependencies]
+# The tests run on the stand-in
+os-api = { workspace = true, features = ["fake"] }
+# The real one, for the tests run by hand that read this PC (ignored)
+os-host.workspace = true
+# adapter_health tests: the driver link's refusal of a driver version
+driver-proto.workspace = true
+# le_stream.rs tests: a microphone ring without a stack
+rtrb.workspace = true
+# receiver.rs tests: a port that refuses, held for the whole test
+socket2.workspace = true
+
+[lints]
+workspace = true

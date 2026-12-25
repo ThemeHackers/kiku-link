@@ -313,10 +313,9 @@ fn update_notice(cx: &App) {
 fn on_main_window(cx: &App, f: impl Fn(&mut Window, &mut App) + 'static) {
     cx.spawn(async move |cx: &mut AsyncApp| {
         cx.update(|cx| {
-            let main = crate::windows::main_hwnd(cx);
             for w in cx.windows() {
                 let done = w.update(cx, |_, window, cx| {
-                    let ours = main != 0 && crate::windows::hwnd(window) == main;
+                    let ours = crate::windows::is_main(window, cx);
                     if ours {
                         f(window, cx);
                     }

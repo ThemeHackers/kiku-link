@@ -620,6 +620,7 @@ impl Adapter {
         // doing (the boxes in the body show the rest)
         // In use or chosen above, the driver's state (and the firmware's)
         // below, on the right: the name keeps its line
+        let offers = host::offers(cx);
         let states = div()
             .flex()
             .flex_col()
@@ -637,7 +638,9 @@ impl Adapter {
                     cx,
                 ))
             })
-            .child(tag(key_id("sum-driver", id), drv.text.clone(), Some(drv.status), Some(driver_tooltip(a)), cx))
+            .when(offers.adapter_drivers, |d| {
+                d.child(tag(key_id("sum-driver", id), drv.text.clone(), Some(drv.status), Some(driver_tooltip(a)), cx))
+            })
             .when(firmware_needed, |d| {
                 d.child(tag(key_id("sum-firmware", id), fw_text.clone(), Some(fw.status), None, cx))
             });
@@ -689,7 +692,7 @@ impl Adapter {
             // The adapter BlueCaster has open
             .when(active, |d| d.border_color(p.accent_fill))
             .child(head)
-            .when(!folded, |d| d.child(driver_box).child(firmware_box))
+            .when(!folded, |d| d.when(offers.adapter_drivers, |d| d.child(driver_box)).child(firmware_box))
     }
 
     /// An adapter's driver box and firmware box. `anchored`: the firmware
@@ -788,7 +791,6 @@ impl Adapter {
                                 winusb_dialog(target.clone(), WinusbMode::Restore, |_, _| {}, window, cx)
                             }),
                     )
-                    .child(ui::hint(t("ui.adapter.restore_short"), cx))
                 } else {
                     // One BlueCaster cannot use keeps its driver (issue #86)
                     d.child(

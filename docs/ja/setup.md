@@ -16,14 +16,14 @@ nav_order: 1
 
 ---
 
-## 前提条件
+## 前提条件 {#prerequisites}
 
 - **Windows 10 / 11** (x64 または ARM64)
 - **BlueCaster 用の USB Bluetooth アダプター**。別のドングルをおすすめします。USB 接続の内蔵アダプターも使えますが、その場合は Windows 自身の Bluetooth が使えなくなります（[手順 2](#winusb) を参照）。
 
 BlueCaster が WinUSB ドライバーを割り当てるので、[Zadig](#zadig) は必要ありません。
 
-## BlueCaster のインストール
+## BlueCaster のインストール {#installing-bluecaster}
 
 [リリース](https://github.com/SeiyaFunaokaJP/BlueCaster/releases)はそれぞれ 2 つの形式で配布しています。中のファイルはどちらも同じです。
 
@@ -51,19 +51,19 @@ USB Bluetooth アダプターを挿して BlueCaster を起動してください
 - ウィザードは、オーディオデバイスがまだないか、WinUSB のアダプターがないときに開きます。
 - **あとで設定する** を押すと、残りの手順をスキップします。**設定 > 詳細設定 > セットアップを実行** でもう一度開けます。
 
-### 1. アダプターを選ぶ
+### 1. アダプターを選ぶ {#1-choose-the-adapter}
 
 - お使いのアダプターがなければ、挿してから **再検出** を押します。
 - **非対応** と表示されたアダプターは選べません。
 
-### 2. ドライバーとファームウェア
+### 2. ドライバーとファームウェア {#2-driver-and-firmware}
 
 **このアダプターを準備** を押すと、アダプターのドライバーを WinUSB に置き換え（[手順 2](#winusb)）、必要な Realtek のファームウェアをダウンロードします（[ファームウェア](#firmware)）。Windows が管理者の許可を求めます。
 
 {: .warning }
 このアダプター経由で Windows にペアリングしたデバイス（キーボードやマウスなど）は、BlueCaster がアダプターを使っている間、Windows で使えなくなります。**このアダプターを準備** を押すと先にその一覧が表示され、**キャンセル** を選べばそのまま使い続けられます。専用の USB レシーバーを使うデバイスは影響を受けません。
 
-### 3. オーディオデバイスを探す
+### 3. オーディオデバイスを探す {#3-find-your-audio-devices}
 
 1. オーディオデバイスをペアリングモードにします。検索は自動で始まります。
 2. デバイスの横の **接続** を押します。アドレスを入力して **使う** を押しても構いません。
@@ -73,9 +73,9 @@ USB Bluetooth アダプターを挿して BlueCaster を起動してください
 - **Windows のペアリングを取り込む** で、このアダプター経由で Windows がペアリングしたデバイスを引き継げます（[手順 3](#headphones)）。
 - **次へ** はデバイスがなくても押せます。デバイスはあとで **オーディオデバイス** で追加できます。
 
-#### 仮想ケーブル
+#### 仮想ケーブル {#virtual-cables}
 
-新しいデバイスは、**Hi-Fi Cable** がインストールされていればそれを、なければ VB-CABLE をソースにします。
+新しいデバイスの出力ソースとマイク用のケーブルは、インストールされているケーブルに応じて BlueCaster が選びます（[詳細](usage#microphone-cables)）。
 
 | ケーブル | おすすめの用途 | セットアップでの操作 |
 |:--|:--|:--|
@@ -83,31 +83,39 @@ USB Bluetooth アダプターを挿して BlueCaster を起動してください
 | VB-CABLE | ヘッドホンのマイク | **インストール** で VB-Audio のパッケージ（1.3 MB）をダウンロードしてインストール |
 
 - VB-CABLE の管理者の確認が表示されないときは、Windows を再起動してください。
-- BlueCaster が新しいケーブルを見つけると、**既定のデバイス** に設定されたデバイスはそのケーブルに切り替わります。
+- あとからケーブルをインストールすると、BlueCaster が自動で設定したデバイスを設定し直します。
 
 {: .note }
 どちらのケーブルも VB-Audio のドネーションウェアです（[vb-cable.com](https://vb-cable.com/)）。BlueCaster は VB-CABLE を同梱しておらず、寄付は VB-Audio に届きます。企業などの組織には、インストールごとのライセンスが必要です（[ライセンス](https://vb-audio.com/Services/licensing.htm)）。
 
-### 4. 全般設定
+### 4. 全般設定 {#4-general-settings}
 
-テーマ、起動、通知、更新の設定を選びます。設定画面と同じ項目です。初回のセットアップでは、**Windows 起動時に開始** と **トレイに最小化して起動** がオンになります。
+同じ項目は設定画面にもあります。初回のセットアップでは、**Windows 起動時に開始** と **トレイに最小化して起動** がオンになります。
 
 ## 手順 2: アダプターに WinUSB を割り当てる {#winusb}
 
-BlueCaster は、Windows に標準で入っている汎用 USB ドライバー WinUSB を通して、アダプターを直接制御します。**専用のアダプター**を用意すれば、内蔵 Bluetooth を Windows でこれまでどおり使えます。
+BlueCaster は、Windows に標準で入っている汎用 USB ドライバー WinUSB を通して、アダプターを直接制御します。
 
-ウィザードの **このアダプターを準備** がこの作業を行います。手動で行う場合:
+```mermaid
+---
+config:
+  flowchart:
+    wrappingWidth: 480
+    rankSpacing: 60
+---
+flowchart LR
+    win["Windows のドライバー<br>アダプターは Windows で使える"] -->|"このアダプターを準備"| usb["WinUSB<br>アダプターは BlueCaster で使える"]
+    usb -->|"元のドライバーに戻す"| win
+```
 
-1. **アダプター** 画面を開きます。
-2. **WinUSB ドライバーに置き換える** をクリックし、管理者の確認を承認します。
-3. ドライバーの表示が **WinUSB** に変わります。
+ウィザードの **このアダプターを準備** がこの作業を行います。手動で行う場合は、**アダプター** 画面で **WinUSB ドライバーに置き換える** をクリックします。
 
 ドライバーの行に **挿し直すか Windows を再起動** と表示されたら、アダプターを抜いて挿し直してください（内蔵アダプターの場合は Windows を再起動します）。それまでは、接続が `failed to initialize WinUSB (error 50)` で失敗します。
 
 {: .warning }
 WinUSB を割り当てている間は、Windows の Bluetooth はそのアダプターを使えません。内蔵アダプターを BlueCaster に使うと、ドライバーを戻すまで **PC で Windows の Bluetooth がまったく使えなくなります**（マウス、キーボード、ほかのオーディオデバイスも使えません）。
 
-### アダプターを Windows に戻す
+### アダプターを Windows に戻す {#giving-the-adapter-back-to-windows}
 
 **アダプター** 画面の **元のドライバーに戻す** で、アダプターを Windows の Bluetooth に戻せます。
 
@@ -115,14 +123,13 @@ WinUSB を割り当てている間は、Windows の Bluetooth はそのアダプ
 - このアダプター経由で Windows にペアリングしていたヘッドホンは、ペアリングし直さずに Windows で接続できます。BlueCaster が新しいキーを Windows に渡します。
 - LE のデバイス（LE Audio）は、Windows でペアリングし直す必要があります。開発者モードでは、LE のキーの受け渡しも試せます（[詳細](advanced#developer-debug)）。
 
-### アンインストールするとき
+### アンインストールするとき {#when-you-uninstall}
 
 | 項目 | 内容 | 既定 |
 |:--|:--|:--|
 | **元の Bluetooth ドライバーに戻す** | BlueCaster が WinUSB を割り当てたすべてのアダプターを元に戻す | オン |
 | **ユーザーデータを削除する** | `%APPDATA%\BlueCaster` の設定、コーデック、ペアリング、ファームウェアを削除する | オン |
-| **VB-CABLE を削除する** | VB-CABLE がインストールされているときに表示 | オフ（ほかのアプリも使っていることがあるため） |
-| **Hi-Fi Cable を削除する** | Hi-Fi Cable がインストールされているときに表示 | オフ（ほかのアプリも使っていることがあるため） |
+| **VB-CABLE を削除する**、**Hi-Fi Cable を削除する** | 仮想ケーブルをアンインストールする | オフ（ほかのアプリも使っていることがあるため） |
 
 - Zadig で設定したアダプターでは、**元の Bluetooth ドライバーに戻す** は既定でオフです。オンにすると、ドライバーは Windows が選びます。
 - 更新時とサイレント アンインストール（`/S`）では、WinUSB とユーザーデータは残ります。
@@ -157,21 +164,20 @@ WinUSB を割り当てている間は、Windows の Bluetooth はそのアダプ
 
 ヘッドホンをペアリングモードにしてから、**オーディオデバイス** 画面で **デバイスを検索** を押します。検索は 30 秒間続きます。ウィザードでは、デバイスが接続されるまで検索が続きます。
 
-### アドレスを手動で入力する
+### アドレスを手動で入力する {#entering-the-address-by-hand}
 
 検索で見つからないときは、**手動入力:** にヘッドホンの Bluetooth アドレスを入力して **使う** をクリックします。`AA:BB:CC:DD:EE:FF` や `AABBCCDDEEFF` など、一般的な形式で入力できます。
 
 Windows とペアリングしたヘッドホンのアドレスは、**設定 > Bluetooth とデバイス** でデバイスをクリックし、**プロパティ** を開くと確認できます。
 
-### Windows のペアリングを取り込む
+### Windows のペアリングを取り込む {#importing-pairings-from-windows}
 
 このアダプター経由で Windows がペアリングしたヘッドホンは、そのペアリングを引き継げます。
 
 - ウィザードの **Windows のペアリングを取り込む** で一覧が表示されます。取り込んだデバイスは、ペアリングモードにしなくても接続できます。
-- Windows が管理者の許可を求めます。
 - **このまま追加** を押すと、そのデバイスを新しいデバイスとしてペアリングし直します。
 
-新しいヘッドホンは、コーデックが **自動**、ソースがシステムの音の状態で始まります。そのほかの機能は[使い方](usage)をご覧ください。
+そのほかの機能は[使い方](usage)をご覧ください。
 
 ---
 
@@ -182,19 +188,13 @@ Realtek ベースのアダプター（TP-Link UB500 など）には Realtek の�
 {: .note }
 ファームウェアがなくても、Realtek のアダプターは開けて一見正常に見えますが、接続や配信に失敗します。読み込んだファームウェアはアダプターの電源が切れるまで残るため、ファイルを削除しても、再起動するかアダプターを挿し直すまでは変わりません。
 
-### アプリでの案内（ガイド付きダウンロード）
+### アプリでの案内（ガイド付きダウンロード） {#in-the-app-guided-download}
 
-**アダプター** 画面とウィザードに、ファームウェアの状態が表示されます。
-
-| 状態 | 意味 |
-|:--|:--|
-| **ファームウェアOK** | ファームウェアのファイルがそろっている |
-| **Realtek のファイルは不要** | チップが **Realtek 以外** に設定されている |
-| **ファームウェアが見つかりません** | ファイルが足りない。必要なファイル名が表示される |
+**アダプター** 画面とウィザードに、ファームウェアの状態が表示されます。**ファームウェアが見つかりません** のときは、足りないファイルの名前も表示されます。**Realtek のファイルは不要** は、チップが **Realtek 以外** に設定されているという意味です。
 
 **ファームウェアをダウンロード** を押すと、linux-firmware（kernel.org）からファイルをダウンロードし、内容を確認してファームウェアフォルダーに保存します。ファイルは BlueCaster には含まれておらず、ボタンを押したときにだけダウンロードされます。
 
-### 手動ダウンロード
+### 手動ダウンロード {#manual-download}
 
 1. **ダウンロードページを開く** で [linux-firmware/rtl_bt](https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/tree/rtl_bt) を開きます。チップ用のファームウェアと config の `.bin` ファイルをダウンロードします（例: `rtl8761bu_fw.bin` と `rtl8761bu_config.bin`）。
 2. **ファームウェアフォルダーを開く** で `%APPDATA%\BlueCaster\firmware` を開き、両方のファイルを置きます。
@@ -202,13 +202,13 @@ Realtek ベースのアダプター（TP-Link UB500 など）には Realtek の�
 {: .note }
 これらのファイルは、linux-firmware プロジェクトで配布されている Realtek 独自のバイナリです。再配布の条件は [WHENCE](https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/tree/WHENCE) を参照してください。
 
-### Realtek の Windows ドライバーがある RTL8761B
+### Realtek の Windows ドライバーがある RTL8761B {#rtl8761b-with-realteks-windows-driver}
 
 Realtek の Windows ドライバーがインストールされていれば、RTL8761B のアダプター（TP-Link UB500 など）はダウンロード不要です。BlueCaster はドライバーのファームウェアを使います。
 
 ファームウェアフォルダーのファイルを読み込むには、アダプターのファームウェア欄で **カスタムファームウェアを使う** を選びます。**ドライバーのファームウェアを使う** で元に戻せます。
 
-### ほかのメーカー
+### ほかのメーカー {#other-vendors}
 
 ほかのメーカーのアダプターには、ファームウェアの入手元がタグで表示されます。
 
@@ -223,7 +223,7 @@ Realtek の Windows ドライバーがインストールされていれば、RTL
 
 読み込んだあと、タグは **読み込み済み** か **読み込めませんでした** に変わります。
 
-### Bluetooth チップの設定
+### Bluetooth チップの設定 {#bluetooth-chip-setting}
 
 **アダプター** 画面の **Bluetooth チップ** の一覧で、BlueCaster が Realtek のファームウェアを書き込むかどうかを決めます。
 
@@ -246,7 +246,8 @@ LDAC のような高ビットレートには、Bluetooth 5.0 以上の USB ア�
 | チップセット | 製品例 | ファームウェア | 備考 |
 |:-------------|:-------|:---------------|:-----|
 | Realtek | TP-Link UB500、RTL8761BU | Realtek のドライバーから、または[ダウンロード](#firmware) | 最も検証済み |
-| Realtek | RTL8852BD（`0BDA:B853`）、RTL8852BT、RTL8922A | Realtek の Windows ドライバーから、またはログに示されたファイル | 実機では未検証 |
+| Realtek | RTL8852BD（`0BDA:B853`）、RTL8852BT | Realtek の Windows ドライバーから、またはログに示されたファイル | 実機では未検証 |
+| Realtek | RTL8922A（`0BDA:D922`） | Realtek の Windows ドライバーから、またはログに示されたファイル | LE Audio も含めて動作 |
 | Realtek | RTL8761C ドングル（ASUS USB-BT540、USB-BT600、Edimax `7392:F611`） | 不要 | 挿すだけで動作 |
 | Realtek | RTL8922D | – | 未対応（[対応の追加に協力する](chip-support)） |
 | CSR | CSR8510 ドングル | 不要 | 挿すだけで動作 |
@@ -255,16 +256,17 @@ LDAC のような高ビットレートには、Bluetooth 5.0 以上の USB ア�
 | Marvell | Microsoft Surface Pro / Surface Book（88W8897） | Wi-Fi ドライバーから。Wi-Fi はオンのままにする | 実機では未検証 |
 | Actions | ATS2851 ドングル（`10D7:B012`） | 不要 | 実機では未検証 |
 | Broadcom | ASUS BT400 (BCM20702)、そのほかの BCM20702 / BCM20703 / BCM43142 | パッチは任意（[詳細](#broadcom-details)） | パッチなしでも動作 |
-| Intel | 7260 / 3160 / 7265 / 3165 / 3168 / 8260 / 8265 / 9260 / AX200 / AX201 / AX210 / AX211 | `ibt-*.sfi` と `ibt-*.ddc`（[詳細](#intel-details)） | Intel のドライバーからの読み込みは実機では未検証 |
-| MediaTek | MT7925、MT7927、MT7922、MT7921、MT7902（AMD RZ717、RZ738、RZ616、RZ608） | MediaTek のドライバーの `BT_RAM_CODE_MT*_hdr.bin`、または linux-firmware の `mediatek/` | MT7927 は実機では未検証 |
+| Intel | 7260 / 3160 / 7265 / 3165 / 3168 / 8260 / 8265 / 9260 / 9560 / AX200 / AX201 / AX210 / AX211 | `ibt-*.sfi` と `ibt-*.ddc`（[詳細](#intel-details)） | Intel のドライバーからの読み込みは実機では未検証 |
+| MediaTek | MT7925、MT7927、MT7922、MT7921、MT7920、MT7902（AMD RZ717、RZ738、RZ616、RZ608） | MediaTek のドライバーの `BT_RAM_CODE_MT*_hdr.bin`、または linux-firmware の `mediatek/` | MT7927、MT7920、MT7902 は実機では未検証 |
 | MediaTek | MT7663 | MediaTek のドライバーのパッチファイル、またはログに示されたファイル | 実機では未検証 |
-| Qualcomm | QCA61x4、QCA9377、WCN6855（FastConnect 6900）、WCN785x（FastConnect 7800） | Qualcomm のドライバーから、または linux-firmware の `qca/` | 実機では未検証 |
+| Qualcomm | WCN785x（FastConnect 7800） | Qualcomm のドライバーから、または linux-firmware の `qca/` | マイクも含めて動作（報告は 1 件） |
+| Qualcomm | QCA61x4、QCA9377、WCN6855（FastConnect 6900） | Qualcomm のドライバーから、または linux-firmware の `qca/` | 実機では未検証 |
 | Qualcomm Atheros | AR3012 などの AR30xx（古いノート PC） | Qualcomm Atheros のドライバーから、またはログに示されたファイル | 実機では未検証 |
 | MediaTek、Qualcomm | MT7935、MT7630、MT7650、QCA6290 | – | 未対応（[対応の追加に協力する](chip-support)） |
 
 linux-firmware から入手したファイルや、ログに示されたファイルは、ファームウェアフォルダーに置いてください。
 
-### 複数のアダプターから選ぶ
+### 複数のアダプターから選ぶ {#choosing-between-several-adapters}
 
 BlueCaster は、WinUSB を割り当てたアダプターのうち最初に見つけたものを使います。別のアダプターを使うには、**アダプター** 画面でそのアダプターのカードにある **このアダプターを使う** を押します。
 
@@ -279,3 +281,96 @@ BlueCaster は、WinUSB を割り当てたアダプターのうち最初に見�
 - コールドブートの後は、ログに示された `ibt-*.sfi` と `ibt-*.ddc` が必要です。
 - Intel の Windows ドライバーが入っていれば、BlueCaster がそこからファイルを読み込みます。入っていなければ、linux-firmware の `intel/` にあるファイルをファームウェアフォルダーに置いてください。
 - 7260 / 3160 / 7265 / 3165 / 3168 はファイルが不要です。
+
+---
+
+## Linux（実験的） {#linux}
+
+Linux 版のリリースはまだありません。BlueCaster のコマンドラインプログラム `bluecaster-core` は、[ソースからビルド](building#linux)できます。Linux では、実機の USB アダプターでの動作をまだ確認していません。
+
+Linux では、ドライバーをインストールする必要はありません。BlueCaster がアダプターを使う方法は 2 つあり、どちらを使うかは自動で選ばれます。
+
+| | システムのドライバーを使う | 直接使う |
+|:--|:--|:--|
+| アダプター | Linux が対応するすべての Bluetooth アダプター（内蔵のものを含む） | 一部の USB アダプターのみ |
+| ヘッドセットマイク | 非対応 | 対応（実機では未確認） |
+| 準備 | 小さなヘルパープログラムをインストール | udev ルールをインストール |
+| 常にこの方法を使うオプション | `--adapter-way system` | `--adapter-way direct` |
+
+まずは、最も多くのアダプターで動作する、システムのドライバーを使う方法を試してください。両方を準備した場合、BlueCaster は可能ならアダプターを直接使い、できなければシステムのドライバーを使います。
+
+どちらの方法も、LE Audio にはまだ対応していません。
+
+{: .warning }
+BlueCaster がアダプターを使っている間、システムの Bluetooth はそのアダプターを使えません。そのアダプターで接続しているキーボードやマウスなどのデバイスは切断されます。
+
+### システムのドライバーを使う {#linux-system-driver}
+
+1. BlueCaster とヘルパーをビルドします。
+
+   ```bash
+   cargo build --release -p bluecaster-core-exe -p bluecaster-hci-open
+   ```
+
+2. ヘルパーをインストールします。スクリプトには `setcap` が必要です（パッケージは Debian と Ubuntu では `libcap2-bin`、Fedora では `libcap`）。
+
+   ```bash
+   sudo sh packaging/linux/install-helper.sh
+   ```
+
+3. ヘッドホンの Bluetooth アドレスを指定して、BlueCaster を起動します。
+
+   ```bash
+   target/release/bluecaster-core --cli -d XX:XX:XX:XX:XX:XX
+   ```
+
+   udev ルールもインストールした場合は、`--adapter-way system` を付けてください。
+
+- **権限:** ヘルパーが BlueCaster の代わりにアダプターを開くので、BlueCaster は `sudo` なしで実行できます。ヘルパーは、このコンピューターのすべてのユーザーが使えます。
+- **更新:** BlueCaster を更新したら、インストールスクリプトをもう一度実行してください。
+- **アダプターが使用中:** アダプターが使用中だと BlueCaster が表示したときは、システムの設定で Bluetooth をオフにして、もう一度試してください。
+- **アダプターをシステムに戻す:** BlueCaster を終了します。Bluetooth がオフのままなら、システムの設定で Bluetooth をオンにしてください。
+
+### アダプターを直接使う {#linux-direct}
+
+1. ソースのフォルダーにある udev ルールをインストールします。
+
+   ```bash
+   sudo cp packaging/linux/60-bluecaster.rules /etc/udev/rules.d/
+   sudo udevadm control --reload
+   ```
+
+2. アダプターを抜いて、挿し直します。
+
+- **アダプターをシステムに戻す:** BlueCaster を終了します。それでもシステムの Bluetooth がアダプターを使えないときは、アダプターを抜いて挿し直してください。
+- **ファームウェア:** BlueCaster は、まず自身のファームウェアフォルダーを探し、次に `/lib/firmware` を探します。圧縮されたファイル（`.zst`、`.xz`）は読み込めません。圧縮されたファイルは、BlueCaster のファームウェアフォルダーに展開してください。
+- **Realtek アダプター:** TP-Link UB500 などのアダプター向けのファームウェアローダーは新しく、実機ではまだ検証していません。[Linux での Realtek チップ](chip-support#realtek-chips-on-linux)を参照してください。
+
+### アダプターを選ぶ {#linux-choose-adapter}
+
+コンピューターに複数のアダプターがある場合は、`-u` で選びます。アダプターの使い方を選ぶには、`--adapter-way` を付けます。どちらのオプションも、`--cli` のときと、BlueCaster を[バックグラウンドで動かす](integration#socket)ときに使えます。
+
+| オプション | 動作 |
+|:--|:--|
+| `-u 0bda:8771` | このベンダー ID とプロダクト ID の USB アダプターを使う |
+| `-u hci0` | システムが `hci0` と呼ぶアダプターを使う。名前は `ls /sys/class/bluetooth` で確認できる |
+| `--adapter-way auto` | アダプターの使い方を自動で選ぶ（既定） |
+| `--adapter-way direct` | 常にアダプターを直接使う |
+| `--adapter-way system` | 常にシステムのドライバーを使う |
+
+アダプターを抜いたときは、同じ USB ポートに挿し直してください。`hci` の名前が変わっていても、BlueCaster はそのアダプターを見つけます。
+
+### 送る音声を選ぶ {#linux-sound}
+
+音声を取り込むには、[PipeWire](https://pipewire.org) とセッションマネージャーの WirePlumber が必要です。Ubuntu、Fedora、Debian（GNOME）の現在のデスクトップ版は、既定で PipeWire を使います。PulseAudio を使っているシステムでは、先に PipeWire へ切り替えてください。
+
+| オプション | 送る音声 | スピーカー |
+|:-----------|:---------|:-----------|
+| なし | 既定の出力デバイスの音声 | 鳴り続ける |
+| `-m virtual` | アプリが出力デバイス **BlueCaster** で再生するすべての音声 | 鳴らない |
+| `-m virtual --audio-device <name>` | 指定した PipeWire ノード名の出力デバイスの音声 | 鳴らない（スピーカー自身のデバイスを選んだ場合を除く） |
+
+- **音声をヘッドホンだけで聞くには**、`-m virtual` を使います。BlueCaster は **BlueCaster** という名前の出力デバイスを追加し、配信中はそのデバイスを既定にします。配信が終わると、元の既定の出力デバイスに戻します。
+- **オプションなし**の場合は、スピーカーも鳴り続けます。スピーカーをミュートしても、ヘッドホンは鳴り続けます。
+- 配信中に既定の出力デバイスを変更すると、BlueCaster は新しいデバイスに切り替えます。
+- Linux では、アプリ単位の取り込みにはまだ対応していません。

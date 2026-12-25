@@ -84,7 +84,7 @@ async fn send(call: Method, ticket: Option<&str>) -> Result<Result<Value, Value>
     {
         use std::os::windows::io::AsHandle;
         let me = std::env::current_exe().map_err(|e| e.to_string())?;
-        ipc::service_state::check_service_pipe(pipe.as_handle(), &me)?;
+        service_trust::check_service_pipe(pipe.as_handle(), &me)?;
     }
     let version = env!("CARGO_PKG_VERSION");
     let client = match ticket {

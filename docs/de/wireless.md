@@ -18,18 +18,34 @@ Der Ton setzt aus oder bricht ab, eine Verbindung kommt nicht zustande, oder die
 
 ## Zuerst prüfen {#checklist}
 
-Die meisten Berichte über eine „schlechte Verbindung“ gingen bisher auf eine dieser Ursachen zurück. Bluetooth teilt sich das 2,4-GHz-Band mit WLAN und anderen Funkgeräten, und Ohrhörer haben winzige Antennen.
+Bluetooth teilt sich das 2,4-GHz-Band mit WLAN und anderen Funkgeräten, und Ohrhörer haben winzige Antennen.
 
 {: .note }
-Prüfen Sie einen Punkt nach dem anderen und hören Sie dazwischen jeweils einige Minuten zu. Hören die Aussetzer auf, haben Sie die Ursache gefunden. Im Formular für Fehlerberichte gibt es zu jedem Punkt ein Kontrollkästchen.
+Prüfen Sie einen Punkt nach dem anderen und hören Sie dazwischen jeweils einige Minuten zu.
 
-### 1. Die anderen Bluetooth-Adapter in diesem PC ausschalten
+```mermaid
+---
+config:
+  flowchart:
+    wrappingWidth: 480
+    rankSpacing: 30
+---
+flowchart TD
+    drop["Der Ton setzt aus"] --> busy{"Meldet Start<br>„PC ausgelastet“?"}
+    busy -->|"Ja"| pc["Der PC liefert das Audio zu spät:<br>Auslastung, Aufnahmegerät und<br>virtuelle Kabel prüfen"]
+    busy -->|"Nein"| low{"Setzt der Ton auch mit<br>SBC oder AAC aus?"}
+    low -->|"Ja"| radio["Die Bitrate ist nicht die Ursache:<br>Punkte 1 bis 4 prüfen"]
+    low -->|"Nein"| rate["Die Bitrate ist zu hoch für die Verbindung:<br>erst Punkt 5, dann 1 bis 4 prüfen"]
+    radio & rate --> rep["Immer noch Aussetzer?<br>Aktualisieren (Punkt 6), dann melden"]
+```
+
+### 1. Die anderen Bluetooth-Adapter in diesem PC ausschalten {#1-turn-off-the-other-bluetooth-adapters-in-this-pc}
 
 Das integrierte Bluetooth des PCs sendet direkt neben dem Adapter von BlueCaster weiter. Auch die Kopfhörer-App auf dem PC kann sich über den integrierten Adapter verbinden. Die Kopfhörer haben dann eine zweite Verbindung.
 
 **Was Sie tun können**: Deaktivieren Sie den integrierten Adapter im Geräte-Manager, zumindest für den Test. Start zeigt einen Hinweis an, wenn BlueCaster einen weiteren aktiven Adapter erkennt.
 
-### 2. Die Kopfhörer nur mit einem Gerät verbinden
+### 2. Die Kopfhörer nur mit einem Gerät verbinden {#2-give-the-headphones-one-connection-only}
 
 Jede Verbindung belegt Sendezeit. Bei eingeschaltetem Multipoint (Doppelverbindung) bieten manche Kopfhörer außerdem weniger Codecs oder eine niedrigere Bitrate an. Sony-Kopfhörer schalten LDAC ab. Auch die Begleit-App der Kopfhörer zählt, selbst wenn Sie sie nur für Akkustand oder Equalizer verwenden.
 
@@ -40,13 +56,13 @@ Jede Verbindung belegt Sendezeit. Bei eingeschaltetem Multipoint (Doppelverbindu
 3. Schließen Sie die Begleit-App auf dem Smartphone und auf dem PC.
 4. Verbinden Sie erneut aus BlueCaster.
 
-### 3. Den Adapter umstecken
+### 3. Den Adapter umstecken {#3-move-the-adapter}
 
 - Verwenden Sie einen **USB 2.0-Anschluss** oder ein kurzes USB-Verlängerungskabel. USB-3-Anschlüsse strahlen Störungen im 2,4-GHz-Band ab.
 - Halten Sie den Adapter **fern von anderen Funkempfängern**, etwa den Dongles von Maus, Tastatur und Headset.
 - Halten Sie den Adapter **in Sichtweite der Kopfhörer**. Am meisten hilft ein Verlängerungskabel, mit dem der Adapter auf dem Schreibtisch liegt.
 
-### 4. 2,4-GHz-WLAN von der Verbindung fernhalten
+### 4. 2,4-GHz-WLAN von der Verbindung fernhalten {#4-keep-24-ghz-wi-fi-away-from-the-link}
 
 Verbinden Sie diesen PC mit einem 5- oder 6-GHz-WLAN. Wenn möglich, tun Sie dasselbe beim Smartphone und bei Geräten in der Nähe.
 
@@ -58,7 +74,7 @@ Steht AFH auf Automatisch, weist BlueCaster den Adapter an, den 2,4-GHz-WLAN-Kan
 
 In einem Bericht sanken die Verluste bei LDAC 990 kbps damit von etwa 1.700 Paketen in 5 Minuten auf 33 in 15 Minuten. Siehe [Verbindungsqualität und AFH](usage#link-quality).
 
-### 5. Der Verbindung Reserven lassen
+### 5. Der Verbindung Reserven lassen {#5-give-the-link-headroom}
 
 Eine Bluetooth-Verbindung überträgt unter besten Bedingungen etwas mehr als 1 Mbps. LDAC 990 kbps, LHDC V5 mit 900 oder 1000 kbps und SBC XQ mit hohem Bitpool lassen kaum Platz für Wiederholungen. True-Wireless-Ohrhörer leiten das Audio außerdem von einem Ohrhörer zum anderen weiter.
 
@@ -68,13 +84,13 @@ Eine Bluetooth-Verbindung überträgt unter besten Bedingungen etwas mehr als 1 
 - Treten die Aussetzer auch mit **SBC oder AAC** auf, liegt es nicht an der Bitrate.
 - Koppeln Sie die Kopfhörer mit einem Smartphone und probieren Sie an derselben Stelle denselben Codec mit derselben Bitrate. Setzt der Ton auch dort aus, liegt die Grenze bei den Kopfhörern.
 
-### 6. BlueCaster aktualisieren
+### 6. BlueCaster aktualisieren {#6-update-bluecaster}
 
 Mehrere Ruckler, die nach Funkproblemen klangen, waren Fehler in der App und sind im aktuellen Release behoben ([Updates](usage#updates)).
 
 ## Die Verbindungsqualität lesen {#link-quality}
 
-**Diagnose > Verbindungsqualität** (und das Diagramm auf Start) zeigt, ob das Problem beim Funk, beim PC oder bei der App liegt. Machen Sie einen Screenshot, während das Problem auftritt, und hängen Sie ihn an Ihren Bericht an.
+**Diagnose > Verbindungsqualität** (und das Diagramm auf Start) zeigt, ob das Problem beim Funk, beim PC oder bei der App liegt.
 
 | Was Sie sehen | Was es bedeutet | Deutet auf |
 |:--|:--|:--|
@@ -92,13 +108,13 @@ Die Kopfhörer teilen BlueCaster mit, welche Codecs und Bitraten sie akzeptieren
 
 - **Huawei FreeBuds** bieten LDAC nur im Modus „Klangqualität bevorzugen“ bei ausgeschalteter Mehrfachverbindung an. BlueCaster fordert diesen Modus an, wenn Sie LDAC wählen und die automatische Auswahl ausgeschaltet ist.
 - **LHDC-V5-Kopfhörer** geben eine maximale Bitrate vor, oft über den Modus in ihrer App (zum Beispiel 400 kbps im 96-kHz-Modus, 1000 kbps im 192-kHz-Modus).
-- **OPPO-Ohrhörer**: Streamt LHDC V5 bei ausgeschaltetem ABR, fordert BlueCaster Hi-Res an und verbindet sich einmal neu. An echten Ohrhörern noch nicht bestätigt.
+- **OPPO-Ohrhörer**: Streamt LHDC V5 bei ausgeschaltetem ABR, fordert BlueCaster Hi-Res an und verbindet sich einmal neu. Die Enco Free4 erreichten so 1000 kbps ([Geprüfte Hardware](hardware#headphones)).
 - **ABR** hält LHDC V5 bei höchstens 400 kbps, wie unter Android.
 - Ein Codec, den die Kopfhörer **für ein anderes Gerät reservieren**, fehlt, solange dieses Gerät verbunden ist ([Details](usage#sep-in-use)).
 
 ## Verbinden schlägt fehl {#connecting}
 
-Die Fehlermeldung auf Start sagt, was passiert ist. [Zeitüberschreitungen beim Verbinden](usage#connection-timeouts) erklärt jede Meldung. Die Meldungen, die mit dem Funk zu tun haben:
+[Zeitüberschreitungen beim Verbinden](usage#connection-timeouts) erklärt die Fehlermeldungen auf Start. Diese haben mit dem Funk zu tun:
 
 | Meldung | Ursache | Was Sie tun können |
 |:--|:--|:--|
@@ -126,4 +142,3 @@ Haben die Prüfungen die Ursache nicht gefunden, öffnen Sie einen [Fehlerberich
 2. Das **Diagnosepaket**: **Diagnosepaket > Speichern…** mit eingeschaltetem **HCI-Mitschnitte einschließen**, dann **Auf GitHub melden**.
 3. Ein **Screenshot der Verbindungsqualität**, während das Problem auftritt.
 4. Ob es auch mit **SBC oder AAC** und bei einer **niedrigeren Bitrate** auftritt.
-5. Ihre Antworten auf die Fragen im Formular zu Doppelverbindung, weiteren Bluetooth-Adaptern und WLAN.

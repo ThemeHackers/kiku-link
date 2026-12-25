@@ -199,6 +199,9 @@ fn follow_settings(core: &Entity<Core>, cx: &mut App) {
             language = new_language;
             if i18n::set_language(&language) {
                 cx.refresh_windows();
+                if crate::host::offers(cx).menu_bar {
+                    crate::app_menu::set(cx);
+                }
             }
         }
         if new_theme != theme_name {

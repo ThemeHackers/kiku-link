@@ -19,7 +19,7 @@
 //! - `logs/crash/`: crash reports (win_sys::crash)
 //! - `logs/hci/`: the flight recorder now, its saved files and the newest
 //!   captures started by hand (unless left out). Only masked ones
-//!   (bt_host::HciCapture::is_masked_file): no audio, Bluetooth addresses,
+//!   (bt_hci::capture::HciCapture::is_masked_file): no audio, Bluetooth addresses,
 //!   device names, pairing keys or keyboard and mouse input. A capture that
 //!   keeps any of that (developer mode) and a recording of a version before
 //!   the masking stay out.
@@ -40,6 +40,7 @@ use bluecaster_core::diag::{Masker, quoted};
 use bluecaster_core::paths;
 use ipc::DiagBundle;
 
+use crate::diagnostics;
 use crate::state::CoreState;
 use crate::zip::ZipWriter;
 
@@ -75,13 +76,13 @@ pub fn create(state: &CoreState, mask: bool, hci: bool) -> Result<DiagBundle, St
     for d in bluecaster_core::devices::load(&config).into_iter().chain(bluecaster_core::devices::load_le(&config)) {
         masker.know(&d.name);
     }
-    for a in crate::adapter_addresses(&state.snapshot().1.adapter.adapters) {
+    for a in diagnostics::adapter_addresses(&state.snapshot().1.adapter.adapters) {
         masker.know_adapter(&a);
     }
     let mut text = |s: String| if mask { masker.mask(&s) } else { s };
     let mut skipped: Vec<String> = Vec::new();
 
-    zip.add("diagnostics.txt", text(crate::diag_text(state, false, &crate::environment(state))).as_bytes());
+    zip.add("diagnostics.txt", text(diagnostics::diag_text(state, false, &diagnostics::environment(state))).as_bytes());
     zip.add("system.txt", text(system_text(&config)).as_bytes());
 
     if hci {
@@ -202,7 +203,7 @@ fn add_folder(
         let masked = |dir: &Path, skipped: &mut Vec<String>| {
             let (masked, other): (Vec<_>, Vec<_>) = newest_first(files_in(dir, |n| n.ends_with(".pklg")))
                 .into_iter()
-                .partition(|(_, p)| bt_host::HciCapture::is_masked_file(p));
+                .partition(|(_, p)| bt_hci::capture::HciCapture::is_masked_file(p));
             for (_, path) in &other {
                 skipped.push(format!("{}: not a masked capture", zip_name(config, path)));
             }
@@ -328,10 +329,10 @@ fn system_text(config: &Path) -> String {
     let mut s = String::new();
     let _ = writeln!(
         s,
-        "BlueCaster {} ({}), Windows build {}, pid {}",
+        "BlueCaster {} ({}), {}, pid {}",
         env!("CARGO_PKG_VERSION"),
         std::env::consts::ARCH,
-        audio_capture::windows_build(),
+        crate::system::version(),
         std::process::id()
     );
     let _ = writeln!(s, "executable: {}", std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_default());
@@ -347,8 +348,8 @@ fn system_text(config: &Path) -> String {
     // the [Environment] section are in diagnostics.txt: here only what
     // identifies the devices, and every package that names their USB ID
     s.push_str("\n== USB devices that look like Bluetooth adapters (their facts: diagnostics.txt) ==\n");
-    let packages = bt_host::driver_package::this_pc_within(std::time::Duration::from_secs(10));
-    match win_sys::usb_adapters::enumerate(false) {
+    let packages = bt_chips::driver_package::this_pc_within(std::time::Duration::from_secs(10));
+    match crate::system::usb_adapters::enumerate(false) {
         Ok(devices) => {
             for d in devices.iter().filter(|d| d.looks_like_bluetooth()) {
                 let _ = writeln!(
@@ -382,7 +383,7 @@ fn system_text(config: &Path) -> String {
     }
 
     s.push_str("\n== Windows' paired Bluetooth devices ==\n");
-    match win_sys::bt_paired::paired_devices() {
+    match crate::system::bt_paired::paired_devices() {
         Ok(devices) if devices.is_empty() => s.push_str("none (or Windows' Bluetooth is off)\n"),
         Ok(devices) => {
             for d in devices {
@@ -464,7 +465,7 @@ mod tests {
         w(paths::verbose_file(&config), "{}");
         w(paths::crash_dir(&config).join("bluecaster-core-20261027-120000-000.txt"), "crash");
         // A masked recording and capture, and ones that are not
-        let note = bt_host::MASKED_NOTE;
+        let note = bt_hci::capture::MASKED_NOTE;
         let masked = [&[0, 0, 0, 9 + note.len() as u8][..], &[0; 8], &[0xFC], note.as_bytes()].concat();
         w(paths::recorder_dir(&config).join("hci-20261026_120000-old.pklg"), "pklg");
         w(paths::capture_file(&config, "20261027_140000"), "pklg");

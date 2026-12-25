@@ -18,7 +18,7 @@ nav_order: 2.7
 Инструменты, которые это делают, перечислены на странице [Совместимые инструменты](works-with).
 
 {: .warning }
-> Протокол ещё может меняться от версии к версии. Точное описание протокола — [`app/src/crates/ipc/src/protocol.rs`](https://github.com/SeiyaFunaokaJP/BlueCaster/blob/main/app/src/crates/ipc/src/protocol.rs) и сгенерированные из него типы TypeScript в [`app/src/crates/ipc/bindings`](https://github.com/SeiyaFunaokaJP/BlueCaster/tree/main/app/src/crates/ipc/bindings). Эта страница объясняет, как ими пользоваться, но не перечисляет все поля.
+> Протокол ещё может меняться от версии к версии. Точное описание протокола — [`crates/platform/ipc/src/protocol.rs`](https://github.com/SeiyaFunaokaJP/BlueCaster/blob/main/crates/platform/ipc/src/protocol.rs) и сгенерированные из него типы TypeScript в [`crates/platform/ipc/bindings`](https://github.com/SeiyaFunaokaJP/BlueCaster/tree/main/crates/platform/ipc/bindings).
 
 ## Содержание
 {: .no_toc .text-delta }
@@ -28,7 +28,9 @@ nav_order: 2.7
 
 ## Подключение {#connecting}
 
-Ядро (`bluecaster-core.exe`) работает всё время, пока запущен BlueCaster, с окном или без него. Ядро ожидает подключений на именованном канале того пользователя, от имени которого запущено:
+Ядро (`bluecaster-core.exe`) работает всё время, пока запущен BlueCaster, с окном или без него. В Windows ядро ожидает подключений на именованном канале того пользователя, от имени которого запущено. В Linux и macOS вместо канала используется [сокет домена Unix](#socket).
+
+Имя канала:
 
 ```
 \\.\pipe\bluecaster-<user SID>
@@ -37,12 +39,28 @@ nav_order: 2.7
 - `<user SID>` — строка SID вошедшего в систему пользователя (`S-1-5-21-...`), например из `whoami /user`.
 - У каждого пользователя свои ядро и канал. DACL канала пускает только этого пользователя, а удалённые клиенты отклоняются.
 - Канал работает в байтовом режиме.
-- Одновременно может быть подключено несколько клиентов (окно BlueCaster — один из них). Все клиенты получают одно и то же состояние и одни и те же события.
+- Одновременно может быть подключено несколько клиентов (окно BlueCaster — один из них).
 - Чтобы проверить, запущено ли ядро, ищите канал, а не мьютекс ядра. Если канала нет, ядро не запущено.
 - Сборки для разработки, запущенные с `BLUECASTER_INSTANCE=<name>`, ожидают подключений на `\\.\pipe\bluecaster-<SID>-<name>`, поэтому могут работать одновременно с установленной версией.
 
 {: .note }
 До 2.0.x включительно канал назывался `\\.\pipe\a2dpwb-<user SID>`. BlueCaster 3.0.0 принимает подключения по **обоим** именам и сохранит старое имя ещё как минимум на 6 месяцев после 3.0.0. Клиенту следует сначала пробовать `bluecaster-<user SID>`, а если не получится — старое имя. Версия протокола остаётся 1.
+
+### Сокет в Linux и macOS {#socket}
+
+Поддержка Linux и macOS экспериментальная: окна и значка в области уведомлений пока нет. Ядро запускается командой `bluecaster-core`, а останавливается командой `bluecaster-core --quit`. Ядро ожидает подключений на потоковом сокете домена Unix:
+
+| Система | Путь |
+|:-------|:-----|
+| Linux | `$XDG_RUNTIME_DIR/bluecaster/core.sock` |
+| Linux без `XDG_RUNTIME_DIR` | `<settings folder>/run/core.sock` |
+| macOS | `<settings folder>/run/core.sock` |
+
+- `<settings folder>` — папка настроек: `~/.config/bluecaster` в Linux (или `$XDG_CONFIG_HOME/bluecaster`) и `~/Library/Application Support/BlueCaster` в macOS. Переменная `BLUECASTER_CONFIG_DIR` заменяет оба пути.
+- Кадры, рукопожатие и запросы те же, что в Windows. На запросы функций, которые есть только в Windows, приходит ошибка.
+- Подключаться могут только программы, запущенные от имени того же пользователя. У папки права `0700`, у сокета — `0600`. Ядро также проверяет идентификатор пользователя каждого клиента.
+- Чтобы проверить, запущено ли ядро, подключитесь к сокету. После сбоя ядра файл сокета может остаться, поэтому само наличие файла не означает, что ядро запущено.
+- Ядро, запущенное с `BLUECASTER_INSTANCE=<name>`, ожидает подключений на `core-<name>.sock` в той же папке.
 
 ### Канал службы {#the-service-pipe}
 
@@ -52,7 +70,7 @@ nav_order: 2.7
 \\.\pipe\bluecaster-service
 ```
 
-#### Поиск и открытие канала
+#### Поиск и открытие канала {#finding-and-opening-the-pipe}
 
 - Сначала пробуйте `bluecaster-<user SID>`, затем `bluecaster-service`.
 - Под старым именем служба канал не создаёт.
@@ -62,18 +80,18 @@ nav_order: 2.7
 {: .warning }
 Канал службы отклоняет клиентов, которые запрашивают `GENERIC_WRITE`: это право включает создание ещё одного экземпляра канала (`FILE_CREATE_PIPE_INSTANCE`). В Python `open(..., "r+b")` запрашивает `GENERIC_WRITE`, поэтому используйте `CreateFileW` (например, через `ctypes`).
 
-#### Проверка сервера
+#### Проверка сервера {#checking-the-server}
 
 Чтобы убедиться, что сервер действительно BlueCaster, сравните идентификатор процесса сервера канала (`GetNamedPipeServerProcessId`) с идентификатором процесса службы `BlueCaster` (`QueryServiceStatusEx`). Пока служба остановлена, другая программа может создать канал с таким именем.
 
-#### Запросы, которые работают иначе
+#### Запросы, которые работают иначе {#requests-that-behave-differently}
 
 | Ошибка | Когда | Что делать |
 |:--|:--|:--|
 | `ipc.needs_admin` | Запросы, которые меняют весь ПК, например режим разработчика, драйверы адаптера или добавление клавиатур и мышей. Инструмент не может выдать разрешение администратора | Попросите пользователя внести изменение в окне BlueCaster. Окно само запросит разрешение у Windows |
 | `ipc.not_in_service` | Некоторые запросы, когда ядро работает как служба. Один из них — `app.quit`, потому что служба должна продолжать работать ради клавиатур и мышей | Используйте вместо него `app.close`. `app.close` останавливает трансляцию и закрывает окно BlueCaster и значок в области уведомлений |
 
-### Кадры
+### Кадры {#frames}
 
 Каждое сообщение в обоих направлениях — один кадр:
 
@@ -82,7 +100,7 @@ nav_order: 2.7
 
 Кадры больше 4 MiB отклоняются.
 
-### Рукопожатие
+### Рукопожатие {#handshake}
 
 1. Клиент отправляет `hello` в течение 5 секунд после подключения:
    ```json
@@ -91,7 +109,7 @@ nav_order: 2.7
    `client` — любое имя и версия на ваш выбор. Имя попадёт в журнал ядра.
 2. Ядро отвечает `welcome` либо отвечает `reject` и закрывает канал (неверная версия протокола или hello не пришёл):
    ```json
-   {"type": "welcome", "protocol": 1, "server": "bluecaster-core/2.0.2-beta.12", "features": ["rfcomm"]}
+   {"type": "welcome", "protocol": 1, "server": "bluecaster-core/3.1.9", "features": ["rfcomm", "media_button", "tool_controls", ...]}
    {"type": "reject", "reason": "protocol 2 not supported (core speaks 1)"}
    ```
 3. Ядро отправляет `snapshot` со всем своим состоянием, затем события `event`.
@@ -100,7 +118,7 @@ nav_order: 2.7
 
 ```mermaid
 sequenceDiagram
-    participant C as Client
+    participant C as Клиент
     participant B as bluecaster-core
     C->>B: hello (protocol 1)
     alt протокол совпадает
@@ -136,14 +154,15 @@ sequenceDiagram
 | `settings` | `settings` |
 | `update` | `update` |
 | `capture` | `capture` |
-| `v1_running`, `verbose`, `crashes` | одноимённое поле |
+| `hid_check` | `hid_checks` и `hid_rolled_back` |
+| `v1_running`, `verbose`, `crashes`, `hotkeys_failed`, `audio_endpoints`, `outputs`, `outputs_channel`, `sink`, `pc_link`, `gaia`, `rate_test`, `hid_devices`, `hid_candidates`, `hid_passkey`, `hid_health` | одноимённое поле |
 
 - `stream.state` принимает одно из значений `idle`, `connecting`, `streaming`, `reconnecting`, `error`.
 - `stream.message` сообщает причину в виде [ключа сообщения](#errors-and-messages).
 - Каждый клиент получает события состояния без подписки.
 - Событие приходит, только когда что-то меняется, поэтому соединение может долго молчать.
 
-### Активный адаптер
+### Активный адаптер {#the-active-adapter}
 
 `adapter.active` — USB-адаптер, который сейчас использует BlueCaster. Пока ни один адаптер не открыт, значение поля равно `null`: до первого поиска или подключения, а также во время перезапуска Bluetooth.
 
@@ -155,14 +174,30 @@ sequenceDiagram
 - `windows_name`, `chip` и `bt_version` могут быть `null`.
 - `chip` известен только для адаптеров Realtek.
 
-### Ревизии
+### Каталог кодеков {#codec-catalogue}
+
+`codec_catalogue` — список кодеков ядра: по одной записи на каждую карточку кодека в BlueCaster. Пока ядро работает, список не меняется, поэтому события для него нет. Более старые версии ядра не отправляют это поле.
+
+```json
+{"id": "lhdcv5", "codec": "lhdcv5", "name": "LHDC V5", "built_in": true, "developer": false, "auto": true, "qualities": [{"id": "hq", "kbps": "1000", ...}, ...], "abr": true, "rates": [0, 44100, 48000, 96000, 192000], "depths": [0, 16, 24], "options": [{"key": "lhdcv5_low_latency", "kind": "bool"}], ...}
+```
+
+- `id` — ключ карточки в полях `codec_settings` и `codec_order` профиля.
+- `codec` — значение для поля `codec` профиля. Оно отличается от `id` только у `aptxadll`, режима низкой задержки aptX Adaptive (`codec` — `aptxad`, а `quality` в профиле — `ll`).
+- `built_in` равно `false` для кодека, который эта сборка не может передавать. `developer` отмечает кодеки, для которых нужен режим разработчика.
+- В `rates` и `depths` значение `0` означает «Авто».
+- `options` — список собственных настроек кодека. Их ключи используются в профиле и в записях `codec_settings`.
+
+### Ревизии {#revisions}
 
 - Каждое событие состояния содержит следующий номер ревизии (`rev` + 1).
 - Пропуск в номерах означает, что событие потеряно: отправьте `state.snapshot`, чтобы получить новый снимок.
 - Если клиент читает слишком медленно, ядро само отправит ему новый `snapshot`.
-- События, не относящиеся к состоянию (`link`, `log`, `receiver`, `rfcomm_data`, `rfcomm_closed`, `media_button`), содержат текущую ревизию и не увеличивают её.
+- События, не относящиеся к состоянию (`link`, `log`, `receiver`, `rfcomm_data`, `rfcomm_closed`, `gatt_notification`, `gatt_closed`, `media_button`, `ui_close`), содержат текущую ревизию и не увеличивают её.
 
 Завершая работу, ядро отправляет событие `bye` и закрывает канал.
+
+Событие `ui_close` просит окно BlueCaster закрыться, когда ядро продолжает работать как служба. Инструменты могут его игнорировать.
 
 ## Запросы {#requests}
 
@@ -208,13 +243,14 @@ sequenceDiagram
 | `diag.subscribe` | `logs` (уровень или `null`), `link` (bool), `receiver` (bool, необязательно) | `null`; включает или выключает события `log` / `link` / `receiver` для этого подключения |
 | `diag.info` | `{"mask": bool}` (необязательно) | `DiagInfo` (текст «Копировать диагностику») |
 | `rfcomm.open`, `rfcomm.send`, `rfcomm.close` | см. [Сквозной канал RFCOMM](#rfcomm-passthrough) | |
+| `gatt.devices`, `gatt.open`, `gatt.read`, `gatt.write`, `gatt.subscribe`, `gatt.close` | см. [Сквозной доступ к GATT](#gatt-passthrough) | |
 
 {: .note }
 Передавайте и `logs`, и `link` при каждом вызове `diag.subscribe`. Каждый вызов задаёт оба значения, поэтому без `logs` события журнала отключаются.
 
 Чтобы изменить одну настройку, используйте [быстрое управление](#quick-controls) вместо `profile.save` или `settings.set`.
 
-#### С осторожностью
+#### С осторожностью {#use-with-care}
 
 Эти методы использует окно BlueCaster. Инструменту стоит вызывать их только с осторожностью:
 
@@ -222,19 +258,18 @@ sequenceDiagram
 - `settings.set`: заменяет **все** настройки. Отправляйте последние полученные `settings` со своим изменением, а не частичный объект.
 - `device.forget` / `device.rename`
 - `adapter.*`:
-  - `adapter.assign_winusb` и `adapter.restore_driver` показывают запрос UAC.
+  - `adapter.assign_winusb`, `adapter.assign`, `adapter.restore_driver` и `adapter.repair` показывают запрос UAC.
   - `adapter.probe` и `adapter.run_script` — инструменты для чипов из режима разработчика — останавливают стек Bluetooth.
 - `app.quit`
 
-#### Только для окна
+#### Только для окна {#window-only-methods}
 
-Эти методы обслуживают собственные экраны окна и могут измениться без предупреждения:
+Все методы, не перечисленные выше, обслуживают собственные экраны окна и могут измениться без предупреждения. Например:
 
-- `stream.start_custom`
-- прочие методы `device.*` (`device.import_windows_pairings` показывает запрос UAC)
-- `audio.apps`, `audio.input_devices`, `audio.mixer` / `audio.mixer_set`
-- `diag.*`, кроме двух указанных выше
-- `receiver.*` и `app.*`
+- остальные методы `stream.*` и `settings.*`
+- остальные методы `device.*` (`device.import_windows_pairings` показывает запрос UAC)
+- остальные методы `audio.*`, `diag.*` и `app.*`
+- `auracast.*`, `outputs.*`, `measure.*`, `hid.*` и `receiver.*`
 
 Полный список с параметрами и результатами — перечисление `Method` в `protocol.rs`.
 
@@ -242,7 +277,24 @@ sequenceDiagram
 
 Доступен, если `welcome.features` содержит `"rfcomm"` (2.0.2-beta.10 и новее). Через уже установленное соединение BlueCaster инструмент может обращаться к собственным службам RFCOMM наушников (их используют фирменные приложения: заряд, шумоподавление, эквалайзер). Сама Windows наушники, подключённые через BlueCaster, не видит.
 
-### Открытие канала
+```mermaid
+sequenceDiagram
+    participant C as Клиент
+    participant B as bluecaster-core
+    participant H as Наушники
+    C->>B: rfcomm.open (address, uuid)
+    B->>H: Открыть канал RFCOMM
+    B-->>C: channel_id, mtu
+    loop Пока канал открыт
+        C->>B: rfcomm.send (channel_id, data)
+        B->>H: Данные, не более mtu на кадр
+        H-->>B: Данные
+        B-->>C: rfcomm_data (channel_id, data)
+    end
+    C->>B: rfcomm.close (channel_id)
+```
+
+### Открытие канала {#opening-a-channel}
 
 `rfcomm.open {address, uuid}` → `{channel_id, mtu}`
 
@@ -251,11 +303,11 @@ sequenceDiagram
 - Ответ приходит в течение 20 с, даже если запрос стоит в очереди за другими открытиями, поэтому ждите не менее 25 с.
 - Ошибки: `rfcomm.not_connected`, `rfcomm.service_not_found`, `rfcomm.service_reserved`, `rfcomm.open_failed`, `rfcomm.busy`.
 - Службы гарнитуры и громкой связи (`1108`, `1112`, `111E`, `111F`) отклоняются с ошибкой `rfcomm.service_reserved` в любой форме UUID. BlueCaster использует их для микрофона гарнитуры.
-- Сквозному каналу нужно соединение Classic (A2DP). Для устройства, подключённого через LE Audio, `rfcomm.open` всегда возвращает `rfcomm.not_connected`.
+- Сквозному каналу нужно соединение Classic (A2DP). Для устройства, подключённого через LE Audio, `rfcomm.open` всегда возвращает `rfcomm.not_connected`. Для таких устройств используйте [сквозной доступ к GATT](#gatt-passthrough).
 - Многие наушники принимают на службе управления только одного клиента. Как только клиент открывает канал к наушникам, BlueCaster закрывает свой канал управления. BlueCaster снова открывает этот канал, когда клиент отключается от ядра.
 - Пока клиент управляет наушниками, BlueCaster показывает настройки управления шумом, эквалайзера и многоточечного подключения, которые наушники сообщают клиенту. Пользователь не может изменить их в BlueCaster.
 
-### Отправка и приём
+### Отправка и приём {#sending-and-receiving}
 
 `rfcomm.send {channel_id, data}` → `null`
 
@@ -267,7 +319,7 @@ sequenceDiagram
 {: .warning }
 Отправляйте большие объёмы данных медленно, например при обновлении прошивки. Канал использует ту же радиосвязь, что и звук, поэтому быстрая отправка большого объёма данных может вызвать прерывания звука.
 
-### Закрытие канала
+### Закрытие канала {#closing-a-channel}
 
 `rfcomm.close {channel_id}` → `null`, когда данные, отправленные до закрытия, уйдут. Событие `rfcomm_closed` после этого не приходит.
 
@@ -279,6 +331,56 @@ sequenceDiagram
 | `disconnected` | Подключение A2DP завершилось |
 | `stopped` | Стек Bluetooth остановлен |
 | `overflow` | Клиент оставил непрочитанными более 1 MiB принятых данных |
+
+## Сквозной доступ к GATT {#gatt-passthrough}
+
+Доступен, если `welcome.features` содержит `"gatt"`. Сквозной доступ к GATT даёт для устройств LE то же, что сквозной канал RFCOMM для устройств Classic. Через уже установленное соединение LE инструмент может обращаться к собственным службам GATT наушников (например, Qualcomm GAIA, `00001100-d102-11e1-9b23-00025b00a5a5`).
+
+Доступны только службы производителей: 128-битные UUID и UUID участников Bluetooth SIG `FD00`-`FFFF` (например, Fast Pair, `FE2C`). Стандартные службы Bluetooth SIG (16-битные UUID ниже `FD00`, например LE Audio, батарея и сведения об устройстве) и служба слуховых аппаратов (`FDF0`) зарезервированы для BlueCaster. Для них `gatt.open` возвращает ошибку `gatt.service_reserved`. Та же ошибка приходит для службы производителя, которую в этот момент использует один из инструментов самого BlueCaster, например «Разработчик > Инструменты > GAIA».
+
+UUID записываются в тех же формах, что и в `rfcomm.open`. Ядро в ответах использует полные 128-битные UUID в нижнем регистре.
+
+### Поиск устройства и его служб {#finding-the-device-and-its-services}
+
+`gatt.devices` → `GattDevice[]`: устройства LE, подключённые к BlueCaster, каждое в виде `{address, name, services}`. В `services` перечислены службы, которые принимает `gatt.open`, и характеристики каждой из них: `{uuid, properties}`. Поле `properties` может содержать `read`, `write`, `write_without_response`, `notify`, `indicate`.
+
+Наушники-вкладыши, подключённые через LE Audio, — это два устройства, по одному на каждый наушник. Служба производителя может быть на одном из них или на обоих.
+
+### Открытие сеанса {#opening-a-session}
+
+`gatt.open {address, service}` → `{session_id, characteristics}`
+
+- `address` должен быть адресом устройства LE, подключённого к BlueCaster (`gatt.devices`). Ради этого ядро не подключается и не выполняет сопряжение (`gatt.not_connected`).
+- Ошибки: `gatt.not_connected`, `gatt.service_not_found`, `gatt.service_reserved`.
+
+### Чтение, запись и уведомления {#reading-writing-and-notifications}
+
+`characteristic` — UUID характеристики из списка `characteristics` сеанса. Ответ на каждый запрос приходит после ответа устройства. Запросы одного подключения выполняются по порядку.
+
+| Метод | Параметры | Результат |
+|:--|:--|:--|
+| `gatt.read` | `session_id`, `characteristic` | `{data}`, base64; длинное значение читается целиком |
+| `gatt.write` | `session_id`, `characteristic`, `data` (base64, не более 512 байт), `without_response` (bool, необязательно) | `null`. Отправляется Write Request, на который устройство отвечает. С `without_response` отправляется Write Command (не больше ATT MTU - 3 байта) |
+| `gatt.subscribe` | `session_id`, `characteristic` | `null`. Включает уведомления (notifications) или индикации (indications), если характеристика поддерживает только их |
+| `gatt.close` | `session_id` | `null`. Событие `gatt_closed` после этого не приходит |
+
+- Уведомления приходят событиями `gatt_notification` `{session_id, characteristic, data}` только тому подключению, которое открыло сеанс.
+- Ошибки: `gatt.no_session`, `gatt.no_characteristic`, `gatt.failed` (ошибка ATT от устройства, например `0x03` — запись не разрешена), `gatt.timeout` (ответ не пришёл вовремя: запрос мог выполниться, а мог и нет), `gatt.bad_request`.
+- После `gatt.close` уведомления на устройстве остаются включёнными. Ядро просто перестаёт их передавать.
+- Если одну и ту же службу открыли два клиента, оба получают все её уведомления.
+
+{: .warning }
+Как и в случае RFCOMM, по соединению LE передаётся и звук. Отправляйте большие объёмы данных медленно.
+
+### Завершение сеанса {#end-of-a-session}
+
+Сеанс также завершается, когда завершается подключение к именованному каналу, или с событием `gatt_closed` `{session_id, reason}`:
+
+| `reason` | Значение |
+|:--|:--|
+| `disconnected` | Соединение LE с устройством разорвалось |
+| `stopped` | Стек Bluetooth остановлен |
+| `overflow` | Клиент оставил непрочитанными более 1 MiB уведомлений |
 
 ## Кнопки наушников {#headphone-buttons}
 
@@ -301,17 +403,16 @@ sequenceDiagram
 
 Доступно, если `welcome.features` содержит `"tool_controls"`. Каждый метод меняет только одну настройку, поэтому инструменту не нужно отправлять профиль целиком.
 
-{: .warning }
-**Экспериментальная функция до BlueCaster 3.1.** Названия методов и параметры ещё могут измениться с учётом отзывов. При несовместимом изменении `"tool_controls"` будет заменено новым названием функции, чтобы инструмент мог определить, какую версию поддерживает ядро.
+При несовместимом изменении этих методов `"tool_controls"` заменяется новым названием функции, чтобы инструмент мог определить, какую версию поддерживает ядро.
 
-### Для всех методов быстрого управления
+### Для всех методов быстрого управления {#for-every-quick-control}
 
 - `name` — имя сохранённого профиля. Если `name` не указано, используется профиль текущего потока, а если поток не запущен — активный профиль.
 - На неизвестное имя возвращается `profile.not_found`.
 - Изменение сохраняется в профиле и применяется к потоку так же, как изменение в окне BlueCaster. Все клиенты получают событие `profiles`.
 - Если отправить текущее значение, ничего не изменится.
 
-### Микрофон
+### Микрофон {#microphone}
 
 - `profile.set_headset_mic` работает как кнопки режима микрофона в окне:
   - `off` выключает микрофон, но сохраняет текущий режим;
@@ -321,7 +422,7 @@ sequenceDiagram
 - Оба метода микрофона возвращают `profile.no_mic_output`, пока микрофон гарнитуры не настроен для устройства.
 - Пока устройство подключается, оба метода микрофона возвращают `stream.busy`.
 
-### Эквалайзер и громкость
+### Эквалайзер и громкость {#eq-and-volume}
 
 - `profile.set_media_eq` включает или выключает эквалайзер воспроизведения без переподключения потока. Точки эквалайзера сохраняются.
 - `stream.volume_step` меняет громкость наушников на `delta` и возвращает новую громкость (0-127).
@@ -339,7 +440,6 @@ sequenceDiagram
   - Игнорируйте незнакомые поля и не отклоняйте из-за них сообщение.
   - Новые типы событий добавляются так же: пропускайте событие с незнакомым `kind`.
 - **Переименование в 3.0.0** ([#193](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/193)):
-  - Канал становится `\\.\pipe\bluecaster-<SID>`. Сначала пробуйте `bluecaster-<SID>`, а если не получится — `a2dpwb-<SID>`.
   - Не менее 6 месяцев после 3.0.0 ядро продолжит принимать подключения и на `\\.\pipe\a2dpwb-<SID>` с тем же протоколом. Об удалении старого имени будет заранее объявлено в заметках к выпуску.
   - Мьютекс ядра становится `Local\BlueCaster_Core`. В течение того же срока ядро удерживает и `Local\A2DPWB_v2_Core`. Об удалении старого канала и старого мьютекса будет объявлено одновременно.
 
@@ -385,4 +485,21 @@ while True:
         break
 ```
 
-Чтобы проверить инструмент, не затрагивая установленный BlueCaster, запустите сборку для разработки с заданными `BLUECASTER_INSTANCE` и `BLUECASTER_CONFIG_DIR` (см. [Сборка](building)) и подключитесь к её каналу.
+В Linux и macOS вместо открытия канала подключитесь к сокету. Остальная часть примера не меняется:
+
+```python
+import os, socket, sys
+
+runtime = os.environ.get("XDG_RUNTIME_DIR", "")
+if sys.platform == "darwin":
+    path = os.path.expanduser("~/Library/Application Support/BlueCaster/run/core.sock")
+elif os.path.isabs(runtime):
+    path = os.path.join(runtime, "bluecaster", "core.sock")
+else:
+    path = os.path.expanduser("~/.config/bluecaster/run/core.sock")
+sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+sock.connect(path)
+pipe = sock.makefile("rwb", buffering=0)
+```
+
+Чтобы проверить инструмент, не затрагивая установленный BlueCaster, запустите сборку для разработки с заданными `BLUECASTER_INSTANCE` и `BLUECASTER_CONFIG_DIR` (см. [Сборка](building)) и подключитесь к её каналу или сокету.

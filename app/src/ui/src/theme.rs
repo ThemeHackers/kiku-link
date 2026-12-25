@@ -46,7 +46,7 @@ pub const RADIUS_CARD: Pixels = px(8.);
 /// UI on a Japanese Windows)
 pub const FONT: &str = ".SystemUIFont";
 pub const FONT_DISPLAY: &str = ".SystemUIFont";
-pub const FONT_MONO: &str = "Cascadia Mono";
+pub const FONT_MONO: &str = if cfg!(target_os = "macos") { "Menlo" } else { "Cascadia Mono" };
 
 /// The colours of the screens
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -236,7 +236,7 @@ pub fn refresh(cx: &mut App) {
         }
     };
     // Tests keep to the default accent: they read nothing of the PC's
-    let accent = if cfg!(test) { None } else { win_sys::accent::accent_colors() }
+    let accent = if cfg!(test) { None } else { crate::system::accent_colors() }
         .and_then(|a| parse_hex(if dark { &a.dark } else { &a.light }));
     let palette = Palette::new(dark, accent);
     if cx.try_global::<Palette>() == Some(&palette) {

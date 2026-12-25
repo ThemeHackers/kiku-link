@@ -37,6 +37,13 @@ each signature. A signed set-up tool of the service add-on copies only files
 signed with the tool's own certificate; an unsigned build skips that check.
 signtool.exe comes from the Windows SDK (or $env:SIGNTOOL).
 
+BlueCaster driver (-DriverPackageDir, off by default): the folder of a
+BlueCasterUsb package that Microsoft already signed for this architecture
+(bluecasterusb.inf, .sys and .cat). The Package step checks the package
+(installer/driver-package.ps1) and puts it into the driver folder beside
+bluecaster-driver.exe, in the installer and the portable zip. Without it the
+release has no driver folder.
+
 Steps (-Step, default All): the release workflow on GitHub Actions
 (.github/workflows/release.yml) runs them apart, so that a signing service
 can sign the programs between the build and the installer, and the updater's
@@ -69,7 +76,9 @@ param(
     # Release notes for latest.json (shown nowhere yet; kept for the record)
     [string]$NotesFile,
     [ValidateSet('All', 'Programs', 'Package', 'Updater')]
-    [string]$Step = 'All'
+    [string]$Step = 'All',
+    # A BlueCasterUsb package signed by Microsoft, for -Arch
+    [string]$DriverPackageDir
 )
 
 $ErrorActionPreference = 'Stop'
@@ -103,6 +112,15 @@ Write-Host "BlueCaster $version for $Arch ($triple), step $Step"
 $doPrograms = $Step -in 'All', 'Programs'
 $doPackage = $Step -in 'All', 'Package'
 $doUpdater = $Step -in 'All', 'Updater'
+
+. (Join-Path $PSScriptRoot 'driver-package.ps1')
+# Before the long build: a package that a release cannot use stops it here
+$driverPackage = $null
+if ($DriverPackageDir) {
+    if (-not $doPackage) { throw "-DriverPackageDir belongs to the Package step, not to $Step" }
+    $driverPackage = Get-CheckedDriverPackage -Dir ([IO.Path]::GetFullPath($DriverPackageDir, $PWD.Path)) -Arch $Arch
+    Write-Host "BlueCaster driver $($driverPackage.Version) of $($driverPackage.Date), signed by Microsoft"
+}
 
 # --- Updater keys (from the environment, never from the repository) ---
 $signing = [bool]($env:TAURI_SIGNING_PRIVATE_KEY -or $env:TAURI_SIGNING_PRIVATE_KEY_PATH)
@@ -149,13 +167,7 @@ if (-not $doPackage) {
     if (-not $cert -or -not $cert.HasPrivateKey) {
         throw "no certificate with a private key and thumbprint $codeSignThumb in Cert:\CurrentUser\My"
     }
-    $signtool = @(
-        $env:SIGNTOOL
-        (Get-Command signtool.exe -ErrorAction SilentlyContinue)?.Source
-        Get-ChildItem (Join-Path ${env:ProgramFiles(x86)} 'Windows Kits/10/bin/*/x64/signtool.exe') -ErrorAction SilentlyContinue |
-            Sort-Object { $v = $null; if ([version]::TryParse($_.Directory.Parent.Name, [ref]$v)) { $v } else { [version]'0.0' } } -Descending |
-            ForEach-Object FullName
-    ) | Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Leaf) } | Select-Object -First 1
+    $signtool = Find-SignTool
     if (-not $signtool) {
         throw 'signtool.exe not found: install the Windows SDK''s signing tools (or set $env:SIGNTOOL)'
     }
@@ -214,7 +226,7 @@ if ($doPackage) {
 if ($doPrograms) {
     # --- The programs: the core, the driver helper and the window ---
     # The window takes the updater's public key from BLUECASTER_UPDATER_PUBKEY at
-    # build time (app/src/crates/ui-host/build.rs), and any key there turns its
+    # build time (crates/app/ui-host/build.rs), and any key there turns its
     # in-app update on. So the variable is set only for a signed build. An
     # unsigned build removes it from the environment: a key left over in the
     # shell would otherwise make an unsigned build install updates. Both cases
@@ -253,7 +265,7 @@ if ($doPrograms) {
         'third-party/lhdcv5-enc-LICENSE.txt'      = Join-Path $ext 'lhdcv5-enc/LICENSE'
         'third-party/opus-COPYING.txt'            = Join-Path $ext 'opus/COPYING'
         'third-party/ssc-enc-LICENSE.txt'         = Join-Path $ext 'ssc-enc/LICENSE'
-        'third-party/aptx-adaptive-LICENSE.txt'   = Join-Path $repo 'app/src/crates/aptx-adaptive/LICENSE'
+        'third-party/aptx-adaptive-LICENSE.txt'   = Join-Path $repo 'crates/codecs/aptx-adaptive/LICENSE'
         # LE Audio (experimental): LC3 encoder and LE Secure Connections' P-256
         'third-party/liblc3-LICENSE.txt'          = Join-Path $ext 'btstack/3rd-party/lc3-google/LICENSE'
         'third-party/micro-ecc-LICENSE.txt'       = Join-Path $ext 'btstack/3rd-party/micro-ecc/LICENSE.txt'
@@ -371,6 +383,37 @@ if ($doPackage) {
         }
         Write-Host "Signed by ${thumb}: $(($programs | ForEach-Object { Split-Path $_ -Leaf }) -join ', ')"
     }
+
+    # --- BlueCaster driver: beside bluecaster-driver.exe, which looks for
+    # driver\bluecasterusb.inf there. What an earlier Package step on the same
+    # folder left goes first: without -DriverPackageDir there is no package ---
+    $driverDir = Join-Path $pkgDir 'driver'
+    $driverCrates = Join-Path $pkgDir 'licenses/third-party/driver-rust-crates.txt'
+    foreach ($old in $driverDir, $driverCrates) {
+        if (Test-Path -LiteralPath $old) { Remove-Item -Recurse -Force -LiteralPath $old }
+    }
+    if ($driverPackage) {
+        New-Item -ItemType Directory $driverDir | Out-Null
+        Copy-Item -LiteralPath $driverPackage.Files $driverDir
+        # The driver is a workspace of its own, so rust-crates.txt does not
+        # cover it. Its lock file names the versions of driver-proto and
+        # driver-logic, which follow the release's: brought up to date for
+        # this command only.
+        $driverToml = Join-Path $repo 'drivers/bluecaster-usb/Cargo.toml'
+        $driverLock = Join-Path $repo 'drivers/bluecaster-usb/Cargo.lock'
+        $savedLock = [IO.File]::ReadAllBytes($driverLock)
+        try {
+            Invoke-Checked 'cargo update' { cargo update --quiet --manifest-path $driverToml driver-proto driver-logic }
+            Invoke-Checked 'cargo about (driver)' {
+                cargo about generate --locked --fail --manifest-path $driverToml `
+                    -c (Join-Path $repo 'about.toml') --target $triple `
+                    -o $driverCrates (Join-Path $PSScriptRoot 'about-driver.hbs')
+            }
+        } finally {
+            [IO.File]::WriteAllBytes($driverLock, $savedLock)
+        }
+    }
+
     $zip = Join-Path $OutDir "$pkgName-$archName-portable.zip"
     if (Test-Path $zip) { Remove-Item -Force $zip }
     Compress-Archive -Path $pkgDir -DestinationPath $zip

@@ -11,7 +11,7 @@ name = "bluecaster-driver"
 path = "src/main.rs"
 
 [dependencies]
-win-sys = { path = "../crates/win-sys" }
+win-sys = { path = "../../../crates/platform/win-sys" }
 serde.workspace = true
 serde_json.workspace = true
 tracing.workspace = true

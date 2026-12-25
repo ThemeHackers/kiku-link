@@ -4,6 +4,8 @@
 //! Each test uses its own instance (BLUECASTER_INSTANCE), so its own pipe.
 //! Only processes these tests start are ended.
 
+#![cfg(windows)]
+
 use std::os::windows::process::CommandExt;
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};

@@ -1,0 +1,18 @@
+[package]
+name = "service-trust"
+description = "What Windows says of the BlueCaster service, and whether the process that serves the service's pipe may be trusted"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+# The service's name and the test instance
+ipc.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+# The service manager's record, Program Files, file versions, the pipe's server
+win-sys.workspace = true
+
+[lints]
+workspace = true

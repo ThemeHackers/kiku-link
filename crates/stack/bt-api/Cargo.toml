@@ -1,0 +1,20 @@
+[package]
+name = "bt-api"
+description = "What code above the Bluetooth stack programs against, whichever stack runs: the stack's calls as one trait per role (A2DP stream, voice link, LE Audio, broadcasts, hearing aids, HID, pairing, RFCOMM, L2CAP, GATT, SDP ...) and their data types"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+# The roles and types of a connected device's channels (re-exported here)
+link-api.workspace = true
+# The link's statistics and the encode threads' ends of the stack's queues
+media-queue.workspace = true
+# broadcast.rs, unicast.rs: what a stream is configured and planned as
+le-audio.workspace = true
+# hid.rs: the kind of a device, where its input goes and the counters
+hid-types.workspace = true
+
+[lints]
+workspace = true

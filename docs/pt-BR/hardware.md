@@ -10,12 +10,7 @@ nav_order: 2.5
 
 Adaptadores e fones de ouvido usados com o BlueCaster, com base nos testes do mantenedor e nos relatos de usuários.
 
-| Símbolo | Significado |
-|:--|:--|
-| ✅ | Funciona |
-| ⚠️ | Funciona parcialmente ou com limitações |
-| ❌ | Não funciona |
-| ❓ | Não confirmado |
+✅ Funciona · ⚠️ Funciona parcialmente ou com limitações · ❌ Não funciona · ❓ Não confirmado
 
 {: .note }
 Testou outro hardware? Conte para nós em uma [issue](https://github.com/SeiyaFunaokaJP/BlueCaster/issues) (ou na [#11](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/11), no caso de codecs) e inclua o texto de **Diagnóstico > Copiar diagnóstico**.
@@ -26,13 +21,14 @@ Testou outro hardware? Conte para nós em uma [issue](https://github.com/SeiyaFu
 1. TOC
 {:toc}
 
-## Adaptadores Bluetooth
+## Adaptadores Bluetooth {#bluetooth-adapters}
 
 | Adaptador | Chip | ID USB | Tipo | Resultado | Observações | Fonte |
 |:--|:--|:--|:--|:--|:--|:--|
 | TP-Link UB500 | Realtek RTL8761BU | 2357:0604 | Dongle USB | ✅ O mais testado | Firmware `rtl8761bu`. Sem LE Audio | Mantenedor; [#84](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/84), [#87](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/87) |
 | Dongle RTL8761B genérico | Realtek RTL8761BU | 0BDA:A729 | Dongle USB | ✅ | Firmware `rtl8761bu`. Sem LE Audio | [#66](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/66), [#86](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/86) |
 | Realtek RTL8852BE (notebook) | Realtek RTL8852BU | 0BDA:4853 | Integrado | ✅ | Firmware `rtl8852bu` | [#81](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/81) |
+| Realtek RTL8922A (notebook) | Realtek RTL8922A | 0BDA:D922 | Integrado | ✅ | LE Audio, incluindo o microfone | [#662](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/662), [#686](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/686) |
 | ASUS BT400 | Broadcom BCM20702 | 0B05:17CB | Dongle USB | ✅ | Não precisa de arquivos de firmware | [#18](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/18), [#27](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/27), [#30](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/30) |
 | ASUS USB-BT600 | Realtek RTL8761C | 0B05:1D70 | Dongle USB | ✅ | LE Audio e Auracast (até duas transmissões ao mesmo tempo) | [#498](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/498) |
 | ASUS USB-BT540 | Realtek RTL8761C | 0B05:1BEF | Dongle USB | ✅ | LE Audio, incluindo o microfone | [#498](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/498) |
@@ -43,11 +39,13 @@ Testou outro hardware? Conte para nós em uma [issue](https://github.com/SeiyaFu
 | Intel AX200 | Intel AX200 | 8087:0029 | Integrado | ✅ | LHDC V5 1000 kbps / 192 kHz | [#237](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/237) |
 | Intel Wireless-AC 9560 (9560NGW R) | Intel 9560 | 8087:0AAA | Integrado | ✅ | – | [#602](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/602) |
 | MediaTek MT7925 | MediaTek MT7925 | 0E8D:7925 | Integrado | ✅ | Firmware do driver da MediaTek para Windows. LE Audio ainda não é confiável | [#86](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/86) |
+| MediaTek MT7922 (AMD RZ616) | MediaTek MT7922 | 0489:E0D8, 0E8D:0616 | Integrado | ✅ | LDAC 990 kbps. LE Audio, incluindo o microfone | [#674](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/674), [#983](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/983) |
 | MediaTek MT7921 | MediaTek MT7921 | 13D3:3606 | Integrado | ✅ | – | [#432](https://github.com/SeiyaFunaokaJP/BlueCaster/pull/432) |
+| Qualcomm FastConnect 7800 | Qualcomm WCN785x | 0489:E10D | Integrado | ✅ | LDAC. O microfone exige a versão 3.2.0-beta.1.alpha.1 ou posterior | [#979](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/979) |
 | Adaptador "MA530" | Não informado | – | Dongle USB | ✅ | – | [#3](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/3), [#9](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/9) |
 | Dongles UGREEN Bluetooth 5.4 e 6.0 | Não informado | – | Dongle USB | ✅ | – | [#11](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/11#issuecomment-6563908711) |
 
-Enquanto o BlueCaster usa um adaptador integrado, o Windows fica sem Bluetooth. Ainda não há relatos sobre adaptadores Qualcomm. Consulte [Adaptadores recomendados](setup#adapters).
+Consulte também [Adaptadores recomendados](setup#adapters).
 
 ## Fones de ouvido {#headphones}
 
@@ -56,9 +54,12 @@ Enquanto o BlueCaster usa um adaptador integrado, o Windows fica sem Bluetooth. 
 | Sony WH-1000XM4 | TP-Link UB500 | ✅ LDAC 990 kbps (até 96 kHz) · ✅ AAC · ✅ SBC · ✅ SBC XQ 552 kbps | Este modelo não tem aptX. Sem LDAC enquanto o multipoint estiver ativado | 1.0 – 2.0 | Mantenedor |
 | Sony WH-1000XM4 | ASUS BT400 | ✅ LDAC 990 kbps, 48 kHz / 24 bits | Windows 10 22H2 | 1.0.12, 1.0.15 | [#18](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/18), [#27](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/27) |
 | Sony WH-1000XM6 | RTL8852BU integrado | ✅ LDAC 990 kbps, 48 kHz / 24 bits (nenhum pacote perdido em 5 minutos) | Desative o LE Audio nos fones. Na primeira conexão, coloque os fones no modo de pareamento | 2.0.1, 2.0.2-beta.1 | [#81](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/81) |
+| Sony WH-1000XM6 | MediaTek MT7922 integrado | ✅ LC3 248 kbps, 48 kHz | O microfone também funciona. Em um teste com a 3.1.4, o som só começou depois de reconectar | 3.1.4, 3.1.6 | [#674](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/674) |
+| Sony WF-1000XM5 | MediaTek MT7922 integrado | ✅ LC3 248 kbps, 48 kHz | Os dois fones reproduzem o som | 3.0.5-beta.9 | [#674](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/674) |
 | Sony ULT WEAR (WH-ULT900N) | Intel 9560 integrado | ✅ LDAC 990 kbps, 48 kHz / 24 bits | ABR desativado | 3.0.5-beta.10 | [#602](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/602) |
 | Samsung Galaxy Buds 2 | Intel AX211 integrado | ✅ SSC 192 kbps, 48 kHz / 24 bits · ✅ AAC · ✅ SBC | Os fones não oferecem nenhum modo de 96 kHz | 3.0.5-beta.11 | [#700](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/700) |
 | EarFun Air Pro 4+ | RTL8761B (0BDA:A729) | ✅ LDAC · ✅ AAC · ✅ SBC · ✅ SBC XQ · ✅ aptX · ✅ aptX Adaptive | | 2.0.2-beta.1, 2.0.2-beta.6 | [#86](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/86) |
+| EarFun Air Pro 4 | RTL8922A integrado (0BDA:D922) | ✅ LC3 LL (192/248 kbps @ 48 kHz estéreo + microfone LC3 a 16 kHz) · ✅ LC3 · ✅ LDAC · ✅ AAC · ✅ aptX · ✅ aptX Adaptive · ✅ aptX Adaptive LL · ✅ SBC · ✅ SBC XQ | Com o microfone ativado, o LC3 LL reproduz a 48 kHz e grava a 16 kHz | 3.0.5-beta.13 | [#686](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/686), [#730](https://github.com/SeiyaFunaokaJP/BlueCaster/pull/730), [#731](https://github.com/SeiyaFunaokaJP/BlueCaster/pull/731) |
 | Grado GW100x | "MA530" | ✅ aptX | O aptX Adaptive ainda não foi testado | 1.0.9 | [#9](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/9) |
 | Fones LHDC V5 (modelo não informado) | RTL8761B | ✅ LHDC V5 1000 kbps / 192 kHz | No aplicativo dos fones, escolha o modo de 192 kHz. O modo de 96 kHz só permite 400 kbps | 1.1.1-beta.1 | [#50](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/50) |
 | OPPO Enco Free4 | Intel AX200 | ✅ LHDC V5 1000 kbps / 192 kHz (nenhum pacote perdido em 10 minutos) | O BlueCaster ativa o Hi-Res e reconecta. Sem o Hi-Res, os fones só permitem 48 kHz e 400 kbps | 2.0.2-beta.17 | [#237](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/237) |
@@ -68,6 +69,7 @@ Enquanto o BlueCaster usa um adaptador integrado, o Windows fica sem Bluetooth. 
 | Huawei FreeBuds 5i | RTL8761B (0BDA:A760) | ✅ LDAC 990 / 660 kbps · ✅ AAC 256 kbps · ✅ SBC | LDAC só em algumas conexões. Sem o codec da Huawei (0x027D/0x4C36) | 2.0.1 | [#208](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/208) |
 | Huawei FreeBuds Neo | RTL8761B (0BDA:A760) | ✅ LDAC 990 kbps · ✅ AAC 256 kbps · ✅ SBC | Escolha LDAC no perfil (seleção automática desativada). Em uma rede Wi-Fi de 2.4 GHz congestionada, defina o AFH como Manual, com o canal do roteador | 2.0.2-beta.13 | [#208](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/208), [#30](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/30) |
 | EDIFIER W820NB (etiqueta dourada dupla) | CSR8510 A10 | ✅ SBC · ❓ LDAC | A correção do LDAC ainda não foi confirmada | 1.0.16 | [#32](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/32) |
+| EDIFIER WH950NB | Qualcomm WCN785x integrado | ✅ LDAC, 48 kHz / 24 bits | O microfone exige a versão 3.2.0-beta.1.alpha.1 ou posterior | 3.1.9, 3.2.0-beta.1.alpha.1 | [#979](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/979) |
 | ROSESELSA Ceramics Ultra | UGREEN Bluetooth 5.4 / 6.0 | ✅ LDAC · ⚠️ LHDC V5 · ✅ AAC · ✅ SBC | O LDAC foi o mais estável. O LHDC V5 pode ter cortes aleatórios | 2.0.1 | [#11](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/11#issuecomment-6563908711) |
 | FiiO LC-BT2 | Não informado | ✅ aptX HD · ✅ aptX Low Latency | | 3.1.6 | [#867](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/867#issuecomment-7674402713) |
 | beyerdynamic Free BYRD | Não informado | ✅ Funciona (codec não informado) | Sem controle de ruído no BlueCaster | – | [#931](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/931) |
@@ -77,10 +79,9 @@ Enquanto o BlueCaster usa um adaptador integrado, o Windows fica sem Bluetooth. 
 | Creative Aurvana Ace Mimi | Edimax Bluetooth 5.4 Nano | ✅ LE Audio · ❌ Modo jogo | Com o Modo jogo escolhido, os fones se conectam com quadros normais de 10 ms. Testado só por pouco tempo | 3.1.7-beta.2 | [#936](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/936) |
 | Moondrop Pills (ZZZ edition) | Edimax Bluetooth 5.4 Nano | ⚠️ LE Audio | Ative o LE Audio nos fones. Pequenos cortes no som. O LE Audio desses fones é instável em geral | 3.1.7-beta.2 | [#936](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/936#issuecomment-7739332558) |
 
-## Ainda não verificado
+## Ainda não verificado {#not-verified-yet}
 
 - **Codecs com fones de ouvido reais**: Opus, Opus 05, FastStream
-- **LE Audio** (experimental): ainda não é confiável com adaptadores reais
 - **Windows em ARM64** e **Windows 10 com a v2 ou posterior**
 
 Consulte também [Como o BlueCaster é testado](advanced#test-equipment).

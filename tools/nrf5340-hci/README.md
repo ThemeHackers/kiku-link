@@ -6,16 +6,18 @@ refuses a third BIG: see `docs/le-audio-dev.md`, "Broadcast").
 
 - Application core: Zephyr's `samples/bluetooth/hci_usb` (nRF Connect SDK
   v3.4.1), USB 2FE3:000B ("Zephyr USBD BT HCI", known to BlueCaster), with
-  the USB HCI class replaced by `src/bt_hci_iso.c`: the stock class takes
-  every bulk OUT packet for ACL data and drops the HCI ISO data BlueCaster
-  sends on the same pipe; the copy learns the BIS handles from the LE
-  Create BIG Complete events and passes packets on them as ISO.
-  `src/main.c` sets the device class to E0/01/01 (Bluetooth), as dongles
-  have: with the sample's 00/00/00 Windows takes the board for a
-  composite device and BlueCaster does not list it.
+  two changes:
+  - `src/bt_hci_iso.c` replaces the USB HCI class. The stock class takes
+    every bulk OUT packet for ACL data and drops the HCI ISO data BlueCaster
+    sends on the same pipe. The replacement learns the BIS handles from the
+    LE Create BIG Complete events and passes packets on them as ISO.
+  - `src/main.c` sets the device class to E0/01/01 (Bluetooth), as dongles
+    have. With the sample's 00/00/00, Windows takes the board for a
+    composite device and BlueCaster does not list it.
 - Network core: `hci_ipc` with Nordic's SoftDevice Controller and
   `sysbuild/hci_ipc_sdc.conf`: four advertising sets with periodic
-  advertising, four BIGs, four BIS, 10 ISO buffers.
+  advertising, four BIGs, eight BIS (at most six in one BIG, for 5.1), 10 ISO
+  buffers.
 - `sysbuild/hci_ipc_ll_sw.conf` is the earlier set-up with the open Zephyr
   LL (snippet `bt-ll-sw-split`, HCI handle mapping off: with it the LL
   reports its own index as the BIG handle). It ran two BIGs with audio,
@@ -48,6 +50,9 @@ port (marked "nRF5340 USB"): it appears as 2FE3:000B and needs WinUSB
 (Zadig) like any other BlueCaster adapter.
 
 ## Results (2026-11-21, two JBL GO 4 class receivers)
+
+Measured with the first firmware, which allowed four BIS. No result is
+recorded for 5.1 with six BIS.
 
 - One stereo broadcast (1 BIG, 2 BIS) at the presets: stable, no offset
   between the channels.

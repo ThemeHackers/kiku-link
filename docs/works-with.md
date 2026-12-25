@@ -18,22 +18,22 @@ These tools are **not part of BlueCaster**. The BlueCaster project does not make
 1. TOC
 {:toc}
 
-## Apps and tools
+## Apps and tools {#apps-and-tools}
 
 | Tool | What it does with BlueCaster | Needs | License | Reported by |
 |:--|:--|:--|:--|:--|
 | [EncoDeck](https://github.com/TIANLI0/EncoDeck) | Earbud and headphone control for OPPO, Sony, HUAWEI, Xiaomi and others ([details](#encodeck)) | EncoDeck 1.11.0 or later | GPL-3.0 | Its author, [#194](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/194) |
 
-### EncoDeck
+### EncoDeck {#encodeck}
 
 - Shows battery and sets noise control, EQ and gestures over BlueCaster's Bluetooth link.
 - Shows the stream state and codec, starts and stops profiles, sets the volume and helps assign WinUSB.
 - The earbud settings have been tried only in the emulator so far.
 
-## Adding a tool
+## Adding a tool {#adding-a-tool}
 
 Know a tool that works with BlueCaster? Tell us in an [issue](https://github.com/SeiyaFunaokaJP/BlueCaster/issues) with its name, link, license, what it does and the versions you tried. A listing is not an endorsement.
 
-## For tool authors
+## For tool authors {#for-tool-authors}
 
 Tools talk to the core over the same named pipe as the BlueCaster window. [Integration (IPC)](integration) describes the protocol, the methods for tools, the RFCOMM passthrough and the compatibility rules. The protocol may still change between versions.

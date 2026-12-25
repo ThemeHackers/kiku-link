@@ -1,0 +1,10 @@
+[package]
+name = "hci-open-proto"
+description = "What the core and bluecaster-hci-open, the helper that opens a Linux Bluetooth controller for it, say to each other: arguments, the answer line, refusals (no dependencies)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

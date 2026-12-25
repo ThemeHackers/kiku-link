@@ -5,7 +5,7 @@ sender adds with its sequence number; mSBC also without the padding byte.
 
 Generated, do not edit:
 cargo run -p voice-link --example emu_voice_frames > tools/emu/voice_frames.py
-(app/src/crates/voice-link/examples/emu_voice_frames.rs; the test
+(crates/profiles/voice-link/examples/emu_voice_frames.rs; the test
 voice-link/tests/emu_frames.rs checks that they decode to the tone)
 """
 

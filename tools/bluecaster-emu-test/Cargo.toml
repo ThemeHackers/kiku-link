@@ -1,0 +1,15 @@
+[package]
+name = "bluecaster-emu-test"
+description = "Runs BlueCaster against emulated Bluetooth devices, without hardware, and checks what it sent and played"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# No crate of BlueCaster: it starts the programs and reads their files
+[dependencies]
+regex.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

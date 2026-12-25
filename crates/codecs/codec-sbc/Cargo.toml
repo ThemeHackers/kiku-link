@@ -1,0 +1,23 @@
+[package]
+name = "codec-sbc"
+description = "The SBC encoder (with SBC XQ and FastStream), ported from Bluedroid to safe Rust, bit-exact"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+codec-api.workspace = true
+# ChannelMode, Allocation, SbcConfig, SbcParams and the bitpool limits
+a2dp-caps.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+# tests/sbc_bitexact.rs: Bluedroid's C encoder as the reference
+sbc-voice-sys = { workspace = true, features = ["sbc-reference"] }
+proptest = "1"
+# One test creates the encoder through the registry
+codec.workspace = true
+
+[lints]
+workspace = true

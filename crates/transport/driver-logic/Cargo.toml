@@ -1,0 +1,13 @@
+[package]
+name = "driver-logic"
+description = "The rules of BlueCaster's USB driver that need no kernel: status mapping, descriptors, the pipe table, request admission, isochronous layouts, slot bookkeeping (no_std)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+driver-proto.workspace = true
+
+[lints]
+workspace = true

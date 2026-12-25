@@ -1,0 +1,22 @@
+{
+  "description": "Share with Windows: the stand-in for Windows finds, pairs and uses an LE keyboard and mouse",
+  "peers": ["device", "windows"],
+  "steps": [
+    {"peer": "device", "do": "start_role", "role": "hogp", "save": "device"},
+    {"peer": "windows", "do": "scan", "seconds": 2, "save": "seen", "expect": {"devices": [{"address": "${device.address}", "connectable": true}]}},
+    {"peer": "windows", "do": "le_connect", "address": "${device.address}"},
+    {"peer": "windows", "do": "pair", "address": "${device.address}", "expect": {"encrypted": true}},
+    {"peer": "windows", "do": "open_hid", "address": "${device.address}", "expect": {"reports": [1, 2, 3]}},
+    {"peer": "device", "wait": "ready"},
+    {"peer": "device", "do": "type", "text": "Hello, shared radio! 123\n"},
+    {"peer": "device", "do": "type", "keys": ["ctrl+shift+a", "f5", "left"]},
+    {"peer": "device", "do": "mouse_move", "dx": 120, "dy": -45, "steps": 10},
+    {"peer": "device", "do": "mouse_button", "button": "left"},
+    {"peer": "device", "do": "mouse_button", "button": "right"},
+    {"peer": "device", "do": "mouse_wheel", "delta": -2},
+    {"peer": "device", "do": "consumer", "key": "volume_up"},
+    {"peer": "windows", "do": "set_lights", "address": "${device.address}", "lights": ["caps_lock"]},
+    {"peer": "device", "wait": "output_report", "match": {"lights": ["caps_lock"]}},
+    {"sleep": 0.5}
+  ]
+}

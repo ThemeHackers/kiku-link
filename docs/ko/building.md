@@ -35,9 +35,9 @@ cd BlueCaster
 pwsh ./build.ps1
 ```
 
-탐색기에서 `build.bat`을 더블클릭해도 됩니다. `build.bat`은 `build.ps1`을 실행하고, 끝나면 키 입력을 기다립니다. `build.bat -Test`처럼 스위치도 그대로 전달됩니다.
+탐색기에서 `build.bat`을 더블클릭해도 됩니다. `build.bat`은 `build.ps1`을 실행하고 스위치도 그대로 전달합니다(`build.bat -Test`). 스위치 없이 실행하면 키를 누를 때까지 콘솔 창이 열려 있습니다.
 
-`build.ps1`은 먼저 Rust와 서브모듈이 있는지 확인합니다. 그다음 세 프로그램을 `target/release/`에 만듭니다.
+`build.ps1`은 세 프로그램을 `target/release/`에 만듭니다.
 
 | 프로그램 | 역할 |
 |:---------|:-----|
@@ -48,12 +48,12 @@ pwsh ./build.ps1
 {: .note }
 세 프로그램은 같은 폴더에 두세요.
 
-### 스위치
+### 스위치 {#switches}
 
 | 스위치 | 효과 |
 |:-------|:-----|
 | `-Debug` | 개발 프로필, `target/debug/` |
-| `-Test` | [테스트](#tests)의 검사도 실행 |
+| `-Test` | [테스트](#tests)의 검사도 실행(`check_layers.py` 제외) |
 | `-Decoder` | 디코더 도구도 빌드 |
 | `-Emu` | [에뮬레이터 테스트](#emu)도 실행. `-Emu -Codecs sbc,ldac`는 지정한 코덱만 테스트 |
 | `-Release -Arch x64` 또는 `-Release -Arch arm64` | 릴리스 스크립트만 실행. [릴리스 패키지](#release-packages) 참고 |
@@ -64,7 +64,24 @@ pwsh ./build.ps1
 cargo build --release -p bluecaster-core-exe -p bluecaster-driver -p bluecaster-ui
 ```
 
-## `--recursive` 없이 이미 클론한 경우
+## Linux에서 빌드하기 {#linux}
+
+Linux에서는 명령줄 프로그램 `bluecaster-core`와 그 도우미 `bluecaster-hci-open`을 빌드할 수 있습니다. 창은 없습니다. Ubuntu 24.04나 Debian에서는 필요한 패키지를 설치한 다음 빌드하세요.
+
+```bash
+sudo apt install build-essential cmake pkg-config libpipewire-0.3-dev libclang-dev
+cargo build --release -p bluecaster-core-exe -p bluecaster-hci-open
+```
+
+소리를 캡처하는 테스트에는 `pipewire`, `pipewire-bin`, `wireplumber` 패키지도 필요합니다. 이 테스트는 데스크톱의 PipeWire 세션과 분리된 자체 세션에서 실행됩니다.
+
+```bash
+python3 tools/emu/pipewire_session.py cargo test -p audio-capture --test pipewire -- --test-threads 1
+```
+
+`target/release/bluecaster-core --cli`로 프로그램을 시작하세요. 어댑터 접근 설정과 보낼 소리 선택은 [설치 가이드](setup#linux)에서 설명합니다.
+
+## `--recursive` 없이 이미 클론한 경우 {#if-you-already-cloned-without---recursive}
 
 ```bash
 git submodule update --init --recursive
@@ -82,13 +99,26 @@ BlueCaster/
 │   │   ├── core/           bluecaster-core.exe: resident core, tray, IPC server, --cli
 │   │   ├── ui/             bluecaster.exe: the window and the tray flyout (GPUI)
 │   │   ├── driver/         bluecaster-driver.exe: WinUSB assign / restore (elevated)
-│   │   └── crates/         Libraries: btstack-sys, hci-transport, bt-host, codec, the codec -sys crates,
-│   │                       pipeline, audio-capture, win-sys, core (bluecaster-core), ipc, le-audio, lc3-sys,
-│   │                       aptx-adaptive (aptX Adaptive encoder), ui-model and ui-host (the window's logic)
+│   │   └── hci-open/       bluecaster-hci-open: takes over a controller from the kernel (Linux)
 │   ├── lang/               Localization (en.json is the source; tools/check_lang.py checks the others)
 │   └── resources/          Icon and manifest
+├── crates/                 Libraries, one folder per layer
+│   ├── audio/              audio-capture, audio-render, audio-devices, audio-driver-proto, pcm-link, resample, test-signal
+│   ├── codecs/             codec, codec-api, codec-sbc … codec-g722, a2dp-caps, a2dp-sink, aptx-adaptive (aptX Adaptive encoder), le-game-codec,
+│   │                       sbc-voice-sys and the encoders' -sys crates
+│   ├── processing/         pipeline, media-queue, le-stream, multi-output, chain-api, spatial-matrix, dsp, speaker-layout
+│   ├── profiles/           le-audio, auracast, voice-link, lan-audio, hid-types, hid-input, input-helper, link-api, vendor-control
+│   ├── stack/              bt-api, bt-config, bt-store, bt-host, btstack-sys, bt-stack-host, bt-stack, bt-engine, bt-proto
+│   ├── transport/          bt-hci, bt-chips, hci-transport, driver-proto, driver-logic, driver-info, hci-open-proto, hci-socket-sys
+│   ├── platform/           win-sys, mac-sys, os-api, os-host, ipc, service-trust, session-host, extern-version
+│   ├── app/                core (bluecaster-core), ui-model and ui-host (the window's logic)
+│   └── vendored/           nusb, gpui-pre-windows, accesskit-windows (patched third-party crates)
 ├── Cargo.toml              Cargo workspace
+├── drivers/                BlueCaster's own Windows drivers, in development, each a separate workspace
+│   ├── bluecaster-usb/     USB driver for the Bluetooth adapter
+│   └── bluecaster-audio/   Virtual audio cable
 ├── installer/              Release script, Inno Setup script, updater notes (installer/README.md)
+├── packaging/              Linux: udev rule and scripts for adapter access
 ├── compat/                 MSVC compatibility headers for the AOSP code
 ├── docs/                   Documentation (this site)
 ├── extern/                 Third-party C libraries (git submodules)
@@ -102,7 +132,12 @@ BlueCaster/
 └── tools/
     ├── a2dp_decode/        bluecaster_decode: checks / decodes the media stream in an HCI capture (.pklg)
     ├── emu/                End-to-end test against a virtual Bluetooth sink (Python)
-    └── linux_sink/         bluecaster_sink: measuring A2DP receiver on Linux (Python, Bumble)
+    ├── linux_sink/         bluecaster_sink: measuring A2DP receiver on Linux (Python, Bumble)
+    ├── nrf5340-hci/        Firmware that turns an nRF5340 DK into an adapter for Auracast
+    ├── sign-update/        Signs the installer for in-app updates
+    ├── ui-shot/            Takes screenshots of the window's screens
+    ├── check_lang.py       Checks the language files
+    └── check_layers.py     Checks the dependencies between the crate layers
 ```
 
 ## 테스트 {#tests}
@@ -112,11 +147,12 @@ cargo fmt --all --check
 cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 python tools/check_lang.py
+python tools/check_layers.py
 ```
 
 `cargo test --workspace`는 창도 테스트합니다. 각 화면의 규칙, 번역, 서식은 `ui-model`에 있어 창 없이 테스트할 수 있습니다.
 
-### 코어나 어댑터 없이 화면 확인하기
+### 코어나 어댑터 없이 화면 확인하기 {#screens-without-a-core-or-an-adapter}
 
 다음 환경 변수를 지정하고 `bluecaster.exe`를 실행하세요.
 
@@ -147,8 +183,7 @@ pwsh installer/build-release.ps1 -Arch x64
 
 `tools/emu`는 어댑터나 헤드폰 없이 같은 PC의 가상 Bluetooth 싱크로 BlueCaster의 모든 코덱을 스트리밍합니다.
 
-- Windows에서만 실행됩니다.
-- **Python 3.11 이상**이 필요합니다.
+- Windows, Linux, macOS에서 실행됩니다. 아래 명령은 Windows용입니다. CI는 Linux와 macOS에서 SBC 케이스만 실행합니다.
 - 디코더 도구용 **CMake**(Visual Studio에 포함)가 필요합니다.
 
 ```bash
@@ -160,11 +195,20 @@ python tools/emu/run_test.py                        # every codec and negotiatio
 python tools/emu/run_test.py --jobs 8               # same, but 8 cases at a time
 ```
 
-### 작동 방식
+### 작동 방식 {#how-it-works}
+
+```mermaid
+flowchart LR
+    subgraph emu["emu_sink.py (Bumble)"]
+        c1["가상 컨트롤러 1"] <-->|"프로세스 내부 링크"| c2["가상 컨트롤러 2"]
+        c2 <--> sink["A2DP 싱크"]
+    end
+    core["bluecaster-core.exe<br>--cli"] <-->|"H4 over TCP<br>(127.0.0.1)"| c1
+    core -->|"bluecaster.pklg"| dec["bluecaster_decode"]
+    sink -->|"sink.pklg"| dec
+```
 
 1. `emu_sink.py`는 프로세스 내부 링크로 이어진 [Bumble](https://github.com/google/bumble) 가상 컨트롤러 두 개를 실행합니다.
-   - BlueCaster는 그중 하나에 TCP(`127.0.0.1`)를 통한 H4로 연결합니다.
-   - 다른 하나는 Bumble A2DP 싱크가 사용하며, 이 싱크가 HCI 트래픽을 기록합니다.
    - 싱크는 SBC(SBC XQ 가능), AAC, aptX, aptX HD, aptX LL, LDAC, LHDC V5, FastStream, Opus, Opus 05, aptX Adaptive, SSC를 제공합니다.
 2. `run_test.py`는 각 코덱에 대해 개발용 옵션과 함께 `bluecaster-core.exe --cli`를 실행합니다.
    - `--hci-tcp`: WinUSB 대신 가상 컨트롤러
@@ -174,7 +218,7 @@ python tools/emu/run_test.py --jobs 8               # same, but 8 cases at a tim
    - 환경 변수 `BLUECASTER_CONFIG_DIR`로 BlueCaster가 별도의 설정 폴더를 씁니다. 그래서 가상 싱크와 페어링해도 실제 링크 키는 바뀌지 않습니다.
 3. 그런 다음 `bluecaster_decode`가 두 HCI 캡처를 검사합니다(싱크 측은 `--received` 사용).
 
-### 코덱 통과 조건
+### 코덱 통과 조건 {#when-a-codec-passes}
 
 다음 조건을 모두 충족하면 코덱이 통과합니다.
 
@@ -183,15 +227,23 @@ python tools/emu/run_test.py --jobs 8               # same, but 8 cases at a tim
 - BlueCaster가 보낸 미디어 패킷과 프레임을 싱크가 모두 받았고, 요청한 오디오 길이의 90% 이상이 전송됨
 - 양쪽에서 디코딩한 오디오가 똑같고 테스트 톤과 일치함(오픈 소스 디코더가 없는 LDAC, LHDC V5, aptX Adaptive는 제외)
 
-### 옵션
+### 옵션 {#options}
 
 | 옵션 | 설명 |
 |:-----|:-----|
 | `--codecs sbc aac ...` | 지정한 코덱(`sbc sbcxq aac aptx aptxhd aptxll ldac lhdcv5 faststream opus opus05`)이나 협상 케이스(샘플링 속도, 낮은 비트풀, SBC 프레임 구성, aptX Adaptive, SSC, ...; `-h`로 목록 표시)만 테스트. 기본값: 전체 |
 | `--le-audio [case ...]` | 코덱 대신 LE Audio 케이스를 실행 (기본값: 전체) |
 | `--auracast [case ...]` | 코덱 대신 Auracast 케이스를 실행 (기본값: 전체) |
-| `--scan [case ...]` | 코덱 대신 장치 검색 케이스를 실행 (`eir`, `name-request`) |
-| `--link [case ...]` | 코덱 대신 링크 케이스를 실행 (`disconnect`, `device-link`, `device-a2dp`, `device-stream`, `restart-on-link`) |
+| `--scan [case ...]` | 코덱 대신 장치 검색 케이스를 실행 (`eir`, `name-request`, `le-audio`) |
+| `--sink [case ...]` | 코덱 대신 A2DP 싱크 도구 케이스를 실행: 가상 휴대폰이 각 코덱의 스트림을 BlueCaster로 재생. 볼륨, 헤드폰으로의 동시 스트리밍, BlueCaster에서 BlueCaster로의 전송도 테스트 |
+| `--link [case ...]` | 코덱 대신 링크 케이스를 실행 (연결 끊김, 다시 연결, 장치가 먼저 거는 연결. `-h`로 목록 표시) |
+| `--voice [case ...]` | 코덱 대신 헤드셋 마이크 케이스를 실행 (HFP) |
+| `--le-pairing [case ...]` | 코덱 대신 한 장치를 LE와 Classic 양쪽으로 페어링하는 케이스를 실행 |
+| `--multi [case ...]` | 코덱 대신 헤드폰을 두 대 이상 쓰는 케이스를 실행 |
+| `--asha [case ...]` | 코덱 대신 보청기 케이스를 실행 |
+| `--hid [case ...]` | 코덱 대신 키보드와 마우스 케이스를 실행 |
+| `--peer [case ...]` | 코덱 대신 [디버그 피어](../debug-peer) 케이스를 실행 |
+| `--jobs <n>` | 동시에 실행할 케이스 수 (기본값 1) |
 | `--duration <s>` | 코덱당 스트리밍 시간(초) (기본값 5) |
 | `--max-packet <bytes>` | BlueCaster에 전달 (최대 미디어 패킷 크기, [사용법](usage) 참고) |
 | `--bluecaster <exe>` | 테스트할 코어 (기본값 `target/release/bluecaster-core.exe`) |
@@ -200,7 +252,7 @@ python tools/emu/run_test.py --jobs 8               # same, but 8 cases at a tim
 | `--base-port <port>` | 첫 TCP 포트 (기본값 9101. LE Audio 케이스는 +100 사용). 여러 테스트를 동시에 실행하려면 바꾸세요 |
 | `--out <dir>` | 출력 폴더 (기본값 `tools/emu/out`) |
 
-### 결과
+### 결과 {#results}
 
 - 각 코덱의 `tools/emu/out/<codec>/`에는 캡처(`bluecaster.pklg`, `sink.pklg`), 로그, `bluecaster_decode` 보고서, 디코딩된 WAV 파일이 저장됩니다.
 - 모든 코덱이 통과하면 종료 코드는 0입니다.
@@ -210,7 +262,7 @@ python tools/emu/run_test.py --jobs 8               # same, but 8 cases at a tim
 
 Bumble 패키지는 테스트 도구일 뿐 BlueCaster에 포함되지 않습니다(THIRD_PARTY_LICENSES.md 참고).
 
-### Linux 수신기 (emu_vhci.py)
+### Linux 수신기 (emu_vhci.py) {#linux-receiver-emu_vhcipy}
 
 `emu_vhci.py`는 Linux Bluetooth 스택에서 같은 역할을 합니다.
 
@@ -221,8 +273,7 @@ Bumble 패키지는 테스트 도구일 뿐 BlueCaster에 포함되지 않습니
 
 ## 종속성 {#dependencies}
 
-- C 라이브러리는 git 서브모듈로 가져옵니다.
-- Rust 크레이트는 Cargo가 내려받습니다. 버전은 `Cargo.lock`에 고정되어 있고, 라이선스는 `cargo deny check`로 검사합니다.
+Rust 크레이트는 Cargo가 내려받습니다. 버전은 `Cargo.lock`에 고정되어 있고, 라이선스는 `cargo deny check`로 검사합니다.
 
 | 라이브러리 | 방식 | 고정 버전 | 라이선스 |
 |:-----------|:-----|:----------|:---------|

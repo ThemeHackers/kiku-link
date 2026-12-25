@@ -96,7 +96,7 @@ SBC_FAMILY = (SBC, SBC_XQ, FASTSTREAM)
 LDAC_MIN_MTU = 679
 # SBC XQ is not an endpoint of its own: it is the SBC endpoint configured for
 # dual channel. BlueCaster uses it when that endpoint allows dual channel and a
-# bitpool of at least 43 (app/src/crates/codec/src/caps.rs
+# bitpool of at least 43 (crates/codecs/a2dp-caps/src/caps.rs
 # SBC_XQ_MIN_MAX_BITPOOL), and then sends bitpool 47 (44.1 kHz) / 43 (48 kHz)
 SBC_XQ_MIN_MAX_BITPOOL = 43
 # FastStream: up to three SBC frames per packet, each padded to an even length

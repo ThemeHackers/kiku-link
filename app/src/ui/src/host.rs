@@ -14,6 +14,7 @@ use ui_host::update::Phase;
 
 use crate::app::{self, NoticeKind};
 use crate::core::{ConnStatus, Transport};
+use crate::offers::Offers;
 
 /// The UI's own version
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -108,6 +109,7 @@ struct Globals {
     state: Entity<HostState>,
     /// None with the demo core: nothing to update, no service to set up
     host: Option<Arc<ui_host::Host>>,
+    offers: Offers,
 }
 impl Global for Globals {}
 
@@ -117,7 +119,20 @@ pub fn init(host: Option<Arc<ui_host::Host>>, cx: &mut App) {
         None => UpdatePhase::Unavailable { reason: UpdateUnavailable::Portable },
     };
     let state = cx.new(|_| HostState { update });
-    cx.set_global(Globals { state, host });
+    // The tests see one system's screens wherever they run
+    let offers = if cfg!(test) { Offers::WINDOWS } else { crate::system::OFFERS };
+    cx.set_global(Globals { state, host, offers });
+}
+
+/// What this system has of the things a screen can offer
+pub fn offers(cx: &App) -> Offers {
+    cx.global::<Globals>().offers
+}
+
+/// The screens as on a system with only `offers`
+#[cfg(test)]
+pub fn set_offers(offers: Offers, cx: &mut App) {
+    cx.global_mut::<Globals>().offers = offers;
 }
 
 pub fn state(cx: &App) -> Entity<HostState> {
@@ -199,7 +214,7 @@ impl Transport for Connection {
 /// The windows have the Mica backdrop (Windows 11); also what Quick
 /// Settings need
 pub fn mica() -> bool {
-    crate::windows::mica_supported()
+    crate::system::mica_supported()
 }
 
 /// The licence texts shipped with the app (None in a development build)

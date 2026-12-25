@@ -17,25 +17,22 @@ nav_order: 3
 
 ## The Window
 
-The window shows your devices and lets you choose their codecs and settings. Start **BlueCaster** from the Start menu, or run `bluecaster.exe`.
+Start **BlueCaster** from the Start menu, or run `bluecaster.exe`.
 
-- The menu on the left lists the screens: Home, Codecs, Audio Devices, Adapters, Diagnostics, Settings and About. In a narrow window, the menu collapses to icons.
-- Developer mode adds more screens (see [Advanced and Developer Mode](advanced)).
+Developer mode adds more screens (see [Advanced and Developer Mode](advanced)).
 
 {: .note }
-Closing the window does not stop streaming. The window is only a view of `bluecaster-core.exe`, which continues in the background (see [Tray and Flyout](#tray)).
+By default, BlueCaster stays in the tray when you close the window, and streaming continues (see [Minimizing and closing](#tray-minimize)). The window is only a view of `bluecaster-core.exe`.
 
-### Home
+### Home {#home}
 
-Home shows a card for each saved audio device, with its state and battery. The connected device's card adds the controls you need while listening.
+Home shows a card for each saved audio device, with its state and battery.
 
 - **Connect** / **Disconnect**: only one device can be connected at a time. **Connect** on another device switches to that device.
 - **Volume**: the headphones' volume (see [Volume](#volume)). Click the speaker to mute or unmute.
-- **Codec**: the codec in use and its bitrate, as a list.
-  - Use the list to switch quickly, for example between a codec for games and one for music. The device reconnects with the new codec.
+- **Codec**: switch codecs quickly, for example between one for games and one for music. The device reconnects with the new codec.
   - Choosing a codec turns Auto-select off. Turn Auto-select back on in Codecs.
   - If a codec other than the one you chose is in use, the codec line briefly shows the reason, e.g. **aptX Adaptive (Opus is unsupported)**. After that, a warning mark stays. Hover over the mark to see the reason.
-- **Link quality**: a small graph while the device streams.
 - **Earbud settings** (experimental; developer mode only until tested with real earbuds): your model's settings appear a few seconds after streaming starts.
   - The battery of each earbud and of the case.
   - Buttons under the headphone icon (also in the sidebar and the tray flyout):
@@ -46,19 +43,14 @@ Home shows a card for each saved audio device, with its state and battery. The c
   - BlueCaster can recognize SoundPEATS, EarFun, UGREEN, 1MORE, Moondrop, Technics, Shokz, Baseus and Haylou earbuds by how they respond. If noise control doesn't appear, set the maker to **Always** under [Vendors](advanced#developer-vendors), then reconnect the earbuds.
   - BlueCaster finds QCY earbuds over Bluetooth LE, so LE Audio or hearing aids must be turned on.
   - When another app on this PC controls the earbuds through BlueCaster, these settings show the values set in that app. To change them, use that app. BlueCaster takes over again when that app closes.
-- **Errors** show their cause and, where one exists, a button that fixes the problem (**Replace with WinUSB driver**, **Restart Bluetooth**, **Try again**, ...).
-- **Notices** above the cards, shown until you close them: another Bluetooth adapter is active in Windows, or OPPO earbuds turned Hi-Res on (see [OPPO Hi-Res](#oppo-hi-res)).
-
-The sidebar shows the same information for every device, on every screen. The tray flyout shows it for the connected device.
 
 ### Codecs {#codecs}
 
-Codecs sets which codec each device uses, and how. The defaults give the best sound: most devices need nothing but **Auto**.
+The defaults give the best sound: most devices need nothing but **Auto**.
 
 #### Codec cards {#codec-cards}
 
 - Each saved audio device has its own section of codec cards, highest sound quality first unless you reorder them.
-- Each card has three bars: sound quality, low latency and stability.
 - **Show only supported codecs** (on by default) hides the codecs a device did not offer when it last connected. Turn the switch off to also see the cards marked **Unsupported**.
 - A device that has never connected (one imported from Windows, for example) shows only **SBC**, which every Bluetooth audio device has, plus any codec chosen for it.
 - Huawei and Honor earbuds keep their **LDAC** card, marked **Unconfirmed**, until they list LDAC. These earbuds may list LDAC only after you choose it.
@@ -71,17 +63,14 @@ Codecs sets which codec each device uses, and how. The defaults give the best so
 
 - Each device uses the highest-quality codec it supports, in this order: LHDC V5 > LDAC > aptX Adaptive > Opus > aptX HD > aptX > aptX LL > AAC > SBC XQ > SBC.
 - Auto-select uses the default settings: high quality, 24-bit where the codec supports it, and 48 kHz (or another rate the device lists, 44.1 kHz first).
-- The codec in use, or the one Auto will pick, is highlighted.
-- Clicking a card asks whether to turn Auto-select off. You can still drag the cards (see [Codec order](#codec-order)).
 - While Auto-select is on, BlueCaster keeps each device's chosen codec for later.
 
 #### Choosing a codec {#choosing-a-codec}
 
 With Auto-select off, click a card to choose that device's codec.
 
-- The choice is saved immediately, and a streaming device reconnects with the new codec. The next choice waits until the device has reconnected.
+- A streaming device reconnects with the new codec. The next choice waits until the device has reconnected.
 - You can also choose a card the device does not support. If the device refuses the codec, the connection stops with an error. Choose another card, or turn Auto-select on.
-- When the codec stops a connection, Home, the sidebar and the tray show the cause in a few words, e.g. *LDAC is unsupported*.
 - If the device later stops offering a codec you chose (for example, earbuds switched to another codec), BlueCaster uses the first card in the device's order that the device supports (see [Explicitly Selected Codec Not Offered](#codec-fallback)).
 
 #### Codec order {#codec-order}
@@ -89,13 +78,12 @@ With Auto-select off, click a card to choose that device's codec.
 - Drag a device's cards to put its codecs in your own order. With Auto-select off, you can also press Alt with an arrow key on a card.
 - BlueCaster uses the first supported card for Auto-select, for a device with no codec chosen yet, and in place of a chosen codec the device does not support.
 - BlueCaster uses FastStream only when you choose it, wherever its card is.
-- **Reset codec order** restores the default order.
 
 #### Settings per codec {#codec-settings}
 
 **...** on a card opens that codec's settings. Auto-select never uses them.
 
-- Changes take effect immediately. For the codec in use, the device reconnects, except for a **Bitpool** change.
+- Changing a setting of the codec in use reconnects the device. Only **Bitpool** changes without reconnecting.
 - Each codec keeps its own settings. aptX Adaptive and aptX Adaptive LL keep separate settings, too.
 - The settings offer only what the codec supports and the device listed. Turn off **Show only options *device* supports** to see everything, marked *(unsupported)*. The device may refuse these extra options. When you turn the switch back on, anything the device did not list returns to Auto.
   - With the switch off, the SBC and SBC XQ bitpool goes up to 250 instead of 53, for testing how the device handles high bit rates. If one SBC frame would not fit in a media packet, BlueCaster lowers the bitpool until it fits. Raising the bitpool above 53 may reconnect the device.
@@ -117,10 +105,7 @@ With Auto-select off, click a card to choose that device's codec.
 
 AAC's and LHDC V5's bit rates stay within the maximum the device lists.
 
-LHDC V5's **Low latency**:
-
-- Sound reaches the headphones sooner.
-- With ABR off, the bit rate steps down while the connection can't keep up (1000, 900, then 500 kbps), and back up after a minute without trouble.
+LHDC V5's **Low latency**: with ABR off, the bit rate steps down while the connection can't keep up (1000, 900, then 500 kbps), and back up after a minute without trouble.
 
 Developer mode adds more codec options, such as the SBC frame setup (see [Codec Options](advanced#developer-codec-options)).
 
@@ -138,13 +123,10 @@ While the microphone of a classic device is open, the cards show the call codecs
 
 - Under **Auto-select**, the call link picks the best codec both sides support.
 - With Auto-select off, click a card to choose the call codec. If the headphones do not support it, BlueCaster uses the next lower one.
-- When the microphone closes, the music cards return.
 
 While the microphone of an LE Audio device is open, a **Microphone** card (LC3, mono) appears. With Auto-select off, its **...** sets the microphone's sample rate. Changing the rate reconnects the device.
 
 ### Audio Devices {#audio-devices}
-
-Audio Devices lists the headphones and speakers BlueCaster can stream to, each with its own settings.
 
 #### Adding a device {#adding-a-device}
 
@@ -159,17 +141,10 @@ Audio Devices lists the headphones and speakers BlueCaster can stream to, each w
 {: .warning }
 Removing a device also deletes its settings and pairing. The device must be paired again before it can connect.
 
-#### Device settings {#device-settings}
-
-| Setting | What it does |
-|:--------|:-------------|
-| **Output Source** | The audio BlueCaster sends to the device (see [Output Source](#output-source)) |
-| **Equalizer** | A parametric EQ for this device (see [Equalizer](#equalizer)) |
-| **Input Source** | The headphones' microphone (see [Input Source](#input-source)) |
-
 #### Output Source {#output-source}
 
-- Choose **Windows default** (the default for a new device), one output device under **Sound Devices**, a virtual device, or an application (see [Capture Modes](#capture-modes)).
+- Choose **Windows default**, one output device under **Sound Devices**, a virtual device, or an application (see [Capture Modes](#capture-modes)).
+- A new device's source depends on the cables you have installed (see [Cables for the microphone](#microphone-cables)).
 - Beside the list is the format in which Windows mixes the captured device. The format turns amber when the headphones stream a different format. Streaming still works, with conversion.
 
 #### Input Source {#input-source}
@@ -179,11 +154,7 @@ Removing a device also deletes its settings and pairing. The device must be pair
 - BlueCaster plays the microphone into a virtual audio cable such as VB-CABLE.
 - The list names each cable by the side apps record from (*CABLE Output* for VB-CABLE). Choose that one as the microphone in your apps.
 - While the device is connected, that cable is the Windows default microphone. The previous default returns when the device disconnects.
-
-| Mode | What it does |
-|:-----|:-------------|
-| **Off** | The microphone is off |
-| **Auto** | Opens the microphone only while an app records from it, so playback keeps its full quality the rest of the time |
+- **Auto**: opens the microphone only while an app records from it, so playback keeps its full quality the rest of the time.
 
 **Off** and the microphone button on Home and in the flyout are the same setting. The button restores the previous mode.
 
@@ -199,35 +170,49 @@ The microphone button beside the line:
 
 | Button | Meaning |
 |:-------|:--------|
-| Crossed out | The microphone is off |
 | Dashed | Auto waits for an app |
 | Warning sign | The microphone failed to open. Hover over the button for the reason |
 
 #### Microphone adjustments {#microphone-adjustments}
 
-**Microphone adjustments**, at the bottom, processes the microphone before apps get it. Changes apply at once.
+**Microphone adjustments**, at the bottom, processes the microphone before apps get it.
 
 | Control | What it does |
 |:--------|:-------------|
-| **Use microphone adjustments** | Turns all of the adjustments on or off |
 | **Gain** | -12 to +24 dB. A limiter keeps a boosted microphone from clipping |
 | **Noise suppression** | Removes steady background noise such as a fan or hum. Adds about 20 ms of delay |
 | **Noise gate** | Mutes the microphone while it stays below the chosen level |
-| **Compressor** | Evens out your speaking volume: quiet words get louder, loud ones softer. Higher values have a stronger effect |
+| **Compressor** | Evens out your speaking volume: quiet words get louder, loud ones softer |
 
 The **Microphone** test on **Diagnostics** records the microphone as apps hear it.
 
 #### Cables for the microphone {#microphone-cables}
 
-If a cable is installed, a new device's microphone plays into it: VB-CABLE first, otherwise the Hi-Fi Cable, unless the Hi-Fi Cable is the device's **Output Source**. A classic device starts on **Auto**. An LE Audio device starts on **Off**, because on LE Audio **Auto** keeps the microphone open.
+If a cable is installed, a new device's microphone plays into it: VB-CABLE first, otherwise the Hi-Fi Cable, unless the Hi-Fi Cable is the device's **Output Source**. The microphone starts on **Auto**.
 
 | Cables installed | Sound comes from | Microphone plays into |
 |:-----------------|:-----------------|:----------------------|
 | Both | The Hi-Fi Cable | VB-CABLE |
 | One | A monitor's or TV's audio if there is one, otherwise the Windows default output | That cable |
 | None, with a monitor's or TV's audio and a sound card | The monitor or TV | The sound card, set to **Off** |
+| None, in all other cases | The Windows default output | – |
 
-- *CABLE Input* and *CABLE Output* are the two ends of one cable. A virtual Output Source plus the microphone therefore needs two cables: the Hi-Fi Cable for the sound and VB-CABLE for the microphone (see [Virtual cables](#virtual-cables)).
+A device that supports only LE Audio always starts with **Windows default**.
+
+*CABLE Input* and *CABLE Output* are the two ends of one cable. A virtual Output Source plus the microphone therefore needs two cables (see [Virtual cables](#virtual-cables)):
+
+```mermaid
+---
+config:
+  flowchart:
+    wrappingWidth: 480
+    rankSpacing: 30
+---
+flowchart LR
+    apps["Apps"] --> hifi["Hi-Fi Cable"] --> bc1["BlueCaster"] --> hp["Headphones"]
+    mic["Headphones'<br>microphone"] --> bc2["BlueCaster"] --> vb["VB-CABLE"] --> rec["Apps that use<br>the microphone"]
+```
+
 - When you install a cable later, BlueCaster reconfigures the devices it set up automatically. An Output Source or microphone you chose yourself is left as it is.
 - The **Input Source** list leaves out the cable BlueCaster captures, and the **Output Source** list leaves out the cable the microphone plays into.
 
@@ -250,6 +235,8 @@ Warnings under **Input Source**:
 | Use the keyboard | Tab to a point; the arrow keys move it (Shift: larger steps), Page Up / Page Down change Q, Delete removes it |
 | Save the points to a file | **Export**: Equalizer APO format, which AutoEq and many other EQ apps also use |
 | Load points from a file | **Import**: replaces the points with an Equalizer APO or AutoEq parametric EQ (.txt), up to 16 filters. BlueCaster sets its own preamp |
+| Save the points as a preset | Enter a **Preset name** and click **Save preset**. A preset with the same name is replaced |
+| Switch to another preset | Choose one from the **Preset** list. All devices share the same presets |
 
 - Changes apply while the device streams, without reconnecting.
 - To keep boosts from clipping, BlueCaster lowers the level by the curve's highest boost. Raising a band therefore makes the rest quieter, rather than that band louder.
@@ -273,8 +260,6 @@ In developer mode, **All audio devices** also has a **Developer** tab, where you
 
 ### Diagnostics
 
-Diagnostics shows how the link performs, and collects what a bug report needs.
-
 #### Tabs and tools {#diagnostics-tabs}
 
 | Tab or tool | What it shows |
@@ -283,7 +268,7 @@ Diagnostics shows how the link performs, and collects what a bug report needs.
 | **Radio** | Which of the 79 Bluetooth channels the link uses, with the Wi-Fi channels and tips for a cleaner link (see [The Radio tab](advanced#radio-tab)) |
 | **Codec details** | In developer mode, while streaming: the media payload and codec frames, and what the device lists next to what is in use |
 | **Microphone** | Tests a classic device's headset microphone: **Record** records up to 10 seconds, **Play** plays the recording on the headphones. Not for LE Audio yet |
-| **Connection Flow** | The eleven stages of the latest connection attempt, each marked OK, Warning or Failed. **Copy Flow** copies it |
+| **Connection Flow** | The eleven stages of the latest connection attempt, each marked OK, Warning or Failed |
 | **Log** | The live log, filtered by level, by text, or to the current attempt. **Open log folder** opens the log files, which are not masked |
 | **Start HCI Capture** | Records the Bluetooth traffic (see [Verifying the Media Stream](advanced#verify-stream)) |
 | **Copy Diagnostics** | A summary for a bug report: version, OS, adapter, audio device, flow, warnings and the recent log |
@@ -313,11 +298,8 @@ BlueCaster also records some data all the time, so that a problem that happened 
 
 ### Adapters
 
-Adapters shows your USB Bluetooth adapters, and sets up their driver and firmware.
-
 #### Adapter list {#adapter-list}
 
-- Each adapter shows its chip, address, USB ID, Bluetooth version, **Driver** and **Firmware**. The list updates when you plug an adapter in or out.
 - **Driver** is **Original driver** (the one Windows or the manufacturer installed) or **WinUSB** (the one BlueCaster uses).
 - Most adapters show their address and Bluetooth version once Windows' Bluetooth or BlueCaster has used them. Realtek adapters show their address from the start.
 
@@ -327,51 +309,47 @@ Adapters shows your USB Bluetooth adapters, and sets up their driver and firmwar
 - Restoring also copies BlueCaster's newer pairings to Windows, for the devices Windows had paired through this adapter. These devices then connect in Windows without pairing again.
 - **Bluetooth Chip** has **Download Firmware**, **Open Download Page** and **Open Firmware Folder** (see [Firmware](setup#firmware)). Adapters from other vendors show where their firmware comes from, such as **From MediaTek's driver** or **Not needed**.
 - A Realtek adapter whose firmware comes from Realtek's Windows driver shows **Use custom firmware**. **Use the driver's firmware** switches back.
-- When the firmware comes from the vendor's Windows driver, **Firmware** shows the file name and the driver version.
 
 {: .note }
 **Limitation:** restoring does not copy LE keys to Windows. A device that Windows uses over LE (LE Audio) must be paired again in Windows. Developer mode can try copying the LE keys (see [Debug](advanced#developer-debug)).
 
 #### Adapters BlueCaster cannot use {#unsupported-adapters}
 
-An adapter BlueCaster cannot use (some MediaTek and Qualcomm models) keeps its driver. Its WinUSB and firmware buttons are disabled. With **Chip tools and unsupported adapters** on under **Tools > Choose tools**, you can assign WinUSB anyway and read the chip's details for a report (see [Chip](advanced#developer-chip)).
+An adapter BlueCaster cannot use (some MediaTek, Qualcomm and Realtek models) keeps its driver. Its WinUSB and firmware buttons are disabled. With **Chip tools and unsupported adapters** on under **Tools > Choose tools**, you can assign WinUSB anyway and read the chip's details for a report (see [Chip](advanced#developer-chip)).
 
 #### Bluetooth and Wi-Fi {#adapter-bluetooth-wifi}
 
 - **Avoid Wi-Fi channels**, on the **Radio** tab: Auto, Off or Manual (see [Avoiding Wi-Fi channels](#avoid-wifi)).
-- Below that, the **Radio** tab shows the same channel map as **Diagnostics > Radio** (see [The Radio tab](advanced#radio-tab)).
 - **Bluetooth stack**: the state of Bluetooth, and **Restart Bluetooth**.
 
 #### Two adapters {#two-adapters}
 
 - Once two adapters have WinUSB, each card has **Use this adapter**. Bluetooth then restarts on that adapter, and an active stream reconnects.
 - **Choose automatically** goes back to the first adapter found.
-- The adapter in use is marked **In use**. A chosen adapter that is not in use yet, for example because another program uses it, is marked **Chosen**.
+- A chosen adapter that is not in use yet, for example because another program uses it, is marked **Chosen**.
 
 ### Settings
 
 | Tab | Settings |
 |:--------|:---------|
 | General | Appearance: Language, theme (System / Light / Dark)<br>Startup: **Start with Windows** and **Start in the tray** (see [Start with Windows](#autostart)), **Minimize to System Tray** and **Open the tray window from** (see [Tray and Flyout](#tray))<br>Notifications: **Notify when a device connects** (on by default); **Notify when the battery is low**: **Below 20%** (the default), **Below 10%**, **Below 5%** or **Never**, once per connection |
-| Shortcuts | Shortcuts for **Connect or disconnect**, **Switch to the next device**, **Mute or unmute the microphone** and **Reset audio delay** (see [Delay that grows](#growing-delay)). **Noise control** has a shortcut for each mode, plus **Next mode** and **Off**. Press a mode's shortcut once to turn that mode on, and again to turn noise control off. **Next mode** switches to the next mode the earbuds support. These shortcuts appear while the connected earbuds offer noise control, and always in developer mode. To set a shortcut, select its button and press the keys: Ctrl, Alt, Shift or Win together with a letter, a digit, F1 to F24, Space, an arrow key, Insert, Delete, Home, End, Page Up, Page Down, or a numpad key other than Enter. Numpad digits and the decimal key work only while Num Lock is on. The shortcuts work in every app, including games. When another app already uses a shortcut, the shortcut's row says so. |
+| Shortcuts | Shortcuts for **Connect or disconnect**, **Switch to the next device**, **Mute or unmute the microphone** and **Reset audio delay** (see [Delay that grows](#growing-delay)). |
 | Updates | **Check for Updates**, **Check for Updates on Startup**, **Include Pre-releases in Update Checks**, **Update now** (see [Updates](#updates)) |
 | Advanced | **Developer mode** (see [Advanced and Developer Mode](advanced#developer-mode)), **Open Settings Folder**, **Run setup**, **Back up**, **Restore**, **Reset all settings** |
 
-**Quit BlueCaster** is at the bottom of every tab. **About** shows the version, the licenses and the virtual audio cables' dialog.
+- The shortcuts work in every app, including games.
+- To set a shortcut, select its button and press the keys: Ctrl, Alt, Shift or Win together with a letter, a digit, F1 to F24, Space, an arrow key, Insert, Delete, Home, End, Page Up, Page Down, or a numpad key other than Enter. Numpad digits and the decimal key work only while Num Lock is on.
+- **Noise control** has a shortcut for each mode, plus **Next mode** and **Off**. Press a mode's shortcut once to turn that mode on, and again to turn noise control off. **Next mode** switches to the next mode the earbuds support. These shortcuts appear while the connected earbuds offer noise control, and always in developer mode.
+
+**About** shows the version, the licenses and the virtual audio cables' dialog.
 
 ### First-Run Setup
 
 The **Setup Wizard** opens on the first start, until you finish or skip it once. **Settings > Advanced > Run setup** opens it again. See [Setup](setup#first-run).
 
-1. Choose the adapter, driver and firmware. Devices Windows paired through the adapter are listed first, since they stop working with Windows.
-2. Find your audio devices. **Connect** saves a device with the best settings for it and connects it. **Import pairings from Windows** takes over devices Windows paired (see [Import Pairings from Windows](#import-pairings)). **Next** works without a device.
-3. Set the **General Settings**: theme, **Start with Windows** and **Start in the tray** (both on in a first setup), notifications and **Check for Updates on Startup**.
-
 ## Tray and Flyout {#tray}
 
-BlueCaster keeps running in the system tray, with or without the window.
-
-- **Left-click** the tray icon to open the flyout: the device and its state, **Connect** / **Disconnect**, the volume, the device switcher, the codec, the link quality and **Open BlueCaster**. Press Esc or click elsewhere to hide the flyout.
+- **Left-click** the tray icon to open the flyout.
 - **Right-click** for the menu: **Open BlueCaster**, the first 10 devices (click one to connect it), the **Noise control** modes while streaming to earbuds with noise control, **Disconnect** and **Exit**.
 - To see the battery level of the device you're streaming to as a number on the tray icon, turn on **Developer > Features > Show battery level on the tray icon** in developer mode. If the device doesn't report a battery level, the tray icon keeps the BlueCaster logo.
 
@@ -393,10 +371,7 @@ BlueCaster keeps running in the system tray, with or without the window.
 
 ## Start with Windows {#autostart}
 
-**Settings > General > Start with Windows** starts BlueCaster when you sign in.
-
-- With **Start in the tray** on, only the tray icon appears.
-- With **Start in the tray** off (the default), the main window opens.
+With **Settings > General > Start with Windows** on, BlueCaster starts when you sign in and opens the main window. If **Start in the tray** is also on, only the tray icon appears. Both options are off until the [first setup](setup#first-run) turns them on.
 
 ## Settings Folder {#settings-folder}
 
@@ -417,9 +392,9 @@ Don't run BlueCaster on two installations with the same folder at the same time.
 
 **Settings > Advanced > Backup** saves your settings, profiles, saved devices and firmware files to one .zip file.
 
-- **Back up** asks where to save the file. Turn on **Include pairings** to keep your headphones' pairings too. The pairing keys stay encrypted, so only the same Windows account can restore them.
-- **Restore** opens a backup and shows when it was created. Restoring replaces your current settings and saved devices, and the pairings if the backup has them. Pairings that are not in the backup are kept. A backup from a newer version of BlueCaster can't be restored.
-- **Reset all settings** removes your settings, profiles, saved devices and pairings. You'll need to pair your headphones again. Firmware files, logs and the adapter's driver are kept. **Back up first** saves a backup before the reset.
+- **Back up**: turn on **Include pairings** to keep your headphones' pairings too. The pairing keys stay encrypted, so only the same Windows account can restore them.
+- **Restore** replaces your current settings and saved devices, and the pairings if the backup has them. Pairings that are not in the backup are kept. A backup from a newer version of BlueCaster can't be restored.
+- **Reset all settings** removes your settings, profiles, saved devices and pairings. You'll need to pair your headphones again. Firmware files, logs and the adapter's driver are kept.
 
 Streaming stops during a restore or reset, and BlueCaster restarts automatically. Logs are not part of a backup.
 
@@ -438,7 +413,7 @@ Streaming stops during a restore or reset, and BlueCaster restarts automatically
 bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF
 ```
 
-Ctrl+C stops streaming. The CLI prints the state, the codec and bitrate, and at the end the packets sent and dropped.
+Ctrl+C stops streaming.
 
 ### Codec Selection
 
@@ -544,7 +519,7 @@ VB-Audio's **Hi-Fi Cable** is recommended for the sound, because it adds the lea
 - While either cable is missing, **Audio Devices** and the setup show a warning. The warning's **Learn more** lists both cables.
 - VB-CABLE's **Install** downloads VB-Audio's VB-CABLE package (1.3 MB) and installs it unchanged. If the cable does not appear, restart Windows.
 - The Hi-Fi Cable's **Download** opens VB-Audio's page. The Hi-Fi Cable comes with ASIO Bridge.
-- An installed cable has **Uninstall**. If the cable is still listed afterwards, restart Windows.
+- If a cable is still listed after you uninstall it, restart Windows.
 
 {: .note }
 Both cables are donationware by VB-Audio ([vb-cable.com](https://vb-cable.com/)), and donations go to VB-Audio. In a company or other organisation, VB-Audio asks for a licence per installation ([licensing](https://vb-audio.com/Services/licensing.htm)).
@@ -553,8 +528,7 @@ Both cables are donationware by VB-Audio ([vb-cable.com](https://vb-cable.com/))
 
 A spare output, such as a monitor's HDMI audio, can stand in for a virtual cable.
 
-- BlueCaster records what the chosen device plays, and makes the device the Windows default output while streaming.
-- If the device is missing when BlueCaster connects (unplugged or disabled), BlueCaster sends **Windows default** instead, and the connection status says so.
+If the device is missing when BlueCaster connects (unplugged or disabled), BlueCaster sends **Windows default** instead, and the connection status says so.
 
 {: .note }
 With the sample rate on Auto, BlueCaster asks Windows for 48 kHz (or another rate the headphones list) and Windows resamples. You do not need to change the **Default format** in Windows' Sound settings. For LDAC at 96 kHz, choose 96 kHz in the codec's settings.
@@ -584,7 +558,6 @@ Application mode sends the audio of one app, for example a music player, a brows
 - The app does not need to be running. BlueCaster starts sending once the app starts, and picks the app up again after the app restarts.
 - The app also keeps playing on its own output device. To hear it only on the headphones, mute that output device. This does not affect what BlueCaster captures.
 - The app's slider in the Windows Volume Mixer changes the level sent to the headphones. The master volume and the volume keys do not (with **Windows Volume Sync**, they change the headphones' volume instead).
-- On Windows 10 before version 2004, connecting shows an error asking you to choose another output source.
 
 {: .warning }
 Do not mute the app in the Windows Volume Mixer, or the headphones get silence too.
@@ -596,7 +569,6 @@ While streaming, the **Volume** slider on Home and in the tray flyout sets the v
 - The slider needs AVRCP absolute volume on the headphones. Otherwise it is disabled.
 - At volume 0, BlueCaster sends silence, because many headphones still play faintly at their lowest volume.
 - Turn the mouse wheel over the slider to change the volume in 2% steps.
-- The slider follows the headphones' own volume buttons and touch controls.
 - Each device's volume is saved and restored when the device connects.
 
 #### Windows Volume Sync {#windows-volume-sync}
@@ -627,11 +599,24 @@ The headphones' play/pause, next, previous and stop buttons control playback on 
 
 A system-wide effects app (an equalizer, a sound enhancer, a virtual surround app, ...) usually installs its own virtual output device. The Output Source decides whether the headphones get the effects:
 
-| Setting | What reaches the headphones |
-|:--------|:----------------------------|
-| Virtual Device: the effects app's own virtual device | The audio **before** the effects |
-| Application: the effects app | The audio **after** the effects (recommended) |
-| Virtual Device: the effects app's output device (e.g., VB-CABLE set as its output) | The audio after the effects (for Windows versions without Application mode) |
+```mermaid
+---
+config:
+  flowchart:
+    wrappingWidth: 480
+    rankSpacing: 30
+---
+flowchart TD
+    apps["Apps"] --> own["Effects app's own<br>virtual device"]
+    own --> fx["Effects app"]
+    fx --> out["Effects app's<br>output device"]
+    own -.->|"Virtual Device:<br>before the effects"| bc["BlueCaster"]
+    fx -.->|"Application:<br>after the effects<br>(recommended)"| bc
+    out -.->|"Virtual Device:<br>after the effects"| bc
+    bc --> hp["Bluetooth headphones"]
+```
+
+On Windows versions without Application mode, choose the effects app's output device, e.g. VB-CABLE set as its output.
 
 - In Application mode, the effects app's output device only serves as a destination. To keep the PC silent, choose an output nobody listens to (e.g., a monitor's HDMI audio), or mute that device. The device must be enabled and connected.
 - If the effects app's virtual device is the Windows default output, its volume also lowers what the effects app receives. Turn **Windows Volume Sync** off, and use the headphones' volume instead.
@@ -660,15 +645,12 @@ Listing Bluetooth headphones as a Windows output device would need a kernel-mode
 
 BlueCaster encodes three aptX codecs with [libopenaptx](https://github.com/pali/libopenaptx). For aptX Adaptive, BlueCaster uses the encoder of [AKS-Logic/aptx-adaptive-linux](https://github.com/AKS-Logic/aptx-adaptive-linux) (see [aptX Adaptive Encoder](advanced#aptx-adaptive-encoder)).
 
-{: .warning }
-**aptX HD and aptX Low Latency** pass encode/decode round-trip tests, but have not yet been verified with real headphones.
-
 {: .note }
 **Only need classic aptX?** Windows 10 already supports classic aptX in its built-in Bluetooth stack, so BlueCaster is not required for it.
 
 | Codec | Vendor ID / Codec ID | RTP header | Status |
 |:------|:---------------------|:-----------|:-------|
-| aptX Adaptive | 0x000000D7 / 0x00AD | Yes | Supported (265-427 kbps, 48 / 96 kHz, 24-bit) |
+| aptX Adaptive | 0x000000D7 / 0x00AD | Yes | Supported (265-646 kbps, 48 / 96 kHz, 24-bit) |
 | aptX HD | 0x000000D7 / 0x0024 | Yes | Supported (576 kbps, 24-bit input) |
 | aptX | 0x0000004F / 0x0001 | No | Supported (352/384 kbps at 44.1/48 kHz) |
 | aptX Low Latency | 0x0000000A or 0x000000D7 / 0x0002 | No | Supported (352 kbps) |
@@ -685,7 +667,7 @@ aptX Adaptive is confirmed with real headphones at 48 kHz and 96 kHz ([#86](http
 
 | Quality (**...** / `-q`) | R1 sinks | R2 sinks | Packets |
 |:-------------------------|:---------|:---------|:--------|
-| High (`hq`) | 427 kbps | 427 kbps | 12 ms, 656 bytes |
+| High (`hq`) | 427 kbps | 427 kbps (96 kHz: 646 kbps) | 12 ms (96 kHz: 8 ms), 656 bytes |
 | Low Latency (`ll`) | 265 kbps | 270 kbps | 10 ms, 348 bytes |
 
 **ABR** steps down one level (Standard, then Mobile: R1 364 / 318 kbps, R2 270 / 204 kbps) while 3 or more packets wait to be sent, and back up after ~3 s without a backlog. Low Latency has no ABR.
@@ -704,8 +686,7 @@ Headphones list each codec separately, so aptX Adaptive cannot fall back to clas
 | App (**Codecs**, Auto off) | Connects with the first codec in the device's order that the headphones offer. The codec badge briefly says which codec is used instead and why |
 | CLI (`-c <codec>`) | Stops with an error ("Device does not support ..."). Add `--fallback` to fall back as the app does, or use `-c auto` |
 
-- For example, with Opus chosen and headphones offering aptX Adaptive, aptX, AAC and SBC, BlueCaster uses aptX Adaptive, not aptX.
-- If you chose a card while the headphones did not offer it, BlueCaster requests it anyway, with no fallback. If the headphones refuse it, the connection stops with an error.
+For example, with Opus chosen and headphones offering aptX Adaptive, aptX, AAC and SBC, BlueCaster uses aptX Adaptive, not aptX.
 
 ```mermaid
 ---
@@ -737,8 +718,7 @@ A codec can be missing because the headphones are also connected to a phone or a
 
 ### Sample Rate
 
-- aptX, aptX HD and aptX LL support only 44.1 kHz and 48 kHz.
-- BlueCaster picks a rate the headphones list and Windows resamples the capture. You do not need to change the Windows Sound settings for aptX.
+aptX, aptX HD and aptX LL support only 44.1 kHz and 48 kHz.
 
 ### Checking What Your Headphones Offer
 
@@ -817,7 +797,7 @@ Developer mode can change how long a packet may wait before it is dropped (see [
 
 **Import pairings from Windows**, in the setup's device step, takes over the pairings Windows kept for an adapter before it was switched to WinUSB. Headphones paired with Windows through that adapter then connect to BlueCaster without pairing again.
 
-- The button appears when Windows has paired a device through the adapter and BlueCaster has not saved that device. The list shows those devices, all ticked.
+- The button appears when Windows has paired a device through the adapter and BlueCaster has not saved that device.
 - Windows asks for administrator permission, since only the system may read those keys.
 - Imported headphones are saved under the names Windows knows, ready to connect. Their LE keys are imported too, for LE Audio.
 - A device BlueCaster already has a key for keeps its own key.
@@ -831,7 +811,7 @@ The pairing keys and the services a device offers are under its **Services** tag
 BlueCaster can also stream to LE Audio headphones and earbuds (LC3), with headset volume, media buttons, both earbuds of a pair and a low-latency mode for gaming headsets.
 
 {: .warning }
-LE Audio is **experimental**. It has been tested on one adapter (MediaTek MT7925), with known problems, and against a Bluetooth emulator. Use classic Bluetooth audio for everyday listening.
+LE Audio is **experimental**. It works on some adapters, such as those with a Realtek RTL8761C, Realtek RTL8922A or MediaTek MT7922 chip, but is not reliable on the MediaTek MT7925 yet (see [Verified Hardware](hardware#bluetooth-adapters)). Use classic Bluetooth audio for everyday listening.
 
 What it needs:
 
@@ -844,7 +824,7 @@ How to use it:
 1. Scan for devices on **Audio Devices**. LE Audio devices have an **LE Audio** tag, and a pair of earbuds is an **LE Audio set**: pick either earbud. Headphones that also support classic audio are listed once.
 2. On **Codecs**, choose **LC3** (the default) or **LC3 LL**: shorter frames, for gaming headsets. Only sound devices and virtual devices can be captured.
 3. **Input Source** also sends the earbuds' microphone to the PC.
-4. On **Audio Devices**, **Swap left and right** swaps the channels. For earbuds, **One earbud in use** sets what one earbud plays while the other is in its case: both channels mixed (the default), the left or right channel, or its own side.
+4. On **Audio Devices**, **Swap L/R** swaps the channels. For earbuds, **One earbud** sets what one earbud plays while the other is in its case: both channels mixed (the default), the left or right channel, or its own side.
 
 For headphones that also support classic audio, the device's header on **Codecs** sets how they connect:
 
@@ -859,7 +839,7 @@ For the command line, see [LE Audio options](advanced#le-audio-cli).
 
 BlueCaster checks GitHub Releases for new versions, at most once a day (**Settings > Updates > Check for Updates on Startup**). **Include Pre-releases in Update Checks** also offers beta releases.
 
-- A new version shows a dialog with what is new, **Update now** and **Later**. **Later** keeps the update in Settings until the next version comes out.
+- **Later** keeps the update in Settings until the next version comes out.
 - **Update now** downloads the signed update. If an audio device is connected, BlueCaster waits until the device disconnects. BlueCaster then installs the new version and restarts automatically.
 - A portable copy has **Open download page** instead.
 
@@ -909,7 +889,7 @@ If you paired the headphones with an older BlueCaster build and they no longer c
 
 ### Connection Timeouts {#connection-timeouts}
 
-- If a connection attempt times out, you can simply retry without restarting BlueCaster.
+- If a connection attempt times out, try again. You do not need to restart BlueCaster.
 - Make sure the headphones are powered on, in range, and not connected to another device.
 
 #### Automatic retries {#connection-retries}

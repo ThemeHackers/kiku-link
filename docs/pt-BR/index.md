@@ -88,11 +88,11 @@ Os valores de latência são típicos e não foram medidos com o BlueCaster.
 
 | Modo | O que o BlueCaster envia | Caso de uso |
 |:-----|:------------|:---------|
-| **Dispositivo padrão** | Todo o som do dispositivo de reprodução padrão | Configuração simples: todos os sons vão para os fones |
+| **Dispositivo padrão** | Todo o som do dispositivo de reprodução padrão | Configuração simples. O som também continua tocando nos alto-falantes do PC |
 | **Dispositivo virtual** | Um dispositivo de áudio virtual, como VB-CABLE ou VoiceMeeter | Enviar alguns aplicativos para o Bluetooth e manter o resto nos alto-falantes |
 | **Aplicativo** | O som de um aplicativo (Windows 11 / Windows 10 2004+) | Um único aplicativo ou a saída de um equalizador |
 
-Com **Dispositivo padrão**, o som também continua tocando nos alto-falantes do PC. Consulte [Modos de captura](usage#capture-modes).
+Consulte [Modos de captura](usage#capture-modes).
 
 ## Recursos
 
@@ -117,17 +117,15 @@ config:
     rankSpacing: 30
 ---
 flowchart TD
-    s1["Loopback do sistema"]
+    s1["Dispositivo padrão"]
     s2["Dispositivo virtual"]
-    s3["Aplicativo (loopback de processo)"]
-    s1 & s2 & s3 --> cap["Captura de loopback WASAPI (PCM)"]
-    cap --> enc["Codificador de áudio:<br>LDAC / família aptX / LHDC V5 / Opus / AAC / SBC"]
-    enc --> bt["BTstack: A2DP Source → AVDTP → L2CAP → HCI"]
-    bt --> usb["WinUSB → adaptador Bluetooth USB"]
-    usb -.-> hp["Fones de ouvido"]
+    s3["Aplicativo"]
+    s1 & s2 & s3 --> app["BlueCaster: captura o som e<br>o codifica (LDAC, LHDC V5, aptX, ...)"]
+    app -->|WinUSB| ad["Adaptador Bluetooth USB"]
+    ad -. Bluetooth .-> hp["Fones de ouvido"]
 ```
 
-O BlueCaster não usa a pilha Bluetooth do Windows: o [BTstack](https://github.com/bluekitchen/btstack) controla o adaptador USB diretamente pelo WinUSB. Fechar a janela não interrompe o áudio ([Arquitetura](architecture)).
+O BlueCaster não usa a pilha Bluetooth do Windows: o [BTstack](https://github.com/bluekitchen/btstack) controla o adaptador USB diretamente pelo WinUSB. Por padrão, o áudio continua quando você fecha a janela ([Arquitetura](architecture)).
 
 ## Mais informações
 

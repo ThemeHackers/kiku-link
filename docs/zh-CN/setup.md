@@ -16,14 +16,14 @@ nav_order: 1
 
 ---
 
-## 前提条件
+## 前提条件 {#prerequisites}
 
 - **Windows 10 / 11**（x64 或 ARM64）
 - **供 BlueCaster 使用的 USB 蓝牙适配器。** 最好使用单独的适配器。USB 类型的内置适配器也可以，但这样 Windows 就没有自己的蓝牙可用了（请参阅[第 2 步](#winusb)）。
 
 BlueCaster 会自动为适配器分配 WinUSB 驱动程序，因此不需要 [Zadig](#zadig)。
 
-## 安装 BlueCaster
+## 安装 BlueCaster {#installing-bluecaster}
 
 每个[发布版本](https://github.com/SeiyaFunaokaJP/BlueCaster/releases)提供两种形式，内含文件相同。
 
@@ -51,19 +51,19 @@ BlueCaster 会自动为适配器分配 WinUSB 驱动程序，因此不需要 [Za
 - 还没有音频设备，或者没有使用 WinUSB 的适配器时，向导会自动打开。
 - **稍后设置**会跳过剩余步骤。**设置 > 高级 > 运行设置向导**可再次打开向导。
 
-### 1. 选择适配器
+### 1. 选择适配器 {#1-choose-the-adapter}
 
 - 如果列表中没有你的适配器，请插入后单击**刷新**。
 - 标为**不支持**的适配器无法选择。
 
-### 2. 驱动程序和固件
+### 2. 驱动程序和固件 {#2-driver-and-firmware}
 
 **准备此适配器**会把适配器的驱动程序替换为 WinUSB（[第 2 步](#winusb)），并下载该适配器所需的 Realtek 固件（[固件](#firmware)）。Windows 会请求管理员权限。
 
 {: .warning }
 BlueCaster 使用该适配器期间，Windows 通过它配对的设备（例如键盘或鼠标）在 Windows 中无法使用。**准备此适配器**会先列出这些设备，单击**取消**可让它们继续工作。自带 USB 接收器的设备不受影响。
 
-### 3. 查找音频设备
+### 3. 查找音频设备 {#3-find-your-audio-devices}
 
 1. 让音频设备进入配对模式。扫描会自动开始。
 2. 单击设备旁边的**连接**，或输入地址后单击**使用**。
@@ -73,9 +73,9 @@ BlueCaster 使用该适配器期间，Windows 通过它配对的设备（例如�
 - **导入 Windows 的配对**会导入 Windows 通过此适配器配对过的设备（[第 3 步](#headphones)）。
 - 没有设备也可以单击**下一步**。之后可以在**音频设备**页面添加设备。
 
-#### 虚拟音频线
+#### 虚拟音频线 {#virtual-cables}
 
-如果已安装 **Hi-Fi Cable**，新设备会以它为输出源，否则使用 VB-CABLE。
+BlueCaster 会根据已安装的音频线，为新设备选择输出源和麦克风所用的音频线（[详情](usage#microphone-cables)）。
 
 | 音频线 | 推荐用于 | 在设置向导中 |
 |:--|:--|:--|
@@ -83,31 +83,39 @@ BlueCaster 使用该适配器期间，Windows 通过它配对的设备（例如�
 | VB-CABLE | 耳机的麦克风 | **安装**会下载并安装 VB-Audio 的安装包（1.3 MB） |
 
 - 如果安装 VB-CABLE 时没有出现管理员权限提示，请重启 Windows。
-- BlueCaster 发现新的音频线时，设为**默认设备**的设备会改用该音频线。
+- 之后安装音频线时，BlueCaster 会重新设置它自动配置过的设备。
 
 {: .note }
 两种音频线都是 VB-Audio 的捐赠软件（[vb-cable.com](https://vb-cable.com/)）。BlueCaster 不附带 VB-CABLE，捐款归 VB-Audio 所有。公司和其他组织每次安装都需要购买许可证（[许可](https://vb-audio.com/Services/licensing.htm)）。
 
-### 4. 常规设置
+### 4. 常规设置 {#4-general-settings}
 
-选择主题、启动、通知和更新选项，与“设置”中的选项相同。首次设置会开启**随 Windows 启动**和**在托盘中启动**。
+“设置”中也有这些选项。首次设置会开启**随 Windows 启动**和**在托盘中启动**。
 
 ## 第 2 步：为适配器分配 WinUSB {#winusb}
 
-BlueCaster 通过 WinUSB（Windows 自带的通用 USB 驱动程序）直接控制适配器。使用**专用适配器**，内置蓝牙在 Windows 中就能继续使用。
+BlueCaster 通过 WinUSB（Windows 自带的通用 USB 驱动程序）直接控制适配器。
 
-设置向导中的**准备此适配器**会自动完成这一步。如需手动操作：
+```mermaid
+---
+config:
+  flowchart:
+    wrappingWidth: 480
+    rankSpacing: 60
+---
+flowchart LR
+    win["Windows 驱动程序<br>适配器供 Windows 使用"] -->|"准备此适配器"| usb["WinUSB<br>适配器供 BlueCaster 使用"]
+    usb -->|"恢复原始驱动程序"| win
+```
 
-1. 打开**适配器**页面。
-2. 单击**替换为 WinUSB 驱动程序**，并在管理员权限提示中确认。
-3. 驱动程序一行现在显示 **WinUSB**。
+设置向导中的**准备此适配器**会自动完成这一步。如需手动操作，请在**适配器**页面上单击**替换为 WinUSB 驱动程序**。
 
 如果驱动程序一行显示**请重新插拔或重启 Windows**，请拔下适配器后重新插入（内置适配器请重启 Windows）。在此之前，连接会失败，并显示 `failed to initialize WinUSB (error 50)`。
 
 {: .warning }
 适配器使用 WinUSB 期间，Windows 自带的蓝牙无法使用它。如果把内置适配器交给 BlueCaster，在恢复其驱动程序之前，**这台 PC 将完全无法使用 Windows 蓝牙**（鼠标、键盘和其他音频设备都无法使用）。
 
-### 把适配器交还给 Windows
+### 把适配器交还给 Windows {#giving-the-adapter-back-to-windows}
 
 **适配器**页面上的**恢复原始驱动程序**会把适配器交还给 Windows 蓝牙。
 
@@ -115,14 +123,13 @@ BlueCaster 通过 WinUSB（Windows 自带的通用 USB 驱动程序）直接控�
 - Windows 曾通过此适配器配对的耳机，无需重新配对即可在 Windows 中连接。BlueCaster 会把新密钥交给 Windows。
 - LE 设备（LE Audio）需要在 Windows 中重新配对。开发者模式下也可以尝试转移 LE 密钥（[高级](advanced#developer-debug)）。
 
-### 卸载时
+### 卸载时 {#when-you-uninstall}
 
 | 选项 | 作用 | 默认 |
 |:--|:--|:--|
 | **恢复原来的蓝牙驱动程序** | 恢复 BlueCaster 分配过 WinUSB 的所有适配器 | 开启 |
 | **删除用户数据** | 删除 `%APPDATA%\BlueCaster` 中的设置、编解码器、配对和固件 | 开启 |
-| **移除 VB-CABLE** | 已安装 VB-CABLE 时显示 | 关闭，因为其他应用也可能在使用 |
-| **移除 Hi-Fi Cable** | 已安装 Hi-Fi Cable 时显示 | 关闭，因为其他应用也可能在使用 |
+| **移除 VB-CABLE**、**移除 Hi-Fi Cable** | 卸载该虚拟线缆 | 关闭，因为其他应用也可能在使用 |
 
 - 对于用 Zadig 设置的适配器，**恢复原来的蓝牙驱动程序**默认关闭。开启后，由 Windows 为这些适配器选择驱动程序。
 - 更新和静默卸载（`/S`）会保留 WinUSB 和用户数据。
@@ -157,21 +164,20 @@ BlueCaster 通过 WinUSB（Windows 自带的通用 USB 驱动程序）直接控�
 
 让耳机进入配对模式，然后在**音频设备**页面上单击**扫描设备**。扫描持续 30 秒。在设置向导中，扫描会一直持续到有设备连接为止。
 
-### 手动输入地址
+### 手动输入地址 {#entering-the-address-by-hand}
 
 如果扫描找不到耳机，请在**手动：**下输入耳机的蓝牙地址并单击**使用**。常见格式都可以，例如 `AA:BB:CC:DD:EE:FF` 或 `AABBCCDDEEFF`。
 
 要查看已与 Windows 配对的耳机的地址，请打开**设置 > 蓝牙和其他设备**，单击该设备，然后单击**属性**。
 
-### 导入 Windows 的配对
+### 导入 Windows 的配对 {#importing-pairings-from-windows}
 
 Windows 通过此适配器配对过的耳机可以保留这些配对。
 
 - 设置向导中的**导入 Windows 的配对**会列出这些设备。导入的设备无需进入配对模式即可连接。
-- Windows 会请求管理员权限。
 - **仍然添加**会把这类设备作为新设备重新配对。
 
-新耳机的编解码器一开始为**自动**，输出源为系统音频。其他内容请参阅[使用方法](usage)。
+其他内容请参阅[使用方法](usage)。
 
 ---
 
@@ -182,19 +188,13 @@ Windows 通过此适配器配对过的耳机可以保留这些配对。
 {: .note }
 没有固件时，Realtek 适配器仍能打开，看起来一切正常，但连接或串流会失败。适配器会一直保留已加载的固件，直到断电为止。因此删除文件后，要等重启或重新插拔适配器才会生效。
 
-### 在应用中（下载引导）
+### 在应用中（下载引导） {#in-the-app-guided-download}
 
-**适配器**页面和设置向导会显示固件状态：
-
-| 状态 | 含义 |
-|:--|:--|
-| **固件正常** | 固件文件已就位 |
-| **无需 Realtek 文件** | 芯片设为**非 Realtek** |
-| **未找到固件** | 缺少文件。状态会列出文件名 |
+**适配器**页面和设置向导会显示固件状态。显示**未找到固件**时，还会列出缺少的文件名。**无需 Realtek 文件**表示芯片设为**非 Realtek**。
 
 **下载固件**会从 linux-firmware（kernel.org）下载文件，校验后保存到固件文件夹。这些文件不属于 BlueCaster，只在你要求时才会下载。
 
-### 手动下载
+### 手动下载 {#manual-download}
 
 1. **打开下载页面**会打开 [linux-firmware/rtl_bt](https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/tree/rtl_bt)。下载与芯片对应的固件和配置 `.bin` 文件（如 `rtl8761bu_fw.bin` 和 `rtl8761bu_config.bin`）。
 2. **打开固件文件夹**会打开 `%APPDATA%\BlueCaster\firmware`。把这两个文件放进去。
@@ -202,13 +202,13 @@ Windows 通过此适配器配对过的耳机可以保留这些配对。
 {: .note }
 这些 Realtek 专有文件来自 linux-firmware 项目。再分发条款请参阅 [WHENCE](https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/tree/WHENCE)。
 
-### 装有 Realtek Windows 驱动程序时的 RTL8761B
+### 装有 Realtek Windows 驱动程序时的 RTL8761B {#rtl8761b-with-realteks-windows-driver}
 
 如果已安装 Realtek 的 Windows 驱动程序，RTL8761B 适配器（如 TP-Link UB500）无需下载固件。BlueCaster 会使用该驱动程序的固件。
 
 如需改为加载固件文件夹中的文件，请在该适配器的固件区域中选择**使用自定义固件**。选择**使用驱动程序的固件**即可切换回来。
 
-### 其他厂商
+### 其他厂商 {#other-vendors}
 
 其他厂商的适配器会用标签显示固件的来源：
 
@@ -223,7 +223,7 @@ Windows 通过此适配器配对过的耳机可以保留这些配对。
 
 加载后，标签显示**已加载**或**未加载**。
 
-### 蓝牙芯片设置
+### 蓝牙芯片设置 {#bluetooth-chip-setting}
 
 **适配器**页面上的**蓝牙芯片**列表决定 BlueCaster 是否上传 Realtek 固件：
 
@@ -246,7 +246,8 @@ Windows 通过此适配器配对过的耳机可以保留这些配对。
 | 芯片组 | 产品示例 | 固件 | 说明 |
 |:--------|:-----------------|:---------|:------|
 | Realtek | TP-Link UB500、RTL8761BU | 来自 Realtek 的驱动程序，或[下载](#firmware) | 测试最充分 |
-| Realtek | RTL8852BD（`0BDA:B853`）、RTL8852BT、RTL8922A | 来自 Realtek 的 Windows 驱动程序，或日志中列出的文件 | 尚未在实际硬件上测试 |
+| Realtek | RTL8852BD（`0BDA:B853`）、RTL8852BT | 来自 Realtek 的 Windows 驱动程序，或日志中列出的文件 | 尚未在实际硬件上测试 |
+| Realtek | RTL8922A（`0BDA:D922`） | 来自 Realtek 的 Windows 驱动程序，或日志中列出的文件 | 可用，包括 LE Audio |
 | Realtek | RTL8761C 适配器（ASUS USB-BT540、USB-BT600、Edimax `7392:F611`） | 无需固件 | 开箱即用 |
 | Realtek | RTL8922D | – | 不支持（[帮助添加支持](chip-support)） |
 | CSR | CSR8510 适配器 | 无需固件 | 开箱即用 |
@@ -255,16 +256,17 @@ Windows 通过此适配器配对过的耳机可以保留这些配对。
 | Marvell | Microsoft Surface Pro / Surface Book（88W8897） | 来自 Wi-Fi 驱动程序：请保持 Wi-Fi 开启 | 尚未在实际硬件上测试 |
 | Actions | ATS2851 适配器（`10D7:B012`） | 无需固件 | 尚未在实际硬件上测试 |
 | Broadcom | ASUS BT400（BCM20702）及其他 BCM20702 / BCM20703 / BCM43142 | 可选补丁（[详情](#broadcom-details)） | 不用补丁也能工作 |
-| Intel | 7260 / 3160 / 7265 / 3165 / 3168 / 8260 / 8265 / 9260 / AX200 / AX201 / AX210 / AX211 | `ibt-*.sfi` + `ibt-*.ddc`（[详情](#intel-details)） | 从 Intel 驱动程序读取文件的功能尚未在实际硬件上测试 |
-| MediaTek | MT7925、MT7927、MT7922、MT7921、MT7902（AMD RZ717、RZ738、RZ616、RZ608） | 来自 MediaTek 驱动程序的 `BT_RAM_CODE_MT*_hdr.bin`，或 linux-firmware 的 `mediatek/` | MT7927 尚未在实际硬件上测试 |
+| Intel | 7260 / 3160 / 7265 / 3165 / 3168 / 8260 / 8265 / 9260 / 9560 / AX200 / AX201 / AX210 / AX211 | `ibt-*.sfi` + `ibt-*.ddc`（[详情](#intel-details)） | 从 Intel 驱动程序读取文件的功能尚未在实际硬件上测试 |
+| MediaTek | MT7925、MT7927、MT7922、MT7921、MT7920、MT7902（AMD RZ717、RZ738、RZ616、RZ608） | 来自 MediaTek 驱动程序的 `BT_RAM_CODE_MT*_hdr.bin`，或 linux-firmware 的 `mediatek/` | MT7927、MT7920 和 MT7902 尚未在实际硬件上测试 |
 | MediaTek | MT7663 | 来自 MediaTek 驱动程序的补丁文件，或日志中列出的文件 | 尚未在实际硬件上测试 |
-| Qualcomm | QCA61x4、QCA9377、WCN6855（FastConnect 6900）、WCN785x（FastConnect 7800） | 来自 Qualcomm 的驱动程序，或 linux-firmware 的 `qca/` | 尚未在实际硬件上测试 |
+| Qualcomm | WCN785x（FastConnect 7800） | 来自 Qualcomm 的驱动程序，或 linux-firmware 的 `qca/` | 可用，包括麦克风。目前有一份用户报告 |
+| Qualcomm | QCA61x4、QCA9377、WCN6855（FastConnect 6900） | 来自 Qualcomm 的驱动程序，或 linux-firmware 的 `qca/` | 尚未在实际硬件上测试 |
 | Qualcomm Atheros | AR3012 及其他 AR30xx（较旧的笔记本电脑） | 来自 Qualcomm Atheros 的驱动程序，或日志中列出的文件 | 尚未在实际硬件上测试 |
 | MediaTek、Qualcomm | MT7935、MT7630、MT7650、QCA6290 | – | 不支持（[帮助添加支持](chip-support)） |
 
 从 linux-firmware 获取的文件或日志中列出的文件，请放入固件文件夹。
 
-### 在多个适配器之间选择
+### 在多个适配器之间选择 {#choosing-between-several-adapters}
 
 BlueCaster 会使用找到的第一个使用 WinUSB 的适配器。要使用另一个适配器，请在**适配器**页面上该适配器的卡片中单击**使用此适配器**。
 
@@ -279,3 +281,96 @@ BlueCaster 会使用找到的第一个使用 WinUSB 的适配器。要使用另�
 - 冷启动后，适配器需要日志中列出的 `ibt-*.sfi` 和 `ibt-*.ddc` 文件。
 - 如果装有 Intel 的 Windows 驱动程序，BlueCaster 会从中读取这些文件。否则，请将 linux-firmware `intel/` 中的文件放入固件文件夹。
 - 7260 / 3160 / 7265 / 3165 / 3168 无需文件。
+
+---
+
+## Linux（实验性） {#linux}
+
+目前还没有发布 Linux 版本。你可以[从源代码构建](building#linux) BlueCaster 的命令行程序 `bluecaster-core`。BlueCaster 尚未在 Linux 上用真实的 USB 适配器测试过。
+
+在 Linux 上无需安装驱动程序。BlueCaster 可以通过两种方式使用适配器，并会自动选择其中一种：
+
+| | 通过系统的驱动程序 | 直接使用 |
+|:--|:--|:--|
+| 适配器 | Linux 支持的所有蓝牙适配器，包括内置适配器 | 仅部分 USB 适配器 |
+| 耳机麦克风 | 不支持 | 支持，尚未在硬件上测试 |
+| 准备工作 | 安装一个小型辅助程序 | 安装一条 udev 规则 |
+| 始终使用此方式的选项 | `--adapter-way system` | `--adapter-way direct` |
+
+请先使用系统的驱动程序，它支持的适配器最多。如果两种方式都已准备好，BlueCaster 会尽可能直接使用适配器，否则使用系统的驱动程序。
+
+两种方式目前都不支持 LE Audio。
+
+{: .warning }
+BlueCaster 使用适配器期间，系统自带的蓝牙无法使用该适配器。通过该适配器连接的键盘、鼠标和其他设备会断开连接。
+
+### 通过系统的驱动程序使用 {#linux-system-driver}
+
+1. 构建 BlueCaster 及其辅助程序：
+
+   ```bash
+   cargo build --release -p bluecaster-core-exe -p bluecaster-hci-open
+   ```
+
+2. 安装辅助程序。脚本需要 `setcap`（在 Debian 和 Ubuntu 上是 `libcap2-bin` 软件包，在 Fedora 上是 `libcap`）。
+
+   ```bash
+   sudo sh packaging/linux/install-helper.sh
+   ```
+
+3. 用耳机的蓝牙地址启动 BlueCaster：
+
+   ```bash
+   target/release/bluecaster-core --cli -d XX:XX:XX:XX:XX:XX
+   ```
+
+   如果你还安装了 udev 规则，请加上 `--adapter-way system`。
+
+- **权限**：辅助程序替 BlueCaster 打开适配器，因此运行 BlueCaster 时无需 `sudo`。这台计算机上的所有用户都可以使用辅助程序。
+- **更新**：更新 BlueCaster 后，请重新运行安装脚本。
+- **适配器正在使用中**：如果 BlueCaster 提示适配器正在使用中，请在系统设置中关闭蓝牙，然后重试。
+- **把适配器交还给系统**：退出 BlueCaster。如果蓝牙仍处于关闭状态，请在系统设置中打开蓝牙。
+
+### 直接使用适配器 {#linux-direct}
+
+1. 安装源代码文件夹中的 udev 规则：
+
+   ```bash
+   sudo cp packaging/linux/60-bluecaster.rules /etc/udev/rules.d/
+   sudo udevadm control --reload
+   ```
+
+2. 拔下适配器后重新插入。
+
+- **把适配器交还给系统**：退出 BlueCaster。如果系统的蓝牙仍然无法使用适配器，请拔下适配器后重新插入。
+- **固件**：BlueCaster 先在自己的固件文件夹中查找，然后在 `/lib/firmware` 中查找。BlueCaster 无法读取压缩文件（`.zst`、`.xz`）。请把这些文件解压到 BlueCaster 的固件文件夹中。
+- **Realtek 适配器**：用于 TP-Link UB500 等适配器的固件加载程序是新编写的，尚未在实际硬件上测试。请参阅 [Linux 上的 Realtek 芯片](chip-support#realtek-chips-on-linux)。
+
+### 选择适配器 {#linux-choose-adapter}
+
+如果计算机有多个适配器，请用 `-u` 选择一个。要选择 BlueCaster 使用适配器的方式，请加上 `--adapter-way`。这两个选项既可与 `--cli` 一起使用，也可在 BlueCaster [在后台运行](integration#socket)时使用。
+
+| 选项 | 作用 |
+|:--|:--|
+| `-u 0bda:8771` | 使用具有此供应商 ID 和产品 ID 的 USB 适配器 |
+| `-u hci0` | 使用系统称为 `hci0` 的适配器。`ls /sys/class/bluetooth` 会列出名称 |
+| `--adapter-way auto` | 自动选择使用适配器的方式（默认） |
+| `--adapter-way direct` | 始终直接使用适配器 |
+| `--adapter-way system` | 始终使用系统的驱动程序 |
+
+如果拔下了适配器，请将它插回同一个 USB 端口。这样即使适配器的 `hci` 名称变了，BlueCaster 也能重新找到它。
+
+### 选择要发送的声音 {#linux-sound}
+
+BlueCaster 需要 [PipeWire](https://pipewire.org) 和 WirePlumber 会话管理器才能捕获声音。Ubuntu、Fedora 和 Debian（使用 GNOME）当前的桌面版默认使用 PipeWire。如果系统使用 PulseAudio，请先切换到 PipeWire。
+
+| 选项 | 发送的声音 | 扬声器 |
+|:-------|:------|:--------------|
+| 无 | 默认输出设备的声音 | 继续播放 |
+| `-m virtual` | 应用向 **BlueCaster** 输出设备播放的所有声音 | 无声 |
+| `-m virtual --audio-device <name>` | PipeWire 节点名称为 `<name>` 的输出设备的声音 | 无声，除非选择的是扬声器自身的设备 |
+
+- **如果只想在耳机中听到声音**，请使用 `-m virtual`。BlueCaster 会添加一个名为 **BlueCaster** 的输出设备，并在串流期间把它设为默认设备。串流结束后，BlueCaster 会恢复之前的默认输出设备。
+- **不带选项时**，扬声器也会继续播放。即使把扬声器静音，耳机仍会继续播放。
+- 如果在串流期间更改默认输出设备，BlueCaster 会切换到新设备。
+- 在 Linux 上，BlueCaster 目前还不能只捕获单个应用。

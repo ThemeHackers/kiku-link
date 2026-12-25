@@ -11,7 +11,15 @@ for (RTN, max SDU), and that every BIS delivered SDUs of the right length
 for the whole duration without a sequence gap. The SDU with sequence number
 300 of a left and a right BIS must differ (the test tone is 1 kHz left,
 1.5 kHz right), and BIS that carry the same side at the same configuration
-must be identical (a stereo source's front on the rear outputs too)."""
+must be identical (a stereo source's front on the rear outputs too).
+
+A case with `assisted` has receivers more (le_audio/bass.py), each told its
+BIS by BlueCaster's assistants (--assist), which run in a process of their
+own on the second virtual controller (--assist-hci-tcp). The broadcast sinks
+beside them check the broadcast as in every case; check_assisted() checks
+that each receiver was told by the second controller only, played its BIS
+alone, the same SDU as the broadcast sink got there, and that the source was
+taken off it and the process ended by itself."""
 
 import dataclasses
 import re
@@ -39,6 +47,9 @@ class AuracastCase:
     bluecaster_args: list = dataclasses.field(default_factory=list)
     code: str = None          # Broadcast_Code, given to BlueCaster and the sinks
     log: tuple = ()           # texts bluecaster.log must have
+    assisted: tuple = ()      # per receiver told by an assistant: its BIS (of the first broadcast)
+    duration: int = 5         # seconds of streaming, at least
+    digest_seq: int = 300     # the SDU compared across the BIS
 
 
 def one(suffix, side, hz=48000, octets=120):
@@ -114,12 +125,30 @@ CASES = [
     AuracastCase('matrix-mixed-rates', [stereo(' Front'), stereo(' Rear')], rtn=2,
                  bluecaster_args=layout('pairs') + ['--auracast-rear-preset', '24_2_2'],
                  log=("at another sample rate than the front's",)),
+    # The assistants on a second adapter, in a process of their own: two
+    # receivers get one BIS each of the four, the last one a rear BIS. They
+    # are found, paired and told one after the other, so the SDU compared is
+    # a later one
+    AuracastCase('assist-adapter2',
+                 [Broadcast(None, 48000, 120, ((FL, 'L'), (FR, 'R'), (0, 'L'), (0, 'R')))], rtn=2,
+                 bluecaster_args=layout('single'), assisted=(1, 4), duration=12, digest_seq=900,
+                 log=('Auracast assistant: on its own adapter', 'Auracast assistant: on, on the second adapter',
+                      'assist adapter: Auracast assistant: 2 receiver(s) on this adapter')),
 ]
+
+# The virtual controller of the assistants' process (emu_sink.py)
+ASSISTANT = '00:A2:D0:00:00:04'
+# A receiver must play at least this long of the case (it is found, paired
+# and told first)
+ASSISTED_PLAY_S = 5
 
 CREATE_BIG = re.compile(r'BlueCaster: LE Create BIG: BIG (\d+) on advertising set \d+, (\d+) BIS, '
                         r'SDU interval (\d+) us, max SDU (\d+), max transport latency \d+ ms, RTN (\d+), '
                         r'PHY \S+, \w+, (\w+)')
 SYNC_LOST_BIS = re.compile(r'BIS (\d+): (\d+) SDUs of ([\d/]*) octets( \(\d+ sequence gaps\))?')
+
+
+CHILD_ENDED = re.compile(r"Auracast assistant: the second adapter's process ended \(exit (?:code|status): 0\)")
 
 
 def sink_tag(b):
@@ -130,7 +159,7 @@ def check_broadcast(case, b, sink_log, duration):
     """Failures of one broadcast, and (Broadcast_ID, presentation delay,
     {BIS index: digest}) as far as its sink logged them"""
     tag = sink_tag(b)
-    text = '\n'.join(line.split(f'{tag}: ', 1)[1] for line in sink_log.splitlines() if f'{tag}: ' in line)
+    text = lines_of(tag, sink_log)
     fail = []
     found = [None, None, {}]
 
@@ -207,6 +236,57 @@ def check_broadcast(case, b, sink_log, duration):
     return fail, found
 
 
+def lines_of(tag, sink_log):
+    return '\n'.join(line.split(f'{tag}: ', 1)[1] for line in sink_log.splitlines() if f'{tag}: ' in line)
+
+
+def check_receiver(number, bis, octets, sink_log, digests):
+    """Failures of the receiver `number`, told to play the BIS `bis`;
+    digests: what the broadcast sink got, {BIS index: digest}"""
+    tag = f'Auracast receiver {number}'
+    text = lines_of(tag, sink_log)
+    fail = []
+    for what, seen in (('connected to', re.findall(r'assistant (\S+) connected', text)),
+                       ('told', re.findall(r'(\S+) wrote ', text))):
+        if not seen or set(seen) != {ASSISTANT}:
+            fail.append(f'{what} by {sorted(set(seen)) or "nobody"}, expected {ASSISTANT}')
+    # The source added once with its BIS alone, then switched off and removed
+    ops = re.findall(r'wrote (ADD_SOURCE|MODIFY_SOURCE|REMOVE_SOURCE)(.*)', text)
+    want = [('ADD_SOURCE', f' PA 2, BIS {bis}'), ('MODIFY_SOURCE', ' PA 0, BIS none'), ('REMOVE_SOURCE', '')]
+    if ops != want:
+        fail.append(f'told {ops}, expected {want}')
+    synced = re.findall(r'BIG sync established: (.*)', text)
+    if len(synced) != 1 or re.findall(r'BIS (\d+) ->', synced[0]) != [str(bis)]:
+        fail.append(f'BIG sync {synced}, expected one with BIS {bis} alone')
+    m = re.search(r'playing ended: (.*)', text)
+    counts = SYNC_LOST_BIS.findall(m.group(1)) if m else []
+    if len(counts) != 1:
+        fail.append('the assistant did not take it off the broadcast' if m is None else f'played {m.group(1)}')
+    for index, n, lengths, gaps in counts:
+        if lengths != str(octets) or gaps:
+            fail.append(f'BIS {index}: SDUs of {lengths or "no"} octets{gaps}, expected {octets}')
+        if int(n) < 100 * ASSISTED_PLAY_S:
+            fail.append(f'BIS {index}: only {n} SDUs')
+    got = dict((int(i), d) for i, d in re.findall(r'BIS (\d+): SDU \d+: ([0-9a-f]+)', text))
+    if got != {bis: digests.get(bis)}:
+        fail.append(f'SDU digest {got}, the broadcast sink got {digests.get(bis)} on BIS {bis}')
+    return [f'{tag}: {f}' for f in fail], sum(int(n) for _, n, _, _ in counts)
+
+
+def check_assisted(case, sink_log, bluecaster_log):
+    """Failures of the receivers told by the assistants, and a summary"""
+    b = case.broadcasts[0]
+    digests = {int(i): d for i, d in re.findall(r'BIS (\d+): SDU \d+: ([0-9a-f]+)', lines_of(sink_tag(b), sink_log))}
+    fail, played = [], []
+    for number, bis in enumerate(case.assisted, 1):
+        more, n = check_receiver(number, bis, b.octets, sink_log, digests)
+        fail += more
+        played.append(f'BIS {bis}: {n} SDUs')
+    if not CHILD_ENDED.search(bluecaster_log):
+        fail.append("the assistants' process did not end by itself with exit code 0")
+    return fail, f'receivers told on adapter 2: {", ".join(played)}'
+
+
 def check(case, sink_log, bluecaster_log, duration):
     """Failure texts and a one-line summary"""
     fail = []
@@ -262,4 +342,8 @@ def check(case, sink_log, bluecaster_log, duration):
         fail.append('no "LE Audio: stopped sending" statistics in bluecaster.log')
     else:
         detail += f', {m.group(1)} SDU sets ({m.group(2)} silence, {m.group(3)} underruns)'
+    if case.assisted:
+        more, receivers = check_assisted(case, sink_log, bluecaster_log)
+        fail += more
+        detail += f', {receivers}'
     return fail, detail

@@ -1,0 +1,41 @@
+# The computer's names in the two maskers: diag.rs in the core and format.rs here.
+# "@ " a name the computer goes by, "< " a text and "> " what it becomes,
+# or "= " a text that stays as it is.
+
+# macOS: the name in Settings, the one on the local network, the host name
+@ Den’s Test Mac
+@ Dens-Test-Mac
+@ Dens-Test-Mac.local
+# Linux: a host name with a domain
+@ den-pc.example.org
+# No names of a computer of its own: an address, a name every computer has,
+# one too short
+@ 192.168.7.20
+@ localhost
+@ localhost.localdomain
+@ pc
+
+< Guard for Dens-Test-Mac, dens-test-mac.local.
+> Guard for <computer>, <computer>.local.
+< name Den’s Test Mac (LAN)
+> name <computer> (LAN)
+< den-pc.example.org, DEN-PC and den-pc.local; host=den-pc:22
+> <computer>, <computer> and <computer>.local; host=<computer>:22
+< from 192.168.7.20
+> from <computer>
+
+# In a path
+< /home/den-pc/music/private/x.wav
+> <path>/x.wav
+< /home/taro/den-pc/private/x.wav
+> <path>/x.wav
+< C:\Users\den-pc\Music\private\x.wav
+> <path>\x.wav
+< /srv/backup/den-pc
+> <path>/<computer>
+< ssh://den-pc/x
+> ssh://<computer>/x
+
+# Not as a part of a word
+= den-pc2, xden-pc, den-pc-2, my-den-pc, den_pc
+= localhost, 192.168.7.2, 192 kbit/s, pc

@@ -18,10 +18,26 @@ nav_order: 2.4
 
 ## Compruebe esto primero {#checklist}
 
-La mayoría de los informes de «mala conexión» recibidos hasta ahora se debían a una de estas causas. Bluetooth comparte la banda de 2.4 GHz con la Wi-Fi y otros dispositivos inalámbricos, y los auriculares de botón tienen antenas muy pequeñas.
+Bluetooth comparte la banda de 2.4 GHz con la Wi-Fi y otros dispositivos inalámbricos, y los auriculares de botón tienen antenas muy pequeñas.
 
 {: .note }
-Pruebe las comprobaciones de una en una y escuche unos minutos entre una y otra. Si los cortes desaparecen, habrá encontrado la causa. El formulario de informe de errores tiene una casilla para cada comprobación.
+Pruebe las comprobaciones de una en una y escuche unos minutos entre una y otra.
+
+```mermaid
+---
+config:
+  flowchart:
+    wrappingWidth: 480
+    rankSpacing: 30
+---
+flowchart TD
+    drop["El sonido se corta"] --> busy{"¿Inicio indica<br>«PC ocupado»?"}
+    busy -->|"Sí"| pc["El PC entrega el audio tarde:<br>revise la carga, el dispositivo de<br>captura y los cables virtuales"]
+    busy -->|"No"| low{"¿También se corta<br>con SBC o AAC?"}
+    low -->|"Sí"| radio["La tasa de bits no es la causa:<br>pruebe los puntos 1 a 4"]
+    low -->|"No"| rate["El enlace no admite esa tasa de bits:<br>pruebe el punto 5 y luego del 1 al 4"]
+    radio & rate --> rep["¿Se sigue cortando?<br>Actualice (punto 6) e informe"]
+```
 
 ### 1. Apague los demás adaptadores Bluetooth de este PC {#1-turn-off-the-other-bluetooth-adapters-in-this-pc}
 
@@ -74,7 +90,7 @@ Varios tirones que parecían problemas de radio eran errores de la aplicación, 
 
 ## Cómo leer Calidad del enlace {#link-quality}
 
-**Diagnóstico > Calidad del enlace** (y el gráfico de Inicio) muestra si el problema está en la radio, en el PC o en la aplicación. Adjunte al informe una captura de pantalla hecha mientras ocurre el problema.
+**Diagnóstico > Calidad del enlace** (y el gráfico de Inicio) muestra si el problema está en la radio, en el PC o en la aplicación.
 
 | Qué ve | Qué significa | Apunta a |
 |:--|:--|:--|
@@ -92,13 +108,13 @@ Los auriculares indican a BlueCaster qué códecs y tasas de bits aceptan, y Blu
 
 - Los **Huawei FreeBuds** solo ofrecen LDAC en el modo «priorizar la calidad de sonido» y con la multiconexión desactivada. BlueCaster pide ese modo cuando elige LDAC con la selección automática desactivada.
 - Los **auriculares LHDC V5** fijan una tasa de bits máxima, a menudo según el modo de su app (por ejemplo, 400 kbps en el modo de 96 kHz y 1000 kbps en el de 192 kHz).
-- **Auriculares OPPO**: BlueCaster pide Hi-Res cuando LHDC V5 transmite con ABR desactivado, y se reconecta una vez. Aún no se ha confirmado con auriculares reales.
+- **Auriculares OPPO**: BlueCaster pide Hi-Res cuando LHDC V5 transmite con ABR desactivado, y se reconecta una vez. Así, los Enco Free4 alcanzaron 1000 kbps ([Hardware verificado](hardware#headphones)).
 - **ABR** mantiene LHDC V5 en 400 kbps o menos, como en Android.
 - Un códec que los auriculares **reservan para otro dispositivo** no aparece mientras ese dispositivo está conectado ([detalles](usage#sep-in-use)).
 
 ## La conexión falla {#connecting}
 
-El error de Inicio indica qué ha pasado. [Tiempos de espera de conexión](usage#connection-timeouts) explica cada mensaje. Los mensajes relacionados con la radio:
+[Tiempos de espera de conexión](usage#connection-timeouts) explica los errores que muestra Inicio. Estos son los relacionados con la radio:
 
 | Mensaje | Causa | Qué hacer |
 |:--|:--|:--|
@@ -126,4 +142,3 @@ Si las comprobaciones no han dado con la causa, abra un [informe de error](https
 2. El **paquete de diagnóstico**: **Paquete de diagnóstico > Guardar…** con **Incluir capturas HCI** activado y, después, **Informar en GitHub**.
 3. Una **captura de pantalla de Calidad del enlace** mientras ocurre el problema.
 4. Si también ocurre con **SBC o AAC**, y con una **tasa de bits menor**.
-5. Sus respuestas a las preguntas del formulario sobre la conexión doble, otros adaptadores Bluetooth y la Wi-Fi.

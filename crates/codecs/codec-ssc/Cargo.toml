@@ -1,0 +1,29 @@
+[package]
+name = "codec-ssc"
+description = "The Samsung Scalable Codec (SSC) encoder on top of ssc-sys"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+# The encoder; without it the crate is the negotiation only (crate codec
+# reads offers of the codec whether its encoder is built in or not)
+default = ["encoder"]
+encoder = ["dep:ssc-sys"]
+
+[dependencies]
+codec-api.workspace = true
+# The codec facts its negotiation reads
+a2dp-caps.workspace = true
+ssc-sys = { path = "../ssc-sys", optional = true }
+tracing.workspace = true
+
+[dev-dependencies]
+# The decoder that comes with the SSC encoder, for tests/ssc.rs
+ssc-sys = { path = "../ssc-sys", features = ["decoder"] }
+# One test creates the encoder through the registry
+codec = { workspace = true, features = ["ssc"] }
+
+[lints]
+workspace = true

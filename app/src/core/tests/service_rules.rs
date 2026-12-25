@@ -7,6 +7,8 @@
 //! service mode the same requests behave as before. Only processes this
 //! test starts are ended; nothing outside the temp folders is written.
 
+#![cfg(windows)]
+
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};

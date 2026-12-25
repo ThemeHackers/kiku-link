@@ -4,11 +4,7 @@ Thank you for your interest in contributing to BlueCaster!
 
 ## Bug Reports & Feature Requests
 
-Feel free to [open an issue](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/new/choose) — you'll find a few simple forms there:
-
-- **Bug report**: Something isn't working right.
-- **Device compatibility report**: How BlueCaster works with your adapter and headphones. "It just works" reports are welcome too!
-- **Feature request**: Ideas big or small.
+[Open an issue](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/new/choose) to report a bug, request a feature or tell us how BlueCaster works with your adapter and headphones. "It just works" reports are welcome too!
 
 You don't need to fill in every field. Rough reports are fine, and I'll ask if I need more details.
 
@@ -16,7 +12,7 @@ For connection problems, **Copy Diagnostics** on the **Diagnostics** screen puts
 
 ## Building from Source
 
-For detailed setup instructions, see the [GitHub Pages](https://seiyafunaokajp.github.io/BlueCaster/) documentation.
+[Building](docs/building.md) has the detailed instructions.
 
 ### Quick Start
 
@@ -49,9 +45,10 @@ Development happens on the latest `develop-v*` branch (currently `develop-v3.x`)
    git fetch upstream
    git checkout -b feature/my-feature upstream/develop-v3.x
    ```
-3. Commit your changes (`git commit -m "Add my feature"`)
-4. Push to the branch (`git push origin feature/my-feature`)
-5. Open a [Pull Request](https://github.com/SeiyaFunaokaJP/BlueCaster/pulls) against that same `develop-v*` branch
+3. Commit, push the branch to your fork, and open a pull request against that same `develop-v*` branch
+
+Before a larger change, read the [design principles](docs/design-principles.md): where new
+code goes, what a crate may depend on, and what the audio path may do.
 
 Learning from GPL-licensed sources follows the
 [clean-room policy](docs/clean-room.md).

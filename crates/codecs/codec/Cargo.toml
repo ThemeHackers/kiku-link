@@ -1,0 +1,47 @@
+[package]
+name = "codec"
+description = "A2DP codecs: the registry that builds an encoder for a codec, with every encoder crate re-exported at its old path behind a feature"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+# Each feature builds one codec family's encoder in (and tells a2dp-caps, for
+# CodecKind::available); turning a feature off removes that codec. Every
+# family's negotiation is built in either way: an offer of a codec that is
+# not built in is still read.
+default = ["ldac", "aptx", "aptx-adaptive", "aac", "lhdcv5", "opus", "ssc", "lc3"]
+ldac = ["codec-ldac/encoder", "a2dp-caps/ldac"]
+aptx = ["codec-aptx/encoder", "a2dp-caps/aptx"]
+# Pure-Rust aptX Adaptive encoder (vendored, MIT)
+aptx-adaptive = ["codec-aptx-adaptive/encoder", "a2dp-caps/aptx-adaptive"]
+aac = ["codec-aac/encoder", "a2dp-caps/aac"]
+lhdcv5 = ["codec-lhdcv5/encoder", "a2dp-caps/lhdcv5"]
+opus = ["codec-opus/encoder", "a2dp-caps/opus"]
+# Samsung Scalable Codec (issue #700)
+ssc = ["codec-ssc/encoder", "a2dp-caps/ssc"]
+# LC3 for LE Audio (not an A2DP codec)
+lc3 = ["dep:codec-lc3"]
+
+[dependencies]
+# CodecKind, caps, dev and the SBC setup types, re-exported at their old paths
+a2dp-caps.workspace = true
+# The Encoder trait and its types, re-exported at their old paths
+codec-api.workspace = true
+tracing.workspace = true
+# Always built in
+codec-sbc.workspace = true
+codec-g722.workspace = true
+# Their negotiation always, their encoders behind the features above
+codec-ldac.workspace = true
+codec-aptx.workspace = true
+codec-aptx-adaptive.workspace = true
+codec-aac.workspace = true
+codec-lhdcv5.workspace = true
+codec-opus.workspace = true
+codec-ssc.workspace = true
+codec-lc3 = { workspace = true, optional = true }
+
+[lints]
+workspace = true

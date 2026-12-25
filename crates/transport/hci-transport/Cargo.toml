@@ -1,0 +1,40 @@
+[package]
+name = "hci-transport"
+description = "HCI transports for the host stack (bt-hci contract): USB (WinUSB, macOS' IOKit or Linux' usbfs through nusb, or BlueCaster's own driver on Windows), a controller of the system's own driver (Linux), and H4 over TCP (tools/emu)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+# The in-memory USB adapter (usb_link::fake), for tests of other crates
+test-util = []
+
+[dependencies]
+# LE Encrypt of the virtual controller (shared::vhci)
+aes.workspace = true
+bt-hci.workspace = true
+tracing.workspace = true
+nusb = "0.2.8"
+# The driver link's requests (usb_link::driver)
+driver-proto.workspace = true
+# The program that opens a controller of the system's driver (hci_socket)
+hci-open-proto.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# hci_socket::linux: the socket passed to this process, poll and eventfd, and
+# whether the helper program has its privilege
+rustix = { version = "1", features = ["event", "fs", "net", "process"] }
+
+[target.'cfg(windows)'.dependencies]
+# SCO over WinUSB isochronous pipes (usb.rs), the FFI side
+win-sys.workspace = true
+
+[dev-dependencies]
+# Upstream::for_test (usb_link::fake)
+bt-hci = { workspace = true, features = ["test-util"] }
+# The in-memory driver ends its reads as the driver does (usb_link::fake_driver)
+driver-logic.workspace = true
+
+[lints]
+workspace = true

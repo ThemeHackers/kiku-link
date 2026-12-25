@@ -23,6 +23,12 @@
     AppDir       = ''
     AppFiles     = @('bluecaster-driver.exe', 'examples\driver_bringup.exe')
 
+    # The audio driver (vm.ps1 -Driver audio), relative to
+    # drivers\bluecaster-audio (or absolute): its package, its test tool and the cable tool.
+    AudioPackage  = 'target\release\bluecasteraudio_package'
+    AudioAppDir   = 'target\release'
+    AudioAppFiles = @('audio-check.exe', 'audio-cable.exe')
+
     # kd.exe for crash dumps. Empty: look in the Windows Kits and on PATH.
     Kd           = ''
     SymbolCache  = 'C:\symbols'

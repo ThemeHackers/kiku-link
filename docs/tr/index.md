@@ -70,7 +70,7 @@ Gecikme değerleri tipik değerlerdir, BlueCaster ile ölçülmemiştir.
 {: .note }
 **Yalnızca klasik aptX mi gerekiyor?** Windows klasik aptX'i zaten destekler. Bunun için BlueCaster'a ihtiyacınız yoktur.
 
-### Codec notları
+### Codec notları {#codec-notes}
 
 | Codec | Notlar |
 |:--|:--|
@@ -88,11 +88,11 @@ Gecikme değerleri tipik değerlerdir, BlueCaster ile ölçülmemiştir.
 
 | Mod | BlueCaster'ın gönderdiği | Kullanım alanı |
 |:-----|:------------|:---------|
-| **Varsayılan cihaz** | Varsayılan kayıttan yürütme cihazındaki tüm sesler | Basit kurulum: her ses kulaklığa gider |
+| **Varsayılan cihaz** | Varsayılan kayıttan yürütme cihazındaki tüm sesler | Basit kurulum. Ses, bilgisayarın hoparlörlerinden de çalmaya devam eder |
 | **Sanal cihaz** | VB-CABLE veya VoiceMeeter gibi bir sanal ses cihazı | Bazı uygulamaları Bluetooth'a gönderip diğerlerini hoparlörlerde tutmak |
 | **Uygulama** | Tek bir uygulamanın sesi (Windows 11 / Windows 10 2004+) | Tek bir uygulama veya bir ekolayzer uygulamasının çıkışı |
 
-**Varsayılan cihaz** modunda ses bilgisayarın hoparlörlerinden de çalmaya devam eder. Bkz. [Yakalama modları](usage#capture-modes).
+Bkz. [Yakalama modları](usage#capture-modes).
 
 ## Özellikler
 
@@ -117,17 +117,15 @@ config:
     rankSpacing: 30
 ---
 flowchart TD
-    s1["Sistem geri döngüsü"]
+    s1["Varsayılan cihaz"]
     s2["Sanal cihaz"]
-    s3["Uygulama (işlem geri döngüsü)"]
-    s1 & s2 & s3 --> cap["WASAPI geri döngü yakalaması (PCM)"]
-    cap --> enc["Ses kodlayıcı:<br>LDAC / aptX ailesi / LHDC V5 / Opus / AAC / SBC"]
-    enc --> bt["BTstack: A2DP Source → AVDTP → L2CAP → HCI"]
-    bt --> usb["WinUSB → USB Bluetooth bağdaştırıcısı"]
-    usb -.-> hp["Kulaklık"]
+    s3["Uygulama"]
+    s1 & s2 & s3 --> app["BlueCaster: sesi yakalar ve<br>kodlar (LDAC, LHDC V5, aptX, ...)"]
+    app -->|WinUSB| ad["USB Bluetooth bağdaştırıcısı"]
+    ad -. Bluetooth .-> hp["Kulaklık"]
 ```
 
-BlueCaster, Windows Bluetooth yığınını kullanmaz: [BTstack](https://github.com/bluekitchen/btstack), USB bağdaştırıcısını WinUSB üzerinden doğrudan denetler. Pencereyi kapatmak sesi durdurmaz ([Mimari](architecture)).
+BlueCaster, Windows Bluetooth yığınını kullanmaz: [BTstack](https://github.com/bluekitchen/btstack), USB bağdaştırıcısını WinUSB üzerinden doğrudan denetler. Varsayılan olarak pencereyi kapatmak sesi durdurmaz ([Mimari](architecture)).
 
 ## Daha fazla bilgi
 

@@ -70,7 +70,7 @@ BlueCaster는 **LDAC@96 kHz**, **LHDC V5@192 kHz**, **aptX Adaptive** 같은 Hi-
 {: .note }
 **기본 aptX만 필요하신가요?** Windows가 이미 기본 aptX를 지원하므로 BlueCaster가 없어도 됩니다.
 
-### 코덱별 참고 사항
+### 코덱별 참고 사항 {#codec-notes}
 
 | 코덱 | 참고 사항 |
 |:--|:--|
@@ -88,11 +88,11 @@ BlueCaster는 **LDAC@96 kHz**, **LHDC V5@192 kHz**, **aptX Adaptive** 같은 Hi-
 
 | 모드 | BlueCaster가 보내는 소리 | 용도 |
 |:-----|:-----|:-----|
-| **기본 장치** | 기본 재생 장치의 모든 소리 | 간단한 구성: 모든 소리를 헤드폰으로 |
+| **기본 장치** | 기본 재생 장치의 모든 소리 | 간단한 구성. PC 스피커에서도 소리가 계속 재생됨 |
 | **가상 장치** | VB-CABLE이나 VoiceMeeter 같은 가상 오디오 장치 | 일부 앱만 Bluetooth로 보내고 나머지는 스피커로 출력 |
 | **응용 프로그램** | 한 앱의 소리 (Windows 11 / Windows 10 2004 이상) | 한 앱만, 또는 이퀄라이저 앱의 출력 |
 
-**기본 장치**에서는 소리가 PC 스피커에서도 계속 재생됩니다. [캡처 모드](usage#capture-modes)를 참고하세요.
+[캡처 모드](usage#capture-modes)를 참고하세요.
 
 ## 주요 기능
 
@@ -117,17 +117,15 @@ config:
     rankSpacing: 30
 ---
 flowchart TD
-    s1["시스템 루프백"]
+    s1["기본 장치"]
     s2["가상 장치"]
-    s3["응용 프로그램 (프로세스 루프백)"]
-    s1 & s2 & s3 --> cap["WASAPI 루프백 캡처 (PCM)"]
-    cap --> enc["오디오 인코더:<br>LDAC / aptX 계열 / LHDC V5 / Opus / AAC / SBC"]
-    enc --> bt["BTstack: A2DP Source → AVDTP → L2CAP → HCI"]
-    bt --> usb["WinUSB → USB Bluetooth 어댑터"]
-    usb -.-> hp["헤드폰"]
+    s3["응용 프로그램"]
+    s1 & s2 & s3 --> app["BlueCaster: 소리를 캡처해<br>LDAC, LHDC V5, aptX 등으로 인코딩"]
+    app -->|WinUSB| ad["USB Bluetooth 어댑터"]
+    ad -. Bluetooth .-> hp["헤드폰"]
 ```
 
-BlueCaster는 Windows Bluetooth 스택을 거치지 않습니다. [BTstack](https://github.com/bluekitchen/btstack)이 WinUSB로 USB 어댑터를 직접 제어합니다. 창을 닫아도 오디오는 멈추지 않습니다([아키텍처](architecture)).
+BlueCaster는 Windows Bluetooth 스택을 거치지 않습니다. [BTstack](https://github.com/bluekitchen/btstack)이 WinUSB로 USB 어댑터를 직접 제어합니다. 기본 설정에서는 창을 닫아도 오디오가 멈추지 않습니다([아키텍처](architecture)).
 
 ## 더 보기
 

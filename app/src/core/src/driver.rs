@@ -8,6 +8,7 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use ipc::{ErrorInfo, Msg};
@@ -36,6 +37,31 @@ pub(crate) fn run(config: &Path, args: &[&str]) -> Result<(u32, Value), ErrorInf
     })
 }
 
+/// The runs of the helper under way
+static RUNS: AtomicUsize = AtomicUsize::new(0);
+
+/// The helper runs: it may be changing an adapter's driver, which nothing
+/// may open meanwhile
+pub(crate) fn helper_running() -> bool {
+    RUNS.load(Ordering::Acquire) > 0
+}
+
+/// One run, until it is dropped
+struct Run;
+
+impl Run {
+    fn begin() -> Run {
+        RUNS.fetch_add(1, Ordering::AcqRel);
+        Run
+    }
+}
+
+impl Drop for Run {
+    fn drop(&mut self) {
+        RUNS.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
 /// `run` with the caller's errors for a failed start (UAC cancelled, ...).
 /// The session host runs the helper (in the agent when it does the
 /// session's work: a service shows no UAC prompt) and adds its `--out`.
@@ -55,7 +81,10 @@ pub(crate) fn run_with(
     if crate::logging::verbose_now().is_some() {
         all.push("--verbose".into());
     }
-    let run = session_host::elevation::driver_helper(&all).map_err(start_failed)?;
+    let run = {
+        let _running = Run::begin();
+        session_host::elevation::driver_helper(&all).map_err(start_failed)?
+    };
     let (code, json) = (run.code, run.result);
     // windows-keys and restore give link keys back: not for the log
     let shown = json.as_ref().map(without_keys);
@@ -100,7 +129,7 @@ fn hex(bytes: &[u8]) -> String {
 
 /// BlueCaster's LE bonds as Windows keeps LE keys (`windows-keys`'
 /// format): LTK and IRK least significant octet first, ERand as a number
-fn le_keys_for_windows(bonds: &[bt_host::le_bond_file::StoredLeBond]) -> Vec<Value> {
+fn le_keys_for_windows(bonds: &[bt_store::le_bond_file::StoredLeBond]) -> Vec<Value> {
     bonds
         .iter()
         .map(|b| {
@@ -110,7 +139,7 @@ fn le_keys_for_windows(bonds: &[bt_host::le_bond_file::StoredLeBond]) -> Vec<Val
                 hex(&key)
             };
             serde_json::json!({
-                "address": bt_host::addr_str(&b.addr),
+                "address": bt_api::addr_str(&b.addr),
                 "address_type": b.addr_type,
                 "ltk": wire(b.ltk),
                 "key_length": b.key_size,
@@ -131,9 +160,9 @@ fn le_keys_to_windows(state: &CoreState) -> bool {
 /// BlueCaster's LE bonds for the adapter with the address `radio`, from
 /// that adapter's bond file (a device has other keys for another adapter);
 /// None when it cannot be read
-fn stored_le_bonds(config: &Path, radio: &str) -> Option<Vec<bt_host::le_bond_file::StoredLeBond>> {
+fn stored_le_bonds(config: &Path, radio: &str) -> Option<Vec<bt_store::le_bond_file::StoredLeBond>> {
     let shared = bluecaster_core::paths::le_bonds_file(config);
-    match bt_host::le_bond_file::read_for_adapter(&shared, bt_host::parse_addr(radio).as_ref()) {
+    match bt_store::le_bond_file::read_for_adapter(&shared, bt_api::parse_addr(radio).as_ref()) {
         Ok(bonds) => Some(bonds),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Some(Vec::new()),
         Err(e) => {
@@ -152,14 +181,14 @@ fn keys_for_windows(state: &CoreState, instance_id: &str) -> Option<PathBuf> {
     let (_, s) = state.snapshot();
     let radio = s.adapter.adapters.iter().find(|a| a.instance_id == instance_id)?.address.clone()?;
     let config = state.config_dir();
-    // That adapter's own keys (bt_host::link_keys)
-    let entries = bt_host::link_keys::entries_for_adapter(
+    // That adapter's own keys (bt_store::link_keys)
+    let entries = bt_store::link_keys::entries_for_adapter(
         &bluecaster_core::paths::link_keys_file(&config),
-        bt_host::parse_addr(&radio).as_ref(),
+        bt_api::parse_addr(&radio).as_ref(),
     );
     let keys: Vec<Value> = entries
         .iter()
-        .map(|e| serde_json::json!({ "address": bt_host::addr_str(&e.addr), "key": hex(&e.key) }))
+        .map(|e| serde_json::json!({ "address": bt_api::addr_str(&e.addr), "key": hex(&e.key) }))
         .collect();
     let le = if le_keys_to_windows(state) {
         let bonds = stored_le_bonds(&config, &radio).unwrap_or_default();
@@ -309,10 +338,10 @@ fn record_facts(config: &Path, instance_id: &str) -> Option<bluecaster_core::dri
 }
 
 /// AdapterInfo::driver_packages of a listed device: None until the driver
-/// packages are read (bt_host::driver_package::this_pc_if_ready, which
+/// packages are read (bt_chips::driver_package::this_pc_if_ready, which
 /// never waits)
 pub fn driver_packages(config: &Path, d: &win_sys::usb_adapters::UsbDevice) -> Option<ipc::AdapterDriverPackages> {
-    let index = bt_host::driver_package::this_pc_if_ready()?;
+    let index = bt_chips::driver_package::this_pc_if_ready()?;
     let on_winusb = d.driver_kind.is_bluecaster();
     let record = on_winusb.then(|| record_facts(config, &d.instance_id)).flatten();
     // Who runs on the generated packages: one pass over the present
@@ -333,9 +362,9 @@ pub fn driver_packages(config: &Path, d: &win_sys::usb_adapters::UsbDevice) -> O
 /// The generated packages of `vid`:`pid` still installed, read anew after a
 /// change to the driver store (waits a moment for the read)
 fn generated_left(vid: u16, pid: u16) -> Vec<String> {
-    bt_host::driver_package::recheck_soon();
-    let _ = bt_host::driver_package::this_pc_if_ready();
-    bt_host::driver_package::this_pc_within(std::time::Duration::from_secs(10))
+    bt_chips::driver_package::recheck_soon();
+    let _ = bt_chips::driver_package::this_pc_if_ready();
+    bt_chips::driver_package::this_pc_within(std::time::Duration::from_secs(10))
         .map(|index| index.generated(vid, pid).into_iter().map(|g| g.published).collect())
         .unwrap_or_default()
 }
@@ -480,7 +509,10 @@ pub fn repair(
         adapter.health.as_ref().map(|h| h.issue),
         adapter.problem_code
     );
-    state.service.release_adapter();
+    // The update may be refused: it takes the adapter from the stack itself
+    if action != ipc::RepairAction::UpdateDriver {
+        state.service.release_adapter();
+    }
     let config = state.config_dir();
     match action {
         ipc::RepairAction::MoveDriver => {
@@ -504,7 +536,7 @@ pub fn repair(
             let args: Vec<&str> = args.iter().map(String::as_str).collect();
             let (code, result) = run(&config, &args)?;
             if !packages.is_empty() {
-                bt_host::driver_package::recheck_soon();
+                bt_chips::driver_package::recheck_soon();
             }
             tracing::info!(
                 "driver: move: exit {code}, function back on Windows' driver {:?}",
@@ -528,7 +560,17 @@ pub fn repair(
             }
         }
         ipc::RepairAction::RemovePackages => remove_packages_now(state, &adapter, &packages),
+        ipc::RepairAction::UpdateDriver => update(state, &adapter),
         ipc::RepairAction::Enable | ipc::RepairAction::Restart => {
+            // The own driver resets the port without administrator rights;
+            // where that does not help, the helper's steps run as before
+            if resets_port_itself(action, adapter.driver, &state.service.settings()) && port_reset_repairs(instance_id)
+            {
+                forget_repair(instance_id);
+                state.refresh_adapters();
+                state.driver_changed();
+                return Ok(serde_json::to_value(state.snapshot().1.adapter.adapters).unwrap_or(Value::Null));
+            }
             let goal = if action == ipc::RepairAction::Enable { "enable" } else { "restart" };
             let (code, result) = run(&config, &["repair", instance_id, "--action", goal])?;
             tracing::info!(
@@ -566,6 +608,110 @@ pub fn repair(
             }
         }
     }
+}
+
+/// Whether a repair starts with a reset of the USB port through
+/// BlueCaster's own driver: only a restart, of an adapter on that driver,
+/// while the driver may be used
+fn resets_port_itself(
+    action: ipc::RepairAction,
+    driver: ipc::DriverKind,
+    settings: &bluecaster_core::settings::Settings,
+) -> bool {
+    action == ipc::RepairAction::Restart && driver == ipc::DriverKind::OwnDriver && settings.own_driver()
+}
+
+/// Resets the port of an adapter that no stack has open; whether the adapter
+/// is back and works. An adapter whose driver does not run cannot be opened,
+/// so the driver refuses at once.
+fn port_reset_repairs(instance_id: &str) -> bool {
+    use bluecaster_core::port_cycle::{Outcome, recover};
+    // As while the helper runs: arrivals are reported once it is over
+    let _running = Run::begin();
+    let outcome = recover(instance_id, &|| false);
+    let runs = outcome == Outcome::Back && win_sys::driver::driver_state(instance_id).is_ok_and(|s| runs_on_own(&s));
+    tracing::info!(
+        "driver: repair: USB port reset through BlueCaster's own driver: {outcome:?}{}",
+        if runs { "" } else { ", the helper's steps follow" }
+    );
+    runs
+}
+
+/// The adapter runs on BlueCaster's own driver, with nothing left to do
+fn runs_on_own(s: &win_sys::driver::DriverState) -> bool {
+    s.present
+        && s.kind == win_sys::driver::DriverKind::OwnDriver
+        && s.problem_code.is_none()
+        && s.status.started
+        && !s.status.need_restart
+}
+
+/// Whether adapter.repair may update the own driver of an adapter on
+/// `driver`: what an assignment by it needs, an adapter that is on it, and
+/// a package to update to (`shipped`)
+fn update_allowed(
+    settings: &bluecaster_core::settings::Settings,
+    driver: ipc::DriverKind,
+    shipped: Option<win_sys::driver::DriverVer>,
+) -> Result<win_sys::driver::DriverVer, ErrorInfo> {
+    method_allowed(settings, ipc::BindingMethod::Driver)?;
+    if driver != ipc::DriverKind::OwnDriver {
+        return Err(err("adapter.driver_failed", "error.driver_failed"));
+    }
+    shipped.ok_or_else(|| err("adapter.driver_package_missing", "error.driver_package_missing"))
+}
+
+/// The message for a failed update of the own driver, from the helper's
+/// exit code and result. Not [`assign_error`]'s: those advise on WinUSB
+/// and Zadig.
+fn update_error(code: u32, result: &Value) -> ErrorInfo {
+    let text = |k: &str| result.pointer(&format!("/error/{k}")).and_then(Value::as_str);
+    let policy =
+        result.pointer("/error/win32").and_then(Value::as_u64).is_some_and(|c| INSTALL_NOT_ALLOWED.contains(&c));
+    match code {
+        4 => err("adapter.device_gone", "error.adapter_gone"),
+        5 if result.get("reboot_required").and_then(Value::as_bool) == Some(true) => {
+            err("adapter.repair_failed", "error.adapter_replug")
+        }
+        1 if text("kind") == Some("driver_package_missing") => {
+            err("adapter.driver_package_missing", "error.driver_package_missing")
+        }
+        1 if text("rollback") == Some("failed") => err("adapter.driver_failed", "error.driver_rollback_failed"),
+        1 if policy => err("adapter.driver_failed", "error.driver_policy_blocked"),
+        _ => err("adapter.driver_failed", "error.driver_failed"),
+    }
+}
+
+/// adapter.repair's update_driver: the package this BlueCaster ships onto
+/// an adapter with an older one. The adapter's assignment record stays: it
+/// names the driver to restore.
+fn update(state: &Arc<CoreState>, adapter: &ipc::AdapterInfo) -> Result<Value, ErrorInfo> {
+    let shipped = bluecaster_core::driver_packages::shipped_own_driver();
+    let shipped = update_allowed(&state.service.settings(), adapter.driver, shipped)?;
+    let installed = win_sys::driver::driver_state(&adapter.instance_id)
+        .ok()
+        .and_then(|s| win_sys::driver::DriverVer::of_device(&s.driver));
+    let list = |state: &Arc<CoreState>| serde_json::to_value(state.refresh_adapters()).unwrap_or(Value::Null);
+    if !win_sys::driver::is_update(Some(shipped), installed) {
+        // Updated meanwhile: the list tells the rest
+        return Ok(list(state));
+    }
+    state.service.release_adapter();
+    let (code, result) = run(&state.config_dir(), &["update", &adapter.instance_id])?;
+    if code == 0 {
+        forget_repair(&adapter.instance_id);
+        let adapters = list(state);
+        state.driver_changed();
+        return Ok(adapters);
+    }
+    let e = update_error(code, &result);
+    tracing::warn!("driver: the update failed (exit {code}): {}", e.message.key);
+    if e.message.key == "error.adapter_replug" {
+        set_repair_memo(&adapter.instance_id, Some(RepairMemo::Replug));
+    }
+    state.refresh_adapters();
+    state.driver_changed();
+    Err(with_filters(e, Some(adapter)))
 }
 
 /// adapter.repair's remove_packages: the confirmed generated packages out
@@ -710,8 +856,8 @@ pub fn compare_windows_keys(state: &Arc<CoreState>, adapter: &str) -> Result<Val
     if !state.service.settings().debug_mode {
         return Err(err("developer.off", "ipc.error.developer_only"));
     }
-    let radio = bt_host::parse_addr(adapter)
-        .map(|a| bt_host::addr_str(&a))
+    let radio = bt_api::parse_addr(adapter)
+        .map(|a| bt_api::addr_str(&a))
         .ok_or_else(|| err("device.invalid_address", "error.invalid_address_format"))?;
     let (code, result) = run(&state.config_dir(), &["windows-keys", &radio])?;
     if code != 0 || result.get("ok").and_then(Value::as_bool) != Some(true) {
@@ -725,12 +871,12 @@ pub fn compare_windows_keys(state: &Arc<CoreState>, adapter: &str) -> Result<Val
         .collect();
     let windows_le: KeyList = list("le_keys").iter().filter_map(le_entry).collect();
     let config = state.config_dir();
-    let entries = bt_host::link_keys::entries_for_adapter(
+    let entries = bt_store::link_keys::entries_for_adapter(
         &bluecaster_core::paths::link_keys_file(&config),
-        bt_host::parse_addr(&radio).as_ref(),
+        bt_api::parse_addr(&radio).as_ref(),
     );
     let ours_classic: KeyList =
-        entries.iter().map(|e| (bt_host::addr_str(&e.addr).to_uppercase(), hex(&e.key))).collect();
+        entries.iter().map(|e| (bt_api::addr_str(&e.addr).to_uppercase(), hex(&e.key))).collect();
     let le = stored_le_bonds(&config, &radio).map(|bonds| {
         let ours: KeyList = le_keys_for_windows(&bonds).iter().filter_map(le_entry).collect();
         count_keys(&ours, &windows_le)
@@ -811,7 +957,7 @@ pub fn restore(state: &Arc<CoreState>, instance_id: &str, remove_packages: &[Str
     }
     set_restore_left(instance_id, problem.as_ref().is_some_and(|p| p.code == "adapter.restore_generated"));
     if !packages.is_empty() {
-        bt_host::driver_package::recheck_soon();
+        bt_chips::driver_package::recheck_soon();
     }
     state.refresh_adapters();
     match code {
@@ -938,7 +1084,7 @@ mod tests {
     fn le_bonds_go_to_windows_in_its_order() {
         let mut ltk = [0u8; 16];
         ltk[0] = 0xAB; // most significant, as BTstack keeps it
-        let bond = bt_host::le_bond_file::StoredLeBond {
+        let bond = bt_store::le_bond_file::StoredLeBond {
             addr_type: 1,
             addr: [0xC0, 0x11, 0x22, 0x33, 0x44, 0x55],
             irk: [0; 16],
@@ -1009,6 +1155,7 @@ mod tests {
 
     #[test]
     fn the_own_driver_needs_developer_mode_and_the_confirmation() {
+        crate::os::install();
         use bluecaster_core::settings::Settings;
         let code = |s: &Settings, m| method_allowed(s, m).err().map(|e| e.code);
         let off = Settings::default();
@@ -1026,6 +1173,83 @@ mod tests {
             (method_arg(ipc::BindingMethod::Winusb), method_arg(ipc::BindingMethod::Driver)),
             ("winusb", "driver")
         );
+    }
+
+    #[test]
+    fn an_update_needs_what_an_assignment_needs() {
+        crate::os::install();
+        use bluecaster_core::settings::Settings;
+        let shipped = win_sys::driver::DriverVer::parse("12/22/2026,0.2.0.0");
+        let code = |s: &Settings, kind, shipped| update_allowed(s, kind, shipped).err().map(|e| e.code);
+        let own = ipc::DriverKind::OwnDriver;
+        let on = Settings { debug_mode: true, own_driver: true, ..Settings::default() };
+        assert_eq!(code(&on, own, shipped), None);
+        assert_eq!(code(&Settings::default(), own, shipped).as_deref(), Some("developer.off"));
+        let no_developer = Settings { debug_mode: false, ..on.clone() };
+        assert_eq!(code(&no_developer, own, shipped).as_deref(), Some("developer.off"));
+        let switch_off = Settings { own_driver: false, ..on.clone() };
+        assert_eq!(code(&switch_off, own, shipped).as_deref(), Some("adapter.own_driver_off"));
+        assert_eq!(code(&on, own, None).as_deref(), Some("adapter.driver_package_missing"));
+        // Only an adapter on the own driver
+        for kind in [ipc::DriverKind::Winusb, ipc::DriverKind::Bluetooth, ipc::DriverKind::None] {
+            assert_eq!(code(&on, kind, shipped).as_deref(), Some("adapter.driver_failed"));
+        }
+    }
+
+    #[test]
+    fn only_a_restart_on_the_own_driver_resets_the_port_without_the_helper() {
+        crate::os::install();
+        use bluecaster_core::settings::Settings;
+        use ipc::RepairAction;
+        let on = Settings { debug_mode: true, own_driver: true, ..Settings::default() };
+        let own = ipc::DriverKind::OwnDriver;
+        assert!(resets_port_itself(RepairAction::Restart, own, &on));
+        // WinUSB keeps the helper's steps alone
+        assert!(!resets_port_itself(RepairAction::Restart, ipc::DriverKind::Winusb, &on));
+        // A disabled adapter's driver does not run
+        assert!(!resets_port_itself(RepairAction::Enable, own, &on));
+        // The driver may not be used
+        assert!(!resets_port_itself(RepairAction::Restart, own, &Settings::default()));
+        assert!(!resets_port_itself(RepairAction::Restart, own, &Settings { debug_mode: false, ..on }));
+    }
+
+    #[test]
+    fn a_port_reset_that_leaves_something_to_do_is_no_repair() {
+        use win_sys::device_health::DevNodeStatus;
+        use win_sys::driver::{DriverInfo, DriverKind, DriverState};
+        let status = DevNodeStatus { present: true, started: true, driver_loaded: true, ..Default::default() };
+        let works = DriverState {
+            instance_id: "X".into(),
+            present: true,
+            kind: DriverKind::OwnDriver,
+            driver: DriverInfo::default(),
+            problem_code: None,
+            interface_guids: Vec::new(),
+            status,
+        };
+        assert!(runs_on_own(&works));
+        assert!(!runs_on_own(&DriverState { kind: DriverKind::WinUsb, ..works.clone() }));
+        assert!(!runs_on_own(&DriverState { problem_code: Some(10), ..works.clone() }));
+        let restart = DevNodeStatus { need_restart: true, ..status };
+        assert!(!runs_on_own(&DriverState { status: restart, ..works.clone() }));
+        let stopped = DevNodeStatus { started: false, ..status };
+        assert!(!runs_on_own(&DriverState { status: stopped, ..works }));
+    }
+
+    #[test]
+    fn a_failed_update_names_its_cause() {
+        let key = |code: u32, result: Value| update_error(code, &result).message.key;
+        assert_eq!(key(4, failure("device_not_found", Value::Null)), "error.adapter_gone");
+        assert_eq!(key(5, serde_json::json!({ "reboot_required": true })), "error.adapter_replug");
+        assert_eq!(key(5, serde_json::json!({ "reboot_required": false })), "error.driver_failed");
+        assert_eq!(key(1, failure("driver_package_missing", Value::Null)), "error.driver_package_missing");
+        let win32 =
+            |win32: u64, rollback: &str| failure("win32", serde_json::json!({ "win32": win32, "rollback": rollback }));
+        assert_eq!(key(1, win32(5, "failed")), "error.driver_rollback_failed");
+        assert_eq!(key(1, win32(0xE000_0248, "not_needed")), "error.driver_policy_blocked");
+        // Never Zadig's advice: it is about WinUSB
+        assert_eq!(key(1, win32(5, "restored")), "error.driver_failed");
+        assert_eq!(key(1, failure("not_own_driver", Value::Null)), "error.driver_failed");
     }
 
     #[test]

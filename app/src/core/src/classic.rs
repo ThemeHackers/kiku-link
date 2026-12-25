@@ -21,6 +21,7 @@ use std::process::Child;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use bluecaster_core::adapter_registry::{Claim, Role, registry};
 use ipc::{
     ClassicConfig, ClassicDevice, ClassicStatus, ClientMessage, Method, PROTOCOL_VERSION, read_frame, write_frame,
 };
@@ -69,7 +70,7 @@ struct Inner {
     /// When it was started last
     spawned: Option<Instant>,
     /// The adapter it was started on
-    adapter: String,
+    claim: Option<Claim>,
     phase: Phase,
     detail: Option<String>,
     /// classic.start ran, no classic.stop since
@@ -78,7 +79,7 @@ struct Inner {
 
 /// The rear core and whether classic surround is on
 #[derive(Default)]
-pub struct Classic(Mutex<Inner>);
+pub struct Classic(Arc<Mutex<Inner>>);
 
 /// The rear core's settings folder
 pub fn rear_dir(config: &Path) -> PathBuf {
@@ -94,11 +95,6 @@ pub fn rear_instance() -> String {
         v = v[v.len() - 32..].to_string();
     }
     v
-}
-
-fn rear_pipe() -> Result<String, String> {
-    let sid = win_sys::pipe::current_user_sid().map_err(|e| format!("user SID: {e}"))?;
-    Ok(format!(r"\\.\pipe\bluecaster-{sid}-{}", rear_instance()))
 }
 
 fn config_file(config: &Path) -> PathBuf {
@@ -180,7 +176,7 @@ impl Classic {
     pub fn wake(&self, config: &Path, adapter: &str) -> Result<(), String> {
         let mut g = self.lock();
         let alive = g.child.as_mut().is_some_and(|c| matches!(c.try_wait(), Ok(None)));
-        if alive && g.adapter.eq_ignore_ascii_case(adapter) {
+        if alive && g.claim.as_ref().is_some_and(|c| c.adapter().eq_ignore_ascii_case(adapter)) {
             return Ok(());
         }
         if !alive && g.spawned.is_some_and(|t| t.elapsed() < RESPAWN_AFTER) {
@@ -191,6 +187,7 @@ impl Classic {
             let _ = old.kill();
             let _ = old.wait();
         }
+        g.claim = None;
         let dir = rear_dir(config);
         if let Err(e) = prepare_rear_settings(&dir, adapter) {
             drop(g);
@@ -204,11 +201,8 @@ impl Classic {
             .env("BLUECASTER_CLASSIC_PART", "rear")
             .env(PARENT_VAR, std::process::id().to_string())
             .env_remove("BLUECASTER_UI_IDENTIFIER");
-        {
-            use std::os::windows::process::CommandExt;
-            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-            cmd.creation_flags(CREATE_NO_WINDOW);
-        }
+        crate::system::no_window(&mut cmd);
+        let claim = registry().claim(Role::ClassicRear, adapter);
         match cmd.spawn() {
             Ok(c) => {
                 tracing::info!(
@@ -216,9 +210,10 @@ impl Classic {
                     c.id(),
                     rear_instance()
                 );
+                self.release_when_ended(c.id());
                 g.child = Some(c);
                 g.spawned = Some(Instant::now());
-                g.adapter = adapter.to_string();
+                g.claim = Some(claim);
                 g.phase = Phase::Starting;
                 g.detail = None;
                 Ok(())
@@ -228,6 +223,25 @@ impl Classic {
                 Err(self.fail(format!("not started: {e}")))
             }
         }
+    }
+
+    /// The adapter of the rear core `pid` is free once that core ended by
+    /// itself, also while nobody asks for its state
+    fn release_when_ended(&self, pid: u32) {
+        let inner = Arc::downgrade(&self.0);
+        let _ = std::thread::Builder::new().name("classic-rear-end".into()).spawn(move || {
+            loop {
+                std::thread::sleep(Duration::from_secs(1));
+                let Some(inner) = inner.upgrade() else { return };
+                let mut g = inner.lock().unwrap_or_else(|e| e.into_inner());
+                // Another one, or none: whoever ended this one released it
+                let Some(c) = g.child.as_mut().filter(|c| c.id() == pid) else { return };
+                if !matches!(c.try_wait(), Ok(None)) {
+                    g.claim = None;
+                    return;
+                }
+            }
+        });
     }
 
     /// The rear core quits (Auracast's assistant needs the adapter back)
@@ -252,6 +266,7 @@ impl Classic {
             }
             let _ = c.wait();
         }
+        g.claim = None;
         g.phase = Phase::Off;
         g.detail = None;
         g.spawned = None;
@@ -261,9 +276,9 @@ impl Classic {
     pub async fn call(&self, method: Method) -> Result<Value, String> {
         let until = Instant::now() + RUN_WAIT;
         let busy_until = Instant::now() + BUSY_WAIT;
-        let name = rear_pipe()?;
+        let address = crate::system::core_address(&rear_dir(&bluecaster_core::paths::config_dir()), &rear_instance())?;
         let mut pipe = loop {
-            match win_sys::pipe_peer::open_client(&name) {
+            match crate::system::open_core(&address).await {
                 Ok(p) => break p,
                 Err(e) => {
                     // Every instance of its pipe taken (other calls at the
@@ -319,6 +334,9 @@ impl Classic {
         let alive = {
             let mut g = self.lock();
             let alive = g.child.as_mut().is_some_and(|c| matches!(c.try_wait(), Ok(None)));
+            if !alive {
+                g.claim = None;
+            }
             if !alive && matches!(g.phase, Phase::Up | Phase::Starting) {
                 g.phase = Phase::Failed;
                 g.detail = Some("the second adapter's core ended".into());
@@ -414,7 +432,7 @@ pub fn is_rear_core() -> bool {
 /// started it has ended
 pub fn watch_parent(state: &Arc<crate::state::CoreState>) {
     let Some(pid) = std::env::var(PARENT_VAR).ok().and_then(|v| v.trim().parse::<u32>().ok()) else { return };
-    let Some(watch) = win_sys::process::ProcessWatch::open(pid) else {
+    let Some(watch) = crate::system::process::ProcessWatch::open(pid) else {
         tracing::warn!("classic surround: the core that started this one ({pid}) is gone: quitting");
         state.quit();
         return;

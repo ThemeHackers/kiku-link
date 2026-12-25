@@ -1469,7 +1469,6 @@ pub fn error_panel(
             let (m, c) = (message_c.clone(), code.clone());
             ui::button(SharedString::from(format!("{id}-copy")), t("ui.error.copy"), ButtonKind::Subtle)
                 .icon(icon(IconName::Copy))
-                .tooltip(t("ui.error.copy_hint"))
                 .on_click(move |_, _, cx| copy_error(&m, c.as_deref(), cx))
         })
         .when(is_app_fault(&message.key, code.as_deref()), |d| {
@@ -1477,7 +1476,6 @@ pub fn error_panel(
             d.child(
                 ui::button(SharedString::from(format!("{id}-report")), t("ui.diag.report_github"), ButtonKind::Subtle)
                     .icon(icon(IconName::Open))
-                    .tooltip(t("ui.error.report_hint"))
                     .on_click(move |_, _, cx| report_error(&m, c.as_deref(), cx)),
             )
         });
@@ -1671,7 +1669,8 @@ fn winusb_go(a: AdapterInfo, mode: WinusbMode, on_close: OnWinusbClose, cx: &mut
 /// Opens the firmware folder (the shell creates it if it is not there yet)
 pub fn open_firmware_folder(cx: &mut App) {
     let Some(snap) = snap(cx) else { return };
-    host::open_folder(&format!("{}\\firmware", snap.config_dir), cx);
+    let folder = std::path::Path::new(&snap.config_dir).join("firmware");
+    host::open_folder(&folder.display().to_string(), cx);
 }
 
 /// The button that opens the firmware folder. None while the core runs as

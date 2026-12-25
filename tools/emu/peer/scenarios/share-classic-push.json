@@ -1,0 +1,11 @@
+{
+  "description": "Share with Windows: the stand-in for Windows sends files to a classic device",
+  "peers": ["device", "windows"],
+  "steps": [
+    {"peer": "device", "do": "serve", "save": "device"},
+    {"peer": "windows", "do": "push", "address": "${device.address}", "name": "photo.jpg", "type": "image/jpeg", "size": 400000, "timeout": 120, "save": "sent"},
+    {"peer": "device", "wait": "file_received", "match": {"name": "photo.jpg", "size": 400000, "sha256": "${sent.sha256}"}},
+    {"comment": "Over a second link", "peer": "windows", "do": "push", "address": "${device.address}", "name": "note.txt", "text": "a short one", "save": "note"},
+    {"peer": "device", "wait": "file_received", "match": {"name": "note.txt", "sha256": "${note.sha256}"}}
+  ]
+}

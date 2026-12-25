@@ -1,0 +1,26 @@
+# Lists, adds, removes and renames cables: a library for every program that
+# manages them, and a small command-line tool on top (../README.md, "Managing
+# cables"). User mode, no WDK.
+[package]
+name = "audio-cables"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0 OR MIT"
+publish = false
+description = "Manages the cables of BlueCaster's virtual audio driver"
+
+[[bin]]
+name = "audio-cable"
+path = "src/main.rs"
+
+[dependencies]
+audio-driver-proto = { path = "../../../crates/audio/audio-driver-proto" }
+windows = { version = "0.62.2", features = [
+    "Win32_Devices_DeviceAndDriverInstallation",
+    "Win32_Devices_Properties",
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Storage_FileSystem",
+    "Win32_System_IO",
+    "Win32_System_Registry",
+] }

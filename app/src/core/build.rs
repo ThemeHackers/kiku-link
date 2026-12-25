@@ -1,4 +1,4 @@
-//! Embeds the app icon (ID 101, also the tray icon; built by
+//! Windows: embeds the app icon (ID 101, also the tray icon; built by
 //! app/resources/make_icon.py), the manifest (per-monitor DPI awareness,
 //! Windows 10/11) and the version information. Its FileDescription is the
 //! name Windows heads the tray's notifications with: the app's own name, not
@@ -8,10 +8,23 @@
 //! Service and trimmed Windows images lack it, and a load-time import would
 //! keep the process from starting at all. win-sys::wlan checks for the DLL
 //! before its first call.
+//!
+//! Other systems: nothing. The resources are built on Windows only, where
+//! their compiler (a build dependency of Windows alone) is.
 
+#[cfg(windows)]
 include!("../../resources/version_rc.rs");
 
 fn main() {
+    println!("cargo:rerun-if-changed=build.rs");
+    if std::env::var_os("CARGO_CFG_WINDOWS").is_some() {
+        #[cfg(windows)]
+        windows_program();
+    }
+}
+
+#[cfg(windows)]
+fn windows_program() {
     if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
         println!("cargo:rustc-link-arg-bins=/DELAYLOAD:wlanapi.dll");
         println!("cargo:rustc-link-arg-bins=delayimp.lib");

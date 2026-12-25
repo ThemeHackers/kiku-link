@@ -88,11 +88,11 @@ Los valores de latencia son cifras típicas, no medidas con BlueCaster.
 
 | Modo | Qué envía BlueCaster | Caso de uso |
 |:-----|:------------|:---------|
-| **Dispositivo predeterminado** | Todo el sonido del dispositivo de reproducción predeterminado | Configuración sencilla: todos los sonidos van a los auriculares |
+| **Dispositivo predeterminado** | Todo el sonido del dispositivo de reproducción predeterminado | Configuración sencilla. El sonido también se sigue oyendo por los altavoces del PC |
 | **Dispositivo virtual** | Un dispositivo de audio virtual como VB-CABLE o VoiceMeeter | Enviar algunas aplicaciones a Bluetooth y dejar el resto en los altavoces |
 | **Aplicación** | El sonido de una aplicación (Windows 11 / Windows 10 2004+) | Una aplicación, o la salida de una aplicación de ecualizador |
 
-Con **Dispositivo predeterminado**, el sonido también se sigue oyendo por los altavoces del PC. Consulte [Modos de captura](usage#capture-modes).
+Consulte [Modos de captura](usage#capture-modes).
 
 ## Funciones
 
@@ -117,17 +117,15 @@ config:
     rankSpacing: 30
 ---
 flowchart TD
-    s1["Loopback del sistema"]
+    s1["Dispositivo predeterminado"]
     s2["Dispositivo virtual"]
-    s3["Aplicación (loopback de proceso)"]
-    s1 & s2 & s3 --> cap["Captura de loopback WASAPI (PCM)"]
-    cap --> enc["Codificador de audio:<br>LDAC / familia aptX / LHDC V5 / Opus / AAC / SBC"]
-    enc --> bt["BTstack: A2DP Source → AVDTP → L2CAP → HCI"]
-    bt --> usb["WinUSB → adaptador Bluetooth USB"]
-    usb -.-> hp["Auriculares"]
+    s3["Aplicación"]
+    s1 & s2 & s3 --> app["BlueCaster: captura el sonido y<br>lo codifica (LDAC, LHDC V5, aptX, ...)"]
+    app -->|WinUSB| ad["Adaptador Bluetooth USB"]
+    ad -. Bluetooth .-> hp["Auriculares"]
 ```
 
-BlueCaster prescinde de la pila Bluetooth de Windows: [BTstack](https://github.com/bluekitchen/btstack) controla el adaptador USB directamente a través de WinUSB. Cerrar la ventana no detiene el audio ([Arquitectura](architecture)).
+BlueCaster prescinde de la pila Bluetooth de Windows: [BTstack](https://github.com/bluekitchen/btstack) controla el adaptador USB directamente a través de WinUSB. De forma predeterminada, el audio continúa al cerrar la ventana ([Arquitectura](architecture)).
 
 ## Más información
 

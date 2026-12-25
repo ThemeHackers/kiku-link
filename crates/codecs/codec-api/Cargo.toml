@@ -1,0 +1,17 @@
+[package]
+name = "codec-api"
+description = "The encoder contract of BlueCaster's codecs: the Encoder trait, its configuration, PCM and error types, and the ABR stall memory more than one codec uses; no encoder"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+# CodecKind and Quality (re-exported), the SBC setup types in PeerParams and
+# EncoderDetails
+a2dp-caps.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+
+[lints]
+workspace = true

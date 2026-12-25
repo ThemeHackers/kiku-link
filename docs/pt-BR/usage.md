@@ -18,25 +18,22 @@ nav_order: 2
 
 ## A janela
 
-A janela mostra seus dispositivos e permite escolher os codecs e as configurações de cada um. Inicie o **BlueCaster** pelo menu Iniciar ou execute `bluecaster.exe`.
+Inicie o **BlueCaster** pelo menu Iniciar ou execute `bluecaster.exe`.
 
-- O menu à esquerda lista as telas: Início, Codecs, Dispositivos de áudio, Adaptadores, Diagnóstico, Configurações e Sobre. Em uma janela estreita, o menu mostra apenas ícones.
-- O modo de desenvolvedor adiciona mais telas (consulte [Opções avançadas e modo de desenvolvedor](advanced)).
+O modo de desenvolvedor adiciona mais telas (consulte [Opções avançadas e modo de desenvolvedor](advanced)).
 
 {: .note }
-Fechar a janela não interrompe a transmissão. A janela é apenas uma interface do `bluecaster-core.exe`, que continua em execução em segundo plano (consulte [Ícone e janela da área de notificação](#tray)).
+Por padrão, ao fechar a janela, o BlueCaster continua na área de notificação e a transmissão não para (consulte [Minimizar e fechar](#tray-minimize)). A janela é apenas uma interface do `bluecaster-core.exe`.
 
 ### Início {#home}
 
-A tela Início mostra um cartão para cada dispositivo de áudio salvo, com o estado e a bateria. O cartão do dispositivo conectado traz também os controles de que você precisa enquanto ouve.
+A tela Início mostra um cartão para cada dispositivo de áudio salvo, com o estado e a bateria.
 
 - **Conectar** / **Desconectar**: só um dispositivo pode ficar conectado por vez. Clicar em **Conectar** em outro dispositivo muda para esse dispositivo.
 - **Volume**: o volume dos fones de ouvido (consulte [Volume](#volume)). Clique no alto-falante para ativar ou desativar o som.
-- **Codec**: o codec em uso e a taxa de bits, em uma lista.
-  - Use a lista para trocar de codec rapidamente, por exemplo entre um codec para jogos e outro para música. O dispositivo se reconecta com o novo codec.
+- **Codec**: troque de codec rapidamente, por exemplo entre um para jogos e outro para música. O dispositivo se reconecta com o novo codec.
   - Escolher um codec desativa a seleção automática. Para ativá-la de novo, use a tela Codecs.
   - Se o codec em uso não for o que você escolheu, a linha do codec mostra brevemente o motivo, por exemplo **aptX Adaptive (Opus não é compatível)**. Depois, um sinal de aviso continua na linha. Passe o mouse sobre o sinal para ver o motivo.
-- **Qualidade da conexão**: um pequeno gráfico enquanto o dispositivo transmite.
 - **Configurações dos fones** (experimental; só no modo de desenvolvedor até ser testado com fones reais): as configurações do seu modelo aparecem alguns segundos após o início da transmissão.
   - A bateria de cada fone e do estojo.
   - Botões abaixo do ícone de fone de ouvido (também na barra lateral e na janela da área de notificação):
@@ -47,19 +44,14 @@ A tela Início mostra um cartão para cada dispositivo de áudio salvo, com o es
   - O BlueCaster consegue reconhecer fones da SoundPEATS, EarFun, UGREEN, 1MORE, Moondrop, Technics, Shokz, Baseus e Haylou pela forma como respondem. Se o controle de ruído não aparecer, escolha **Sempre** para o fabricante em [Fabricantes](advanced#developer-vendors) e reconecte os fones.
   - O BlueCaster encontra os fones QCY pelo Bluetooth LE, por isso o LE Audio ou os aparelhos auditivos precisam estar ativados.
   - Quando outro aplicativo deste PC controla os fones por meio do BlueCaster, essas configurações mostram os valores definidos nesse aplicativo. Para alterá-los, use esse aplicativo. O BlueCaster volta a assumir o controle quando esse aplicativo é fechado.
-- **Erros** mostram a causa e, quando existe, um botão que resolve o problema (**Substituir pelo driver WinUSB**, **Reiniciar Bluetooth**, **Tentar novamente**, ...).
-- **Avisos** acima dos cartões, exibidos até você fechá-los: outro adaptador Bluetooth está ativo no Windows, ou fones OPPO ativaram o Hi-Res (consulte [OPPO Hi-Res](#oppo-hi-res)).
-
-A barra lateral mostra as mesmas informações de todos os dispositivos, em todas as telas. A janela da área de notificação mostra essas informações para o dispositivo conectado.
 
 ### Codecs {#codecs}
 
-A tela Codecs define qual codec cada dispositivo usa e como. Os valores padrão oferecem o melhor som: para a maioria dos dispositivos, basta deixar em **Automático**.
+Os valores padrão oferecem o melhor som: para a maioria dos dispositivos, basta deixar em **Automático**.
 
 #### Cartões de codec {#codec-cards}
 
 - Cada dispositivo de áudio salvo tem sua própria seção de cartões de codec, da maior para a menor qualidade de som, a menos que você mude a ordem.
-- Cada cartão tem três barras: qualidade de som, baixa latência e estabilidade.
 - **Mostrar apenas codecs compatíveis** (ativado por padrão) oculta os codecs que o dispositivo não ofereceu na última conexão. Desative a opção para ver também os cartões marcados como **Incompatível**.
 - Um dispositivo que nunca se conectou (por exemplo, um dispositivo importado do Windows) mostra apenas **SBC**, que todo dispositivo de áudio Bluetooth tem, mais o codec escolhido para ele, se houver.
 - Fones Huawei e Honor mantêm o cartão **LDAC**, marcado como **Não confirmado**, até anunciarem o LDAC. Esses fones podem anunciar o LDAC só depois que você o escolhe.
@@ -72,17 +64,14 @@ A tela Codecs define qual codec cada dispositivo usa e como. Os valores padrão 
 
 - Cada dispositivo usa o codec de maior qualidade que suporta, nesta ordem: LHDC V5 > LDAC > aptX Adaptive > Opus > aptX HD > aptX > aptX LL > AAC > SBC XQ > SBC.
 - A seleção automática usa as configurações padrão: qualidade alta, 24 bits quando o codec suporta e 48 kHz (ou outra taxa que o dispositivo anuncia, começando por 44,1 kHz).
-- O codec em uso, ou o que a seleção automática vai escolher, fica destacado.
-- Ao clicar em um cartão, o BlueCaster pergunta se você quer desativar a seleção automática. Você ainda pode arrastar os cartões (consulte [Ordem dos codecs](#codec-order)).
 - Enquanto a seleção automática está ativada, o BlueCaster guarda o codec escolhido de cada dispositivo para depois.
 
 #### Escolher um codec {#choosing-a-codec}
 
 Com a seleção automática desativada, clique em um cartão para escolher o codec desse dispositivo.
 
-- A escolha é salva na hora, e um dispositivo que está transmitindo se reconecta com o novo codec. A próxima escolha aguarda até o dispositivo terminar de se reconectar.
+- Um dispositivo que está transmitindo se reconecta com o novo codec. A próxima escolha aguarda até o dispositivo terminar de se reconectar.
 - Você também pode escolher um cartão que o dispositivo não suporta. Se o dispositivo recusar o codec, a conexão é interrompida com um erro. Escolha outro cartão ou ative a seleção automática.
-- Quando o codec interrompe uma conexão, a tela Início, a barra lateral e a área de notificação mostram a causa em poucas palavras, por exemplo *LDAC não é compatível*.
 - Se o dispositivo deixar de oferecer um codec que você escolheu (por exemplo, porque os fones mudaram para outro codec), o BlueCaster usa o primeiro cartão compatível na ordem do dispositivo (consulte [Codec escolhido não oferecido](#codec-fallback)).
 
 #### Ordem dos codecs {#codec-order}
@@ -90,13 +79,12 @@ Com a seleção automática desativada, clique em um cartão para escolher o cod
 - Arraste os cartões de um dispositivo para colocar os codecs na ordem que preferir. Com a seleção automática desativada, você também pode pressionar Alt com uma tecla de seta sobre um cartão.
 - O BlueCaster usa o primeiro cartão compatível na seleção automática, para um dispositivo que ainda não tem codec escolhido, e no lugar de um codec escolhido que o dispositivo não suporta.
 - O BlueCaster só usa o FastStream quando você o escolhe, seja qual for a posição do cartão.
-- **Redefinir ordem dos codecs** volta à ordem padrão.
 
 #### Configurações de cada codec {#codec-settings}
 
 O botão **...** em um cartão abre as configurações desse codec. A seleção automática nunca usa essas configurações.
 
-- As alterações entram em vigor na hora. Para o codec em uso, o dispositivo se reconecta, exceto em uma alteração de **Bitpool**.
+- Alterar uma configuração do codec em uso reconecta o dispositivo. Só o **Bitpool** muda sem reconexão.
 - Cada codec mantém suas próprias configurações. O aptX Adaptive e o aptX Adaptive LL também mantêm configurações separadas.
 - As configurações mostram apenas o que o codec suporta e o que o dispositivo anunciou. Desative **Mostrar apenas opções compatíveis com *dispositivo*** para ver tudo, marcado como *(incompatível)*. O dispositivo pode recusar essas opções extras. Quando você ativa a opção de novo, tudo o que o dispositivo não anunciou volta para Automático.
   - Com a opção desativada, o bitpool do SBC e do SBC XQ vai até 250 em vez de 53. Assim você pode testar como o dispositivo lida com taxas de bits altas. Se um quadro SBC não couber em um pacote de mídia, o BlueCaster reduz o bitpool até que ele caiba. Aumentar o bitpool acima de 53 pode fazer o dispositivo se reconectar.
@@ -118,10 +106,7 @@ O botão **...** em um cartão abre as configurações desse codec. A seleção 
 
 As taxas de bits do AAC e do LHDC V5 ficam dentro do máximo que o dispositivo anuncia.
 
-**Baixa latência** do LHDC V5:
-
-- O som chega mais cedo aos fones de ouvido.
-- Com o ABR desativado, a taxa de bits diminui em etapas enquanto a conexão não dá conta (1000, 900 e depois 500 kbps) e volta a subir após um minuto sem problemas.
+**Baixa latência** do LHDC V5: com o ABR desativado, a taxa de bits diminui em etapas enquanto a conexão não dá conta (1000, 900 e depois 500 kbps) e volta a subir após um minuto sem problemas.
 
 O modo de desenvolvedor adiciona mais opções de codec, como a configuração dos quadros do SBC (consulte [Opções de codec](advanced#developer-codec-options)).
 
@@ -139,13 +124,10 @@ Enquanto o microfone de um dispositivo clássico está aberto, os cartões mostr
 
 - Com a **seleção automática**, a conexão de chamada escolhe o melhor codec que os dois lados suportam.
 - Com a seleção automática desativada, clique em um cartão para escolher o codec de chamada. Se os fones não suportarem esse codec, o BlueCaster usa o próximo abaixo dele.
-- Quando o microfone é fechado, os cartões de música voltam.
 
 Enquanto o microfone de um dispositivo LE Audio está aberto, aparece um cartão **Microfone** (LC3, mono). Com a seleção automática desativada, o botão **...** desse cartão define a taxa de amostragem do microfone. Mudar a taxa reconecta o dispositivo.
 
 ### Dispositivos de áudio {#audio-devices}
-
-A tela Dispositivos de áudio lista os fones de ouvido e alto-falantes para os quais o BlueCaster pode transmitir, cada um com suas próprias configurações.
 
 #### Adicionar um dispositivo {#adding-a-device}
 
@@ -160,17 +142,10 @@ A tela Dispositivos de áudio lista os fones de ouvido e alto-falantes para os q
 {: .warning }
 Remover um dispositivo também exclui as configurações e o pareamento dele. O dispositivo precisa ser pareado de novo antes de poder se conectar.
 
-#### Configurações do dispositivo {#device-settings}
-
-| Configuração | O que faz |
-|:-------------|:----------|
-| **Fonte de saída** | O áudio que o BlueCaster envia ao dispositivo (consulte [Fonte de saída](#output-source)) |
-| **Equalizador** | Um equalizador paramétrico para este dispositivo (consulte [Equalizador](#equalizer)) |
-| **Fonte de entrada** | O microfone dos fones de ouvido (consulte [Fonte de entrada](#input-source)) |
-
 #### Fonte de saída {#output-source}
 
-- Escolha **Padrão do Windows** (o padrão para um dispositivo novo), um dispositivo de saída em **Dispositivos de som**, um dispositivo virtual ou um aplicativo (consulte [Modos de captura](#capture-modes)).
+- Escolha **Padrão do Windows**, um dispositivo de saída em **Dispositivos de som**, um dispositivo virtual ou um aplicativo (consulte [Modos de captura](#capture-modes)).
+- A fonte inicial de um dispositivo novo depende dos cabos instalados (consulte [Cabos para o microfone](#microphone-cables)).
 - Ao lado da lista aparece o formato em que o Windows mixa o dispositivo capturado. O formato fica âmbar quando os fones transmitem em outro formato. A transmissão continua funcionando, com conversão.
 
 #### Fonte de entrada {#input-source}
@@ -180,11 +155,7 @@ A **Fonte de entrada** envia o microfone dos fones de ouvido ao Windows para cha
 - O BlueCaster reproduz o microfone em um cabo de áudio virtual, como o VB-CABLE.
 - A lista identifica cada cabo pelo lado em que os aplicativos gravam (*CABLE Output* no VB-CABLE). Escolha esse lado como microfone nos seus aplicativos.
 - Enquanto o dispositivo está conectado, esse cabo é o microfone padrão do Windows. O microfone padrão anterior volta quando o dispositivo se desconecta.
-
-| Modo | O que faz |
-|:-----|:----------|
-| **Desativado** | O microfone fica desativado |
-| **Automático** | Abre o microfone apenas enquanto um aplicativo grava a partir dele, para que a reprodução mantenha a qualidade total no restante do tempo |
+- **Automático**: abre o microfone apenas enquanto um aplicativo grava a partir dele, para que a reprodução mantenha a qualidade total no restante do tempo.
 
 **Desativado** e o botão de microfone na tela Início e na janela da área de notificação são a mesma configuração. O botão restaura o modo anterior.
 
@@ -200,35 +171,49 @@ O botão de microfone ao lado da linha:
 
 | Botão | Significado |
 |:------|:------------|
-| Riscado | O microfone está desativado |
 | Tracejado | O modo Automático aguarda um aplicativo |
 | Sinal de aviso | Não foi possível abrir o microfone. Passe o mouse sobre o botão para ver o motivo |
 
 #### Ajustes do microfone {#microphone-adjustments}
 
-**Ajustes do microfone**, na parte inferior, processa o microfone antes que o áudio chegue aos aplicativos. As alterações são aplicadas na hora.
+**Ajustes do microfone**, na parte inferior, processa o microfone antes que o áudio chegue aos aplicativos.
 
 | Controle | O que faz |
 |:---------|:----------|
-| **Usar ajustes do microfone** | Ativa ou desativa todos os ajustes |
 | **Ganho** | De -12 a +24 dB. Um limitador evita que o microfone amplificado sature |
 | **Supressão de ruído** | Remove ruídos de fundo constantes, como um ventilador ou um zumbido. Adiciona cerca de 20 ms de atraso |
 | **Noise gate** | Silencia o microfone enquanto o som fica abaixo do nível escolhido |
-| **Compressor** | Equilibra o volume da sua voz: os trechos baixos ficam mais altos e os altos, mais baixos. Quanto maior o valor, mais forte o efeito |
+| **Compressor** | Equilibra o volume da sua voz: os trechos baixos ficam mais altos e os altos, mais baixos |
 
 O teste de **Microfone** em **Diagnóstico** grava o microfone do jeito que os aplicativos o ouvem.
 
 #### Cabos para o microfone {#microphone-cables}
 
-Se houver um cabo instalado, o microfone de um dispositivo novo é reproduzido nele: primeiro o VB-CABLE e, se ele não existir, o Hi-Fi Cable, a menos que o Hi-Fi Cable seja a **Fonte de saída** do dispositivo. Um dispositivo clássico começa em **Automático**. Um dispositivo LE Audio começa em **Desativado**, porque no LE Audio o modo **Automático** mantém o microfone aberto.
+Se houver um cabo instalado, o microfone de um dispositivo novo é reproduzido nele: primeiro o VB-CABLE e, se ele não existir, o Hi-Fi Cable, a menos que o Hi-Fi Cable seja a **Fonte de saída** do dispositivo. O microfone começa em **Automático**.
 
 | Cabos instalados | O som vem de | O microfone é reproduzido em |
 |:-----------------|:-------------|:-----------------------------|
 | Os dois | Hi-Fi Cable | VB-CABLE |
 | Um | O áudio de um monitor ou TV, se houver; caso contrário, a saída padrão do Windows | Esse cabo |
 | Nenhum, com áudio de monitor ou TV e uma placa de som | O monitor ou a TV | A placa de som, em **Desativado** |
+| Nenhum, nos demais casos | A saída padrão do Windows | – |
 
-- *CABLE Input* e *CABLE Output* são as duas pontas de um mesmo cabo. Por isso, usar uma fonte de saída virtual junto com o microfone exige dois cabos: o Hi-Fi Cable para o som e o VB-CABLE para o microfone (consulte [Cabos virtuais](#virtual-cables)).
+Um dispositivo que só tem LE Audio sempre começa com **Padrão do Windows**.
+
+*CABLE Input* e *CABLE Output* são as duas pontas de um mesmo cabo. Por isso, usar uma fonte de saída virtual junto com o microfone exige dois cabos (consulte [Cabos virtuais](#virtual-cables)):
+
+```mermaid
+---
+config:
+  flowchart:
+    wrappingWidth: 480
+    rankSpacing: 30
+---
+flowchart LR
+    apps["Aplicativos"] --> hifi["Hi-Fi Cable"] --> bc1["BlueCaster"] --> hp["Fones de ouvido"]
+    mic["Microfone<br>dos fones"] --> bc2["BlueCaster"] --> vb["VB-CABLE"] --> rec["Aplicativos que<br>usam o microfone"]
+```
+
 - Quando você instala um cabo depois, o BlueCaster reconfigura os dispositivos que ele configurou automaticamente. Uma fonte de saída ou um microfone que você escolheu continua como está.
 - A lista **Fonte de entrada** não mostra o cabo que o BlueCaster captura, e a lista **Fonte de saída** não mostra o cabo em que o microfone é reproduzido.
 
@@ -251,6 +236,8 @@ O **Equalizador** ajusta o som enviado a um dispositivo com até 16 pontos. O eq
 | Usar o teclado | Vá até um ponto com Tab. As teclas de seta movem o ponto (Shift: passos maiores), Page Up / Page Down mudam o Q e Delete remove o ponto |
 | Salvar os pontos em um arquivo | **Exportar**: formato do Equalizer APO, que o AutoEq e muitos outros aplicativos de equalização também usam |
 | Carregar pontos de um arquivo | **Importar**: substitui os pontos por um equalizador paramétrico do Equalizer APO ou do AutoEq (.txt), com até 16 filtros. O BlueCaster ajusta a pré-amplificação automaticamente |
+| Salvar os pontos como predefinição | Digite um nome em **Nome da predefinição** e clique em **Salvar predefinição**. Se já houver uma predefinição com esse nome, ela será substituída |
+| Trocar de predefinição | Escolha-a em **Predefinição**. As predefinições são as mesmas para todos os dispositivos |
 
 - As alterações são aplicadas enquanto o dispositivo transmite, sem reconectar.
 - Para evitar que os reforços saturem, o BlueCaster abaixa o nível de acordo com o maior reforço da curva. Por isso, aumentar uma banda deixa o restante mais baixo, em vez de deixar essa banda mais alta.
@@ -274,8 +261,6 @@ No modo de desenvolvedor, **Todos os dispositivos de áudio** também tem uma gu
 
 ### Diagnóstico
 
-A tela Diagnóstico mostra o desempenho da conexão e reúne o que um relatório de bug precisa.
-
 #### Guias e ferramentas {#diagnostics-tabs}
 
 | Guia ou ferramenta | O que mostra |
@@ -284,7 +269,7 @@ A tela Diagnóstico mostra o desempenho da conexão e reúne o que um relatório
 | **Rádio** | Quais dos 79 canais Bluetooth a conexão usa, com os canais Wi-Fi e dicas para uma conexão mais limpa (consulte [A guia Rádio](advanced#radio-tab)) |
 | **Detalhes do codec** | No modo de desenvolvedor, durante a transmissão: o payload de mídia e os quadros do codec, e o que o dispositivo anuncia ao lado do que está em uso |
 | **Microfone** | Testa o microfone do headset de um dispositivo clássico: **Gravar** grava até 10 segundos, e **Reproduzir** reproduz a gravação nos fones. Ainda não funciona com LE Audio |
-| **Fluxo de conexão** | As onze etapas da última tentativa de conexão, cada uma marcada como OK, Aviso ou Falha. **Copiar fluxo** copia o fluxo |
+| **Fluxo de conexão** | As onze etapas da última tentativa de conexão, cada uma marcada como OK, Aviso ou Falha |
 | **Registro** | O registro em tempo real, filtrado por nível, por texto ou pela tentativa atual. **Abrir pasta de registros** abre os arquivos de registro, que não ocultam nenhum dado |
 | **Iniciar captura HCI** | Grava o tráfego Bluetooth (consulte [Verificar o fluxo de mídia](advanced#verify-stream)) |
 | **Copiar diagnóstico** | Um resumo para um relatório de bug: versão, sistema operacional, adaptador, dispositivo de áudio, fluxo, avisos e o registro recente |
@@ -314,11 +299,8 @@ O BlueCaster também grava alguns dados o tempo todo, para que um problema que a
 
 ### Adaptadores
 
-A tela Adaptadores mostra seus adaptadores Bluetooth USB e configura o driver e o firmware de cada um.
-
 #### Lista de adaptadores {#adapter-list}
 
-- Cada adaptador mostra o chip, o endereço, o ID USB, a versão do Bluetooth, o **Driver** e o **Firmware**. A lista é atualizada quando você conecta ou desconecta um adaptador.
 - **Driver** mostra **Driver original** (o que o Windows ou o fabricante instalou) ou **WinUSB** (o que o BlueCaster usa).
 - A maioria dos adaptadores mostra o endereço e a versão do Bluetooth depois de serem usados pelo Bluetooth do Windows ou pelo BlueCaster. Os adaptadores Realtek mostram o endereço desde o início.
 
@@ -328,51 +310,47 @@ A tela Adaptadores mostra seus adaptadores Bluetooth USB e configura o driver e 
 - A restauração também copia para o Windows os pareamentos mais recentes do BlueCaster, para os dispositivos que o Windows tinha pareado por este adaptador. Assim, esses dispositivos se conectam no Windows sem precisar parear de novo.
 - **Chip Bluetooth** tem **Baixar firmware**, **Abrir página de download** e **Abrir pasta de firmware** (consulte [Firmware](setup#firmware)). Adaptadores de outros fabricantes mostram de onde vem o firmware, como **Do driver da MediaTek** ou **Desnecessário**.
 - Um adaptador Realtek cujo firmware vem do driver da Realtek para Windows mostra **Usar firmware personalizado**. **Usar firmware do driver** volta ao firmware do driver.
-- Quando o firmware vem do driver do fabricante para Windows, o campo **Firmware** mostra o nome do arquivo e a versão do driver.
 
 {: .note }
 **Limitação:** a restauração não copia as chaves LE para o Windows. Um dispositivo que o Windows usa por LE (LE Audio) precisa ser pareado de novo no Windows. O modo de desenvolvedor pode tentar copiar as chaves LE (consulte [Depuração](advanced#developer-debug)).
 
 #### Adaptadores que o BlueCaster não pode usar {#unsupported-adapters}
 
-Um adaptador que o BlueCaster não pode usar (alguns modelos MediaTek e Qualcomm) mantém o driver atual. Os botões de WinUSB e de firmware desse adaptador ficam desativados. Com **Ferramentas do chip e adaptadores incompatíveis** ativado em **Ferramentas > Escolher ferramentas**, você pode atribuir o WinUSB mesmo assim e ler os dados do chip para um relatório (consulte [Chip](advanced#developer-chip)).
+Um adaptador que o BlueCaster não pode usar (alguns modelos MediaTek, Qualcomm e Realtek) mantém o driver atual. Os botões de WinUSB e de firmware desse adaptador ficam desativados. Com **Ferramentas do chip e adaptadores incompatíveis** ativado em **Ferramentas > Escolher ferramentas**, você pode atribuir o WinUSB mesmo assim e ler os dados do chip para um relatório (consulte [Chip](advanced#developer-chip)).
 
 #### Bluetooth e Wi-Fi {#adapter-bluetooth-wifi}
 
 - **Evitar canais Wi-Fi**, na guia **Rádio**: Automático, Desativado ou Manual (consulte [Evitar canais Wi-Fi](#avoid-wifi)).
-- Abaixo disso, a guia **Rádio** mostra o mesmo mapa de canais de **Diagnóstico > Rádio** (consulte [A guia Rádio](advanced#radio-tab)).
 - **Pilha Bluetooth**: o estado do Bluetooth e o botão **Reiniciar Bluetooth**.
 
 #### Dois adaptadores {#two-adapters}
 
 - Quando dois adaptadores estão com o WinUSB, cada cartão mostra **Usar este adaptador**. O Bluetooth então reinicia nesse adaptador, e uma transmissão ativa se reconecta.
 - **Escolher automaticamente** volta ao primeiro adaptador encontrado.
-- O adaptador em uso aparece marcado como **Em uso**. Um adaptador escolhido que ainda não está em uso, por exemplo porque outro programa o está usando, aparece marcado como **Escolhido**.
+- Um adaptador escolhido que ainda não está em uso, por exemplo porque outro programa o está usando, aparece marcado como **Escolhido**.
 
 ### Configurações
 
 | Guia | Configurações |
 |:------|:--------------|
 | Geral | Aparência: Idioma, tema (Sistema / Claro / Escuro)<br>Inicialização: **Iniciar com o Windows** e **Iniciar na área de notificação** (consulte [Iniciar com o Windows](#autostart)), **Minimizar para a área de notificação** e **Abrir a janela da área de notificação a partir de** (consulte [Ícone e janela da área de notificação](#tray))<br>Notificações: **Notificar quando um dispositivo se conectar** (ativado por padrão); **Notificar quando a bateria estiver fraca**: **Abaixo de 20%** (o padrão), **Abaixo de 10%**, **Abaixo de 5%** ou **Nunca**, uma vez por conexão |
-| Atalhos | Atalhos para **Conectar ou desconectar**, **Mudar para o próximo dispositivo**, **Silenciar ou reativar o microfone** e **Redefinir atraso de áudio** (consulte [Atraso que aumenta](#growing-delay)). Em **Controle de ruído** há um atalho para cada modo dos fones com controle de ruído, além de **Próximo modo** e **Desativado**. Pressione o atalho de um modo uma vez para ativar esse modo e de novo para desativar o controle de ruído. **Próximo modo** muda para o próximo modo compatível com os fones. Esses atalhos aparecem no modo de desenvolvedor ou quando os fones conectados oferecem controle de ruído. Para definir um atalho, selecione o botão dele e pressione as teclas: Ctrl, Alt, Shift ou Win com uma letra, um número, F1 a F24, Espaço, uma tecla de seta, Insert, Delete, Home, End, Page Up, Page Down ou uma tecla do teclado numérico, exceto Enter. Os números e a tecla decimal do teclado numérico só funcionam com o Num Lock ativado. Os atalhos funcionam em todos os aplicativos, inclusive em jogos. Se outro aplicativo já usa um atalho, a linha desse atalho avisa. |
+| Atalhos | Atalhos para **Conectar ou desconectar**, **Mudar para o próximo dispositivo**, **Silenciar ou reativar o microfone** e **Redefinir atraso de áudio** (consulte [Atraso que aumenta](#growing-delay)). |
 | Atualizações | **Verificar atualizações**, **Verificar atualizações na inicialização**, **Incluir versões preliminares na busca por atualizações**, **Atualizar agora** (consulte [Atualizações](#updates)) |
 | Avançado | **Modo de desenvolvedor** (consulte [Recursos avançados e modo de desenvolvedor](advanced#developer-mode)), **Abrir pasta de configurações**, **Executar configuração**, **Fazer backup**, **Restaurar**, **Redefinir todas as configurações** |
 
-**Sair do BlueCaster** fica na parte inferior de todas as guias. A tela **Sobre** mostra a versão, as licenças e a caixa de diálogo dos cabos de áudio virtuais.
+- Os atalhos funcionam em todos os aplicativos, inclusive em jogos.
+- Para definir um atalho, selecione o botão dele e pressione as teclas: Ctrl, Alt, Shift ou Win com uma letra, um número, F1 a F24, Espaço, uma tecla de seta, Insert, Delete, Home, End, Page Up, Page Down ou uma tecla do teclado numérico, exceto Enter. Os números e a tecla decimal do teclado numérico só funcionam com o Num Lock ativado.
+- Em **Controle de ruído** há um atalho para cada modo dos fones com controle de ruído, além de **Próximo modo** e **Desativado**. Pressione o atalho de um modo uma vez para ativar esse modo e de novo para desativar o controle de ruído. **Próximo modo** muda para o próximo modo compatível com os fones. Esses atalhos aparecem no modo de desenvolvedor ou quando os fones conectados oferecem controle de ruído.
+
+A tela **Sobre** mostra a versão, as licenças e a caixa de diálogo dos cabos de áudio virtuais.
 
 ### Configuração inicial
 
 O **Assistente de configuração** abre na primeira inicialização, até você concluí-lo ou ignorá-lo uma vez. **Configurações > Avançado > Executar configuração** abre o assistente de novo. Consulte [Instalação](setup#first-run).
 
-1. Escolha o adaptador, o driver e o firmware. Os dispositivos que o Windows pareou por esse adaptador aparecem primeiro, porque esses dispositivos deixam de funcionar no Windows.
-2. Encontre seus dispositivos de áudio. **Conectar** salva um dispositivo com as melhores configurações para ele e o conecta. **Importar pareamentos do Windows** assume os dispositivos que o Windows pareou (consulte [Importar pareamentos do Windows](#import-pairings)). **Avançar** funciona mesmo sem um dispositivo.
-3. Defina as **Configurações gerais**: tema, **Iniciar com o Windows** e **Iniciar na área de notificação** (as duas vêm ativadas na primeira configuração), notificações e **Verificar atualizações na inicialização**.
-
 ## Ícone e janela da área de notificação {#tray}
 
-O BlueCaster continua em execução na área de notificação, com ou sem a janela aberta.
-
-- **Clique com o botão esquerdo** no ícone da área de notificação para abrir a janela da área de notificação: o dispositivo e o estado dele, **Conectar** / **Desconectar**, o volume, o seletor de dispositivos, o codec, a qualidade da conexão e **Abrir BlueCaster**. Pressione Esc ou clique fora dela para ocultá-la.
+- **Clique com o botão esquerdo** no ícone da área de notificação para abrir a janela da área de notificação.
 - **Clique com o botão direito** para abrir o menu: **Abrir BlueCaster**, os 10 primeiros dispositivos (clique em um para conectá-lo), os modos de **Controle de ruído** enquanto transmite para fones com controle de ruído, **Desconectar** e **Sair**.
 - No modo de desenvolvedor, ative **Desenvolvedor > Recursos > Mostrar o nível de bateria no ícone da área de notificação** para mostrar em número o nível de bateria do dispositivo que recebe a transmissão. Se o dispositivo não informar o nível de bateria, o ícone do BlueCaster continua.
 
@@ -394,10 +372,7 @@ O BlueCaster continua em execução na área de notificação, com ou sem a jane
 
 ## Iniciar com o Windows {#autostart}
 
-**Configurações > Geral > Iniciar com o Windows** inicia o BlueCaster quando você entra no Windows.
-
-- Com **Iniciar na área de notificação** ativado, só o ícone da área de notificação aparece.
-- Com **Iniciar na área de notificação** desativado (o padrão), a janela principal é aberta.
+Com **Configurações > Geral > Iniciar com o Windows** ativado, o BlueCaster inicia quando você entra no Windows e abre a janela principal. Se **Iniciar na área de notificação** também estiver ativado, só o ícone da área de notificação aparece. As duas opções ficam desativadas até que a [primeira configuração](setup#first-run) as ative.
 
 ## Pasta de configurações {#settings-folder}
 
@@ -418,9 +393,9 @@ Não execute o BlueCaster em duas instalações com a mesma pasta ao mesmo tempo
 
 **Configurações > Avançado > Backup** salva suas configurações, perfis, dispositivos salvos e arquivos de firmware em um único arquivo .zip.
 
-- **Fazer backup** pergunta onde salvar o arquivo. Ative **Incluir pareamentos** para guardar também os pareamentos dos seus fones. As chaves de pareamento continuam criptografadas, então só a mesma conta do Windows pode restaurá-las.
-- **Restaurar** abre um backup e mostra quando ele foi criado. A restauração substitui suas configurações e dispositivos salvos atuais e, se o backup tiver pareamentos, também os pareamentos. Os pareamentos que não estão no backup são mantidos. Não é possível restaurar um backup de uma versão mais recente do BlueCaster.
-- **Redefinir todas as configurações** remove suas configurações, perfis, dispositivos salvos e pareamentos. Será necessário parear seus fones novamente. Os arquivos de firmware, os logs e o driver do adaptador são mantidos. **Fazer backup antes** salva um backup antes da redefinição.
+- **Fazer backup**: ative **Incluir pareamentos** para guardar também os pareamentos dos seus fones. As chaves de pareamento continuam criptografadas, então só a mesma conta do Windows pode restaurá-las.
+- **Restaurar** substitui suas configurações e dispositivos salvos atuais e, se o backup tiver pareamentos, também os pareamentos. Os pareamentos que não estão no backup são mantidos. Não é possível restaurar um backup de uma versão mais recente do BlueCaster.
+- **Redefinir todas as configurações** remove suas configurações, perfis, dispositivos salvos e pareamentos. Será necessário parear seus fones novamente. Os arquivos de firmware, os logs e o driver do adaptador são mantidos.
 
 A transmissão é interrompida durante uma restauração ou redefinição, e o BlueCaster é reiniciado automaticamente. Os logs não fazem parte do backup.
 
@@ -439,7 +414,7 @@ A transmissão é interrompida durante uma restauração ou redefinição, e o B
 bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF
 ```
 
-Ctrl+C interrompe a transmissão. A CLI mostra o estado, o codec e a taxa de bits e, no final, os pacotes enviados e descartados.
+Ctrl+C interrompe a transmissão.
 
 ### Seleção de codec
 
@@ -545,7 +520,7 @@ O **Hi-Fi Cable** da VB-Audio é o recomendado para o som, porque é o que adici
 - Enquanto faltar um dos cabos, **Dispositivos de áudio** e a configuração inicial mostram um aviso. O link **Saiba mais** do aviso lista os dois cabos.
 - **Instalar**, no VB-CABLE, baixa o pacote do VB-CABLE da VB-Audio (1,3 MB) e o instala sem modificações. Se o cabo não aparecer, reinicie o Windows.
 - **Baixar**, no Hi-Fi Cable, abre a página da VB-Audio. O Hi-Fi Cable vem com o ASIO Bridge.
-- Um cabo instalado mostra **Desinstalar**. Se o cabo continuar na lista depois disso, reinicie o Windows.
+- Se um cabo continuar na lista depois de desinstalado, reinicie o Windows.
 
 {: .note }
 Os dois cabos são donationware da VB-Audio ([vb-cable.com](https://vb-cable.com/)), e as doações vão para a VB-Audio. Em empresas e outras organizações, a VB-Audio pede uma licença por instalação ([licenciamento](https://vb-audio.com/Services/licensing.htm)).
@@ -554,8 +529,7 @@ Os dois cabos são donationware da VB-Audio ([vb-cable.com](https://vb-cable.com
 
 Uma saída que você não usa, como o áudio HDMI de um monitor, pode substituir um cabo virtual.
 
-- O BlueCaster grava o que o dispositivo escolhido reproduz e torna esse dispositivo a saída padrão do Windows durante a transmissão.
-- Se o dispositivo não estiver disponível quando o BlueCaster se conectar (desconectado ou desativado), o BlueCaster envia o **Padrão do Windows** no lugar, e o status da conexão informa isso.
+Se o dispositivo não estiver disponível quando o BlueCaster se conectar (desconectado ou desativado), o BlueCaster envia o **Padrão do Windows** no lugar, e o status da conexão informa isso.
 
 {: .note }
 Com a taxa de amostragem em Automático, o BlueCaster pede 48 kHz ao Windows (ou outra taxa que os fones anunciam), e o Windows faz a reamostragem. Não é preciso mudar o **Formato Padrão** nas configurações de Som do Windows. Para usar LDAC em 96 kHz, escolha 96 kHz nas configurações do codec.
@@ -585,7 +559,6 @@ O modo aplicativo envia o áudio de um único aplicativo, por exemplo um player 
 - O aplicativo não precisa estar em execução. O BlueCaster começa a enviar o áudio assim que o aplicativo inicia e volta a capturá-lo depois que o aplicativo reinicia.
 - O aplicativo também continua tocando no próprio dispositivo de saída. Para ouvir apenas nos fones, silencie esse dispositivo de saída. Isso não afeta o que o BlueCaster captura.
 - O controle deslizante do aplicativo no Mixer de volume do Windows muda o nível enviado aos fones. O volume principal e as teclas de volume não mudam esse nível (com a **Sincronização de volume do Windows**, eles mudam o volume dos fones).
-- No Windows 10 anterior à versão 2004, a conexão mostra um erro pedindo que você escolha outra fonte de saída.
 
 {: .warning }
 Não silencie o aplicativo no Mixer de volume do Windows, ou os fones também vão receber silêncio.
@@ -597,7 +570,6 @@ Durante a transmissão, o controle deslizante **Volume** na tela Início e na ja
 - O controle deslizante requer o volume absoluto do AVRCP nos fones. Sem ele, o controle fica desativado.
 - No volume 0, o BlueCaster envia silêncio, porque muitos fones ainda tocam baixinho no volume mínimo.
 - Gire a roda do mouse sobre o controle deslizante para mudar o volume de 2% em 2%.
-- O controle deslizante acompanha os botões de volume e os controles por toque dos próprios fones.
 - O volume de cada dispositivo é salvo e restaurado quando o dispositivo se conecta.
 
 #### Sincronização de volume do Windows {#windows-volume-sync}
@@ -628,11 +600,24 @@ Os botões de reproduzir/pausar, próxima, anterior e parar dos fones controlam 
 
 Um aplicativo de efeitos para todo o sistema (um equalizador, um aprimorador de som, um aplicativo de som surround virtual, ...) costuma instalar o próprio dispositivo de saída virtual. A fonte de saída define se os fones recebem os efeitos:
 
-| Configuração | O que chega aos fones |
-|:-------------|:----------------------|
-| Dispositivo virtual: o dispositivo virtual do próprio aplicativo de efeitos | O áudio **antes** dos efeitos |
-| Aplicativo: o aplicativo de efeitos | O áudio **depois** dos efeitos (recomendado) |
-| Dispositivo virtual: o dispositivo de saída do aplicativo de efeitos (por exemplo, VB-CABLE definido como saída dele) | O áudio depois dos efeitos (para versões do Windows sem o modo aplicativo) |
+```mermaid
+---
+config:
+  flowchart:
+    wrappingWidth: 480
+    rankSpacing: 30
+---
+flowchart TD
+    apps["Aplicativos"] --> own["Dispositivo virtual do próprio<br>aplicativo de efeitos"]
+    own --> fx["Aplicativo de efeitos"]
+    fx --> out["Dispositivo de saída<br>do aplicativo de efeitos"]
+    own -.->|"Dispositivo virtual:<br>antes dos efeitos"| bc["BlueCaster"]
+    fx -.->|"Aplicativo:<br>depois dos efeitos<br>(recomendado)"| bc
+    out -.->|"Dispositivo virtual:<br>depois dos efeitos"| bc
+    bc --> hp["Fones de ouvido Bluetooth"]
+```
+
+Em versões do Windows sem o modo aplicativo, escolha o dispositivo de saída do aplicativo de efeitos, por exemplo o VB-CABLE definido como saída dele.
 
 - No modo aplicativo, o dispositivo de saída do aplicativo de efeitos serve apenas como destino. Para manter o PC em silêncio, escolha uma saída que ninguém escuta (por exemplo, o áudio HDMI de um monitor) ou silencie esse dispositivo. O dispositivo precisa estar ativado e conectado.
 - Se o dispositivo virtual do aplicativo de efeitos for a saída padrão do Windows, o volume desse dispositivo também reduz o que o aplicativo de efeitos recebe. Desative a **Sincronização de volume do Windows** e use o volume dos fones.
@@ -661,15 +646,12 @@ Para listar fones Bluetooth como dispositivo de saída do Windows, seria necess�
 
 O BlueCaster codifica três codecs aptX com a [libopenaptx](https://github.com/pali/libopenaptx). Para o aptX Adaptive, o BlueCaster usa o codificador do [AKS-Logic/aptx-adaptive-linux](https://github.com/AKS-Logic/aptx-adaptive-linux) (consulte [Codificador aptX Adaptive](advanced#aptx-adaptive-encoder)).
 
-{: .warning }
-**aptX HD e aptX Low Latency** passam nos testes de ida e volta de codificação/decodificação, mas ainda não foram verificados com fones reais.
-
 {: .note }
 **Só precisa do aptX clássico?** O Windows 10 já suporta o aptX clássico na pilha Bluetooth integrada, então o BlueCaster não é necessário para isso.
 
 | Codec | Vendor ID / Codec ID | Cabeçalho RTP | Status |
 |:------|:---------------------|:--------------|:-------|
-| aptX Adaptive | 0x000000D7 / 0x00AD | Sim | Compatível (265-427 kbps, 48 / 96 kHz, 24 bits) |
+| aptX Adaptive | 0x000000D7 / 0x00AD | Sim | Compatível (265-646 kbps, 48 / 96 kHz, 24 bits) |
 | aptX HD | 0x000000D7 / 0x0024 | Sim | Compatível (576 kbps, entrada de 24 bits) |
 | aptX | 0x0000004F / 0x0001 | Não | Compatível (352/384 kbps em 44,1/48 kHz) |
 | aptX Low Latency | 0x0000000A ou 0x000000D7 / 0x0002 | Não | Compatível (352 kbps) |
@@ -686,7 +668,7 @@ O aptX Adaptive foi confirmado com fones reais em 48 kHz e 96 kHz ([#86](https:/
 
 | Qualidade (**...** / `-q`) | Receptores R1 | Receptores R2 | Pacotes |
 |:---------------------------|:--------------|:--------------|:--------|
-| Alta (`hq`) | 427 kbps | 427 kbps | 12 ms, 656 bytes |
+| Alta (`hq`) | 427 kbps | 427 kbps (96 kHz: 646 kbps) | 12 ms (96 kHz: 8 ms), 656 bytes |
 | Baixa latência (`ll`) | 265 kbps | 270 kbps | 10 ms, 348 bytes |
 
 O **ABR** desce um nível (para Standard e depois para Mobile: R1 364 / 318 kbps, R2 270 / 204 kbps) enquanto 3 ou mais pacotes aguardam envio e volta a subir após ~3 s sem acúmulo. O modo Baixa latência não tem ABR.
@@ -705,8 +687,7 @@ Os fones anunciam cada codec separadamente, então o aptX Adaptive não pode rec
 | Aplicativo (**Codecs**, Automático desativado) | Conecta com o primeiro codec na ordem do dispositivo que os fones oferecem. O indicador do codec mostra brevemente qual codec está sendo usado no lugar e por quê |
 | CLI (`-c <codec>`) | Para com um erro ("Device does not support ..."). Adicione `--fallback` para recorrer a outro codec como o aplicativo faz, ou use `-c auto` |
 
-- Por exemplo, com o Opus escolhido e fones que oferecem aptX Adaptive, aptX, AAC e SBC, o BlueCaster usa o aptX Adaptive, não o aptX.
-- Se você escolheu um cartão quando os fones não o ofereciam, o BlueCaster pede esse codec mesmo assim, sem recorrer a outro. Se os fones recusarem, a conexão é interrompida com um erro.
+Por exemplo, com o Opus escolhido e fones que oferecem aptX Adaptive, aptX, AAC e SBC, o BlueCaster usa o aptX Adaptive, não o aptX.
 
 ```mermaid
 ---
@@ -738,8 +719,7 @@ Um codec pode estar ausente porque os fones também estão conectados a um celul
 
 ### Taxa de amostragem
 
-- aptX, aptX HD e aptX LL suportam apenas 44,1 kHz e 48 kHz.
-- O BlueCaster escolhe uma taxa que os fones anunciam, e o Windows faz a reamostragem da captura. Não é preciso mudar as configurações de Som do Windows para o aptX.
+aptX, aptX HD e aptX LL suportam apenas 44,1 kHz e 48 kHz.
 
 ### Verificar o que seus fones oferecem
 
@@ -818,7 +798,7 @@ O modo de desenvolvedor pode mudar quanto tempo um pacote pode esperar antes de 
 
 **Importar pareamentos do Windows**, na etapa de dispositivos da configuração inicial, assume os pareamentos que o Windows guardou para um adaptador antes de o adaptador mudar para o WinUSB. Assim, fones pareados com o Windows por esse adaptador se conectam ao BlueCaster sem precisar parear de novo.
 
-- O botão aparece quando o Windows pareou um dispositivo por esse adaptador e o BlueCaster ainda não salvou esse dispositivo. A lista mostra esses dispositivos, todos marcados.
+- O botão aparece quando o Windows pareou um dispositivo por esse adaptador e o BlueCaster ainda não salvou esse dispositivo.
 - O Windows pede permissão de administrador, porque só o sistema pode ler essas chaves.
 - Os fones importados são salvos com os nomes que o Windows conhece, prontos para conectar. As chaves LE também são importadas, para o LE Audio.
 - Um dispositivo para o qual o BlueCaster já tem uma chave mantém a própria chave.
@@ -832,7 +812,7 @@ As chaves de pareamento e os serviços que um dispositivo oferece ficam na etiqu
 O BlueCaster também pode transmitir para fones de ouvido LE Audio (LC3), com volume no headset, botões de mídia, os dois fones de um par e um modo de baixa latência para headsets de jogos.
 
 {: .warning }
-O LE Audio é **experimental**. Ele foi testado em um adaptador (MediaTek MT7925), com problemas conhecidos, e em um emulador Bluetooth. Use o áudio Bluetooth clássico para ouvir no dia a dia.
+O LE Audio é **experimental**. Ele funciona com alguns adaptadores, como os que usam o chip Realtek RTL8761C, Realtek RTL8922A ou MediaTek MT7922, mas ainda não é confiável com o MediaTek MT7925 (consulte [Hardware verificado](hardware#bluetooth-adapters)). Use o áudio Bluetooth clássico para ouvir no dia a dia.
 
 O que é necessário:
 
@@ -845,7 +825,7 @@ Como usar:
 1. Busque dispositivos em **Dispositivos de áudio**. Dispositivos LE Audio têm a etiqueta **LE Audio**, e um par de fones aparece como **Conjunto LE Audio**: escolha qualquer um dos dois fones. Fones que também suportam o áudio clássico aparecem uma única vez.
 2. Em **Codecs**, escolha **LC3** (o padrão) ou **LC3 LL**: quadros mais curtos, para headsets de jogos. Só é possível capturar dispositivos de som e dispositivos virtuais.
 3. A **Fonte de entrada** também envia o microfone dos fones ao PC.
-4. Em **Dispositivos de áudio**, **Trocar esquerdo e direito** inverte os canais. Para fones intra-auriculares, **Um fone em uso** define o que um fone reproduz enquanto o outro está no estojo: os dois canais mixados (o padrão), o canal esquerdo ou direito, ou o próprio lado.
+4. Em **Dispositivos de áudio**, **Trocar E/D** inverte os canais. Para fones intra-auriculares, **Apenas um fone** define o que um fone reproduz enquanto o outro está no estojo: os dois canais mixados (o padrão), o canal esquerdo ou direito, ou o próprio lado.
 
 Para fones que também suportam o áudio clássico, o cabeçalho do dispositivo na tela **Codecs** define como eles se conectam:
 
@@ -860,7 +840,7 @@ Para a linha de comando, consulte [Opções de LE Audio](advanced#le-audio-cli).
 
 O BlueCaster verifica se há novas versões no GitHub Releases no máximo uma vez por dia (**Configurações > Atualizações > Verificar atualizações na inicialização**). **Incluir versões preliminares na busca por atualizações** também oferece as versões beta.
 
-- Uma nova versão mostra uma caixa de diálogo com as novidades, **Atualizar agora** e **Mais tarde**. **Mais tarde** mantém a atualização em Configurações até a próxima versão sair.
+- **Mais tarde** mantém a atualização em Configurações até a próxima versão sair.
 - **Atualizar agora** baixa a atualização assinada. Se houver um dispositivo de áudio conectado, o BlueCaster espera até o dispositivo se desconectar. Depois, o BlueCaster instala a nova versão e reinicia automaticamente.
 - Uma cópia portátil mostra **Abrir página de download** no lugar.
 

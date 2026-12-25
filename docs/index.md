@@ -68,7 +68,7 @@ Latency values are typical figures, not measured with BlueCaster.
 {: .note }
 **Only need classic aptX?** Windows already supports classic aptX, so you don't need BlueCaster for it.
 
-### Codec notes
+### Codec notes {#codec-notes}
 
 | Codec | Notes |
 |:--|:--|
@@ -86,11 +86,11 @@ Latency values are typical figures, not measured with BlueCaster.
 
 | Mode | What BlueCaster sends | Use Case |
 |:-----|:------------|:---------|
-| **Default device** | All sound from the default playback device | Simple setup: every sound goes to the headphones |
+| **Default device** | All sound from the default playback device | Simple setup. The sound also keeps playing on the PC's speakers |
 | **Virtual Device** | A virtual audio device such as VB-CABLE or VoiceMeeter | Send some apps to Bluetooth and keep the rest on speakers |
 | **Application** | One app's sound (Windows 11 / Windows 10 2004+) | One app, or the output of an equalizer app |
 
-With **Default device**, the sound also keeps playing on the PC's speakers. See [Capture Modes](usage#capture-modes).
+See [Capture Modes](usage#capture-modes).
 
 ## Features
 
@@ -115,17 +115,15 @@ config:
     rankSpacing: 30
 ---
 flowchart TD
-    s1["System loopback"]
-    s2["Virtual device"]
-    s3["Application (process loopback)"]
-    s1 & s2 & s3 --> cap["WASAPI loopback capture (PCM)"]
-    cap --> enc["Audio encoder:<br>LDAC / aptX family / LHDC V5 / Opus / AAC / SBC"]
-    enc --> bt["BTstack: A2DP Source → AVDTP → L2CAP → HCI"]
-    bt --> usb["WinUSB → USB Bluetooth adapter"]
-    usb -.-> hp["Headphones"]
+    s1["Default device"]
+    s2["Virtual Device"]
+    s3["Application"]
+    s1 & s2 & s3 --> app["BlueCaster: captures the sound and<br>encodes it (LDAC, LHDC V5, aptX, ...)"]
+    app -->|WinUSB| ad["USB Bluetooth adapter"]
+    ad -. Bluetooth .-> hp["Headphones"]
 ```
 
-BlueCaster bypasses the Windows Bluetooth stack: [BTstack](https://github.com/bluekitchen/btstack) controls the USB adapter directly through WinUSB. Closing the window does not stop the audio ([Architecture](architecture)).
+BlueCaster bypasses the Windows Bluetooth stack: [BTstack](https://github.com/bluekitchen/btstack) controls the USB adapter directly through WinUSB. By default, the audio continues when you close the window ([Architecture](architecture)).
 
 ## More
 

@@ -1,0 +1,28 @@
+[package]
+name = "a2dp-caps"
+description = "A2DP codec identities and capability negotiation: CodecKind, codec information, the codec choice, developer overrides; no encoders"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+# Which encoders the program has (CodecKind::available, the local stream
+# endpoints). codec's features of the same names turn these on; a crate
+# that only reads codec information enables none, so it sees what the
+# program it is linked into has.
+aac = []
+aptx = []
+aptx-adaptive = []
+ldac = []
+lhdcv5 = []
+opus = []
+ssc = []
+
+[dependencies]
+serde.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+
+[lints]
+workspace = true

@@ -8,19 +8,29 @@ english_only: true
 # Chip bring-up and probing - developer note
 
 {: .note }
-**Status: the generic foundation is done (steps 1 to 4).** Loaders for MediaTek,
-Qualcomm and other chips are left to contributors who have the hardware. The
-procedure is in [Adding Chip Support](chip-support).
+**Status: the foundation is done (items 1 to 4 below), and the loaders in
+`bt-chips` use it.** Several of them have not run on hardware yet. The
+procedure for a new chip is in [Adding Chip Support](chip-support).
 
 BlueCaster drives the adapter directly, so every chip family that needs a firmware
 download needs its own loader.
 
-- **Have a loader**: Realtek (in BTstack), Broadcom PatchRAM, Intel (since #261).
-- **No loader, shown as unsupported**: MediaTek (MT7921 / MT7922) and Qualcomm (QCA61x4).
+| Loader | Chips | Run on real adapters |
+|:--|:--|:--|
+| `intel.rs` | Intel | Yes |
+| `mediatek.rs` | MediaTek MT79xx | MT7925 (#86), MT7921 (PR #432), MT7922 (#674, #983). Not confirmed: MT7927 (#692), MT7920, MT7902 |
+| `mediatek/mt7663.rs` | MediaTek MT7663 | No |
+| `qualcomm.rs` | Qualcomm QCA61x4, QCA9377, WCN6855, WCN785x | WCN785x (FastConnect 7800, #979). Not confirmed: the others |
+| `atheros.rs` | Qualcomm Atheros AR30xx | No |
+| `broadcom.rs` | Broadcom PatchRAM | The adapters work on their ROM firmware. The patch download has not run on hardware |
+| `realtek_btnic.rs` | Realtek RTL8922A, RTL8852BD, RTL8852BT | RTL8922A (#662, #686). Not confirmed: RTL8852BD (#374), RTL8852BT |
+| `realtek_common.rs` | The other Realtek chips, on BlueCaster's own Rust stack (Linux, macOS) | No |
+
+On Windows, BTstack loads the other Realtek chips. The chips that still have no
+loader are listed in [Adding Chip Support](chip-support).
 
 Anyone who wants to add a loader needs to see what the chip says, and the
-maintainers have no MediaTek or Qualcomm hardware. So BlueCaster provides the
-tools, not the vendor code:
+maintainers do not have every chip. So BlueCaster provides the tools:
 
 1. a **common loader interface**, so a new vendor is a state machine plus
    tests, not changes across the stack (#282);
@@ -38,26 +48,48 @@ tools, not the vendor code:
 |:--|:--|:--|
 | Raw mode: packets go to the app before `hci_init` | `Stack::raw_begin` / `raw_send` / `raw_end` (`btstack-sys`) | probe and loaders |
 | Raw packets in the HCI capture | `log_packet` in `btstack-sys/src/callbacks.rs` | probe and loader traffic in `.pklg` |
-| Flight recorder and diagnostic bundle | `bt-host/src/capture.rs`, `core/src/bundle.rs` | carry the probe reports |
+| Flight recorder and diagnostic bundle | `bt-hci/src/capture.rs`, `app/src/core/src/bundle.rs` | carry the probe reports |
 | Bootloader mode (events on bulk IN, no HCI Reset on close) | `hci-transport/src/usb.rs` | `Action::Bootloader` |
-| Vendor detection | `bt-host/src/chips.rs` (`ChipVendor`) | picks the loader |
+| Vendor detection | `bt-chips/src/chips.rs` (`ChipVendor`) | picks the loader |
 
 ## 1. Common loader interface
 
-A new loader implements one trait; the runner does all I/O.
+A new loader implements one trait, `ChipLoader`. The runner does all I/O.
+The trait and the loaders are in `bt-chips`, which has no Bluetooth stack in it. The runner is in `bt-host`.
+
+```mermaid
+sequenceDiagram
+    participant A as Adapter
+    participant R as Runner (bt-host)
+    participant L as ChipLoader
+    R->>L: start()
+    L-->>R: actions
+    loop Until Action::Done
+        alt The controller sends an event
+            A-->>R: HCI event
+            R->>L: on_event()
+        else The action was UsbControl
+            R->>A: control transfer
+            R->>L: on_control(), before the next action
+        else The loader's timer fires
+            R->>L: on_timeout()
+        end
+        L-->>R: actions
+        R->>A: commands
+    end
+```
 
 | Piece | Where | What it does |
 |:--|:--|:--|
-| `Action`, `Outcome`, `LoadError`, `ChipLoader` trait (`vendor`, `start`, `on_event`, `on_control`, `on_timeout`, `missing_file_hint`) | `bt-host/src/bringup.rs` | the interface |
-| `HostApp::start_loader` / `run_loader` | `app.rs` | carry out the actions for any loader |
-| `intel::Loader` | | implements the trait |
+| `Action`, `Outcome`, `LoadError`, `ChipLoader` trait (`vendor`, `start`, `on_event`, `on_control`, `on_timeout`, `missing_file_hint`, `missing_files`, `take_report`, `step`, `progress`) | `bt-chips/src/bringup.rs` | the interface |
+| `HostApp::start_loader` / `run_loader` | `bt-host/src/app.rs` | carry out the actions for any loader |
+| the loaders in the table above | `bt-chips/src/` | implement the trait |
 | `hci_command` / `parse_event` | `bringup.rs` | helpers |
 | simulated controller | `bringup/sim.rs` | runs a loader with the runner's rules (the timer, `UsbControl` before the next action), so loader tests need no driver of their own |
 | sample loader | `bringup/sample.rs` | a complete loader for a made-up chip, with tests against a simulated controller; compiled only for tests |
 
 ### USB control transfers
 
-- A loader does no I/O itself.
 - `Action::UsbControl` is the only action with an immediate result. The runner
   performs the transfer (`HciBackend::control`, nusb on the USB transport; H4
   refuses it) and passes the result to `on_control` before the next action.
@@ -69,7 +101,11 @@ A new loader implements one trait; the runner does all I/O.
 
 Support is decided per chip:
 
-- `chips::LOADER_CHIPS` lists the chips of an otherwise unsupported vendor that have a loader.
+- `chips::LOADER_CHIPS` lists the MediaTek and Qualcomm chips that have a loader,
+  by VID:PID. `chips::QUALCOMM_AR30XX` lists the AR30xx adapters. OEM vendor IDs
+  such as 0x13D3 (AzureWave) and 0x0489 (Foxconn) appear on modules of several
+  makers, so the vendor ID alone does not name the chip.
+- A Realtek chip in `REALTEK_OTHER_CHIPS` is supported only if it has built-in firmware.
 - `chip_supported` / `chip_support_tag` control:
   - the name tag
   - the adapter note (and with it WinUSB on the Adapters screen)
@@ -77,7 +113,7 @@ Support is decided per chip:
 
 ## 2. Chip probe
 
-`bt-host/src/probe.rs` is a `ChipLoader` that never writes to the chip.
+`bt-chips/src/probe.rs` is a `ChipLoader` that never writes to the chip.
 
 - It runs in place of HCI init (`BtHost::probe`) on any adapter with WinUSB,
   including vendors marked unsupported.
@@ -122,12 +158,12 @@ The probe sends no vendor commands:
 - **CLI**: `bluecaster-core --cli -u <adapter> --probe`
 - **Emulator**: add `--hci-tcp` (tools/emu).
 
-## 4. Tools in developer mode
+## 3. Tools in developer mode
 
 ### Report button
 
 After **Read chip info**, the adapter's card keeps the summary and opens a
-prefilled `chip_report.yml` issue (`chip_report_url` in `crates/ui-model/src/links.rs`).
+prefilled `chip_report.yml` issue (`chip_report_url` in `crates/app/ui-model/src/links.rs`).
 
 - The issue gets the summary, the version and the Windows build.
 - The report itself goes into the issue as a JSON block (`ProbeResult.report`).
@@ -136,7 +172,7 @@ prefilled `chip_report.yml` issue (`chip_report_url` in `crates/ui-model/src/lin
 
 ### Chip scripts
 
-`bt-host/src/script.rs`: plain text, one request per line.
+`bt-chips/src/script.rs`: plain text, one request per line.
 
 - Requests: `hci`, `bulk`, `usb in/out`, `wait`, `expect`, `bootloader`,
   `upload`, `upload-bulk`.
@@ -171,12 +207,10 @@ Scripts are the only way to send writes from outside the code, so:
   `AdapterState::loader`.
 - `on_loader` is a hook because the loader runs inside `BtHost::start`, before
   the core has the stack's handle.
-- Intel reports its steps and the Secure Send percentage. Tools do not report progress.
+- Every loader reports its steps and how much of the download is done. The probe
+  and chip scripts do not report progress.
 
-## Open questions
+## Open question
 
-- MediaTek modules often use OEM VIDs (AzureWave 0x13D3, Foxconn 0x0489) that
-  Realtek modules also use. Detection may need VID:PID pairs, or the probe's
-  Read Local Version company ID (MediaTek 0x0046) once WinUSB is installed.
-- Should the probe also run once automatically on an unsupported
-  adapter that is already on WinUSB? For now the probe runs only on request.
+Should the probe also run once automatically on an unsupported adapter that is
+already on WinUSB? For now the probe runs only on request.

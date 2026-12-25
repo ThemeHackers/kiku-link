@@ -65,8 +65,9 @@ from bumble.pairing import PairingConfig, PairingDelegate
 from bumble.transport import open_transport
 from bumble.transport.common import AsyncPipeSink
 
-from emu_hid import BUILT_IN_SCRIPT, REPORT_DESCRIPTOR, TypingDelegate, mouse, read_script
+from emu_hid import TypingDelegate
 from emu_sink import BLUECASTER_ADDRESS, DUAL_MODE_FEATURES
+from hid_reports import BUILT_IN_SCRIPT, REPORT_DESCRIPTOR, mouse, read_script
 from le_audio.controller import LeEmuController, LeLocalLink, PacketLoggerSnooper
 
 HID_LE_ADDRESS = '00:A2:D0:00:00:05'
@@ -121,14 +122,15 @@ class AcceptListController(LeEmuController):
         super().on_advertising_pdu(pdu)
 
 
-def on_output_report(_connection, value):
+def print_output_report(report):
     """BlueCaster wrote the keyboard lights (Output report ID 1)"""
-    print(f'hid: output report 01 {bytes(value).hex(" ")}', flush=True)
+    print(f'hid: output report {report.hex(" ")}', flush=True)
 
 
-def hid_service(reports):
+def hid_service(reports, on_output=print_output_report):
     """The HID service; `reports` gets report ID -> Input Report characteristic.
-    Report ID 1 also has an Output report: the keyboard lights."""
+    Report ID 1 also has an Output report: the keyboard lights, given to
+    on_output with the report ID first."""
     readable = Attribute.READABLE | Attribute.READ_REQUIRES_ENCRYPTION
     writeable = Attribute.WRITEABLE | Attribute.WRITE_REQUIRES_ENCRYPTION
     lengths = {1: 8, 2: 6, 3: 1}
@@ -150,29 +152,35 @@ def hid_service(reports):
     characteristics.append(Characteristic(
         GATT_REPORT_CHARACTERISTIC,
         Characteristic.READ | Characteristic.WRITE | Characteristic.WRITE_WITHOUT_RESPONSE, readable | writeable,
-        CharacteristicValue(read=lambda _connection: bytes(1), write=on_output_report),
+        CharacteristicValue(read=lambda _connection: bytes(1),
+                            write=lambda _connection, value: on_output(b'\x01' + bytes(value))),
         descriptors=[Descriptor(GATT_REPORT_REFERENCE_DESCRIPTOR, readable, bytes([1, 2]))]))
     return Service(GATT_HUMAN_INTERFACE_DEVICE_SERVICE, characteristics)
 
 
-def advertising_data():
+def advertising_data(name=NAME):
     return bytes(AdvertisingData([
         (AdvertisingData.FLAGS, bytes([0x06])),
         (AdvertisingData.APPEARANCE, APPEARANCE_KEYBOARD.to_bytes(2, 'little')),
         (AdvertisingData.INCOMPLETE_LIST_OF_16_BIT_SERVICE_CLASS_UUIDS, (0x1812).to_bytes(2, 'little')),
-        (AdvertisingData.COMPLETE_LOCAL_NAME, NAME.encode()),
+        (AdvertisingData.COMPLETE_LOCAL_NAME, name.encode()),
     ]))
 
 
 async def main(args):
-    link = LeLocalLink()
-    transport = await open_transport(f'tcp-server:127.0.0.1:{args.port}')
-    bluecaster_controller = AcceptListController(
-        'BlueCaster', host_source=transport.source, host_sink=transport.sink, link=link,
-        public_address=BLUECASTER_ADDRESS)
-    bluecaster_controller.lmp_features = DUAL_MODE_FEATURES
-    device_controller = LeEmuController('HIDLE', link=link, public_address=args.address)
-    host = Host(device_controller, AsyncPipeSink(device_controller))
+    if args.rust_controller:
+        # Both controllers are in bluecaster-emu; this is the device's
+        transport = await open_transport(f'tcp-client:127.0.0.1:{args.rust_controller}')
+        host = Host(transport.source, transport.sink)
+    else:
+        link = LeLocalLink()
+        transport = await open_transport(f'tcp-server:127.0.0.1:{args.port}')
+        bluecaster_controller = AcceptListController(
+            'BlueCaster', host_source=transport.source, host_sink=transport.sink, link=link,
+            public_address=BLUECASTER_ADDRESS)
+        bluecaster_controller.lmp_features = DUAL_MODE_FEATURES
+        device_controller = LeEmuController('HIDLE', link=link, public_address=args.address)
+        host = Host(device_controller, AsyncPipeSink(device_controller))
     if args.capture:
         host.snooper = PacketLoggerSnooper(args.capture)
     device = Device(name=NAME, address=args.address, host=host)
@@ -297,6 +305,9 @@ async def main(args):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument('--port', type=int, default=9001, help='TCP port for BlueCaster (H4)')
+    parser.add_argument('--rust-controller', type=int, metavar='PORT',
+                        help='use the controller bluecaster-emu serves there; BlueCaster connects to --port, another one '
+                             'of the same program')
     parser.add_argument('--capture', help='PacketLogger capture of the device HCI traffic')
     parser.add_argument('--log-level', default='WARNING')
     parser.add_argument('--address', default=HID_LE_ADDRESS, help='the device public address (default %(default)s)')

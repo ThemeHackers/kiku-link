@@ -2,6 +2,8 @@
 //! executable, with its test switch: it writes what it would release to a
 //! file instead of sending it to Windows. Nothing here injects input.
 
+#![cfg(windows)]
+
 use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};

@@ -27,6 +27,9 @@ Layouts (--layout):
            With --follow SUFFIX ... one sink per suffix, each following
            the broadcast whose name ends with it (BlueCaster with
            --auracast-layout: e.g. --follow " Front" " Rear" for pairs)
+           With --assisted N, N receivers more, each playing only what an
+           assistant tells it to (le_audio/bass.py); with --second-port the
+           assistant may come from the second controller
   auracast-split
            two broadcast sinks, one following "<name> L", the other
            "<name> R" (BlueCaster with --auracast --auracast-split); the
@@ -39,8 +42,9 @@ link went down); READY then lists their current RPAs, not the public
 --phone REPLAY: a phone (emu_phone.py) streams the replay over A2DP to
 BlueCaster's A2DP sink tool beside the LE Audio side (a broadcast of what it
 receives); its lines start with 'phone:'. With --second-port PORT a second
-BlueCaster controller (classic, for the tool on a second adapter) is served
-over that port; --phone-to-second sends the phone's stream to it.
+BlueCaster controller (for the tool on a second adapter) is served over that
+port; --phone-to-second sends the phone's stream to it. The second controller
+is a classic one, or with --assisted one with LE too.
 
 Run with the Python of the tools/emu virtual environment (see setup_env.py).
 Prints "READY <host:port> sinks=<addr>[,<addr>]" once BlueCaster can connect;
@@ -56,7 +60,7 @@ import bumble.logging
 from bumble.transport import open_transport
 
 import le_audio
-from le_audio import broadcast_sink
+from le_audio import bass, broadcast_sink
 from le_audio.broadcast import BroadcastController
 from le_audio.controller import LeEmuController, LeLocalLink
 from le_audio.sink import SinkContext, create_device, current_address, power_on_and_advertise
@@ -97,11 +101,12 @@ async def start_phone(link, args):
 
 async def start_second(link, args):
     """--second-port: a second BlueCaster controller (the A2DP sink tool's
-    own adapter), BR/EDR as a real adapter"""
+    or the Auracast assistants' own adapter), BR/EDR as a real adapter"""
     from emu_sink import BLUECASTER2_ADDRESS, DUAL_MODE_FEATURES, EmuController
     transport2 = await open_transport(f'tcp-server:127.0.0.1:{args.second_port}')
-    second = EmuController('BlueCaster2', host_source=transport2.source, host_sink=transport2.sink,
-                           link=link, public_address=BLUECASTER2_ADDRESS)
+    controller = BroadcastController if args.assisted else EmuController
+    second = controller('BlueCaster2', host_source=transport2.source, host_sink=transport2.sink,
+                        link=link, public_address=BLUECASTER2_ADDRESS)
     second.lmp_features = DUAL_MODE_FEATURES
 
 
@@ -127,17 +132,18 @@ async def main(args):
             bluecaster.lmp_features = DUAL_MODE_FEATURES
         await start_phone(link, args)
     follow = [' L', ' R'] if args.layout == 'auracast-split' else args.follow
-    if args.layout.startswith('auracast') and follow:
-        if len(follow) > len(SINK_ADDRESSES):
-            raise SystemExit(f'--follow takes at most {len(SINK_ADDRESSES)} suffixes')
-        for index, suffix in enumerate(follow):
-            await broadcast_sink.start(link, SINK_ADDRESSES[index], capture_path(args.capture, index),
-                                       args.broadcast_code, suffix)
-        print(f'READY 127.0.0.1:{args.port} sinks={",".join(SINK_ADDRESSES[:len(follow)])}', flush=True)
-        await asyncio.get_running_loop().create_future()
-    if args.layout == 'auracast':
-        await broadcast_sink.start(link, SINK_ADDRESSES[0], args.capture, args.broadcast_code)
-        print(f'READY 127.0.0.1:{args.port} sinks={SINK_ADDRESSES[0]}', flush=True)
+    if args.layout.startswith('auracast'):
+        suffixes = follow or [None]
+        count = len(suffixes) + args.assisted
+        if count > len(SINK_ADDRESSES):
+            raise SystemExit(f'--follow and --assisted take at most {len(SINK_ADDRESSES)} devices together')
+        for index, address in enumerate(SINK_ADDRESSES[:count]):
+            capture = capture_path(args.capture, index)
+            if index < len(suffixes):
+                await broadcast_sink.start(link, address, capture, args.broadcast_code, suffixes[index])
+            else:
+                await bass.start(link, address, capture, index - len(suffixes) + 1)
+        print(f'READY 127.0.0.1:{args.port} sinks={",".join(SINK_ADDRESSES[:count])}', flush=True)
         await asyncio.get_running_loop().create_future()
     sinks = []
     for index, (name, locations, ases, counts) in enumerate(LAYOUTS[args.layout]):
@@ -201,7 +207,9 @@ if __name__ == '__main__':
                         help='with --phone: seconds before the phone connects')
     parser.add_argument('--phone-capture', help='with --phone: PacketLogger capture of the phone')
     parser.add_argument('--second-port', type=int, metavar='PORT',
-                        help='a second BlueCaster controller (classic) over this TCP port')
+                        help='a second BlueCaster controller (classic, with --assisted LE too) over this TCP port')
+    parser.add_argument('--assisted', type=int, default=0, metavar='N',
+                        help='auracast: N receivers more that play what an Auracast assistant tells them')
     parser.add_argument('--phone-to-second', action='store_true',
                         help='with --phone and --second-port: the phone streams to the second controller')
     parser.add_argument('--digest-seq', type=int, metavar='SEQ',

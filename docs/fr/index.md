@@ -70,7 +70,7 @@ Les latences sont des valeurs typiques, non mesurées avec BlueCaster.
 {: .note }
 **Seul l'aptX classique vous intéresse ?** Windows prend déjà en charge l'aptX classique : BlueCaster n'est donc pas nécessaire dans ce cas.
 
-### Remarques sur les codecs
+### Remarques sur les codecs {#codec-notes}
 
 | Codec | Remarques |
 |:--|:--|
@@ -88,11 +88,11 @@ Les latences sont des valeurs typiques, non mesurées avec BlueCaster.
 
 | Mode | Ce que BlueCaster envoie | Utilisation |
 |:-----|:------------|:---------|
-| **Périphérique par défaut** | Tout le son du périphérique de lecture par défaut | Configuration simple : tous les sons vont vers le casque |
+| **Périphérique par défaut** | Tout le son du périphérique de lecture par défaut | Configuration simple. Le son continue aussi d'être joué sur les haut-parleurs du PC |
 | **Périphérique virtuel** | Un périphérique audio virtuel comme VB-CABLE ou VoiceMeeter | Envoyer certaines applications vers le Bluetooth et garder le reste sur les haut-parleurs |
 | **Application** | Le son d'une seule application (Windows 11 / Windows 10 2004+) | Une seule application, ou la sortie d'une application d'égaliseur |
 
-Avec **Périphérique par défaut**, le son continue aussi d'être joué sur les haut-parleurs du PC. Voir [Modes de capture](usage#capture-modes).
+Voir [Modes de capture](usage#capture-modes).
 
 ## Fonctionnalités
 
@@ -117,17 +117,15 @@ config:
     rankSpacing: 30
 ---
 flowchart TD
-    s1["Bouclage système"]
+    s1["Périphérique par défaut"]
     s2["Périphérique virtuel"]
-    s3["Application (bouclage de processus)"]
-    s1 & s2 & s3 --> cap["Capture en bouclage WASAPI (PCM)"]
-    cap --> enc["Encodeur audio :<br>LDAC / famille aptX / LHDC V5 / Opus / AAC / SBC"]
-    enc --> bt["BTstack : A2DP Source → AVDTP → L2CAP → HCI"]
-    bt --> usb["WinUSB → adaptateur Bluetooth USB"]
-    usb -.-> hp["Casque"]
+    s3["Application"]
+    s1 & s2 & s3 --> app["BlueCaster : capture le son et<br>l'encode (LDAC, LHDC V5, aptX, ...)"]
+    app -->|WinUSB| ad["Adaptateur Bluetooth USB"]
+    ad -. Bluetooth .-> hp["Casque"]
 ```
 
-BlueCaster contourne la pile Bluetooth de Windows : [BTstack](https://github.com/bluekitchen/btstack) pilote directement l'adaptateur USB via WinUSB. Fermer la fenêtre n'interrompt pas l'audio ([Architecture](architecture)).
+BlueCaster contourne la pile Bluetooth de Windows : [BTstack](https://github.com/bluekitchen/btstack) pilote directement l'adaptateur USB via WinUSB. Par défaut, l'audio continue quand vous fermez la fenêtre ([Architecture](architecture)).
 
 ## En savoir plus
 

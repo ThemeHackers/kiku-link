@@ -1,5 +1,6 @@
 """Builds the BlueCaster icon from app/resources/icon-source.png and writes
-app/resources/app.ico and the window's app-icon.png (About, the setup).
+app/resources/app.ico, the window's app-icon.png (About, the setup) and
+menu-bar.png and menu-bar@2x.png (the menu bar on macOS).
 
     python app/resources/make_icon.py        (needs Pillow)
 
@@ -7,6 +8,9 @@ app/resources/app.ico and the window's app-icon.png (About, the setup).
 blue square at 16 and 20 px, the tray at 100 % and 125 % scaling (issue
 #86), so those two are redrawn: the same tile, rune and arcs, with fewer
 and thicker lines. At 150 % and up Windows takes 24 px or more, the artwork.
+
+The menu bar on macOS takes one colour with alpha, which it draws black or
+white: the redrawn rune and arcs, without the tile.
 """
 import io
 import struct
@@ -84,28 +88,51 @@ def render16() -> Image.Image:
     return img
 
 
-def render_small(size: int) -> Image.Image:
-    if size == 16:
-        return render16()
-    n = size * SS
-    u = lambda v: v * n  # noqa: E731  unit -> pixels
-    img = tile(size)
+def draw_lines(img: Image.Image, n: float, left: float, top: float, stroke: int, colours: tuple) -> None:
+    """The rune and two arcs of a tile n pixels wide, whose corner is at
+    (left, top); colours: the rune's, the inner and the outer arc's"""
     d = ImageDraw.Draw(img)
-    stroke = round(max(1.5 / size, 0.07) * n)
+    rune, inner, outer = colours
 
     # Rune, left of centre
     rx, ry, a = 0.31, 0.5, 0.33
     b = a * 0.52
     pts = [(-b, -a / 2), (b, a / 2), (0, a), (0, -a), (b, -a / 2), (-b, a / 2)]
-    d.line([(u(rx + x), u(ry + y)) for x, y in pts], fill=RUNE, width=stroke, joint="curve")
+    d.line([(left + (rx + x) * n, top + (ry + y) * n) for x, y in pts], fill=rune, width=stroke, joint="curve")
 
     # Arcs opening to the right; (Pillow draws the width inside the box)
-    for r, colour in ((0.17, ARC_INNER), (0.34, ARC_OUTER)):
-        ro = u(r) + stroke / 2
-        cx, cy = u(0.52), u(0.5)
+    for r, colour in ((0.17, inner), (0.34, outer)):
+        ro = r * n + stroke / 2
+        cx, cy = left + 0.52 * n, top + 0.5 * n
         d.arc([cx - ro, cy - ro, cx + ro, cy + ro], -80, 80, fill=colour, width=stroke)
 
+
+def render_small(size: int) -> Image.Image:
+    if size == 16:
+        return render16()
+    n = size * SS
+    img = tile(size)
+    draw_lines(img, n, 0, 0, round(max(1.5 / size, 0.07) * n), (RUNE, ARC_INNER, ARC_OUTER))
     return img.resize((size, size), Image.LANCZOS)
+
+
+# The menu bar's image in points, and the lines in it
+MENU_BAR = 18
+MENU_BAR_TILE = 22
+MENU_BAR_STROKE = 1.6
+
+
+def render_menu_bar(scale: int) -> Image.Image:
+    """Black, with the lines as alpha"""
+    size, unit = MENU_BAR * scale, scale * SS
+    n = MENU_BAR_TILE * unit
+    stroke = round(MENU_BAR_STROKE * unit)
+    alpha = Image.new("L", (size * SS, size * SS), 0)
+    # The lines go from 0.14 to 0.86 of the tile, both ways centred
+    draw_lines(alpha, n, (size * SS - n) / 2, (size * SS - n) / 2, stroke, (255, 255, 255))
+    img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    img.putalpha(alpha.resize((size, size), Image.BOX))
+    return img
 
 
 def render(size: int, source: Image.Image) -> Image.Image:
@@ -147,6 +174,8 @@ def main() -> None:
     images = {s: render(s, source) for s in SIZES}
     write_ico(ROOT / "app/resources/app.ico", images)
     images[256].save(ROOT / "app/src/ui/resources/app-icon.png", optimize=True)
+    for scale, name in ((1, "menu-bar.png"), (2, "menu-bar@2x.png")):
+        render_menu_bar(scale).save(ROOT / "app/src/ui/resources" / name, optimize=True)
 
 
 if __name__ == "__main__":

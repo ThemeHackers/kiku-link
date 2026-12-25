@@ -163,7 +163,7 @@ fn all_devices(
         .when(s.developer_mode, |d| d.child(tabs(tab, on_select)))
         .map(|d| {
             let rows: Vec<gpui_kit::Div> = match tab {
-                SettingsTab::Settings => all_settings(s, cx).into(),
+                SettingsTab::Settings => all_settings(s, cx),
                 SettingsTab::Developer => away_reconnect(s, cx).into(),
             };
             // Under the tabs' own line: no second line above the first row
@@ -190,72 +190,89 @@ fn tabs(
 
 /// The Settings tab, everyone's: the volume indicator under Volume Sync,
 /// which it needs
-fn all_settings(s: &Settings, cx: &gpui_kit::App) -> [gpui_kit::Div; 5] {
-    [
-        ui::toggle(
-            "volume-sync",
-            t("capture.volume_sync"),
-            Some(t("capture.volume_sync_hint").into()),
-            s.volume_sync,
-            false,
-            |v, _, cx| {
-                let v = *v;
-                app::save_settings(move |s| s.volume_sync = v, cx);
-            },
-            cx,
-        ),
-        ui::indented(
-            "volume-indicator-row",
+fn all_settings(s: &Settings, cx: &gpui_kit::App) -> Vec<gpui_kit::Div> {
+    let offers = crate::host::offers(cx);
+    let rows = [
+        (
+            offers.volume_sync,
             ui::toggle(
-                "volume-indicator",
-                t("capture.volume_indicator"),
+                "volume-sync",
+                t("capture.volume_sync"),
                 None,
-                s.volume_sync && s.volume_indicator,
-                !s.volume_sync,
+                s.volume_sync,
+                false,
                 |v, _, cx| {
                     let v = *v;
-                    app::save_settings(move |s| s.volume_indicator = v, cx);
+                    app::save_settings(move |s| s.volume_sync = v, cx);
                 },
                 cx,
             ),
         ),
-        ui::toggle(
-            "media-keys",
-            t("settings.media_keys"),
-            None,
-            s.media_keys,
-            false,
-            |v, _, cx| {
-                let v = *v;
-                app::save_settings(move |s| s.media_keys = v, cx);
-            },
-            cx,
+        (
+            offers.volume_indicator,
+            ui::indented(
+                "volume-indicator-row",
+                ui::toggle(
+                    "volume-indicator",
+                    t("capture.volume_indicator"),
+                    None,
+                    s.volume_sync && s.volume_indicator,
+                    !s.volume_sync,
+                    |v, _, cx| {
+                        let v = *v;
+                        app::save_settings(move |s| s.volume_indicator = v, cx);
+                    },
+                    cx,
+                ),
+            ),
         ),
-        ui::toggle(
-            "auto-reconnect",
-            t("settings.auto_reconnect"),
-            None,
-            s.auto_reconnect,
-            false,
-            |v, _, cx| {
-                let v = *v;
-                app::save_settings(move |s| s.auto_reconnect = v, cx);
-            },
-            cx,
+        (
+            offers.media_keys,
+            ui::toggle(
+                "media-keys",
+                t("settings.media_keys"),
+                None,
+                s.media_keys,
+                false,
+                |v, _, cx| {
+                    let v = *v;
+                    app::save_settings(move |s| s.media_keys = v, cx);
+                },
+                cx,
+            ),
         ),
-        ui::toggle(
-            "connect-at-startup",
-            t("settings.connect_at_startup"),
-            None,
-            s.connect_at_startup,
-            false,
-            |v, _, cx| {
-                let v = *v;
-                app::save_settings(move |s| s.connect_at_startup = v, cx);
-            },
-            cx,
+        (
+            true,
+            ui::toggle(
+                "auto-reconnect",
+                t("settings.auto_reconnect"),
+                None,
+                s.auto_reconnect,
+                false,
+                |v, _, cx| {
+                    let v = *v;
+                    app::save_settings(move |s| s.auto_reconnect = v, cx);
+                },
+                cx,
+            ),
         ),
-    ]
+        (
+            true,
+            ui::toggle(
+                "connect-at-startup",
+                t("settings.connect_at_startup"),
+                None,
+                s.connect_at_startup,
+                false,
+                |v, _, cx| {
+                    let v = *v;
+                    app::save_settings(move |s| s.connect_at_startup = v, cx);
+                },
+                cx,
+            ),
+        ),
+    ];
+    rows.into_iter().filter_map(|(offered, row)| offered.then_some(row)).collect()
 }
 
 /// The Developer tab: the pages for headphones out of range after the quick

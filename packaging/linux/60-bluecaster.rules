@@ -1,0 +1,16 @@
+# Lets the user who is logged in at this PC open USB Bluetooth adapters, so
+# that BlueCaster runs without root. Install as
+# /etc/udev/rules.d/60-bluecaster.rules (a package: /usr/lib/udev/rules.d).
+# The number must stay below 73, where systemd grants what "uaccess" asks for.
+
+SUBSYSTEM!="usb", GOTO="bluecaster_end"
+ENV{DEVTYPE}!="usb_device", GOTO="bluecaster_end"
+
+# Bluetooth class (E0/01/01), on the device or on one of its interfaces
+ATTR{bDeviceClass}=="e0", ATTR{bDeviceSubClass}=="01", ATTR{bDeviceProtocol}=="01", TAG+="uaccess"
+ENV{ID_USB_INTERFACES}=="*:e00101:*", TAG+="uaccess"
+
+# The vendor class some Broadcom-based adapters have instead (FF/01/01)
+ENV{ID_USB_INTERFACES}=="*:ff0101:*", TAG+="uaccess"
+
+LABEL="bluecaster_end"

@@ -109,6 +109,24 @@ fn shown(h: &mut Harness, cx: &mut TestAppContext, w: AnyWindowHandle, ids: &[&'
 const EVERYONE: [&str; 5] = ["volume-sync", "volume-indicator", "media-keys", "auto-reconnect", "connect-at-startup"];
 const AWAY: [&str; 3] = ["away-reconnect", "away-reconnect-minutes", "away-reconnect-count"];
 
+/// Volume Sync where the system's volume can be read: Windows and macOS
+#[gpui_kit::test]
+fn volume_sync_shows_where_the_system_has_it(cx: &mut TestAppContext) {
+    use crate::offers::Offers;
+    let mut h = Harness::start(cx, snapshot());
+    let (w, d) = h.open_sized(cx, (900., 700.), |window, cx| cx.new(|cx| Devices::new(window, cx)));
+    for volume_sync in [true, false] {
+        cx.update(|cx| {
+            crate::host::set_offers(Offers { volume_sync, ..Offers::PORTABLE }, cx);
+            d.update(cx, |_, cx| cx.notify());
+        });
+        h.settle(cx);
+        assert_eq!(shown(&mut h, cx, w, &["volume-sync", "auto-reconnect"]), [volume_sync, true]);
+    }
+    const { assert!(Offers::WINDOWS.volume_sync) };
+    assert_eq!(Offers::PORTABLE.volume_sync, cfg!(target_os = "macos"));
+}
+
 #[gpui_kit::test]
 fn out_of_range_reconnecting_is_set_in_developer_mode_only(cx: &mut TestAppContext) {
     for developer in [false, true] {

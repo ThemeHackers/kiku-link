@@ -1,6 +1,6 @@
 """G.722 decoder (64 kbit/s) for the hearing aid checks of run_test.py --asha.
 
-The same steps as the decoder of app/src/crates/codec/src/g722.rs (a port
+The same steps as the decoder of crates/codecs/codec-g722/src/lib.rs (a port
 of the public-domain SpanDSP code): the lower band is rebuilt from the 4 top
 bits of its code. Enough to tell which tone a hearing aid got.
 """

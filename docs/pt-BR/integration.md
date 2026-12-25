@@ -18,7 +18,7 @@ Uma ferramenta de terceiros pode se comunicar com o núcleo do BlueCaster para:
 As ferramentas que fazem isso estão listadas em [Funciona com](works-with).
 
 {: .warning }
-> O protocolo ainda pode mudar entre versões. A referência oficial é [`app/src/crates/ipc/src/protocol.rs`](https://github.com/SeiyaFunaokaJP/BlueCaster/blob/main/app/src/crates/ipc/src/protocol.rs), junto com os tipos TypeScript gerados a partir dele em [`app/src/crates/ipc/bindings`](https://github.com/SeiyaFunaokaJP/BlueCaster/tree/main/app/src/crates/ipc/bindings). Esta página explica como usá-los, mas não lista todos os campos.
+> O protocolo ainda pode mudar entre versões. A referência oficial é [`crates/platform/ipc/src/protocol.rs`](https://github.com/SeiyaFunaokaJP/BlueCaster/blob/main/crates/platform/ipc/src/protocol.rs), junto com os tipos TypeScript gerados a partir dele em [`crates/platform/ipc/bindings`](https://github.com/SeiyaFunaokaJP/BlueCaster/tree/main/crates/platform/ipc/bindings).
 
 ## Conteúdo
 {: .no_toc .text-delta }
@@ -28,7 +28,9 @@ As ferramentas que fazem isso estão listadas em [Funciona com](works-with).
 
 ## Conexão {#connecting}
 
-O núcleo (`bluecaster-core.exe`) roda sempre que o BlueCaster está em execução, mesmo com a janela fechada. O núcleo escuta em um pipe nomeado próprio do usuário que o executa:
+O núcleo (`bluecaster-core.exe`) roda sempre que o BlueCaster está em execução, mesmo com a janela fechada. No Windows, o núcleo escuta em um pipe nomeado próprio do usuário que o executa. No Linux e no macOS, o núcleo escuta em um [socket de domínio Unix](#socket).
+
+O nome do pipe é:
 
 ```
 \\.\pipe\bluecaster-<user SID>
@@ -37,12 +39,28 @@ O núcleo (`bluecaster-core.exe`) roda sempre que o BlueCaster está em execuç�
 - `<user SID>` é o SID do usuário conectado em formato de texto (`S-1-5-21-...`). Você pode obtê-lo, por exemplo, com `whoami /user`.
 - Cada usuário tem seu próprio núcleo e seu próprio pipe. A DACL do pipe só dá acesso a esse usuário, e clientes remotos são recusados.
 - O pipe funciona no modo de bytes.
-- Vários clientes podem se conectar ao mesmo tempo (a janela do BlueCaster é um deles). Todos os clientes recebem o mesmo estado e os mesmos eventos.
+- Vários clientes podem se conectar ao mesmo tempo (a janela do BlueCaster é um deles).
 - Para saber se o núcleo está em execução, procure o pipe, não o mutex do núcleo. Se o pipe não existir, o núcleo não está em execução.
 - Builds de desenvolvimento iniciados com `BLUECASTER_INSTANCE=<name>` escutam em `\\.\pipe\bluecaster-<SID>-<name>`, para que possam ser executados junto com a versão instalada.
 
 {: .note }
 Até a versão 2.0.x, o pipe se chamava `\\.\pipe\a2dpwb-<user SID>`. O BlueCaster 3.0.0 atende **os dois** nomes e continuará atendendo o nome antigo por pelo menos 6 meses após a 3.0.0. Um cliente deve tentar primeiro `bluecaster-<user SID>` e, se não existir, usar o nome antigo. A versão do protocolo continua sendo 1.
+
+### O socket no Linux e no macOS {#socket}
+
+O suporte ao Linux e ao macOS é experimental, e ainda não há janela nem ícone na área de notificação. Inicie o núcleo com `bluecaster-core` e encerre-o com `bluecaster-core --quit`. O núcleo escuta em um socket de domínio Unix do tipo stream:
+
+| Sistema | Caminho |
+|:-------|:-----|
+| Linux | `$XDG_RUNTIME_DIR/bluecaster/core.sock` |
+| Linux sem `XDG_RUNTIME_DIR` | `<settings folder>/run/core.sock` |
+| macOS | `<settings folder>/run/core.sock` |
+
+- A pasta de configurações (`<settings folder>`) é `~/.config/bluecaster` no Linux (ou `$XDG_CONFIG_HOME/bluecaster`) e `~/Library/Application Support/BlueCaster` no macOS. `BLUECASTER_CONFIG_DIR` tem prioridade sobre os dois caminhos.
+- Os quadros, o handshake e as solicitações são iguais aos do Windows. As solicitações de recursos exclusivos do Windows retornam um erro.
+- Só programas executados pelo mesmo usuário podem se conectar. A pasta tem o modo `0700`, e o socket, o modo `0600`. O núcleo também verifica o ID de usuário de cada cliente.
+- Para saber se o núcleo está em execução, conecte-se ao socket. Um núcleo que falhou pode deixar o arquivo do socket para trás, por isso a existência do arquivo não significa que o núcleo está em execução.
+- Um núcleo iniciado com `BLUECASTER_INSTANCE=<name>` escuta em `core-<name>.sock` na mesma pasta.
 
 ### O pipe do serviço {#the-service-pipe}
 
@@ -91,7 +109,7 @@ Quadros com mais de 4 MiB são recusados.
    `client` é qualquer nome e versão que você escolher. O nome aparece no registro do núcleo.
 2. O núcleo responde com `welcome`, ou com `reject` e fecha o pipe (versão de protocolo errada ou nenhum hello):
    ```json
-   {"type": "welcome", "protocol": 1, "server": "bluecaster-core/2.0.2-beta.12", "features": ["rfcomm"]}
+   {"type": "welcome", "protocol": 1, "server": "bluecaster-core/3.1.9", "features": ["rfcomm", "media_button", "tool_controls", ...]}
    {"type": "reject", "reason": "protocol 2 not supported (core speaks 1)"}
    ```
 3. O núcleo envia um `snapshot` com todo o seu estado e, depois, `event`s.
@@ -136,7 +154,8 @@ O cliente não precisa manter um estado próprio. Basta guardar o último snapsh
 | `settings` | `settings` |
 | `update` | `update` |
 | `capture` | `capture` |
-| `v1_running`, `verbose`, `crashes` | o campo com esse nome |
+| `hid_check` | `hid_checks` e `hid_rolled_back` |
+| `v1_running`, `verbose`, `crashes`, `hotkeys_failed`, `audio_endpoints`, `outputs`, `outputs_channel`, `sink`, `pc_link`, `gaia`, `rate_test`, `hid_devices`, `hid_candidates`, `hid_passkey`, `hid_health` | o campo com esse nome |
 
 - `stream.state` é um destes valores: `idle`, `connecting`, `streaming`, `reconnecting`, `error`.
 - `stream.message` informa o motivo na forma de uma [chave de mensagem](#errors-and-messages).
@@ -155,14 +174,30 @@ O cliente não precisa manter um estado próprio. Basta guardar o último snapsh
 - `windows_name`, `chip` e `bt_version` podem ser `null`.
 - `chip` só é identificado em adaptadores Realtek.
 
+### O catálogo de codecs {#codec-catalogue}
+
+`codec_catalogue` lista os codecs do núcleo, com uma entrada para cada cartão de codec do BlueCaster. A lista não muda enquanto o núcleo está em execução, por isso não há evento para ela. Núcleos mais antigos não enviam esse campo.
+
+```json
+{"id": "lhdcv5", "codec": "lhdcv5", "name": "LHDC V5", "built_in": true, "developer": false, "auto": true, "qualities": [{"id": "hq", "kbps": "1000", ...}, ...], "abr": true, "rates": [0, 44100, 48000, 96000, 192000], "depths": [0, 16, 24], "options": [{"key": "lhdcv5_low_latency", "kind": "bool"}], ...}
+```
+
+- `id` é a chave do cartão em `codec_settings` e `codec_order` de um perfil.
+- `codec` é o valor a usar no campo `codec` de um perfil. Ele só difere de `id` em `aptxadll`, o modo de baixa latência do aptX Adaptive (`codec` é `aptxad` e `quality` no perfil é `ll`).
+- `built_in` é `false` para um codec que esta compilação não consegue transmitir. `developer` indica os codecs que exigem o modo de desenvolvedor.
+- Em `rates` e `depths`, `0` significa Automático.
+- `options` lista as configurações próprias do codec. As chaves aparecem no perfil e nas entradas de `codec_settings`.
+
 ### Revisões {#revisions}
 
 - Cada evento de estado traz a revisão seguinte (`rev` + 1).
 - Um salto na numeração significa que um evento foi perdido: envie `state.snapshot` para receber um snapshot novo.
 - Se um cliente ler devagar demais, o núcleo também envia a esse cliente um novo `snapshot` por conta própria.
-- Eventos que não são de estado (`link`, `log`, `receiver`, `rfcomm_data`, `rfcomm_closed`, `media_button`) trazem a revisão atual e não a avançam.
+- Eventos que não são de estado (`link`, `log`, `receiver`, `rfcomm_data`, `rfcomm_closed`, `gatt_notification`, `gatt_closed`, `media_button`, `ui_close`) trazem a revisão atual e não a avançam.
 
 Ao ser encerrado, o núcleo envia o evento `bye` e fecha o pipe.
+
+`ui_close` pede que a janela do BlueCaster seja fechada enquanto o núcleo continua em execução como serviço. As ferramentas podem ignorar esse evento.
 
 ## Solicitações {#requests}
 
@@ -208,6 +243,7 @@ Métodos para ferramentas:
 | `diag.subscribe` | `logs` (nível ou `null`), `link` (bool), `receiver` (bool, opcional) | `null`; ativa ou desativa os eventos `log` / `link` / `receiver` nesta conexão |
 | `diag.info` | `{"mask": bool}` (opcional) | `DiagInfo` (o texto de "Copiar diagnóstico") |
 | `rfcomm.open`, `rfcomm.send`, `rfcomm.close` | consulte [Passagem direta RFCOMM](#rfcomm-passthrough) | |
+| `gatt.devices`, `gatt.open`, `gatt.read`, `gatt.write`, `gatt.subscribe`, `gatt.close` | consulte [Passagem direta GATT](#gatt-passthrough) | |
 
 {: .note }
 Envie sempre `logs` e `link` em cada `diag.subscribe`. Cada chamada define os dois valores, então omitir `logs` desativa os eventos de registro.
@@ -222,25 +258,41 @@ A janela do BlueCaster usa estes métodos. Uma ferramenta só deve usá-los com 
 - `settings.set`: substitui **todas** as configurações. Envie o `settings` mais recente com a sua alteração, nunca um objeto parcial.
 - `device.forget` / `device.rename`
 - `adapter.*`:
-  - `adapter.assign_winusb` e `adapter.restore_driver` mostram um aviso do UAC.
+  - `adapter.assign_winusb`, `adapter.assign`, `adapter.restore_driver` e `adapter.repair` mostram um aviso do UAC.
   - `adapter.probe` e `adapter.run_script`, as ferramentas de chip do modo de desenvolvedor, param a pilha Bluetooth.
 - `app.quit`
 
 #### Métodos exclusivos da janela {#window-only-methods}
 
-Estes métodos atendem às telas da própria janela e podem mudar sem aviso:
+Todos os métodos não listados acima atendem às telas da própria janela e podem mudar sem aviso. Exemplos:
 
-- `stream.start_custom`
+- os demais métodos `stream.*` e `settings.*`
 - os demais métodos `device.*` (`device.import_windows_pairings` mostra um aviso do UAC)
-- `audio.apps`, `audio.input_devices`, `audio.mixer` / `audio.mixer_set`
-- os métodos `diag.*` além dos dois acima
-- `receiver.*` e `app.*`
+- os demais métodos `audio.*`, `diag.*` e `app.*`
+- `auracast.*`, `outputs.*`, `measure.*`, `hid.*` e `receiver.*`
 
 A lista completa, com parâmetros e resultados, é o enum `Method` em `protocol.rs`.
 
 ## Passagem direta RFCOMM {#rfcomm-passthrough}
 
 Disponível quando `welcome.features` contém `"rfcomm"` (2.0.2-beta.10 e posteriores). A passagem direta permite que uma ferramenta acesse os serviços RFCOMM próprios dos fones (apps de controle do fabricante: bateria, controle de ruído, EQ) pela conexão que o BlueCaster já mantém. O próprio Windows não enxerga os fones conectados pelo BlueCaster.
+
+```mermaid
+sequenceDiagram
+    participant C as Cliente
+    participant B as bluecaster-core
+    participant H as Fones de ouvido
+    C->>B: rfcomm.open (address, uuid)
+    B->>H: Abrir o canal RFCOMM
+    B-->>C: channel_id, mtu
+    loop Enquanto o canal está aberto
+        C->>B: rfcomm.send (channel_id, data)
+        B->>H: Dados, no máximo mtu por quadro
+        H-->>B: Dados
+        B-->>C: rfcomm_data (channel_id, data)
+    end
+    C->>B: rfcomm.close (channel_id)
+```
 
 ### Abrir um canal {#opening-a-channel}
 
@@ -251,7 +303,7 @@ Disponível quando `welcome.features` contém `"rfcomm"` (2.0.2-beta.10 e poster
 - A resposta chega em até 20 s, mesmo quando a solicitação espera na fila atrás de outras aberturas. Por isso, aguarde pelo menos 25 s.
 - Erros: `rfcomm.not_connected`, `rfcomm.service_not_found`, `rfcomm.service_reserved`, `rfcomm.open_failed`, `rfcomm.busy`.
 - Os serviços de headset e viva-voz (`1108`, `1112`, `111E`, `111F`) são recusados com `rfcomm.service_reserved`, em qualquer uma das duas formas de UUID. O BlueCaster usa esses serviços para o microfone do headset.
-- A passagem direta precisa de uma conexão Classic (A2DP). Para um dispositivo conectado via LE Audio, `rfcomm.open` sempre retorna `rfcomm.not_connected`.
+- A passagem direta precisa de uma conexão Classic (A2DP). Para um dispositivo conectado via LE Audio, `rfcomm.open` sempre retorna `rfcomm.not_connected`. Para esses dispositivos, use a [passagem direta GATT](#gatt-passthrough).
 - Muitos fones aceitam só um cliente no serviço de controle. Assim que um cliente abre um canal para os fones, o BlueCaster fecha o próprio canal de controle. O BlueCaster reabre esse canal quando a conexão do cliente com o pipe termina.
 - Enquanto o cliente controla os fones, o BlueCaster mostra as configurações de controle de ruído, equalizador e multiponto que os fones informam ao cliente. Os usuários não podem alterá-las no BlueCaster.
 
@@ -280,6 +332,56 @@ Um canal também é fechado quando a conexão com o pipe termina ou quando chega
 | `stopped` | A pilha Bluetooth parou |
 | `overflow` | O cliente deixou mais de 1 MiB de dados recebidos sem ler |
 
+## Passagem direta GATT {#gatt-passthrough}
+
+Disponível quando `welcome.features` contém `"gatt"`. A passagem direta GATT faz para dispositivos LE o que a passagem direta RFCOMM faz para dispositivos Classic. Uma ferramenta acessa os serviços GATT próprios dos fones (por exemplo, o Qualcomm GAIA, `00001100-d102-11e1-9b23-00025b00a5a5`) pela conexão LE que o BlueCaster já mantém.
+
+Só os serviços de fabricante ficam acessíveis: UUIDs de 128 bits e os UUIDs de membros, de `FD00` a `FFFF` (por exemplo, o Fast Pair, `FE2C`). Os serviços padrão do Bluetooth SIG (UUIDs de 16 bits abaixo de `FD00`, como LE Audio, bateria e informações do dispositivo) e o serviço de aparelhos auditivos (`FDF0`) são reservados para o BlueCaster. O `gatt.open` recusa esses serviços com `gatt.service_reserved`. O `gatt.open` também recusa um serviço de fabricante que uma ferramenta do próprio BlueCaster esteja usando naquele momento, como Desenvolvedor > Ferramentas > GAIA.
+
+Os UUIDs podem ter as mesmas formas que em `rfcomm.open`. O núcleo responde com UUIDs completos de 128 bits em letras minúsculas.
+
+### Localizar o dispositivo e seus serviços {#finding-the-device-and-its-services}
+
+`gatt.devices` → `GattDevice[]`: os dispositivos LE conectados ao BlueCaster, cada um como `{address, name, services}`. `services` lista os serviços que o `gatt.open` aceita, cada um com suas características `{uuid, properties}`. `properties` contém um ou mais destes valores: `read`, `write`, `write_without_response`, `notify`, `indicate`.
+
+Fones intra-auriculares conectados via LE Audio são dois dispositivos, um para cada fone. Um serviço de fabricante pode estar em um deles ou nos dois.
+
+### Abrir uma sessão {#opening-a-session}
+
+`gatt.open {address, service}` → `{session_id, characteristics}`
+
+- `address` precisa ser um dispositivo LE conectado ao BlueCaster (`gatt.devices`). O núcleo nunca se conecta nem faz pareamento para isso (`gatt.not_connected`).
+- Erros: `gatt.not_connected`, `gatt.service_not_found`, `gatt.service_reserved`.
+
+### Leitura, gravação e notificações {#reading-writing-and-notifications}
+
+`characteristic` é o UUID de uma característica da lista `characteristics` da sessão. Cada solicitação é respondida depois que o dispositivo responde. As solicitações de uma mesma conexão são executadas em ordem.
+
+| Método | Parâmetros | Resultado |
+|:--|:--|:--|
+| `gatt.read` | `session_id`, `characteristic` | `{data}`, em base64; um valor longo é lido por inteiro |
+| `gatt.write` | `session_id`, `characteristic`, `data` (base64, no máximo 512 bytes), `without_response` (bool, opcional) | `null`. Envia um Write Request, ao qual o dispositivo responde. Com `without_response`, envia um Write Command (no máximo a MTU do ATT - 3 bytes) |
+| `gatt.subscribe` | `session_id`, `characteristic` | `null`. Ativa as notificações, ou as indicações no caso de uma característica que só oferece indicações |
+| `gatt.close` | `session_id` | `null`. Nenhum `gatt_closed` é enviado em seguida |
+
+- As notificações chegam como eventos `gatt_notification` `{session_id, characteristic, data}`, somente na conexão que abriu a sessão.
+- Erros: `gatt.no_session`, `gatt.no_characteristic`, `gatt.failed` (o erro ATT do dispositivo, por exemplo `0x03`, gravação não permitida), `gatt.timeout` (sem resposta a tempo: a solicitação pode ou não ter sido concluída), `gatt.bad_request`.
+- As notificações continuam ativadas no dispositivo depois de `gatt.close`. O núcleo deixa de repassá-las.
+- Se dois clientes abrirem o mesmo serviço, ambos receberão todas as notificações dele.
+
+{: .warning }
+Assim como no RFCOMM, a conexão LE também transporta o áudio. Envie grandes volumes de dados devagar.
+
+### Fim de uma sessão {#end-of-a-session}
+
+Uma sessão também termina quando a conexão com o pipe termina ou quando chega um evento `gatt_closed` `{session_id, reason}`:
+
+| `reason` | Significado |
+|:--|:--|
+| `disconnected` | A conexão LE com o dispositivo caiu |
+| `stopped` | A pilha Bluetooth parou |
+| `overflow` | O cliente deixou mais de 1 MiB de notificações sem ler |
+
 ## Botões dos fones {#headphone-buttons}
 
 Disponível quando `welcome.features` contém `"media_button"`. Todos os clientes recebem um evento `media_button` quando um botão dos fones é pressionado ou solto. Não é preciso se inscrever.
@@ -301,8 +403,7 @@ Disponível quando `welcome.features` contém `"media_button"`. Todos os cliente
 
 Disponível quando `welcome.features` contém `"tool_controls"`. Cada método altera uma única configuração, então uma ferramenta nunca precisa enviar um perfil inteiro.
 
-{: .warning }
-**Experimental até o BlueCaster 3.1.** Os nomes e parâmetros dos métodos ainda podem mudar conforme o feedback recebido. Uma alteração incompatível substitui `"tool_controls"` por um novo nome de recurso, para que a ferramenta saiba qual versão o núcleo aceita.
+Uma alteração incompatível nesses métodos substitui `"tool_controls"` por um novo nome de recurso, para que a ferramenta saiba qual versão o núcleo aceita.
 
 ### Para todos os controles rápidos {#for-every-quick-control}
 
@@ -339,7 +440,6 @@ Disponível quando `welcome.features` contém `"tool_controls"`. Cada método al
   - Ignore campos desconhecidos; não rejeite uma mensagem por causa deles.
   - Novos tipos de evento são acrescentados da mesma forma: ignore eventos cujo `kind` você não conhece.
 - **Mudança de nome na 3.0.0** ([#193](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/193)):
-  - O pipe passa a ser `\\.\pipe\bluecaster-<SID>`. Tente primeiro `bluecaster-<SID>` e, se não existir, use `a2dpwb-<SID>`.
   - O núcleo continua escutando também em `\\.\pipe\a2dpwb-<SID>`, com o mesmo protocolo, por pelo menos 6 meses após a 3.0.0. A remoção será anunciada com antecedência nas notas da versão.
   - O mutex do núcleo passa a ser `Local\BlueCaster_Core`. Durante o mesmo período, o núcleo também mantém `Local\A2DPWB_v2_Core`, e as duas remoções serão anunciadas juntas.
 
@@ -385,4 +485,21 @@ while True:
         break
 ```
 
-Para testar uma ferramenta sem mexer no BlueCaster instalado, execute um build de desenvolvimento com as variáveis `BLUECASTER_INSTANCE` e `BLUECASTER_CONFIG_DIR` definidas (consulte [Compilação](building)) e conecte-se ao pipe desse build.
+No Linux e no macOS, conecte-se ao socket em vez de abrir o pipe. O restante do exemplo não muda:
+
+```python
+import os, socket, sys
+
+runtime = os.environ.get("XDG_RUNTIME_DIR", "")
+if sys.platform == "darwin":
+    path = os.path.expanduser("~/Library/Application Support/BlueCaster/run/core.sock")
+elif os.path.isabs(runtime):
+    path = os.path.join(runtime, "bluecaster", "core.sock")
+else:
+    path = os.path.expanduser("~/.config/bluecaster/run/core.sock")
+sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+sock.connect(path)
+pipe = sock.makefile("rwb", buffering=0)
+```
+
+Para testar uma ferramenta sem mexer no BlueCaster instalado, execute um build de desenvolvimento com as variáveis `BLUECASTER_INSTANCE` e `BLUECASTER_CONFIG_DIR` definidas (consulte [Compilação](building)) e conecte-se ao pipe ou ao socket desse build.

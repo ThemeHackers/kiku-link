@@ -5,9 +5,13 @@
 //! it). With "Minimize to System Tray" off, closing the main window exits
 //! BlueCaster, core included, as the tray's Exit does (v1).
 //!
+//! Without a tray that setting means nothing: closing the main window only
+//! takes it away, and the core keeps streaming. On macOS the process then
+//! stays in the Dock until the user quits it (app_menu.rs).
+//!
 //! GPUI fixes a window's minimum size when it makes the window, so the main
-//! window gets the setup's (the smaller one) and win-sys raises it to the
-//! normal minimum outside the setup.
+//! window gets the setup's (the smaller one), and on Windows win-sys raises
+//! it to the normal minimum outside the setup.
 
 use std::time::{Duration, Instant};
 
@@ -16,10 +20,10 @@ use gpui_kit::{
     WindowBackgroundAppearance, WindowBounds, WindowOptions, px, size,
 };
 use ipc::Method;
-use raw_window_handle::RawWindowHandle;
 
 use crate::app::{self, Route};
 use crate::shell::MainWindow;
+use crate::system::{self, hwnd, to_front};
 use crate::theme::ActivePalette as _;
 
 /// Exit after no window has been open this long
@@ -32,9 +36,6 @@ const MAIN_HEIGHT: f32 = 640.;
 /// The main window's minimum: Home keeps two columns of devices (issue #86)
 const MAIN_MIN_WIDTH: f32 = 780.;
 const MAIN_MIN_HEIGHT: f32 = 520.;
-
-/// The icon resource build.rs embeds app.ico as
-const ICON_RESOURCE: u16 = 101;
 
 #[derive(Default)]
 struct Windows {
@@ -52,33 +53,15 @@ fn windows(cx: &mut App) -> &mut Windows {
     cx.default_global::<Windows>()
 }
 
-/// Mica needs Windows 11 (build 22000). On Windows 10 a transparent window
-/// would show the desktop through it, so there the windows stay opaque.
-pub fn mica_supported() -> bool {
-    windows_version::OsVersion::current().build >= 22000
-}
-
-/// A window's Win32 handle (0 when it has none)
-pub fn hwnd(window: &Window) -> isize {
-    match raw_window_handle::HasWindowHandle::window_handle(window).map(|h| h.as_raw()) {
-        Ok(RawWindowHandle::Win32(h)) => h.hwnd.get(),
-        _ => 0,
-    }
-}
-
-/// Runs a Win32 call that moves, resizes, shows or activates one of our
-/// windows right after the current update. Windows delivers that window's own
-/// messages (resize, move, activation, a frame) inside such a call, and GPUI
-/// drops them while the app is being updated: the window then kept a stale
-/// size or missed a frame. Calls queued this way run in the order queued.
-pub fn after_update(cx: &App, call: impl FnOnce() + 'static) {
-    cx.spawn(async move |_: &mut AsyncApp| call()).detach();
-}
-
 /// The main window's Win32 handle, for a system dialog to stand over (0
 /// when it is not open)
 pub fn main_hwnd(cx: &App) -> isize {
     cx.try_global::<Windows>().map_or(0, |w| if w.main.is_some() { w.main_hwnd } else { 0 })
+}
+
+/// `window` is the main window
+pub fn is_main(window: &Window, cx: &App) -> bool {
+    cx.try_global::<Windows>().and_then(|w| w.main) == Some(window.window_handle())
 }
 
 /// No window of ours shows: none is open, or every one is minimized (the
@@ -87,17 +70,16 @@ pub fn main_hwnd(cx: &App) -> isize {
 pub fn none_shown(cx: &mut App) -> bool {
     cx.windows()
         .into_iter()
-        .all(|handle| handle.update(cx, |_, window, _| win_sys::window::is_minimized(hwnd(window))).unwrap_or(false))
+        .all(|handle| handle.update(cx, |_, window, _| system::is_minimized(hwnd(window))).unwrap_or(false))
 }
 
 /// The title bars follow the app's theme, not Windows' own
 fn theme_title_bar(hwnd: isize, cx: &App) {
     let p = cx.palette();
-    win_sys::window::set_dark_title_bar(hwnd, p.dark);
     // In the window's own colour (issue #86): one surface with the screens
     let bg: gpui_kit::Rgba = p.bg.into();
     let channel = |v: f32| (v.clamp(0., 1.) * 255.).round() as u8;
-    win_sys::window::set_caption_color(hwnd, (channel(bg.r), channel(bg.g), channel(bg.b)));
+    system::theme_title_bar(hwnd, p.dark, (channel(bg.r), channel(bg.g), channel(bg.b)));
 }
 
 pub fn apply_theme(cx: &mut App) {
@@ -146,14 +128,14 @@ pub fn show_main(route: Option<Route>, focus: bool, cx: &mut App) {
         theme_title_bar(main_hwnd, cx);
         // The title bar and taskbar icons at their own sizes from the .ico
         // (issue #86: one image shrunk is a blue square at 100 % scaling)
-        if !win_sys::app_icon::set_window_icons(main_hwnd, ICON_RESOURCE) {
+        if !system::set_window_icons(main_hwnd) {
             tracing::warn!("[main] window icons not set");
         }
         set_min_size(main_hwnd, setup);
         // A window that is never shown gets its size only when told
         if crate::demo::hidden() {
             // Any size asked for, also one larger than the screen
-            win_sys::window::lift_max_size(main_hwnd);
+            system::lift_max_size(main_hwnd);
             window.resize(size(px(width), px(height)));
         }
         window.on_window_should_close(cx, |window, cx| {
@@ -175,25 +157,10 @@ pub fn show_main(route: Option<Route>, focus: bool, cx: &mut App) {
     }
 }
 
-/// Brings the main window to the front right after this update, while the
-/// click that asked for it still counts: GPUI's own activation runs later,
-/// and Windows can refuse it then (issue #671, the flyout beside Quick
-/// Settings). Queue this before `activate_window` so that it runs first.
-fn to_front(hwnd: isize, cx: &App) {
-    if hwnd == 0 {
-        return;
-    }
-    after_update(cx, move || {
-        if !win_sys::window::bring_to_front(hwnd) {
-            tracing::warn!("[main] Windows kept another window in front");
-        }
-    });
-}
-
 /// The main window's minimum: the setup's, or the normal one above it
 fn set_min_size(hwnd: isize, setup: bool) {
     let raise = if setup { 0 } else { (MAIN_MIN_WIDTH - SETUP_WIDTH) as u16 };
-    if !win_sys::window::raise_min_size(hwnd, raise, 0) {
+    if !system::raise_min_width(hwnd, raise) {
         tracing::warn!("[main] minimum size not set");
     }
 }
@@ -235,6 +202,9 @@ fn main_closing(window: &mut Window, cx: &mut App) {
     w.main = None;
     w.main_bounds = Some(w.before_setup.take().unwrap_or_else(|| window.window_bounds()));
     tracing::info!("[main] closed");
+    if !crate::host::offers(cx).tray {
+        return;
+    }
     // Not connected: the setting is not known, the window is only gone
     // (and the process ends when idle)
     let Some(to_tray) = app::core(cx).read(cx).snap().map(|s| s.settings.minimize_to_tray) else { return };
@@ -253,6 +223,21 @@ fn main_closing(window: &mut Window, cx: &mut App) {
         }
     })
     .detach();
+}
+
+/// Closes the main window as its close button does
+pub fn close_main(cx: &mut App) {
+    let Some(main) = windows(cx).main else { return };
+    let _ = main.update(cx, |_, window, cx| {
+        main_closing(window, cx);
+        window.remove_window();
+    });
+}
+
+/// Minimizes the main window
+pub fn minimize_main(cx: &mut App) {
+    let Some(main) = windows(cx).main else { return };
+    let _ = main.update(cx, |_, window, _| window.minimize_window());
 }
 
 /// Hides the main window to the tray ("Minimize to System Tray" on

@@ -1,0 +1,23 @@
+{
+  "description": "A classic keyboard and mouse connects to the PC, types, moves the pointer and is switched off with a key held",
+  "steps": [
+    {"do": "start_role", "role": "hid"},
+    {"do": "connect", "connect_timeout": 30},
+    {"wait": "ready", "timeout": 10},
+    {"sleep": 2, "comment": "the PC reads the report descriptor after the connection; input before that is lost"},
+    {"do": "type", "text": "Hello, World! 42\n"},
+    {"do": "type", "keys": ["ctrl+c", "left", "f5", "alt+tab"]},
+    {"do": "mouse_move", "dx": 120, "dy": -45, "steps": 7},
+    {"do": "mouse_button", "button": "left"},
+    {"do": "mouse_button", "button": "right", "action": "down"},
+    {"do": "mouse_move", "dx": -300, "dy": 300},
+    {"do": "mouse_button", "button": "right", "action": "up"},
+    {"do": "mouse_wheel", "delta": -2},
+    {"do": "consumer", "key": "volume_up", "expect": {"reports": ["03 01", "03 00"]}},
+    {"do": "key_down", "key": "w"},
+    {"do": "state", "expect": {"roles": {"hid": {"held": {"keys": [26]}}}}},
+    {"sleep": 0.5},
+    {"do": "drop", "stay_away": true},
+    {"wait": "disconnected", "match": {"transport": "classic"}}
+  ]
+}

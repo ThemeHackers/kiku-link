@@ -305,6 +305,9 @@ pub struct CableNotes {
 
 impl RenderOnce for CableNotes {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        if !host::offers(cx).cables {
+            return div().into_any_element();
+        }
         let reload = self.reload.clone();
         let dialog = window.use_keyed_state("cable-notes-dialog", cx, move |_, cx| CablesDialog::new(reload, cx));
         dialog.update(cx, |d, cx| d.set_devices(self.devices.as_deref(), cx));
@@ -378,7 +381,8 @@ impl CablesOnce {
         })
         .detach();
         let this = CablesOnce { dialog, open: false, devices_key };
-        let settings = core.read(cx).snap().map(|s| s.settings.clone());
+        let offered = host::offers(cx).cables;
+        let settings = core.read(cx).snap().filter(|_| offered).map(|s| s.settings.clone());
         match settings.as_ref().map(cables_once_start) {
             None | Some(CablesOnceStart::Nothing) => {}
             Some(CablesOnceStart::CountAsShown) => shown(cx),

@@ -10,12 +10,7 @@ nav_order: 2.5
 
 BlueCaster ile kullanılan bağdaştırıcılar ve kulaklıklar. Liste, geliştiricinin testlerine ve kullanıcı bildirimlerine dayanır.
 
-| İşaret | Anlamı |
-|:--|:--|
-| ✅ | Çalışıyor |
-| ⚠️ | Kısıtlamalarla veya kısmen çalışıyor |
-| ❌ | Çalışmıyor |
-| ❓ | Doğrulanmadı |
+✅ Çalışıyor · ⚠️ Kısıtlamalarla veya kısmen çalışıyor · ❌ Çalışmıyor · ❓ Doğrulanmadı
 
 {: .note }
 Başka bir donanım denediniz mi? Lütfen bir [issue](https://github.com/SeiyaFunaokaJP/BlueCaster/issues) açarak (codec'ler için [#11](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/11) numaralı konuya yazarak) bize bildirin ve **Tanılama > Tanılamayı kopyala** ile kopyalanan metni ekleyin.
@@ -26,13 +21,14 @@ Başka bir donanım denediniz mi? Lütfen bir [issue](https://github.com/SeiyaFu
 1. TOC
 {:toc}
 
-## Bluetooth bağdaştırıcıları
+## Bluetooth bağdaştırıcıları {#bluetooth-adapters}
 
 | Bağdaştırıcı | Yonga | USB ID | Tür | Sonuç | Notlar | Kaynak |
 |:--|:--|:--|:--|:--|:--|:--|
 | TP-Link UB500 | Realtek RTL8761BU | 2357:0604 | USB bağdaştırıcı | ✅ En çok test edilen | Üretici yazılımı `rtl8761bu`. LE Audio yok | Geliştirici; [#84](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/84), [#87](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/87) |
 | Markasız RTL8761B bağdaştırıcı | Realtek RTL8761BU | 0BDA:A729 | USB bağdaştırıcı | ✅ | Üretici yazılımı `rtl8761bu`. LE Audio yok | [#66](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/66), [#86](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/86) |
 | Realtek RTL8852BE (dizüstü bilgisayar) | Realtek RTL8852BU | 0BDA:4853 | Yerleşik | ✅ | Üretici yazılımı `rtl8852bu` | [#81](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/81) |
+| Realtek RTL8922A (dizüstü bilgisayar) | Realtek RTL8922A | 0BDA:D922 | Yerleşik | ✅ | Mikrofon dahil LE Audio | [#662](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/662), [#686](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/686) |
 | ASUS BT400 | Broadcom BCM20702 | 0B05:17CB | USB bağdaştırıcı | ✅ | Üretici yazılımı dosyası gerekmez | [#18](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/18), [#27](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/27), [#30](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/30) |
 | ASUS USB-BT600 | Realtek RTL8761C | 0B05:1D70 | USB bağdaştırıcı | ✅ | LE Audio ve Auracast (aynı anda en fazla iki yayın) | [#498](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/498) |
 | ASUS USB-BT540 | Realtek RTL8761C | 0B05:1BEF | USB bağdaştırıcı | ✅ | Mikrofon dahil LE Audio | [#498](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/498) |
@@ -43,11 +39,13 @@ Başka bir donanım denediniz mi? Lütfen bir [issue](https://github.com/SeiyaFu
 | Intel AX200 | Intel AX200 | 8087:0029 | Yerleşik | ✅ | LHDC V5 1000 kbps / 192 kHz | [#237](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/237) |
 | Intel Wireless-AC 9560 (9560NGW R) | Intel 9560 | 8087:0AAA | Yerleşik | ✅ | – | [#602](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/602) |
 | MediaTek MT7925 | MediaTek MT7925 | 0E8D:7925 | Yerleşik | ✅ | Üretici yazılımı MediaTek'in Windows sürücüsünden alınır. LE Audio henüz güvenilir çalışmıyor | [#86](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/86) |
+| MediaTek MT7922 (AMD RZ616) | MediaTek MT7922 | 0489:E0D8, 0E8D:0616 | Yerleşik | ✅ | LDAC 990 kbps. Mikrofon dahil LE Audio | [#674](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/674), [#983](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/983) |
 | MediaTek MT7921 | MediaTek MT7921 | 13D3:3606 | Yerleşik | ✅ | – | [#432](https://github.com/SeiyaFunaokaJP/BlueCaster/pull/432) |
+| Qualcomm FastConnect 7800 | Qualcomm WCN785x | 0489:E10D | Yerleşik | ✅ | LDAC. Mikrofon için 3.2.0-beta.1.alpha.1 veya sonrası gerekir | [#979](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/979) |
 | "MA530" bağdaştırıcı | Belirtilmedi | – | USB bağdaştırıcı | ✅ | – | [#3](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/3), [#9](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/9) |
 | UGREEN Bluetooth 5.4 ve 6.0 bağdaştırıcılar | Belirtilmedi | – | USB bağdaştırıcı | ✅ | – | [#11](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/11#issuecomment-6563908711) |
 
-BlueCaster yerleşik bir bağdaştırıcıyı kullanırken Windows'ta Bluetooth kullanılamaz. Qualcomm bağdaştırıcıları için henüz bildirim yok. Bkz. [Önerilen bağdaştırıcılar](setup#adapters).
+Ayrıca bkz. [Önerilen bağdaştırıcılar](setup#adapters).
 
 ## Kulaklıklar {#headphones}
 
@@ -56,9 +54,12 @@ BlueCaster yerleşik bir bağdaştırıcıyı kullanırken Windows'ta Bluetooth 
 | Sony WH-1000XM4 | TP-Link UB500 | ✅ LDAC 990 kbps (96 kHz'e kadar) · ✅ AAC · ✅ SBC · ✅ SBC XQ 552 kbps | Bu modelde aptX yok. Multipoint açıkken LDAC kullanılamaz | 1.0 – 2.0 | Geliştirici |
 | Sony WH-1000XM4 | ASUS BT400 | ✅ LDAC 990 kbps, 48 kHz / 24 bit | Windows 10 22H2 | 1.0.12, 1.0.15 | [#18](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/18), [#27](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/27) |
 | Sony WH-1000XM6 | Yerleşik RTL8852BU | ✅ LDAC 990 kbps, 48 kHz / 24 bit (5 dakikada hiç paket kaybı yok) | Kulaklıkta LE Audio'yu kapatın. İlk bağlantı için eşleştirme modunu kullanın | 2.0.1, 2.0.2-beta.1 | [#81](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/81) |
+| Sony WH-1000XM6 | Yerleşik MediaTek MT7922 | ✅ LC3 248 kbps, 48 kHz | Mikrofon da çalışır. 3.1.4 ile yapılan bir testte ses ancak yeniden bağlandıktan sonra geldi | 3.1.4, 3.1.6 | [#674](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/674) |
+| Sony WF-1000XM5 | Yerleşik MediaTek MT7922 | ✅ LC3 248 kbps, 48 kHz | Her iki kulaklıktan da ses gelir | 3.0.5-beta.9 | [#674](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/674) |
 | Sony ULT WEAR (WH-ULT900N) | Yerleşik Intel 9560 | ✅ LDAC 990 kbps, 48 kHz / 24 bit | ABR kapalı | 3.0.5-beta.10 | [#602](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/602) |
 | Samsung Galaxy Buds 2 | Yerleşik Intel AX211 | ✅ SSC 192 kbps, 48 kHz / 24 bit · ✅ AAC · ✅ SBC | Kulak içi kulaklık 96 kHz modu bildirmiyor | 3.0.5-beta.11 | [#700](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/700) |
 | EarFun Air Pro 4+ | RTL8761B (0BDA:A729) | ✅ LDAC · ✅ AAC · ✅ SBC · ✅ SBC XQ · ✅ aptX · ✅ aptX Adaptive | | 2.0.2-beta.1, 2.0.2-beta.6 | [#86](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/86) |
+| EarFun Air Pro 4 | Yerleşik RTL8922A (0BDA:D922) | ✅ LC3 LL (192/248 kbps @ 48 kHz stereo + LC3 16 kHz mikrofon) · ✅ LC3 · ✅ LDAC · ✅ AAC · ✅ aptX · ✅ aptX Adaptive · ✅ aptX Adaptive LL · ✅ SBC · ✅ SBC XQ | Mikrofon açıkken LC3 LL 48 kHz'de çalar ve 16 kHz'de kaydeder | 3.0.5-beta.13 | [#686](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/686), [#730](https://github.com/SeiyaFunaokaJP/BlueCaster/pull/730), [#731](https://github.com/SeiyaFunaokaJP/BlueCaster/pull/731) |
 | Grado GW100x | "MA530" | ✅ aptX | aptX Adaptive henüz test edilmedi | 1.0.9 | [#9](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/9) |
 | LHDC V5 kulaklık (model belirtilmedi) | RTL8761B | ✅ LHDC V5 1000 kbps / 192 kHz | Kulaklığın uygulamasında 192 kHz modunu seçin. 96 kHz modunda yalnızca 400 kbps kullanılabilir | 1.1.1-beta.1 | [#50](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/50) |
 | OPPO Enco Free4 | Intel AX200 | ✅ LHDC V5 1000 kbps / 192 kHz (10 dakikada hiç paket kaybı yok) | BlueCaster, Hi-Res'i açıp yeniden bağlanır. Hi-Res olmadan kulak içi kulaklık yalnızca 48 kHz ve 400 kbps'ye izin verir | 2.0.2-beta.17 | [#237](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/237) |
@@ -68,6 +69,7 @@ BlueCaster yerleşik bir bağdaştırıcıyı kullanırken Windows'ta Bluetooth 
 | Huawei FreeBuds 5i | RTL8761B (0BDA:A760) | ✅ LDAC 990 / 660 kbps · ✅ AAC 256 kbps · ✅ SBC | LDAC yalnızca bazı bağlantılarda çalışıyor. Huawei codec'i (0x027D/0x4C36) desteklenmez | 2.0.1 | [#208](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/208) |
 | Huawei FreeBuds Neo | RTL8761B (0BDA:A760) | ✅ LDAC 990 kbps · ✅ AAC 256 kbps · ✅ SBC | Profilde LDAC'ı seçin (otomatik seçim kapalı). 2,4 GHz Wi-Fi yoğunsa AFH'yi "El ile" olarak ayarlayıp yönlendiricinin kanalını seçin | 2.0.2-beta.13 | [#208](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/208), [#30](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/30) |
 | EDIFIER W820NB (çift altın etiketli) | CSR8510 A10 | ✅ SBC · ❓ LDAC | LDAC düzeltmesi henüz doğrulanmadı | 1.0.16 | [#32](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/32) |
+| EDIFIER WH950NB | Yerleşik Qualcomm WCN785x | ✅ LDAC, 48 kHz / 24 bit | Mikrofon için 3.2.0-beta.1.alpha.1 veya sonrası gerekir | 3.1.9, 3.2.0-beta.1.alpha.1 | [#979](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/979) |
 | ROSESELSA Ceramics Ultra | UGREEN Bluetooth 5.4 / 6.0 | ✅ LDAC · ⚠️ LHDC V5 · ✅ AAC · ✅ SBC | En kararlı codec LDAC oldu. LHDC V5'te rastgele ses kesintileri olabilir | 2.0.1 | [#11](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/11#issuecomment-6563908711) |
 | FiiO LC-BT2 | Belirtilmedi | ✅ aptX HD · ✅ aptX Low Latency | | 3.1.6 | [#867](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/867#issuecomment-7674402713) |
 | beyerdynamic Free BYRD | Belirtilmedi | ✅ Çalışıyor (codec belirtilmedi) | BlueCaster'da gürültü denetimi yok | – | [#931](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/931) |
@@ -77,10 +79,9 @@ BlueCaster yerleşik bir bağdaştırıcıyı kullanırken Windows'ta Bluetooth 
 | Creative Aurvana Ace Mimi | Edimax Bluetooth 5.4 Nano | ✅ LE Audio · ❌ Oyun modu | Oyun modu seçiliyken kulaklık normal 10 ms çerçevelerle bağlanır. Yalnızca kısa süreliğine denendi | 3.1.7-beta.2 | [#936](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/936) |
 | Moondrop Pills (ZZZ edition) | Edimax Bluetooth 5.4 Nano | ⚠️ LE Audio | Kulaklıkta LE Audio'yu açın. Kısa takılmalar olur. Kulaklığın LE Audio desteği genel olarak kararsız | 3.1.7-beta.2 | [#936](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/936#issuecomment-7739332558) |
 
-## Henüz doğrulanmayanlar
+## Henüz doğrulanmayanlar {#not-verified-yet}
 
 - **Gerçek kulaklıklarda codec'ler**: Opus, Opus 05, FastStream
-- **LE Audio** (deneysel): gerçek bağdaştırıcılarda henüz güvenilir çalışmıyor
 - **ARM64 üzerinde Windows** ve **v2 veya sonrasıyla Windows 10**
 
 Ayrıca bkz. [Test donanımı](advanced#test-equipment).

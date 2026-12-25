@@ -28,6 +28,7 @@ Cihazları test etmek, bağlantıda ince ayar yapmak ve BlueCaster'ın ne gönde
 - [Geliştirici](#developer) ve **Araçlar** ekranları
 - Codec ayarlarında SBC **Çerçeve ayarları** (bkz. [Codec seçenekleri](#developer-codec-options))
 - Günlükte daha fazla ayrıntı
+- LE Audio kulaklıklar için **Mikrofon** ayarı (bkz. [Kulaklık mikrofonu](#mic-earbud))
 
 Aşağıdakiler için ilgili ayarı da açmanız gerekir:
 
@@ -37,13 +38,13 @@ Aşağıdakiler için ilgili ayarı da açmanız gerekir:
 
 ## Geliştirici {#developer}
 
-**Geliştirici** ekranı, cihazları test etmek ve sorun gidermek içindir. Ekrandaki bazı ayarlar yalnızca belirli cihazlarla çalışır. Ekranda dört sekme bulunur: **Özellikler**, **Akış**, **Günlük kaydı** ve **Hata ayıklama**. Bağdaştırıcı ayarları **Bağdaştırıcılar** sayfasındadır.
+**Geliştirici** ekranı, cihazları test etmek ve sorun gidermek içindir. Ekrandaki bazı ayarlar yalnızca belirli cihazlarla çalışır.
 
-Geliştirici modunda menüde **Araçlar** ekranı da görünür. Bu ekranda hangi araçların bulunacağını **Araçlar > Araçları seçin** bölümünden belirleyebilirsiniz.
+**Araçlar** ekranında, **Araçlar > Araçları seçin** bölümünde açtığınız araçlar görünür.
 
 ### Özellikler {#developer-app-settings}
 
-**Özellikler** sekmesindeki ayarlar **Ses**, **Görünüm** ve **Güncelleştirmeler** grupları altında toplanır. Kapalı bir özellik gizlenir ve kullanılmaz.
+Kapalı bir özellik gizlenir ve kullanılmaz.
 
 | Ayar | Ne yapar | Varsayılan |
 |:-----|:---------|:-----------|
@@ -72,6 +73,11 @@ Sekmede ayrıca **Crossfeed** (bkz. [Crossfeed](#crossfeed)) ve **Bildirim alan�
   - 400 kbps'nin üzerinde bağlantı zorlandığında LHDC V5 bit hızını her seferinde bir düzey düşürür.
   - LDAC kaliteyi 2 ila 6 saniyede bir yerine her saniye bir düzey yükseltir.
   - Zayıf bir bağlantıda daha fazla ses kesintisi bekleyin.
+- **Sessizlikten sonra A2DP’yi duraklat** (saniye; boş veya 0 = kapalı): Windows bu süre boyunca sessizlik bildirirse BlueCaster kulaklığa göndermeyi duraklatır, ancak yakalamayı sürdürür. Yeniden ses çalmaya başlayınca gönderim hemen devam eder.
+  - Yalnızca Windows geri döngü kaynağıyla çalışır. **Ek kulaklıklar** aracında ekli kulaklık varken çalışmaz.
+  - Bir arama olduğunda süre baştan başlar.
+  - Kulaklık devam etmeyi reddederse (örneğin o sırada bir telefonun sesini çalıyorsa) BlueCaster iki kez daha dener. Ardından akış duraklatılmış kalır ve ses çalıyorsa BlueCaster 5 saniye sonra yeniden dener.
+  - Yakalama arabelleği sınırlı olduğundan, yavaş bir devam etme sırasında ses kaybı olabilir.
 - **Gönderim kuyruğu sınırı** (bkz. [Gönderim kuyruğu sınırı](#send-queue-limit)).
 - **Gönderme anında kodla**: Bağlantı takıldığında ses, kodlanmış paketler olarak değil, kodlanmamış hâlde bekler.
   - ABR açıkken (SBC, SBC XQ, LDAC, LHDC V5 ve aptX Adaptive) ses daha sonra, takılma başladığında kullanılan bit hızıyla değil, ABR'nin bu arada düşürdüğü bit hızıyla gönderilir.
@@ -86,28 +92,36 @@ Sekmede ayrıca **Crossfeed** (bkz. [Crossfeed](#crossfeed)) ve **Bildirim alan�
 - Bir bit hızı ayarlamak LHDC V5'in ABR'sini kapatır.
 - Bazı kulaklıklar, Android'in hiç kullanmadığı bit hızlarında sessiz kalır.
 
-Bu ayarların tümü varsayılan olarak kapalıdır ve bir sonraki akış başladığında etkinleşir. Herhangi bir anahtar açıkken bunu bildiren bir başlık görünür. **Tümünü kapat** tüm anahtarları sıfırlar.
+Bu ayarların tümü varsayılan olarak kapalıdır ve bir sonraki akış başladığında etkinleşir.
 
 ### Üreticiler {#developer-vendors}
 
 **Akış** sekmesindeki **Üreticiler** bölümü, BlueCaster'ın kulak içi kulaklıkların kendi protokollerini kullanıp kullanmayacağını belirler: LDAC ve düşük gecikme için Huawei, Hi-Res için OPPO, LE Audio için vivo, pil, gürültü denetimi, ekolayzer ve çoklu bağlantı için AirPods ve diğer birçok kulak içi kulaklık (bkz. [Codec'ler](usage#codecs)).
 
 - Her üreticinin bir **Üretici protokolü** ayarı vardır:
-  - **Otomatik** (varsayılan): Adı ne olursa olsun, üreticisi olarak bu üreticiyi bildiren kulak içi kulaklıklar
+  - **Otomatik** (varsayılan): BlueCaster'ın, bildirdikleri üreticiden veya üreticinin kendi Bluetooth hizmetinden bu üreticiye ait olduğunu anladığı kulak içi kulaklıklar. Kulaklığın adı önemli değildir
   - **Her zaman**: Tüm cihazlar
   - **Hiçbir zaman**
 - OPPO'da ayrıca **Her bağlantıda Hi-Res iste (her seferinde yeniden bağlanır)** ayarı bulunur.
 - vivo'da ayrıca **Her bağlantıda LE Audio'yu denetle** ayarı bulunur.
-- Sony: LDAC'ı seçtiğinizde BlueCaster kulaklığın ses kalitesi modunu açar. Bu henüz gerçek kulaklıklarla denenmediği için yalnızca geliştirici modunda çalışır.
-- Nothing (ve CMF): LDAC veya LHDC V5'i seçtiğinizde BlueCaster kulaklığın yüksek çözünürlüklü codec ayarında bu codec'i seçer. Bu henüz gerçek kulaklıklarla denenmediği için yalnızca geliştirici modunda çalışır.
-- Soundcore: LDAC'ı seçtiğinizde BlueCaster kulaklığın LDAC ayarını açar. Bu henüz gerçek kulaklıklarla denenmediği için yalnızca geliştirici modunda çalışır.
-- EarFun: LDAC'ı veya bir aptX codec'ini seçtiğinizde BlueCaster kulak içi kulaklığın codec ayarını buna göre değiştirir. Üreticisi olarak EarFun'ı bildirmeyen kulak içi kulaklıklar için **Her zaman**'ı seçin. Bu henüz gerçek kulak içi kulaklıklarla denenmediği için yalnızca geliştirici modunda çalışır.
-- Technics, Edifier, Audio-Technica, UGREEN ve Cambridge Audio: LDAC'ı seçtiğinizde BlueCaster kulaklığın LDAC ayarını açar. Audio-Technica'da yalnızca bazı modeller desteklenir. Bu henüz gerçek kulaklıklarla denenmediği için yalnızca geliştirici modunda çalışır.
-- FiiO alıcıları (BTR serisi): LDAC, aptX, aptX HD veya AAC'yi seçtiğinizde alıcı bu codec'i sunmuyorsa BlueCaster codec'i alıcıda açar. FiiO Control, işaretlenmemiş her codec'i kapatır. BlueCaster hiçbir codec'i kapatmaz. Codec yine de görünmezse BlueCaster önceki codec listesini geri yükler. Yalnızca BlueCaster'ın tanıdığı modeller değiştirilir. Bu henüz gerçek alıcılarla denenmediği için yalnızca geliştirici modunda çalışır.
-- SoundPEATS, QCY ve Moondrop: LDAC'ı seçtiğinizde BlueCaster kulak içi kulaklığın LDAC ayarını açar. BlueCaster bu kulak içi kulaklıkları üreticisine göre tanıyamaz, bu nedenle **Otomatik** bunu hiçbir zaman kullanmaz. Bunun yerine o üretici için **Her zaman**'ı seçin. BlueCaster bu durumda yalnızca o üreticinin kulaklıkları gibi yanıt veren kulak içi kulaklıkları değiştirir, diğer cihazlara dokunmaz. SoundPEATS kulak içi kulaklıklarda Multipoint açıkken hiçbir şey değiştirilmez. QCY için LE Audio veya işitme cihazları açık olmalıdır, çünkü BlueCaster QCY kulak içi kulaklıklarını Bluetooth LE üzerinden bulur. Bu henüz gerçek kulak içi kulaklıklarla denenmediği için yalnızca geliştirici modunda çalışır.
+
+Bu codec'lerden birini seçtiğinizde BlueCaster cihazın kendi ayarını da değiştirir. Bu henüz gerçek cihazlarla denenmediği için yalnızca geliştirici modunda çalışır:
+
+| Üretici | Seçilen codec | BlueCaster'ın cihazda yaptığı değişiklik |
+|:--|:--|:--|
+| Sony | LDAC | Ses kalitesi modunu açar |
+| Nothing, CMF | LDAC veya LHDC V5 | Yüksek çözünürlüklü codec ayarında bu codec'i seçer |
+| Soundcore, Technics, Edifier, UGREEN, Cambridge Audio, Audio-Technica (yalnızca bazı modeller) | LDAC | LDAC ayarını açar |
+| EarFun | LDAC veya bir aptX codec'i | Codec ayarını buna göre değiştirir |
+| FiiO alıcıları (BTR serisi) | LDAC, aptX, aptX HD veya AAC | Alıcı codec'i sunmuyorsa codec'i alıcının codec listesine ekler |
+| SoundPEATS, QCY, Moondrop | LDAC | LDAC ayarını açar, yalnızca **Her zaman** seçiliyken |
+
+- EarFun: Üreticisi olarak EarFun'ı bildirmeyen kulak içi kulaklıklar için **Her zaman**'ı seçin.
+- FiiO: FiiO Control, uygulamada işaretlenmemiş her codec'i kapatır. BlueCaster hiçbir codec'i kapatmaz. Codec yine de görünmezse BlueCaster önceki codec listesini geri yükler. Yalnızca BlueCaster'ın tanıdığı modeller değiştirilir.
+- SoundPEATS, QCY ve Moondrop: BlueCaster bu kulak içi kulaklıkları üreticisine göre tanıyamaz, bu nedenle **Otomatik** bunu hiçbir zaman kullanmaz. Bunun yerine o üretici için **Her zaman**'ı seçin. BlueCaster bu durumda yalnızca o üreticinin kulaklıkları gibi yanıt veren kulak içi kulaklıkları değiştirir, diğer cihazlara dokunmaz. SoundPEATS kulak içi kulaklıklarda Multipoint açıkken hiçbir şey değiştirilmez. QCY için LE Audio veya işitme cihazları açık olmalıdır, çünkü BlueCaster QCY kulak içi kulaklıklarını Bluetooth LE üzerinden bulur.
 - SoundPEATS, EarFun, UGREEN, 1MORE, Moondrop, Technics, Shokz, Baseus ve Haylou: Gürültü denetimi için **Otomatik** ayarı bu kulak içi kulaklıkları verdikleri yanıttan tanıyabilir. Gürültü denetimi görünmezse üretici için **Her zaman**'ı seçin, ardından kulak içi kulaklığı yeniden bağlayın.
 - Birden fazla üretici için **Her zaman**'ı seçerseniz BlueCaster gürültü denetimi için bu üreticileri sırayla dener. Kulak içi kulaklığın kendi bildirdiği üretici önce denenir.
-- Değişiklikler bir sonraki akış başladığında etkinleşir. Değiştirilmiş bir ayar olduğu sürece bunu bildiren bir başlık görünür; **Tümünü kapat** ayarları sıfırlar.
+- Değişiklikler bir sonraki akış başladığında etkinleşir.
 - Geliştirici modu kapalıyken bu ayarlar kullanılmaz.
 
 ### Bağdaştırıcılar {#developer-adapters}
@@ -133,7 +147,38 @@ Geliştirici modu kapatıldığında varsayılanlar geri yüklenir.
 
 ### Eş alıcı testi {#developer-receiver}
 
-Bu aracı kullanmak için **Araçlar > Araçları seçin** bölümünde **Eş alıcı testi** ayarını açın. Araç, başka bir bilgisayardaki ölçüm alıcısına akış yapar ve gönderilenle ulaşanı karşılaştırır (bkz. [Eş alıcı testi](#receiver)).
+Araç, başka bir bilgisayardaki ölçüm alıcısına akış yapar ve gönderilenle ulaşanı karşılaştırır (bkz. [Eş alıcı testi](#receiver)).
+
+### A2DP alıcısı {#developer-sink}
+
+Bir telefonun veya başka bir bilgisayarın sesini, Bluetooth hoparlör gibi bu bilgisayarda çalar (bkz. [A2DP alıcısı](#a2dp-sink)).
+
+### Ek kulaklıklar {#developer-more-headphones}
+
+Akışı aynı anda birden çok kulaklıkta çalar (bkz. [Ek kulaklıklar](#more-headphones)).
+
+### Bilgisayarlar arası ses bağlantısı {#developer-pc-link}
+
+Diğer bilgisayarların sesini ev ağı üzerinden bu bilgisayarın kulaklığında çalar. Bilgisayarlar bir kodla yalnızca bir kez eşleştirilir (bkz. [Bilgisayarlar arası ses bağlantısı](#pc-audio-link)).
+
+### Bit hızı testi {#developer-rate-test}
+
+Akışı birkaç bit hızında dener ve her birinde düşen paketleri sayar (bkz. [Bit hızı testi](#rate-test)).
+
+### TWS {#developer-tws}
+
+Bu araçta **TWS matris karıştırıcı** ve **Kulaklıklar arası kayma** bulunur.
+
+**Kulaklıklar arası kayma**, LE Audio'da sol ve sağ tarafı eş zamanlı çalmayan tam kablosuz kulaklıklarda sesi yeniden ortalar.
+
+- LE Audio ile çalma sırasında kullanılabilir (Auracast hariç).
+- Kaydırıcıyı sesin gitmesini istediğiniz tarafa sürükleyin. Düğmeler kaymayı 0,1 ms veya bir codec karesi kadar değiştirir. Kulaklıklar arasındaki fark genellikle tam sayıda karedir.
+- İki tarafta aynı sesi çalmak için **Mono** ayarını açın. Böylece ortayı bulmak kolaylaşır.
+- Kayma ayarı yalnızca geçerli akışta uygulanır. Fark genellikle değiştiği için akış yeniden kurulduğunda 0'a döner. **Mono** bir sonraki bağlantıya kadar açık kalır.
+- Kayma ayarını değiştirirken bir tık sesi duyulabilir.
+- **TWS** aracını veya geliştirici modunu kapatmak kayma ayarını sıfırlar ve **Mono** ayarını kapatır.
+
+Bir kayma ayarı sesi ortalıyorsa lütfen kulaklığı, bağdaştırıcıyı, codec'i ve kare sayısını GitHub'da bildirin. Bu bildirimler otomatik düzeltme geliştirmemize yardımcı olur.
 
 ### Yonga {#developer-chip}
 
@@ -196,7 +241,6 @@ Opus 05, PipeWire'ın kendi A2DP Opus üretici codec'idir (vendor ID 0x000005F1,
 - BlueCaster yalnızca stereo müzik gönderir (5.1 / 7.1 yok, dönüş kanalı yok).
 - 48 kHz, 10 ms çerçeveler (alıcı yalnızca bunu destekliyorsa 20 ms).
 - Opus ile aynı libopus kodlayıcısı ve bit hızları kullanılır; bit hızı alıcının sınırını aşmaz.
-- Otomatik bu codec'i hiçbir zaman seçmez. **Codec'ler** ekranında (**Opus (PipeWire) codec'i** ayarı açıkken) veya `-c opus05` ile seçin.
 - Opus 05, PipeWire'ın yeteneklerini sunan sanal bir alıcıya karşı uçtan uca testi geçer, ancak gerçek bir PipeWire alıcısıyla henüz denenmemiştir.
 
 | Ubuntu | PipeWire | Çözdüğü codec'ler |
@@ -223,7 +267,7 @@ PipeWire, A2DP alıcısı olarak Opus 05'i 0.3.57 sürümünden, Android'in Opus
 - 44,1 ve 48 kHz'de, kulak içi kulaklıklar 192 kbps bildirmiyorsa SSC 128 kbps'de çalışır.
 - **ABR**, bağlantı tıkandığında bit hızını düşürür ve bağlantı düzeldiğinde yeniden yükseltir. Galaxy telefonlar da aynısını yapar.
 - Komut satırında `-c ssc` kullanın. 96 kHz için `--rate 96000` ekleyin.
-- 44,1 ve 48 kHz'de en yüksek bit hızı 192 kbps'dir. Yalnızca 96 kHz modu daha yükseğe çıkar ve bu modu yalnızca o modu bildiren kulak içi kulaklıklar kullanabilir.
+- 96 kHz modu yalnızca bu modu bildiren kulak içi kulaklıklarla kullanılabilir.
 - Galaxy Buds 2, 16 bitte 44,1 ve 48 kHz'i, 24 bitte 48 kHz'i bildirir, ancak 96 kHz modu bildirmez. Bu nedenle SSC bu kulak içi kulaklıklarda 48 kHz, 24 bit ve 192 kbps'de çalışır.
 - BlueCaster'ın Samsung ile bir bağlantısı yoktur ve Samsung, BlueCaster'ın SSC desteğini onaylamamıştır.
 
@@ -241,6 +285,14 @@ LHDC V5 ayarlarındaki **Hi-Res'i yeniden iste**, cihazın bildirdiklerini ve Bl
 - **Çok güçlü** (1000 Hz, 2 dB) ve **Güçlü** (700 Hz, 3 dB), diğer kanalı tüm bs2b ön ayarlarından daha fazla karıştırır.
 - Açılır panelde, kullanılan cihaz için bir **Crossfeed** anahtarı bulunur. Anahtar kapatıldığında ön ayar korunur.
 - Crossfeed yalnızca stereo akışları etkiler. Değişiklikler oynatma sırasında bile hemen uygulanır.
+
+### Kulaklık mikrofonu {#mic-earbud}
+
+Geliştirici modunda LE Audio kulaklıklar için **Ses cihazları** ekranındaki **Mikrofon ayarlamaları** bölümünde **Mikrofon** ayarı bulunur: **Otomatik**, **Sol** veya **Sağ**.
+
+- **Sol** veya **Sağ**, o taraftaki kulaklığın mikrofonunu kullanır. Kulaklığın mikrofonu yoksa veya kulaklık bağlı değilse BlueCaster diğerini kullanır.
+- Bu ayar değiştirildiğinde akış yeniden kurulur.
+- Bu ayar gerçek kulaklıklarla henüz denenmedi. Geliştirici modu dışında BlueCaster her zaman **Otomatik** seçeneğini kullanır.
 
 ### Windows varsayılan cihazları {#developer-default-devices}
 
@@ -290,7 +342,7 @@ BlueCaster beklenmedik şekilde kapanırsa cihaz sessiz kalır. Sesi Windows'tan
 
 ## En büyük medya paketi boyutu (cihaz başına) {#max-packet}
 
-**En büyük medya paketi boyutu**, her Bluetooth paketindeki ses verisinin üst sınırını 679 ile 1679 bayt arasında belirler. Farklı bir değer gerektiren ses cihazlarına ayrı değer verebilirsiniz.
+**En büyük medya paketi boyutu**, her Bluetooth paketindeki ses verisinin üst sınırını 679 ile 1679 bayt arasında belirler.
 
 - Değeri **Geliştirici > Akış > Codec ayarları** bölümünde, kayıtlı her cihaz için bir alanda veya CLI modunda `--max-packet <bytes>` ile ayarlayın.
 - Ses cihazının kendi sınırı (MTU) da her zaman geçerlidir ve BlueCaster ikisinden küçük olanı kullanır.
@@ -307,14 +359,32 @@ BlueCaster beklenmedik şekilde kapanırsa cihaz sessiz kalır. Sesi Windows'tan
 
 **Geliştirici > Akış > Codec ayarları > Gönderim kuyruğu sınırı**, bir medya paketinin atılmadan önce gönderim kuyruğunda ne kadar bekleyebileceğini belirler: 50 ile 2000 ms arası (boş = 100 ms).
 
-- Sınırın kendisi gecikme eklemez ve iyi bir bağlantıda hiçbir paket sınıra yaklaşmaz. Sınır, iyi bir bağlantıda gecikmeyi azaltmaz (bkz. [Gecikme](usage#latency)).
+- İyi bir bağlantıda sınır hiçbir şeyi değiştirmez: Hiçbir paket sınıra yaklaşmaz ve gecikme aynı kalır (bkz. [Gecikme](usage#latency)).
 - Sınır yalnızca radyo bağlantısı takıldığında önem kazanır. Bu durumda daha kısa bir sınır, seste bir boşluk karşılığında sonrasında daha az gecikme sağlar.
 
 ## Eskimiş ses ve akışın yeniden başlatılması {#stale-audio}
 
-- Bağdaştırıcı, 100 ms içinde iletemediği medya paketini atar. Yalnızca ses atılır: Denetim iletileri, AVRCP ve aramalar her zaman ulaşır. Bu özelliği olmayan bir bağdaştırıcı tüm paketleri tutar.
-- `BLUECASTER_MEDIA_FLUSH_MS` ortam değişkeni, 1279 ms'ye kadar farklı bir sınır belirler. `0` atmayı kapatır ve gönderim kuyruğu sınırı 350 ms'ye döner (LHDC V5 düşük gecikmede 100 ms).
-- 10 saniye içinde sesin %40'ı veya daha fazlası kaybolursa, bağlantı 5 saniye boyunca kayıpsız çalıştığında akış otomatik olarak yeniden başlar. Yeniden başlatma en fazla 30 saniyede bir yapılır. `BLUECASTER_RESYNC_LOSS_PCT` farklı bir eşik belirler, `0` ise yeniden başlatmayı kapatır.
+Radyo bağlantısı takıldığında, gecikmenin büyümeye devam etmemesi için geciken ses atılır:
+
+```mermaid
+---
+config:
+  flowchart:
+    wrappingWidth: 480
+    rankSpacing: 30
+---
+flowchart TD
+    q{"Paket, gönderim kuyruğu sınırı<br>(100 ms) içinde bağdaştırıcıya<br>aktarıldı mı?"}
+    q -->|"Evet"| a{"Bağdaştırıcı 100 ms<br>içinde iletti mi?"}
+    q -->|"Hayır"| drop["Atılır"]
+    a -->|"Evet"| play["Kulaklıkta çalınır"]
+    a -->|"Hayır"| drop
+    drop -->|"10 saniye içinde sesin<br>%40'ı veya daha fazlası kayıp"| rs["Bağlantı 5 saniye kayıpsız<br>çalışınca akış yeniden başlar"]
+```
+
+- Yalnızca ses atılır: Denetim iletileri, AVRCP ve aramalar her zaman ulaşır. Geciken paketleri atamayan bir bağdaştırıcı tüm paketleri tutar.
+- `BLUECASTER_MEDIA_FLUSH_MS` ortam değişkeni, bağdaştırıcı için 1279 ms'ye kadar farklı bir sınır belirler. `0` atmayı kapatır ve gönderim kuyruğu sınırı 350 ms'ye döner (LHDC V5 düşük gecikmede 100 ms).
+- Akış en fazla 30 saniyede bir otomatik olarak yeniden başlar. `BLUECASTER_RESYNC_LOSS_PCT` farklı bir eşik belirler, `0` ise yeniden başlatmayı kapatır.
 - **Tanılama > Bağlantı kalitesi** ekranındaki **Atılan paketler**, bağdaştırıcının attığı paketleri de içerir.
 
 ## Medya akışını doğrulama (bluecaster_decode) {#verify-stream}
@@ -330,9 +400,7 @@ BlueCaster beklenmedik şekilde kapanırsa cihaz sessiz kalır. Sesi Windows'tan
 - **Tanılama paketini kaydet**, maskelenmiş yakalamaları içerir.
 - Sesi `bluecaster_decode` için korumak üzere, yakalamayı başlatmadan önce **Geliştirici > Günlük kaydı > HCI yakalamalarında sesi koru** seçeneğini açın. CLI modunda `--hci-capture-keep audio` ekleyin.
 - **HCI yakalamalarında adresleri, anahtarları ve girişleri koru** cihaz adlarını da korur. Bu iki seçenekten biri açıkken kaydedilen yakalama tanılama paketine eklenmez.
-- Yakalamayı bağlanmadan önce veya akış sürerken başlatabilirsiniz.
 - Yakalamayı bir bağlantı sırasında başlatırsanız BlueCaster önce hatırladığı bağlantı kurulum paketlerini yazar (L2CAP kanal kurulumu ve codec anlaşması dahil AVDTP sinyalleşmesi). Böylece dosya yine de çözümlenebilir.
-- Tanılama, kayıt sırasında ve kayıt durduktan sonra dosya yolunu gösterir.
 
 {: .warning }
 LDAC 990 kbps'de bir yakalama saatte yaklaşık 0,5 GB büyür. Yalnızca gerektiği kadar yakalayın.
@@ -450,13 +518,183 @@ Bağlantı kalitesi görünümü, BlueCaster'ın ne gönderdiğini gösterir. Ge
 - Bluetooth, kaybolan radyo paketlerini denetleyicilerin içinde yeniden iletir. Bağdaştırıcı, 100 ms içinde iletemediği sesi atar (bkz. [Eskimiş ses ve akışın yeniden başlatılması](#stale-audio)).
 - Bu nedenle zayıf bir radyo bağlantısı, alıcıda boşluklar, titreşim ve ses kesintileri olarak, gönderen tarafta ise atılan paketler olarak görünür.
 - İki taraf da denetleyicilerin ne sıklıkla yeniden ilettiğini göremez.
-- Bağdaştırıcının başarısız temas sayısı, yalnızca bağdaştırıcının vazgeçtiği paketleri sayar. BlueCaster paketlerden vazgeçmediği için bu sayı normalde 0'da kalır.
+- Bağdaştırıcının başarısız temas sayısı, yalnızca bağdaştırıcının vazgeçtiği paketleri sayar. 100 ms sonra atılan ses de buna dahil olabilir. İyi bir bağlantıda bu sayı 0'da kalır.
 
 Notlar:
 
 - Araç çalışırken o bilgisayarın kendi Bluetooth yığını alıcının bağdaştırıcısını kullanamaz.
 - Bulma işlemi 51201 numaralı bağlantı noktasında UDP yayını kullanır. Bu nedenle iki bilgisayarın aynı ağ kesiminde olması gerekir. Aksi takdirde adresi girin.
 - Tüm seçenekler ve istatistik protokolü için `tools/linux_sink/README.md` dosyasına bakın.
+
+## A2DP alıcısı {#a2dp-sink}
+
+Bir telefon veya başka bir bilgisayar BlueCaster'a ses gönderir, ses de bir Windows çıkışında çalar.
+
+- **Araçlar > Araçları seçin** bölümünde **A2DP alıcısı** aracını açın. Ardından **Araçlar > A2DP alıcısı** içinde **Ses al** ayarını açın.
+- Diğer cihazlar 3 dakika boyunca bu bilgisayarı ses alıcısı olarak bulabilir. Telefondan eşleştirip bağlanın. Önceden eşleştirilmiş bir cihaz, araç açık olduğu sürece daha sonra da bağlanabilir.
+- Çıkışı araçta seçin. Seçim yapmazsanız varsayılan çıkış kullanılır.
+- Çalma düzeyini telefonun ses düzeyi belirler (AVRCP mutlak ses düzeyi).
+- Desteklenen codec'ler: SBC (SBC XQ dahil), AAC, aptX, aptX HD, aptX LL, FastStream, Opus, Opus 05 ve SSC. BlueCaster'da LDAC, LHDC V5 ve aptX Adaptive için kod çözücü bulunmadığından bunlar sunulmaz.
+- **İzin verilen codec'ler**, telefonun hangi codec'leri seçebileceğini belirler. Bunlar yalnızca **Ses al** kapalıyken değiştirilebilir. SBC'ye her zaman izin verilir. Google'ın Opus codec'i varsayılan olarak kapalıdır: Bir Pixel, çalma her başladığında Opus ile aptX HD arasında geçiş yapıyor ve ses çıkmıyordu.
+- Araç ses alırken kulaklığa giden akış sürer. İkisi tek bir bağdaştırıcının yayın süresini paylaşır. Her ikisinde de yüksek bit hızlı codec varsa akışlardan biri takılabilir. Kulaklığın kalitesini düşürmek veya [ikinci bir bağdaştırıcı](#a2dp-sink-second-adapter) kullanmak yardımcı olur.
+- Aracı kapatmak cihazın bağlantısını keser ve bilgisayarı yeniden görünmez yapar. BlueCaster'ı veya Bluetooth'u yeniden başlatmak da aracı kapatır.
+- Telefonun saati bilgisayarınkiyle hiçbir zaman tam olarak aynı hızda çalışmaz. BlueCaster, örnek atmadan veya yinelemeden arabelleği sabit tutmak için sesi biraz daha hızlı veya yavaş çalar. **Saat düzeltmesi** bu farkı ppm olarak gösterir.
+- Araç açıkken **Tanılama > Ses alma** son bir dakikanın grafiklerini gösterir. Böylece cızırtıları ve saat kaymasını oluştukları anda görebilirsiniz. Sayfada telefonla olan bağlantı da yer alır: sinyal (RSSI), kanal atlama (AFH) ve alınan akışın kullandığı yayın süresi. Yayın süresi gelen paketlerden tahmin edildiği için yeniden gönderilen paketleri içermez.
+- **Tanılama > Radyo** da telefonla olan bağlantıyı ayrı bir **Ses alma** kartında gösterir. Araç kulaklığın bağdaştırıcısını kullanıyorsa **Ses alma dahil toplam**, iki akışın yayın sürelerini toplar. Yaklaşık %80'in üzerinde akışlardan biri takılabilir.
+
+Komut satırında: `bluecaster-core.exe --cli --a2dp-sink`. İsterseniz `--sink-output <dosya>.wav` ekleyebilir veya bir akışla (`-d <adres>`) birlikte kullanabilirsiniz. `--sink-codecs sbc,aac,aptxhd,opus` izin verilen codec'leri belirler.
+
+{: .warning }
+Araç açıkken yakındaki herhangi bir cihaz onay gerekmeden bilgisayarla eşleşebilir. İşiniz bitince aracı kapatın.
+
+### Alınan sesi başka cihazlara gönderme {#a2dp-sink-relay}
+
+Alınan ses, kulaklığa giden bir akışın veya bir Auracast yayınının kaynağı olabilir. Bu, LE Audio desteği olmayan bir telefonla da çalışır.
+
+```mermaid
+---
+config:
+  flowchart:
+    wrappingWidth: 480
+    rankSpacing: 30
+---
+flowchart LR
+    phone["Telefon veya<br>başka bilgisayar"] -->|"Bluetooth"| bc["BlueCaster:<br>kodu çözer, yaklaşık 80 ms<br>arabelleğe alır, yeniden kodlar"]
+    bc -->|"Bluetooth"| hp["Kulaklık"]
+    bc -->|"Auracast"| au["Yayın<br>dinleyicileri"]
+```
+
+- **Ses cihazları** ekranında cihazın kaynağı olarak **Bluetooth ile alınan ses** seçeneğini belirleyin. Yayın için bu kaynağı **Auracast** sekmesinde seçin.
+- Ses, bir Windows cihazından geçmeden doğrudan akışa gider. Bir akış bu sesi kullanırken ses bilgisayarın çıkışında çalmaz.
+- Ses alınmadığında akış sessizlik gönderir ve sürer.
+- Telefonun örnekleme hızı akışınkinden farklıysa BlueCaster dönüştürür. BlueCaster telefonun saatini de izlediği için arabellek yaklaşık 80 ms'de kalır.
+- Gecikmeler toplanır: telefonla olan bağlantı, arabellek ve kulaklığın veya yayının kendi gecikmesi.
+- Geliştirici modu dışında, bu kaynağı kullanan bir cihaza bunun yerine Windows'un çaldığı ses gönderilir.
+- Araç [ikinci bir bağdaştırıcıda](#a2dp-sink-second-adapter) çalışırken de kullanılabilir. Bu durumda alma ve gönderme ayrı bağdaştırıcılardan yapılır.
+
+Komut satırında: `--a2dp-sink -d <adres>` veya `--a2dp-sink --auracast <ad>` komutuna `-m bluetooth` ekleyin.
+
+### İkinci bir bağdaştırıcıyla ses alma {#a2dp-sink-second-adapter}
+
+Sesi ikinci bir USB bağdaştırıcısıyla aldığınızda, ses alma ve kulaklık akışı için ayrı birer bağdaştırıcı kullanılır. İkinci bağdaştırıcı WinUSB kullanmalıdır.
+
+- Bağdaştırıcıyı **Ses alma bağdaştırıcısı** listesinden seçin. Varsayılan seçenek **Kulaklıkla aynı** şeklindedir. WinUSB kullanan tek bir bağdaştırıcı varken liste değiştirilemez.
+- Araç açıkken ikinci bağdaştırıcı ayrı bir işlemde çalışır. Araç kapatılana kadar BlueCaster'ın ana Bluetooth'u bu bağdaştırıcıyı kullanmaz.
+- Telefon ikinci bağdaştırıcıyla ayrıca eşleştirilir. Bu eşleştirmeler, kulaklıklarınızınkinden ayrı olarak `sink-adapter\pairing\` klasöründe tutulur.
+- Aracı kapattığınızda veya BlueCaster'dan çıktığınızda bu işlem sona erer. İşlem beklenmedik şekilde durursa araç kapanır, kulaklık çalmayı sürdürür.
+- **Tanılama > Ses alma** ikinci bağdaştırıcının bağlantısını ve yayın süresini gösterir. Bu süre kulaklığın bağdaştırıcısına eklenmez.
+- Yan yana duran iki bağdaştırıcı yine de 2,4 GHz bandını paylaşır. Bir USB uzatma kablosu onları birbirinden uzaklaştırmaya yardımcı olur.
+- Bu özellik iki gerçek bağdaştırıcıyla henüz denenmedi.
+
+Komut satırında: `--a2dp-sink` komutuna `--sink-adapter <örnek kimliği>` ekleyin. Bu, `-u` ile kullanılan örnek kimliğinin aynısıdır.
+
+## Ek kulaklıklar {#more-headphones}
+
+Windows sesi, akışın kendi kulaklığına ek olarak aynı anda en fazla 3 kulaklıkta daha çalar (yalnızca A2DP).
+
+- **Araçlar > Araçları seçin** bölümünde **Ek kulaklıklar** aracını açın. Ardından **Araçlar > Ek kulaklıklar** içinde istediğiniz kayıtlı kulaklığın yanındaki **Ekle** düğmesini seçin.
+- Eklenen kulaklıklar, bir akış çalışırken bağlanır. Kapatıldıktan veya kapsama alanından çıktıktan sonra otomatik olarak yeniden bağlanırlar. **Kaldır** bağlantılarını keser.
+- **Codec.** Eklenen her kulaklık kendi codec'ini kullanır. Codec değiştirildiğinde kulaklık yeniden bağlanır.
+  - **Otomatik** ayarında BlueCaster, tüm akışların tek bağdaştırıcıya sığması için orta bit hızlı bir codec seçer. Akışın codec'i AAC, aptX Adaptive, aptX veya SBC ise ve kulaklık bunu destekliyorsa aynı codec kullanılır. Aksi halde bu listede kulaklığın desteklediği ilk codec kullanılır.
+  - Otomatik seçimde AAC 192 kbps, SBC ise 35 bitpool ile çalışır. aptX Adaptive, ABR ile orta bit hızından başlar. aptX HD, LDAC, LHDC V5, SBC XQ ve Opus, eklenen kulaklıklar için hiçbir zaman otomatik seçilmez.
+  - Kulaklığın desteklediği herhangi bir codec'i seçebilirsiniz. BlueCaster bunu değiştirmeden kullanır.
+- Otomatik ayardaki bir kulaklık ses kaybetmeyi sürdürürse (15 saniye boyunca paketlerin en az %2'si) BlueCaster kulaklığı yalnızca bir kez, daha düşük bir bit hızıyla yeniden bağlar: AAC 128 kbps veya SBC 29 bitpool. Kulaklık, akış bitene veya siz başka bir codec seçene kadar bu hızda kalır.
+- Eklenen kulaklıklar, codec'leri destekliyorsa akışın örnekleme hızını kullanır (otomatik ayarda en fazla 48 kHz). Desteklemiyorsa BlueCaster sesi yeniden örnekler.
+- Eklenen her kulaklığın gönderim kuyruğu, ABR'si ve eskimiş ses atma işlemi ayrıdır (bkz. [Eskimiş ses](#stale-audio)). TWS çifti dışında akışın ayarları (ekolayzer, crossfeed, sol/sağ değiştirme, ses düzeyi eşitleme) yalnızca akışın kulaklığına uygulanır. Eklenen kulaklıklar kendi ses düzeyini korur.
+- **Hizalama.** Kulaklıklar her paketi geldikten kısa bir süre sonra çalar ve birçoğu bu gecikmeyi bildirir (Tanılama'daki **Cihaz gecikmesi (bildirilen)**). BlueCaster, gecikmesi daha kısa olan kulaklıklara sesi daha geç gönderir. Bildirilen değerler doğruysa hepsi birlikte çalar. Araç bu ek gecikmeyi **Eşitleme gecikmesi** olarak gösterir. Bir kulaklık yanlış gecikme bildiriyorsa **Düzeltme** ile daha erken veya geç çalmasını sağlayın.
+- Eklenen kulaklığın gecikmesi akışın kulaklığınınkinden uzunsa BlueCaster, eşitlemek için akışın kulaklığını geciktirir. Bu sırada akışın kulaklığında ses bir kez kesilir.
+- **Yayın süresi.** Tüm akışları tek bir bağdaştırıcı taşır. Klasik Bluetooth, iyi bir bağlantıda yaklaşık 1–1,4 Mbit/s ses taşır. Parazit varsa bu değer düşer.
+  - 200–380 kbps'lik üç veya dört akışın sığması beklenir. İki veya daha fazla kulaklıkta yüksek bit hızlı codec'ler (LDAC, LHDC V5, aptX HD) sığmayabilir.
+  - Yetişemeyen bir akış eski sesi atar. Codec'i ABR destekliyorsa ABR bit hızını düşürür. Eklenen kulaklıklarda ABR her zaman açıktır.
+  - Kulaklık eklemek akışın kendi codec'ini değiştirmez. Bu codec'in bit hızı yüksekse codec kartında daha düşük bir hız seçin.
+- **Kanallar**, her kulaklığın ne çalacağını belirler: **Stereo**, **Sol**, **Sağ** veya **Mono**. Örneğin iki hoparlörün her biri bir tarafı çalabilir.
+- **TWS olarak ekle**, akışın kulaklığı ile eklediğiniz kulaklığı tek bir stereo çiftte birleştirir (**TWS çifti**). Akışın kulaklığı sol tarafı, eklenen kulaklık sağ tarafı çalar. Aynı anda yalnızca bir çift olabilir.
+  - Akışın ekolayzer, crossfeed ve sol/sağ değiştirme ayarları iki tarafa da uygulanır. Eklenen taraf, kulaklık destekliyorsa akışın codec'ini kullanır.
+  - **Çift kayması** iki taraf arasındaki gecikmeyi düzeltir. **Ses birlikte** açıkken iki tarafın ses düzeyi birlikte değişir.
+  - Bir çift ekliyken mikrofonlu kulaklık modu başlamaz.
+- Farklı codec kullanan kulaklıklar, gecikmeyi doğru bildirseler bile biraz farklı zamanda çalabilir. Hepsinde aynı codec'i kullanmak genellikle en iyi eşitlemeyi sağlar.
+- A2DP alıcısı aracı aynı anda çalışabilir. Bilgisayara bağlanan telefonu bu araç, BlueCaster'ın bağladığı kulaklıkları ise akışlar kullanır.
+- LE Audio akışlarıyla çalışmaz. Mikrofonlu kulaklık modu (ses bağlantısı), akışla birlikte eklenen kulaklıkları da duraklatır.
+
+Komut satırında: `bluecaster-core.exe --cli -d <adres> --also <adres>[,<adres>]`. `--also-at`, `--also-for`, `--also-offset`, `--also-codec` ve `--also-codec-at` seçenekleri de kullanılabilir (bkz. `--help`).
+
+## Bilgisayarlar arası ses bağlantısı {#pc-audio-link}
+
+Diğer bilgisayarları bu bilgisayara bağlı kulaklıktan dinleyin. O bilgisayarlardaki uygulamalar kulaklığın mikrofonunu da kullanabilir.
+
+```mermaid
+---
+config:
+  flowchart:
+    wrappingWidth: 480
+    rankSpacing: 30
+---
+flowchart LR
+    send["Gönderen bilgisayarlar<br>(en fazla 4)"] -->|"Ev ağı<br>üzerinden ses"| recv["Alıcı bilgisayar"]
+    recv -->|"Bluetooth"| hp["Kulaklık"]
+    hp -.->|"Mikrofon"| recv
+    recv -.->|"Mikrofon"| send
+```
+
+Bilgisayarları, bir Bluetooth cihazı gibi, bir kodla yalnızca bir kez eşleştirin:
+
+1. Her bilgisayarda **Ayarlar > Gelişmiş > Geliştirici modu** ayarını açın. Ardından **Araçlar > Araçları seçin** bölümünde **Bilgisayarlar arası ses bağlantısı** aracını açın.
+2. Kulaklığın bağlı olduğu bilgisayarda **Araçlar > Bilgisayarlar arası ses bağlantısı** içinde **Diğer bilgisayarların sesini çal** seçeneğini belirleyin. Windows sorduğunda Windows Güvenlik Duvarı'nda BlueCaster'a izin verin.
+3. Aynı bilgisayarda **Eşleştirilmiş bilgisayarlar** altında **Yeni bilgisayara izin ver** düğmesini seçin. 2 dakika geçerli olan 6 haneli bir kod görünür.
+4. Gönderen bilgisayarda **Bu bilgisayarın sesini gönder** seçeneğini belirleyin, ardından **Ağdaki alıcı bilgisayarlar** altında **Ara** düğmesini seçin.
+5. Alıcı bilgisayarın yanındaki **Eşleştir** düğmesini seçin, kodu girin ve yeniden **Eşleştir** düğmesini seçin. Ses gelmeye başlayınca araçta **Alıcı bilgisayara bağlı** yazısı görünür.
+
+Eşleştirme hakkında daha fazla bilgi:
+
+- Eşleştirme, 3 yanlış koddan veya 2 dakikadan sonra kapanır. Yeni bir kod için yeniden **Yeni bilgisayara izin ver** düğmesini seçin.
+- Kod yalnızca **Yeni bilgisayara izin ver** düğmesini seçtiğiniz pencerede görünür. O pencereyi kapattıysanız **Yeni kod al** düğmesini seçin. Eski kod artık çalışmaz.
+- Eşleştirmeyi iki bilgisayar da hatırlar. **Eşleştirilmiş bilgisayarlar** altındaki **Kaldır**, eşleştirmeyi yalnızca seçtiğiniz bilgisayarda siler. İki bilgisayarın eşleştirmesini tümüyle kaldırmak için ikisinde de **Kaldır** düğmesini seçin.
+- Birden çok alıcı bilgisayarla eşleştirilmiş bir bilgisayar, sesi **Gönderilecek bilgisayar** altında seçilene gönderir.
+- Eşleştirilmiş bilgisayarlar arasındaki ses şifrelenir. Eşleştirilmemiş bir bilgisayar ses gönderemez ve mikrofonu dinleyemez.
+- Bir bilgisayarda **Diğer bilgisayarların sesini çal** seçiliyken yerel ağdaki diğer bilgisayarlar arama yaptığında bu bilgisayarın adını görebilir.
+
+Bazı ağlar bilgisayarlar arasındaki aramayı engeller. Alıcı bilgisayar listede görünmüyorsa IP adresini veya bilgisayar adını **Alıcı bilgisayarın adresi** alanına girin ve yeniden **Ara** düğmesini seçin. Gönderen bilgisayar bundan sonra her zaman bu adrese bağlanır.
+
+**Bağlantı noktası** ayarını değiştirmediğiniz sürece tüm bilgisayarlar 51210 numaralı bağlantı noktasını kullanır. Her bilgisayarda aynı bağlantı noktasını kullanın.
+
+**Çalma.**
+
+- Alıcı bilgisayarda diğer bilgisayarların sesi Windows varsayılan çıkışında çalar ve o bilgisayarın kendi sesiyle karışır. Her zamanki çıkış kaynağıyla kulaklık ikisini de çalar.
+- Bir bilgisayarın sesini doğrudan kulaklığa göndermek için **Ses cihazları** ekranında cihazın çıkış kaynağı olarak **Başka bir bilgisayardan alınan ses** seçeneğini belirleyin. Bu durumda yalnızca ses göndermeye ilk başlayan bilgisayarın sesi çalar.
+- Gönderen bilgisayar kendi hoparlörlerinden de çalmayı sürdürür. Varsayılan çıkışı sessizdeyse veya sanal bir cihazsa hoparlörden ses çıkmaz.
+- Ses, gönderen bilgisayarın kendi sesinden yaklaşık 50–100 ms sonra gelir.
+- Surround ses, gönderen bilgisayarda stereoya indirgenir.
+
+**Mikrofon.** Gönderen bilgisayardaki uygulamalar, örneğin bir arama için kulaklığın mikrofonunu kullanabilir:
+
+- Gönderen bilgisayarda **Kulaklığın mikrofonunu bu bilgisayarda kullan** ayarını açın.
+- **Uygulamalar için mikrofon** altında sanal bir kablo seçin. Listedeki kablo adları uygulamalarınızdakilerle aynıdır. Uygulamada mikrofon olarak aynı kabloyu seçin.
+- Sanal kablo seçerseniz gönderen bilgisayar mikrofonu yalnızca oradaki bir uygulama kablodan kayıt yaparken kullanır. **Varsayılan çıkış** seçiliyse mikrofon, **Kulaklığın mikrofonunu bu bilgisayarda kullan** açık olduğu sürece kullanılır.
+- Alıcı bilgisayarın **Ses cihazları** ekranında kulaklığın mikrofonu **Otomatik** olarak ayarlıysa, gönderen bir bilgisayar mikrofonu kullanırken kulaklık arama kalitesine geçer. Bu sırada müzik daha kötü duyulur.
+- Alıcı bilgisayarın mikrofon ayarlamaları (kazanç, gürültü bastırma) diğer bilgisayarlara gönderilen sese uygulanmaz.
+
+## Bit hızı testi {#rate-test}
+
+Bağdaştırıcınızın ve kulaklığınızın kayıpsız taşıyabildiği en yüksek bit hızını bulur. Önce bir akış başlatın. Ardından **Araçlar > Araçları seçin** bölümünde **Bit hızı testi** aracını açın ve **Araçlar > Bit hızı testi** içinde **Başlat** düğmesini seçin.
+
+- **Adımlar**: Denenecek bit hızları (kbps). Önerilen adımları kullanmak için alanı boş bırakın. Kare tabanlı codec'lerde bu adımlar, akışın paket boyutunda paket başına kare sayısının değiştiği her noktanın iki yanında yer alır.
+- **Adım başına süre**: Her adımın ne kadar çalacağı. Her değişiklikten sonraki ilk 5 saniyede düşen paketler **Başlangıçta düşenler**, daha sonrakiler **Sonrasında düşenler** olarak sayılır.
+- **En iyi ikisi için uzun test**: En az kayıp veren iki adım bu süre boyunca yeniden çalar.
+
+Her codec'te değişen değer:
+
+| Codec | Adımlar |
+|---|---|
+| LHDC V5, AAC, Opus, Opus 05 | Kodlayıcının bit hızı (codec'in geliştirici ayarlarındaki bit hızı alanıyla aynı) |
+| LDAC | Kalite modları: 330, 660 ve 990 kbps |
+| SBC, SBC XQ | Kulaklığın kabul ettiği aralıktaki bitpool |
+| aptX, aptX HD, aptX LL, aptX Adaptive, FastStream, SSC | Hiçbiri: Bit hızları ayarlanamaz |
+
+Her adım yalnızca kodlayıcıyı değiştirir. Bağlantı korunur ve ses, her değişiklikte kısa bir kesintiyle sürer. Test sırasında ABR kapalıdır. Test bittiğinde, durdurulduğunda veya akış sona erdiğinde akışın kendi ayarları geri gelir. Test hiçbir şey kaydetmez.
+
+Kayıplar BlueCaster'ın kendi sayaçlarıdır: gönderim kuyruğundan atılan paketler, bağdaştırıcının iletemeden attığı paketler ve gönderim hataları. Kulağınıza ulaşan sesi ölçmezler. **Sonuçları kopyala**, tabloyu bir sorun bildiriminde kullanabilmeniz için metin olarak kopyalar. Günlükte de aynı tablo bulunur.
+
+Komut satırında `--rate-test <adım>[:<uzun>[:<adımlar>]]`, testi akış başladıktan 2 saniye sonra çalıştırır. Örneğin: `--rate-test 20:180:400,530,540`.
 
 ## Hizmetler ve eşleştirme anahtarları {#shared-pairing}
 
@@ -508,8 +746,8 @@ Bu anahtarlara sahip olan herkes cihazın kimliğine bürünebilir. Anahtarları
 
 ## Codec uygulama notları {#codec-implementation}
 
-- **aptX HD ve aptX Low Latency**, Android / PipeWire uygulamalarını izler ve kodlama/kod çözme gidiş-dönüş testlerini geçer.
-- **LHDC V5**: BlueCaster, Google'ın Android 17'ye eklediği LHDC V5 kodlayıcısının C'ye aktarılmış bir sürümünü kullanır (AOSP, Apache-2.0). Bu sürümün çıktısı AOSP Rust kodlayıcısıyla bit düzeyinde birebir aynıdır ve A2DP sinyalleşmesi Android'in `a2dp_vendor_lhdcv5` uygulamasını izler. LHDC V2/V3 ve kayıpsız "LHDC-RAW" modu için açık kaynaklı kodlayıcı yoktur.
+- **aptX HD ve aptX Low Latency**, Android / PipeWire'daki sürümleri temel alır. İkisi de gerçek bir cihazda çalışıyor (bkz. [Doğrulanmış donanım](hardware)).
+- **LHDC V5**: BlueCaster, Google'ın Android 17'ye eklediği LHDC V5 kodlayıcısının C'ye aktarılmış bir sürümünü kullanır (AOSP, Apache-2.0). Bu sürümün çıktısı AOSP Rust kodlayıcısıyla bit düzeyinde birebir aynıdır ve A2DP sinyalleşmesi Android'in `a2dp_vendor_lhdcv5` uygulamasını temel alır. LHDC V2/V3 ve kayıpsız "LHDC-RAW" modu için açık kaynaklı kodlayıcı yoktur.
 - **aptX Adaptive**: Bkz. [aptX Adaptive kodlayıcısı](#aptx-adaptive-encoder). Düşük gecikme, R2 alıcılarında 270 kbps kullanır. 96 kHz için 96 kHz'i bildiren bir R2 alıcısı gerekir. Düşük gecikme hiçbir zaman 96 kHz kullanmaz, Otomatik ise 48 kHz aktarır. Komut satırında aptX Adaptive'i `-c aptxad` ile seçin.
 - **Opus**: Android'in A2DP Opus üretici codec'i (Android 13+, vendor ID 0x000000E0 Google), 20 ms çerçeveler, libopus 1.6.1. Android'in istediği gibi 256 kbps stereo (Standard 192, Mobile 128 kbps). Sanal bir alıcıya karşı uçtan uca testi geçer.
 - **SBC XQ**, 48 kHz'de dual channel ve bitpool 43 kullanır (552 kbps). SBC XQ için SBC'si bitpool 29 veya üzeriyle dual channel'a izin veren bir alıcı gerekir.
@@ -519,8 +757,9 @@ Bu anahtarlara sahip olan herkes cihazın kimliğine bürünebilir. Anahtarları
 
 | Bileşen | Windows 10 (x64 / ARM64) | Windows 11 (x64 / ARM64) | Linux (Ubuntu) |
 |:----------|:----------------:|:----------------:|:--------------:|
-| **BlueCaster** (pencere, bildirim alanı, CLI) | ✅ (gerçek donanımda henüz denenmedi) | ✅ | ❌ |
-| [Kaynaktan derleme](building) (Rust, Visual Studio 2022+) | ✅ | ✅ | ❌ |
+| **BlueCaster** (pencere, bildirim alanı) | ✅ (gerçek donanımda henüz denenmedi) | ✅ | ❌ |
+| `bluecaster-core --cli` (komut satırı) | ✅ (gerçek donanımda henüz denenmedi) | ✅ | Deneysel, henüz sürüm yok (bkz. [Linux](setup#linux)) |
+| [Kaynaktan derleme](building) | ✅ (Rust, Visual Studio 2022+) | ✅ (Rust, Visual Studio 2022+) | Yalnızca komut satırı (bkz. [Linux'ta derleme](building#linux)) |
 | `bluecaster_decode` (akış denetleyicisi) | ✅ | ✅ | ❌ |
 | Uçtan uca test `tools/emu/run_test.py` | ✅ | ✅ | ❌ |
 | Sanal bağdaştırıcı `tools/emu/emu_vhci.py` | ❌ | ❌ | ✅ |
@@ -548,7 +787,7 @@ Bu anahtarlara sahip olan herkes cihazın kimliğine bürünebilir. Anahtarları
 
 ## Tüm seçenekler {#all-options}
 
-`bluecaster-core.exe --cli` komutunun tüm seçenekleri (temel kullanım: [CLI modu](usage#cli-mode)):
+`bluecaster-core.exe --cli` komutunun başlıca seçenekleri (temel kullanım: [CLI modu](usage#cli-mode)). `-h` tüm seçenekleri listeler.
 
 | Seçenek | Açıklama |
 |:--------|:---------|
@@ -556,12 +795,12 @@ Bu anahtarlara sahip olan herkes cihazın kimliğine bürünebilir. Anahtarları
 | `--device-name <name>` | `-d` ile birlikte, kayıtlı bir cihazdaki gibi cihazın adı |
 | `--noise-control <mode>` | Gürültü denetimi olan kulak içi kulaklıklar: Kulaklıklar desteklediği anda bu gürültü denetimi moduna geçer (`off`, `anc`, `transparency`, `adaptive`) |
 | `-l` | Windows ile eşleştirilmiş Bluetooth cihazlarını listeler ve çıkar |
-| `-u <adapter>` | Birden çok bağdaştırıcıda WinUSB varsa kullanılacak USB bağdaştırıcısı: örnek kimliği, cihaz yolu veya `VID:PID` (örneğin `0bda:8771`) |
+| `-u <adapter>` | Birden çok bağdaştırıcıda WinUSB varsa kullanılacak USB bağdaştırıcısı: örnek kimliği, cihaz yolu veya `VID:PID` (örneğin `0bda:8771`). Linux'ta bağdaştırıcının `hci0` gibi sistemdeki adını da kullanabilirsiniz |
 | `-c <codec>` | `ldac`, `aptxhd`, `aptxll`, `aptx`, `aptxad`, `aac`, `sbcxq`, `sbc`, `lhdcv5`, `opus`, `opus05`, `ssc`, `faststream`, `auto` (varsayılan: `auto`) |
 | `-q <mode>` | Kalite: `hq` (Yüksek, varsayılan); LDAC ve LHDC V5 için ayrıca `sq` (Orta) ve `mq` (Düşük), LHDC V5 için ayrıca `mhq` (Orta-yüksek); aptX Adaptive için ayrıca `ll` (Düşük gecikme). Diğer codec'ler her düzeyi `hq` olarak çalıştırır |
 | `-a` | ABR (LDAC, LHDC V5 ve aptX Adaptive; SBC / SBC XQ: uyarlanabilir bitpool) |
 | `--fallback` | Kulaklık `-c` ile belirtilen codec'i sunmuyorsa hatayla durmak yerine, uygulamanın yaptığı gibi kulaklığın sunduğu en iyi codec'e geçer |
-| `-m <mode>` | Yakalama modu: `loopback` (varsayılan), `virtual`, `app` |
+| `-m <mode>` | Yakalama modu: `loopback` (varsayılan), `virtual`, `app`, `bluetooth` (`--a2dp-sink` ile), `pc_link` (bkz. [Bilgisayarlar arası ses bağlantısı](#pc-audio-link)) |
 | `--audio-device <id>` | `-m virtual` için kayıttan yürütme cihazı |
 | `--app <exe>` | `-m app` için yürütülebilir dosya (örneğin `spotify.exe`) |
 | `--headset-mic` | Kulaklık seti mikrofonu (bkz. [Giriş kaynağı](usage#input-source)): Kulaklığın mikrofonunu `--mic-output` çıkışına çalar; klasik bir cihaz bu sırada arama kalitesinde çalar. `--le-audio` ile birlikte, mikrofonu da taşıyan LE Audio yapılandırmasını kullanır |
@@ -580,7 +819,7 @@ Bu anahtarlara sahip olan herkes cihazın kimliğine bürünebilir. Anahtarları
 | `--scan [seconds]` | Yakındaki cihazları listeler ve çıkar (varsayılan 10 saniye) |
 | `--probe` | BlueCaster'ın henüz kullanamadığı bağdaştırıcılar için, bağdaştırıcının okuma komutlarına verdiği yanıtları `logs\probe\` klasörüne kaydeder ve çıkar (bkz. [Yonga desteği ekleme](chip-support)) |
 | `--script <file>`, `--allow-writes` | Bağdaştırıcıda bir yonga betiği çalıştırır, raporunu kaydeder ve çıkar; `--allow-writes`, yongayı değiştirebilecek satırların çalışmasına izin verir (bkz. [Yonga desteği ekleme](chip-support#chip-scripts)) |
-| `-h` | Yardımı gösterir. Yardım, LE Audio seçeneklerini de listeler |
+| `-h` | Yardımı gösterir |
 | `--services` | Akış başladığında cihazın SDP'de bildirdiği hizmetleri listeler |
 
 ### LE Audio seçenekleri {#le-audio-cli}
@@ -601,6 +840,8 @@ Bkz. [Derleme](building#emu).
 | Seçenek | Açıklama |
 |:--------|:---------|
 | `--hci-tcp <host:port>` | WinUSB bağdaştırıcısı yerine TCP üzerinden sanal bir denetleyici |
+| `--adapter-way <way>` | Linux: bağdaştırıcının kullanım yolu: `auto` (varsayılan), `direct` veya `system`. Bkz. [Kurulum](setup#linux-choose-adapter) |
+| `--hci-socket <hciN>` | Linux: `hci0` gibi adı verilen bağdaştırıcıyı, diğer seçeneklerden bağımsız olarak sistemin sürücüsü üzerinden kullanır |
 | `--test-tone` | Yakalanan ses yerine solda 1 kHz / sağda 1,5 kHz |
 | `--duration <s>` | Bu kadar saniye sonra durur |
 | `--sessions <n>` | Uygulamadaki Bağlantıyı kes / Bağlan gibi art arda n kez akış yapar |

@@ -18,10 +18,26 @@ O som falha ou para, a conexão não funciona ou a taxa de bits está mais baixa
 
 ## Verifique isto primeiro {#checklist}
 
-A maioria dos relatos de "conexão ruim" recebidos até agora tinha uma destas causas. O Bluetooth compartilha a faixa de 2,4 GHz com o Wi-Fi e outros dispositivos sem fio, e os fones intra-auriculares têm antenas minúsculas.
+O Bluetooth compartilha a faixa de 2,4 GHz com o Wi-Fi e outros dispositivos sem fio, e os fones intra-auriculares têm antenas minúsculas.
 
 {: .note }
-Faça uma verificação de cada vez e ouça por alguns minutos entre uma e outra. Se os cortes pararem, você encontrou a causa. O formulário de relatório de bug tem uma caixa de seleção para cada verificação.
+Faça uma verificação de cada vez e ouça por alguns minutos entre uma e outra.
+
+```mermaid
+---
+config:
+  flowchart:
+    wrappingWidth: 480
+    rankSpacing: 30
+---
+flowchart TD
+    drop["O som falha"] --> busy{"A tela Início mostra<br>‘PC ocupado’?"}
+    busy -->|"Sim"| pc["O PC entrega o áudio com atraso:<br>verifique a carga, o dispositivo<br>de captura e os cabos virtuais"]
+    busy -->|"Não"| low{"Também falha<br>com SBC ou AAC?"}
+    low -->|"Sim"| radio["A taxa de bits não é a causa:<br>tente os itens 1 a 4"]
+    low -->|"Não"| rate["A conexão não suporta essa taxa de bits:<br>tente o item 5 e depois 1 a 4"]
+    radio & rate --> rep["Ainda falha?<br>Atualize (item 6) e relate"]
+```
 
 ### 1. Desative os outros adaptadores Bluetooth deste PC {#1-turn-off-the-other-bluetooth-adapters-in-this-pc}
 
@@ -74,7 +90,7 @@ Várias travadas que pareciam problemas de rádio eram bugs do app, já corrigid
 
 ## Como ler a Qualidade da conexão {#link-quality}
 
-**Diagnóstico > Qualidade da conexão** (e o gráfico da tela Início) mostra se o problema está no rádio, no PC ou no app. Anexe ao relatório uma captura de tela feita enquanto o problema acontece.
+**Diagnóstico > Qualidade da conexão** (e o gráfico da tela Início) mostra se o problema está no rádio, no PC ou no app.
 
 | O que você vê | O que significa | Aponta para |
 |:--|:--|:--|
@@ -92,13 +108,13 @@ Os fones informam ao BlueCaster quais codecs e taxas de bits aceitam, e o BlueCa
 
 - Os **Huawei FreeBuds** só oferecem LDAC no modo "priorizar a qualidade do som" e com a conexão múltipla desativada. O BlueCaster solicita esse modo quando você escolhe LDAC com a seleção automática desativada.
 - **Fones LHDC V5** definem uma taxa de bits máxima, muitas vezes pelo modo escolhido no app deles (por exemplo, 400 kbps no modo de 96 kHz e 1000 kbps no modo de 192 kHz).
-- **Fones OPPO**: o BlueCaster solicita Hi-Res quando o LHDC V5 transmite com a ABR desativada e reconecta os fones uma vez. Esse comportamento ainda não foi confirmado em fones reais.
+- **Fones OPPO**: o BlueCaster solicita Hi-Res quando o LHDC V5 transmite com a ABR desativada e reconecta os fones uma vez. Assim, os Enco Free4 chegaram a 1000 kbps ([Hardware verificado](hardware#headphones)).
 - A **ABR** mantém o LHDC V5 em 400 kbps ou menos, como no Android.
 - Um codec que os fones **reservam para outro dispositivo** não aparece enquanto esse dispositivo estiver conectado ([detalhes](usage#sep-in-use)).
 
 ## A conexão falha {#connecting}
 
-O erro na tela Início informa o que aconteceu. [Tempos limite de conexão](usage#connection-timeouts) explica cada mensagem. Mensagens relacionadas ao rádio:
+[Tempos limite de conexão](usage#connection-timeouts) explica os erros mostrados na tela Início. Estes são os relacionados ao rádio:
 
 | Mensagem | Causa | O que fazer |
 |:--|:--|:--|
@@ -126,4 +142,3 @@ Se as verificações não encontraram a causa, abra um [relatório de bug](https
 2. O **pacote de diagnóstico**: **Pacote de diagnóstico > Salvar…** com **Incluir capturas HCI** ativado e, depois, **Relatar no GitHub**.
 3. Uma **captura de tela da Qualidade da conexão** enquanto o problema acontece.
 4. Se o problema também acontece com **SBC ou AAC** e com uma **taxa de bits menor**.
-5. Suas respostas às perguntas do formulário sobre conexão dupla, outros adaptadores Bluetooth e Wi-Fi.

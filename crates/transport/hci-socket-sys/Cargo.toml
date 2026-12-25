@@ -1,0 +1,13 @@
+[package]
+name = "hci-socket-sys"
+description = "Linux' HCI sockets as far as bluecaster-hci-open needs them: turn a controller off and bind its user channel (empty on other systems)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+rustix = { version = "1", features = ["net"] }
+
+[lints]
+workspace = true

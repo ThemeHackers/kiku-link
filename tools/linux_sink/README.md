@@ -2,24 +2,24 @@
 
 `bluecaster_sink.py` turns a Linux PC with an ordinary Bluetooth adapter (the
 built-in one is fine, no special driver) into an A2DP sink that BlueCaster can
-stream to like to headphones. Nothing is played: every media packet that
-arrives over the air is measured, and the statistics go back to BlueCaster over
-the network, so the sending and the receiving side can be compared. BlueCaster
-finds the receiver on the local network by itself.
+stream to as it does to headphones. The tool plays nothing. It measures every
+media packet that arrives over the air and sends the statistics back to
+BlueCaster over the network, so you can compare the sending and the receiving
+side. BlueCaster finds the receiver on the local network automatically.
 
-```
-[PC 1: BlueCaster + USB adapter (BTstack)] --A2DP--> [PC 2: Linux, bluecaster_sink.py (Bumble)]
-              ^                                               |
-              +---- LAN: UDP 51201 discovery, TCP 51201 statistics
+```mermaid
+flowchart LR
+    pc1["PC 1: BlueCaster<br>+ USB adapter (BTstack)"] -->|"A2DP"| pc2["PC 2: Linux,<br>bluecaster_sink.py (Bumble)"]
+    pc1 <-->|"LAN, port 51201:<br>discovery (UDP),<br>statistics (TCP)"| pc2
 ```
 
 While the tool runs, the adapter is taken from BlueZ and driven directly by
 [Bumble](https://github.com/google/bumble) through the kernel's HCI user
 channel. That is what makes all codecs possible: BlueZ always accepts media
 channels with an L2CAP MTU of 672 bytes, too small for LDAC (libldac
-encoders need 679); here the MTU is chosen with `--mtu` (default 1005).
-Other Bluetooth devices of that PC stop working until the tool exits, then
-BlueZ takes the adapter back.
+encoders need 679). Here, `--mtu` sets the MTU (default 1005). Other Bluetooth
+devices of that PC stop working until the tool exits and BlueZ takes the
+adapter back.
 
 ## What is measured
 
@@ -62,7 +62,7 @@ libraries yourself; the script does the rest.
 sudo sh run.sh [options]
 ```
 
-(`run.sh` starts `.venv/bin/python bluecaster_sink.py` with the options given.)
+`run.sh` passes the options to `.venv/bin/python bluecaster_sink.py`.
 
 Root is needed for the HCI user channel. The tool is discoverable as
 "BlueCaster Sink (&lt;host name&gt;)" and accepts pairing (Just Works); keys are kept
@@ -117,7 +117,6 @@ stream ends. Stop it with Ctrl+C.
   configures as dual channel SBC is reported as SBC XQ.
 - FastStream: only the music direction is offered (BlueCaster sends no voice
   backchannel).
-- The tool is a measuring device, not a speaker: nothing is played.
 
 ## Statistics protocol
 

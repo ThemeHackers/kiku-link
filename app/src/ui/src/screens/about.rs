@@ -6,6 +6,7 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AppContext as _, AsyncApp, Context, Entity, FontWeight, Image, ImageFormat, IntoElement, ParentElement as _,
     Render, Styled as _, WeakEntity, Window, div, img, px,
@@ -156,10 +157,12 @@ impl Render for About {
                                     .icon(icon(IconName::Open))
                                     .on_click(|_, _, cx| open_licenses(cx)),
                             )
-                            .child(
-                                ui::button("cables", t("cables.title"), ButtonKind::Subtle)
-                                    .on_click(cx.listener(|this, _, window, cx| this.open_cables(window, cx))),
-                            ),
+                            .when(host::offers(cx).cables, |d| {
+                                d.child(
+                                    ui::button("cables", t("cables.title"), ButtonKind::Subtle)
+                                        .on_click(cx.listener(|this, _, window, cx| this.open_cables(window, cx))),
+                                )
+                            }),
                     ),
             )
     }

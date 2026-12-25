@@ -60,7 +60,7 @@ fn shown(mixer: &Entity<AuracastMixer>, cx: &TestAppContext, kind: MixField) -> 
 /// Focuses the field and types `text` over what it shows
 fn type_into(h: &mut Harness, cx: &mut TestAppContext, w: AnyWindowHandle, input: &Entity<InputState>, text: &str) {
     h.on(cx, w, |window, cx| input.update(cx, |s, cx| s.focus(window, cx)));
-    h.key(cx, w, "ctrl-a");
+    h.key(cx, w, "secondary-a");
     h.key(cx, w, "backspace");
     h.type_text(cx, w, text);
 }

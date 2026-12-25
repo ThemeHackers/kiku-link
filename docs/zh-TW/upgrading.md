@@ -8,7 +8,7 @@ nav_order: 1.5
 # 從舊版升級
 {: .no_toc }
 
-本頁說明從舊版升級時會有哪些變化，以及舊版的運作方式。新使用者可以略過本頁。
+新使用者可以略過本頁。
 
 ## 目錄
 {: .no_toc .text-delta }
@@ -24,7 +24,6 @@ nav_order: 1.5
 
 - 安裝程式的 **準備安裝** 頁面會列出要先解除安裝的舊版本（v1 或任何 2.0.x）。
 - 如果 v1 正在執行，安裝程式會請您先結束 v1。
-- 安裝程式會解除安裝 v1，但保留設定資料夾。
 - 已（透過 Zadig）安裝 WinUSB 的介面卡會維持不變。
 - 如果先前開啟了 **隨 Windows 啟動**，Windows 現在會改為啟動新版本。
 - v2 第一次啟動時，會先把 v1 的設定複製到 `%APPDATA%\BlueCaster\backup\v1\`，再讀取這些設定。
@@ -88,7 +87,7 @@ v2 會讀取 v1 儲存的連結金鑰，因此與 v1 配對過的耳機不需重
 - **Grado GW100x**：1.0.9 沒有 aptX Adaptive 編碼器，因此傳送傳統 aptX。
 - **LHDC V5**：首次在 v1.1.1-beta.1 上確認可在 1000 kbps / 192 kHz 下運作（[#50](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/50)）。v2 使用相同的編碼器。
 - **aptX Adaptive**：首次在 2.0.2-beta.6 上以 EarFun Air Pro 4+ 確認 48 kHz 可正常運作（[#86](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/86)）。
-- **OPPO Enco Free4**：2.0.2-beta.18 的一次性 Hi-Res 要求尚未在這副耳機上確認。
+- **OPPO Enco Free4**：Hi-Res 要求最早在 2.0.2-beta.17 獲得確認（LHDC V5，1000 kbps / 192 kHz）。從 2.0.2-beta.18 起，BlueCaster 只會要求一次，不再每次連線都要求。
 - **Huawei FreeBuds Pro 4**：在 1.0.16 上只提供 SBC 與 AAC。之後的版本在選擇 LDAC 時，會把耳機切換到「音質優先」模式。
 - **Huawei FreeBuds Neo**：在 2.0.1 上只提供 SBC 與 AAC。自 2.0.2-beta.13 起，LDAC 即可使用。
 - **EDIFIER W820NB**：LDAC 在 1.0.16 上失敗。修正已隨 1.0.17 推出，但尚未確認。
@@ -106,8 +105,6 @@ v2 會讀取 v1 儲存的連結金鑰，因此與 v1 配對過的耳機不需重
 - 2.0.2 之前，中斷連線後仍會保留連結，因此耳機無法連線到手機。
 
 ### 回報最後查出的原因 {#reports}
-
-以下是目前所有與無線有關的回報，依最終查出的原因分類。
 
 | 原因 | 回報 | 例子 |
 |:--|:--|:--|

@@ -19,7 +19,7 @@ nav_order: 2.6
 1. TOC
 {:toc}
 
-## 應用程式與工具
+## 應用程式與工具 {#apps-and-tools}
 
 | 工具 | 與 BlueCaster 搭配時的功能 | 需求 | 授權 | 回報者 |
 |:--|:--|:--|:--|:--|
@@ -31,10 +31,10 @@ nav_order: 2.6
 - 顯示串流狀態與編解碼器、啟動及停止設定檔、設定音量，並協助指派 WinUSB。
 - 耳機設定目前只在模擬器中試過。
 
-## 新增工具
+## 新增工具 {#adding-a-tool}
 
 知道可與 BlueCaster 搭配使用的工具嗎？請開一個 [issue](https://github.com/SeiyaFunaokaJP/BlueCaster/issues) 告訴我們工具名稱、連結、授權、功能，以及您試過的版本。列在這裡並不代表背書。
 
-## 給工具作者
+## 給工具作者 {#for-tool-authors}
 
 工具與核心透過具名管道通訊，這條管道與 BlueCaster 視窗使用的相同。[整合 (IPC)](integration) 說明了通訊協定、供工具使用的方法、RFCOMM 轉送與相容性規則。通訊協定在不同版本之間仍可能變更。

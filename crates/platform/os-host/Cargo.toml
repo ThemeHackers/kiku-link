@@ -1,0 +1,53 @@
+[package]
+name = "os-host"
+description = "Implements os-api's roles for each operating system: what the core takes from Windows (on win-sys), macOS or Linux"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+os-api.workspace = true
+# The types of the roles' USB devices
+driver-info.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+win-sys.workspace = true
+# windows.rs: an error of win-sys' calls becomes an OsError
+windows-core = "0.62"
+
+[target.'cfg(not(windows))'.dependencies]
+# secret_store.rs: the secret files, encrypted with a key in the system's
+# keystore
+chacha20poly1305 = { version = "0.11", default-features = false, features = ["zeroize"] }
+getrandom = "0.3"
+zeroize = "1"
+tracing.workspace = true
+# The instance's name, as the pipes have it
+ipc.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# linux_keystore.rs: the Secret Service over D-Bus, with the features the
+# window's toolkit uses it with
+oo7 = { version = "0.6", default-features = false, features = ["async-std", "native_crypto"] }
+async-io = "2"
+futures-lite = "2"
+# linux_usb.rs: whether the user may open a device; linux_usb_events.rs: the
+# kernel's messages on devices that come and go
+rustix = { version = "1", features = ["event", "fs", "net"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+mac-sys.workspace = true
+# macos_usb.rs: the list of USB devices (the vendored copy, root Cargo.toml
+# [patch])
+nusb = "0.2.8"
+# macos_keystore.rs: the Keychain, in safe calls
+security-framework = { version = "3.7", default-features = false }
+# The type it takes an item's data in
+core-foundation = "0.10"
+
+[target.'cfg(not(windows))'.dev-dependencies]
+tracing-subscriber.workspace = true
+
+[lints]
+workspace = true

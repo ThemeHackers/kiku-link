@@ -1,0 +1,21 @@
+[package]
+name = "bluecaster-hci-open"
+description = "bluecaster-hci-open: the helper that opens a Linux Bluetooth controller for BlueCaster (the only program with a privilege; Linux only)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "bluecaster-hci-open"
+path = "src/main.rs"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+hci-open-proto.workspace = true
+hci-socket-sys.workspace = true
+# The answer with the descriptor, the node of virtual controllers, and giving
+# the privilege up
+rustix = { version = "1", features = ["fs", "net", "thread"] }
+
+[lints]
+workspace = true

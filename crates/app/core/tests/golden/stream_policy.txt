@@ -1,0 +1,853 @@
+# fixture emu_full
+  keys ["ldac", "aptxhd", "aptxll", "aptx", "sbcxq", "sbc", "aac", "lhdcv5", "opus", "opus05", "faststream", "aptxad", "ssc"] airpods lack true
+  device caps [{"codec":"ldac","sample_rates":[44100,48000,88200,96000],"bit_depths":[],"max_bitrate":0},{"codec":"aptxhd","sample_rates":[44100,48000],"bit_depths":[],"max_bitrate":0},{"codec":"aptxll","sample_rates":[44100,48000],"bit_depths":[],"max_bitrate":0},{"codec":"aptx","sample_rates":[44100,48000],"bit_depths":[],"max_bitrate":0},{"codec":"sbcxq","sample_rates":[44100,48000],"bit_depths":[],"max_bitrate":0},{"codec":"sbc","sample_rates":[44100,48000],"bit_depths":[],"max_bitrate":0},{"codec":"aac","sample_rates":[44100,48000],"bit_depths":[],"max_bitrate":320000},{"codec":"lhdcv5","sample_rates":[44100,48000,96000,192000],"bit_depths":[16,24],"max_bitrate":0,"lhdcv5_low_latency":true},{"codec":"opus","sample_rates":[48000],"bit_depths":[],"max_bitrate":0},{"codec":"opus05","sample_rates":[48000],"bit_depths":[],"max_bitrate":0},{"codec":"faststream","sample_rates":[44100,48000],"bit_depths":[],"max_bitrate":0},{"codec":"aptxad","sample_rates":[48000],"bit_depths":[],"max_bitrate":0},{"codec":"ssc","sample_rates":[44100,48000,96000],"bit_depths":[16,24],"max_bitrate":0}]
+  rate LDAC High: 32000->44100 44100->44100 48000->48000 88200->88200 96000->96000 192000->96000
+  rate LDAC Standard: 32000->44100 44100->44100 48000->48000 88200->88200 96000->96000 192000->96000
+  rate LDAC LowLatency: 32000->44100 44100->44100 48000->48000 88200->88200 96000->96000 192000->96000
+  asks LDAC profile auto abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks LDAC profile auto abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks LDAC profile auto abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks LDAC profile auto abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks LDAC profile ldac abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks LDAC profile ldac abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks LDAC profile ldac abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks LDAC profile ldac abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks LDAC profile ldac abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks LDAC profile ldac abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks LDAC profile ldac abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks LDAC profile ldac abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  rate aptX HD High: 32000->48000 44100->44100 48000->48000 88200->48000 96000->48000 192000->48000
+  rate aptX HD Standard: 32000->48000 44100->44100 48000->48000 88200->48000 96000->48000 192000->48000
+  rate aptX HD LowLatency: 32000->48000 44100->44100 48000->48000 88200->48000 96000->48000 192000->48000
+  asks aptX HD profile auto abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX HD profile auto abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX HD profile auto abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX HD profile auto abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX HD profile aptxhd abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX HD profile aptxhd abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX HD profile aptxhd abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX HD profile aptxhd abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX HD profile ldac abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX HD profile ldac abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX HD profile ldac abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX HD profile ldac abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  rate aptX Low Latency High: 32000->48000 44100->44100 48000->48000 88200->48000 96000->48000 192000->48000
+  rate aptX Low Latency Standard: 32000->48000 44100->44100 48000->48000 88200->48000 96000->48000 192000->48000
+  rate aptX Low Latency LowLatency: 32000->48000 44100->44100 48000->48000 88200->48000 96000->48000 192000->48000
+  asks aptX Low Latency profile auto abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX Low Latency profile auto abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX Low Latency profile auto abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX Low Latency profile auto abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX Low Latency profile aptxll abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX Low Latency profile aptxll abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX Low Latency profile aptxll abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX Low Latency profile aptxll abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX Low Latency profile ldac abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX Low Latency profile ldac abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX Low Latency profile ldac abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX Low Latency profile ldac abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  rate aptX High: 32000->48000 44100->44100 48000->48000 88200->48000 96000->48000 192000->48000
+  rate aptX Standard: 32000->48000 44100->44100 48000->48000 88200->48000 96000->48000 192000->48000
+  rate aptX LowLatency: 32000->48000 44100->44100 48000->48000 88200->48000 96000->48000 192000->48000
+  asks aptX profile auto abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX profile auto abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX profile auto abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX profile auto abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX profile aptx abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX profile aptx abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX profile aptx abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX profile aptx abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX profile ldac abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX profile ldac abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX profile ldac abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX profile ldac abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  rate SBC XQ High: 32000->48000 44100->44100 48000->48000 88200->48000 96000->48000 192000->48000
+  rate SBC XQ Standard: 32000->48000 44100->44100 48000->48000 88200->48000 96000->48000 192000->48000
+  rate SBC XQ LowLatency: 32000->48000 44100->44100 48000->48000 88200->48000 96000->48000 192000->48000
+  asks SBC XQ profile auto abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SBC XQ profile auto abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SBC XQ profile auto abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SBC XQ profile auto abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SBC XQ profile sbcxq abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SBC XQ profile sbcxq abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SBC XQ profile sbcxq abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr true
+  asks SBC XQ profile sbcxq abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr true
+  asks SBC XQ profile ldac abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SBC XQ profile ldac abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SBC XQ profile ldac abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SBC XQ profile ldac abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  rate SBC High: 32000->48000 44100->44100 48000->48000 88200->48000 96000->48000 192000->48000
+  rate SBC Standard: 32000->48000 44100->44100 48000->48000 88200->48000 96000->48000 192000->48000
+  rate SBC LowLatency: 32000->48000 44100->44100 48000->48000 88200->48000 96000->48000 192000->48000
+  asks SBC profile auto abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SBC profile auto abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SBC profile auto abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SBC profile auto abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SBC profile sbc abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SBC profile sbc abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SBC profile sbc abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr true
+  asks SBC profile sbc abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr true
+  asks SBC profile ldac abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SBC profile ldac abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SBC profile ldac abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SBC profile ldac abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  rate AAC High: 32000->48000 44100->44100 48000->48000 88200->48000 96000->48000 192000->48000
+  rate AAC Standard: 32000->48000 44100->44100 48000->48000 88200->48000 96000->48000 192000->48000
+  rate AAC LowLatency: 32000->48000 44100->44100 48000->48000 88200->48000 96000->48000 192000->48000
+  asks AAC profile auto abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks AAC profile auto abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks AAC profile auto abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks AAC profile auto abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks AAC profile aac abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks AAC profile aac abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks AAC profile aac abr true ll false source-timed false: Asks { vbr: true, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks AAC profile aac abr true ll true source-timed true: Asks { vbr: true, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks AAC profile ldac abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks AAC profile ldac abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks AAC profile ldac abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks AAC profile ldac abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  rate LHDC V5 High: 32000->48000 44100->44100 48000->48000 88200->48000 96000->96000 192000->192000
+  rate LHDC V5 Standard: 32000->48000 44100->44100 48000->48000 88200->48000 96000->96000 192000->192000
+  rate LHDC V5 LowLatency: 32000->48000 44100->44100 48000->48000 88200->48000 96000->96000 192000->192000
+  asks LHDC V5 profile auto abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks LHDC V5 profile auto abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: true, aptxad_source_timed: false } sbc abr false
+  asks LHDC V5 profile auto abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks LHDC V5 profile auto abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: true, aptxad_source_timed: false } sbc abr false
+  asks LHDC V5 profile lhdcv5 abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks LHDC V5 profile lhdcv5 abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: true, aptxad_source_timed: false } sbc abr false
+  asks LHDC V5 profile lhdcv5 abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks LHDC V5 profile lhdcv5 abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: true, aptxad_source_timed: false } sbc abr false
+  asks LHDC V5 profile ldac abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks LHDC V5 profile ldac abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: true, aptxad_source_timed: false } sbc abr false
+  asks LHDC V5 profile ldac abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks LHDC V5 profile ldac abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: true, aptxad_source_timed: false } sbc abr false
+  rate Opus High: 32000->48000 44100->48000 48000->48000 88200->48000 96000->48000 192000->48000
+  rate Opus Standard: 32000->48000 44100->48000 48000->48000 88200->48000 96000->48000 192000->48000
+  rate Opus LowLatency: 32000->48000 44100->48000 48000->48000 88200->48000 96000->48000 192000->48000
+  asks Opus profile auto abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks Opus profile auto abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks Opus profile auto abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks Opus profile auto abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks Opus profile opus abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks Opus profile opus abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks Opus profile opus abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks Opus profile opus abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks Opus profile ldac abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks Opus profile ldac abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks Opus profile ldac abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks Opus profile ldac abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  rate Opus 05 High: 32000->48000 44100->48000 48000->48000 88200->48000 96000->48000 192000->48000
+  rate Opus 05 Standard: 32000->48000 44100->48000 48000->48000 88200->48000 96000->48000 192000->48000
+  rate Opus 05 LowLatency: 32000->48000 44100->48000 48000->48000 88200->48000 96000->48000 192000->48000
+  asks Opus 05 profile auto abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks Opus 05 profile auto abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks Opus 05 profile auto abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks Opus 05 profile auto abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks Opus 05 profile opus05 abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks Opus 05 profile opus05 abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks Opus 05 profile opus05 abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks Opus 05 profile opus05 abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks Opus 05 profile ldac abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks Opus 05 profile ldac abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks Opus 05 profile ldac abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks Opus 05 profile ldac abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  rate FastStream High: 32000->48000 44100->44100 48000->48000 88200->48000 96000->48000 192000->48000
+  rate FastStream Standard: 32000->48000 44100->44100 48000->48000 88200->48000 96000->48000 192000->48000
+  rate FastStream LowLatency: 32000->48000 44100->44100 48000->48000 88200->48000 96000->48000 192000->48000
+  asks FastStream profile auto abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks FastStream profile auto abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks FastStream profile auto abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks FastStream profile auto abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks FastStream profile faststream abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks FastStream profile faststream abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks FastStream profile faststream abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks FastStream profile faststream abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks FastStream profile ldac abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks FastStream profile ldac abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks FastStream profile ldac abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks FastStream profile ldac abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  rate aptX Adaptive High: 32000->48000 44100->48000 48000->48000 88200->48000 96000->48000 192000->48000
+  rate aptX Adaptive Standard: 32000->48000 44100->48000 48000->48000 88200->48000 96000->48000 192000->48000
+  rate aptX Adaptive LowLatency: 32000->48000 44100->48000 48000->48000 88200->48000 96000->48000 192000->48000
+  asks aptX Adaptive profile auto abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX Adaptive profile auto abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: true } sbc abr false
+  asks aptX Adaptive profile auto abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX Adaptive profile auto abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: true } sbc abr false
+  asks aptX Adaptive profile aptxad abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX Adaptive profile aptxad abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: true } sbc abr false
+  asks aptX Adaptive profile aptxad abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX Adaptive profile aptxad abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: true } sbc abr false
+  asks aptX Adaptive profile ldac abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX Adaptive profile ldac abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: true } sbc abr false
+  asks aptX Adaptive profile ldac abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX Adaptive profile ldac abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: true } sbc abr false
+  rate SSC High: 32000->48000 44100->44100 48000->48000 88200->48000 96000->96000 192000->48000
+  rate SSC Standard: 32000->48000 44100->44100 48000->48000 88200->48000 96000->96000 192000->48000
+  rate SSC LowLatency: 32000->48000 44100->44100 48000->48000 88200->48000 96000->96000 192000->48000
+  asks SSC profile auto abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SSC profile auto abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SSC profile auto abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SSC profile auto abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SSC profile ssc abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SSC profile ssc abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SSC profile ssc abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SSC profile ssc abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SSC profile ldac abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SSC profile ldac abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SSC profile ldac abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SSC profile ldac abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  more headphones Modest: None->Some(Aac) Some(Ldac)->Some(Aac) Some(AptxHd)->Some(Aac) Some(AptxLl)->Some(Aac) Some(Aptx)->Some(Aptx) Some(SbcXq)->Some(Aac) Some(Sbc)->Some(Sbc) Some(Aac)->Some(Aac) Some(LhdcV5)->Some(Aac) Some(Opus)->Some(Aac) Some(Opus05)->Some(Aac) Some(FastStream)->Some(Aac) Some(AptxAdaptive)->Some(AptxAdaptive) Some(Ssc)->Some(Aac)
+  more headphones Low: None->Some(Aac) Some(Ldac)->Some(Aac) Some(AptxHd)->Some(Aac) Some(AptxLl)->Some(Aac) Some(Aptx)->Some(Aac) Some(SbcXq)->Some(Aac) Some(Sbc)->Some(Sbc) Some(Aac)->Some(Aac) Some(LhdcV5)->Some(Aac) Some(Opus)->Some(Aac) Some(Opus05)->Some(Aac) Some(FastStream)->Some(Aac) Some(AptxAdaptive)->Some(Aac) Some(Ssc)->Some(Aac)
+# fixture emu_variants
+  keys ["ldac", "aptxhd", "sbc", "aac", "lhdcv5", "opus", "aptxad", "ssc"] airpods lack true
+  device caps [{"codec":"ldac","sample_rates":[44100,48000],"bit_depths":[],"max_bitrate":0},{"codec":"aptxhd","sample_rates":[48000],"bit_depths":[],"max_bitrate":0},{"codec":"sbc","sample_rates":[44100,48000],"bit_depths":[],"max_bitrate":0},{"codec":"aac","sample_rates":[44100,48000],"bit_depths":[],"max_bitrate":0},{"codec":"lhdcv5","sample_rates":[44100,48000],"bit_depths":[16,24],"max_bitrate":400000,"lhdcv5_low_latency":true},{"codec":"opus","sample_rates":[48000],"bit_depths":[],"max_bitrate":0},{"codec":"aptxad","sample_rates":[48000,96000],"bit_depths":[],"max_bitrate":0},{"codec":"ssc","sample_rates":[44100,48000],"bit_depths":[16],"max_bitrate":0}]
+  rate LDAC High: 32000->44100 44100->44100 48000->48000 88200->48000 96000->48000 192000->48000
+  rate LDAC Standard: 32000->44100 44100->44100 48000->48000 88200->48000 96000->48000 192000->48000
+  rate LDAC LowLatency: 32000->44100 44100->44100 48000->48000 88200->48000 96000->48000 192000->48000
+  asks LDAC profile auto abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks LDAC profile auto abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks LDAC profile auto abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks LDAC profile auto abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks LDAC profile ldac abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks LDAC profile ldac abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks LDAC profile ldac abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks LDAC profile ldac abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks LDAC profile ldac abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks LDAC profile ldac abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks LDAC profile ldac abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks LDAC profile ldac abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  rate aptX HD High: 32000->48000 44100->48000 48000->48000 88200->48000 96000->48000 192000->48000
+  rate aptX HD Standard: 32000->48000 44100->48000 48000->48000 88200->48000 96000->48000 192000->48000
+  rate aptX HD LowLatency: 32000->48000 44100->48000 48000->48000 88200->48000 96000->48000 192000->48000
+  asks aptX HD profile auto abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX HD profile auto abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX HD profile auto abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX HD profile auto abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX HD profile aptxhd abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX HD profile aptxhd abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX HD profile aptxhd abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX HD profile aptxhd abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX HD profile ldac abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX HD profile ldac abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX HD profile ldac abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX HD profile ldac abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  rate aptX Low Latency High: 32000->48000 44100->44100 48000->48000 88200->48000 96000->48000 192000->48000
+  rate aptX Low Latency Standard: 32000->48000 44100->44100 48000->48000 88200->48000 96000->48000 192000->48000
+  rate aptX Low Latency LowLatency: 32000->48000 44100->44100 48000->48000 88200->48000 96000->48000 192000->48000
+  asks aptX Low Latency profile auto abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX Low Latency profile auto abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX Low Latency profile auto abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX Low Latency profile auto abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX Low Latency profile aptxll abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX Low Latency profile aptxll abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX Low Latency profile aptxll abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX Low Latency profile aptxll abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX Low Latency profile ldac abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX Low Latency profile ldac abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX Low Latency profile ldac abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX Low Latency profile ldac abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  rate aptX High: 32000->48000 44100->44100 48000->48000 88200->48000 96000->48000 192000->48000
+  rate aptX Standard: 32000->48000 44100->44100 48000->48000 88200->48000 96000->48000 192000->48000
+  rate aptX LowLatency: 32000->48000 44100->44100 48000->48000 88200->48000 96000->48000 192000->48000
+  asks aptX profile auto abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX profile auto abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX profile auto abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX profile auto abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX profile aptx abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX profile aptx abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX profile aptx abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX profile aptx abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX profile ldac abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX profile ldac abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX profile ldac abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX profile ldac abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  rate SBC XQ High: 32000->48000 44100->44100 48000->48000 88200->48000 96000->48000 192000->48000
+  rate SBC XQ Standard: 32000->48000 44100->44100 48000->48000 88200->48000 96000->48000 192000->48000
+  rate SBC XQ LowLatency: 32000->48000 44100->44100 48000->48000 88200->48000 96000->48000 192000->48000
+  asks SBC XQ profile auto abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SBC XQ profile auto abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SBC XQ profile auto abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SBC XQ profile auto abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SBC XQ profile sbcxq abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SBC XQ profile sbcxq abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SBC XQ profile sbcxq abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr true
+  asks SBC XQ profile sbcxq abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr true
+  asks SBC XQ profile ldac abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SBC XQ profile ldac abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SBC XQ profile ldac abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SBC XQ profile ldac abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  rate SBC High: 32000->48000 44100->44100 48000->48000 88200->48000 96000->48000 192000->48000
+  rate SBC Standard: 32000->48000 44100->44100 48000->48000 88200->48000 96000->48000 192000->48000
+  rate SBC LowLatency: 32000->48000 44100->44100 48000->48000 88200->48000 96000->48000 192000->48000
+  asks SBC profile auto abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SBC profile auto abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SBC profile auto abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SBC profile auto abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SBC profile sbc abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SBC profile sbc abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SBC profile sbc abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr true
+  asks SBC profile sbc abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr true
+  asks SBC profile ldac abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SBC profile ldac abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SBC profile ldac abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SBC profile ldac abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  rate AAC High: 32000->48000 44100->44100 48000->48000 88200->48000 96000->48000 192000->48000
+  rate AAC Standard: 32000->48000 44100->44100 48000->48000 88200->48000 96000->48000 192000->48000
+  rate AAC LowLatency: 32000->48000 44100->44100 48000->48000 88200->48000 96000->48000 192000->48000
+  asks AAC profile auto abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks AAC profile auto abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks AAC profile auto abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks AAC profile auto abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks AAC profile aac abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks AAC profile aac abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks AAC profile aac abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks AAC profile aac abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks AAC profile ldac abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks AAC profile ldac abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks AAC profile ldac abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks AAC profile ldac abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  rate LHDC V5 High: 32000->48000 44100->44100 48000->48000 88200->48000 96000->48000 192000->48000
+  rate LHDC V5 Standard: 32000->48000 44100->44100 48000->48000 88200->48000 96000->48000 192000->48000
+  rate LHDC V5 LowLatency: 32000->48000 44100->44100 48000->48000 88200->48000 96000->48000 192000->48000
+  asks LHDC V5 profile auto abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks LHDC V5 profile auto abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: true, aptxad_source_timed: false } sbc abr false
+  asks LHDC V5 profile auto abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks LHDC V5 profile auto abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: true, aptxad_source_timed: false } sbc abr false
+  asks LHDC V5 profile lhdcv5 abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks LHDC V5 profile lhdcv5 abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: true, aptxad_source_timed: false } sbc abr false
+  asks LHDC V5 profile lhdcv5 abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks LHDC V5 profile lhdcv5 abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: true, aptxad_source_timed: false } sbc abr false
+  asks LHDC V5 profile ldac abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks LHDC V5 profile ldac abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: true, aptxad_source_timed: false } sbc abr false
+  asks LHDC V5 profile ldac abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks LHDC V5 profile ldac abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: true, aptxad_source_timed: false } sbc abr false
+  rate Opus High: 32000->48000 44100->48000 48000->48000 88200->48000 96000->48000 192000->48000
+  rate Opus Standard: 32000->48000 44100->48000 48000->48000 88200->48000 96000->48000 192000->48000
+  rate Opus LowLatency: 32000->48000 44100->48000 48000->48000 88200->48000 96000->48000 192000->48000
+  asks Opus profile auto abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks Opus profile auto abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks Opus profile auto abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks Opus profile auto abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks Opus profile opus abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks Opus profile opus abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks Opus profile opus abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks Opus profile opus abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks Opus profile ldac abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks Opus profile ldac abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks Opus profile ldac abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks Opus profile ldac abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  rate Opus 05 High: 32000->48000 44100->48000 48000->48000 88200->48000 96000->48000 192000->48000
+  rate Opus 05 Standard: 32000->48000 44100->48000 48000->48000 88200->48000 96000->48000 192000->48000
+  rate Opus 05 LowLatency: 32000->48000 44100->48000 48000->48000 88200->48000 96000->48000 192000->48000
+  asks Opus 05 profile auto abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks Opus 05 profile auto abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks Opus 05 profile auto abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks Opus 05 profile auto abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks Opus 05 profile opus05 abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks Opus 05 profile opus05 abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks Opus 05 profile opus05 abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks Opus 05 profile opus05 abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks Opus 05 profile ldac abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks Opus 05 profile ldac abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks Opus 05 profile ldac abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks Opus 05 profile ldac abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  rate FastStream High: 32000->44100 44100->44100 48000->44100 88200->44100 96000->44100 192000->44100
+  rate FastStream Standard: 32000->44100 44100->44100 48000->44100 88200->44100 96000->44100 192000->44100
+  rate FastStream LowLatency: 32000->44100 44100->44100 48000->44100 88200->44100 96000->44100 192000->44100
+  asks FastStream profile auto abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks FastStream profile auto abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks FastStream profile auto abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks FastStream profile auto abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks FastStream profile faststream abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks FastStream profile faststream abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks FastStream profile faststream abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks FastStream profile faststream abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks FastStream profile ldac abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks FastStream profile ldac abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks FastStream profile ldac abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks FastStream profile ldac abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  rate aptX Adaptive High: 32000->48000 44100->48000 48000->48000 88200->48000 96000->96000 192000->48000
+  rate aptX Adaptive Standard: 32000->48000 44100->48000 48000->48000 88200->48000 96000->96000 192000->48000
+  rate aptX Adaptive LowLatency: 32000->48000 44100->48000 48000->48000 88200->48000 96000->48000 192000->48000
+  asks aptX Adaptive profile auto abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX Adaptive profile auto abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: true } sbc abr false
+  asks aptX Adaptive profile auto abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX Adaptive profile auto abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: true } sbc abr false
+  asks aptX Adaptive profile aptxad abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX Adaptive profile aptxad abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: true } sbc abr false
+  asks aptX Adaptive profile aptxad abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX Adaptive profile aptxad abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: true } sbc abr false
+  asks aptX Adaptive profile ldac abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX Adaptive profile ldac abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: true } sbc abr false
+  asks aptX Adaptive profile ldac abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX Adaptive profile ldac abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: true } sbc abr false
+  rate SSC High: 32000->48000 44100->44100 48000->48000 88200->48000 96000->48000 192000->48000
+  rate SSC Standard: 32000->48000 44100->44100 48000->48000 88200->48000 96000->48000 192000->48000
+  rate SSC LowLatency: 32000->48000 44100->44100 48000->48000 88200->48000 96000->48000 192000->48000
+  asks SSC profile auto abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SSC profile auto abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SSC profile auto abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SSC profile auto abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SSC profile ssc abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SSC profile ssc abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SSC profile ssc abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SSC profile ssc abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SSC profile ldac abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SSC profile ldac abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SSC profile ldac abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SSC profile ldac abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  more headphones Modest: None->Some(Aac) Some(Ldac)->Some(Aac) Some(AptxHd)->Some(Aac) Some(AptxLl)->Some(Aac) Some(Aptx)->Some(Aac) Some(SbcXq)->Some(Aac) Some(Sbc)->Some(Sbc) Some(Aac)->Some(Aac) Some(LhdcV5)->Some(Aac) Some(Opus)->Some(Aac) Some(Opus05)->Some(Aac) Some(FastStream)->Some(Aac) Some(AptxAdaptive)->Some(AptxAdaptive) Some(Ssc)->Some(Aac)
+  more headphones Low: None->Some(Aac) Some(Ldac)->Some(Aac) Some(AptxHd)->Some(Aac) Some(AptxLl)->Some(Aac) Some(Aptx)->Some(Aac) Some(SbcXq)->Some(Aac) Some(Sbc)->Some(Sbc) Some(Aac)->Some(Aac) Some(LhdcV5)->Some(Aac) Some(Opus)->Some(Aac) Some(Opus05)->Some(Aac) Some(FastStream)->Some(Aac) Some(AptxAdaptive)->Some(Aac) Some(Ssc)->Some(Aac)
+# fixture low
+  keys ["aptx", "sbc", "lhdcv5", "faststream"] airpods lack true
+  device caps [{"codec":"aptx","sample_rates":[44100],"bit_depths":[],"max_bitrate":0},{"codec":"sbc","sample_rates":[44100],"bit_depths":[],"max_bitrate":0},{"codec":"lhdcv5","sample_rates":[48000],"bit_depths":[16],"max_bitrate":0},{"codec":"faststream","sample_rates":[44100],"bit_depths":[],"max_bitrate":0}]
+  rate LDAC High: 32000->44100 44100->44100 48000->48000 88200->88200 96000->96000 192000->96000
+  rate LDAC Standard: 32000->44100 44100->44100 48000->48000 88200->88200 96000->96000 192000->96000
+  rate LDAC LowLatency: 32000->44100 44100->44100 48000->48000 88200->88200 96000->96000 192000->96000
+  asks LDAC profile auto abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks LDAC profile auto abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks LDAC profile auto abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks LDAC profile auto abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks LDAC profile ldac abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks LDAC profile ldac abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks LDAC profile ldac abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks LDAC profile ldac abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks LDAC profile ldac abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks LDAC profile ldac abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks LDAC profile ldac abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks LDAC profile ldac abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  rate aptX HD High: 32000->48000 44100->44100 48000->48000 88200->48000 96000->48000 192000->48000
+  rate aptX HD Standard: 32000->48000 44100->44100 48000->48000 88200->48000 96000->48000 192000->48000
+  rate aptX HD LowLatency: 32000->48000 44100->44100 48000->48000 88200->48000 96000->48000 192000->48000
+  asks aptX HD profile auto abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX HD profile auto abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX HD profile auto abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX HD profile auto abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX HD profile aptxhd abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX HD profile aptxhd abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX HD profile aptxhd abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX HD profile aptxhd abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX HD profile ldac abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX HD profile ldac abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX HD profile ldac abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX HD profile ldac abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  rate aptX Low Latency High: 32000->48000 44100->44100 48000->48000 88200->48000 96000->48000 192000->48000
+  rate aptX Low Latency Standard: 32000->48000 44100->44100 48000->48000 88200->48000 96000->48000 192000->48000
+  rate aptX Low Latency LowLatency: 32000->48000 44100->44100 48000->48000 88200->48000 96000->48000 192000->48000
+  asks aptX Low Latency profile auto abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX Low Latency profile auto abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX Low Latency profile auto abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX Low Latency profile auto abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX Low Latency profile aptxll abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX Low Latency profile aptxll abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX Low Latency profile aptxll abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX Low Latency profile aptxll abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX Low Latency profile ldac abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX Low Latency profile ldac abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX Low Latency profile ldac abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX Low Latency profile ldac abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  rate aptX High: 32000->44100 44100->44100 48000->44100 88200->44100 96000->44100 192000->44100
+  rate aptX Standard: 32000->44100 44100->44100 48000->44100 88200->44100 96000->44100 192000->44100
+  rate aptX LowLatency: 32000->44100 44100->44100 48000->44100 88200->44100 96000->44100 192000->44100
+  asks aptX profile auto abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX profile auto abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX profile auto abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX profile auto abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX profile aptx abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX profile aptx abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX profile aptx abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX profile aptx abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX profile ldac abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX profile ldac abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX profile ldac abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX profile ldac abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  rate SBC XQ High: 32000->48000 44100->44100 48000->48000 88200->48000 96000->48000 192000->48000
+  rate SBC XQ Standard: 32000->48000 44100->44100 48000->48000 88200->48000 96000->48000 192000->48000
+  rate SBC XQ LowLatency: 32000->48000 44100->44100 48000->48000 88200->48000 96000->48000 192000->48000
+  asks SBC XQ profile auto abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SBC XQ profile auto abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SBC XQ profile auto abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SBC XQ profile auto abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SBC XQ profile sbcxq abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SBC XQ profile sbcxq abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SBC XQ profile sbcxq abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr true
+  asks SBC XQ profile sbcxq abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr true
+  asks SBC XQ profile ldac abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SBC XQ profile ldac abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SBC XQ profile ldac abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SBC XQ profile ldac abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  rate SBC High: 32000->48000 44100->44100 48000->48000 88200->48000 96000->48000 192000->48000
+  rate SBC Standard: 32000->48000 44100->44100 48000->48000 88200->48000 96000->48000 192000->48000
+  rate SBC LowLatency: 32000->48000 44100->44100 48000->48000 88200->48000 96000->48000 192000->48000
+  asks SBC profile auto abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SBC profile auto abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SBC profile auto abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SBC profile auto abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SBC profile sbc abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SBC profile sbc abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SBC profile sbc abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr true
+  asks SBC profile sbc abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr true
+  asks SBC profile ldac abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SBC profile ldac abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SBC profile ldac abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SBC profile ldac abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  rate AAC High: 32000->48000 44100->44100 48000->48000 88200->48000 96000->48000 192000->48000
+  rate AAC Standard: 32000->48000 44100->44100 48000->48000 88200->48000 96000->48000 192000->48000
+  rate AAC LowLatency: 32000->48000 44100->44100 48000->48000 88200->48000 96000->48000 192000->48000
+  asks AAC profile auto abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks AAC profile auto abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks AAC profile auto abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks AAC profile auto abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks AAC profile aac abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks AAC profile aac abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks AAC profile aac abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks AAC profile aac abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks AAC profile ldac abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks AAC profile ldac abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks AAC profile ldac abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks AAC profile ldac abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  rate LHDC V5 High: 32000->48000 44100->48000 48000->48000 88200->48000 96000->48000 192000->48000
+  rate LHDC V5 Standard: 32000->48000 44100->48000 48000->48000 88200->48000 96000->48000 192000->48000
+  rate LHDC V5 LowLatency: 32000->48000 44100->48000 48000->48000 88200->48000 96000->48000 192000->48000
+  asks LHDC V5 profile auto abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks LHDC V5 profile auto abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: true, aptxad_source_timed: false } sbc abr false
+  asks LHDC V5 profile auto abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks LHDC V5 profile auto abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: true, aptxad_source_timed: false } sbc abr false
+  asks LHDC V5 profile lhdcv5 abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks LHDC V5 profile lhdcv5 abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: true, aptxad_source_timed: false } sbc abr false
+  asks LHDC V5 profile lhdcv5 abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks LHDC V5 profile lhdcv5 abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: true, aptxad_source_timed: false } sbc abr false
+  asks LHDC V5 profile ldac abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks LHDC V5 profile ldac abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: true, aptxad_source_timed: false } sbc abr false
+  asks LHDC V5 profile ldac abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks LHDC V5 profile ldac abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: true, aptxad_source_timed: false } sbc abr false
+  rate Opus High: 32000->48000 44100->48000 48000->48000 88200->48000 96000->48000 192000->48000
+  rate Opus Standard: 32000->48000 44100->48000 48000->48000 88200->48000 96000->48000 192000->48000
+  rate Opus LowLatency: 32000->48000 44100->48000 48000->48000 88200->48000 96000->48000 192000->48000
+  asks Opus profile auto abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks Opus profile auto abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks Opus profile auto abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks Opus profile auto abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks Opus profile opus abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks Opus profile opus abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks Opus profile opus abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks Opus profile opus abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks Opus profile ldac abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks Opus profile ldac abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks Opus profile ldac abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks Opus profile ldac abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  rate Opus 05 High: 32000->48000 44100->48000 48000->48000 88200->48000 96000->48000 192000->48000
+  rate Opus 05 Standard: 32000->48000 44100->48000 48000->48000 88200->48000 96000->48000 192000->48000
+  rate Opus 05 LowLatency: 32000->48000 44100->48000 48000->48000 88200->48000 96000->48000 192000->48000
+  asks Opus 05 profile auto abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks Opus 05 profile auto abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks Opus 05 profile auto abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks Opus 05 profile auto abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks Opus 05 profile opus05 abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks Opus 05 profile opus05 abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks Opus 05 profile opus05 abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks Opus 05 profile opus05 abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks Opus 05 profile ldac abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks Opus 05 profile ldac abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks Opus 05 profile ldac abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks Opus 05 profile ldac abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  rate FastStream High: 32000->44100 44100->44100 48000->44100 88200->44100 96000->44100 192000->44100
+  rate FastStream Standard: 32000->44100 44100->44100 48000->44100 88200->44100 96000->44100 192000->44100
+  rate FastStream LowLatency: 32000->44100 44100->44100 48000->44100 88200->44100 96000->44100 192000->44100
+  asks FastStream profile auto abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks FastStream profile auto abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks FastStream profile auto abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks FastStream profile auto abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks FastStream profile faststream abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks FastStream profile faststream abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks FastStream profile faststream abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks FastStream profile faststream abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks FastStream profile ldac abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks FastStream profile ldac abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks FastStream profile ldac abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks FastStream profile ldac abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  rate aptX Adaptive High: 32000->48000 44100->48000 48000->48000 88200->48000 96000->48000 192000->48000
+  rate aptX Adaptive Standard: 32000->48000 44100->48000 48000->48000 88200->48000 96000->48000 192000->48000
+  rate aptX Adaptive LowLatency: 32000->48000 44100->48000 48000->48000 88200->48000 96000->48000 192000->48000
+  asks aptX Adaptive profile auto abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX Adaptive profile auto abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: true } sbc abr false
+  asks aptX Adaptive profile auto abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX Adaptive profile auto abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: true } sbc abr false
+  asks aptX Adaptive profile aptxad abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX Adaptive profile aptxad abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: true } sbc abr false
+  asks aptX Adaptive profile aptxad abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX Adaptive profile aptxad abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: true } sbc abr false
+  asks aptX Adaptive profile ldac abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX Adaptive profile ldac abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: true } sbc abr false
+  asks aptX Adaptive profile ldac abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX Adaptive profile ldac abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: true } sbc abr false
+  rate SSC High: 32000->32000 44100->44100 48000->48000 88200->88200 96000->96000 192000->192000
+  rate SSC Standard: 32000->32000 44100->44100 48000->48000 88200->88200 96000->96000 192000->192000
+  rate SSC LowLatency: 32000->32000 44100->44100 48000->48000 88200->88200 96000->96000 192000->192000
+  asks SSC profile auto abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SSC profile auto abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SSC profile auto abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SSC profile auto abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SSC profile ssc abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SSC profile ssc abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SSC profile ssc abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SSC profile ssc abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SSC profile ldac abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SSC profile ldac abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SSC profile ldac abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SSC profile ldac abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  more headphones Modest: None->Some(Aptx) Some(Ldac)->Some(Aptx) Some(AptxHd)->Some(Aptx) Some(AptxLl)->Some(Aptx) Some(Aptx)->Some(Aptx) Some(SbcXq)->Some(Aptx) Some(Sbc)->Some(Sbc) Some(Aac)->Some(Aptx) Some(LhdcV5)->Some(Aptx) Some(Opus)->Some(Aptx) Some(Opus05)->Some(Aptx) Some(FastStream)->Some(Aptx) Some(AptxAdaptive)->Some(Aptx) Some(Ssc)->Some(Aptx)
+  more headphones Low: None->Some(Sbc) Some(Ldac)->Some(Sbc) Some(AptxHd)->Some(Sbc) Some(AptxLl)->Some(Sbc) Some(Aptx)->Some(Sbc) Some(SbcXq)->Some(Sbc) Some(Sbc)->Some(Sbc) Some(Aac)->Some(Sbc) Some(LhdcV5)->Some(Sbc) Some(Opus)->Some(Sbc) Some(Opus05)->Some(Sbc) Some(FastStream)->Some(Sbc) Some(AptxAdaptive)->Some(Sbc) Some(Ssc)->Some(Sbc)
+# fixture caps_unknown
+  keys ["sbc", "aac"] airpods lack false
+  device caps [{"codec":"sbc","sample_rates":[],"bit_depths":[],"max_bitrate":0},{"codec":"aac","sample_rates":[],"bit_depths":[],"max_bitrate":0}]
+  rate LDAC High: 32000->44100 44100->44100 48000->48000 88200->88200 96000->96000 192000->96000
+  rate LDAC Standard: 32000->44100 44100->44100 48000->48000 88200->88200 96000->96000 192000->96000
+  rate LDAC LowLatency: 32000->44100 44100->44100 48000->48000 88200->88200 96000->96000 192000->96000
+  asks LDAC profile auto abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks LDAC profile auto abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks LDAC profile auto abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks LDAC profile auto abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks LDAC profile ldac abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks LDAC profile ldac abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks LDAC profile ldac abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks LDAC profile ldac abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks LDAC profile ldac abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks LDAC profile ldac abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks LDAC profile ldac abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks LDAC profile ldac abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  rate aptX HD High: 32000->48000 44100->44100 48000->48000 88200->48000 96000->48000 192000->48000
+  rate aptX HD Standard: 32000->48000 44100->44100 48000->48000 88200->48000 96000->48000 192000->48000
+  rate aptX HD LowLatency: 32000->48000 44100->44100 48000->48000 88200->48000 96000->48000 192000->48000
+  asks aptX HD profile auto abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX HD profile auto abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX HD profile auto abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX HD profile auto abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX HD profile aptxhd abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX HD profile aptxhd abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX HD profile aptxhd abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX HD profile aptxhd abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX HD profile ldac abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX HD profile ldac abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX HD profile ldac abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX HD profile ldac abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  rate aptX Low Latency High: 32000->48000 44100->44100 48000->48000 88200->48000 96000->48000 192000->48000
+  rate aptX Low Latency Standard: 32000->48000 44100->44100 48000->48000 88200->48000 96000->48000 192000->48000
+  rate aptX Low Latency LowLatency: 32000->48000 44100->44100 48000->48000 88200->48000 96000->48000 192000->48000
+  asks aptX Low Latency profile auto abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX Low Latency profile auto abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX Low Latency profile auto abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX Low Latency profile auto abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX Low Latency profile aptxll abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX Low Latency profile aptxll abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX Low Latency profile aptxll abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX Low Latency profile aptxll abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX Low Latency profile ldac abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX Low Latency profile ldac abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX Low Latency profile ldac abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX Low Latency profile ldac abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  rate aptX High: 32000->48000 44100->44100 48000->48000 88200->48000 96000->48000 192000->48000
+  rate aptX Standard: 32000->48000 44100->44100 48000->48000 88200->48000 96000->48000 192000->48000
+  rate aptX LowLatency: 32000->48000 44100->44100 48000->48000 88200->48000 96000->48000 192000->48000
+  asks aptX profile auto abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX profile auto abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX profile auto abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX profile auto abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX profile aptx abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX profile aptx abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX profile aptx abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX profile aptx abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX profile ldac abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX profile ldac abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX profile ldac abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX profile ldac abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  rate SBC XQ High: 32000->48000 44100->44100 48000->48000 88200->48000 96000->48000 192000->48000
+  rate SBC XQ Standard: 32000->48000 44100->44100 48000->48000 88200->48000 96000->48000 192000->48000
+  rate SBC XQ LowLatency: 32000->48000 44100->44100 48000->48000 88200->48000 96000->48000 192000->48000
+  asks SBC XQ profile auto abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SBC XQ profile auto abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SBC XQ profile auto abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SBC XQ profile auto abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SBC XQ profile sbcxq abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SBC XQ profile sbcxq abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SBC XQ profile sbcxq abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr true
+  asks SBC XQ profile sbcxq abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr true
+  asks SBC XQ profile ldac abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SBC XQ profile ldac abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SBC XQ profile ldac abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SBC XQ profile ldac abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  rate SBC High: 32000->48000 44100->44100 48000->48000 88200->48000 96000->48000 192000->48000
+  rate SBC Standard: 32000->48000 44100->44100 48000->48000 88200->48000 96000->48000 192000->48000
+  rate SBC LowLatency: 32000->48000 44100->44100 48000->48000 88200->48000 96000->48000 192000->48000
+  asks SBC profile auto abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SBC profile auto abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SBC profile auto abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SBC profile auto abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SBC profile sbc abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SBC profile sbc abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SBC profile sbc abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr true
+  asks SBC profile sbc abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr true
+  asks SBC profile ldac abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SBC profile ldac abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SBC profile ldac abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SBC profile ldac abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  rate AAC High: 32000->48000 44100->44100 48000->48000 88200->48000 96000->48000 192000->48000
+  rate AAC Standard: 32000->48000 44100->44100 48000->48000 88200->48000 96000->48000 192000->48000
+  rate AAC LowLatency: 32000->48000 44100->44100 48000->48000 88200->48000 96000->48000 192000->48000
+  asks AAC profile auto abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks AAC profile auto abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks AAC profile auto abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks AAC profile auto abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks AAC profile aac abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks AAC profile aac abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks AAC profile aac abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks AAC profile aac abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks AAC profile ldac abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks AAC profile ldac abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks AAC profile ldac abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks AAC profile ldac abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  rate LHDC V5 High: 32000->32000 44100->44100 48000->48000 88200->88200 96000->96000 192000->192000
+  rate LHDC V5 Standard: 32000->32000 44100->44100 48000->48000 88200->88200 96000->96000 192000->192000
+  rate LHDC V5 LowLatency: 32000->32000 44100->44100 48000->48000 88200->88200 96000->96000 192000->192000
+  asks LHDC V5 profile auto abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks LHDC V5 profile auto abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: true, aptxad_source_timed: false } sbc abr false
+  asks LHDC V5 profile auto abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks LHDC V5 profile auto abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: true, aptxad_source_timed: false } sbc abr false
+  asks LHDC V5 profile lhdcv5 abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks LHDC V5 profile lhdcv5 abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: true, aptxad_source_timed: false } sbc abr false
+  asks LHDC V5 profile lhdcv5 abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks LHDC V5 profile lhdcv5 abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: true, aptxad_source_timed: false } sbc abr false
+  asks LHDC V5 profile ldac abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks LHDC V5 profile ldac abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: true, aptxad_source_timed: false } sbc abr false
+  asks LHDC V5 profile ldac abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks LHDC V5 profile ldac abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: true, aptxad_source_timed: false } sbc abr false
+  rate Opus High: 32000->48000 44100->48000 48000->48000 88200->48000 96000->48000 192000->48000
+  rate Opus Standard: 32000->48000 44100->48000 48000->48000 88200->48000 96000->48000 192000->48000
+  rate Opus LowLatency: 32000->48000 44100->48000 48000->48000 88200->48000 96000->48000 192000->48000
+  asks Opus profile auto abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks Opus profile auto abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks Opus profile auto abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks Opus profile auto abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks Opus profile opus abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks Opus profile opus abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks Opus profile opus abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks Opus profile opus abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks Opus profile ldac abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks Opus profile ldac abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks Opus profile ldac abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks Opus profile ldac abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  rate Opus 05 High: 32000->48000 44100->48000 48000->48000 88200->48000 96000->48000 192000->48000
+  rate Opus 05 Standard: 32000->48000 44100->48000 48000->48000 88200->48000 96000->48000 192000->48000
+  rate Opus 05 LowLatency: 32000->48000 44100->48000 48000->48000 88200->48000 96000->48000 192000->48000
+  asks Opus 05 profile auto abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks Opus 05 profile auto abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks Opus 05 profile auto abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks Opus 05 profile auto abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks Opus 05 profile opus05 abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks Opus 05 profile opus05 abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks Opus 05 profile opus05 abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks Opus 05 profile opus05 abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks Opus 05 profile ldac abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks Opus 05 profile ldac abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks Opus 05 profile ldac abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks Opus 05 profile ldac abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  rate FastStream High: 32000->44100 44100->44100 48000->44100 88200->44100 96000->44100 192000->44100
+  rate FastStream Standard: 32000->44100 44100->44100 48000->44100 88200->44100 96000->44100 192000->44100
+  rate FastStream LowLatency: 32000->44100 44100->44100 48000->44100 88200->44100 96000->44100 192000->44100
+  asks FastStream profile auto abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks FastStream profile auto abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks FastStream profile auto abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks FastStream profile auto abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks FastStream profile faststream abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks FastStream profile faststream abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks FastStream profile faststream abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks FastStream profile faststream abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks FastStream profile ldac abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks FastStream profile ldac abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks FastStream profile ldac abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks FastStream profile ldac abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  rate aptX Adaptive High: 32000->48000 44100->48000 48000->48000 88200->48000 96000->48000 192000->48000
+  rate aptX Adaptive Standard: 32000->48000 44100->48000 48000->48000 88200->48000 96000->48000 192000->48000
+  rate aptX Adaptive LowLatency: 32000->48000 44100->48000 48000->48000 88200->48000 96000->48000 192000->48000
+  asks aptX Adaptive profile auto abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX Adaptive profile auto abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: true } sbc abr false
+  asks aptX Adaptive profile auto abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX Adaptive profile auto abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: true } sbc abr false
+  asks aptX Adaptive profile aptxad abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX Adaptive profile aptxad abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: true } sbc abr false
+  asks aptX Adaptive profile aptxad abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX Adaptive profile aptxad abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: true } sbc abr false
+  asks aptX Adaptive profile ldac abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX Adaptive profile ldac abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: true } sbc abr false
+  asks aptX Adaptive profile ldac abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks aptX Adaptive profile ldac abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: true } sbc abr false
+  rate SSC High: 32000->32000 44100->44100 48000->48000 88200->88200 96000->96000 192000->192000
+  rate SSC Standard: 32000->32000 44100->44100 48000->48000 88200->88200 96000->96000 192000->192000
+  rate SSC LowLatency: 32000->32000 44100->44100 48000->48000 88200->88200 96000->96000 192000->192000
+  asks SSC profile auto abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SSC profile auto abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SSC profile auto abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SSC profile auto abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SSC profile ssc abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SSC profile ssc abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SSC profile ssc abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SSC profile ssc abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SSC profile ldac abr false ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SSC profile ldac abr false ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SSC profile ldac abr true ll false source-timed false: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  asks SSC profile ldac abr true ll true source-timed true: Asks { vbr: false, lhdcv5_low_latency: false, aptxad_source_timed: false } sbc abr false
+  more headphones Modest: None->Some(Aac) Some(Ldac)->Some(Aac) Some(AptxHd)->Some(Aac) Some(AptxLl)->Some(Aac) Some(Aptx)->Some(Aac) Some(SbcXq)->Some(Aac) Some(Sbc)->Some(Sbc) Some(Aac)->Some(Aac) Some(LhdcV5)->Some(Aac) Some(Opus)->Some(Aac) Some(Opus05)->Some(Aac) Some(FastStream)->Some(Aac) Some(AptxAdaptive)->Some(Aac) Some(Ssc)->Some(Aac)
+  more headphones Low: None->Some(Aac) Some(Ldac)->Some(Aac) Some(AptxHd)->Some(Aac) Some(AptxLl)->Some(Aac) Some(Aptx)->Some(Aac) Some(SbcXq)->Some(Aac) Some(Sbc)->Some(Sbc) Some(Aac)->Some(Aac) Some(LhdcV5)->Some(Aac) Some(Opus)->Some(Aac) Some(Opus05)->Some(Aac) Some(FastStream)->Some(Aac) Some(AptxAdaptive)->Some(Aac) Some(Ssc)->Some(Aac)
+# refusals
+  LDAC build: sbc xq fallback false false false false source-timed retry false false
+  LDAC refused: sbc xq fallback false false false false source-timed retry false false
+  LDAC no answer: sbc xq fallback false false false false source-timed retry false false
+  LDAC not connected: sbc xq fallback false false false false source-timed retry false false
+  aptX HD build: sbc xq fallback false false false false source-timed retry false false
+  aptX HD refused: sbc xq fallback false false false false source-timed retry false false
+  aptX HD no answer: sbc xq fallback false false false false source-timed retry false false
+  aptX HD not connected: sbc xq fallback false false false false source-timed retry false false
+  aptX Low Latency build: sbc xq fallback false false false false source-timed retry false false
+  aptX Low Latency refused: sbc xq fallback false false false false source-timed retry false false
+  aptX Low Latency no answer: sbc xq fallback false false false false source-timed retry false false
+  aptX Low Latency not connected: sbc xq fallback false false false false source-timed retry false false
+  aptX build: sbc xq fallback false false false false source-timed retry false false
+  aptX refused: sbc xq fallback false false false false source-timed retry false false
+  aptX no answer: sbc xq fallback false false false false source-timed retry false false
+  aptX not connected: sbc xq fallback false false false false source-timed retry false false
+  SBC XQ build: sbc xq fallback false false false false source-timed retry false false
+  SBC XQ refused: sbc xq fallback true true false true source-timed retry false false
+  SBC XQ no answer: sbc xq fallback true true false true source-timed retry false false
+  SBC XQ not connected: sbc xq fallback false false false false source-timed retry false false
+  SBC build: sbc xq fallback false false false false source-timed retry false false
+  SBC refused: sbc xq fallback false false false false source-timed retry false false
+  SBC no answer: sbc xq fallback false false false false source-timed retry false false
+  SBC not connected: sbc xq fallback false false false false source-timed retry false false
+  AAC build: sbc xq fallback false false false false source-timed retry false false
+  AAC refused: sbc xq fallback false false false false source-timed retry false false
+  AAC no answer: sbc xq fallback false false false false source-timed retry false false
+  AAC not connected: sbc xq fallback false false false false source-timed retry false false
+  LHDC V5 build: sbc xq fallback false false false false source-timed retry false false
+  LHDC V5 refused: sbc xq fallback false false false false source-timed retry false false
+  LHDC V5 no answer: sbc xq fallback false false false false source-timed retry false false
+  LHDC V5 not connected: sbc xq fallback false false false false source-timed retry false false
+  Opus build: sbc xq fallback false false false false source-timed retry false false
+  Opus refused: sbc xq fallback false false false false source-timed retry false false
+  Opus no answer: sbc xq fallback false false false false source-timed retry false false
+  Opus not connected: sbc xq fallback false false false false source-timed retry false false
+  Opus 05 build: sbc xq fallback false false false false source-timed retry false false
+  Opus 05 refused: sbc xq fallback false false false false source-timed retry false false
+  Opus 05 no answer: sbc xq fallback false false false false source-timed retry false false
+  Opus 05 not connected: sbc xq fallback false false false false source-timed retry false false
+  FastStream build: sbc xq fallback false false false false source-timed retry false false
+  FastStream refused: sbc xq fallback false false false false source-timed retry false false
+  FastStream no answer: sbc xq fallback false false false false source-timed retry false false
+  FastStream not connected: sbc xq fallback false false false false source-timed retry false false
+  aptX Adaptive build: sbc xq fallback false false false false source-timed retry false false
+  aptX Adaptive refused: sbc xq fallback false false false false source-timed retry false true
+  aptX Adaptive no answer: sbc xq fallback false false false false source-timed retry false false
+  aptX Adaptive not connected: sbc xq fallback false false false false source-timed retry false false
+  SSC build: sbc xq fallback false false false false source-timed retry false false
+  SSC refused: sbc xq fallback false false false false source-timed retry false false
+  SSC no answer: sbc xq fallback false false false false source-timed retry false false
+  SSC not connected: sbc xq fallback false false false false source-timed retry false false

@@ -13,15 +13,23 @@
 /docs/
 
 # LE Audio, Auracast and multi-speaker playback
-/app/src/crates/le-audio/
-/app/src/crates/le-game-codec/
-/app/src/crates/bt-host/src/le/broadcast.rs
-/app/src/crates/core/src/auracast_assist.rs
-/app/src/crates/core/src/auracast_last.rs
-/app/src/crates/core/src/broadcast_volume.rs
-/app/src/crates/core/src/le_gatt_check.rs
-/app/src/crates/core/src/multi_out.rs
-/app/src/crates/ui-model/src/view/auracast.rs
+/crates/profiles/le-audio/
+/crates/processing/le-stream/
+/crates/profiles/auracast/
+/crates/processing/multi-output/
+/crates/processing/chain-api/src/mapping.rs
+/crates/processing/spatial-matrix/
+/crates/codecs/le-game-codec/
+/crates/stack/bt-host/src/le/broadcast.rs
+/crates/stack/bt-host/src/le/stream_roles.rs
+/crates/stack/bt-api/src/broadcast.rs
+/crates/stack/bt-api/src/unicast.rs
+/crates/app/core/src/auracast_assist.rs
+/crates/app/core/src/auracast_last.rs
+/crates/app/core/src/broadcast_volume.rs
+/crates/app/core/src/le_gatt_check.rs
+/crates/app/core/src/multi_out.rs
+/crates/app/ui-model/src/view/auracast.rs
 /app/src/ui/src/screens/auracast.rs
 /app/src/ui/src/screens/auracast/
 /app/src/ui/src/screens/auracast_mixer.rs

@@ -8,7 +8,7 @@ nav_order: 1.5
 # Actualizar desde versiones anteriores
 {: .no_toc }
 
-Qué cambia al actualizar desde una versión anterior y cómo se comportaban las versiones anteriores. Si es un usuario nuevo, puede saltarse esta página.
+Si es un usuario nuevo, puede saltarse esta página.
 
 ## Contenido
 {: .no_toc .text-delta }
@@ -24,7 +24,6 @@ Ejecute el instalador sobre la v1. Los perfiles, los emparejamientos con los aur
 
 - La página **Listo para Instalar** del instalador indica qué versiones anteriores desinstalará primero (la v1, o cualquier 2.0.x).
 - Si la v1 está en ejecución, el instalador le pide que la cierre.
-- El instalador desinstala la v1, pero conserva la carpeta de configuración.
 - Un adaptador que ya tiene WinUSB (instalado con Zadig) lo conserva.
 - Si **Iniciar con Windows** estaba activado, Windows inicia ahora la versión nueva.
 - En su primer inicio, la v2 copia la configuración de la v1 en `%APPDATA%\BlueCaster\backup\v1\` antes de leerla.
@@ -88,7 +87,7 @@ La v2 lee las claves de enlace que guardó la v1, así que los auriculares empar
 - **Grado GW100x**: la 1.0.9 no tenía codificador aptX Adaptive y enviaba aptX clásico.
 - **LHDC V5**: se confirmó por primera vez a 1000 kbps / 192 kHz en la v1.1.1-beta.1 ([#50](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/50)). La v2 usa el mismo codificador.
 - **aptX Adaptive**: se confirmó por primera vez con unos EarFun Air Pro 4+ a 48 kHz en la 2.0.2-beta.6 ([#86](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/86)).
-- **OPPO Enco Free4**: la petición única de Hi-Res de la 2.0.2-beta.18 aún no se ha confirmado con estos auriculares.
+- **OPPO Enco Free4**: la petición de Hi-Res se confirmó por primera vez en la 2.0.2-beta.17 (LHDC V5 a 1000 kbps / 192 kHz). Desde la 2.0.2-beta.18, BlueCaster la hace una sola vez y no en cada conexión.
 - **Huawei FreeBuds Pro 4**: en la 1.0.16 solo ofrecían SBC y AAC. Las versiones posteriores los pasan al modo «prioridad a la calidad de sonido» cuando se elige LDAC.
 - **Huawei FreeBuds Neo**: en la 2.0.1 solo ofrecían SBC y AAC. LDAC funciona desde la 2.0.2-beta.13.
 - **EDIFIER W820NB**: LDAC fallaba en la 1.0.16. La 1.0.17 incluyó una corrección, pero aún no se ha confirmado.
@@ -106,8 +105,6 @@ Todos están corregidos en la versión actual:
 - Antes de la 2.0.2, Desconectar mantenía el enlace, así que los auriculares no podían conectarse a un teléfono.
 
 ### Qué resultaron ser los informes {#reports}
-
-Todos los informes sobre el lado inalámbrico recibidos hasta ahora, agrupados según su causa final.
 
 | Causa | Informes | Ejemplos |
 |:--|:--|:--|

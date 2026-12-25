@@ -1,0 +1,32 @@
+[package]
+name = "audio-render"
+description = "Audio into the system: the headset microphone and the A2DP sink tool's music rendered to an output device, WAV files, the measurement signal player"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+# signal_out.rs: the measurement signals
+test-signal.workspace = true
+rtrb.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+win-sys.workspace = true
+wasapi = "0.26.0"
+
+[dev-dependencies]
+# render.rs tests: the microphone's chain on the render thread
+dsp.workspace = true
+# pull.rs is tested on every system
+resample.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+cpal.workspace = true
+# pull.rs: from the stream's rate to the device's
+resample.workspace = true
+
+[lints]
+workspace = true

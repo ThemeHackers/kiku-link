@@ -11,17 +11,32 @@ BlueCaster drives the Bluetooth adapter directly (WinUSB). So BlueCaster must do
 | Vendor | Supported | Not tested on hardware yet | No loader yet |
 |:--|:--|:--|:--|
 | Intel, Broadcom, CSR | All | | |
-| Realtek | All others | | RTL8922D |
-| MediaTek | MT7925, MT7921 | MT7927, MT7922, MT7902, MT7663 | The other (older) MediaTek chips |
-| Qualcomm | | QCA61x4, QCA9377, WCN6855, WCN785x, AR30xx | QCA6290 |
+| Realtek | All others | RTL8852BD, RTL8852BT | RTL8922D |
+| MediaTek | MT7925, MT7922, MT7921 | MT7927, MT7920, MT7902, MT7663 | MT7935 and older chips such as MT7630 and MT7650 |
+| Qualcomm | WCN785x (FastConnect 7800) | QCA61x4, QCA9377, WCN6855, AR30xx | QCA6290 |
+| Barrot | Bluetooth 5.3 to 6.0 dongles | 33FA:0013, 33FA:0014 | |
+| Marvell, Actions | | 88W8897, ATS2851 | |
 
-The "not tested" chips have a loader, but nobody has tried it on a real adapter yet.
+CSR, Barrot and Actions chips need no loader, because they run from ROM. On Marvell chips, the Wi-Fi driver loads the firmware.
 
-The chips without a loader do not work yet, because nobody has written one. For another MediaTek chip, start from the MT79xx loader in `app/src/crates/bt-host/src/mediatek.rs`.
+For another MediaTek chip, start from the MT79xx loader in `crates/transport/bt-chips/src/mediatek.rs`.
 
-This page explains how to add a loader.
+### Realtek chips on Linux
 
-- You need an adapter with that chip. The maintainers do not have one.
+On Linux, BlueCaster loads Realtek firmware with a different loader (`realtek_common` in `bt-chips`). This loader has not been tested on a real adapter yet.
+
+| | Realtek chips |
+|:--|:--|
+| Has a loader | RTL8723B, RTL8723D, RTL8761A, RTL8761B, RTL8821A, RTL8821C, RTL8822B, RTL8822C, RTL8851B, RTL8852A, RTL8852B, RTL8852BT, RTL8852C, RTL8922A |
+| No loader yet | RTL8723A, RTL8723F, RTL8725A, RTL8821D, RTL8822E, RTL8851A, RTL8922D |
+
+Most distributions include the firmware files in `/lib/firmware/rtl_bt`. If yours does not, copy the files from the `rtl_bt/` folder of linux-firmware to `~/.config/bluecaster/firmware`. The TP-Link UB500 needs `rtl8761bu_fw.bin` and `rtl8761bu_config.bin`.
+
+If a file ends in `.zst` or `.xz`, decompress it into `~/.config/bluecaster/firmware`.
+
+### Adding a loader
+
+- You need an adapter with the chip you want to support. The maintainers do not have one.
 - You can help even if you do not write code: steps 1 and 2 produce the report a contributor needs.
 
 {: .note }
@@ -52,11 +67,8 @@ While the adapter uses WinUSB, Windows' own Bluetooth cannot use the adapter. On
 
 ## Step 2: Read what the chip says (chip probe)
 
-The chip probe saves a report of what the chip says about itself.
-
-1. In the **Firmware** section of the adapter's card, click **Read chip info**.
-2. The Bluetooth stack stops for a moment while the probe runs.
-3. Explorer opens the report: `probe-<date>_<time>.json` in `logs\probe\` in the settings folder (`%APPDATA%\BlueCaster`). The newest 10 reports are kept.
+1. In the **Firmware** section of the adapter's card, click **Read chip info**. The Bluetooth stack stops for a moment while the probe runs.
+2. Explorer opens the report: `probe-<date>_<time>.json` in `logs\probe\` in the settings folder (`%APPDATA%\BlueCaster`). The newest 10 reports are kept.
 
 ### What the probe reads
 
@@ -96,7 +108,6 @@ After **Read chip info**, the adapter's card shows what was read and a **Report 
 
 If the report is too long for the issue, the **Probe report** field stays empty and Explorer shows the file instead. Drag the file into that field; GitHub won't create the issue without it.
 
-- The reports are in `%APPDATA%\BlueCaster\logs\probe`. The newest one has the latest date in its name.
 - A report contains the adapter's Bluetooth address and name. A report contains nothing about your headphones.
 - A **diagnostic bundle** (Diagnostics screen) with HCI captures included also contains the probe reports, under `probe/`.
 
@@ -144,7 +155,7 @@ Before writing a loader, try the captured sequence on the adapter with a **chip 
 1. In developer mode, open **Tools > Choose tools** and turn on **Chip tools and unsupported adapters**. Then open **Tools > Chip**.
 2. Choose the adapter (on WinUSB).
 3. Type the script or open a file.
-4. Click **Run**. Each line's answer appears below.
+4. Click **Run**.
 5. **Show Report** opens `script-<date>_<time>.json` in `logs\probe\`. The report includes the script.
 
 From the command line: `bluecaster-core --cli -u <adapter> --script <file>`.
@@ -177,37 +188,53 @@ upload-bulk patch.bin fc09 01      # the same on the bulk OUT pipe
 
 - **Run without asking**: only requests known to be read-only. These are the standard HCI reads (informational and status parameters, Read Local Name, the LE reads), standard USB descriptor requests, `wait`, `expect` and `bootloader`.
 - **Run only when you allow it**: a script with any other line. Click **Run them** under the list of those lines, or use `--allow-writes` on the command line.
-- **Never run**: vendor commands that can write memory a chip keeps across power cycles, whatever you allow. They are listed in `denied_opcodes` in `app/src/crates/bt-host/src/chips.rs` (CSR's BCCMD so far).
+- **Never run**: vendor commands that can write memory a chip keeps across power cycles, whatever you allow. They are listed in `denied_opcodes` in `crates/transport/bt-chips/src/chips.rs` (CSR's BCCMD so far).
 - Bootloader mode is on from the start, so closing the adapter afterwards sends no HCI Reset.
 - Firmware loaded into a chip's RAM is gone after a replug.
 
 ## Step 4: Write the loader
 
-From here on, paths are relative to the repository root. Three crates matter:
+From here on, paths are relative to the repository root. These crates matter:
 
 | Crate (package) | Folder | What is there |
 |:--|:--|:--|
-| `bt-host` | `app/src/crates/bt-host` | The Bluetooth host: loaders, the probe, chip detection |
-| `bluecaster-core` (library) | `app/src/crates/core` | Settings and adapters: which loader runs |
-| `bluecaster-core-exe` | `app/src/core` | The service executable (`bluecaster-core.exe`): the window's requests, adapter notes |
+| `bt-chips` | `crates/transport/bt-chips` | Chip bring-up: loaders, the probe, chip detection |
+| `bt-config` | `crates/stack/bt-config` | `HostConfig`, which tells a stack which loader to run |
+| `bt-host` | `crates/stack/bt-host` | The Bluetooth host on Windows (BTstack): runs a loader on the stack's thread |
+| `bt-stack-host` | `crates/stack/bt-stack-host` | The Bluetooth host on Linux and macOS (BlueCaster's own stack): runs the same loaders |
+| `bluecaster-core` (library) | `crates/app/core` | Settings and adapters: which loader runs |
+| `bluecaster-core-exe` | `app/src/core` | The core program (`bluecaster-core.exe`): the window's requests, adapter notes |
 
 The last two both have "core" in their name. `cargo -p` takes the package names above.
 
 A loader is a state machine with no I/O of its own:
 
-- The loader receives the controller's events, the results of its USB requests and its timer.
-- The loader returns **actions** for the app to carry out.
-- So the loader can be tested without the chip, and USB and threading details stay out of it.
+```mermaid
+sequenceDiagram
+    participant L as Loader
+    participant A as App
+    participant C as Chip
+    A->>L: start()
+    loop Until Done
+        L-->>A: Actions<br>(Command, UsbControl, Timer)
+        A->>C: HCI command or USB request
+        C-->>A: Event or USB result
+        A->>L: on_event / on_control / on_timeout
+    end
+    L-->>A: Done (Ok / Err)
+```
 
-1. Copy `app/src/crates/bt-host/src/bringup/sample.rs` to `app/src/crates/bt-host/src/<vendor>.rs` (for example `mediatek.rs`). The sample is a complete loader for a made-up chip, with its tests.
-2. Add `pub mod <vendor>;` to `app/src/crates/bt-host/src/lib.rs`, in alphabetical order with the other modules.
-3. Keep the names: the type is `Loader` (used as `<vendor>::Loader`), and `vendor()` returns the vendor's name. Keep the tests in the file, as the sample does.
+So the loader can be tested without the chip, and USB and threading details stay out of it.
+
+1. Copy `crates/transport/bt-chips/src/bringup/sample.rs` to `crates/transport/bt-chips/src/<vendor>.rs` (for example `mediatek.rs`). The sample is a complete loader for a made-up chip, with its tests.
+2. Add `pub mod <vendor>;` to `crates/transport/bt-chips/src/lib.rs`, in alphabetical order with the other modules. Then add `<vendor>` to the `pub use bt_chips::{...}` list in `crates/stack/bt-host/src/lib.rs`. Other code uses the module through that list, as `bt_host::<vendor>`.
+3. Keep the names: the type is `Loader` (used as `<vendor>::Loader`), and `vendor()` returns the vendor's name. Keep the tests in the file, as the sample does. Keep the log target in the form the sample uses: `LOG_TARGET` is `"bt_host::<vendor>"`. The core's diagnostics match on that name.
 4. Replace everything the sample marks "made up" with what steps 2 and 3 showed: the version check, the USB request, the file name, the download command and how it is acknowledged, and how the firmware is started.
 5. Rewrite the module comment at the top: what the chip needs, the steps in order, and where each fact comes from (your capture of Windows' driver, vendor documentation, probe reports). Do not cite other drivers' source code as the source of a step.
 
 ### The interface
 
-Everything is in `app/src/crates/bt-host/src/bringup.rs`.
+Everything is in `crates/transport/bt-chips/src/bringup.rs`.
 
 | `ChipLoader` method | Called |
 |:--|:--|
@@ -240,10 +267,13 @@ Helpers, so a loader does not parse bytes by hand:
   - `Vendor(params)` (event 0xFF)
   - `Other { code, params }` (any other code, including a vendor's own, such as 0xE4)
 
-**Firmware files**: the loader gets a `FileReader` and asks it for a file **name without a folder** (`"BT_RAM_CODE_MT7961_1_2_hdr.bin"`). The app looks in two places, as linux-firmware lays them out:
+**Firmware files**: the loader gets a `FileReader` and asks it for a file **name without a folder** (`"BT_RAM_CODE_MT7961_1_2_hdr.bin"`). `firmware_pick` in `bt-chips` looks in these places, in this order:
 
-- the firmware folder (`%APPDATA%\BlueCaster\firmware`)
-- the vendor's subfolder there (`firmware\mediatek\`). Step 6 sets that subfolder.
+1. the firmware folder (`%APPDATA%\BlueCaster\firmware`), then the vendor's subfolder there (`firmware\mediatek\`)
+2. the vendor's Windows driver, if installed
+3. on Linux, `/lib/firmware`
+
+Your loader's `SOURCE` (a `firmware_pick::Source`) names the subfolder and the driver's files, and checks each file. See `SOURCE` in `mediatek.rs`.
 
 ### Patterns
 
@@ -281,7 +311,7 @@ The sample shows each of these; drop what your chip does not need.
 
 ## Step 5: Test it against a simulated controller
 
-The tests use `app/src/crates/bt-host/src/bringup/sim.rs`.
+The tests use `crates/transport/bt-chips/src/bringup/sim.rs`.
 
 1. Write a small simulated chip (`impl SimController`). The simulated chip answers commands and control transfers the way the real one did in your capture. Answer bulk commands in `bulk_command`.
 2. `sim::run(&mut loader, &mut chip)` drives the loader exactly as the app does, including the timer.
@@ -306,21 +336,22 @@ Cover at least, as the sample does:
 Bytes copied from your capture make the best test data. Run the tests with:
 
 ```bat
-cargo test -p bt-host
+cargo test -p bt-chips
 ```
 
 ## Step 6: Hook it into the app
 
-These are all the files to change, for a vendor already listed as unsupported (MediaTek, Qualcomm) or a new one.
+These are the files to change, for more chips of a vendor BlueCaster already knows (MediaTek, Qualcomm) or for a new vendor.
 
 - For a new vendor, the compiler points to the `match`es that need its variant.
-- For everything else, including all changes for an already listed vendor, only this list helps.
+- For everything else, only this list helps.
+- If the vendor's existing loader also works for the new chip, do only the steps under [Detection](#detection) and [Docs](#docs).
 
 ### One chip or the whole vendor?
 
-A loader usually covers only some of a vendor's chips (the MT7921 but not the MT7925). Then only those chips may lose the "unsupported" status:
+A loader usually covers only some of a vendor's chips (the MT7925 but not the MT7935). Then only those chips may lose the "unsupported" status:
 
-- List their VID:PIDs in `LOADER_CHIPS` in `app/src/crates/bt-host/src/chips.rs`, and leave the vendor in `listed_chips_only()`.
+- List their VID:PIDs in `LOADER_CHIPS` in `crates/transport/bt-chips/src/chips.rs`, and leave the vendor in `listed_chips_only()`.
 - `chips::chip_supported(vendor, vid, pid)` and `chip_support_tag()` then answer per adapter.
 - These follow them: the adapter's name tag, its note on the Adapters screen, whether that screen offers WinUSB, and the "not implemented" warning.
 
@@ -331,7 +362,7 @@ Keep each file's line endings: some source files use CRLF, others LF. Some edito
 
 ### Detection
 
-In `app/src/crates/bt-host/src/chips.rs`:
+In `crates/transport/bt-chips/src/chips.rs`:
 
 1. `ChipVendor`: a new vendor gets a variant (with a doc line) and an arm in `name()`. For any vendor, update the enum's doc comment (which vendors have loaders) and the variant's doc line ("not supported").
 2. Some chips: their VID:PIDs in `LOADER_CHIPS`, and a test in the loader's module that its own chip check (chip ID, version) accepts exactly what those entries are. The whole vendor: take it out of `listed_chips_only()`.
@@ -340,49 +371,50 @@ In `app/src/crates/bt-host/src/chips.rs`:
    - Every VID listed here also makes `is_bluetooth_vendor_vid` treat that maker's devices as Bluetooth adapters.
    - A VID:PID in BTstack's Realtek table or in `OEM_TABLE` (both in this file's `resolve_realtek_pid`) is treated as Realtek before `vendor_for_usb` is consulted. Check that yours is in neither.
 4. `company_name()`: the Bluetooth SIG company ID from Read Local Version, if it is not there yet.
-5. Tests: `app/src/crates/bt-host/tests/chips.rs` (the VID:PIDs and the tag).
+5. Tests: `crates/transport/bt-chips/tests/chips.rs` (the VID:PIDs and the tag).
 
 ### Opening the adapter
 
 - Bluetooth-class devices (class E0/01/01) open without changes.
-- A chip that reports a vendor class (FF) in its ROM also needs its VID:PIDs in `BUILTIN_VENDOR_CLASS` in `app/src/crates/core/src/adapter.rs`. The probe report's `usb.interfaces` line shows the class.
+- A chip that reports a vendor class (FF) in its ROM also needs its VID:PIDs in `BUILTIN_VENDOR_CLASS` in `crates/app/core/src/adapter.rs`. The probe report's `usb.interfaces` line shows the class.
 
 ### Starting the loader
 
 Do this as Intel does (search for `intel_loader`):
 
-6. `app/src/crates/bt-host/src/lib.rs`:
-   - Add a `HostConfig` field like `intel_loader`, with its default in `HostConfig::new`, the destructuring in `BtHost::launch`, and the debug line.
-   - Add the branch in `BtHost::launch` that installs the transport and calls the app's start function instead of `setup_hci_and_power_on`. Take the branch only when not on H4 (`&& !tcp`, as Intel's does): the emulator's controller is not a real chip.
+6. `crates/stack/bt-host/src/lib.rs`:
+   - Add a `HostConfig` field like `intel_loader` in `crates/stack/bt-config/src/lib.rs`, with its default in `HostConfig::new`. In `bt-host`, add the field to the destructuring in `BtHost::launch` and to the debug line.
+   - Add the loader to `FirmwareLoader` and `firmware_loader()` in `crates/stack/bt-host/src/chip_setup.rs`, and start it in `start_firmware_loader` (`app.rs`). It then runs for ordinary audio and for Share with Windows, but never on the emulator's controller, which is not a real chip.
    - Only one loader runs per start. When two vendors' flags are set (both adapters on WinUSB), the first branch wins, so test with only your adapter on WinUSB.
-7. `app/src/crates/bt-host/src/app.rs`: a `start_<vendor>_loader` like `start_intel_loader` (with `use crate::<vendor>;`). It gives the loader `read_firmware_file(&dir, "<vendor>", name)` (the subfolder name as in linux-firmware) and calls `start_loader`.
-8. `app/src/crates/core/src/adapter.rs`, `configure()`:
+7. The start function, one for each stack:
+   - `crates/stack/bt-host/src/app.rs`: a `start_<vendor>_loader` like `start_mediatek_loader` (add `<vendor>` to the `use crate::{...}` line that lists the loaders). It gives the loader `firmware_pick::reader(dir, adapter, <vendor>::SOURCE)` and calls `start_loader`.
+   - `crates/stack/bt-stack-host/src/firmware.rs`: a `ChipFirmware` variant and its arm in `Firmware::loader`. `chip_firmware()` in `crates/app/core/src/stack.rs` picks the variant from the new `HostConfig` field.
+   - `family()` in `crates/transport/bt-chips/src/firmware_pick.rs`: an arm, so the Adapters screen shows whether the firmware is there.
+8. `crates/app/core/src/adapter.rs`, `configure()`:
    - Set the field when an adapter of the vendor with `chips::chip_supported(a.vendor, a.device.vid, a.device.pid)` is on WinUSB and not in use (as `config.intel_loader`, with Intel's "in use by another program" log for the others).
-   - Add the field to the `adapter:` debug line there.
+   - Add the field to `firmware_adapter()` and to the `adapter:` debug line.
    - The "firmware loading for this chip is not implemented" warning below it already follows `chip_supported`.
-9. `app/src/crates/core/src/service.rs`, `host_config()`: add the field to the debug line.
+9. `crates/app/core/src/service.rs`, `host_config()`: add the field to the debug line.
 
 ### What the window shows
 
-10. `app/src/core/src/state.rs`, `vendor_note()`: an arm with a new key `firmware.vendor_<vendor>`, taken out of the `MediaTek | Qualcomm` arm, and its test.
+10. `app/src/core/src/state.rs`, `vendor_note()`: an arm with a new key `firmware.vendor_<vendor>`, and its test.
     - Before that arm, the function returns `firmware.vendor_unsupported` for chips that `chip_supported` rejects, so the vendor's other chips keep that note.
     - The Adapters screen offers WinUSB to every adapter whose note is not `firmware.vendor_unsupported`.
 11. `app/lang/*.json` (all 12 languages, same line in each): the new key, like the Intel one ("Intel adapter. …").
     - Where the text names a button or folder, use that language's own words from the same file (the firmware folder's button is `firmware.open_folder`).
-    - Whole vendor: take its name out of `firmware.vendor_unsupported`.
-    - Some chips: leave the name there, as the vendor's other chips still show that text.
-12. `app/src/crates/ui-model/src/links.rs`: the vendor's firmware page (in `LINKS`, `firmware_url()` and `vendor_firmware_url()`, like Intel's linux-firmware folder), so the Adapters screen shows where to get the files. Add tests in the same file.
+12. `crates/app/ui-model/src/links.rs`: the vendor's firmware page (in `LINKS`, `firmware_url()` and `vendor_firmware_url()`, like Intel's linux-firmware folder), so the Adapters screen shows where to get the files. Add tests in the same file.
     - The Adapters screen shows the page only for adapters whose note is not `firmware.vendor_unsupported`, so the vendor's other chips do not get it.
 
 ### Docs
 
-13. The chip table in `docs/setup.md` and `docs/*/setup.md` (all languages): add a row like Intel's.
+13. The table under [Recommended Adapters](setup#adapters) in `docs/setup.md` and `docs/*/setup.md` (all languages): add a row like MediaTek's.
     - The row names the chips it covers, the firmware files and where they go: the firmware folder (`%APPDATA%\BlueCaster\firmware`) or its `<vendor>` subfolder.
     - Name the window's buttons as each language's `app/lang/*.json` has them: `ui.nav.adapter` for the Adapters screen, `firmware.open_folder` for the button that opens that folder.
-    - Whole vendor: take it out of the "Not supported" row. Some chips: keep the vendor there and name the chips still not supported.
-    - Add the vendor to the sentence at the top of the Firmware section ("Intel, MediaTek MT79xx, Qualcomm and Broadcom adapters may need firmware files of their own").
+    - Take the chips out of the "Not supported" row.
+    - For a new vendor, also add a row to the tag table under [Other vendors](setup#other-vendors).
 14. [Verified Hardware](hardware) (`docs/hardware.md`) once someone has used the adapter.
-15. The opening of this page (`docs/chip-support.md`, all languages), which names the vendors without a loader (some chips: "the other <vendor> chips").
+15. The table at the top of this page (`docs/chip-support.md`, all languages).
 
 ## Step 7: Try it on the adapter
 
@@ -417,11 +449,11 @@ cargo clippy --workspace --all-targets -- -D warnings
 python tools/check_lang.py
 ```
 
-`pwsh ./build.ps1 -Test` runs everything.
+`pwsh ./build.ps1 -Test` builds BlueCaster and runs all of these.
 
 - Clippy also checks names: a `State` variant called `PatchState` fails `enum_variant_names`; call it `Patch`.
 - `check_lang.py` may report "long hints left" that were there before your change. Only errors and missing keys are yours to fix.
-- Other places mention MediaTek or Qualcomm as unsupported in passing (the UI's tests, comments in `view/adapter.rs` and `probe.rs`, the "Not Realtek" choice). Leave them as they are.
+- The window's tests use made-up unsupported MediaTek and Qualcomm adapters. Leave them as they are.
 
 In the pull request:
 

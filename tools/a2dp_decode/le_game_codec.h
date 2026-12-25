@@ -2,7 +2,7 @@
  * Game Mode (vendor codec, experimental): a decoder of the joint-stereo game
  * codec of LE Audio gaming dongles (Codec ID FF 0A00 0200), for
  * bluecaster_decode built with -DBLUECASTER_LE_GAME_CODEC=ON. A port of
- * app/src/crates/le-game-codec/src/decoder.rs (the same allocation and
+ * crates/codecs/le-game-codec/src/decoder.rs (the same allocation and
  * synthesis table); see that crate's LEGAL.md for how the format was worked
  * out. 205-octet frames of five 41-byte blocks, 48 samples per channel each.
  *
@@ -275,7 +275,7 @@ const int CAP = 16;
 
 /* PROTO, FRONTEND and DCT: from the aptx-adaptive crate's tables,
  * Copyright (c) 2026 Prateek Mittal (AKS-Logic), MIT licence (see
- * app/src/crates/aptx-adaptive/LICENSE) */
+ * crates/codecs/aptx-adaptive/LICENSE) */
 
 /* The prototype of the 8-band cosine-modulated filter bank (128 taps) */
 static const int32_t PROTO[TAPS] = {

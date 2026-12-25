@@ -23,8 +23,8 @@ use ui_model::linkstats::{drops_per_sample, le_latency, ms_fine, percent};
 use ui_model::t;
 use ui_model::view::charts::Status;
 use ui_model::view::diagnostics::{
-    backlog_text, codec_text, count_text, encode_text, fixed, iso_count, ms_text, packets_text, pct_text, queue_status,
-    queue_text, round, sink_delay_text, voice_link, wait_text,
+    backlog_text, codec_text, count_text, driver_rows, encode_text, fixed, iso_count, ms_text, packets_text, pct_text,
+    queue_status, queue_text, round, sink_delay_text, voice_link, wait_text,
 };
 use ui_model::view::stream::QUALITY_QUEUE_BACKLOG_MS;
 
@@ -373,6 +373,18 @@ impl Render for StreamPanel {
                     ))
                     .child(crate::ui::hint(t("ui.diag.iso_help"), cx))
                     .when(latency.is_some(), |d| d.child(crate::ui::hint(t("ui.diag.iso_latency_hint"), cx))),
+            );
+        }
+        // BlueCaster driver under the adapter (developer mode), also without
+        // a stream
+        if let Some(d) = link.last().and_then(|s| s.driver.as_deref()) {
+            cards.push(
+                group(cx)
+                    .child(heading(t("ui.adapter.driver_own")))
+                    .child(rows(
+                        driver_rows(d).into_iter().map(|(label, value, status)| row(label, value, status, None, cx)),
+                    ))
+                    .child(crate::ui::hint(t("ui.diag.drv_help"), cx)),
             );
         }
         let last_dropped = link.last().map(|s| s.dropped);

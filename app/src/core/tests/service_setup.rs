@@ -3,6 +3,8 @@
 //! run elevated) the refusal without administrator rights. An elevated
 //! test run skips the second: it would install the service.
 
+#![cfg(windows)]
+
 use std::process::Command;
 
 const EXE: &str = env!("CARGO_BIN_EXE_bluecaster-core");

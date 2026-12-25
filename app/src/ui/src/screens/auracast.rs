@@ -804,24 +804,31 @@ impl Render for Auracast {
             }
             // Classic surround: the rear's adapter
             let (label, hint) = if classic_on {
-                ("ui.dev.classic_rear_adapter", "ui.dev.classic_rear_adapter_hint")
+                ("ui.dev.classic_rear_adapter", None)
             } else {
-                ("ui.dev.auracast_assist_adapter", "ui.dev.auracast_assist_adapter_hint")
+                ("ui.dev.auracast_assist_adapter", Some("ui.dev.auracast_assist_adapter_hint"))
             };
+            let select = ui::select_wide(
+                "auracast-assist-adapter",
+                t(label),
+                &value,
+                options.into_iter().map(|(v, l)| Choice::new(v, l)).collect(),
+                locked,
+                |v: &String, _, cx| {
+                    let v = v.clone();
+                    app::save_settings(move |s| s.auracast_assist_adapter_id = v, cx);
+                },
+            );
             ui::cell(
                 t(label),
-                Some(t(hint).into()),
-                ui::select_wide(
-                    "auracast-assist-adapter",
-                    t(label),
-                    &value,
-                    options.into_iter().map(|(v, l)| Choice::new(v, l)).collect(),
-                    locked,
-                    |v: &String, _, cx| {
-                        let v = v.clone();
-                        app::save_settings(move |s| s.auracast_assist_adapter_id = v, cx);
-                    },
-                ),
+                None,
+                // A column, as the cell's own: the wide list fills it
+                div()
+                    .id("auracast-assist-adapter-cell")
+                    .flex()
+                    .flex_col()
+                    .when_some(hint, |d, h: &str| d.tooltip(crate::ui::stream::tip(t(h))))
+                    .child(select),
                 cx,
             )
             .w(ui::CELL_COLUMN)
@@ -1355,7 +1362,9 @@ impl Auracast {
                         .items_center()
                         .gap(theme::S3)
                         .child(
-                            div().flex_none().child(crate::ui::classic_speakers::say_button("classic", i, true, st.on)),
+                            div()
+                                .flex_none()
+                                .child(crate::ui::classic_speakers::say_button("classic", i, true, st.on, cx)),
                         )
                         .child(ui::muted(t("ui.dev.classic_same_device"), cx));
                 }
@@ -1368,7 +1377,9 @@ impl Auracast {
                     .flex()
                     .items_center()
                     .gap(theme::S3)
-                    .child(div().flex_none().child(crate::ui::classic_speakers::say_button("classic", i, true, st.on)))
+                    .child(
+                        div().flex_none().child(crate::ui::classic_speakers::say_button("classic", i, true, st.on, cx)),
+                    )
                     .child(picker)
                     .child(codec)
                     .when_some(state, |d, (status, button)| {
@@ -1862,7 +1873,7 @@ impl Auracast {
         toggles.push(ui::toggle(
             "auracast-set-volume-together",
             t("ui.dev.auracast_set_volume_together"),
-            Some(t("ui.dev.auracast_set_volume_together_hint").into()),
+            None,
             !debug.auracast_set_volume_apart,
             false,
             |v: &bool, _, cx| {

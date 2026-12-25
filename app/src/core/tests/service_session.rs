@@ -6,6 +6,8 @@
 //! processes these tests start are ended. Nothing here registers or starts
 //! a Windows service.
 
+#![cfg(windows)]
+
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};

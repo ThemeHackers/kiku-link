@@ -4,7 +4,7 @@
 //! The helper runs as this user, a plain child, as it does outside a
 //! service. Nothing here injects input.
 
-#![cfg(debug_assertions)]
+#![cfg(all(windows, debug_assertions))]
 
 use std::io::BufRead;
 use std::os::windows::io::{AsHandle, OwnedHandle};

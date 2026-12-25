@@ -1,0 +1,10 @@
+[package]
+name = "hid-types"
+description = "Plain types of the HID host: one input for Windows, what a device's reports carry, where decoded input goes and its counters"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

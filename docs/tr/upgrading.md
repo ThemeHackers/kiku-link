@@ -8,7 +8,7 @@ nav_order: 1.5
 # Önceki sürümlerden yükseltme
 {: .no_toc }
 
-Bu sayfa, eski bir sürümden yükseltirken nelerin değiştiğini ve önceki sürümlerin nasıl davrandığını açıklar. Yeni kullanıcılar bu sayfayı atlayabilir.
+Yeni kullanıcılar bu sayfayı atlayabilir.
 
 ## İçindekiler
 {: .no_toc .text-delta }
@@ -24,7 +24,6 @@ Kurulum programını v1'in üzerine çalıştırın. Profiller, kulaklık eşle�
 
 - Kurulum programının **Kurulmaya hazır** sayfası, önce kaldıracağı önceki sürümleri (v1 veya herhangi bir 2.0.x) listeler.
 - v1 çalışıyorsa kurulum programı v1'i kapatmanızı ister.
-- Kurulum programı v1'i kaldırır, ancak ayarlar klasörünü korur.
 - Zadig ile zaten WinUSB atanmış bir bağdaştırıcı bu sürücüyü korur.
 - **Windows ile başlat** açıktıysa Windows artık yeni sürümü başlatır.
 - v2 ilk başlatmada v1 ayarlarını okumadan önce `%APPDATA%\BlueCaster\backup\v1\` klasörüne kopyalar.
@@ -88,7 +87,7 @@ v2, v1'in kaydettiği bağlantı anahtarlarını okur. Bu nedenle v1 ile eşleş
 - **Grado GW100x**: 1.0.9'da aptX Adaptive kodlayıcısı yoktu. Bu sürüm klasik aptX gönderiyordu.
 - **LHDC V5**: İlk kez v1.1.1-beta.1'de 1000 kbps / 192 kHz'de doğrulandı ([#50](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/50)). v2 aynı kodlayıcıyı kullanır.
 - **aptX Adaptive**: İlk kez 2.0.2-beta.6'da EarFun Air Pro 4+ üzerinde 48 kHz'de doğrulandı ([#86](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/86)).
-- **OPPO Enco Free4**: 2.0.2-beta.18'deki tek seferlik Hi-Res isteği bu kulak içi kulaklıklarda henüz doğrulanmadı.
+- **OPPO Enco Free4**: Hi-Res isteği ilk kez 2.0.2-beta.17'de doğrulandı (LHDC V5, 1000 kbps / 192 kHz). 2.0.2-beta.18'den beri BlueCaster bu isteği her bağlantıda değil, yalnızca bir kez gönderir.
 - **Huawei FreeBuds Pro 4**: 1.0.16'da yalnızca SBC ve AAC sunuyordu. Sonraki sürümler LDAC seçildiğinde kulaklığı "önce ses kalitesi" moduna geçirir.
 - **Huawei FreeBuds Neo**: 2.0.1'de yalnızca SBC ve AAC sunuyordu. LDAC, 2.0.2-beta.13'ten beri çalışıyor.
 - **EDIFIER W820NB**: 1.0.16'da LDAC başarısız oldu. 1.0.17'de bir düzeltme yayımlandı, ancak henüz doğrulanmadı.
@@ -106,8 +105,6 @@ Hepsi geçerli sürümde düzeltildi:
 - 2.0.2'den önce Bağlantıyı kes bağlantıyı açık tuttuğu için kulaklık bir telefona bağlanamıyordu.
 
 ### Bildirimlerin asıl nedenleri {#reports}
-
-Şimdiye kadarki tüm kablosuz bağlantı bildirimleri, sonunda bulunan nedene göre gruplandırılmıştır.
 
 | Neden | Bildirimler | Örnekler |
 |:--|:--|:--|

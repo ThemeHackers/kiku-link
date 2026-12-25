@@ -119,6 +119,7 @@ mod tests {
 
     #[test]
     fn only_reports_newer_than_the_dismissed_one_are_listed() {
+        crate::os::install();
         let dir = std::env::temp_dir().join(format!("bluecaster-crashes-{}", std::process::id()));
         let crash = paths::crash_dir(&dir);
         std::fs::create_dir_all(&crash).unwrap();

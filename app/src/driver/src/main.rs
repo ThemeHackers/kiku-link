@@ -9,6 +9,7 @@
 //! bluecaster-driver restore --records <dir> [--unrecorded] [--out <file>]
 //! bluecaster-driver unrecorded --records <dir> [--out <file>]
 //! bluecaster-driver repair <instance-id> --action enable|restart [--out <file>]
+//! bluecaster-driver update <instance-id> [--out <file>]
 //! bluecaster-driver move <instance-id> --function <instance-id> [--method winusb|driver] [--remove-package <inf>]... [--out <file>]
 //! bluecaster-driver remove-packages <instance-id> --remove-package <inf>... [--out <file>]
 //! bluecaster-driver windows-keys <radio-address> [--out <file>]
@@ -76,11 +77,17 @@
 //! Windows (win-sys::driver::repair): `enable` enables a disabled one,
 //! `restart` restarts it, has Windows retry its installation and resets
 //! its USB port, each once, until it runs; the driver stays as it is. Exit
-//! code 5 when it still does not run. `move` gives WinUSB to a composite
+//! code 5 when it still does not run. `update` puts an adapter on the own
+//! driver onto the package in `driver\` when that is newer than the driver
+//! it has (by the date and version of `DriverVer`), and removes the
+//! packages this replaced from the driver store unless another adapter has
+//! them. A package that is not newer changes nothing ("already_current",
+//! exit code 0). Exit code 5 when the new driver is not running yet
+//! ("reboot_required"). `move` gives WinUSB to a composite
 //! adapter whose function (`--function`, one of its `MI_xx` children) has
 //! it instead: the function goes back to Windows' driver, then the adapter
 //! is assigned as by `assign`, whose result (`assign`) the caller keeps as
-//! its record (issue #674). Both need administrator rights.
+//! its record (issue #674). All three need administrator rights.
 //!
 //! `remove-packages` removes driver packages a tool generated for the
 //! adapter (Zadig's WinUSB package: `oemNN.inf`, win-sys::generated_package)
@@ -150,6 +157,7 @@ const USAGE: &str = "usage:
   bluecaster-driver restore --records <dir> [--unrecorded] [--out <file>]
   bluecaster-driver unrecorded --records <dir> [--out <file>]
   bluecaster-driver repair <instance-id> --action enable|restart [--out <file>]
+  bluecaster-driver update <instance-id> [--out <file>]
   bluecaster-driver move <instance-id> --function <instance-id> [--method winusb|driver] [--remove-package <inf>]... [--out <file>]
   bluecaster-driver remove-packages <instance-id> --remove-package <inf>... [--out <file>]
   bluecaster-driver windows-keys <radio-address> [--out <file>]
@@ -165,6 +173,7 @@ enum Command {
     RestoreRecords { dir: PathBuf, unrecorded: bool },
     Unrecorded { dir: PathBuf },
     Repair { instance_id: String, goal: RepairGoal },
+    Update { instance_id: String },
     Move { instance_id: String, function: String, method: BindingMethod, packages: Vec<String> },
     RemovePackages { instance_id: String, packages: Vec<String> },
     WindowsKeys { radio: [u8; 6] },
@@ -319,6 +328,7 @@ fn parse_args(argv: &[String]) -> Result<Args, String> {
             let a = action.take().ok_or("repair needs --action enable|restart")?;
             Command::Repair { instance_id, goal: RepairGoal::parse(&a).ok_or(format!("unknown action {a}"))? }
         }
+        "update" => Command::Update { instance_id: instance_id()? },
         "move" => {
             let instance_id = instance_id()?;
             Command::Move {
@@ -392,6 +402,7 @@ fn run(command: &Command) -> (u8, Value) {
         Command::RestoreRecords { dir, unrecorded } => restore_records(dir, *unrecorded),
         Command::Unrecorded { dir } => list_unrecorded(dir),
         Command::Repair { instance_id, goal } => repair(instance_id, *goal),
+        Command::Update { instance_id } => update(instance_id),
         Command::Move { instance_id, function, method, packages } => {
             move_to_device(instance_id, function, *method, packages)
         }
@@ -671,6 +682,34 @@ fn repair(instance_id: &str, goal: RepairGoal) -> (u8, Value) {
         }
         Err(e) => driver_error("repair", &e),
     }
+}
+
+/// `update`: exit code 0 when the adapter runs on the package's driver (or
+/// had it already), 5 when it does not yet
+fn update(instance_id: &str) -> (u8, Value) {
+    match driver::update_own_driver(instance_id, package_for(BindingMethod::OwnDriver).as_deref()) {
+        Ok(outcome) => update_result(instance_id, &outcome),
+        Err(e) => driver_error("update", &e),
+    }
+}
+
+fn update_result(instance_id: &str, outcome: &driver::UpdateOutcome) -> (u8, Value) {
+    let ok = outcome.already_current || (outcome.updated && !outcome.reboot_required);
+    (
+        if ok { exit::OK } else { exit::UNVERIFIED },
+        json!({
+            "ok": ok,
+            "command": "update",
+            "instance_id": instance_id,
+            "already_current": outcome.already_current,
+            "updated": outcome.updated,
+            "reboot_required": outcome.reboot_required,
+            "packages_removed": outcome.packages_removed,
+            "before": outcome.before.map(|v| v.to_string()),
+            "shipped": outcome.shipped.to_string(),
+            "state": StateJson::from(&outcome.state),
+        }),
+    )
 }
 
 /// `move`: the assignment's result as `assign`, and whether the function
@@ -1170,6 +1209,7 @@ fn driver_error(command: &str, e: &DriverError) -> (u8, Value) {
         DriverError::DriverPackageMissing(_) => (exit::FAILED, "driver_package_missing"),
         DriverError::DriverModelNotFound { .. } => (exit::FAILED, "driver_model_not_found"),
         DriverError::OtherMethod { .. } => (exit::FAILED, "other_method"),
+        DriverError::NotOnOwnDriver => (exit::FAILED, "not_own_driver"),
         DriverError::PackageRefused { .. } => (exit::FAILED, "package_refused"),
         DriverError::Win32 { .. } => (exit::FAILED, "win32"),
     };
@@ -1744,6 +1784,38 @@ mod tests {
         );
         assert!(args(&["move", "P"]).is_err());
         assert!(args(&["assign", "P", "--function", "F"]).is_err());
+    }
+
+    #[test]
+    fn update_command_lines_and_results() {
+        assert_eq!(args(&["update", "X"]).unwrap().command, Command::Update { instance_id: "X".into() });
+        assert!(args(&["update"]).is_err());
+        assert!(args(&["update", "X", "--method", "winusb"]).is_err());
+        assert_eq!(driver_error("update", &DriverError::NotOnOwnDriver).1["error"]["kind"], "not_own_driver");
+        let shipped = driver::DriverVer::parse("01/15/2027,0.2.0.0").unwrap();
+        let outcome = |already_current, updated, reboot_required| driver::UpdateOutcome {
+            already_current,
+            updated,
+            reboot_required,
+            packages_removed: 0,
+            before: driver::DriverVer::parse("12/22/2026,0.1.0.0"),
+            shipped,
+            state: DriverState {
+                instance_id: "X".into(),
+                present: true,
+                kind: driver::DriverKind::OwnDriver,
+                driver: DriverInfo::default(),
+                problem_code: None,
+                interface_guids: Vec::new(),
+                status: DevNodeStatus::default(),
+            },
+        };
+        let (code, v) = update_result("X", &outcome(false, true, false));
+        assert_eq!((code, &v["ok"], &v["shipped"]), (exit::OK, &json!(true), &json!("0.2.0.0 (2027-01-15)")));
+        assert_eq!(update_result("X", &outcome(true, false, false)).0, exit::OK);
+        // Installed but not running yet, or Windows kept the old one
+        assert_eq!(update_result("X", &outcome(false, true, true)).0, exit::UNVERIFIED);
+        assert_eq!(update_result("X", &outcome(false, false, false)).0, exit::UNVERIFIED);
     }
 
     #[test]

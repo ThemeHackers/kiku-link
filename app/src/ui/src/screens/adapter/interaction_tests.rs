@@ -27,7 +27,7 @@ fn type_channels(h: &mut Harness, cx: &mut TestAppContext, w: AnyWindowHandle, a
     h.on(cx, w, |window, cx| input.update(cx, |s, cx| s.focus(window, cx)));
     // Select all and delete, then what the box shows is told before it draws
     cx.update_window(w, |_, window, cx| {
-        window.press("ctrl-a", cx);
+        window.press("secondary-a", cx);
         window.dispatch_keystroke(gpui_kit::Keystroke::parse("backspace").unwrap(), cx);
     })
     .unwrap();
@@ -75,7 +75,7 @@ fn the_box_being_typed_into_is_never_put_back(cx: &mut TestAppContext) {
     let input = cx.read(|cx| a.read(cx).afh_input.clone());
     let shown = |cx: &TestAppContext| cx.read(|cx| input.read(cx).value().to_string());
     h.on(cx, w, |window, cx| input.update(cx, |s, cx| s.focus(window, cx)));
-    h.on(cx, w, |window, cx| window.press("ctrl-a", cx));
+    h.on(cx, w, |window, cx| window.press("secondary-a", cx));
     h.on(cx, w, |window, cx| window.press("backspace", cx));
     assert_eq!(shown(cx), "");
     h.on(cx, w, |window, cx| window.input("11", cx));
@@ -119,5 +119,31 @@ fn the_developer_tab_holds_the_adapters_developer_settings(cx: &mut TestAppConte
         }
         // Outside developer mode the adapters show instead
         assert_eq!(cx.read(|cx| a.read(cx).tab), if developer { AdapterTab::Developer } else { AdapterTab::Adapters });
+    }
+}
+
+/// No driver to change: the card has its firmware only
+#[gpui_kit::test]
+fn a_system_without_drivers_shows_none(cx: &mut TestAppContext) {
+    use crate::offers::Offers;
+    let mut s = snapshot();
+    s["adapter"]["adapters"] = json!([{
+        "instance_id": "usb-1", "vid": 0x0BDA, "pid": 0x8771, "display_name": "Adapter", "device_name": "",
+        "vendor": "Realtek", "driver": "winusb", "driver_service": "WinUSB", "realtek_chip": null,
+        "firmware_present": null, "firmware_files": [],
+    }]);
+    let mut h = Harness::start(cx, s);
+    let (w, a) = h.open_sized(cx, (1000., 1400.), |window, cx| cx.new(|cx| Adapter::new(window, cx)));
+    for (offers, there) in [(Offers::WINDOWS, true), (Offers::PORTABLE, false)] {
+        cx.update(|cx| {
+            crate::host::set_offers(offers, cx);
+            a.update(cx, |_, cx| cx.notify());
+        });
+        h.settle(cx);
+        let shown = |h: &mut Harness, cx: &mut TestAppContext, part: &str| {
+            h.on(cx, w, |window, _| window.try_find(key_id(part, "usb-1")).is_some())
+        };
+        assert_eq!(shown(&mut h, cx, "restore"), there);
+        assert!(shown(&mut h, cx, "fold"));
     }
 }

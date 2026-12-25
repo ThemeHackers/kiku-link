@@ -70,7 +70,7 @@ impl MainWindow {
             // core says once that BlueCaster still runs in the tray (closing
             // the window does the same, in windows.rs)
             let to_tray = this.core.read(cx).snap().is_some_and(|s| s.settings.minimize_to_tray);
-            if to_tray && win_sys::window::is_minimized(windows::hwnd(window)) {
+            if to_tray && crate::system::is_minimized(crate::system::hwnd(window)) {
                 windows::hide_to_tray(window, cx);
             }
         })
