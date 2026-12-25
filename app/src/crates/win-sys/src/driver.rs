@@ -488,6 +488,29 @@ pub fn driver_state(instance_id: &str) -> Result<DriverState, DriverError> {
     Ok(state)
 }
 
+/// A step of `assign` / `assign_winusb`, as it happens
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AssignStage {
+    /// Windows' Bluetooth devices are disconnected and its radio switched off
+    Disconnecting,
+    /// Windows is installing the driver on the adapter
+    Installing,
+    /// The adapter's USB port is reset so the new driver loads
+    ResettingPort,
+}
+
+impl AssignStage {
+    /// As `kikulink-driver assign --progress` writes it, and as
+    /// `ipc::DriverStage` reads it
+    pub fn as_str(self) -> &'static str {
+        match self {
+            AssignStage::Disconnecting => "disconnecting",
+            AssignStage::Installing => "installing",
+            AssignStage::ResettingPort => "resetting_port",
+        }
+    }
+}
+
 /// What a binding method installs: the INF, the model taken from it and
 /// the class the device moves to when the INF is not offered for its own
 struct Target {
@@ -561,6 +584,14 @@ pub fn assign_winusb(instance_id: &str) -> Result<AssignOutcome, DriverError> {
     assign(instance_id, BindingMethod::WinUsb, None)
 }
 
+/// `assign_winusb`, telling `tell` each step (see [`assign_telling`]).
+pub fn assign_winusb_telling(
+    instance_id: &str,
+    tell: &mut dyn FnMut(AssignStage),
+) -> Result<AssignOutcome, DriverError> {
+    assign_telling(instance_id, BindingMethod::WinUsb, None, tell)
+}
+
 /// Binds the device to KikuLink by `method` (see the module
 /// documentation): for the own driver `package` is the INF of its package
 /// (DriverError::DriverPackageMissing when it is not there). A device bound
@@ -571,6 +602,19 @@ pub fn assign(
     instance_id: &str,
     method: BindingMethod,
     package: Option<&std::path::Path>,
+) -> Result<AssignOutcome, DriverError> {
+    assign_telling(instance_id, method, package, &mut |_| {})
+}
+
+/// `assign`, telling `tell` each step: the helper writes them to its
+/// `--progress` file, which the core reads for the window (a switch takes
+/// seconds when Windows stops the old driver, up to a minute when it cannot,
+/// and a spinner alone looks like a hang)
+pub fn assign_telling(
+    instance_id: &str,
+    method: BindingMethod,
+    package: Option<&std::path::Path>,
+    tell: &mut dyn FnMut(AssignStage),
 ) -> Result<AssignOutcome, DriverError> {
     if !is_elevated() {
         return Err(DriverError::NotElevated);
@@ -613,6 +657,7 @@ pub fn assign(
     };
     // Windows cannot stop its Bluetooth on a radio with a connected device
     // (an audio link above all): the install would hang
+    tell(AssignStage::Disconnecting);
     let disconnected = crate::bt_radios::disconnect_through(instance_id);
     // Earbuds often reconnect right after the disconnect (issue #86). With
     // Windows' Bluetooth off they cannot; the restore turns it on again.
@@ -657,6 +702,7 @@ pub fn assign(
     };
 
     // Steps 3 and 4, on a thread: Windows may not return (INSTALL_LIMIT)
+    tell(AssignStage::Installing);
     let (tx, rx) = std::sync::mpsc::channel();
     let job = InstallJob(set, data);
     std::thread::spawn(move || {
@@ -685,6 +731,7 @@ pub fn assign(
                 "driver: installing {} on {instance_id} did not finish in {INSTALL_LIMIT:?}; resetting the USB port",
                 method_name(method)
             );
+            tell(AssignStage::ResettingPort);
             let replugged = replug(instance_id).filter(running);
             let reboot_required = replugged.is_none();
             let state = match replugged {
@@ -733,6 +780,7 @@ pub fn assign(
                 // it again, then its port is reset, which a driver cannot
                 // refuse. Each once; what still needs Windows restarted
                 // after that is reported.
+                tell(AssignStage::ResettingPort);
                 let ladder = bring_up(instance_id, &[RepairStep::Reenumerate, RepairStep::CyclePort], running);
                 repair_steps.extend(ladder.tried.iter().map(|t| t.0));
                 reboot_required = ladder.fixed_by.is_none();
