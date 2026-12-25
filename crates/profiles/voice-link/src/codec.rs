@@ -355,7 +355,7 @@ impl VoiceDecoder {
                 });
             }
             let n = match DECODED_TAP.get() {
-                // Developer > Measurements: the pre-gain, the spectrum, the
+                // Tools > Measurements: the pre-gain, the spectrum, the
                 // monitor and the recording, on a copy (in place)
                 Some(tap) => {
                     let mut n = 0;

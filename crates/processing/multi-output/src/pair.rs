@@ -14,7 +14,7 @@ pub struct Pair {
     /// Both play both channels mixed
     pub mono: bool,
     /// us, -100 to 100 ms; positive: the left one later (the sound moves
-    /// to the right), as Developer > TWS's shift
+    /// to the right), as Tools > TWS's shift
     pub shift_us: i32,
     /// The two volumes move together: one changed (here, on the device or
     /// by Windows) sets the other

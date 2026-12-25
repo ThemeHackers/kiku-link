@@ -1,4 +1,4 @@
-//! Developer > Measurements: the test signal that plays in place of the
+//! Tools > Measurements: the test signal that plays in place of the
 //! test tone (`audio_capture::signal`), kept in measure_signal.txt. The
 //! window saves WAV files of signals itself (test_signal::wav).
 //!

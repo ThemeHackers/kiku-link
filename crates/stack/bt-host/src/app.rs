@@ -261,7 +261,7 @@ pub(crate) struct HostApp {
     init_started: Instant,
     /// Manufacturer the controller reported in this init (Read Local Version)
     controller_company: Option<u16>,
-    /// Developer > Debug's command (crate::debug_command): waiting to be
+    /// Adapters > Developer's command (crate::debug_command): waiting to be
     /// sent, then its opcode until the answer comes
     debug_command: Option<Vec<u8>>,
     debug_command_sent: Option<u16>,
@@ -546,7 +546,7 @@ impl HostApp {
         let (dir, adapter) = (self.setup.firmware_dir.clone(), self.setup.firmware_adapter);
         tracing::info!("MediaTek adapter: checking its firmware");
         let loader = mediatek::Loader::new(crate::firmware_pick::reader(dir, adapter, mediatek::SOURCE));
-        // Developer > Debug: a register write and the command before reset
+        // Adapters > Developer: a register write and the command before reset
         let command = crate::debug_command::get().filter(|_| crate::debug_command::before_reset());
         let loader =
             crate::mtk_debug_steps::DebugSteps::wrap(Box::new(loader), crate::debug_command::register(), command);
@@ -2065,7 +2065,7 @@ impl HostApp {
             tracing::info!("shared radio: observing LE advertisements during classic audio");
         }
         self.completed_by_handle.clear();
-        // MediaTek controllers: the ISO setup command, or Developer > Debug's
+        // MediaTek controllers: the ISO setup command, or Adapters > Developer's
         // (set to go before reset, the MediaTek loader sent that already)
         self.debug_command_sent = None;
         self.debug_command = crate::debug_command::after_init(self.controller_company == Some(0x0046));
@@ -3028,7 +3028,7 @@ impl HostApp {
             stack.release_command_slot(opcode, ERROR_CODE_UNKNOWN_HCI_COMMAND);
         }
     }
-    /// Developer > Debug's command once BTstack can send one (HCI ready,
+    /// Adapters > Developer's command once BTstack can send one (HCI ready,
     /// then each AFH tick until it went)
     fn send_debug_command(&mut self, stack: &Stack) {
         if self.debug_command.is_none() || !stack.can_send_command_now() {

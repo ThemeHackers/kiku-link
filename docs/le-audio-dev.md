@@ -457,8 +457,8 @@ up.
 | Microphone preset | `StreamRequest::source_preset_exact`: no high-reliability twin, no GMAP order |
 | Retry without the microphone | On the same link instead of a new one (`le_stream.rs`) |
 
-- The log lists them ("LE Audio: Developer > Debug CIG: ...", "LE Audio:
-  Developer > Debug: ..."). The diagnostics' settings.json includes them.
+- The log lists them ("LE Audio: Developer > Stream: CIG: ...", "LE Audio:
+  developer settings: ..."). The diagnostics' settings.json includes them.
 - The ISO interval, NSE, BN and FT are the controller's choice for LC3
   streams. Only Game Mode sets them, with LE Set CIG Parameters Test.
   BTstack's CIG handling (`gap_cig_create`) sends only Set CIG Parameters, so

@@ -76,7 +76,7 @@ fn registry<R>(f: impl FnOnce(&mut Registry) -> R) -> R {
     f(g.get_or_insert_with(Registry::default))
 }
 
-/// The core uses a vendor service of a device (Developer > Tools > GAIA)
+/// The core uses a vendor service of a device (Tools > GAIA)
 /// while this lives: gatt.open refuses the service meanwhile
 pub struct Claim {
     device: LeDeviceId,

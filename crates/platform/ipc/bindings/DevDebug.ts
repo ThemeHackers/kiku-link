@@ -2,7 +2,7 @@
 import type { ProcessPriority } from "./ProcessPriority";
 
 /**
- * Developer > Debug (bluecaster_core::settings::DevDebug)
+ * Experiments of developer mode (bluecaster_core::settings::DevDebug)
  */
 export type DevDebug = { 
 /**

@@ -72,7 +72,7 @@ pub struct MicStats {
     pub errors: AtomicU64,
 }
 
-/// The counters of the microphone path running (Developer > Measurements)
+/// The counters of the microphone path running (Tools > Measurements)
 static RUNNING: std::sync::Mutex<Option<Arc<MicStats>>> = std::sync::Mutex::new(None);
 
 /// The counters of the microphone path running; None: none runs
@@ -495,7 +495,7 @@ impl MicDecoder {
             for (o, &a) in self.out.iter_mut().zip(&self.acc) {
                 *o = (a / count).clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16;
             }
-            // Developer > Measurements: the pre-gain, the spectrum, the
+            // Tools > Measurements: the pre-gain, the spectrum, the
             // monitor and the recording
             crate::mic_monitor::tap(self.rate, &mut self.out);
             out.push(&self.out);

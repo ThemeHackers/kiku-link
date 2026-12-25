@@ -846,7 +846,7 @@ impl DevicePicker {
             icon_button("services", IconName::Info, format!("{}: {label}", t("ui.pairing.services")))
                 .on_click(move |_, window, cx| super::pairing_dialog::open(&d, window, cx))
         };
-        // Developer > Features > Services
+        // Developer > Debug > Show services
         let services_on =
             self.core.read(cx).snap().is_some_and(|s| ui_model::view::developer::feature(&s.settings, |f| f.services));
         // A saved device the scan found, among the found ones: marked, its

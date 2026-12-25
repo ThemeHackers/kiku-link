@@ -1,4 +1,4 @@
-//! Developer > Tools > More headphones: saved headphones that play the
+//! Tools > More headphones: saved headphones that play the
 //! stream's audio too, each on its own connection with its own codec
 //! (outputs.add / outputs.remove / outputs.offset / outputs.codec; the
 //! core's crate::multi_out). A card per headphone, as on Home: the stream's
@@ -11,7 +11,7 @@
 //!
 //! Add TWS: the stream's headphones and the one added as one TWS pair, in
 //! one block (OutputState.tws): left and right, Swap, the stream's codec
-//! for both, and the shift between them with Mono as on Developer > TWS
+//! for both, and the shift between them with Mono as on Tools > TWS
 //! ([`ChannelShift`] for the pair).
 
 use gpui_kit::component::Disableable as _;

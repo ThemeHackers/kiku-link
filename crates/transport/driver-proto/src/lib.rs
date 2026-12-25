@@ -332,7 +332,7 @@ pub const MAX_ISOCH_STREAMS: u32 = 8;
 // ---- Flags ----
 
 /// [`ControlRequest::flags`]: send the SETUP packet as it is, reserved
-/// type and recipient bits included (Developer > Debug, vendor quirks)
+/// type and recipient bits included (Adapters > Developer, vendor quirks)
 pub const CONTROL_RAW: u32 = 1 << 0;
 /// [`IsochTransfer::flags`]: start right after the stream's previous
 /// transfer; without it, as soon as possible (WinUSB's ContinueStream)

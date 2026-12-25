@@ -1094,7 +1094,7 @@ const SET_UP_SETTLES: Duration = Duration::from_secs(10);
 /// waits miss a pause pressed and let go of soon (HomeBuddy at 3 s).
 const OWN_PAUSE_AFTER: Duration = Duration::from_secs(1);
 
-/// It may control the player (Developer > Debug's
+/// It may control the player (Tools > Multi-speaker's
 /// auracast_control_receivers)
 fn controls(address: &str) -> bool {
     let Some(a) = bt_api::parse_addr(address) else { return false };
@@ -1113,7 +1113,7 @@ pub fn set_fed_silenced(list: Option<Vec<[u8; 6]>>) {
 }
 
 /// A receiver let to control the player moves the broadcast's volume with
-/// its own buttons; its own level is put back (Developer > Debug's
+/// its own buttons; its own level is put back (Tools > Multi-speaker's
 /// auracast_sync_master_volume)
 static SYNC_MASTER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 

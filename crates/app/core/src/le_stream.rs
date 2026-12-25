@@ -538,7 +538,7 @@ pub fn le_mic_target(
 /// setting, not with an explicit preset. The headset microphone on On asks
 /// for the conversational configuration; Auto starts without it and adds it
 /// while an app records ([`LeAutoMic`]).
-/// Developer > Debug for LE Audio streams (service.rs apply_dev_overrides)
+/// Developer mode's settings for LE Audio streams (service.rs apply_dev_overrides)
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct LeDebug {
     /// The microphone's preset, taken as it is; empty: as planned
@@ -578,7 +578,7 @@ fn device_first(d: &LeDebug, media: Option<&String>, mic: Option<&String>) -> Le
     }
 }
 
-/// Developer > Debug's presets into the request
+/// The LC3 cards' presets into the request
 fn apply_debug(request: &mut LeStreamRequest, d: &LeDebug) {
     if !d.mic_preset.is_empty() {
         request.source_preset_order = vec![d.mic_preset.clone()];
@@ -638,7 +638,7 @@ fn profile_game_duplex(le: &LeRequest) -> Option<le_audio::plan::DuplexSinks> {
 }
 
 /// The request with the microphone without the profile's presets for it
-/// (the automatic choice, or Developer > Debug's presets every device
+/// (the automatic choice, or the LC3 cards' presets every device
 /// takes): what a stream is tried with after the profile's presets failed
 /// next to the microphone. None: the profile has none.
 fn automatic_call_request(le: &LeRequest, d: &LeDebug) -> Option<LeStreamRequest> {
@@ -944,7 +944,7 @@ fn run_session(inner: &Arc<Inner>, req: StreamRequest, wait_first: bool) -> bool
             call_request.preset_order.retain(|p| p != le_audio::presets::GAME);
             call_request.preset_order.insert(0, le_audio::presets::GAME.into());
         }
-        // A media preset from Developer > Debug is taken as it is
+        // A media preset from the LC3 cards' Developer tab is taken as it is
         let low_latency = low_latency && le_debug.media_preset.is_empty();
         (request, call_request, automatic_call_request(le, &le_debug), low_latency)
     };
@@ -962,7 +962,7 @@ fn run_session(inner: &Arc<Inner>, req: StreamRequest, wait_first: bool) -> bool
         })
     };
     if le_debug != LeDebug::default() {
-        tracing::info!("LE Audio: Developer > Debug: {le_debug:?}");
+        tracing::info!("LE Audio: developer settings: {le_debug:?}");
     }
     tracing::debug!("le stream: stream request {request:?}, low latency {low_latency}");
     tracing::debug!("le stream: with the microphone {call_request:?}");
@@ -1044,7 +1044,7 @@ fn run_session(inner: &Arc<Inner>, req: StreamRequest, wait_first: bool) -> bool
         let mut r = host.le_start_stream(ids.clone(), asked.clone(), &le_silence_set);
         // On a new link: right after the refused CIS, EarFun earbuds left
         // ASE 2 in Enabling on the same link, while a fresh connection
-        // streamed every time (issue #86). Developer > Debug can keep the
+        // streamed every time (issue #86). Developer > Stream > LE Audio can keep the
         // link, to compare.
         let new_link = |ids: Vec<LeDeviceId>| -> Result<Vec<LeDeviceId>, Msg> {
             if le_debug.retry_same_link {
@@ -3340,7 +3340,7 @@ mod tests {
         let auto = automatic_call_request(&le, &LeDebug::default()).unwrap();
         let usual = LeStreamRequest { conversational: true, ..LeStreamRequest::default() };
         assert_eq!(auto, usual);
-        // Developer > Debug's presets every device takes still apply
+        // The LC3 cards' presets every device takes still apply
         let d = LeDebug { mic_preset: "16_2_1".into(), ..LeDebug::default() };
         assert_eq!(automatic_call_request(&le, &d).unwrap().source_preset_order, ["16_2_1"]);
         // A profile without presets for the microphone: nothing else to try

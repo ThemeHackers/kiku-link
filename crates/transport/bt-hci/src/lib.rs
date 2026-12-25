@@ -112,7 +112,7 @@ pub enum ControlRecipient {
     Endpoint,
     Other,
     /// Recipient bits USB leaves reserved (4..=31), sent as they are
-    /// (Developer > Debug only; WinUSB transport, OUT only)
+    /// (Adapters > Developer only; WinUSB transport, OUT only)
     Reserved(u8),
 }
 

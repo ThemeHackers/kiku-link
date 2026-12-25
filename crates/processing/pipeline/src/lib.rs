@@ -114,7 +114,7 @@ pub struct PipelineConfig {
     /// What a stereo output plays of the sound (More headphones), after
     /// the swap
     pub map: Option<channels::MapHandle>,
-    /// The matrix mixer (Developer > TWS) instead of keeping the front
+    /// The matrix mixer (Tools > TWS) instead of keeping the front
     /// left and right, with two outputs: the matrix first, then the
     /// crossfeed and the EQ, then its stereo width, delays and polarity;
     /// None: the fronts as they are
@@ -762,7 +762,7 @@ fn encode_thread(
             // Zero is silence in every input sample format
             read_buf[..bytes].fill(0);
         }
-        // Developer > Measurements: the source's channel options, the spectrum
+        // Tools > Measurements: the source's channel options, the spectrum
         measure::process(&mut read_buf[..bytes], input.sample, in_ch, input.sample_rate);
         let raw = &read_buf[..bytes];
         let eq_on = eq.as_mut().is_some_and(eq::EqProcessor::active);

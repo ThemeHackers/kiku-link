@@ -40,7 +40,7 @@ pub struct StreamRequest {
     /// profile's `unlisted_options`)
     pub unlisted_options: bool,
     /// The codecs of developer mode ([`CodecKind::developer_only`]) may be
-    /// used (developer mode with Features > Opus (PipeWire) codec on,
+    /// used (developer mode with Developer > Stream > Opus (PipeWire) codec on,
     /// Settings::developer_codecs): off, the device's are left out as if it
     /// did not offer them and a chosen one falls back
     pub developer_codecs: bool,
@@ -2287,7 +2287,7 @@ fn start_pipeline_from(
     if hold {
         tracing::info!("encode at send time: audio waits unencoded while the send queue is backed up (developer mode)");
     }
-    // The TWS matrix mixer (developer mode, Features > TWS), when turned on: with two
+    // The TWS matrix mixer (developer mode, Choose tools > TWS), when turned on: with two
     // outputs, for the source's channels as their count has them. Classic
     // surround: the Auracast mixer's fronts or rear (4.0).
     let mix = crate::matrix_mix::a2dp_mix(&crate::paths::config_dir());

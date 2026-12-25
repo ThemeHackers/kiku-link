@@ -396,7 +396,7 @@ LE_GATT_SINK = ['--codecs', 'sbc', '--ctkd', '--ctkd-public-identity', '--dual-m
 # Further cases: name -> (BlueCaster -c, emu_sink.py arguments, the codec expected,
 # more BlueCaster arguments)
 NEGOTIATION = {
-    # Developer > Tools > Bit rate test (issue #897): each codec's own steps,
+    # Tools > Bit rate test (issue #897): each codec's own steps,
     # 10 s each (the first 5 s counted as startup), the best two again (LHDC
     # V5), and the stream's own encoder back at the end. The test ends the
     # run; --duration is only a limit.

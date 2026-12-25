@@ -118,11 +118,11 @@ outputs_channel: string,
  */
 pc_link: PcLinkState | null, 
 /**
- * Developer > Tools > GAIA while it is shown (gaia.watch)
+ * Tools > GAIA while it is shown (gaia.watch)
  */
 gaia: GaiaState | null, 
 /**
- * Developer > Tools > Bit rate test: the test running or the last one's
+ * Tools > Bit rate test: the test running or the last one's
  * results
  */
 rate_test: RateTestState | null, 

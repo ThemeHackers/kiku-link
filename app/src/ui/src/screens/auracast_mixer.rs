@@ -1,4 +1,4 @@
-//! The matrix mixers (Developer screen): which source speakers (columns FL
+//! The matrix mixers (Tools screen): which source speakers (columns FL
 //! FR FC LFE BL BR SL SR) make each output, plus a delay and polarity per
 //! output. Automatic from three levels (the LFE to the outputs marked full
 //! range), or each gain by hand; named presets. Solo and mute per row and

@@ -23,6 +23,8 @@ nav_order: 1
 
 BlueCaster, WinUSB sürücüsünü kendisi atadığı için [Zadig](#zadig) gerekmez.
 
+Linux veya Mac mi kullanıyorsunuz? [Linux](#linux) veya [macOS](#macos) bölümüne bakın. İkisinin de desteği deneyseldir.
+
 ## BlueCaster'ı yükleme {#installing-bluecaster}
 
 Her [sürüm](https://github.com/SeiyaFunaokaJP/BlueCaster/releases), aynı dosyaları içeren iki biçimde sunulur.
@@ -377,3 +379,52 @@ BlueCaster'ın ses yakalaması için WirePlumber oturum yöneticisiyle birlikte 
 - **Seçenek vermezseniz** hoparlörleriniz de çalmaya devam eder. Hoparlörlerin sesini kapatırsanız kulaklık çalmaya devam eder.
 - Akış sırasında varsayılan çıkış cihazını değiştirirseniz BlueCaster yeni cihaza geçer.
 - BlueCaster, Linux'ta henüz tek bir uygulamanın sesini yakalayamaz.
+
+## macOS (Deneysel) {#macos}
+
+macOS için BlueCaster yenidir ve henüz gerçek Bluetooth bağdaştırıcıları veya kulaklıklarla test edilmedi. Henüz bir macOS sürümü yok, ancak uygulamayı [kaynak koddan](building#macos) derleyebilirsiniz.
+
+Gerekenler:
+
+- **macOS 14.6 veya sonrası**
+- **BlueCaster için bir USB Bluetooth bağdaştırıcısı**
+
+macOS'ta sürücü yüklemeniz gerekmez.
+
+### BlueCaster'ı ilk kez açma {#macos-first-start}
+
+Uygulama bir Apple sertifikasıyla imzalanmadığı için macOS, test sürümleri gibi indirilen BlueCaster kopyalarını engeller. Uygulamaya izin vermek için:
+
+1. `.dmg` dosyasını açın ve BlueCaster'ı **Uygulamalar** klasörüne sürükleyin.
+2. BlueCaster'ı açın ve macOS'un gösterdiği iletiyi kapatın.
+3. **Sistem Ayarları > Gizlilik ve Güvenlik** bölümüne gidin ve **Yine de Aç**'ı tıklayın.
+
+macOS 14'te Control tuşunu basılı tutarak uygulamayı tıklayıp **Aç**'ı da seçebilirsiniz.
+
+### İzinler {#macos-permissions}
+
+macOS sizden şu izinleri isteyebilir:
+
+| İzin | BlueCaster bu izni ne için kullanır |
+|:--|:--|
+| Sistem sesi kaydı | Mac'inizin sesini kulaklığınıza göndermek |
+| Mikrofon | Bir mikrofonun veya başka bir ses girişinin sesini göndermek |
+| Yerel ağ | Sesi ağınızdaki diğer bilgisayarlarla paylaşmak |
+| Anahtar zinciri | Kayıtlı eşleştirmelerinizi korumak |
+
+- **Kulaklıktan ses gelmiyorsa** **Sistem Ayarları > Gizlilik ve Güvenlik** bölümünde BlueCaster'ın sistem sesini kaydetmesine izin verilip verilmediğini denetleyin.
+- **Güncelleştirmeden sonra** macOS, anahtar zincirine erişim için yeniden izin ister. **Her Zaman İzin Ver**'i tıklayın. macOS, sistem sesi ve mikrofon için de yeniden izin isteyebilir.
+
+### Bağdaştırıcı kullanımdaysa {#macos-adapter}
+
+Bir USB Bluetooth bağdaştırıcısı taktığınızda macOS bu bağdaştırıcıyı kendi Bluetooth'u için kullanmaya başlayabilir. Bu durumda BlueCaster, bağdaştırıcının kullanımda olduğunu bildirir. **Sistem Ayarları > Bluetooth** bölümünden Bluetooth'u kapatıp yeniden deneyin.
+
+{: .warning }
+Bluetooth'u kapattığınızda klavyeler ve fareler dahil tüm Bluetooth cihazlarının Mac'inizle bağlantısı kesilir.
+
+### Windows'tan farkları {#macos-differences}
+
+- **Menü çubuğu:** BlueCaster'ın bildirim alanı simgesi yerine menü çubuğunda bir simgesi vardır. Menüde bağlantı durumu, **BlueCaster'ı aç** ve **BlueCaster'dan çık** bulunur.
+- **Pencereyi kapatma:** Ses çalmaya devam eder ve BlueCaster Dock'ta kalır. BlueCaster'ı durdurmak için **BlueCaster'dan çık**'ı seçin veya Cmd+Q tuşlarına basın.
+- **Güncelleştirmeler:** BlueCaster, macOS'ta kendini güncelleştiremez. Uygulamayı yeni sürümle değiştirin.
+- **Henüz kullanılamayanlar:** Tek bir uygulamanın sesini gönderme, oturum açıldığında otomatik başlatma, kısayol tuşları ve kulaklığın oynat/duraklat ve parça düğmeleri.

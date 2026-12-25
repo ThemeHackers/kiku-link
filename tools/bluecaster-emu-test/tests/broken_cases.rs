@@ -104,11 +104,23 @@ fn another_codec_than_expected_fails() {
 
 #[test]
 fn packets_the_receiver_never_decoded_fail() {
-    let sender = [&SENDER[..3], &["Sent 206 media packets"]].concat();
-    assert_eq!(core_to_core(RECEIVER, &sender).failures, ["200 packets decoded of 206 sent"]);
-    let totals = TOTALS.replace("0 lost", "3 lost");
+    let sent = |line| core_to_core(RECEIVER, &[&SENDER[..3], &[line]].concat()).failures;
+    assert_eq!(sent("Sent 208 media packets"), ["200 packets decoded of 208 sent"]);
+    // Not even one, at the start or the end, where no gap shows it
+    assert_eq!(sent("Sent 201 media packets"), ["200 packets decoded of 201 sent"]);
+    assert_eq!(sent("Sent nothing"), ["no \"Sent ... media packets\" line in sender.log"]);
+}
+
+/// The same number of packets lost in the middle of the stream
+#[test]
+fn packets_lost_in_the_middle_fail() {
+    let totals = TOTALS.replace("0 lost", "8 lost");
     let receiver = [&RECEIVER[..6], &[&totals]].concat();
-    assert_eq!(core_to_core(&receiver, SENDER).failures, ["3 lost, 0 decoder errors"]);
+    let sender = [&SENDER[..3], &["Sent 208 media packets"]].concat();
+    assert_eq!(
+        core_to_core(&receiver, &sender).failures,
+        ["200 packets decoded of 208 sent", "8 lost, 0 decoder errors"]
+    );
 }
 
 #[test]
@@ -142,7 +154,13 @@ fn a_core_that_hangs_is_killed() {
     plan.cores[1].args = words(&["say", "[Streaming]", "sleep", "60"]);
     plan.cores[1].until = Until::Ends(Duration::from_secs(1));
     let failures = stage::run(&options, &case, &Console::buffered()).failures;
-    assert_eq!(failures, ["the sending BlueCaster exited with timeout (see sender.log)"]);
+    assert_eq!(
+        failures,
+        [
+            "the sending BlueCaster exited with timeout (see sender.log)",
+            "no \"Sent ... media packets\" line in sender.log",
+        ]
+    );
 }
 
 /// Everything else is right: only what was left fails the case, and it is

@@ -514,7 +514,7 @@ pub trait UnicastEnv {
     fn low_latency(&self) -> bool {
         false
     }
-    /// Developer > Debug's CIG values ([`set_cig_overrides`])
+    /// Developer > Stream > LE Audio's CIG values ([`set_cig_overrides`])
     fn cig_overrides(&self) -> CigOverrides {
         cig_overrides()
     }
@@ -1109,7 +1109,7 @@ impl Unicast {
         let overrides = env.cig_overrides();
         if apply_overrides(overrides, &mut latency, &mut rtn, &mut packing) {
             tracing::info!(
-                "LE Audio: Developer > Debug CIG: max latency {} / {} ms, RTN {} / {}, {} packing ({overrides:?})",
+                "LE Audio: Developer > Stream: CIG: max latency {} / {} ms, RTN {} / {}, {} packing ({overrides:?})",
                 latency[0],
                 latency[1],
                 rtn[0],

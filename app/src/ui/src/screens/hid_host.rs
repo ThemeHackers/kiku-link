@@ -1,8 +1,8 @@
 //! Keyboards and mice through BlueCaster (experimental, developer mode,
-//! issue #413): the Developer section with its switch and devices, the
+//! issue #413): the Tools section with its switch and devices, the
 //! question before turning it off, and the banner over every screen while
 //! it is on. Its switch turns them on at once: the confirmation was given
-//! when Developer > Features > Peripherals was turned on
+//! when Tools > Choose tools > Peripherals was turned on
 //! (hid_enable_dialog.rs).
 //!
 //! A device being added stays only once its input reaches Windows: the
@@ -105,8 +105,8 @@ pub(crate) fn hid_off_dialog_then(then: impl Fn(&mut App) + 'static, window: &mu
     );
 }
 
-/// Keyboards and mice on: the confirmation was given when Developer >
-/// Features > Peripherals was turned on, so the core gets a fresh code
+/// Keyboards and mice on: the confirmation was given when Tools >
+/// Choose tools > Peripherals was turned on, so the core gets a fresh code
 /// with both statements
 fn hid_enable(cx: &mut App) {
     let code = app::run(app::request::<ipc::HidCode>(Method::HidCode, cx), cx);
@@ -147,7 +147,7 @@ pub fn hid_notice(full: bool, cx: &App) -> impl IntoElement + use<> {
     .into_any_element()
 }
 
-/// Developer > App settings: the switch, and while it is on the devices
+/// Tools > Peripherals: the switch, and while it is on the devices
 pub struct HidSection {
     core: Entity<Core>,
     service_row: Entity<ServiceRow>,

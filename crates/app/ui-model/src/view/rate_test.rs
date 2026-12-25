@@ -1,4 +1,4 @@
-//! Developer > Tools > Bit rate test (issue #897): the steps field, the
+//! Tools > Bit rate test (issue #897): the steps field, the
 //! choices of time and the results table. The test itself runs in the core
 //! (bluecaster_core's rate_test).
 

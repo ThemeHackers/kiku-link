@@ -3000,7 +3000,7 @@ fn apply_dev_overrides(settings: &Settings) {
     });
     crate::vendor::set_overrides(if settings.debug_mode { settings.dev_vendors.clone() } else { Default::default() });
     crate::health::set_every_interval(settings.log().health_every_interval);
-    // Developer > Debug, read when the adapter opens next
+    // [`DevDebug`], read when the adapter opens next
     let debug = if settings.debug_mode { settings.dev_debug.clone() } else { Default::default() };
     // At once: the broadcast running takes the receivers let to control it
     crate::auracast_assist::apply_control(&debug.auracast_control_receivers);
@@ -3014,14 +3014,14 @@ fn apply_dev_overrides(settings: &Settings) {
     #[cfg(windows)]
     hci_transport::usb_link::winusb::set_completion_pool(!debug.usb_priority_completions_off);
     let command = crate::stack::debug_command::parse(&debug.mtk_command).unwrap_or_else(|e| {
-        tracing::warn!("Developer > Debug: command not sent: {e}");
+        tracing::warn!("Adapters > Developer: command not sent: {e}");
         None
     });
     crate::stack::debug_command::set(command);
     crate::stack::debug_command::set_iso_queue(debug.mtk_iso_queue);
     crate::stack::debug_command::set_before_reset(debug.mtk_command_before_reset);
     let register = crate::stack::debug_command::parse_register(&debug.mtk_register).unwrap_or_else(|e| {
-        tracing::warn!("Developer > Debug: register write not sent: {e}");
+        tracing::warn!("Adapters > Developer: register write not sent: {e}");
         None
     });
     crate::stack::debug_command::set_register(register);
@@ -3040,7 +3040,7 @@ fn apply_dev_overrides(settings: &Settings) {
     // Auracast, read when a BIG is created (also when set up again)
     bt_api::on_air::set_big_interleaved(debug.auracast_big_interleaved);
     bt_api::on_air::set_keep_big_with_links(debug.auracast_keep_big_with_links);
-    // Developer > Debug like the switch above: on outside developer mode
+    // Developer > Stream > LE Audio like the switches above: on outside developer mode
     bt_api::tuning::set_fast_realign(!settings.debug_mode || settings.le_fast_realign);
     bt_api::tuning::set_mic_game_any_chip(debug.le_mic_game_any_chip);
     // Game Mode (vendor codec, experimental): only with its encoder built in

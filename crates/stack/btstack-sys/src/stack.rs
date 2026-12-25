@@ -843,7 +843,7 @@ impl Stack {
     }
 
     /// A command given whole (opcode, parameter length, parameters), for
-    /// Developer > Debug's vendor command; its answer comes as any other
+    /// Adapters > Developer's vendor command; its answer comes as any other
     pub fn cmd_raw(&self, packet: &[u8]) -> u8 {
         let mut copy = packet.to_vec();
         // SAFETY: on the BTstack thread, after hci_init; the buffer lives for

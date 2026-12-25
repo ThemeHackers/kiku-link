@@ -1,4 +1,4 @@
-//! Developer > Tools > A2DP sink: which adapter the tool receives on (the
+//! Tools > A2DP sink: which adapter the tool receives on (the
 //! one of the stream to headphones, or a second one in a process of its
 //! own), which one headphones use, and the codecs the tool offers.
 

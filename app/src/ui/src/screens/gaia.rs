@@ -1,4 +1,4 @@
-//! Developer > Tools > GAIA: the equalizer and noise control of headphones
+//! Tools > GAIA: the equalizer and noise control of headphones
 //! with a Qualcomm chip, over their GAIA service. While shown it keeps the
 //! core's GAIA session (gaia.watch); everything shows as the headphones
 //! report it. Two choices decide what plays: whose equalizer (BlueCaster's,

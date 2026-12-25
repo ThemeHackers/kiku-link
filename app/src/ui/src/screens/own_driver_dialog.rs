@@ -1,4 +1,4 @@
-//! Turning on Developer > Adapters > BlueCaster's own driver. A fault in a
+//! Turning on Adapters > Developer > BlueCaster driver. A fault in a
 //! kernel driver can stop Windows with a blue screen, so the dialog says so
 //! plainly, says how to get back, and asks for a tick before its danger
 //! button can be pressed; Cancel has the focus when it opens, so Enter and

@@ -148,7 +148,7 @@ fn live(target: Target) -> Option<Live> {
 /// device found it
 static TWS_IN_FORCE: AtomicBool = AtomicBool::new(false);
 
-/// The TWS mixer is in force or not (developer mode with Features > TWS
+/// The TWS mixer is in force or not (developer mode with Choose tools > TWS
 /// on, Settings::tws_mixer), told as a stream to a device starts: the mixer
 /// stays out of the streams started without it
 pub fn set_tws_in_force(on: bool) {
@@ -598,7 +598,7 @@ mod tests {
         set_tws_enabled(&dir, true).unwrap();
         assert!(state(Target::Tws, &dir, None, None, None).enabled);
         assert!(tws_for_stream(&dir).is_some());
-        // Without developer mode or Features > TWS no stream takes it,
+        // Without developer mode or Choose tools > TWS no stream takes it,
         // turned on or not
         set_tws_in_force(false);
         assert!(tws_for_stream(&dir).is_none());

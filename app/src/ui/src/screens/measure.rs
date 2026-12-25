@@ -1,4 +1,4 @@
-//! Measurements (Developer screen): the test signal that streams of the
+//! Measurements (Tools screen): the test signal that streams of the
 //! test tone play (measure.set_signal; the CLI's --test-signal), and WAV
 //! files of it saved in the user's BlueCaster folder (`measurements`) to
 //! play through any player or record on another device. The form's rules
@@ -11,7 +11,7 @@
 //! device of Windows: a microphone at the headphones, measure.record) the
 //! output shows below the input, with their difference and the delay.
 //!
-//! The Developer screen makes it with `cx.new(|cx| Measure::new(window, cx))`.
+//! The Tools screen makes it with `cx.new(|cx| Measure::new(window, cx))`.
 
 use std::collections::VecDeque;
 use std::sync::Mutex;

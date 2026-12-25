@@ -1993,7 +1993,7 @@ pub struct Profile {
     #[serde(default)]
     pub le_low_latency: bool,
     /// LE Audio: Game Mode (the vendor game codec, experimental) instead of
-    /// LC3 (its card, offered while Developer > Game Mode is on); wins over
+    /// LC3 (its card, offered while Game Mode is on in its Developer tab); wins over
     /// le_low_latency and le_preset
     #[serde(default)]
     pub le_game: bool,
@@ -2454,7 +2454,7 @@ pub enum ProcessPriority {
     Realtime,
 }
 
-/// Developer > Debug (bluecaster_core::settings::DevDebug)
+/// Experiments of developer mode (bluecaster_core::settings::DevDebug)
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(default)]
 pub struct DevDebug {
@@ -2605,7 +2605,7 @@ impl Default for DevLog {
     }
 }
 
-/// Developer > Features: which experimental features developer mode shows
+/// Which experimental features developer mode shows
 /// (bluecaster_core::settings::DevFeatures). Each counts only while
 /// developer_mode is on; a feature turned off is neither shown nor in force,
 /// its own settings are kept. All off until turned on (absent: off).
@@ -2623,22 +2623,22 @@ pub struct DevFeatures {
     pub developer_codecs: bool,
     /// The pairing keys in a device's pairing dialog
     pub pairing_keys: bool,
-    /// Developer > Tools > Chip, and WinUSB for adapters BlueCaster cannot use
+    /// Tools > Chip, and WinUSB for adapters BlueCaster cannot use
     pub chip_tools: bool,
-    /// Developer > Tools > Receiver test
+    /// Tools > Peer Receiver Test
     pub receiver_test: bool,
-    /// Developer > Tools > Auracast
+    /// Tools > Multi-speaker
     pub auracast: bool,
-    /// Developer > Tools > TWS
+    /// Tools > TWS
     pub tws: bool,
-    /// Developer > Tools > Measure
+    /// Tools > Measurements
     pub measure: bool,
     /// The Services button of a device on Audio Devices
     pub services: bool,
-    /// Developer > Tools > A2DP sink: the PC as a Bluetooth speaker for a
+    /// Tools > A2DP sink: the PC as a Bluetooth speaker for a
     /// phone or another PC
     pub a2dp_sink: bool,
-    /// Developer > Tools > More headphones: further headphones play the
+    /// Tools > More headphones: further headphones play the
     /// stream's audio at the same time
     pub multi_output: bool,
     /// The tray icon shows the streaming device's battery level as a
@@ -2649,13 +2649,13 @@ pub struct DevFeatures {
     /// folder has no usable file (proven on the RTL8761B only; off: the
     /// folder, else the download offer, as before)
     pub realtek_package_patch: bool,
-    /// Developer > Tools > PC audio link: another PC's audio plays through
+    /// Tools > PC audio link: another PC's audio plays through
     /// this PC's headphones, sent over the local network
     pub pc_link: bool,
-    /// Developer > Tools > GAIA: the equalizer and noise control of
+    /// Tools > GAIA: the equalizer and noise control of
     /// headphones with a Qualcomm chip, over their GAIA service
     pub gaia: bool,
-    /// Developer > Tools > Bit rate test: steps the stream through bit
+    /// Tools > Bit rate test: steps the stream through bit
     /// rates and counts the drops of each (issue #897)
     pub rate_test: bool,
     /// Keyboards and mice (developer mode): a Magic Keyboard connected
@@ -2824,7 +2824,7 @@ pub struct Settings {
     pub setup_done: bool,
     pub check_updates_on_startup: bool,
     pub include_prereleases: bool,
-    /// Developer > alphas too, in force while developer_mode is on (an
+    /// Developer > Features > alphas too, in force while developer_mode is on (an
     /// older core has none: off)
     #[serde(default)]
     pub include_alphas: bool,
@@ -2877,11 +2877,11 @@ pub struct Settings {
     /// starts the profile in use again.
     #[serde(default)]
     pub mute_output: bool,
-    /// Developer > Volume Mixer (off by default): the mixer screen, the
+    /// Developer > Features > Volume Mixer (off by default): the mixer screen, the
     /// flyout's app list and mute_output take effect only with it on
     #[serde(default)]
     pub volume_mixer: bool,
-    /// Developer > Show every audio device (off by default): the Output and
+    /// Developer > Features > Show every audio device (off by default): the Output and
     /// Input Source lists offer every device, in force while developer_mode
     /// is on
     #[serde(default)]
@@ -2912,16 +2912,16 @@ pub struct Settings {
     /// that stays on, the stream health line every interval
     #[serde(default)]
     pub dev_log: DevLog,
-    /// Developer > Debug: experiments for one adapter's transport
+    /// Developer mode's experiments, mostly for LE Audio and MediaTek
     #[serde(default)]
     pub dev_debug: DevDebug,
-    /// Developer > Features: the experimental features developer mode shows
+    /// The experimental features developer mode shows
     #[serde(default)]
     pub dev_features: DevFeatures,
     /// PC audio link (developer mode, DevFeatures::pc_link)
     #[serde(default)]
     pub pc_link: PcLinkSettings,
-    /// Developer > Tools > GAIA (DevFeatures::gaia)
+    /// Tools > GAIA (DevFeatures::gaia)
     #[serde(default)]
     pub gaia: GaiaSettings,
     /// 0 = auto, a Realtek PID, 0xFFFE = not Realtek
@@ -3130,10 +3130,10 @@ pub struct Snapshot {
     /// PC audio link (developer mode), while its role is not "off"
     #[serde(default)]
     pub pc_link: Option<PcLinkState>,
-    /// Developer > Tools > GAIA while it is shown (gaia.watch)
+    /// Tools > GAIA while it is shown (gaia.watch)
     #[serde(default)]
     pub gaia: Option<GaiaState>,
-    /// Developer > Tools > Bit rate test: the test running or the last one's
+    /// Tools > Bit rate test: the test running or the last one's
     /// results
     #[serde(default)]
     pub rate_test: Option<RateTestState>,
@@ -4405,7 +4405,7 @@ pub enum Method {
     #[serde(rename = "auracast.last_start")]
     AuracastLastStart,
     /// -> string: the test signal that streams of the test tone play
-    /// (Developer > Measurements), in its text form
+    /// (Tools > Measurements), in its text form
     /// (`tone`, `sine:1000`, `sweep:20-20000:10,level=-18`, ...; `tone` for
     /// the plain test tone). Developer mode only.
     #[serde(rename = "measure.signal")]
@@ -4453,7 +4453,7 @@ pub enum Method {
     MeasureSecondOutput { device: Option<String> },
     /// -> MeasureMic: the headset microphone mixed straight into the stream
     /// to the headphones (`on`) at `level_db` (-40..12), or not. Developer
-    /// mode with Features > Measurements only.
+    /// mode with Choose tools > Measurements only.
     #[serde(rename = "measure.mic_monitor")]
     MeasureMicMonitor { on: bool, level_db: i8 },
     /// -> MeasureMic: a WAV file of the headset microphone (its rate, after
@@ -4467,7 +4467,7 @@ pub enum Method {
     /// when this turned it on, muted otherwise (as profile.set_headset_mic
     /// Off). The settings put back are kept by the core until then, also
     /// over Exit. Errors as profile.set_headset_mic. Developer mode with
-    /// Features > Measurements only.
+    /// Choose tools > Measurements only.
     #[serde(rename = "measure.mic_open")]
     MeasureMicOpen { on: bool },
     /// The profile's own headset microphone settings put back after
@@ -4841,7 +4841,7 @@ pub enum Method {
     /// "aptxhd", "aptxll", "faststream", "opus", "opus05", "ssc"; SBC
     /// always); absent: all but "opus". Others while on start the tool
     /// again with them.
-    /// -> SinkState. Errors developer_only (also without Features > A2DP
+    /// -> SinkState. Errors developer_only (also without Choose tools > A2DP
     /// sink), bad_params (a codec the tool
     /// does not offer); sink.failed with error.sink_adapter_unavailable or
     /// error.sink_adapter_in_use.
@@ -4864,7 +4864,7 @@ pub enum Method {
     SinkStatus,
     /// -> RateTestPlan: what the bit rate test would step through for the
     /// A2DP stream that plays. Errors developer_only (also without
-    /// Features > Bit rate test); rate_test.no_stream (no A2DP stream
+    /// Choose tools > Bit rate test); rate_test.no_stream (no A2DP stream
     /// plays), rate_test.unsupported (its codec has nothing to step).
     #[serde(rename = "rate_test.plan")]
     RateTestPlan,
@@ -5056,7 +5056,7 @@ pub enum Method {
     /// 0xFD00: LE Audio, battery, ...) and the member services BlueCaster
     /// uses (hearing aids, 0xFDF0) are BlueCaster's own: error
     /// gatt.service_reserved, as is a vendor service a tool of BlueCaster's
-    /// uses at the time (gatt::claim: Developer > Tools > GAIA). The session ends when this connection ends,
+    /// uses at the time (gatt::claim: Tools > GAIA). The session ends when this connection ends,
     /// gatt.close, or the link goes (gatt_closed "disconnected").
     /// -> GattOpened. Errors: gatt.not_connected, gatt.service_not_found,
     /// gatt.service_reserved.
@@ -5092,7 +5092,7 @@ pub enum Method {
     /// Errors: gatt.no_session.
     #[serde(rename = "gatt.close")]
     GattClose { session_id: u32 },
-    /// Developer > Tools > GAIA is shown: starts its session with the
+    /// Tools > GAIA is shown: starts its session with the
     /// headphones streamed to, and keeps it: a session not asked about for
     /// 6 s ends (state `gaia` None) -> null
     #[serde(rename = "gaia.watch")]
@@ -6159,7 +6159,7 @@ pub struct RfcommClosed {
     pub reason: String,
 }
 
-/// Developer > Tools > GAIA's choices (Settings::gaia)
+/// Tools > GAIA's choices (Settings::gaia)
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(default)]
 pub struct GaiaSettings {

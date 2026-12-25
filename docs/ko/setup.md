@@ -23,6 +23,8 @@ nav_order: 1
 
 BlueCaster가 WinUSB 드라이버를 직접 할당하므로 [Zadig](#zadig)는 필요하지 않습니다.
 
+Linux나 Mac을 사용하시나요? [Linux](#linux) 또는 [macOS](#macos)를 참고하세요. 두 시스템 모두 실험적으로 지원합니다.
+
 ## BlueCaster 설치 {#installing-bluecaster}
 
 각 [릴리스](https://github.com/SeiyaFunaokaJP/BlueCaster/releases)는 같은 파일을 두 가지 형식으로 제공합니다.
@@ -377,3 +379,52 @@ BlueCaster가 소리를 캡처하려면 WirePlumber 세션 관리자를 쓰는 [
 - **옵션이 없으면** 스피커에서도 소리가 계속 납니다. 스피커를 음소거해도 헤드폰에서는 소리가 계속 납니다.
 - 스트리밍 중에 기본 출력 장치를 바꾸면 BlueCaster가 새 장치로 전환합니다.
 - Linux에서는 아직 앱 하나만 골라 캡처할 수 없습니다.
+
+## macOS (실험적) {#macos}
+
+macOS용 BlueCaster는 새로 추가되었으며, 아직 실제 Bluetooth 어댑터나 헤드폰으로 테스트하지 않았습니다. macOS용 릴리스는 아직 없지만 앱을 [소스에서 빌드](building#macos)할 수 있습니다.
+
+필요한 것:
+
+- **macOS 14.6 이상**
+- **BlueCaster용 USB Bluetooth 어댑터**
+
+macOS에서는 드라이버를 설치할 필요가 없습니다.
+
+### BlueCaster 처음 열기 {#macos-first-start}
+
+BlueCaster는 Apple 인증서로 서명되지 않았으므로, 테스트 빌드처럼 다운로드한 앱은 macOS가 차단합니다. 앱을 허용하려면 다음과 같이 하세요.
+
+1. `.dmg` 파일을 열고 BlueCaster를 **응용 프로그램** 폴더로 드래그합니다.
+2. BlueCaster를 열고 macOS가 표시하는 메시지를 닫습니다.
+3. **시스템 설정 > 개인정보 보호 및 보안**에서 **그래도 열기**를 클릭합니다.
+
+macOS 14에서는 Control 키를 누른 채 앱을 클릭하고 **열기**를 선택해도 됩니다.
+
+### 권한 {#macos-permissions}
+
+macOS에서 다음 권한을 요청할 수 있습니다.
+
+| 권한 | BlueCaster에서의 용도 |
+|:--|:--|
+| 시스템 오디오 녹음 | Mac의 소리를 헤드폰으로 보내기 |
+| 마이크 | 마이크나 다른 오디오 입력의 소리 보내기 |
+| 로컬 네트워크 | 네트워크의 다른 컴퓨터와 소리 공유하기 |
+| 키체인 | 저장된 페어링 정보 보호하기 |
+
+- **헤드폰에서 소리가 나지 않으면** **시스템 설정 > 개인정보 보호 및 보안**에서 BlueCaster의 시스템 오디오 녹음이 허용되어 있는지 확인하세요.
+- **업데이트한 후에는** macOS가 키체인 접근 권한을 다시 요청합니다. **항상 허용**을 클릭하세요. 시스템 오디오와 마이크 권한도 다시 요청할 수 있습니다.
+
+### 어댑터가 사용 중일 때 {#macos-adapter}
+
+USB Bluetooth 어댑터를 연결하면 macOS가 자체 Bluetooth에 그 어댑터를 사용할 수 있습니다. 그러면 BlueCaster에 어댑터가 사용 중이라고 표시됩니다. **시스템 설정 > Bluetooth**에서 Bluetooth를 끈 후 다시 시도하세요.
+
+{: .warning }
+Bluetooth를 끄면 키보드와 마우스를 포함한 모든 Bluetooth 장치가 Mac에서 연결 해제됩니다.
+
+### Windows와 다른 점 {#macos-differences}
+
+- **메뉴 막대:** 트레이 아이콘 대신 메뉴 막대에 아이콘이 표시됩니다. 메뉴에는 연결 상태와 **BlueCaster 열기**, **BlueCaster 종료**가 있습니다.
+- **창을 닫을 때:** 소리는 계속 재생되고 BlueCaster는 Dock에 남아 있습니다. BlueCaster를 종료하려면 **BlueCaster 종료**를 선택하거나 Cmd+Q를 누르세요.
+- **업데이트:** macOS에서는 BlueCaster가 스스로 업데이트할 수 없습니다. 앱을 새 버전으로 교체하세요.
+- **아직 지원되지 않는 기능:** 앱 하나의 소리만 보내기, 로그인 시 자동 실행, 단축키, 헤드폰의 재생/일시 정지 버튼과 곡 이동 버튼.

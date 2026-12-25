@@ -1,4 +1,4 @@
-//! Developer > Measurements: the headset microphone turned on for a
+//! Tools > Measurements: the headset microphone turned on for a
 //! measurement (measure.mic_open). The switch is for the measurement, not a
 //! setting of the profile: the profile's own mode and mute are kept in
 //! measure_mic.json and put back when the switch turns the microphone off,

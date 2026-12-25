@@ -24,7 +24,7 @@ use crate::i18n::Arg;
 /// What belongs to the audio device rather than the codec: the capture
 /// source. Set on the Audio Devices screen and kept the same in all the
 /// device's profiles (issue #86). The max media packet size is the device's
-/// too, set on the Developer page; a profile's own Windows Volume Sync is
+/// too, set on Developer > Stream; a profile's own Windows Volume Sync is
 /// no longer used (Settings.volume_sync, for every device).
 pub const DEVICE_FIELDS: [&str; 6] =
     ["capture_mode", "audio_device_id", "audio_device_name", "auto_switch_device", "app_exe", "app_name"];

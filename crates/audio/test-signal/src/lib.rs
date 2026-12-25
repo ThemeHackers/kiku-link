@@ -1,5 +1,5 @@
 //! Test signals for measurements: what the test tone plays when one is
-//! chosen (Developer > Measurements, `--test-signal`; audio-capture plays
+//! chosen (Tools > Measurements, `--test-signal`; audio-capture plays
 //! it), and the WAV files saved from them (the window saves them).
 //!
 //! A signal is written as text, the same in the CLI, the IPC and the

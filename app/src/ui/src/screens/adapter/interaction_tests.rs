@@ -147,3 +147,40 @@ fn a_system_without_drivers_shows_none(cx: &mut TestAppContext) {
         assert!(shown(&mut h, cx, "fold"));
     }
 }
+
+/// Without a driver box the card itself says why the adapter cannot be
+/// used, folded too, and the page does not repeat it
+#[gpui_kit::test]
+fn a_system_without_drivers_says_why_an_adapter_is_refused(cx: &mut TestAppContext) {
+    use crate::offers::Offers;
+    let refused = json!({ "key": "error.adapter_no_access", "args": [] });
+    let mut s = snapshot();
+    s["adapter"]["status"] = json!("error");
+    s["adapter"]["error"] = refused.clone();
+    s["adapter"]["adapters"] = json!([{
+        "instance_id": "usb-1", "vid": 0x0BDA, "pid": 0x8771, "display_name": "Adapter", "device_name": "",
+        "vendor": "Realtek", "driver": "winusb", "driver_service": "", "realtek_chip": null,
+        "firmware_present": null, "firmware_files": [],
+        "health": { "issue": "problem", "message": refused },
+    }]);
+    let mut h = Harness::start(cx, s);
+    let (w, a) = h.open_sized(cx, (1000., 1400.), |window, cx| cx.new(|cx| Adapter::new(window, cx)));
+    for (offers, drivers) in [(Offers::PORTABLE, false), (Offers::WINDOWS, true)] {
+        for folded in [false, true] {
+            cx.update(|cx| {
+                crate::host::set_offers(offers, cx);
+                a.update(cx, |a, cx| {
+                    a.folded.insert("usb-1".into(), folded);
+                    cx.notify();
+                });
+            });
+            h.settle(cx);
+            let shown = |h: &mut Harness, cx: &mut TestAppContext, id: ElementId| {
+                h.on(cx, w, move |window, _| window.try_find(id).is_some())
+            };
+            assert_eq!(shown(&mut h, cx, key_id("health", "usb-1")), !drivers, "drivers {drivers}, folded {folded}");
+            assert!(!shown(&mut h, cx, key_id("repair", "usb-1")));
+            assert!(!shown(&mut h, cx, "adapter-error-copy".into()));
+        }
+    }
+}

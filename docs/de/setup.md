@@ -23,6 +23,8 @@ nav_order: 1
 
 BlueCaster weist dem Adapter den WinUSB-Treiber selbst zu, Sie brauchen also kein [Zadig](#zadig).
 
+Sie verwenden Linux oder einen Mac? Lesen Sie [Linux](#linux) oder [macOS](#macos). Beide werden bisher nur experimentell unterstützt.
+
 ## BlueCaster installieren {#installing-bluecaster}
 
 Jedes [Release](https://github.com/SeiyaFunaokaJP/BlueCaster/releases) gibt es in zwei Varianten mit denselben Dateien.
@@ -377,3 +379,52 @@ Um Ton aufzunehmen, braucht BlueCaster [PipeWire](https://pipewire.org) mit dem 
 - **Ohne Option** spielen auch Ihre Lautsprecher weiter. Wenn Sie die Lautsprecher stummschalten, spielen die Kopfhörer weiter.
 - Wenn Sie während des Streamens das Standardausgabegerät ändern, wechselt BlueCaster zum neuen Gerät.
 - Eine einzelne App kann BlueCaster unter Linux noch nicht aufnehmen.
+
+## macOS (experimentell) {#macos}
+
+BlueCaster für macOS ist neu und wurde noch nicht mit echten Bluetooth-Adaptern oder Kopfhörern getestet. Für macOS gibt es noch kein Release, Sie können die App aber [aus dem Quellcode bauen](building#macos).
+
+Sie brauchen:
+
+- **macOS 14.6 oder neuer**
+- **Einen USB-Bluetooth-Adapter für BlueCaster**
+
+Unter macOS müssen Sie keinen Treiber installieren.
+
+### BlueCaster zum ersten Mal öffnen {#macos-first-start}
+
+macOS blockiert heruntergeladene Kopien von BlueCaster, zum Beispiel Testversionen, weil die App nicht mit einem Apple-Zertifikat signiert ist. So lassen Sie die App zu:
+
+1. Öffnen Sie die `.dmg`-Datei, und ziehen Sie BlueCaster in den Ordner **Programme**.
+2. Öffnen Sie BlueCaster, und schließen Sie die Meldung von macOS.
+3. Öffnen Sie **Systemeinstellungen > Datenschutz & Sicherheit**, und klicken Sie auf **Dennoch öffnen**.
+
+Unter macOS 14 können Sie auch bei gedrückter Ctrl-Taste auf die App klicken und **Öffnen** wählen.
+
+### Berechtigungen {#macos-permissions}
+
+macOS fragt Sie gegebenenfalls nach folgenden Berechtigungen:
+
+| Berechtigung | Wofür BlueCaster sie braucht |
+|:--|:--|
+| Aufnahme von Systemaudio | Den Ton Ihres Mac an die Kopfhörer senden |
+| Mikrofon | Ton von einem Mikrofon oder einem anderen Audioeingang senden |
+| Lokales Netzwerk | Ton mit anderen Computern in Ihrem Netzwerk teilen |
+| Schlüsselbund | Ihre gespeicherten Kopplungen schützen |
+
+- **Wenn Sie in den Kopfhörern nichts hören**, prüfen Sie unter **Systemeinstellungen > Datenschutz & Sicherheit**, ob BlueCaster Systemaudio aufnehmen darf.
+- **Nach einem Update** fragt macOS erneut nach dem Zugriff auf den Schlüsselbund. Klicken Sie auf **Immer erlauben**. Auch nach Systemaudio und Mikrofon kann macOS erneut fragen.
+
+### Wenn der Adapter bereits verwendet wird {#macos-adapter}
+
+macOS kann einen USB-Bluetooth-Adapter beim Einstecken für das eigene Bluetooth übernehmen. BlueCaster meldet dann, dass der Adapter bereits verwendet wird. Schalten Sie Bluetooth unter **Systemeinstellungen > Bluetooth** aus, und versuchen Sie es erneut.
+
+{: .warning }
+Wenn Sie Bluetooth ausschalten, werden alle Bluetooth-Geräte von Ihrem Mac getrennt, auch Tastaturen und Mäuse.
+
+### Unterschiede zu Windows {#macos-differences}
+
+- **Menüleiste:** Statt eines Symbols im Infobereich hat BlueCaster ein Symbol in der Menüleiste. Das Menü zeigt den Verbindungsstatus sowie **BlueCaster öffnen** und **BlueCaster beenden**.
+- **Fenster schließen:** Der Ton läuft weiter, und BlueCaster bleibt im Dock. Um BlueCaster zu beenden, wählen Sie **BlueCaster beenden** oder drücken Sie Cmd+Q.
+- **Updates:** BlueCaster kann sich unter macOS nicht selbst aktualisieren. Ersetzen Sie die App durch die neue Version.
+- **Noch nicht verfügbar:** Senden des Tons einer einzelnen App, automatischer Start bei der Anmeldung, Tastenkombinationen sowie die Wiedergabe- und Titeltasten der Kopfhörer.

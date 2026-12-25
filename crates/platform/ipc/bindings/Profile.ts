@@ -93,7 +93,7 @@ hearing_aid_volume: number,
 le_low_latency: boolean, 
 /**
  * LE Audio: Game Mode (the vendor game codec, experimental) instead of
- * LC3 (its card, offered while Developer > Game Mode is on); wins over
+ * LC3 (its card, offered while Game Mode is on in its Developer tab); wins over
  * le_low_latency and le_preset
  */
 le_game: boolean, 

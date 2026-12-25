@@ -10,7 +10,7 @@ publish.workspace = true
 ipc.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-# Developer > Measurements: the test signals (view/measure.rs)
+# Tools > Measurements: the test signals (view/measure.rs)
 test-signal.workspace = true
 # The log's local time of day (logview.rs)
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }

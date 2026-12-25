@@ -23,6 +23,8 @@ nav_order: 1
 
 BlueCaster attribue lui-même le pilote WinUSB : [Zadig](#zadig) n'est donc pas nécessaire.
 
+Vous utilisez Linux ou un Mac ? Consultez [Linux](#linux) ou [macOS](#macos). Leur prise en charge est expérimentale.
+
 ## Installer BlueCaster {#installing-bluecaster}
 
 Chaque [version](https://github.com/SeiyaFunaokaJP/BlueCaster/releases) est proposée sous deux formes contenant les mêmes fichiers.
@@ -377,3 +379,52 @@ Pour capturer le son, BlueCaster a besoin de [PipeWire](https://pipewire.org) av
 - **Sans option**, vos haut-parleurs restent actifs eux aussi. Si vous coupez le son des haut-parleurs, le son continue dans le casque.
 - Si vous changez de périphérique de sortie par défaut pendant la diffusion, BlueCaster passe au nouveau périphérique.
 - Sous Linux, BlueCaster ne peut pas encore capturer une seule application.
+
+## macOS (expérimental) {#macos}
+
+BlueCaster pour macOS est récent et n'a pas encore été testé avec de vrais adaptateurs Bluetooth ni de vrais casques. Il n'existe pas encore de version pour macOS, mais vous pouvez [compiler l'application à partir des sources](building#macos).
+
+Il vous faut :
+
+- **macOS 14.6 ou ultérieur**
+- **Un adaptateur Bluetooth USB pour BlueCaster**
+
+Sous macOS, vous n'avez aucun pilote à installer.
+
+### Ouvrir BlueCaster pour la première fois {#macos-first-start}
+
+macOS bloque les copies téléchargées de BlueCaster, comme les versions de test, car l'application n'est pas signée avec un certificat Apple. Pour autoriser l'application :
+
+1. Ouvrez le fichier `.dmg` et faites glisser BlueCaster dans le dossier **Applications**.
+2. Ouvrez BlueCaster, puis fermez le message de macOS.
+3. Allez dans **Réglages Système > Confidentialité et sécurité** et cliquez sur **Ouvrir quand même**.
+
+Sous macOS 14, vous pouvez aussi cliquer sur l'application en maintenant la touche Contrôle enfoncée, puis choisir **Ouvrir**.
+
+### Autorisations {#macos-permissions}
+
+macOS peut vous demander les autorisations suivantes :
+
+| Autorisation | Utilisation par BlueCaster |
+|:--|:--|
+| Enregistrement de l'audio du système | Envoyer le son de votre Mac vers votre casque |
+| Micro | Envoyer le son d'un micro ou d'une autre entrée audio |
+| Réseau local | Partager le son avec d'autres ordinateurs de votre réseau |
+| Trousseau | Protéger vos associations enregistrées |
+
+- **Si vous n'entendez rien dans le casque**, vérifiez dans **Réglages Système > Confidentialité et sécurité** que BlueCaster est autorisé à enregistrer l'audio du système.
+- **Après une mise à jour**, macOS redemande l'accès au trousseau. Cliquez sur **Toujours autoriser**. macOS peut aussi redemander l'autorisation pour l'audio du système et le micro.
+
+### Si l'adaptateur est déjà utilisé {#macos-adapter}
+
+Quand vous branchez un adaptateur Bluetooth USB, macOS peut se l'attribuer pour son propre Bluetooth. BlueCaster signale alors que l'adaptateur est en cours d'utilisation. Désactivez le Bluetooth dans **Réglages Système > Bluetooth**, puis réessayez.
+
+{: .warning }
+Désactiver le Bluetooth déconnecte tous les appareils Bluetooth de votre Mac, y compris les claviers et les souris.
+
+### Différences avec Windows {#macos-differences}
+
+- **Barre des menus :** BlueCaster a une icône dans la barre des menus au lieu de l'icône de zone de notification. Le menu affiche l'état de la connexion, **Ouvrir BlueCaster** et **Quitter BlueCaster**.
+- **Fermeture de la fenêtre :** Le son continue et BlueCaster reste dans le Dock. Pour arrêter BlueCaster, choisissez **Quitter BlueCaster** ou appuyez sur Cmd+Q.
+- **Mises à jour :** BlueCaster ne peut pas se mettre à jour lui-même sous macOS. Remplacez l'application par la nouvelle version.
+- **Pas encore disponible :** L'envoi du son d'une seule application, le démarrage automatique à l'ouverture de session, les raccourcis clavier, ainsi que les boutons lecture/pause et de changement de piste du casque.

@@ -1,4 +1,4 @@
-//! Turning on Developer > Features > Peripherals (keyboards and mice
+//! Turning on Tools > Choose tools > Peripherals (keyboards and mice
 //! through BlueCaster, issue #413, and Share with Windows). Dangerous: the
 //! keyboards' and mice's input exists only while BlueCaster runs, so the
 //! dialog asks for more than a click. Both statements ticked, the core's

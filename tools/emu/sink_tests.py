@@ -1174,7 +1174,7 @@ def run_adapter2(rt, args, case, out, port):
     instance = f'emu-a2-{port}'
     config = ipc_config_dir(out, instance)
     os.makedirs(config, exist_ok=True)
-    # sink.start needs developer mode and its Features > A2DP sink
+    # sink.start needs developer mode and its Choose tools > A2DP sink
     with open(os.path.join(config, 'settings.json'), 'w', encoding='utf-8') as f:
         json.dump({'debug_mode': True, 'dev_features': {'a2dp_sink': True}}, f)
     env = dict(os.environ, BLUECASTER_CONFIG_DIR=config, BLUECASTER_INSTANCE=instance)

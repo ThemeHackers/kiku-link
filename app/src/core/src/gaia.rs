@@ -1,4 +1,4 @@
-//! Developer > Tools > GAIA: the equalizer and noise control of headphones
+//! Tools > GAIA: the equalizer and noise control of headphones
 //! with a Qualcomm chip, over their GAIA service (vendor 0x001D: music
 //! processing, feature 5; audio curation, feature 8). Classic headphones
 //! take it over RFCOMM (frames with a header), LE Audio ones over GATT (the

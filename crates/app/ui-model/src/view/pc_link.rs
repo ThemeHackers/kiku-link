@@ -1,4 +1,4 @@
-//! Developer > Tools > PC audio link: one PC sends what it plays to another
+//! Tools > PC audio link: one PC sends what it plays to another
 //! PC on the local network, and that PC plays it (Settings.pc_link,
 //! Snapshot.pc_link). The PCs pair once: the receiving PC shows a 6-digit
 //! code, the sending PC finds it on the network (pc_link.scan) and types the

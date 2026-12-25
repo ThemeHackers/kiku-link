@@ -285,15 +285,15 @@ pub fn send(method: Method, cx: &App) {
 
 // ---- Settings ------------------------------------------------------------------
 
-/// The Volume Mixer (screen, flyout list, output mute): Developer > Volume
-/// Mixer on, in developer mode (issue #86)
+/// The Volume Mixer (screen, flyout list, output mute): Developer > Features >
+/// Volume Mixer on, in developer mode (issue #86)
 pub fn mixer_shown(s: Option<&Settings>) -> bool {
     s.is_some_and(|s| s.developer_mode && s.volume_mixer)
 }
 
 /// The Output and Input Source lists offer every device (each output, the
-/// 16-channel cable, the other side's cable): Developer > Show every audio
-/// device on, in developer mode (issue #86: the lists read as chaos)
+/// 16-channel cable, the other side's cable): Developer > Features >
+/// Show every audio device on, in developer mode (issue #86: the lists read as chaos)
 pub fn all_audio_devices(s: Option<&Settings>) -> bool {
     s.is_some_and(|s| s.developer_mode && s.all_audio_devices)
 }

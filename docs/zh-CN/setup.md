@@ -23,6 +23,8 @@ nav_order: 1
 
 BlueCaster 会自动为适配器分配 WinUSB 驱动程序，因此不需要 [Zadig](#zadig)。
 
+使用 Linux 或 Mac？请参阅 [Linux](#linux) 或 [macOS](#macos)。对这两个系统的支持都是实验性的。
+
 ## 安装 BlueCaster {#installing-bluecaster}
 
 每个[发布版本](https://github.com/SeiyaFunaokaJP/BlueCaster/releases)提供两种形式，内含文件相同。
@@ -377,3 +379,52 @@ BlueCaster 需要 [PipeWire](https://pipewire.org) 和 WirePlumber 会话管理�
 - **不带选项时**，扬声器也会继续播放。即使把扬声器静音，耳机仍会继续播放。
 - 如果在串流期间更改默认输出设备，BlueCaster 会切换到新设备。
 - 在 Linux 上，BlueCaster 目前还不能只捕获单个应用。
+
+## macOS（实验性） {#macos}
+
+macOS 版 BlueCaster 刚推出，尚未用真实的蓝牙适配器或耳机测试过。目前还没有发布 macOS 版本，但你可以[从源代码构建](building#macos)这个应用。
+
+你需要：
+
+- **macOS 14.6 或更高版本**
+- **供 BlueCaster 使用的 USB 蓝牙适配器**
+
+在 macOS 上无需安装驱动程序。
+
+### 首次打开 BlueCaster {#macos-first-start}
+
+BlueCaster 没有使用 Apple 证书签名，因此 macOS 会阻止打开下载的副本（例如测试版）。要允许打开，请执行以下操作：
+
+1. 打开 `.dmg` 文件，将 BlueCaster 拖到**应用程序**文件夹。
+2. 打开 BlueCaster，然后关闭 macOS 显示的提示。
+3. 前往**系统设置 > 隐私与安全性**，点按**仍要打开**。
+
+在 macOS 14 上，也可以按住 Control 键点按应用，然后选择**打开**。
+
+### 权限 {#macos-permissions}
+
+macOS 可能会请求以下权限：
+
+| 权限 | BlueCaster 的用途 |
+|:--|:--|
+| 系统录音 | 将 Mac 的声音发送到耳机 |
+| 麦克风 | 发送麦克风或其他音频输入的声音 |
+| 本地网络 | 与网络中的其他电脑共享声音 |
+| 钥匙串 | 保护已保存的配对信息 |
+
+- **如果耳机没有声音**，请在**系统设置 > 隐私与安全性**中检查是否已允许 BlueCaster 录制系统音频。
+- **更新后**，macOS 会再次请求访问钥匙串。请点按**始终允许**。macOS 也可能会再次请求系统录音和麦克风权限。
+
+### 适配器正在使用中时 {#macos-adapter}
+
+插入 USB 蓝牙适配器时，macOS 可能会把它用于系统自带的蓝牙。这时 BlueCaster 会提示适配器正在使用中。请在**系统设置 > 蓝牙**中关闭蓝牙，然后重试。
+
+{: .warning }
+关闭蓝牙后，所有蓝牙设备都会与 Mac 断开连接，包括键盘和鼠标。
+
+### 与 Windows 版的区别 {#macos-differences}
+
+- **菜单栏**：BlueCaster 在菜单栏中显示图标，而不是托盘图标。菜单中有连接状态、**打开 BlueCaster** 和**退出 BlueCaster**。
+- **关闭窗口**：声音会继续播放，BlueCaster 也会留在程序坞中。要停止 BlueCaster，请选择**退出 BlueCaster** 或按 Cmd+Q。
+- **更新**：在 macOS 上，BlueCaster 无法自动更新。请用新版本替换应用。
+- **尚不支持**：发送单个应用的声音、登录时自动启动、快捷键，以及耳机的播放/暂停键和切歌键。

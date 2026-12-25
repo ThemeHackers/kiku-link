@@ -23,7 +23,7 @@ pub fn developer_codecs(s: &Settings) -> bool {
 }
 
 /// What the A2DP sink tool receives is offered as a source: developer mode
-/// with Features > A2DP sink on, as the core has it
+/// with Choose tools > A2DP sink on, as the core has it
 pub fn a2dp_sink(s: &Settings) -> bool {
     feature(s, |f| f.a2dp_sink)
 }
@@ -225,11 +225,11 @@ pub fn tool_switches() -> Vec<FeatureSwitch> {
     .collect()
 }
 
-/// Developer > Adapters > BlueCaster's own driver: turned on through a
+/// Adapters > Developer > BlueCaster driver: turned on through a
 /// warning the user confirms (adapter.own_driver_enable), off at once
 pub const OWN_DRIVER_SWITCH: &str = "dev-own-driver";
 
-/// Developer > Adapters: the adapter's firmware, its radio and which
+/// Adapters > Developer: the adapter's firmware, its radio and which
 /// devices count as adapters
 pub fn adapter_switches() -> Vec<FeatureSwitch> {
     [
@@ -316,7 +316,7 @@ pub fn every_switch() -> Vec<FeatureSwitch> {
     all
 }
 
-/// Developer > Adapters' MediaTek experiments changed
+/// The MediaTek experiments on Adapters > Developer changed
 pub fn adapter_debug_changed(d: &DevDebug) -> bool {
     let none = no_debug();
     d.mtk_iso_bulk != none.mtk_iso_bulk
@@ -359,7 +359,7 @@ pub fn log_changed(s: &Settings) -> bool {
     s.dev_log != default_log() || s.dev_overrides.packet_dump
 }
 
-/// A tool of Developer > Tools
+/// A tool of the Tools screen
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tool {
     /// Keyboards and mice: always there (their own switch turns them on)
@@ -381,8 +381,8 @@ pub enum Tool {
     RateTest,
 }
 
-/// The tools Developer > Tools offers, in their order: those turned on in
-/// Features
+/// The tools the Tools screen offers, in their order: those turned on in
+/// Choose tools
 pub fn tools(s: &Settings) -> Vec<Tool> {
     let f = &s.dev_features;
     [
@@ -405,13 +405,14 @@ pub fn tools(s: &Settings) -> Vec<Tool> {
     .collect()
 }
 
-/// Developer > Codec settings with nothing overridden
+/// Developer > Stream > Codec settings with nothing overridden
 pub fn no_overrides() -> DevOverrides {
     DevOverrides::default()
 }
 
 /// A codec's own developer overrides: a tab of its settings on Codecs
-/// (developer mode), not a section of Developer > Codecs
+/// (developer mode), not a section of Developer > Stream > Codec
+/// settings
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CodecOverrides {
     /// AAC's encoder and LATM switches
@@ -485,7 +486,7 @@ pub fn codec_overridden(card: &str, s: &Settings) -> bool {
             })
 }
 
-/// Developer > Debug: experiments for one adapter's transport (issue #86)
+/// [`DevDebug`] with nothing changed (issue #86)
 pub fn no_debug() -> DevDebug {
     DevDebug::default()
 }
@@ -495,13 +496,13 @@ pub fn default_log() -> DevLog {
     DevLog::default()
 }
 
-/// The microphone presets Developer > Debug offers (le-audio presets.rs)
+/// The microphone presets LC3's Developer tab offers (le-audio presets.rs)
 pub const MIC_PRESETS: [&str; 16] = [
     "16_1_1", "16_2_1", "24_1_1", "24_2_1", "32_1_1", "32_2_1", "48_1_1", "48_2_1", "16_2_2", "24_2_2", "32_2_2",
     "48_2_2", "32_1_gs", "32_2_gs", "48_1_gs", "48_2_gs",
 ];
 
-/// The media presets Developer > Debug offers (le-audio presets.rs)
+/// The media presets LC3's Developer tab offers (le-audio presets.rs)
 pub const MEDIA_PRESETS: [&str; 10] =
     ["16_2_2", "24_2_2", "32_2_2", "48_2_2", "48_4_2", "48_6_2", "32_2_1", "48_2_1", "48_4_1", "48_6_1"];
 

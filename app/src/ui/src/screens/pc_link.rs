@@ -1,4 +1,4 @@
-//! Developer > Tools > PC audio link: one PC sends what it plays to another
+//! Tools > PC audio link: one PC sends what it plays to another
 //! PC on the local network, which plays it (Settings.pc_link; the core's
 //! lan-audio). A choice of role: off, send or receive. The PCs pair once:
 //!

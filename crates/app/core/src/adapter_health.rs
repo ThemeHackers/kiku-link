@@ -17,11 +17,27 @@ use hci_transport::usb::{OpenFailure, OpenRefusal};
 use hci_transport::usb_link::Unavailable;
 use ipc::{AdapterHealth, AdapterIssue, Msg, RepairAction};
 
-/// Win32 errors of an open that tell the device is gone
-/// (ERROR_FILE_NOT_FOUND, ERROR_DEVICE_NOT_CONNECTED, ERROR_NO_SUCH_DEVICE)
-const GONE_ERRORS: [u32; 3] = [2, 1167, 433];
-/// ERROR_ACCESS_DENIED: another program has the adapter open
-const IN_USE_ERROR: u32 = 5;
+/// What the system's error code of a failed open tells
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CodeMeaning {
+    /// The device is gone
+    Gone,
+    /// Another program has the adapter open
+    InUse,
+}
+
+/// The code is the system's own: a Win32 error on Windows, an errno elsewhere
+/// (the same numbers on Linux and macOS)
+fn code_meaning(system: System, code: u32) -> Option<CodeMeaning> {
+    let (gone, in_use): (&[u32], u32) = match system {
+        // ERROR_FILE_NOT_FOUND, ERROR_DEVICE_NOT_CONNECTED,
+        // ERROR_NO_SUCH_DEVICE; ERROR_ACCESS_DENIED
+        System::Windows => (&[2, 1167, 433], 5),
+        // ENOENT, ENXIO, ENODEV; EBUSY
+        System::MacOs | System::Linux => (&[2, 6, 19], 16),
+    };
+    if code == in_use { Some(CodeMeaning::InUse) } else { gone.contains(&code).then_some(CodeMeaning::Gone) }
+}
 
 /// The advice for a start that failed with no more to tell. Outside Windows
 /// there is no driver to check: the likely cause is that the user may not
@@ -29,11 +45,36 @@ const IN_USE_ERROR: u32 = 5;
 pub const START_FAILED: &str = if cfg!(windows) { "error.btstack_init" } else { NO_ACCESS };
 const NO_ACCESS: &str = "error.adapter_no_access";
 
-/// The advice for an adapter that something else holds. macOS' own Bluetooth
-/// takes USB adapters, and a program cannot take one from it. On Linux the
-/// transport takes the adapter from the system's driver, so only another
-/// program can hold it.
-const HELD: &str = if cfg!(target_os = "macos") { HELD_BY_SYSTEM } else { "error.adapter_in_use" };
+/// The systems these rules tell apart
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum System {
+    /// Adapters need a driver of BlueCaster's: advice on drivers, repairs
+    Windows,
+    MacOs,
+    Linux,
+}
+
+impl System {
+    pub const HERE: System = if cfg!(windows) {
+        System::Windows
+    } else if cfg!(target_os = "macos") {
+        System::MacOs
+    } else {
+        System::Linux
+    };
+
+    /// The advice for an adapter that something else holds. macOS' own
+    /// Bluetooth takes USB adapters, and a program cannot take one from it.
+    /// On Linux the transport takes the adapter from the system's driver, so
+    /// only another program can hold it.
+    fn held(self) -> &'static str {
+        match self {
+            System::MacOs => HELD_BY_SYSTEM,
+            System::Windows | System::Linux => "error.adapter_in_use",
+        }
+    }
+}
+
 const HELD_BY_SYSTEM: &str = "error.adapter_system_busy";
 
 /// What the rules look at of one adapter
@@ -160,6 +201,38 @@ pub fn assess(f: &Facts) -> Option<AdapterHealth> {
     }
 }
 
+/// AdapterInfo::health of the listed adapter `instance_id`. On Windows that
+/// is what the rules on its driver tell (`with_drivers`, [`assess`]). The
+/// other systems have no driver to change or repair, so there it is how the
+/// last open of this adapter was refused (`failure`), where the user can do
+/// something about it. None for a refusal that tells no more: the start's
+/// own error stays. Also none for one that was unplugged, as it is listed
+/// again.
+pub fn card_health(
+    system: System,
+    instance_id: &str,
+    failure: Option<&OpenFailure>,
+    with_drivers: impl FnOnce() -> Option<AdapterHealth>,
+) -> Option<AdapterHealth> {
+    if system == System::Windows {
+        return with_drivers();
+    }
+    let (OpenFailure::Open { instance_id: of, refusal, .. } | OpenFailure::Claim { instance_id: of, refusal, .. }) =
+        failure?
+    else {
+        return None;
+    };
+    if !of.eq_ignore_ascii_case(instance_id) {
+        return None;
+    }
+    let key = match refusal {
+        OpenRefusal::PermissionDenied => NO_ACCESS,
+        OpenRefusal::Busy => system.held(),
+        OpenRefusal::Disconnected | OpenRefusal::Other => return None,
+    };
+    health(AdapterIssue::Problem, msg(key), None)
+}
+
 /// The update offered for an adapter on an older own driver
 fn outdated(f: &Facts) -> Option<AdapterHealth> {
     f.own_driver_outdated
@@ -180,12 +253,15 @@ pub struct Listed<'a> {
 /// (hci-transport) and the adapters' state now: the message to show in
 /// place of [`START_FAILED`], None when neither tells more
 pub fn diagnose_start(failure: Option<&OpenFailure>, adapters: &[Listed]) -> Option<Msg> {
-    if cfg!(windows) { with_drivers(failure, adapters) } else { without_drivers(failure, adapters, HELD) }
+    match System::HERE {
+        System::Windows => with_drivers(failure, adapters),
+        system => without_drivers(failure, adapters, system.held()),
+    }
 }
 
 /// [`diagnose_start`] where adapters need no driver of BlueCaster's: no
 /// advice on Windows drivers. `busy`: the message for an adapter that is
-/// held, [`HELD`].
+/// held, [`System::held`].
 fn without_drivers(failure: Option<&OpenFailure>, adapters: &[Listed], busy: &str) -> Option<Msg> {
     if let Some(OpenFailure::Open { refusal, .. } | OpenFailure::Claim { refusal, .. }) = failure
         && *refusal == OpenRefusal::PermissionDenied
@@ -232,11 +308,12 @@ fn with_drivers(failure: Option<&OpenFailure>, adapters: &[Listed]) -> Option<Ms
         })),
         OpenFailure::Open { instance_id, refusal, code } | OpenFailure::Claim { instance_id, refusal, code } => {
             let claim = matches!(failure, OpenFailure::Claim { .. });
-            if *refusal == OpenRefusal::Busy || *code == Some(IN_USE_ERROR) {
+            let told = code.and_then(|c| code_meaning(System::HERE, c));
+            if *refusal == OpenRefusal::Busy || told == Some(CodeMeaning::InUse) {
                 return Some(msg("error.adapter_in_use"));
             }
             let listed = find(instance_id).is_some_and(|a| a.facts.status.present);
-            if !listed || *refusal == OpenRefusal::Disconnected || code.is_some_and(|c| GONE_ERRORS.contains(&c)) {
+            if !listed || *refusal == OpenRefusal::Disconnected || told == Some(CodeMeaning::Gone) {
                 return Some(msg("error.adapter_gone"));
             }
             if let Some(m) = health_of(instance_id) {
@@ -531,16 +608,78 @@ mod tests {
     }
 
     #[test]
+    fn a_card_advises_on_drivers_on_windows_only() {
+        let open = |refusal| OpenFailure::Open { instance_id: ID.into(), refusal, code: None };
+        let claim = |refusal| OpenFailure::Claim { instance_id: ID.to_lowercase(), refusal, code: None };
+        // What Windows' rules make of any refused claim but a busy one
+        let pending = || assess(&Facts { claim_failed: true, ..facts(DriverKind::WinUsb, running()) });
+        let card = |system, f: &OpenFailure| card_health(system, ID, Some(f), pending);
+        let refusals =
+            [OpenRefusal::PermissionDenied, OpenRefusal::Busy, OpenRefusal::Disconnected, OpenRefusal::Other];
+        for refusal in refusals {
+            for f in [open(refusal), claim(refusal)] {
+                let windows = card(System::Windows, &f).unwrap();
+                assert_eq!((windows.issue, windows.fix), (AdapterIssue::RestartPending, Some(RepairAction::Restart)));
+                for system in [System::MacOs, System::Linux] {
+                    let told = card(system, &f);
+                    let expected = match refusal {
+                        OpenRefusal::PermissionDenied => Some(NO_ACCESS),
+                        OpenRefusal::Busy if system == System::MacOs => Some("error.adapter_system_busy"),
+                        OpenRefusal::Busy => Some("error.adapter_in_use"),
+                        OpenRefusal::Disconnected | OpenRefusal::Other => None,
+                    };
+                    assert_eq!(told.as_ref().map(|h| h.message.key.as_str()), expected, "{system:?} {f:?}");
+                    // Nothing to repair, and no restart to wait for
+                    assert!(told.is_none_or(|h| h.issue == AdapterIssue::Problem && h.fix.is_none()));
+                    // The start says the same, so the page tells it once
+                    if expected.is_some() {
+                        let adapters = listed(facts(DriverKind::WinUsb, running()));
+                        let start = without_drivers(Some(&f), &adapters, system.held()).map(|m| m.key);
+                        assert_eq!(start.as_deref(), expected);
+                    }
+                }
+            }
+        }
+        for system in [System::MacOs, System::Linux] {
+            // Another adapter's refusal, no refusal, or none of an adapter
+            assert_eq!(card_health(system, "other", Some(&claim(OpenRefusal::Busy)), pending), None);
+            assert_eq!(card_health(system, ID, None, pending), None);
+            assert_eq!(card(system, &OpenFailure::NoneFound), None);
+        }
+    }
+
+    #[test]
+    fn an_error_code_is_read_as_the_systems_own() {
+        use CodeMeaning::{Gone, InUse};
+        assert_eq!(code_meaning(System::Windows, 5), Some(InUse));
+        for gone in [2, 1167, 433] {
+            assert_eq!(code_meaning(System::Windows, gone), Some(Gone));
+        }
+        assert_eq!(code_meaning(System::Windows, 16), None);
+        for system in [System::MacOs, System::Linux] {
+            // An I/O error there, not "access denied"
+            assert_eq!(code_meaning(system, 5), None);
+            assert_eq!(code_meaning(system, 16), Some(InUse));
+            for gone in [2, 6, 19] {
+                assert_eq!(code_meaning(system, gone), Some(Gone));
+            }
+            assert_eq!(code_meaning(system, 1167), None);
+        }
+    }
+
+    #[test]
     fn a_failed_start_names_the_cause() {
         let ok = listed(facts(DriverKind::WinUsb, running()));
         let open = |refusal, code| OpenFailure::Open { instance_id: ID.into(), refusal, code };
         let claim = |refusal, code| OpenFailure::Claim { instance_id: ID.into(), refusal, code };
         // Another program has it
         assert_eq!(diagnosed(open(OpenRefusal::Busy, None), &ok).as_deref(), Some("error.adapter_in_use"));
-        assert_eq!(diagnosed(open(OpenRefusal::Other, Some(5)), &ok).as_deref(), Some("error.adapter_in_use"));
+        // The codes of the system the tests run on
+        let (in_use, gone) = if cfg!(windows) { (5, 1167) } else { (16, 19) };
+        assert_eq!(diagnosed(open(OpenRefusal::Other, Some(in_use)), &ok).as_deref(), Some("error.adapter_in_use"));
         // Unplugged meanwhile
         assert_eq!(diagnosed(open(OpenRefusal::Disconnected, None), &ok).as_deref(), Some("error.adapter_gone"));
-        assert_eq!(diagnosed(open(OpenRefusal::Other, Some(1167)), &ok).as_deref(), Some("error.adapter_gone"));
+        assert_eq!(diagnosed(open(OpenRefusal::Other, Some(gone)), &ok).as_deref(), Some("error.adapter_gone"));
         assert_eq!(diagnosed(open(OpenRefusal::Other, None), &[]).as_deref(), Some("error.adapter_gone"));
         // WinUSB assigned, Windows still runs the old driver (error 50)
         assert_eq!(

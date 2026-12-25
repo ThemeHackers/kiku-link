@@ -57,7 +57,7 @@ pub struct HostConfig {
     /// ("rtl8761bu_fw", "rtl8761bu_config")
     pub realtek_files: Option<(String, String)>,
     /// A Realtek firmware file loaded instead of the folder's (Realtek's
-    /// Windows driver's, Developer > Debug: issue #427; custom_fw.bin)
+    /// Windows driver's: issue #427; custom_fw.bin)
     pub realtek_firmware_file: Option<PathBuf>,
     /// A Realtek config file loaded instead of the folder's one of the
     /// chip (custom_config.bin)

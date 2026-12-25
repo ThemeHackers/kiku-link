@@ -48,7 +48,7 @@ pub const CAPACITY: usize = 16;
 pub const LOGGED_UNDERRUNS: u64 = 10;
 
 /// Prefill on top of the controller queue depth at the start (v1:
-/// queue_depth + 3; Developer > Debug may set another), and how far it may
+/// queue_depth + 3; Developer > Stream > LE Audio may set another), and how far it may
 /// grow after underruns (+ 4 more)
 pub const PREFILL_EXTRA: usize = 3;
 /// The most a margin set by hand may be

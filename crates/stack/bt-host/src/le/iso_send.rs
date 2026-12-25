@@ -37,8 +37,8 @@
 //! Depth per CIS: the CIS's share of the controller's ISO buffers
 //! ([`cis_queue_share`]), within what the flush timeout of LE CIS
 //! Established says the controller may hold ([`depth_for_flush`]).
-//! MediaTek controllers keep [`MEDIATEK_QUEUE_DEPTH`] or the Developer >
-//! Debug setting.
+//! MediaTek controllers keep [`MEDIATEK_QUEUE_DEPTH`] or the Adapters >
+//! Developer setting.
 //!
 //! Alignment: SDUs go without a time stamp, so the controller puts each
 //! one in the next event of its CIS. When one CIS's first SDUs (or those
@@ -59,7 +59,7 @@
 //! controller than the others; [`ALIGN_FRAMES_MAX`] at most), which brings
 //! it back in line. Completions less than the rest of a frame apart are
 //! left alone whatever the places say: a controller that reports all CIS
-//! together shows no gap while in line. Developer > Debug turns the
+//! together shows no gap while in line. Developer > Stream > LE Audio turns the
 //! realignment off. Before three consecutive in-line windows, the same
 //! CIS may need a residual correction. If the lag changes sides, allow
 //! one compensating frame and then wait for confirmed recovery.
@@ -138,7 +138,7 @@ pub const MAX_CIS_QUEUE_DEPTH: u8 = 16;
 const MIN_CIS_QUEUE_DEPTH: u8 = 4;
 
 /// SDU sets the CIS sender runs ahead of real time, unless Developer >
-/// Debug set another number ([`lead_sets`])
+/// Stream set another number ([`lead_sets`])
 pub const LEAD_SETS: u64 = 2;
 
 /// The SDU sets the CIS sender runs ahead of real time now
@@ -266,7 +266,7 @@ const CIG_NOT_ACTIVE_RETRY_MS: u32 = 1;
 /// with 12 it played; hci_transport's iso_intr has the rest)
 pub const MEDIATEK_QUEUE_DEPTH: u8 = 12;
 
-/// Developer > Debug: SDUs queued per CIS on a MediaTek controller instead
+/// Adapters > Developer: SDUs queued per CIS on a MediaTek controller instead
 /// of [`MEDIATEK_QUEUE_DEPTH`]; 0: that default
 static DEBUG_DEPTH: AtomicU8 = AtomicU8::new(0);
 /// Whether the open controller is MediaTek's (set after HCI init)
@@ -282,7 +282,7 @@ pub(crate) fn depth_for_controller(mediatek: bool) {
     MEDIATEK.store(mediatek, Ordering::Relaxed);
     let depth = DEBUG_DEPTH.load(Ordering::Relaxed);
     if mediatek && depth > 0 {
-        tracing::info!("LE Audio: Developer > Debug: up to {depth} SDUs queued per CIS");
+        tracing::info!("LE Audio: Adapters > Developer: up to {depth} SDUs queued per CIS");
     }
 }
 
@@ -4469,7 +4469,7 @@ mod tests {
     fn cis_prefill_follows_the_lead_not_the_controller_queue() {
         assert_eq!(prefill_base(MEDIATEK_QUEUE_DEPTH, LEAD_SETS), 2);
         assert_eq!(prefill_base(QUEUE_DEPTH, LEAD_SETS), QUEUE_DEPTH.min(2));
-        // Developer > Debug's "Frames sent ahead"
+        // Developer > Stream > LE Audio's "Frames sent ahead"
         assert_eq!(prefill_base(MEDIATEK_QUEUE_DEPTH, 4), 4);
         assert_eq!(prefill_base(MEDIATEK_QUEUE_DEPTH, 1), 1);
         // Fewer ISO buffers than the lead, or none

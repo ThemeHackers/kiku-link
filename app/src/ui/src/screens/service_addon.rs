@@ -5,7 +5,7 @@
 //! (Windows' own prompt; ui_host::service). Adding the service does not
 //! turn keyboards and mice on: their switch on Tools > Peripherals does that.
 //!
-//! The window reaches the Developer screen only while a core serves it, so
+//! The window reaches the Tools screen only while a core serves it, so
 //! "stopped" and "needs an update" show on the connection screen instead
 //! ([`connection_notice`]), where no developer mode is needed.
 
@@ -201,7 +201,7 @@ pub fn offer_removal(window: AnyWindowHandle, cx: &mut App) {
     .detach();
 }
 
-/// Developer > keyboards and mice: the optional service, by what it gives
+/// Tools > Peripherals: the optional service, by what it gives
 pub struct ServiceRow {
     setup: Entity<ServiceSetup>,
     adding: bool,

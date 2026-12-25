@@ -9,6 +9,7 @@
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
+use gpui_kit::TestSupportExt as _;
 use gpui_kit::component::Disableable as _;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::scroll::ScrollableElement as _;
@@ -686,12 +687,20 @@ impl Adapter {
             .child(div().flex_none().child(states))
             .when_some(use_button, |d, b| d.child(div().flex_none().child(b)));
 
+        // Without a driver box: why the adapter cannot be used, in full and
+        // on a folded card too, as the page leaves its own error out then
+        let refused = health_line(a, false).filter(|_| !offers.adapter_drivers).map(|line| {
+            let banner = ui::banner(BannerKind::Warn, Some(line.text.into()), None, None, None, cx);
+            div().id(key_id("health", id)).test_support().child(banner)
+        });
+
         // Open: the driver box and the firmware box
         let (driver_box, firmware_box) = self.adapter_boxes(snap, a, i, chip_at, true, cx);
         ui::card(cx)
             // The adapter BlueCaster has open
             .when(active, |d| d.border_color(p.accent_fill))
             .child(head)
+            .children(refused)
             .when(!folded, |d| d.when(offers.adapter_drivers, |d| d.child(driver_box)).child(firmware_box))
     }
 

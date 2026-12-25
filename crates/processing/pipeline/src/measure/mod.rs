@@ -1,4 +1,4 @@
-//! Developer > Measurements in the encode threads: what goes to the
+//! Tools > Measurements in the encode threads: what goes to the
 //! headphones (the stream's own source or a test signal, as the capture
 //! delivers it) through the channel options of the "source" signal (swap,
 //! antiphase of the right channel, mono, in that order), and the last

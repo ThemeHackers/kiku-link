@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-/// Developer > Tools > Auracast: BIGs that send slowly while LE links are
+/// Tools > Multi-speaker: BIGs that send slowly while LE links are
 /// up beside them are not set up again
 static KEEP_BIG_WITH_LINKS: AtomicBool = AtomicBool::new(false);
 
@@ -24,7 +24,7 @@ pub fn keep_big_with_links() -> bool {
     KEEP_BIG_WITH_LINKS.load(Ordering::Acquire)
 }
 
-/// Developer > Tools > Auracast: interleaved BIS packing
+/// Tools > Multi-speaker: interleaved BIS packing
 static BIG_INTERLEAVED: AtomicBool = AtomicBool::new(false);
 
 /// A broadcast is on air (from "Auracast: broadcasting" to "Auracast:

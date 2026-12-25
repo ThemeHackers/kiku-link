@@ -1,4 +1,4 @@
-//! The decisions behind About, the service add-on (its row on the Developer
+//! The decisions behind About, the service add-on (its row on the Tools
 //! screen and the connection screen's notices) and VB-Audio's cables (the
 //! line, the dialog, the dialog once after an update).
 

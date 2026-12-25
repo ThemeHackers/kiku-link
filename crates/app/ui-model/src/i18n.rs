@@ -376,10 +376,12 @@ mod tests {
         assert!(text("ja", key, true).contains("Windows"));
         assert!(!text("ja", key, false).contains("Windows"));
         // Shift with Shut down does something on Windows only
-        assert!(text("en", "error.firmware_load_failed", true).contains("Shift"));
-        for (code, _) in LANGUAGES {
-            let other = text(code, "error.firmware_load_failed", false);
-            assert!(!["Shift", "Umschalt", "Mayús", "Maj "].iter().any(|k| other.contains(k)), "{code}");
+        for key in WINDOWS_ADVICE {
+            assert!(text("en", key, true).contains("Shift"), "{key}");
+            for (code, _) in LANGUAGES {
+                let other = text(code, key, false);
+                assert!(!["Shift", "Umschalt", "Mayús", "Maj "].iter().any(|k| other.contains(k)), "{code}: {key}");
+            }
         }
         // One text for every system
         for windows in [true, false] {
@@ -399,7 +401,7 @@ mod tests {
 
     /// Texts with steps for Windows only that do not name it: Shift with Shut
     /// down skips its fast startup
-    const WINDOWS_ADVICE: [&str; 1] = ["error.firmware_load_failed"];
+    const WINDOWS_ADVICE: [&str; 2] = ["error.firmware_load_failed", "error.btstack_no_answer"];
 
     /// The suffix is the lookup's: a key that ends in it for another reason
     /// would replace the text of the key before it

@@ -1,4 +1,4 @@
-//! Developer > Tools > A2DP sink: the PC as a Bluetooth speaker for a phone
+//! Tools > A2DP sink: the PC as a Bluetooth speaker for a phone
 //! or another PC (sink.start / sink.stop; the core's crate::sink). One
 //! switch turns it on, the output it plays to, what is connected and the
 //! stream's figures (Snapshot.sink, about once a second while on). While a

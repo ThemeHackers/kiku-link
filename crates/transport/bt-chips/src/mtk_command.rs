@@ -1,7 +1,7 @@
 //! The vendor command a MediaTek controller needs before it sends LE Audio
 //! ([`ISO_SETUP`]). The host stacks send it after each HCI init.
 //!
-//! Developer > Debug: one HCI command typed in as hex, sent once after HCI
+//! Adapters > Developer: one HCI command typed in as hex, sent once after HCI
 //! init in place of it (issue #86: trying a vendor command whose effect is
 //! not documented); its answer is logged. Whether an HCI Reset undoes it is
 //! not known: taking it out and a reboot (or replugging) is the way back.

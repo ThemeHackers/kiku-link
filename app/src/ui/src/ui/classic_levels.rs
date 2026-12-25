@@ -1,4 +1,4 @@
-//! Developer > Multi-speaker, classic surround: the four speakers' volumes
+//! Tools > Multi-speaker, classic surround: the four speakers' volumes
 //! and the delay between the fronts and the rear, as vertical sliders (FL,
 //! FR with a link between them, the delay, RL, RR linked the same way), and
 //! the pairs' mono and mute. The volumes are the speakers' own

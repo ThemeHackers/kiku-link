@@ -709,7 +709,7 @@ pub fn configure(config: &mut HostConfig, transport: &mut TransportConfig, setti
             // own driver package, by its content, only when the firmware
             // folder has no usable file (a working folder setup stays).
             // Proven on the RTL8761B only: the others in developer mode
-            // (Developer > Features), else the folder or the download offer
+            // (Adapters > Developer), else the folder or the download offer
             if config.realtek_firmware_file.is_none()
                 && settings.realtek_package_patch(fw)
                 && chips::firmware_file_state(&crate::paths::firmware_dir(config_dir).join(format!("{fw}.bin")))

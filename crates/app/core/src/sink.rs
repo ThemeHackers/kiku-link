@@ -379,6 +379,8 @@ fn spawn_decode(
         stream: None,
         generation: None,
         next_open: Instant::now(),
+        next_report: Instant::now(),
+        unreported: false,
         window: Window::default(),
         remote_named: None,
         pcm: Vec::new(),
@@ -429,6 +431,9 @@ struct Decode {
     /// The configuration `stream` was made for
     generation: Option<u32>,
     next_open: Instant,
+    next_report: Instant,
+    /// Packets came since the last report
+    unreported: bool,
     window: Window,
     /// The device whose name was asked for
     remote_named: Option<[u8; 6]>,
@@ -438,17 +443,12 @@ struct Decode {
 
 impl Decode {
     fn run(&mut self) {
-        let mut next_report = Instant::now();
         loop {
             if self.stop.load(Ordering::Acquire) {
                 break;
             }
-            match self.rx.recv_timeout(Duration::from_millis(50)) {
-                Ok(packet) => self.on_packet(packet),
-                Err(RecvTimeoutError::Timeout) => {}
-                // The stack ended (the tool was turned off, or the stack
-                // stopped)
-                Err(RecvTimeoutError::Disconnected) => break,
+            if !self.take_packet() {
+                break;
             }
             if self.reopen.swap(false, Ordering::AcqRel)
                 && let Some(s) = self.stream.as_mut()
@@ -456,10 +456,7 @@ impl Decode {
                 s.channel = None;
                 self.next_open = Instant::now();
             }
-            if Instant::now() >= next_report {
-                next_report = Instant::now() + REPORT_EVERY;
-                self.report();
-            }
+            self.report_if_due();
         }
         if let Some(s) = self.stream.take()
             && let Some(ch) = s.channel
@@ -471,7 +468,34 @@ impl Decode {
         let _ = self.events.send(ServiceEvent::Sink);
     }
 
+    /// Decodes the next packet, or waits for one a moment; false when the
+    /// stack ended (the tool was turned off, or the stack stopped)
+    fn take_packet(&mut self) -> bool {
+        // Read before the queue: once it says so, every packet is in there
+        let stopped = !self.shared.state().streaming;
+        match self.rx.recv_timeout(Duration::from_millis(50)) {
+            Ok(packet) => self.on_packet(packet),
+            Err(RecvTimeoutError::Timeout) => {
+                // The stream's final counts at once, not up to a second later
+                let streaming = || self.report.lock().unwrap_or_else(|e| e.into_inner()).streaming;
+                if stopped && (self.unreported || streaming()) {
+                    self.next_report = Instant::now();
+                }
+            }
+            Err(RecvTimeoutError::Disconnected) => return false,
+        }
+        true
+    }
+
+    fn report_if_due(&mut self) {
+        if Instant::now() >= self.next_report {
+            self.next_report = Instant::now() + REPORT_EVERY;
+            self.report();
+        }
+    }
+
     fn on_packet(&mut self, packet: SinkPacket) {
+        self.unreported = true;
         if self.generation != Some(packet.generation) {
             self.configure(packet.generation);
         }
@@ -560,6 +584,7 @@ impl Decode {
 
     /// The state for the UI
     fn report(&mut self) {
+        self.unreported = false;
         let state = self.shared.state();
         // The device's name, once per device: a name request on a thread of
         // its own (it may take seconds), never logged
@@ -638,5 +663,74 @@ fn open_channel(wav: Option<&std::path::Path>, output: &Mutex<String>, format: &
             tracing::warn!("A2DP sink: the output did not open ({e})");
             None
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Whoever reads the state after a stream reads all of its packets, also
+    /// those since the last report of the running stream
+    #[test]
+    fn a_stream_that_stops_is_reported_with_its_final_counts() {
+        let shared = Arc::new(SinkShared::default());
+        shared.update(|s| s.streaming = true);
+        let report = Arc::new(Mutex::new(ipc::SinkState::default()));
+        let (packets, rx) = mpsc::sync_channel(QUEUE_PACKETS);
+        let (events, _events) = mpsc::channel();
+        let format = a2dp_sink::stream_format(CodecKind::Sbc, &[0x21, 0x15, 2, 53]).expect("SBC");
+        let decoder = Decoder::new(&format).expect("a decoder");
+        let mut decode = Decode {
+            host: None,
+            names: Names::Stack,
+            adapter: String::new(),
+            shared: shared.clone(),
+            rx,
+            stop: Arc::default(),
+            report: report.clone(),
+            events,
+            wav: None,
+            output: Arc::default(),
+            reopen: Arc::default(),
+            stream: Some(Stream { decoder, channel: None, format }),
+            generation: Some(0),
+            next_open: Instant::now(),
+            next_report: Instant::now(),
+            unreported: false,
+            window: Window::default(),
+            remote_named: None,
+            pcm: Vec::new(),
+            bytes: Vec::new(),
+        };
+        let mut step = |due: bool| {
+            if due {
+                decode.next_report = Instant::now();
+            }
+            assert!(decode.take_packet());
+            decode.report_if_due();
+            // The next regular report is too far away to matter
+            decode.next_report = Instant::now() + Duration::from_secs(3600);
+            let r = report.lock().unwrap();
+            (r.streaming, r.packets)
+        };
+        let send = || packets.send(SinkPacket { generation: 0, data: Vec::new() }).expect("room");
+        send();
+        assert_eq!(step(true), (true, 1));
+        send();
+        send();
+        shared.update(|s| s.streaming = false);
+        assert_eq!(step(false), (true, 1));
+        assert_eq!(step(false), (true, 1), "the queue was not empty yet");
+        assert_eq!(step(false), (false, 3));
+        // A regular report between the stop and the last packet
+        shared.update(|s| s.streaming = true);
+        assert_eq!(step(true), (true, 3));
+        send();
+        send();
+        shared.update(|s| s.streaming = false);
+        assert_eq!(step(true), (false, 4));
+        assert_eq!(step(false), (false, 4));
+        assert_eq!(step(false), (false, 5));
     }
 }

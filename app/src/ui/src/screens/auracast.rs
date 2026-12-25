@@ -1,4 +1,4 @@
-//! Auracast (Developer screen): broadcasts the test tone, the system audio,
+//! Auracast (Tools > Multi-speaker): broadcasts the test tone, the system audio,
 //! an output device's sound or a recording device to every receiver nearby
 //! that joins (stream.start_broadcast; the core refuses it while developer
 //! mode is off), at a volume of its own (the stream's, which can follow the
