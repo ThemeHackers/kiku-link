@@ -102,17 +102,33 @@ async function collectInventory() {
   return items;
 }
 
+const SAFE_KEY_RE = /^[A-Za-z0-9._\-\/+]+$/;
+const SAFE_HEADER_RE = /^[A-Za-z0-9._\-\/,;=+ ]+$/;
+
+function quoteWinArg(value) {
+  return process.platform === "win32" ? `"${value}"` : value;
+}
+
 async function uploadWithWrangler(key, filePath, contentType, cacheControl) {
+  if (!SAFE_KEY_RE.test(key) || key.includes("..")) {
+    throw new Error(`Unsafe object key: ${key}`);
+  }
+  if (!SAFE_HEADER_RE.test(contentType) || !SAFE_HEADER_RE.test(cacheControl)) {
+    throw new Error(`Unsafe header metadata for ${key}`);
+  }
+  if (filePath.includes('"')) {
+    throw new Error(`Unsafe file path: ${filePath}`);
+  }
   execFileSync(
     process.platform === "win32" ? "npx.cmd" : "npx",
     [
-      "wrangler", "r2", "object", "put", `${bucket}/${key}`,
-      "--file", filePath,
-      "--content-type", contentType,
-      "--cache-control", cacheControl,
+      "wrangler", "r2", "object", "put", quoteWinArg(`${bucket}/${key}`),
+      "--file", quoteWinArg(filePath),
+      "--content-type", quoteWinArg(contentType),
+      "--cache-control", quoteWinArg(cacheControl),
       "--remote",
     ],
-    { stdio: "inherit" },
+    { stdio: "inherit", shell: process.platform === "win32" },
   );
 }
 
