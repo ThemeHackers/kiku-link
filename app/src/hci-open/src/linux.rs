@@ -24,7 +24,7 @@ const VIRTUAL_NODE: &str = "/dev/vhci";
 pub fn main() -> ExitCode {
     let stdin = std::io::stdin();
     if !matches!(socket_domain(&stdin), Ok(AddressFamily::UNIX)) {
-        eprintln!("bluecaster-hci-open is started by KikuLink.");
+        eprintln!("kikulink-hci-open is started by KikuLink.");
         return ExitCode::FAILURE;
     }
     let arguments: Vec<String> = std::env::args_os().skip(1).map(|a| a.to_string_lossy().into_owned()).collect();

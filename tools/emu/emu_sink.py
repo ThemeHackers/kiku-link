@@ -114,7 +114,7 @@ def strip_names(eir):
 
 
 class RustControllerHost(Host):
-    """The sink's host on a controller of bluecaster-emu (--rust-controller),
+    """The sink's host on a controller of kikulink-emu (--rust-controller),
     which has no LE yet: Bumble sends some LE commands all the same."""
 
     LE_COMMANDS = 0x08  # opcode group
@@ -148,7 +148,7 @@ async def refuse_first_page(control_port, page):
         while True:
             message = json.loads(await reader.readline())
             if message.get('ok') is False:
-                raise RuntimeError(f"bluecaster-emu: {message['error']}")
+                raise RuntimeError(f"kikulink-emu: {message['error']}")
             if wanted(message):
                 return
 
@@ -2527,10 +2527,10 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument('--port', type=int, default=9001, help='TCP port for KikuLink (H4)')
     parser.add_argument('--rust-controller', type=int, metavar='PORT',
-                        help='use the bluecaster-emu controller at this TCP port instead of Bumble\'s (classic only: '
+                        help='use the kikulink-emu controller at this TCP port instead of Bumble\'s (classic only: '
                              'the cases of stack_smoke.py)')
     parser.add_argument('--rust-control', type=int, metavar='PORT',
-                        help='with --rust-controller: the control channel of bluecaster-emu')
+                        help='with --rust-controller: the control channel of kikulink-emu')
     parser.add_argument('--capture', help='PacketLogger capture of the sink HCI traffic')
     parser.add_argument('--phone', metavar='REPLAY',
                         help='a phone streaming this replay (emu_phone.py) to the A2DP sink tool of KikuLink')

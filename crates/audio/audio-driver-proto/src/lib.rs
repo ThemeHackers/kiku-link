@@ -1,4 +1,4 @@
-//! What BlueCaster's virtual audio device (`BlueCasterAudio`, a KMDF and
+//! What KikuLink's virtual audio device (`KikuLinkAudio`, a KMDF and
 //! ACX driver) and the app say to each other. Shared by both sides, so
 //! `no_std` and free of dependencies.
 //!
@@ -42,10 +42,10 @@ pub use status::Status;
 // ---- Names ----
 
 /// The driver's service name (what the INF installs)
-pub const SERVICE_NAME: &str = "BlueCasterAudio";
+pub const SERVICE_NAME: &str = "KikuLinkAudio";
 
 /// The hardware ID of every cable's device
-pub const HARDWARE_ID: &str = r"ROOT\BlueCasterAudio";
+pub const HARDWARE_ID: &str = r"ROOT\KikuLinkAudio";
 
 /// The interface of the private device, as GUID fields:
 /// {8D0C6C0E-3B0F-4B8E-9C0B-6C7E5A1F4D23}
@@ -74,7 +74,7 @@ pub const ALL_CAPABILITIES: u64 = CAP_READ | CAP_STATUS;
 /// Why the app refuses a driver
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mismatch {
-    /// The answer is not a BlueCaster audio driver's (wrong size or magic)
+    /// The answer is not a KikuLink audio driver's (wrong size or magic)
     NotOurs,
     /// Another major version: the driver or the app has to be updated
     Major { driver: u16, app: u16 },
@@ -85,7 +85,7 @@ pub enum Mismatch {
 impl core::fmt::Display for Mismatch {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            Mismatch::NotOurs => f.write_str("the device did not answer as the BlueCaster audio driver"),
+            Mismatch::NotOurs => f.write_str("the device did not answer as the KikuLink audio driver"),
             Mismatch::Major { driver, app } => {
                 write!(f, "audio driver protocol {driver} does not match this app's protocol {app}")
             }

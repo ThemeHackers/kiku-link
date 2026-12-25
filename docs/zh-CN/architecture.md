@@ -148,7 +148,7 @@ KikuLink 自有的协议栈（`bt-stack-host`）使用同一个 USB 传输层。
 
 在这条路径上，适配器仍由内核的蓝牙驱动程序管理，固件也由该驱动程序加载。KikuLink 通过用户信道模式的原始 HCI 套接字与控制器交换 HCI 数据包。在这种模式下，控制器由一个程序独占使用。
 
-- **辅助程序**：打开信道需要 `CAP_NET_ADMIN`。只有 `bluecaster-hci-open` 拥有这项权能。核心启动辅助程序时，把一对套接字的一端作为辅助程序的标准输入。辅助程序关闭控制器，打开信道，放弃权能，把套接字传给核心，然后退出。`hci-open-proto` 定义辅助程序的参数及其给核心的答复。
+- **辅助程序**：打开信道需要 `CAP_NET_ADMIN`。只有 `kikulink-hci-open` 拥有这项权能。核心启动辅助程序时，把一对套接字的一端作为辅助程序的标准输入。辅助程序关闭控制器，打开信道，放弃权能，把套接字传给核心，然后退出。`hci-open-proto` 定义辅助程序的参数及其给核心的答复。
 - **固件**：`bt-stack` 跳过芯片加载程序，因此 Realtek 芯片也能使用。
 - **数据包**：每次读取和写入都传送一个完整的数据包。套接字拒绝数据超过 1023 字节的 ACL 数据包，因此 `bt-engine` 把数据包控制在这个限制以内。
 - **不支持**：语音链路。内核会接受数据包，但不会把数据包发送给适配器。
@@ -259,10 +259,10 @@ flowchart LR
 | `crates/stack` | `bt-engine` | KikuLink 自有协议栈的状态机，不含 I/O、线程和时钟：HCI、ACL 链路、L2CAP、SDP、AVDTP 源端和接收端、AVRCP、RFCOMM、HFP，以及带有 GATT 客户端、配对和 ISO 流功能的 LE |
 | `crates/stack` | `bt-proto` | 为 `bt-engine` 编码和解析蓝牙数据包：HCI、L2CAP、SDP、AVDTP、AVRCP、RFCOMM、HFP、ATT、SMP、RTP。不保存任何状态 |
 | `crates/transport` | `bt-hci` | 协议栈与其 HCI 传输之间的约定：数据包、USB 控制请求、返回协议栈的路径；HCI 捕获（`.pklg`） |
-| `crates/transport` | `hci-transport` | USB 上的 HCI（“H2”），使用 `nusb`（WinUSB、macOS 上的 IOKit、Linux 上的 usbfs）或 KikuLink 自有的 Windows 驱动程序；通过 TCP 连接虚拟控制器（`tools/emu`）的 H4；在 Linux 上，还可通过 `bluecaster-hci-open` 打开的原始套接字收发 HCI。还可以与系统自带的蓝牙协议栈共享适配器（`shared`，实验性） |
+| `crates/transport` | `hci-transport` | USB 上的 HCI（“H2”），使用 `nusb`（WinUSB、macOS 上的 IOKit、Linux 上的 usbfs）或 KikuLink 自有的 Windows 驱动程序；通过 TCP 连接虚拟控制器（`tools/emu`）的 H4；在 Linux 上，还可通过 `kikulink-hci-open` 打开的原始套接字收发 HCI。还可以与系统自带的蓝牙协议栈共享适配器（`shared`，实验性） |
 | `crates/transport` | `bt-chips` | HCI 初始化之前的控制器准备：芯片加载程序（`bringup`）、固件查找、芯片探测和芯片脚本、芯片检测 |
-| `crates/transport` | `hci-socket-sys` | 从内核的蓝牙驱动程序手中接管控制器的 Linux 系统调用：打开套接字、关闭控制器、绑定。只有 `bluecaster-hci-open` 使用 |
-| `crates/transport` | `hci-open-proto` | 核心传给 `bluecaster-hci-open` 的参数，以及辅助程序的答复 |
+| `crates/transport` | `hci-socket-sys` | 从内核的蓝牙驱动程序手中接管控制器的 Linux 系统调用：打开套接字、关闭控制器、绑定。只有 `kikulink-hci-open` 使用 |
+| `crates/transport` | `hci-open-proto` | 核心传给 `kikulink-hci-open` 的参数，以及辅助程序的答复 |
 | `crates/transport` | `driver-proto` | 应用与 KikuLink 自有 USB 驱动程序之间传递的消息 |
 | `crates/transport` | `driver-logic` | KikuLink 自有 USB 驱动程序中无需调用 Windows 就能做出的判断，因此不用驱动程序工具包也能测试。只有该驱动程序使用 |
 | `crates/transport` | `driver-info` | 以纯数据表示 Windows 中有关 USB 适配器及其驱动程序的信息：设备的 ID 和状态、驱动程序包的 INF、Zadig 等工具生成的程序包、已安装的驱动程序。由 `win-sys` 读取，供 `bt-chips` 和核心使用 |
@@ -281,7 +281,7 @@ flowchart LR
 | `app/src` | `kikulink-core-exe`（`app/src/core`） | `kikulink-core.exe`：核心、托盘（`tao` 事件循环上的 `tray-icon`）、IPC 服务器、`--cli` |
 | `app/src` | `kikulink-ui`（`app/src/ui`） | `kikulink.exe`：基于 GPUI（`gpui-kit`）的页面、控件和主题，以及托盘浮出窗口。在 macOS 上有菜单栏图标（`os/macos`），没有浮出窗口；不同系统的代码分别位于 `os/windows` 和 `os/portable` |
 | `app/src` | `kikulink-driver`（`app/src/driver`） | `kikulink-driver.exe`：提升权限运行的辅助程序 |
-| `app/src` | `bluecaster-hci-open`（`app/src/hci-open`） | Linux 上的辅助程序，替核心从内核的蓝牙驱动程序手中接管控制器。共享适配器时，还会打开内核中用于虚拟控制器的设备节点 |
+| `app/src` | `kikulink-hci-open`（`app/src/hci-open`） | Linux 上的辅助程序，替核心从内核的蓝牙驱动程序手中接管控制器。共享适配器时，还会打开内核中用于虚拟控制器的设备节点 |
 
 ## 音频路径与线程 {#audio-path-and-threads}
 

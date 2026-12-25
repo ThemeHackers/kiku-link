@@ -66,11 +66,11 @@ cargo build --release -p kikulink-core-exe -p kikulink-driver -p kikulink-ui
 
 ## Збирання в Linux {#linux}
 
-У Linux можна зібрати програму командного рядка `kikulink-core` та її допоміжну програму `bluecaster-hci-open`. Версії з вікном для Linux немає. В Ubuntu 24.04 або Debian установіть потрібні пакети, потім запустіть збирання:
+У Linux можна зібрати програму командного рядка `kikulink-core` та її допоміжну програму `kikulink-hci-open`. Версії з вікном для Linux немає. В Ubuntu 24.04 або Debian установіть потрібні пакети, потім запустіть збирання:
 
 ```bash
 sudo apt install build-essential cmake pkg-config libpipewire-0.3-dev libclang-dev
-cargo build --release -p kikulink-core-exe -p bluecaster-hci-open
+cargo build --release -p kikulink-core-exe -p kikulink-hci-open
 ```
 
 Тестам, які захоплюють звук, потрібні також пакети `pipewire`, `pipewire-bin` і `wireplumber`. Тести працюють у власному сеансі PipeWire, окремому від сеансу робочого столу:
@@ -117,7 +117,7 @@ KikuLink/
 │   │   ├── core/           kikulink-core.exe: resident core, tray, IPC server, --cli
 │   │   ├── ui/             kikulink.exe: the window and the tray flyout (GPUI)
 │   │   ├── driver/         kikulink-driver.exe: WinUSB assign / restore (elevated)
-│   │   └── hci-open/       bluecaster-hci-open: takes over a controller from the kernel (Linux)
+│   │   └── hci-open/       kikulink-hci-open: takes over a controller from the kernel (Linux)
 │   ├── lang/               Localization (en.json is the source; tools/check_lang.py checks the others)
 │   └── resources/          Icon and manifest
 ├── crates/                 Libraries, one folder per layer
@@ -134,7 +134,7 @@ KikuLink/
 ├── Cargo.toml              Cargo workspace
 ├── drivers/                KikuLink's own Windows drivers, in development, each a separate workspace
 │   ├── kikulink-usb/     USB driver for the Bluetooth adapter
-│   └── bluecaster-audio/   Virtual audio cable
+│   └── kikulink-audio/   Virtual audio cable
 ├── installer/              Release script, Inno Setup script, updater notes (installer/README.md)
 ├── packaging/              Linux: udev rule and scripts for adapter access; macOS: app bundle script
 ├── compat/                 MSVC compatibility headers for the AOSP code
@@ -149,9 +149,9 @@ KikuLink/
 │   └── ssc-enc/            SSC encoder (Samsung Scalable Codec)
 └── tools/
     ├── a2dp_decode/        kikulink_decode: checks / decodes the media stream in an HCI capture (.pklg)
-    ├── bluecaster-emu/     Virtual Bluetooth adapters for tests without hardware
-    ├── bluecaster-emu-test/ Test runner that replaces emu/run_test.py step by step
-    ├── bt-virtual-controller/ Virtual Bluetooth controllers, the library behind bluecaster-emu
+    ├── kikulink-emu/     Virtual Bluetooth adapters for tests without hardware
+    ├── kikulink-emu-test/ Test runner that replaces emu/run_test.py step by step
+    ├── bt-virtual-controller/ Virtual Bluetooth controllers, the library behind kikulink-emu
     ├── emu/                End-to-end test against a virtual Bluetooth sink (Python)
     ├── linux_sink/         kikulink_sink: measuring A2DP receiver on Linux (Python, Bumble)
     ├── nrf5340-hci/        Firmware that turns an nRF5340 DK into an adapter for Auracast
@@ -269,7 +269,7 @@ flowchart LR
 | `--max-packet <bytes>` | Передається KikuLink (максимальний розмір медіапакета, див. [Використання](usage)) |
 | `--kikulink <exe>` | Ядро для перевірки (за замовчуванням `target/release/kikulink-core.exe`) |
 | `--decoder <exe>` | Інструмент декодування (за замовчуванням `<build-dir>/a2dp_decode/<config>/kikulink_decode.exe`) |
-| `--rust-controller <program>` | Виконати випадки на віртуальних адаптерах указаного `bluecaster-emu` замість адаптерів Bumble (лише деякі випадки; список виводить `-h`) |
+| `--rust-controller <program>` | Виконати випадки на віртуальних адаптерах указаного `kikulink-emu` замість адаптерів Bumble (лише деякі випадки; список виводить `-h`) |
 | `--build-dir <dir>`, `--config <cfg>` | Де зібрано інструмент декодування (за замовчуванням `build`, `Release`) |
 | `--base-port <port>` | Перший порт TCP (за замовчуванням 9101; випадки LE Audio використовують +100); змініть його, щоб запускати кілька тестів одночасно |
 | `--out <dir>` | Вихідна папка (за замовчуванням `tools/emu/out`) |

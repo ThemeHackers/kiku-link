@@ -312,7 +312,7 @@ KikuLink 使用适配器期间，系统自带的蓝牙无法使用该适配器�
 1. 构建 KikuLink 及其辅助程序：
 
    ```bash
-   cargo build --release -p kikulink-core-exe -p bluecaster-hci-open
+   cargo build --release -p kikulink-core-exe -p kikulink-hci-open
    ```
 
 2. 安装辅助程序。脚本需要 `setcap`（在 Debian 和 Ubuntu 上是 `libcap2-bin` 软件包，在 Fedora 上是 `libcap`）。
@@ -339,7 +339,7 @@ KikuLink 使用适配器期间，系统自带的蓝牙无法使用该适配器�
 1. 安装源代码文件夹中的 udev 规则：
 
    ```bash
-   sudo cp packaging/linux/60-bluecaster.rules /etc/udev/rules.d/
+   sudo cp packaging/linux/60-kikulink.rules /etc/udev/rules.d/
    sudo udevadm control --reload
    ```
 

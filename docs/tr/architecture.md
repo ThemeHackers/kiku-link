@@ -148,7 +148,7 @@ KikuLink'ın kendi yığını (`bt-stack-host`) aynı USB aktarımını kullanı
 
 Bu yolda bağdaştırıcı Linux çekirdeğinin Bluetooth sürücüsünde kalır ve üretici yazılımını bu sürücü yükler. KikuLink, denetleyiciyle HCI paketlerini kullanıcı kanalı modundaki ham bir HCI yuvası üzerinden alıp verir. Bu mod, denetleyiciyi tek bir programın özel kullanımına verir.
 
-- **Yardımcı program**: Kanalı açmak için `CAP_NET_ADMIN` yetkisi gerekir. Bu yetki yalnızca `bluecaster-hci-open` programında vardır. KikuLink çekirdeği, yardımcı programı bir yuva çiftinin bir ucunu standart girişi olarak vererek başlatır. Yardımcı program denetleyiciyi kapatır, kanalı açar, yetkiyi bırakır, yuvayı KikuLink çekirdeğine aktarır ve çıkar. `hci-open-proto`, yardımcı programın bağımsız değişkenlerini ve KikuLink çekirdeğine verdiği yanıtları tanımlar.
+- **Yardımcı program**: Kanalı açmak için `CAP_NET_ADMIN` yetkisi gerekir. Bu yetki yalnızca `kikulink-hci-open` programında vardır. KikuLink çekirdeği, yardımcı programı bir yuva çiftinin bir ucunu standart girişi olarak vererek başlatır. Yardımcı program denetleyiciyi kapatır, kanalı açar, yetkiyi bırakır, yuvayı KikuLink çekirdeğine aktarır ve çıkar. `hci-open-proto`, yardımcı programın bağımsız değişkenlerini ve KikuLink çekirdeğine verdiği yanıtları tanımlar.
 - **Üretici yazılımı**: `bt-stack` yonga yükleyicilerini atlar, bu nedenle Realtek yongaları da çalışır.
 - **Paketler**: Her okuma ve her yazma tam bir paket taşır. Yuva, 1023 bayttan fazla veri içeren ACL paketlerini reddeder. Bu nedenle `bt-engine` paketleri bu sınırın içinde tutar.
 - **Desteklenmeyen**: Ses bağlantıları. Linux çekirdeği paketleri kabul eder ama bağdaştırıcıya göndermez.
@@ -259,10 +259,10 @@ Diğer crate'ler, işletim sisteminden gerekenleri bir hook veya trait aracılı
 | `crates/stack` | `bt-engine` | KikuLink'ın kendi yığınının G/Ç, iş parçacığı ve saat içermeyen durum makineleri: HCI, ACL bağlantıları, L2CAP, SDP, AVDTP kaynağı ve alıcısı, AVRCP, RFCOMM, HFP ve GATT istemcisi, eşleştirme ve ISO akışlarını içeren LE |
 | `crates/stack` | `bt-proto` | `bt-engine` için Bluetooth paketlerini oluşturur ve ayrıştırır: HCI, L2CAP, SDP, AVDTP, AVRCP, RFCOMM, HFP, ATT, SMP, RTP. Durum tutmaz |
 | `crates/transport` | `bt-hci` | Yığın ile HCI aktarımları arasındaki sözleşme: paketler, USB denetim istekleri, yığına dönüş yolu; HCI yakalama (`.pklg`) |
-| `crates/transport` | `hci-transport` | `nusb` ile (WinUSB, macOS'ta IOKit, Linux'ta usbfs) veya KikuLink'ın kendi Windows sürücüsü üzerinden USB HCI ("H2"), sanal bir denetleyiciye (`tools/emu`) TCP üzerinden H4 ve Linux'ta `bluecaster-hci-open` programının açtığı ham yuva üzerinden HCI. Ayrıca bir bağdaştırıcıyı sistemin kendi Bluetooth yığınıyla paylaşır (`shared`, deneysel) |
+| `crates/transport` | `hci-transport` | `nusb` ile (WinUSB, macOS'ta IOKit, Linux'ta usbfs) veya KikuLink'ın kendi Windows sürücüsü üzerinden USB HCI ("H2"), sanal bir denetleyiciye (`tools/emu`) TCP üzerinden H4 ve Linux'ta `kikulink-hci-open` programının açtığı ham yuva üzerinden HCI. Ayrıca bir bağdaştırıcıyı sistemin kendi Bluetooth yığınıyla paylaşır (`shared`, deneysel) |
 | `crates/transport` | `bt-chips` | HCI başlatmasından önce denetleyiciyi hazırlama: yonga yükleyicileri (`bringup`), üretici yazılımı arama, yonga yoklaması ve yonga betikleri, yonga algılama |
-| `crates/transport` | `hci-socket-sys` | Bir denetleyiciyi Linux çekirdeğinin Bluetooth sürücüsünden devralan Linux sistem çağrıları: yuvayı açma, denetleyiciyi kapatma, bağlama (bind). Yalnızca `bluecaster-hci-open` kullanır |
-| `crates/transport` | `hci-open-proto` | KikuLink çekirdeğinin `bluecaster-hci-open` programına verdiği bağımsız değişkenler ve yardımcı programın yanıtları |
+| `crates/transport` | `hci-socket-sys` | Bir denetleyiciyi Linux çekirdeğinin Bluetooth sürücüsünden devralan Linux sistem çağrıları: yuvayı açma, denetleyiciyi kapatma, bağlama (bind). Yalnızca `kikulink-hci-open` kullanır |
+| `crates/transport` | `hci-open-proto` | KikuLink çekirdeğinin `kikulink-hci-open` programına verdiği bağımsız değişkenler ve yardımcı programın yanıtları |
 | `crates/transport` | `driver-proto` | Uygulama ile KikuLink'ın kendi USB sürücüsü arasındaki iletiler |
 | `crates/transport` | `driver-logic` | KikuLink'ın kendi USB sürücüsünün Windows'u çağırmadan verdiği kararlar. Böylece bu kararlar sürücü geliştirme seti olmadan test edilebilir. Yalnızca sürücü kullanır |
 | `crates/transport` | `driver-info` | Windows'un bir USB bağdaştırıcısı ve sürücüsü hakkında bildikleri, düz veri olarak: kimlikleri ve durumuyla aygıt, sürücü paketlerinin INF dosyaları, Zadig gibi araçların oluşturduğu paketler, yüklü sürücü. `win-sys` bu verileri okur, `bt-chips` ve çekirdek kullanır |
@@ -281,7 +281,7 @@ Diğer crate'ler, işletim sisteminden gerekenleri bir hook veya trait aracılı
 | `app/src` | `kikulink-core-exe` (`app/src/core`) | `kikulink-core.exe`: çekirdek, bildirim alanı (`tao` olay döngüsü üzerinde `tray-icon`), IPC sunucusu, `--cli` |
 | `app/src` | `kikulink-ui` (`app/src/ui`) | `kikulink.exe`: GPUI (`gpui-kit`) üzerine kurulu ekranlar, denetimler ve tema, ayrıca bildirim alanı açılır paneli. macOS'ta menü çubuğunda bir simge (`os/macos`) vardır, açılır panel yoktur. Farklı olan kod `os/windows` ve `os/portable` içindedir |
 | `app/src` | `kikulink-driver` (`app/src/driver`) | `kikulink-driver.exe`: yönetici haklarıyla çalışan yardımcı program |
-| `app/src` | `bluecaster-hci-open` (`app/src/hci-open`) | KikuLink çekirdeği için bir denetleyiciyi Linux çekirdeğinin Bluetooth sürücüsünden devralan Linux yardımcı programı. Bağdaştırıcı paylaşılırken Linux çekirdeğinin sanal denetleyicilere yönelik aygıt düğümünü de açar |
+| `app/src` | `kikulink-hci-open` (`app/src/hci-open`) | KikuLink çekirdeği için bir denetleyiciyi Linux çekirdeğinin Bluetooth sürücüsünden devralan Linux yardımcı programı. Bağdaştırıcı paylaşılırken Linux çekirdeğinin sanal denetleyicilere yönelik aygıt düğümünü de açar |
 
 ## Ses yolu ve iş parçacıkları {#audio-path-and-threads}
 

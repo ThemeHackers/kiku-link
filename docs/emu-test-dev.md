@@ -7,7 +7,7 @@ english_only: true
 
 # The emulator test runner (developer note)
 
-`bluecaster-emu-test` runs KikuLink against emulated Bluetooth devices, then
+`kikulink-emu-test` runs KikuLink against emulated Bluetooth devices, then
 checks what KikuLink sent and what the device received. It is written in Rust
 and will replace `tools/emu/run_test.py` suite by suite. Until then, both exist.
 
@@ -16,17 +16,17 @@ and will replace `tools/emu/run_test.py` suite by suite. Until then, both exist.
 Build KikuLink, the virtual adapters and the runner:
 
 ```
-cargo build --release -p kikulink-core-exe -p bluecaster-emu -p bluecaster-emu-peer -p bluecaster-emu-test
+cargo build --release -p kikulink-core-exe -p kikulink-emu -p kikulink-emu-peer -p kikulink-emu-test
 ```
 
 Then run some cases:
 
 ```
-target/release/bluecaster-emu-test --list              # every case, by suite
-target/release/bluecaster-emu-test "b2b/*"             # no Python needed
-target/release/bluecaster-emu-test sbc aac "huawei-*"
-target/release/bluecaster-emu-test "codecs/*" --jobs 8
-target/release/bluecaster-emu-test "peer/*" --kikulink target/debug/kikulink-core
+target/release/kikulink-emu-test --list              # every case, by suite
+target/release/kikulink-emu-test "b2b/*"             # no Python needed
+target/release/kikulink-emu-test sbc aac "huawei-*"
+target/release/kikulink-emu-test "codecs/*" --jobs 8
+target/release/kikulink-emu-test "peer/*" --kikulink target/debug/kikulink-core
 ```
 
 `--help` lists the options. On Windows, add `.exe` to the path after
@@ -34,13 +34,13 @@ target/release/bluecaster-emu-test "peer/*" --kikulink target/debug/kikulink-cor
 
 | Suite | Needs |
 |---|---|
-| `b2b` | `bluecaster-emu` |
+| `b2b` | `kikulink-emu` |
 | `codecs` | The Python environment and `kikulink_decode` (see [Building](building.md)) |
-| `peer` | `bluecaster-emu`, `bluecaster-emu-peer`, and a debug build of `kikulink-core` for most cases. `share-audio` and `share-classic-audio` also need the Python environment. |
-| `hid` | `bluecaster-emu`, `bluecaster-emu-peer` and Windows. The two `-helper` cases need a debug build. |
+| `peer` | `kikulink-emu`, `kikulink-emu-peer`, and a debug build of `kikulink-core` for most cases. `share-audio` and `share-classic-audio` also need the Python environment. |
+| `hid` | `kikulink-emu`, `kikulink-emu-peer` and Windows. The two `-helper` cases need a debug build. |
 
-The runner looks for `kikulink-core`, `bluecaster-emu` and
-`bluecaster-emu-peer` in its own folder
+The runner looks for `kikulink-core`, `kikulink-emu` and
+`kikulink-emu-peer` in its own folder
 first, then in `target/release`. In a git worktree without `tools/emu/.venv`,
 set `KIKULINK_EMU_VENV` to an existing environment.
 
@@ -63,7 +63,7 @@ the result names the program. `run_test.py` does not check this.
 ## Adding a case
 
 Until `run_test.py` is gone, add codec cases to both programs: to its tables, and
-to `tools/bluecaster-emu-test/src/suites/codec_table.rs`. The test
+to `tools/kikulink-emu-test/src/suites/codec_table.rs`. The test
 `python_table.rs` compares the two and lists every difference.
 
 Other cases are `Case` values (`src/case.rs`). Each one defines the programs to
@@ -76,7 +76,7 @@ Bluetooth stack. One more test breaks real cases:
 
 ```
 KIKULINK_EMU_TEST_ARGS="--kikulink PATH --controllers PATH --decoder PATH" \
-    cargo test -p bluecaster-emu-test --test broken_cases -- --ignored --nocapture
+    cargo test -p kikulink-emu-test --test broken_cases -- --ignored --nocapture
 ```
 
 ## Porting status
@@ -84,12 +84,12 @@ KIKULINK_EMU_TEST_ARGS="--kikulink PATH --controllers PATH --decoder PATH" \
 | `run_test.py` | Cases | In the runner | Devices |
 |---|---|---|---|
 | Default (`--codecs`) | 199 | 197, suite `codecs` | Python (`emu_sink.py`) |
-| `--sink b2b-*` | 3 | 3, suite `b2b` | `bluecaster-emu` and a second KikuLink, no Python |
+| `--sink b2b-*` | 3 | 3, suite `b2b` | `kikulink-emu` and a second KikuLink, no Python |
 | Other `--sink` cases | 32 | – | |
-| `--peer` | 13 | 12, suite `peer` | `bluecaster-emu-peer`. The headset of two cases is still Python (`emu_sink.py`). |
+| `--peer` | 13 | 12, suite `peer` | `kikulink-emu-peer`. The headset of two cases is still Python (`emu_sink.py`). |
 | `--le-audio` | 73 | – | |
 | `--link` | 40 | – | |
-| `--hid` | 25 | 25, suite `hid` | `bluecaster-emu-peer`, no Python |
+| `--hid` | 25 | 25, suite `hid` | `kikulink-emu-peer`, no Python |
 | `--auracast` | 16 | – | |
 | `--voice` | 13 | – | |
 | `--multi` | 13 | – | |
@@ -99,7 +99,7 @@ KIKULINK_EMU_TEST_ARGS="--kikulink PATH --controllers PATH --decoder PATH" \
 
 The thirteenth case of `--peer`, `peer-unit`, runs the unit tests of the Python
 peer. For the Rust peer, run
-`cargo test -p bluecaster-emu-peer -p bluecaster-emu-host`. `peer-gamepad` exists
+`cargo test -p kikulink-emu-peer -p kikulink-emu-host`. `peer-gamepad` exists
 only in the runner.
 
 `--python-peer` runs the `peer` cases with `debug_peer.py`, so you can compare
@@ -112,7 +112,7 @@ Once the suites `peer` and `hid` are green in CI, `peer_tests.py` and
 `--hid` and `--peer` in `run_test.py` at the same time, and the CI step that runs
 `run_test.py --peer`.
 
-`debug_peer.py` stays until `bluecaster-emu-peer` can open a real adapter, or
+`debug_peer.py` stays until `kikulink-emu-peer` can open a real adapter, or
 until nobody needs that. Then remove it together with:
 
 - The files it uses: `peer/*.py`, `emu_hid.py`, `emu_hid_le.py` and

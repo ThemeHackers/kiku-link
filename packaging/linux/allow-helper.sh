@@ -3,7 +3,7 @@
 # gives the helper the one privilege it needs, to open a Bluetooth adapter
 # through the system's driver.
 #
-#   allow-helper.sh [--share] [bluecaster-hci-open]
+#   allow-helper.sh [--share] [kikulink-hci-open]
 #
 # --share also lets it share the adapter with the system, which takes a
 # second privilege: to open /dev/vhci, which belongs to root. With it, every
@@ -11,7 +11,7 @@
 # through one a keyboard. Packages must not use it: it is for the user to
 # decide (docs/shared-radio-dev.md).
 #
-# The packages install it as /usr/libexec/kikulink/bluecaster-hci-open,
+# The packages install it as /usr/libexec/kikulink/kikulink-hci-open,
 # owned by root and not writable by anyone else. The privilege belongs to
 # that very file: any copy or update of it is without one, so this must run
 # after every update.
@@ -26,7 +26,7 @@ if [ "${1:-}" = --share ]; then
     privileges=cap_net_admin,cap_dac_override
     shift
 fi
-helper=${1:-/usr/libexec/kikulink/bluecaster-hci-open}
+helper=${1:-/usr/libexec/kikulink/kikulink-hci-open}
 if ! command -v setcap >/dev/null 2>&1; then
     # Debian and Ubuntu: libcap2-bin. Fedora and openSUSE: libcap, libcap-progs
     echo "KikuLink: setcap is missing, so Bluetooth adapters cannot be used through the system's driver." >&2

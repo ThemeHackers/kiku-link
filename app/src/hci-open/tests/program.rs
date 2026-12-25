@@ -9,7 +9,7 @@ use std::process::{Command, Stdio};
 
 use hci_open_proto::{Answer, Refusal};
 
-const PROGRAM: &str = env!("CARGO_BIN_EXE_bluecaster-hci-open");
+const PROGRAM: &str = env!("CARGO_BIN_EXE_kikulink-hci-open");
 
 /// The answer and the exit code
 fn run(arguments: &[&str]) -> (Option<Answer>, Option<i32>) {

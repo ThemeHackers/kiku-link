@@ -15,9 +15,9 @@ ends with commands:
 - The **stand-in for Windows** replaces Windows' Bluetooth stack. It finds the
   device, pairs with it and uses it through KikuLink.
 
-`bluecaster-emu-peer` plays both ends. It is written in Rust and needs no
+`kikulink-emu-peer` plays both ends. It is written in Rust and needs no
 Python. The virtual adapters come from
-[`bluecaster-emu`](virtual-controller-dev.md).
+[`kikulink-emu`](virtual-controller-dev.md).
 
 Both ends log every message with a timestamp. KikuLink's broker shares the
 adapter between KikuLink and Windows, and logs where each packet went. If
@@ -41,13 +41,13 @@ Build the programs. `--shared-radio-emu` works only in debug builds, so build
 KikuLink without `--release`:
 
 ```
-cargo build -p kikulink-core-exe -p bluecaster-emu -p bluecaster-emu-peer -p bluecaster-emu-test
+cargo build -p kikulink-core-exe -p kikulink-emu -p kikulink-emu-peer -p kikulink-emu-test
 ```
 
 Then run the tests:
 
 ```
-target/debug/bluecaster-emu-test "share-*" --kikulink target/debug/kikulink-core.exe
+target/debug/kikulink-emu-test "share-*" --kikulink target/debug/kikulink-core.exe
 ```
 
 `share-audio` and `share-classic-audio` also need the Python environment
@@ -59,13 +59,13 @@ To try things by hand, run the programs in `target/debug`:
 1. Start two virtual adapters, one for KikuLink and one for the device:
 
    ```
-   bluecaster-emu --controller 9001 00:A2:D0:00:00:01 --le --controller 9003 00:A2:D0:00:00:20 --le
+   kikulink-emu --controller 9001 00:A2:D0:00:00:01 --le --controller 9003 00:A2:D0:00:00:20 --le
    ```
 
 2. Start the device:
 
    ```
-   bluecaster-emu-peer --transport tcp:127.0.0.1:9003 --pc 00:A2:D0:00:00:01
+   kikulink-emu-peer --transport tcp:127.0.0.1:9003 --pc 00:A2:D0:00:00:01
    ```
 
 3. Create a folder with this `settings.json`. The adapter ID can be any value,
@@ -86,13 +86,13 @@ To try things by hand, run the programs in `target/debug`:
 5. Start the stand-in for Windows:
 
    ```
-   bluecaster-emu-peer --transport usbip:127.0.0.1:9002 --control-port 9022 --broker-trace broker.jsonl
+   kikulink-emu-peer --transport usbip:127.0.0.1:9002 --control-port 9022 --broker-trace broker.jsonl
    ```
 
 6. Run a scenario:
 
    ```
-   bluecaster-emu-scenario --connect device=127.0.0.1:9021 --connect windows=127.0.0.1:9022 tools/emu/peer/scenarios/share-typing.json
+   kikulink-emu-scenario --connect device=127.0.0.1:9021 --connect windows=127.0.0.1:9022 tools/emu/peer/scenarios/share-typing.json
    ```
 
 This setup does not affect Windows on your PC. KikuLink offers the virtual
@@ -107,7 +107,7 @@ real adapter, still only Windows' driver can use the virtual controller.
 The `broker` command shows what the broker did with each packet:
 
 ```
-bluecaster-emu-scenario --connect 127.0.0.1:9022 --command '{"cmd": "broker", "source": "windows", "limit": 20}'
+kikulink-emu-scenario --connect 127.0.0.1:9022 --command '{"cmd": "broker", "source": "windows", "limit": 20}'
 ```
 
 | Field | Meaning |
@@ -192,7 +192,7 @@ prints `READY` and waits. Run a scenario in another terminal. The scenario waits
 up to 30 seconds for KikuLink:
 
 ```
-bluecaster-emu-scenario tools/emu/peer/scenarios/typing.json
+kikulink-emu-scenario tools/emu/peer/scenarios/typing.json
 ```
 
 Then start KikuLink:
@@ -204,18 +204,18 @@ kikulink-core --cli --hci-tcp 127.0.0.1:9001 --hid-test 20 --hid-device 00:A2:D0
 You can also send a single command:
 
 ```
-bluecaster-emu-scenario --command '{"cmd": "state"}'
+kikulink-emu-scenario --command '{"cmd": "state"}'
 ```
 
 On the virtual link, the peer never types on your PC. With `--hci-tcp`,
 KikuLink only decodes and counts the input, even if keyboards and mice are
 turned on in the settings.
 
-### `bluecaster-emu-peer` options
+### `kikulink-emu-peer` options
 
 | Option | Meaning |
 | --- | --- |
-| `--transport SPEC` | `tcp:HOST:PORT` for an adapter of `bluecaster-emu`, or `usbip:HOST:PORT` for the stand-in for Windows |
+| `--transport SPEC` | `tcp:HOST:PORT` for an adapter of `kikulink-emu`, or `usbip:HOST:PORT` for the stand-in for Windows |
 | `--pc` | Bluetooth address of the PC under test. Commands without an `address` use it. |
 | `--name`, `--le-name` | The names other devices see, over classic Bluetooth and over LE |
 | `--pairing` | `just-works` (default), `keyboard`, or `passkey` for a keyboard on which you type a number |
@@ -363,10 +363,10 @@ KikuLink cannot transfer files yet. For now, two peers can test each other.
 The second peer takes KikuLink's place on the virtual link:
 
 ```
-bluecaster-emu --controller 9001 00:A2:D0:00:00:01 --le --controller 9003 00:A2:D0:00:00:20 --le
-bluecaster-emu-peer --transport tcp:127.0.0.1:9003 --control-port 9021
-bluecaster-emu-peer --transport tcp:127.0.0.1:9001 --control-port 9022
-bluecaster-emu-scenario --connect receiver=127.0.0.1:9021 --connect sender=127.0.0.1:9022 tools/emu/peer/scenarios/push.json
+kikulink-emu --controller 9001 00:A2:D0:00:00:01 --le --controller 9003 00:A2:D0:00:00:20 --le
+kikulink-emu-peer --transport tcp:127.0.0.1:9003 --control-port 9021
+kikulink-emu-peer --transport tcp:127.0.0.1:9001 --control-port 9022
+kikulink-emu-scenario --connect receiver=127.0.0.1:9021 --connect sender=127.0.0.1:9022 tools/emu/peer/scenarios/push.json
 ```
 
 The peers use the Object Push Profile, the standard way to send a file over
@@ -374,8 +374,8 @@ classic Bluetooth.
 
 ## Using a real adapter or a second PC
 
-`bluecaster-emu-peer` cannot open a real adapter yet. For now, use the Python peer. To add USB or serial support, implement the traits
-`Source` and `Sink` in `tools/bluecaster-emu-host/src/transport.rs`.
+`kikulink-emu-peer` cannot open a real adapter yet. For now, use the Python peer. To add USB or serial support, implement the traits
+`Source` and `Sink` in `tools/kikulink-emu-host/src/transport.rs`.
 
 {: .warning }
 These steps are untested.
@@ -398,7 +398,7 @@ These steps are untested.
 5. Send commands from the PC you are testing:
 
    ```
-   bluecaster-emu-scenario --connect 192.168.1.20:9021 my-scenario.json
+   kikulink-emu-scenario --connect 192.168.1.20:9021 my-scenario.json
    ```
 
 In this setup, set `address` in `connect` and `push` to the Bluetooth address of
@@ -413,12 +413,12 @@ connection is not encrypted, so use the peer only on a network you trust.
 
 ## The Python peer
 
-`bluecaster-emu-peer` replaces `tools/emu/debug_peer.py`. The Python peer remains for comparison and for real adapters. It takes the same commands and
+`kikulink-emu-peer` replaces `tools/emu/debug_peer.py`. The Python peer remains for comparison and for real adapters. It takes the same commands and
 runs the same scenarios, except `gamepad.json`. Set up the Python environment once with `python tools/emu/setup_env.py`. Then
 run the tests with the Python peer:
 
 ```
-target/debug/bluecaster-emu-test "peer/*" --python-peer --kikulink target/debug/kikulink-core.exe
+target/debug/kikulink-emu-test "peer/*" --python-peer --kikulink target/debug/kikulink-core.exe
 ```
 
 `python tools/emu/run_test.py --peer` runs the same cases, except
@@ -427,7 +427,7 @@ target/debug/bluecaster-emu-test "peer/*" --python-peer --kikulink target/debug/
 ## Tests
 
 ```
-target/debug/bluecaster-emu-test "peer/*" "hid/*" --kikulink target/debug/kikulink-core.exe
+target/debug/kikulink-emu-test "peer/*" "hid/*" --kikulink target/debug/kikulink-core.exe
 ```
 
 The suite `hid` covers KikuLink's own keyboard and mouse support: pairing,

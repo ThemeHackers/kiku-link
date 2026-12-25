@@ -83,10 +83,10 @@ members = [
     "crates/app/ui-host",
     "tools/sign-update",
     "tools/bt-virtual-controller",
-    "tools/bluecaster-emu",
-    "tools/bluecaster-emu-host",
-    "tools/bluecaster-emu-peer",
-    "tools/bluecaster-emu-test",
+    "tools/kikulink-emu",
+    "tools/kikulink-emu-host",
+    "tools/kikulink-emu-peer",
+    "tools/kikulink-emu-test",
 ]
 # Vendored aptX Adaptive encoder: a path dependency of codec-aptx-adaptive,
 # kept out of the workspace (its unit tests read upstream's reference vectors, not vendored).
@@ -181,7 +181,7 @@ session-host = { path = "crates/platform/session-host" }
 ui-model = { path = "crates/app/ui-model" }
 ui-host = { path = "crates/app/ui-host" }
 bt-virtual-controller = { path = "tools/bt-virtual-controller" }
-bluecaster-emu-host = { path = "tools/bluecaster-emu-host" }
+kikulink-emu-host = { path = "tools/kikulink-emu-host" }
 
 cc = "1.2"
 tracing = "0.1"
@@ -197,7 +197,7 @@ socket2 = "0.6"
 thiserror = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-# The patterns of tools/bluecaster-emu-test
+# The patterns of tools/kikulink-emu-test
 regex = "1"
 # Pairing over Bluetooth LE in our own stack (bt-engine): AES-128, AES-CMAC
 # and P-256 (RustCrypto), and random numbers from the system

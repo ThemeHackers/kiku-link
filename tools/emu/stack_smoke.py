@@ -169,7 +169,7 @@ def main():
     parser.add_argument('--example', default=os.path.join(target, 'debug', 'examples', exe('host_smoke')))
     parser.add_argument('--python', default=venv_python(os.path.join(HERE, '.venv')), help='runs the sink')
     parser.add_argument('--rust-controller', metavar='PROGRAM',
-                        help='use the controllers of this bluecaster-emu instead of Bumble\'s')
+                        help='use the controllers of this kikulink-emu instead of Bumble\'s')
     parser.add_argument('--port', type=int, default=47700, help='the first of one TCP port per case')
     parser.add_argument('--duration', type=float, default=5, help='seconds per round')
     parser.add_argument('--out', default=os.path.join(HERE, 'out'))

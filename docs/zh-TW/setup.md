@@ -312,7 +312,7 @@ KikuLink 使用介面卡期間，系統本身的藍牙無法使用這張介面�
 1. 建置 KikuLink 與輔助程式：
 
    ```bash
-   cargo build --release -p kikulink-core-exe -p bluecaster-hci-open
+   cargo build --release -p kikulink-core-exe -p kikulink-hci-open
    ```
 
 2. 安裝輔助程式。指令碼需要 `setcap`（在 Debian 與 Ubuntu 上是 `libcap2-bin` 套件，在 Fedora 上是 `libcap`）。
@@ -339,7 +339,7 @@ KikuLink 使用介面卡期間，系統本身的藍牙無法使用這張介面�
 1. 安裝原始碼資料夾中的 udev 規則：
 
    ```bash
-   sudo cp packaging/linux/60-bluecaster.rules /etc/udev/rules.d/
+   sudo cp packaging/linux/60-kikulink.rules /etc/udev/rules.d/
    sudo udevadm control --reload
    ```
 

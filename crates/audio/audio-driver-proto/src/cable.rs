@@ -9,7 +9,7 @@
 //! the way.
 
 /// What every cable's instance ID starts with, in the case Windows uses
-pub const INSTANCE_PREFIX: &str = r"ROOT\BLUECASTERAUDIO\";
+pub const INSTANCE_PREFIX: &str = r"ROOT\KIKULINKAUDIO\";
 
 /// The value in the device's hardware key (`Device Parameters`) that limits
 /// both ends of a cable to one sample rate, in Hz (REG_DWORD). Without the
@@ -78,21 +78,21 @@ mod tests {
         for n in [1, 2, 42, 9_999, 10_000, 123_456, u32::MAX] {
             assert_eq!(number(&InstanceId(n).to_string()), Some(n));
         }
-        assert_eq!(InstanceId(7).to_string(), r"ROOT\BLUECASTERAUDIO\0007");
-        assert_eq!(number(r"Root\BlueCasterAudio\0007"), Some(7));
+        assert_eq!(InstanceId(7).to_string(), r"ROOT\KIKULINKAUDIO\0007");
+        assert_eq!(number(r"Root\KikuLinkAudio\0007"), Some(7));
     }
 
     #[test]
     fn other_devices_have_no_number() {
         for id in [
             r"ROOT\MEDIA\0000",
-            r"ROOT\BLUECASTERAUDIO\",
-            r"ROOT\BLUECASTERAUDIO\0000",
-            r"ROOT\BLUECASTERAUDIO\1",
-            r"ROOT\BLUECASTERAUDIO\00012",
-            r"ROOT\BLUECASTERAUDIO\+001",
-            r"ROOT\BLUECASTERAUDIO\0001\2",
-            r"ROOT\BLUECASTERAUDIO\99999999999",
+            r"ROOT\KIKULINKAUDIO\",
+            r"ROOT\KIKULINKAUDIO\0000",
+            r"ROOT\KIKULINKAUDIO\1",
+            r"ROOT\KIKULINKAUDIO\00012",
+            r"ROOT\KIKULINKAUDIO\+001",
+            r"ROOT\KIKULINKAUDIO\0001\2",
+            r"ROOT\KIKULINKAUDIO\99999999999",
             "",
         ] {
             assert_eq!(number(id), None, "{id}");

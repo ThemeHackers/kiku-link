@@ -148,7 +148,7 @@ KikuLink 자체 스택(`bt-stack-host`)도 같은 USB 전송 계층을 사용합
 
 이 경로에서는 커널의 Bluetooth 드라이버가 어댑터를 계속 맡고 펌웨어도 로드합니다. KikuLink는 사용자 채널 모드의 원시 HCI 소켓으로 컨트롤러와 HCI 패킷을 주고받습니다. 사용자 채널 모드에서는 한 프로그램이 컨트롤러를 단독으로 사용합니다.
 
-- **도우미**: 채널을 열려면 `CAP_NET_ADMIN`이 필요합니다. 이 권한은 `bluecaster-hci-open`에만 있습니다. 코어는 소켓 쌍의 한쪽 끝을 표준 입력으로 넘겨 도우미를 시작합니다. 도우미는 컨트롤러를 끄고, 채널을 열고, 권한을 내려놓고, 소켓을 코어에 넘긴 다음 종료합니다. 도우미의 인수와 코어에 보내는 응답은 `hci-open-proto`가 정의합니다.
+- **도우미**: 채널을 열려면 `CAP_NET_ADMIN`이 필요합니다. 이 권한은 `kikulink-hci-open`에만 있습니다. 코어는 소켓 쌍의 한쪽 끝을 표준 입력으로 넘겨 도우미를 시작합니다. 도우미는 컨트롤러를 끄고, 채널을 열고, 권한을 내려놓고, 소켓을 코어에 넘긴 다음 종료합니다. 도우미의 인수와 코어에 보내는 응답은 `hci-open-proto`가 정의합니다.
 - **펌웨어**: `bt-stack`이 칩 로더를 건너뛰므로 Realtek 칩도 작동합니다.
 - **패킷**: 읽기와 쓰기 한 번에 패킷 하나가 통째로 오갑니다. 소켓은 데이터가 1023바이트를 넘는 ACL 패킷을 거부하므로, `bt-engine`이 패킷을 이 한도 안으로 유지합니다.
 - **지원되지 않음**: 음성 링크. 커널이 패킷을 받기는 하지만 어댑터로 보내지 않습니다.
@@ -259,10 +259,10 @@ flowchart LR
 | `crates/stack` | `bt-engine` | KikuLink 자체 스택의 상태 머신. I/O, 스레드, 시계 없이 동작: HCI, ACL 링크, L2CAP, SDP, AVDTP 소스와 싱크, AVRCP, RFCOMM, HFP, 그리고 GATT 클라이언트, 페어링, ISO 스트림을 포함한 LE |
 | `crates/stack` | `bt-proto` | `bt-engine`이 쓰는 Bluetooth 패킷의 인코딩과 해석: HCI, L2CAP, SDP, AVDTP, AVRCP, RFCOMM, HFP, ATT, SMP, RTP. 상태를 갖지 않음 |
 | `crates/transport` | `bt-hci` | 스택과 HCI 전송 계층 사이의 약속: 패킷, USB 제어 요청, 스택으로 돌아가는 경로, HCI 캡처(`.pklg`) |
-| `crates/transport` | `hci-transport` | USB를 통한 HCI("H2"): `nusb`(WinUSB, macOS의 IOKit, Linux의 usbfs) 또는 KikuLink 자체 Windows 드라이버 사용. 가상 컨트롤러(`tools/emu`)로의 TCP를 통한 H4. Linux에서는 `bluecaster-hci-open`이 여는 원시 소켓을 통한 HCI. 시스템 자체 Bluetooth 스택과 어댑터를 공유하는 기능도 포함(`shared`, 실험적) |
+| `crates/transport` | `hci-transport` | USB를 통한 HCI("H2"): `nusb`(WinUSB, macOS의 IOKit, Linux의 usbfs) 또는 KikuLink 자체 Windows 드라이버 사용. 가상 컨트롤러(`tools/emu`)로의 TCP를 통한 H4. Linux에서는 `kikulink-hci-open`이 여는 원시 소켓을 통한 HCI. 시스템 자체 Bluetooth 스택과 어댑터를 공유하는 기능도 포함(`shared`, 실험적) |
 | `crates/transport` | `bt-chips` | HCI 초기화 전 컨트롤러 준비: 칩 로더(`bringup`), 펌웨어 찾기, 칩 프로브와 칩 스크립트, 칩 감지 |
-| `crates/transport` | `hci-socket-sys` | 커널의 Bluetooth 드라이버에서 컨트롤러를 넘겨받는 Linux 시스템 호출: 소켓 열기, 컨트롤러 끄기, 바인드. `bluecaster-hci-open`만 사용 |
-| `crates/transport` | `hci-open-proto` | 코어가 `bluecaster-hci-open`에 넘기는 인수와 도우미의 응답 |
+| `crates/transport` | `hci-socket-sys` | 커널의 Bluetooth 드라이버에서 컨트롤러를 넘겨받는 Linux 시스템 호출: 소켓 열기, 컨트롤러 끄기, 바인드. `kikulink-hci-open`만 사용 |
+| `crates/transport` | `hci-open-proto` | 코어가 `kikulink-hci-open`에 넘기는 인수와 도우미의 응답 |
 | `crates/transport` | `driver-proto` | 앱과 KikuLink 자체 USB 드라이버가 주고받는 메시지 |
 | `crates/transport` | `driver-logic` | KikuLink 자체 USB 드라이버가 Windows를 호출하지 않고 내리는 판단. 드라이버 키트 없이 테스트할 수 있음. 드라이버만 사용 |
 | `crates/transport` | `driver-info` | USB 어댑터와 드라이버에 대해 Windows가 가진 정보를 담은 데이터: 장치의 ID와 상태, 드라이버 패키지의 INF, Zadig 같은 도구가 생성한 패키지, 설치된 드라이버. `win-sys`가 읽고 `bt-chips`와 코어가 사용 |
@@ -281,7 +281,7 @@ flowchart LR
 | `app/src` | `kikulink-core-exe` (`app/src/core`) | `kikulink-core.exe`: 코어, 트레이(`tao` 이벤트 루프 위의 `tray-icon`), IPC 서버, `--cli` |
 | `app/src` | `kikulink-ui` (`app/src/ui`) | `kikulink.exe`: GPUI(`gpui-kit`)로 만든 화면, 컨트롤, 테마와 트레이 플라이아웃 창. macOS에서는 메뉴 막대 항목(`os/macos`)이 있고 플라이아웃은 없음. 시스템별로 다른 코드는 `os/windows`와 `os/portable`에 있음 |
 | `app/src` | `kikulink-driver` (`app/src/driver`) | `kikulink-driver.exe`: 관리자 권한으로 실행되는 도우미 |
-| `app/src` | `bluecaster-hci-open` (`app/src/hci-open`) | 코어를 위해 커널의 Bluetooth 드라이버에서 컨트롤러를 넘겨받는 Linux용 도우미. 어댑터를 공유할 때는 가상 컨트롤러용 커널 장치 노드도 엶 |
+| `app/src` | `kikulink-hci-open` (`app/src/hci-open`) | 코어를 위해 커널의 Bluetooth 드라이버에서 컨트롤러를 넘겨받는 Linux용 도우미. 어댑터를 공유할 때는 가상 컨트롤러용 커널 장치 노드도 엶 |
 
 ## 오디오 경로와 스레드 {#audio-path-and-threads}
 

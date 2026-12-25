@@ -312,7 +312,7 @@ Solange KikuLink einen Adapter verwendet, kann das Bluetooth des Systems diesen 
 1. Bauen Sie KikuLink und das Hilfsprogramm:
 
    ```bash
-   cargo build --release -p kikulink-core-exe -p bluecaster-hci-open
+   cargo build --release -p kikulink-core-exe -p kikulink-hci-open
    ```
 
 2. Installieren Sie das Hilfsprogramm. Das Skript braucht `setcap` (Paket `libcap2-bin` unter Debian und Ubuntu, `libcap` unter Fedora).
@@ -339,7 +339,7 @@ Solange KikuLink einen Adapter verwendet, kann das Bluetooth des Systems diesen 
 1. Installieren Sie die udev-Regel aus dem Quellcode-Ordner:
 
    ```bash
-   sudo cp packaging/linux/60-bluecaster.rules /etc/udev/rules.d/
+   sudo cp packaging/linux/60-kikulink.rules /etc/udev/rules.d/
    sudo udevadm control --reload
    ```
 

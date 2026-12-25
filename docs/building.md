@@ -65,11 +65,11 @@ cargo build --release -p kikulink-core-exe -p kikulink-driver -p kikulink-ui
 
 ## Building on Linux {#linux}
 
-On Linux, you can build the command-line program, `kikulink-core`, and its helper `bluecaster-hci-open`. There is no window. On Ubuntu 24.04 or Debian, install the required packages, then build:
+On Linux, you can build the command-line program, `kikulink-core`, and its helper `kikulink-hci-open`. There is no window. On Ubuntu 24.04 or Debian, install the required packages, then build:
 
 ```bash
 sudo apt install build-essential cmake pkg-config libpipewire-0.3-dev libclang-dev
-cargo build --release -p kikulink-core-exe -p bluecaster-hci-open
+cargo build --release -p kikulink-core-exe -p kikulink-hci-open
 ```
 
 The tests that capture sound also need the `pipewire`, `pipewire-bin` and `wireplumber` packages. The tests run in their own PipeWire session, separate from your desktop's:
@@ -116,7 +116,7 @@ KikuLink/
 │   │   ├── core/           kikulink-core.exe: resident core, tray, IPC server, --cli
 │   │   ├── ui/             kikulink.exe: the window and the tray flyout (GPUI)
 │   │   ├── driver/         kikulink-driver.exe: WinUSB assign / restore (elevated)
-│   │   └── hci-open/       bluecaster-hci-open: takes over a controller from the kernel (Linux)
+│   │   └── hci-open/       kikulink-hci-open: takes over a controller from the kernel (Linux)
 │   ├── lang/               Localization (en.json is the source; tools/check_lang.py checks the others)
 │   └── resources/          Icon and manifest
 ├── crates/                 Libraries, one folder per layer
@@ -133,7 +133,7 @@ KikuLink/
 ├── Cargo.toml              Cargo workspace
 ├── drivers/                KikuLink's own Windows drivers, in development, each a separate workspace
 │   ├── kikulink-usb/     USB driver for the Bluetooth adapter
-│   └── bluecaster-audio/   Virtual audio cable
+│   └── kikulink-audio/   Virtual audio cable
 ├── installer/              Release script, Inno Setup script, updater notes (installer/README.md)
 ├── packaging/              Linux: udev rule and scripts for adapter access; macOS: app bundle script
 ├── compat/                 MSVC compatibility headers for the AOSP code
@@ -148,9 +148,9 @@ KikuLink/
 │   └── ssc-enc/            SSC encoder (Samsung Scalable Codec)
 └── tools/
     ├── a2dp_decode/        kikulink_decode: checks / decodes the media stream in an HCI capture (.pklg)
-    ├── bluecaster-emu/     Virtual Bluetooth adapters for tests without hardware
-    ├── bluecaster-emu-test/ Test runner that replaces emu/run_test.py step by step
-    ├── bt-virtual-controller/ Virtual Bluetooth controllers, the library behind bluecaster-emu
+    ├── kikulink-emu/     Virtual Bluetooth adapters for tests without hardware
+    ├── kikulink-emu-test/ Test runner that replaces emu/run_test.py step by step
+    ├── bt-virtual-controller/ Virtual Bluetooth controllers, the library behind kikulink-emu
     ├── emu/                End-to-end test against a virtual Bluetooth sink (Python)
     ├── linux_sink/         kikulink_sink: measuring A2DP receiver on Linux (Python, Bumble)
     ├── nrf5340-hci/        Firmware that turns an nRF5340 DK into an adapter for Auracast
@@ -271,7 +271,7 @@ A codec passes when all of these hold:
 | `--max-packet <bytes>` | Passed to KikuLink (max media packet size, see [Usage](usage)) |
 | `--kikulink <exe>` | The core to test (default `target/release/kikulink-core.exe`) |
 | `--decoder <exe>` | The decoder tool (default `<build-dir>/a2dp_decode/<config>/kikulink_decode.exe`) |
-| `--rust-controller <program>` | Run the cases on the virtual adapters of this `bluecaster-emu` instead of Bumble's (only some cases; `-h` lists them) |
+| `--rust-controller <program>` | Run the cases on the virtual adapters of this `kikulink-emu` instead of Bumble's (only some cases; `-h` lists them) |
 | `--build-dir <dir>`, `--config <cfg>` | Where the decoder tool was built (default `build`, `Release`) |
 | `--base-port <port>` | First TCP port (default 9101; LE Audio cases use +100); change it to run several tests at once |
 | `--out <dir>` | Output folder (default `tools/emu/out`) |

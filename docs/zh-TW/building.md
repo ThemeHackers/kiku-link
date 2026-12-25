@@ -66,11 +66,11 @@ cargo build --release -p kikulink-core-exe -p kikulink-driver -p kikulink-ui
 
 ## 在 Linux 上建置 {#linux}
 
-在 Linux 上可以建置命令列程式 `kikulink-core` 及其輔助程式 `bluecaster-hci-open`。Linux 版沒有視窗。在 Ubuntu 24.04 或 Debian 上，請先安裝所需的套件，再進行建置：
+在 Linux 上可以建置命令列程式 `kikulink-core` 及其輔助程式 `kikulink-hci-open`。Linux 版沒有視窗。在 Ubuntu 24.04 或 Debian 上，請先安裝所需的套件，再進行建置：
 
 ```bash
 sudo apt install build-essential cmake pkg-config libpipewire-0.3-dev libclang-dev
-cargo build --release -p kikulink-core-exe -p bluecaster-hci-open
+cargo build --release -p kikulink-core-exe -p kikulink-hci-open
 ```
 
 擷取聲音的測試還需要 `pipewire`、`pipewire-bin` 與 `wireplumber` 套件。這些測試會在自己的 PipeWire 工作階段中執行，與桌面的工作階段分開：
@@ -117,7 +117,7 @@ KikuLink/
 │   │   ├── core/           kikulink-core.exe: resident core, tray, IPC server, --cli
 │   │   ├── ui/             kikulink.exe: the window and the tray flyout (GPUI)
 │   │   ├── driver/         kikulink-driver.exe: WinUSB assign / restore (elevated)
-│   │   └── hci-open/       bluecaster-hci-open: takes over a controller from the kernel (Linux)
+│   │   └── hci-open/       kikulink-hci-open: takes over a controller from the kernel (Linux)
 │   ├── lang/               Localization (en.json is the source; tools/check_lang.py checks the others)
 │   └── resources/          Icon and manifest
 ├── crates/                 Libraries, one folder per layer
@@ -134,7 +134,7 @@ KikuLink/
 ├── Cargo.toml              Cargo workspace
 ├── drivers/                KikuLink's own Windows drivers, in development, each a separate workspace
 │   ├── kikulink-usb/     USB driver for the Bluetooth adapter
-│   └── bluecaster-audio/   Virtual audio cable
+│   └── kikulink-audio/   Virtual audio cable
 ├── installer/              Release script, Inno Setup script, updater notes (installer/README.md)
 ├── packaging/              Linux: udev rule and scripts for adapter access; macOS: app bundle script
 ├── compat/                 MSVC compatibility headers for the AOSP code
@@ -149,9 +149,9 @@ KikuLink/
 │   └── ssc-enc/            SSC encoder (Samsung Scalable Codec)
 └── tools/
     ├── a2dp_decode/        kikulink_decode: checks / decodes the media stream in an HCI capture (.pklg)
-    ├── bluecaster-emu/     Virtual Bluetooth adapters for tests without hardware
-    ├── bluecaster-emu-test/ Test runner that replaces emu/run_test.py step by step
-    ├── bt-virtual-controller/ Virtual Bluetooth controllers, the library behind bluecaster-emu
+    ├── kikulink-emu/     Virtual Bluetooth adapters for tests without hardware
+    ├── kikulink-emu-test/ Test runner that replaces emu/run_test.py step by step
+    ├── bt-virtual-controller/ Virtual Bluetooth controllers, the library behind kikulink-emu
     ├── emu/                End-to-end test against a virtual Bluetooth sink (Python)
     ├── linux_sink/         kikulink_sink: measuring A2DP receiver on Linux (Python, Bumble)
     ├── nrf5340-hci/        Firmware that turns an nRF5340 DK into an adapter for Auracast
@@ -269,7 +269,7 @@ flowchart LR
 | `--max-packet <bytes>` | 直接傳給 KikuLink（媒體封包大小上限，請參閱 [使用方式](usage)） |
 | `--kikulink <exe>` | 要測試的核心（預設 `target/release/kikulink-core.exe`） |
 | `--decoder <exe>` | 解碼工具（預設 `<build-dir>/a2dp_decode/<config>/kikulink_decode.exe`） |
-| `--rust-controller <program>` | 使用指定的 `bluecaster-emu` 的虛擬介面卡取代 Bumble 的虛擬介面卡來執行案例（僅部分案例；`-h` 可列出） |
+| `--rust-controller <program>` | 使用指定的 `kikulink-emu` 的虛擬介面卡取代 Bumble 的虛擬介面卡來執行案例（僅部分案例；`-h` 可列出） |
 | `--build-dir <dir>`、`--config <cfg>` | 解碼工具的建置位置（預設 `build`、`Release`） |
 | `--base-port <port>` | 第一個 TCP 連接埠（預設 9101；LE Audio 案例使用 +100）；變更此值即可同時執行多個測試 |
 | `--out <dir>` | 輸出資料夾（預設 `tools/emu/out`） |

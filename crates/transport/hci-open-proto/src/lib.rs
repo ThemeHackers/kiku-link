@@ -1,8 +1,8 @@
-//! What the core and `bluecaster-hci-open` say to each other. The helper is
+//! What the core and `kikulink-hci-open` say to each other. The helper is
 //! installed once, with a privilege, and is not replaced with the app: the
 //! two can be of different versions, so the first argument is [`PROTOCOL`].
 //!
-//! - Call: `bluecaster-hci-open <PROTOCOL> <hciN>`, with one end of a Unix
+//! - Call: `kikulink-hci-open <PROTOCOL> <hciN>`, with one end of a Unix
 //!   socket pair as its standard input. [`VIRTUAL`] in place of the
 //!   controller asks for the node that makes a virtual one.
 //! - Answer over that socket: one message of one line ([`Answer`]). With
@@ -16,7 +16,7 @@
 pub const PROTOCOL: u32 = 1;
 
 /// The helper's file name
-pub const PROGRAM: &str = "bluecaster-hci-open";
+pub const PROGRAM: &str = "kikulink-hci-open";
 
 /// In place of a controller's name: the node of virtual controllers. A
 /// helper older than this word answers [`Refusal::BadName`], so

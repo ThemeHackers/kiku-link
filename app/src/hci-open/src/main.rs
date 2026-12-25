@@ -1,4 +1,4 @@
-//! `bluecaster-hci-open`: opens a Bluetooth controller of the system for
+//! `kikulink-hci-open`: opens a Bluetooth controller of the system for
 //! KikuLink, and hands the open socket over. It is the only program of
 //! KikuLink on Linux with a privilege (the file capability CAP_NET_ADMIN,
 //! packaging/linux), so that the core needs none. To share the adapter with
@@ -44,6 +44,6 @@ fn main() -> std::process::ExitCode {
 
 #[cfg(not(target_os = "linux"))]
 fn main() -> std::process::ExitCode {
-    eprintln!("bluecaster-hci-open is not available on this system.");
+    eprintln!("kikulink-hci-open is not available on this system.");
     std::process::ExitCode::FAILURE
 }

@@ -148,7 +148,7 @@ KikuLinks eigener Stack (`bt-stack-host`) nutzt denselben USB-Transport. Außerh
 
 Auf diesem Weg behält der Bluetooth-Treiber des Kernels den Adapter und lädt dessen Firmware. KikuLink tauscht HCI-Pakete mit dem Controller über einen rohen HCI-Socket im User-Channel-Modus aus. In diesem Modus nutzt ein einziges Programm den Controller exklusiv.
 
-- **Hilfsprogramm**: Das Öffnen des Kanals erfordert `CAP_NET_ADMIN`. Nur `bluecaster-hci-open` hat diese Capability. Der Kern startet das Hilfsprogramm mit einem Ende eines Socket-Paars als Standardeingabe. Das Hilfsprogramm schaltet den Controller aus, öffnet den Kanal, legt die Capability ab, übergibt den Socket an den Kern und beendet sich. `hci-open-proto` definiert die Argumente des Hilfsprogramms und seine Antworten an den Kern.
+- **Hilfsprogramm**: Das Öffnen des Kanals erfordert `CAP_NET_ADMIN`. Nur `kikulink-hci-open` hat diese Capability. Der Kern startet das Hilfsprogramm mit einem Ende eines Socket-Paars als Standardeingabe. Das Hilfsprogramm schaltet den Controller aus, öffnet den Kanal, legt die Capability ab, übergibt den Socket an den Kern und beendet sich. `hci-open-proto` definiert die Argumente des Hilfsprogramms und seine Antworten an den Kern.
 - **Firmware**: `bt-stack` überspringt die Chip-Loader, daher funktionieren auch Realtek-Chips.
 - **Pakete**: Jeder Lese- und Schreibvorgang überträgt genau ein ganzes Paket. Der Socket lehnt ACL-Pakete mit mehr als 1023 Byte Daten ab, daher hält `bt-engine` die Pakete innerhalb dieser Grenze.
 - **Nicht unterstützt**: Sprachverbindungen. Der Kernel nimmt die Pakete an, sendet sie aber nicht an den Adapter.
@@ -259,10 +259,10 @@ Alle anderen Crates bekommen über einen Hook oder einen Trait, was sie vom Betr
 | `crates/stack` | `bt-engine` | Die Zustandsautomaten von KikuLinks eigenem Stack, ohne I/O, Threads oder Uhr: HCI, ACL-Verbindungen, L2CAP, SDP, AVDTP Source und Sink, AVRCP, RFCOMM, HFP sowie LE mit GATT-Client, Kopplung und ISO-Streams |
 | `crates/stack` | `bt-proto` | Kodiert und dekodiert die Bluetooth-Pakete für `bt-engine`: HCI, L2CAP, SDP, AVDTP, AVRCP, RFCOMM, HFP, ATT, SMP, RTP. Speichert keinen Zustand |
 | `crates/transport` | `bt-hci` | Der Vertrag zwischen dem Stack und seinen HCI-Transporten: Pakete, USB-Steuerungsanfragen, der Weg zurück in den Stack; die HCI-Aufzeichnung (`.pklg`) |
-| `crates/transport` | `hci-transport` | HCI über USB („H2“) mit `nusb` (WinUSB, IOKit unter macOS, usbfs unter Linux) oder über KikuLinks eigenen Windows-Treiber, H4 über TCP zu einem virtuellen Controller (`tools/emu`) und unter Linux HCI über den rohen Socket, den `bluecaster-hci-open` öffnet. Teilt außerdem einen Adapter mit dem Bluetooth-Stack des Systems (`shared`, experimentell) |
+| `crates/transport` | `hci-transport` | HCI über USB („H2“) mit `nusb` (WinUSB, IOKit unter macOS, usbfs unter Linux) oder über KikuLinks eigenen Windows-Treiber, H4 über TCP zu einem virtuellen Controller (`tools/emu`) und unter Linux HCI über den rohen Socket, den `kikulink-hci-open` öffnet. Teilt außerdem einen Adapter mit dem Bluetooth-Stack des Systems (`shared`, experimentell) |
 | `crates/transport` | `bt-chips` | Inbetriebnahme des Controllers vor der HCI-Initialisierung: die Chip-Loader (`bringup`), die Suche nach Firmware, die Chip-Abfrage und Chip-Skripte, die Chip-Erkennung |
-| `crates/transport` | `hci-socket-sys` | Die Linux-Systemaufrufe, die einen Controller vom Bluetooth-Treiber des Kernels übernehmen: den Socket öffnen, den Controller ausschalten, den Socket binden. Nur `bluecaster-hci-open` verwendet das Crate |
-| `crates/transport` | `hci-open-proto` | Die Argumente, die der Kern an `bluecaster-hci-open` übergibt, und die Antworten des Hilfsprogramms |
+| `crates/transport` | `hci-socket-sys` | Die Linux-Systemaufrufe, die einen Controller vom Bluetooth-Treiber des Kernels übernehmen: den Socket öffnen, den Controller ausschalten, den Socket binden. Nur `kikulink-hci-open` verwendet das Crate |
+| `crates/transport` | `hci-open-proto` | Die Argumente, die der Kern an `kikulink-hci-open` übergibt, und die Antworten des Hilfsprogramms |
 | `crates/transport` | `driver-proto` | Die Nachrichten zwischen der App und KikuLinks eigenem USB-Treiber |
 | `crates/transport` | `driver-logic` | Was KikuLinks eigener USB-Treiber entscheidet, ohne Windows aufzurufen. So lässt sich diese Logik ohne das Driver Kit testen. Nur der Treiber verwendet das Crate |
 | `crates/transport` | `driver-info` | Was Windows über einen USB-Adapter und seinen Treiber weiß, als reine Daten: das Gerät mit seinen IDs und seinem Status, INF-Dateien von Treiberpaketen, von Werkzeugen wie Zadig erzeugte Pakete, der installierte Treiber. `win-sys` liest die Daten, `bt-chips` und der Kern werten sie aus |
@@ -281,7 +281,7 @@ Alle anderen Crates bekommen über einen Hook oder einen Trait, was sie vom Betr
 | `app/src` | `kikulink-core-exe` (`app/src/core`) | `kikulink-core.exe`: Kern, Infobereich (`tray-icon` auf einer `tao`-Ereignisschleife), IPC-Server, `--cli` |
 | `app/src` | `kikulink-ui` (`app/src/ui`) | `kikulink.exe`: die Seiten, Steuerelemente und das Design, gebaut auf GPUI (`gpui-kit`), sowie das Fenster des Flyouts im Infobereich. Unter macOS hat das Fenster ein Symbol in der Menüleiste (`os/macos`) und kein Flyout. Der abweichende Code liegt in `os/windows` und `os/portable` |
 | `app/src` | `kikulink-driver` (`app/src/driver`) | `kikulink-driver.exe`: das Hilfsprogramm mit Administratorrechten |
-| `app/src` | `bluecaster-hci-open` (`app/src/hci-open`) | Das Linux-Hilfsprogramm, das für den Kern einen Controller vom Bluetooth-Treiber des Kernels übernimmt. Bei einem gemeinsam genutzten Adapter öffnet es auch den Geräteknoten des Kernels für virtuelle Controller |
+| `app/src` | `kikulink-hci-open` (`app/src/hci-open`) | Das Linux-Hilfsprogramm, das für den Kern einen Controller vom Bluetooth-Treiber des Kernels übernimmt. Bei einem gemeinsam genutzten Adapter öffnet es auch den Geräteknoten des Kernels für virtuelle Controller |
 
 ## Audiopfad und Threads {#audio-path-and-threads}
 

@@ -312,7 +312,7 @@ KikuLink bir bağdaştırıcıyı kullanırken sistemin kendi Bluetooth'u o bağ
 1. KikuLink'ı ve yardımcı programını derleyin:
 
    ```bash
-   cargo build --release -p kikulink-core-exe -p bluecaster-hci-open
+   cargo build --release -p kikulink-core-exe -p kikulink-hci-open
    ```
 
 2. Yardımcı programı yükleyin. Betik `setcap` komutuna ihtiyaç duyar (Debian ve Ubuntu'da `libcap2-bin`, Fedora'da `libcap` paketi).
@@ -339,7 +339,7 @@ KikuLink bir bağdaştırıcıyı kullanırken sistemin kendi Bluetooth'u o bağ
 1. Kaynak kod klasöründeki udev kuralını yükleyin:
 
    ```bash
-   sudo cp packaging/linux/60-bluecaster.rules /etc/udev/rules.d/
+   sudo cp packaging/linux/60-kikulink.rules /etc/udev/rules.d/
    sudo udevadm control --reload
    ```
 

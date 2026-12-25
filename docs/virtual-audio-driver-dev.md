@@ -238,7 +238,7 @@ everything a cable has is in its device's context. The only cost is one more
 entry in Device Manager.
 
 **The number** is the last part of the instance ID, such as
-`ROOT\BLUECASTERAUDIO\0003`. It stays until the cable is removed. The tool takes
+`ROOT\KIKULINKAUDIO\0003`. It stays until the cable is removed. The tool takes
 the lowest free number, so a number can be used again later.
 
 **The practical ceiling** is Windows, not the driver. In the VM, 64 cables worked,
@@ -287,7 +287,7 @@ rename changes existing endpoints too.
 
 ## Managing cables
 
-The crate `drivers/bluecaster-audio/cables` holds the rules. The command-line
+The crate `drivers/kikulink-audio/cables` holds the rules. The command-line
 tool `audio-cable` uses it today. A standalone settings app and KikuLink
 would call the same functions.
 
@@ -333,7 +333,7 @@ optional part of KikuLink. Both install the same signed package, with the
 same hardware ID. There is never a second set of cables.
 
 **Who removes it.** Each product writes its name under one registry key, such as
-`HKLM\SOFTWARE\BlueCasterAudio\Installed by`.
+`HKLM\SOFTWARE\KikuLinkAudio\Installed by`.
 
 1. Installing adds the product's entry. If the driver is there already,
    nothing else has to happen.
@@ -376,7 +376,7 @@ The library and `vm.ps1 remove` therefore remove them themselves.
 ### Names
 
 The code and the devices use the current names: "KikuLink Cable 1",
-`BlueCasterAudio`. Before the first signed release, a public name has to be
+`KikuLinkAudio`. Before the first signed release, a public name has to be
 chosen, because hardware IDs and services are hard to rename afterwards.
 
 | Option | For | Against |
@@ -562,7 +562,7 @@ WDK.
 
 The device has no hardware, so something has to create it.
 
-| | Persistent device (`ROOT\BlueCasterAudio`) | Software device (`SwDeviceCreate`) |
+| | Persistent device (`ROOT\KikuLinkAudio`) | Software device (`SwDeviceCreate`) |
 |---|---|---|
 | Created by | An elevated program, once | A process with administrator rights |
 | Lifetime | Until it is uninstalled | Until the handle closes, unless its lifetime is changed |
@@ -646,7 +646,7 @@ Run with Driver Verifier on, as in the
 7. Windows 10, ARM64 and a real PC. On each one, in test-signing mode:
 
    ```powershell
-   pnputil /add-driver bluecasteraudio.inf
+   pnputil /add-driver kikulinkaudio.inf
    .\audio-cable.exe add
    .\audio-check.exe formats
    .\audio-check.exe loop exclusive event 60
@@ -669,7 +669,7 @@ the cause.
    limited to one rate and removed.
 5. After `rate`, `play shared` works at the new rate.
 6. After a restart: same numbers, names, rates and endpoint IDs.
-7. `vm.ps1 remove` leaves no device behind, also under `BLUECASTERAUDIO`.
+7. `vm.ps1 remove` leaves no device behind, also under `KIKULINKAUDIO`.
 
 **Before signing: protected audio.** The driver reports no error for a protected
 stream. Instead, the driver hands out silence at both ends, as we intend.

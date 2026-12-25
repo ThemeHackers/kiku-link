@@ -182,7 +182,7 @@ fn a_node_that_does_not_open_says_what_to_do() {
         let last = b.end().unwrap();
         assert_eq!((last.state, last.error.as_deref()), (SharedRadioState::Stopped, Some(text)));
     }
-    assert_eq!(refused(OpenFailure::Refused(Refusal::Other(5))), "/dev/vhci: bluecaster-hci-open refused: system 5");
+    assert_eq!(refused(OpenFailure::Refused(Refusal::Other(5))), "/dev/vhci: kikulink-hci-open refused: system 5");
 }
 
 #[test]

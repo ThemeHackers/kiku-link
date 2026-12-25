@@ -69,7 +69,7 @@ OS_CRATES = {
     # from the helper's own
     "input-helper",
     # The helper that opens a controller of the system's driver (Linux)
-    "bluecaster-hci-open",
+    "kikulink-hci-open",
     # The programs; ui-host is the window's process without its window
     "kikulink-core-exe",
     "kikulink-driver",
@@ -86,7 +86,7 @@ EXCEPTIONS = {
     # --- Against the order of the layers
     ("auracast", "bt-api"): "reaches the stack only through its neutral API",
     # --- The emulator is independent of what it tests
-    ("bluecaster-emu", "bt-hci"): "writes its captures in the core's format, with the same code",
+    ("kikulink-emu", "bt-hci"): "writes its captures in the core's format, with the same code",
     # --- The platform layer uses plain data of other layers
     ("win-sys", "driver-info"): "fills in what is known of a USB device and its driver",
     ("os-api", "driver-info"): "its USB devices and their drivers are that data",

@@ -247,7 +247,7 @@ $legacyBlueCasterPaths = @(
     'app/resources/version_rc.rs',
     'crates/app/ui-model/src/links.rs'
 )
-Assert-NoBlueCasterName -Roots @('app/src', 'app/resources', 'crates/app') -AllowedPaths $legacyBlueCasterPaths -AllowedPrefixes @('app/src/hci-open/')
+Assert-NoBlueCasterName -Roots @('app/src', 'app/resources', 'crates/app') -AllowedPaths $legacyBlueCasterPaths
 Assert-NoPattern 'installer/about-driver.hbs' '(?i)bluecaster' 'the BlueCaster name in installer/about-driver.hbs'
 Assert-NoPattern 'installer/test-driver-package.ps1' '(?i)bluecaster' 'the BlueCaster name in installer/test-driver-package.ps1'
 Assert-Pattern 'crates/app/core/src/stack_child.rs' '"KIKULINK_INSTANCE"' 'stack_child.rs passes KIKULINK_INSTANCE to child processes'
@@ -256,7 +256,34 @@ Assert-NoPattern 'crates/app/ui-host/src/logging.rs' '\bbluecaster=' 'stale blue
 Assert-Pattern 'tools/check_layers.py' '"kikulink-core-exe"' 'kikulink-core-exe in tools/check_layers.py'
 Assert-Pattern 'tools/check_layers.py' '"kikulink-ui"' 'kikulink-ui in tools/check_layers.py'
 Assert-Pattern 'tools/check_layers.py' '"kikulink-driver"' 'kikulink-driver in tools/check_layers.py'
-Assert-NoBlueCasterName -Roots @('crates') -Include @('*.rs', '*.toml') -AllowedPaths $legacyBlueCasterPaths -AllowedPrefixes @('crates/audio/audio-driver-proto/', 'crates/transport/hci-open-proto/', 'crates/transport/hci-socket-sys/') -AllowLinePattern 'bluecaster-audio|bluecasteraudio|bluecaster-hci-open|bluecaster_hci_open|SeiyaFunaokaJP/BlueCaster|BlueCaster by Seiya Funaoka'
+Assert-Pattern 'tools/check_layers.py' '"kikulink-hci-open"' 'kikulink-hci-open in tools/check_layers.py'
+Assert-Pattern 'tools/check_layers.py' '"kikulink-emu"' 'kikulink-emu in tools/check_layers.py'
+Assert-NoBlueCasterName -Roots @('crates') -Include @('*.rs', '*.toml') -AllowedPaths $legacyBlueCasterPaths -AllowLinePattern 'SeiyaFunaokaJP/BlueCaster|BlueCaster by Seiya Funaoka'
+Assert-NoBlueCasterName -Roots @('tools') -Include @('*.rs', '*.toml', '*.py', '*.sh', '*.md', '*.json') -AllowedPaths @('tools/check_identity.ps1') -AllowLinePattern 'SeiyaFunaokaJP/BlueCaster|BlueCaster by Seiya Funaoka'
+Assert-NoBlueCasterName -Roots @('packaging/linux') -Include @('*.rules', '*.sh', '*.md')
+Assert-NoPattern 'app/src/hci-open/Cargo.toml' '(?i)bluecaster' 'the BlueCaster name in app/src/hci-open/Cargo.toml'
+Assert-Pattern 'app/src/hci-open/Cargo.toml' '^name = "kikulink-hci-open"' 'package name kikulink-hci-open'
+Assert-NoPattern '.github/workflows/driver.yml' '(?i)bluecaster' 'the BlueCaster name in .github/workflows/driver.yml'
+
+foreach ($pair in @(
+    @('tools/bluecaster-emu', 'tools/kikulink-emu'),
+    @('tools/bluecaster-emu-host', 'tools/kikulink-emu-host'),
+    @('tools/bluecaster-emu-peer', 'tools/kikulink-emu-peer'),
+    @('tools/bluecaster-emu-test', 'tools/kikulink-emu-test'),
+    @('tools/kikulink-emu-test/src/bin/bluecaster-emu-scenario.rs', 'tools/kikulink-emu-test/src/bin/kikulink-emu-scenario.rs'),
+    @('packaging/linux/60-bluecaster.rules', 'packaging/linux/60-kikulink.rules'),
+    @('drivers/bluecaster-audio', 'drivers/kikulink-audio'),
+    @('drivers/kikulink-audio/bluecasteraudio.inx', 'drivers/kikulink-audio/kikulinkaudio.inx')
+)) {
+    $checks++
+    if (Test-Path -LiteralPath (Join-Path $repo $pair[0])) {
+        [void]$failures.Add("$($pair[0]) exists: must stay $($pair[1])")
+    }
+    $checks++
+    if (-not (Test-Path -LiteralPath (Join-Path $repo $pair[1]))) {
+        [void]$failures.Add("$($pair[1]) is missing")
+    }
+}
 
 # The strings the window shows are where the name leaked last time (the Help
 # page's fork notice), so every translation file gets the same sweep.
@@ -282,7 +309,12 @@ $checks++
 if (Test-Path -LiteralPath (Join-Path $repo 'drivers/bluecaster-usb')) {
     [void]$failures.Add('drivers/bluecaster-usb exists: the driver package must stay drivers/kikulink-usb')
 }
-Assert-NoBlueCasterName -Roots @('drivers/kikulink-usb') -Include @('*.rs', '*.toml', '*.md', '*.inx', '*.ps1', '*.psd1') -AllowLinePattern 'bluecaster-audio|bluecasteraudio'
+Assert-NoBlueCasterName -Roots @('drivers/kikulink-usb', 'drivers/kikulink-audio') -Include @('*.rs', '*.toml', '*.md', '*.inx', '*.ps1', '*.psd1', '*.h')
+Assert-Pattern 'crates/audio/audio-driver-proto/src/lib.rs' '^pub const SERVICE_NAME: &str = "KikuLinkAudio";' 'audio SERVICE_NAME = "KikuLinkAudio"'
+Assert-Pattern 'crates/audio/audio-driver-proto/src/lib.rs' '^pub const HARDWARE_ID: &str = r"ROOT\\KikuLinkAudio";' 'audio HARDWARE_ID = ROOT\KikuLinkAudio'
+Assert-Pattern 'crates/audio/audio-driver-proto/src/cable.rs' '^pub const INSTANCE_PREFIX: &str = r"ROOT\\KIKULINKAUDIO\\";' 'audio INSTANCE_PREFIX = ROOT\KIKULINKAUDIO\'
+Assert-Pattern 'drivers/kikulink-audio/Cargo.toml' '^name = "kikulinkaudio"' 'the virtual audio driver crate kikulinkaudio'
+Assert-Pattern 'drivers/kikulink-audio/kikulinkaudio.inx' 'KikuLinkAudio' 'the virtual audio INF uses KikuLinkAudio'
 
 # KikuLink fork boundaries that an upstream merge must not silently undo.
 Assert-Pattern 'app/src/core/src/settings_backup.rs' '"lm_studio_api_key"' 'settings backup strips lm_studio_api_key before export'

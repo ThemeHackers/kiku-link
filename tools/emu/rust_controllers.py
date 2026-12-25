@@ -1,4 +1,4 @@
-"""Starts bluecaster-emu, the virtual controllers written in Rust
+"""Starts kikulink-emu, the virtual controllers written in Rust
 (docs/virtual-controller-dev.md), in place of Bumble's. Only the standard
 library."""
 

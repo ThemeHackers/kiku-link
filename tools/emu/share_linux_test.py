@@ -14,7 +14,7 @@ itself. It needs:
   - the kernel modules hci_vhci, uhid and hid-generic, and for the case system btusb and vhci-hcd
     (Ubuntu: package linux-modules-extra-$(uname -r));
   - setcap, and a temporary folder that is not mounted nosuid (TMPDIR);
-  - debug builds of kikulink-core and bluecaster-hci-open, and what run_test.py needs: the virtual
+  - debug builds of kikulink-core and kikulink-hci-open, and what run_test.py needs: the virtual
     environment (setup_env.py) and the decoder tool.
 """
 
@@ -485,7 +485,7 @@ def plugged_in(b, way):
     time.sleep(3)
     b.notes.append(f'the adapter is {b.adapter.name}')
     if way == 'direct':
-        os.chmod(usb_node(b.adapter.name), 0o666)      # as packaging/linux/60-bluecaster.rules
+        os.chmod(usb_node(b.adapter.name), 0o666)      # as packaging/linux/60-kikulink.rules
     b.start('1209:0001', way)
     name = b.controller()
     if name and b.streaming():
@@ -536,7 +536,7 @@ def main():
     parser.add_argument('cases', nargs='*', help=f'of: {", ".join(CASES)} (default: all)')
     target = os.environ.get('CARGO_TARGET_DIR') or os.path.join(run_test.HERE, '..', '..', 'target')
     parser.add_argument('--kikulink', default=os.path.join(target, 'debug', 'kikulink-core'))
-    parser.add_argument('--helper', default=os.path.join(target, 'debug', 'bluecaster-hci-open'))
+    parser.add_argument('--helper', default=os.path.join(target, 'debug', 'kikulink-hci-open'))
     parser.add_argument('--build-dir', default=os.path.join(run_test.HERE, '..', '..', 'build'))
     parser.add_argument('--decoder', help='as run_test.py')
     parser.add_argument('--out', default=os.path.join(run_test.HERE, 'out', 'share-linux'))

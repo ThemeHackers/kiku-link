@@ -66,11 +66,11 @@ cargo build --release -p kikulink-core-exe -p kikulink-driver -p kikulink-ui
 
 ## Compilar en Linux {#linux}
 
-En Linux puede compilar el programa de línea de comandos, `kikulink-core`, y su programa auxiliar `bluecaster-hci-open`. No hay ventana. En Ubuntu 24.04 o Debian, instale los paquetes necesarios y después compile:
+En Linux puede compilar el programa de línea de comandos, `kikulink-core`, y su programa auxiliar `kikulink-hci-open`. No hay ventana. En Ubuntu 24.04 o Debian, instale los paquetes necesarios y después compile:
 
 ```bash
 sudo apt install build-essential cmake pkg-config libpipewire-0.3-dev libclang-dev
-cargo build --release -p kikulink-core-exe -p bluecaster-hci-open
+cargo build --release -p kikulink-core-exe -p kikulink-hci-open
 ```
 
 Las pruebas que capturan sonido necesitan además los paquetes `pipewire`, `pipewire-bin` y `wireplumber`. Las pruebas se ejecutan en su propia sesión de PipeWire, separada de la del escritorio:
@@ -117,7 +117,7 @@ KikuLink/
 │   │   ├── core/           kikulink-core.exe: núcleo residente, bandeja, servidor IPC, --cli
 │   │   ├── ui/             kikulink.exe: la ventana y el panel desplegable de la bandeja (GPUI)
 │   │   ├── driver/         kikulink-driver.exe: asignar / restaurar WinUSB (elevado)
-│   │   └── hci-open/       bluecaster-hci-open: toma un controlador HCI del kernel (Linux)
+│   │   └── hci-open/       kikulink-hci-open: toma un controlador HCI del kernel (Linux)
 │   ├── lang/               Localización (en.json es el original; tools/check_lang.py comprueba los demás)
 │   └── resources/          Icono y manifiesto
 ├── crates/                 Bibliotecas, una carpeta por capa
@@ -134,7 +134,7 @@ KikuLink/
 ├── Cargo.toml              Workspace de Cargo
 ├── drivers/                Controladores de Windows propios de KikuLink, en desarrollo, cada uno en un workspace aparte
 │   ├── kikulink-usb/     Controlador USB para el adaptador Bluetooth
-│   └── bluecaster-audio/   Cable de audio virtual
+│   └── kikulink-audio/   Cable de audio virtual
 ├── installer/              Script de versión, script de Inno Setup, notas del actualizador (installer/README.md)
 ├── packaging/              Linux: regla de udev y scripts para el acceso al adaptador; macOS: script para empaquetar la aplicación
 ├── compat/                 Encabezados de compatibilidad MSVC para el código de AOSP
@@ -149,9 +149,9 @@ KikuLink/
 │   └── ssc-enc/            Codificador SSC (Samsung Scalable Codec)
 └── tools/
     ├── a2dp_decode/        kikulink_decode: comprueba / decodifica el flujo multimedia de una captura HCI (.pklg)
-    ├── bluecaster-emu/     Adaptadores Bluetooth virtuales para pruebas sin hardware
-    ├── bluecaster-emu-test/ Ejecutor de pruebas que sustituye poco a poco a emu/run_test.py
-    ├── bt-virtual-controller/ Controladores Bluetooth virtuales, la biblioteca que usa bluecaster-emu
+    ├── kikulink-emu/     Adaptadores Bluetooth virtuales para pruebas sin hardware
+    ├── kikulink-emu-test/ Ejecutor de pruebas que sustituye poco a poco a emu/run_test.py
+    ├── bt-virtual-controller/ Controladores Bluetooth virtuales, la biblioteca que usa kikulink-emu
     ├── emu/                Prueba de extremo a extremo frente a un receptor Bluetooth virtual (Python)
     ├── linux_sink/         kikulink_sink: receptor A2DP de medición en Linux (Python, Bumble)
     ├── nrf5340-hci/        Firmware que convierte un nRF5340 DK en un adaptador para Auracast
@@ -269,7 +269,7 @@ Un códec supera la prueba cuando se cumple todo esto:
 | `--max-packet <bytes>` | Se pasa a KikuLink (tamaño máximo del paquete multimedia, consulte [Uso](usage)) |
 | `--kikulink <exe>` | El núcleo que se prueba (predeterminado `target/release/kikulink-core.exe`) |
 | `--decoder <exe>` | La herramienta de decodificación (predeterminado `<build-dir>/a2dp_decode/<config>/kikulink_decode.exe`) |
-| `--rust-controller <program>` | Ejecutar los casos con los adaptadores virtuales de este `bluecaster-emu` en lugar de los de Bumble (solo algunos casos; `-h` los enumera) |
+| `--rust-controller <program>` | Ejecutar los casos con los adaptadores virtuales de este `kikulink-emu` en lugar de los de Bumble (solo algunos casos; `-h` los enumera) |
 | `--build-dir <dir>`, `--config <cfg>` | Dónde se compiló la herramienta de decodificación (predeterminado `build`, `Release`) |
 | `--base-port <port>` | Primer puerto TCP (predeterminado 9101; los casos de LE Audio usan +100); cámbielo para ejecutar varias pruebas a la vez |
 | `--out <dir>` | Carpeta de salida (predeterminado `tools/emu/out`) |

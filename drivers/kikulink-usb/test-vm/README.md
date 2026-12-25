@@ -11,7 +11,7 @@ never loads a driver on the host. Every driver step runs in the guest over SSH.
 
 The scripts serve both drivers. This page describes the USB driver, which is
 the default. Add `-Driver audio` to a command to work on the
-[audio driver](../../bluecaster-audio/README.md#testing-in-the-vm) instead.
+[audio driver](../../kikulink-audio/README.md#testing-in-the-vm) instead.
 
 > [!NOTE]
 > USB passthrough changes timing. Isochronous transfers (SCO voice) and link

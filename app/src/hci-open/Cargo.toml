@@ -1,13 +1,13 @@
 [package]
-name = "bluecaster-hci-open"
-description = "bluecaster-hci-open: the helper that opens a Linux Bluetooth controller for KikuLink (the only program with a privilege; Linux only)"
+name = "kikulink-hci-open"
+description = "kikulink-hci-open: the helper that opens a Linux Bluetooth controller for KikuLink (the only program with a privilege; Linux only)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
 
 [[bin]]
-name = "bluecaster-hci-open"
+name = "kikulink-hci-open"
 path = "src/main.rs"
 
 [target.'cfg(target_os = "linux")'.dependencies]

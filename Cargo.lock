@@ -870,53 +870,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "bluecaster-emu"
-version = "0.5.0-beta.3"
-dependencies = [
- "bt-hci",
- "bt-virtual-controller",
- "serde_json",
-]
-
-[[package]]
-name = "bluecaster-emu-host"
-version = "0.5.0-beta.3"
-dependencies = [
- "aes",
- "bt-virtual-controller",
- "cmac",
- "getrandom 0.3.4",
- "p256",
- "serde_json",
-]
-
-[[package]]
-name = "bluecaster-emu-peer"
-version = "0.5.0-beta.3"
-dependencies = [
- "bluecaster-emu-host",
- "serde_json",
- "sha2 0.10.9",
-]
-
-[[package]]
-name = "bluecaster-emu-test"
-version = "0.5.0-beta.3"
-dependencies = [
- "regex",
- "serde_json",
-]
-
-[[package]]
-name = "bluecaster-hci-open"
-version = "0.5.0-beta.3"
-dependencies = [
- "hci-open-proto",
- "hci-socket-sys",
- "rustix",
-]
-
-[[package]]
 name = "borsh"
 version = "1.8.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5325,6 +5278,53 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "win-sys",
+]
+
+[[package]]
+name = "kikulink-emu"
+version = "0.5.0-beta.3"
+dependencies = [
+ "bt-hci",
+ "bt-virtual-controller",
+ "serde_json",
+]
+
+[[package]]
+name = "kikulink-emu-host"
+version = "0.5.0-beta.3"
+dependencies = [
+ "aes",
+ "bt-virtual-controller",
+ "cmac",
+ "getrandom 0.3.4",
+ "p256",
+ "serde_json",
+]
+
+[[package]]
+name = "kikulink-emu-peer"
+version = "0.5.0-beta.3"
+dependencies = [
+ "kikulink-emu-host",
+ "serde_json",
+ "sha2 0.10.9",
+]
+
+[[package]]
+name = "kikulink-emu-test"
+version = "0.5.0-beta.3"
+dependencies = [
+ "regex",
+ "serde_json",
+]
+
+[[package]]
+name = "kikulink-hci-open"
+version = "0.5.0-beta.3"
+dependencies = [
+ "hci-open-proto",
+ "hci-socket-sys",
+ "rustix",
 ]
 
 [[package]]

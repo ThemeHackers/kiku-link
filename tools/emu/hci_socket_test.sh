@@ -52,7 +52,7 @@ run() {
 run $*
 if [ -z '$*' ] && [ '$script' = hci_socket_test.py ]; then
     mount -t tmpfs local /usr/local
-    sh '$repo/packaging/linux/install-helper.sh' "\$CARGO_TARGET_DIR/release/bluecaster-hci-open" 2>&1 \\
+    sh '$repo/packaging/linux/install-helper.sh' "\$CARGO_TARGET_DIR/release/kikulink-hci-open" 2>&1 \\
         || echo failed >> /run/out/failed
     run installed
 fi

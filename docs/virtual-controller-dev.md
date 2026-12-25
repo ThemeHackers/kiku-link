@@ -7,7 +7,7 @@ english_only: true
 
 # Virtual Bluetooth controllers (developer note)
 
-`bluecaster-emu` provides Bluetooth adapters that exist only in software. Each
+`kikulink-emu` provides Bluetooth adapters that exist only in software. Each
 adapter listens on a TCP port and speaks H4, the serial form of HCI. All
 adapters in the same process can reach each other over a virtual link. Tests use
 them to run KikuLink without Bluetooth hardware, on Windows, Linux and macOS.
@@ -19,7 +19,7 @@ controllers support BR/EDR (classic Bluetooth) and, on request, Bluetooth LE.
 | Part | Contents |
 |---|---|
 | `tools/bt-virtual-controller` | The controllers and the link, as a library. It has no threads, sockets or clock: the caller supplies the current time. |
-| `tools/bluecaster-emu` | The program: TCP ports, HCI captures and the control channel. |
+| `tools/kikulink-emu` | The program: TCP ports, HCI captures and the control channel. |
 
 The library shares no code, not even constants, with BTstack or KikuLink's
 own stack. A mistake in a stack therefore cannot hide behind the same
@@ -28,7 +28,7 @@ mistake in the emulator. The program uses `bt-hci`, but only to write captures.
 ## Running it
 
 ```
-cargo run -p bluecaster-emu -- \
+cargo run -p kikulink-emu -- \
     --controller 9001 00:A2:D0:00:00:01 --capture first.pklg --le \
     --controller 9002 00:A2:D0:00:00:04 --le \
     --control 9100
@@ -49,7 +49,7 @@ Connect KikuLink with `--hci-tcp 127.0.0.1:9001`, or a Bumble host with the
 transport `tcp-client:127.0.0.1:9001`. When a host disconnects, its adapter
 behaves as if it had been unplugged.
 
-[`bluecaster-emu-test`](emu-test-dev.md) runs two copies of KikuLink against
+[`kikulink-emu-test`](emu-test-dev.md) runs two copies of KikuLink against
 each other on these controllers. The Python tests can use them, too:
 
 ```
@@ -59,7 +59,7 @@ python tools/emu/run_test.py --peer peer-typing-le share-typing share-reconnect 
 python tools/emu/stack_smoke.py --decoder PATH --rust-controller PATH
 ```
 
-`PATH` after `--rust-controller` is the `bluecaster-emu` executable. Without
+`PATH` after `--rust-controller` is the `kikulink-emu` executable. Without
 that option, the tests use Bumble's controllers as before. All `hid-le-*`
 cases accept the option. The `share-*` cases and the cases that check the
 recorded input need a debug build of `kikulink-core`.

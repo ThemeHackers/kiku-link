@@ -81,7 +81,7 @@ SHARE_CASES = {
     'share-classic-audio': ('share-classic-audio', True),
     'share-gaps': ('share-gaps', False),
 }
-# Those that also run on the controllers of bluecaster-emu (--rust-controller)
+# Those that also run on the controllers of kikulink-emu (--rust-controller)
 RUST_CONTROLLER_CASES = ['peer-typing-le', 'share-typing', 'share-reconnect', 'share-audio']
 SHARE_SECONDS = 180     # at most: the core is stopped once the scenario ended
 HEADSET_ADDRESS = '00:A2:D0:00:00:02'
@@ -110,7 +110,7 @@ def start_peer(rt, out, name, port, *extra):
 
 
 def start_controllers(args, out, port, *others):
-    """bluecaster-emu with the controller for KikuLink on `port` and one for
+    """kikulink-emu with the controller for KikuLink on `port` and one for
     the debug peer, then the others"""
     return RustControllers(args.rust_controller, [(port, KIKULINK_ADDRESS, None, '--le'),
                                                   (0, PEER_ADDRESS, None, '--le'), *others],

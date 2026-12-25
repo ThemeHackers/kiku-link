@@ -312,7 +312,7 @@ KikuLink가 어댑터를 사용하는 동안에는 시스템의 Bluetooth가 그
 1. KikuLink와 도우미를 빌드합니다.
 
    ```bash
-   cargo build --release -p kikulink-core-exe -p bluecaster-hci-open
+   cargo build --release -p kikulink-core-exe -p kikulink-hci-open
    ```
 
 2. 도우미를 설치합니다. 스크립트에는 `setcap`이 필요합니다(Debian과 Ubuntu에서는 `libcap2-bin` 패키지, Fedora에서는 `libcap`).
@@ -339,7 +339,7 @@ KikuLink가 어댑터를 사용하는 동안에는 시스템의 Bluetooth가 그
 1. 소스 폴더에 있는 udev 규칙을 설치합니다.
 
    ```bash
-   sudo cp packaging/linux/60-bluecaster.rules /etc/udev/rules.d/
+   sudo cp packaging/linux/60-kikulink.rules /etc/udev/rules.d/
    sudo udevadm control --reload
    ```
 

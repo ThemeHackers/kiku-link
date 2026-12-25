@@ -169,7 +169,7 @@ def advertising_data(name=NAME):
 
 async def main(args):
     if args.rust_controller:
-        # Both controllers are in bluecaster-emu; this is the device's
+        # Both controllers are in kikulink-emu; this is the device's
         transport = await open_transport(f'tcp-client:127.0.0.1:{args.rust_controller}')
         host = Host(transport.source, transport.sink)
     else:
@@ -306,7 +306,7 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument('--port', type=int, default=9001, help='TCP port for KikuLink (H4)')
     parser.add_argument('--rust-controller', type=int, metavar='PORT',
-                        help='use the controller bluecaster-emu serves there; KikuLink connects to --port, another one '
+                        help='use the controller kikulink-emu serves there; KikuLink connects to --port, another one '
                              'of the same program')
     parser.add_argument('--capture', help='PacketLogger capture of the device HCI traffic')
     parser.add_argument('--log-level', default='WARNING')

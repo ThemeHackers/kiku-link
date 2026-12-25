@@ -11,7 +11,7 @@ It needs:
   - Linux and root (to plug in the adapter, set the helper's capability and turn the controller on);
   - the kernel modules bluetooth, btusb and vhci-hcd (Ubuntu: package linux-modules-extra-$(uname -r));
   - setcap (package libcap2-bin) and a temporary folder that is not mounted nosuid (TMPDIR);
-  - release builds of kikulink-core and bluecaster-hci-open, and what run_test.py needs: the virtual
+  - release builds of kikulink-core and kikulink-hci-open, and what run_test.py needs: the virtual
     environment (setup_env.py) and the decoder tool.
 hci_socket_test.sh runs it in a virtual machine, for a system without these modules' devices (WSL) or
 to leave the computer's own Bluetooth alone.
@@ -36,7 +36,7 @@ import time
 import run_test
 from emu_usbip import CLASS_DIR, UsbAdapter
 
-HELPER = 'bluecaster-hci-open'
+HELPER = 'kikulink-hci-open'
 INSTALLED = ['/usr/libexec/kikulink', '/usr/local/libexec/kikulink']
 NOBODY = 65534
 INSTANCE = 'hci-test'

@@ -1,4 +1,4 @@
-//! Linux: `bluecaster-hci-open` opens the controller's user channel and
+//! Linux: `kikulink-hci-open` opens the controller's user channel and
 //! passes the socket here. Only it needs a privilege; reading and writing
 //! the open socket takes none.
 
@@ -237,7 +237,7 @@ mod tests {
 
     impl Script {
         fn new(name: &str, body: &str) -> Script {
-            let dir = std::env::temp_dir().join(format!("bluecaster-hci-open-{name}-{}", std::process::id()));
+            let dir = std::env::temp_dir().join(format!("kikulink-hci-open-{name}-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&dir);
             std::fs::create_dir_all(&dir).unwrap();
             let file = dir.join(PROGRAM);
@@ -265,7 +265,7 @@ mod tests {
     fn the_helper_is_looked_for_in_three_places() {
         let found = helpers(Some("/opt/bc".into()));
         let places = ["/opt/bc", "/usr/libexec/kikulink", "/usr/local/libexec/kikulink"];
-        assert_eq!(found, places.map(|p| Path::new(p).join("bluecaster-hci-open")));
+        assert_eq!(found, places.map(|p| Path::new(p).join("kikulink-hci-open")));
         assert!(found.iter().all(|p| p.is_absolute()));
         assert_eq!(opened(&["/nonexistent/x".into()]), Some(OpenFailure::HelperMissing));
         assert_eq!(SystemOpener.open("eth0").err(), Some(OpenFailure::Refused(Refusal::BadName)));

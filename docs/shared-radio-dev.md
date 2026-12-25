@@ -320,10 +320,10 @@ The KikuLink window is not available on Linux yet. Add these lines to `settings.
 
 `tools/emu/share_linux_test.py` tests sharing with the real kernel and BlueZ. KikuLink streams SBC to an emulated headset. Meanwhile, BlueZ pairs an emulated LE keyboard through the virtual controller. The test then compares the kernel's input events with the reports that the keyboard sent. Other cases cover a classic keyboard, a keyboard that reconnects, both ways to reach an adapter, a crash, and each missing requirement.
 
-Run the test in a virtual machine with `share_linux_test.sh`, because it starts its own Bluetooth service. This also works in WSL, even though the WSL kernel has no `hci_vhci` or `uhid`. You need root, `/dev/kvm`, QEMU and debug builds of `kikulink-core` and `bluecaster-hci-open`:
+Run the test in a virtual machine with `share_linux_test.sh`, because it starts its own Bluetooth service. This also works in WSL, even though the WSL kernel has no `hci_vhci` or `uhid`. You need root, `/dev/kvm`, QEMU and debug builds of `kikulink-core` and `kikulink-hci-open`:
 
 ```bash
-cargo build -p kikulink-core-exe -p bluecaster-hci-open
+cargo build -p kikulink-core-exe -p kikulink-hci-open
 sudo env ROOT=/path/to/system BUILD_DIR=/path/to/decoder tools/emu/share_linux_test.sh
 ```
 

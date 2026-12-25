@@ -1,4 +1,4 @@
-//! Linux' HCI sockets, as far as `bluecaster-hci-open` needs them: open one,
+//! Linux' HCI sockets, as far as `kikulink-hci-open` needs them: open one,
 //! turn a controller off, and bind the socket to the controller's user
 //! channel. The program that holds such a socket talks HCI to the controller
 //! by itself: one H4 packet per write and per read.

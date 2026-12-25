@@ -148,7 +148,7 @@ KikuLink 自有的協定堆疊（`bt-stack-host`）使用同一個 USB 傳輸層
 
 採用這條路徑時，介面卡仍由 Linux 核心的藍牙驅動程式管理，韌體也由該驅動程式載入。KikuLink 透過使用者通道模式的原始 HCI socket 與控制器交換 HCI 封包。在這個模式下，控制器由單一程式獨佔使用。
 
-- **輔助程式**：開啟通道需要 `CAP_NET_ADMIN`。只有 `bluecaster-hci-open` 具備這項 capability。KikuLink 的核心啟動輔助程式時，會把一對 socket 的其中一端當作輔助程式的標準輸入。輔助程式會關閉控制器、開啟通道、放棄 capability、把 socket 交給 KikuLink 的核心，然後結束。`hci-open-proto` 定義輔助程式的引數，以及輔助程式給 KikuLink 核心的回覆。
+- **輔助程式**：開啟通道需要 `CAP_NET_ADMIN`。只有 `kikulink-hci-open` 具備這項 capability。KikuLink 的核心啟動輔助程式時，會把一對 socket 的其中一端當作輔助程式的標準輸入。輔助程式會關閉控制器、開啟通道、放棄 capability、把 socket 交給 KikuLink 的核心，然後結束。`hci-open-proto` 定義輔助程式的引數，以及輔助程式給 KikuLink 核心的回覆。
 - **韌體**：`bt-stack` 會略過晶片載入程式，因此 Realtek 晶片也能使用。
 - **封包**：每次讀取與寫入都傳送一個完整的封包。socket 會拒絕資料超過 1023 位元組的 ACL 封包，因此 `bt-engine` 會把封包控制在這個上限以內。
 - **不支援**：語音連結。Linux 核心會接受封包，但不會把封包傳送給介面卡。
@@ -259,10 +259,10 @@ flowchart LR
 | `crates/stack` | `bt-engine` | KikuLink 自有協定堆疊的狀態機，不含 I/O、執行緒或時鐘：HCI、ACL 連結、L2CAP、SDP、AVDTP source 與 sink、AVRCP、RFCOMM、HFP，以及含 GATT 用戶端、配對與 ISO 串流的 LE |
 | `crates/stack` | `bt-proto` | 為 `bt-engine` 編碼與解析藍牙封包：HCI、L2CAP、SDP、AVDTP、AVRCP、RFCOMM、HFP、ATT、SMP、RTP。不保存任何狀態 |
 | `crates/transport` | `bt-hci` | 協定堆疊與其 HCI 傳輸之間的約定：封包、USB 控制要求、回到協定堆疊的路徑；HCI 擷取（`.pklg`） |
-| `crates/transport` | `hci-transport` | HCI over USB（「H2」），以 `nusb`（WinUSB、macOS 的 IOKit、Linux 的 usbfs）或 KikuLink 自有的 Windows 驅動程式傳輸；透過 TCP 以 H4 連線到虛擬控制器（`tools/emu`）；以及在 Linux 上，透過 `bluecaster-hci-open` 開啟的原始 socket 傳輸 HCI。也能與系統本身的藍牙協定堆疊共用介面卡（`shared`，實驗性） |
+| `crates/transport` | `hci-transport` | HCI over USB（「H2」），以 `nusb`（WinUSB、macOS 的 IOKit、Linux 的 usbfs）或 KikuLink 自有的 Windows 驅動程式傳輸；透過 TCP 以 H4 連線到虛擬控制器（`tools/emu`）；以及在 Linux 上，透過 `kikulink-hci-open` 開啟的原始 socket 傳輸 HCI。也能與系統本身的藍牙協定堆疊共用介面卡（`shared`，實驗性） |
 | `crates/transport` | `bt-chips` | HCI 初始化之前的控制器準備：晶片載入程式（`bringup`）、韌體搜尋、晶片探測與晶片指令碼、晶片偵測 |
-| `crates/transport` | `hci-socket-sys` | 從 Linux 核心的藍牙驅動程式接手控制器的 Linux 系統呼叫：開啟 socket、關閉控制器、繫結。只有 `bluecaster-hci-open` 使用 |
-| `crates/transport` | `hci-open-proto` | KikuLink 的核心傳給 `bluecaster-hci-open` 的引數，以及輔助程式的回覆 |
+| `crates/transport` | `hci-socket-sys` | 從 Linux 核心的藍牙驅動程式接手控制器的 Linux 系統呼叫：開啟 socket、關閉控制器、繫結。只有 `kikulink-hci-open` 使用 |
+| `crates/transport` | `hci-open-proto` | KikuLink 的核心傳給 `kikulink-hci-open` 的引數，以及輔助程式的回覆 |
 | `crates/transport` | `driver-proto` | 應用程式與 KikuLink 自有 USB 驅動程式之間傳遞的訊息 |
 | `crates/transport` | `driver-logic` | KikuLink 自有 USB 驅動程式中不需呼叫 Windows 就能做出的判斷，因此不用驅動程式套件也能測試。只有該驅動程式使用 |
 | `crates/transport` | `driver-info` | 以純資料表示 Windows 中有關 USB 介面卡及其驅動程式的資訊：裝置的 ID 和狀態、驅動程式套件的 INF、Zadig 等工具產生的套件、已安裝的驅動程式。由 `win-sys` 讀取，供 `bt-chips` 和核心使用 |
@@ -281,7 +281,7 @@ flowchart LR
 | `app/src` | `kikulink-core-exe`（`app/src/core`） | `kikulink-core.exe`：核心、系統匣（在 `tao` 事件迴圈上使用 `tray-icon`）、IPC 伺服器、`--cli` |
 | `app/src` | `kikulink-ui`（`app/src/ui`） | `kikulink.exe`：以 GPUI（`gpui-kit`）建構的畫面、控制項與佈景主題，以及系統匣視窗。在 macOS 上有選單列圖示（`os/macos`），沒有系統匣視窗；`os/windows` 與 `os/portable` 包含各系統不同的程式碼 |
 | `app/src` | `kikulink-driver`（`app/src/driver`） | `kikulink-driver.exe`：提高權限的輔助程式 |
-| `app/src` | `bluecaster-hci-open`（`app/src/hci-open`） | Linux 上的輔助程式，替 KikuLink 的核心從 Linux 核心的藍牙驅動程式接手控制器。共用介面卡時，也會開啟 Linux 核心中用於虛擬控制器的裝置節點 |
+| `app/src` | `kikulink-hci-open`（`app/src/hci-open`） | Linux 上的輔助程式，替 KikuLink 的核心從 Linux 核心的藍牙驅動程式接手控制器。共用介面卡時，也會開啟 Linux 核心中用於虛擬控制器的裝置節點 |
 
 ## 音訊路徑與執行緒 {#audio-path-and-threads}
 

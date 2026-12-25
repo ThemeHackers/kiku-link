@@ -148,7 +148,7 @@ KikuLink 独自のスタック（`bt-stack-host`）も、同じ USB トランス
 
 この経路では、カーネルの Bluetooth ドライバーがアダプターを保持し、ファームウェアも読み込ませます。KikuLink は、ユーザーチャネルモードの生の HCI ソケットで、コントローラーと HCI パケットをやり取りします。このモードでは、1 つのプログラムがコントローラーを占有します。
 
-- **ヘルパー**: チャネルを開くには `CAP_NET_ADMIN` が必要です。このケーパビリティを持つのは `bluecaster-hci-open` だけです。コアは、ソケットペアの片方を標準入力として渡してヘルパーを起動します。ヘルパーはコントローラーをオフにし、チャネルを開き、ケーパビリティを手放し、ソケットをコアに渡して終了します。ヘルパーの引数とコアへの応答は、`hci-open-proto` が定義します。
+- **ヘルパー**: チャネルを開くには `CAP_NET_ADMIN` が必要です。このケーパビリティを持つのは `kikulink-hci-open` だけです。コアは、ソケットペアの片方を標準入力として渡してヘルパーを起動します。ヘルパーはコントローラーをオフにし、チャネルを開き、ケーパビリティを手放し、ソケットをコアに渡して終了します。ヘルパーの引数とコアへの応答は、`hci-open-proto` が定義します。
 - **ファームウェア**: `bt-stack` はチップローダーを実行しないため、Realtek チップも使えます。
 - **パケット**: 読み取りも書き込みも、1 回でパケットを 1 つ丸ごと運びます。ソケットは、データが 1023 バイトを超える ACL パケットを拒否します。そのため、`bt-engine` はパケットをこの上限以内に収めます。
 - **非対応**: 音声リンク。カーネルはパケットを受け付けますが、アダプターには送りません。
@@ -259,10 +259,10 @@ OS を呼び出すコードは、その機能を受け持つ層に置きます�
 | `crates/stack` | `bt-engine` | KikuLink 独自のスタックの状態機械。I/O、スレッド、時計は持たない: HCI、ACL リンク、L2CAP、SDP、AVDTP ソースとシンク、AVRCP、RFCOMM、HFP、LE（GATT クライアント、ペアリング、ISO ストリームを含む） |
 | `crates/stack` | `bt-proto` | `bt-engine` のために Bluetooth のパケットを組み立て、解析する: HCI、L2CAP、SDP、AVDTP、AVRCP、RFCOMM、HFP、ATT、SMP、RTP。状態は持たない |
 | `crates/transport` | `bt-hci` | スタックと HCI トランスポートの間の取り決め: パケット、USB のコントロール要求、スタックへ戻る経路。HCI キャプチャ（`.pklg`） |
-| `crates/transport` | `hci-transport` | HCI over USB（"H2"。`nusb` を使用: WinUSB、macOS では IOKit、Linux では usbfs。または KikuLink 独自の Windows ドライバーを使用）、仮想コントローラー（`tools/emu`）への H4 over TCP、Linux では `bluecaster-hci-open` が開く生のソケット上の HCI。アダプターをシステム自身の Bluetooth スタックと共有する機能もある（`shared`、実験的） |
+| `crates/transport` | `hci-transport` | HCI over USB（"H2"。`nusb` を使用: WinUSB、macOS では IOKit、Linux では usbfs。または KikuLink 独自の Windows ドライバーを使用）、仮想コントローラー（`tools/emu`）への H4 over TCP、Linux では `kikulink-hci-open` が開く生のソケット上の HCI。アダプターをシステム自身の Bluetooth スタックと共有する機能もある（`shared`、実験的） |
 | `crates/transport` | `bt-chips` | HCI の初期化前のコントローラーの準備: チップのローダー（`bringup`）、ファームウェアの検索、チップのプローブとチップスクリプト、チップの検出 |
-| `crates/transport` | `hci-socket-sys` | カーネルの Bluetooth ドライバーからコントローラーを引き継ぐ Linux のシステムコール: ソケットを開く、コントローラーをオフにする、バインドする。`bluecaster-hci-open` だけが使う |
-| `crates/transport` | `hci-open-proto` | コアが `bluecaster-hci-open` に渡す引数と、ヘルパーの応答 |
+| `crates/transport` | `hci-socket-sys` | カーネルの Bluetooth ドライバーからコントローラーを引き継ぐ Linux のシステムコール: ソケットを開く、コントローラーをオフにする、バインドする。`kikulink-hci-open` だけが使う |
+| `crates/transport` | `hci-open-proto` | コアが `kikulink-hci-open` に渡す引数と、ヘルパーの応答 |
 | `crates/transport` | `driver-proto` | アプリと KikuLink 独自の USB ドライバーの間でやり取りするメッセージ |
 | `crates/transport` | `driver-logic` | KikuLink 独自の USB ドライバーが Windows を呼び出さずに行う判断。ドライバーキットなしでテストできる。ドライバーだけが使う |
 | `crates/transport` | `driver-info` | USB アダプターとそのドライバーについて Windows が持つ情報を表すデータ: デバイスの ID と状態、ドライバーパッケージの INF、Zadig などのツールが生成したパッケージ、インストール済みのドライバー。`win-sys` が読み取り、`bt-chips` とコアが使う |
@@ -281,7 +281,7 @@ OS を呼び出すコードは、その機能を受け持つ層に置きます�
 | `app/src` | `kikulink-core-exe`（`app/src/core`） | `kikulink-core.exe`: コア、トレイ（`tao` のイベントループ上の `tray-icon`）、IPC サーバー、`--cli` |
 | `app/src` | `kikulink-ui`（`app/src/ui`） | `kikulink.exe`: GPUI（`gpui-kit`）で作った画面、コントロール、テーマと、トレイのフライアウトのウィンドウ。macOS ではメニューバーの項目（`os/macos`）があり、フライアウトはない。システムごとに異なるコードは `os/windows` と `os/portable` にある |
 | `app/src` | `kikulink-driver`（`app/src/driver`） | `kikulink-driver.exe`: 昇格ヘルパー |
-| `app/src` | `bluecaster-hci-open`（`app/src/hci-open`） | コアのために、カーネルの Bluetooth ドライバーからコントローラーを引き継ぐ Linux 用ヘルパー。アダプターを共有するときは、仮想コントローラー用のカーネルのデバイスノードも開く |
+| `app/src` | `kikulink-hci-open`（`app/src/hci-open`） | コアのために、カーネルの Bluetooth ドライバーからコントローラーを引き継ぐ Linux 用ヘルパー。アダプターを共有するときは、仮想コントローラー用のカーネルのデバイスノードも開く |
 
 ## 音声の経路とスレッド {#audio-path-and-threads}
 

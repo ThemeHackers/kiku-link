@@ -16,7 +16,7 @@
 //!   system does that too when this process dies.
 //!
 //! Only root may open the node. This process tries by itself and then asks
-//! `bluecaster-hci-open` ([`crate::hci_socket`]).
+//! `kikulink-hci-open` ([`crate::hci_socket`]).
 
 use std::fs::OpenOptions;
 use std::io::{self, ErrorKind};

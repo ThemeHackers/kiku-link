@@ -312,7 +312,7 @@ KikuLink використовує перший знайдений адаптер
 1. Зберіть KikuLink і допоміжну програму:
 
    ```bash
-   cargo build --release -p kikulink-core-exe -p bluecaster-hci-open
+   cargo build --release -p kikulink-core-exe -p kikulink-hci-open
    ```
 
 2. Установіть допоміжну програму. Скрипту потрібна команда `setcap` (пакет `libcap2-bin` у Debian та Ubuntu, `libcap` у Fedora).
@@ -339,7 +339,7 @@ KikuLink використовує перший знайдений адаптер
 1. Установіть правило udev з папки вихідного коду:
 
    ```bash
-   sudo cp packaging/linux/60-bluecaster.rules /etc/udev/rules.d/
+   sudo cp packaging/linux/60-kikulink.rules /etc/udev/rules.d/
    sudo udevadm control --reload
    ```
 

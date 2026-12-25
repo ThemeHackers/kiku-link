@@ -312,7 +312,7 @@ KikuLink がアダプターを使っている間、システムの Bluetooth は
 1. KikuLink とヘルパーをビルドします。
 
    ```bash
-   cargo build --release -p kikulink-core-exe -p bluecaster-hci-open
+   cargo build --release -p kikulink-core-exe -p kikulink-hci-open
    ```
 
 2. ヘルパーをインストールします。スクリプトには `setcap` が必要です（パッケージは Debian と Ubuntu では `libcap2-bin`、Fedora では `libcap`）。
@@ -339,7 +339,7 @@ KikuLink がアダプターを使っている間、システムの Bluetooth は
 1. ソースのフォルダーにある udev ルールをインストールします。
 
    ```bash
-   sudo cp packaging/linux/60-bluecaster.rules /etc/udev/rules.d/
+   sudo cp packaging/linux/60-kikulink.rules /etc/udev/rules.d/
    sudo udevadm control --reload
    ```
 
