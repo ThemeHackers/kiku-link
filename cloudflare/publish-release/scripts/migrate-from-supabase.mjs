@@ -1,8 +1,9 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
+import https from "node:https";
 import os from "node:os";
 import path from "node:path";
-import { execFileSync } from "node:child_process";
+import { execFile } from "node:child_process";
 
 const sourceBase = (
   process.env.KIKULINK_SOURCE_BASE_URL
@@ -44,6 +45,100 @@ function hmacSign(secret, ts, body) {
   return crypto.createHmac("sha256", secret).update(`${ts}.${body}`).digest("hex");
 }
 
+function httpGetBufferOnce(url, headers = {}) {
+  return new Promise((resolve, reject) => {
+    const req = https.get(url, { headers }, (res) => {
+      const chunks = [];
+      res.on("data", (chunk) => chunks.push(chunk));
+      res.on("error", reject);
+      res.on("end", () => {
+        resolve({
+          status: res.statusCode || 0,
+          headers: res.headers,
+          body: Buffer.concat(chunks),
+        });
+      });
+    });
+    req.setTimeout(120_000, () => {
+      req.destroy(new Error(`GET timeout for ${url}`));
+    });
+    req.on("error", reject);
+  });
+}
+
+async function httpGetBuffer(url, headers = {}, { allowNotFound = false, retries = 3 } = {}) {
+  let lastErr;
+  for (let attempt = 1; attempt <= retries; attempt += 1) {
+    try {
+      const res = await httpGetBufferOnce(url, headers);
+      if (allowNotFound && res.status === 404) return null;
+      if ((res.status >= 200 && res.status < 300) || res.status === 206) {
+        return res;
+      }
+      if (res.status >= 500 || res.status === 429) {
+        lastErr = new Error(`GET ${url} failed: HTTP ${res.status}`);
+      } else {
+        throw new Error(`GET ${url} failed: HTTP ${res.status}`);
+      }
+    } catch (err) {
+      lastErr = err;
+    }
+    if (attempt < retries) {
+      await new Promise((r) => setTimeout(r, 750 * attempt));
+    }
+  }
+  throw lastErr;
+}
+
+function httpSha256Once(url) {
+  return new Promise((resolve, reject) => {
+    const req = https.get(url, (res) => {
+      if (res.statusCode === 404) {
+        res.resume();
+        resolve(null);
+        return;
+      }
+      if (!res.statusCode || res.statusCode < 200 || res.statusCode >= 300) {
+        res.resume();
+        const err = new Error(`GET ${url} failed: HTTP ${res.statusCode || 0}`);
+        err.status = res.statusCode || 0;
+        reject(err);
+        return;
+      }
+      const hash = crypto.createHash("sha256");
+      let size = 0;
+      res.on("data", (chunk) => {
+        hash.update(chunk);
+        size += chunk.length;
+      });
+      res.on("error", reject);
+      res.on("end", () => {
+        resolve({ sha256: hash.digest("hex"), size });
+      });
+    });
+    req.setTimeout(180_000, () => {
+      req.destroy(new Error(`GET timeout for ${url}`));
+    });
+    req.on("error", reject);
+  });
+}
+
+async function httpSha256(url, { retries = 3 } = {}) {
+  let lastErr;
+  for (let attempt = 1; attempt <= retries; attempt += 1) {
+    try {
+      return await httpSha256Once(url);
+    } catch (err) {
+      if (err?.status && err.status < 500 && err.status !== 429) throw err;
+      lastErr = err;
+    }
+    if (attempt < retries) {
+      await new Promise((r) => setTimeout(r, 750 * attempt));
+    }
+  }
+  throw lastErr;
+}
+
 async function fetchOrThrow(url, init) {
   const res = await fetch(url, init);
   if (!res.ok) throw new Error(`${init?.method || "GET"} ${url} failed: HTTP ${res.status}`);
@@ -52,25 +147,24 @@ async function fetchOrThrow(url, init) {
 
 async function collectInventory() {
   const items = [];
-  const releasesRes = await fetchOrThrow(`${sourceBase}/channels/releases.json`);
-  const releasesText = await releasesRes.text();
-  const releasesJson = JSON.parse(releasesText);
+  const releasesRes = await httpGetBuffer(`${sourceBase}/channels/releases.json`);
+  const releasesJson = JSON.parse(releasesRes.body.toString("utf8"));
 
   for (const ch of ["stable.json", "beta.json", "alpha.json", "releases.json"]) {
-    const res = await fetchOrThrow(`${sourceBase}/channels/${ch}`);
-    const raw = await res.text();
+    const res = await httpGetBuffer(`${sourceBase}/channels/${ch}`);
+    const raw = res.body.toString("utf8");
     items.push({
       key: `channels/${ch}`,
       kind: "json",
       body: Buffer.from(rewriteUrls(raw), "utf8"),
-      sourceSha256: sha256Hex(Buffer.from(raw, "utf8")),
+      sourceSha256: sha256Hex(res.body),
     });
   }
 
   for (const release of releasesJson.releases || []) {
     const tag = release.tag;
-    const manifestRes = await fetchOrThrow(`${sourceBase}/${tag}/latest.json`);
-    const manifestRaw = await manifestRes.text();
+    const manifestRes = await httpGetBuffer(`${sourceBase}/${tag}/latest.json`);
+    const manifestRaw = manifestRes.body.toString("utf8");
     const manifestObj = JSON.parse(manifestRaw);
     const files = new Set();
     for (const info of Object.values(manifestObj.platforms || {})) {
@@ -84,7 +178,7 @@ async function collectInventory() {
       tag,
       name: "latest.json",
       body: Buffer.from(rewriteUrls(manifestRaw), "utf8"),
-      sourceSha256: sha256Hex(Buffer.from(manifestRaw, "utf8")),
+      sourceSha256: sha256Hex(manifestRes.body),
     });
     for (const name of files) {
       const hr = await fetchOrThrow(`${sourceBase}/${tag}/${name}`, { method: "HEAD" });
@@ -109,7 +203,7 @@ function quoteWinArg(value) {
   return process.platform === "win32" ? `"${value}"` : value;
 }
 
-async function uploadWithWrangler(key, filePath, contentType, cacheControl) {
+function uploadWithWrangler(key, filePath, contentType, cacheControl) {
   if (!SAFE_KEY_RE.test(key) || key.includes("..")) {
     throw new Error(`Unsafe object key: ${key}`);
   }
@@ -119,17 +213,31 @@ async function uploadWithWrangler(key, filePath, contentType, cacheControl) {
   if (filePath.includes('"')) {
     throw new Error(`Unsafe file path: ${filePath}`);
   }
-  execFileSync(
-    process.platform === "win32" ? "npx.cmd" : "npx",
-    [
-      "wrangler", "r2", "object", "put", quoteWinArg(`${bucket}/${key}`),
-      "--file", quoteWinArg(filePath),
-      "--content-type", quoteWinArg(contentType),
-      "--cache-control", quoteWinArg(cacheControl),
-      "--remote",
-    ],
-    { stdio: "inherit", shell: process.platform === "win32" },
-  );
+  const args = [
+    "-y", "wrangler", "r2", "object", "put", quoteWinArg(`${bucket}/${key}`),
+    "--file", quoteWinArg(filePath),
+    "--content-type", quoteWinArg(contentType),
+    "--cache-control", quoteWinArg(cacheControl),
+    "--remote",
+  ];
+  return new Promise((resolve, reject) => {
+    execFile(
+      process.platform === "win32" ? "npx.cmd" : "npx",
+      args,
+      {
+        shell: process.platform === "win32",
+        env: { ...process.env, WRANGLER_HIDE_BANNER: "true" },
+        maxBuffer: 1024 * 1024,
+      },
+      (err, _stdout, stderr) => {
+        if (err) {
+          reject(new Error(`wrangler upload failed for ${key}: ${stderr || err.message}`));
+          return;
+        }
+        resolve();
+      },
+    );
+  });
 }
 
 async function callPublish(payload) {
@@ -171,32 +279,58 @@ if (!useWrangler && publishToken.length < 16) {
 }
 
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "kikulink-r2-migrate-"));
+let verified = 0;
+let skipped = 0;
 try {
   if (useWrangler) {
     for (const item of items) {
       const localPath = path.join(tempDir, item.key.replaceAll("/", "__"));
       if (item.kind === "json") {
-        fs.writeFileSync(localPath, item.body);
-      } else {
-        const res = await fetchOrThrow(`${sourceBase}/${item.key}`);
-        const buf = Buffer.from(await res.arrayBuffer());
-        item.sha256 = sha256Hex(buf);
-        fs.writeFileSync(localPath, buf);
-      }
-      await uploadWithWrangler(item.key, localPath, contentTypeFor(item.key), cacheControlFor(item.key));
-      if (item.kind === "binary") {
-        const vr = await fetchOrThrow(`${targetBase}/${item.key}`);
-        const vbuf = Buffer.from(await vr.arrayBuffer());
-        const actual = sha256Hex(vbuf);
-        if (actual !== item.sha256) {
-          throw new Error(`SHA-256 mismatch on ${item.key}: expected ${item.sha256}, got ${actual}`);
+        const expectedHash = sha256Hex(item.body);
+        const existing = await httpSha256(`${targetBase}/${item.key}`);
+        if (existing && existing.sha256 === expectedHash) {
+          verified += 1;
+          skipped += 1;
+          console.log(`SKIPPED [${verified}/${items.length}] ${item.key} (${existing.size}B already verified)`);
+          continue;
         }
-        console.log(`VERIFIED ${item.key} (${vbuf.length}B, sha256=${actual})`);
+        fs.writeFileSync(localPath, item.body);
+        try {
+          await uploadWithWrangler(item.key, localPath, contentTypeFor(item.key), cacheControlFor(item.key));
+        } finally {
+          fs.rmSync(localPath, { force: true });
+        }
+        const check = await httpSha256(`${targetBase}/${item.key}`);
+        if (!check || check.sha256 !== expectedHash) {
+          throw new Error(`SHA-256 mismatch on ${item.key}: expected ${expectedHash}, got ${check?.sha256}`);
+        }
+        verified += 1;
+        console.log(`VERIFIED [${verified}/${items.length}] ${item.key} (${check.size}B)`);
       } else {
-        console.log(`UPLOADED ${item.key} (${item.body.length}B)`);
+        const srcRes = await httpGetBuffer(`${sourceBase}/${item.key}`);
+        const expectedHash = sha256Hex(srcRes.body);
+        const existing = await httpSha256(`${targetBase}/${item.key}`);
+        if (existing && existing.sha256 === expectedHash) {
+          verified += 1;
+          skipped += 1;
+          console.log(`SKIPPED [${verified}/${items.length}] ${item.key} (${existing.size}B, sha256=${existing.sha256} already verified)`);
+          continue;
+        }
+        fs.writeFileSync(localPath, srcRes.body);
+        try {
+          await uploadWithWrangler(item.key, localPath, contentTypeFor(item.key), cacheControlFor(item.key));
+        } finally {
+          fs.rmSync(localPath, { force: true });
+        }
+        const check = await httpSha256(`${targetBase}/${item.key}`);
+        if (!check || check.sha256 !== expectedHash) {
+          throw new Error(`SHA-256 mismatch on ${item.key}: expected ${expectedHash}, got ${check?.sha256}`);
+        }
+        verified += 1;
+        console.log(`VERIFIED [${verified}/${items.length}] ${item.key} (${check.size}B, sha256=${check.sha256})`);
       }
-      fs.rmSync(localPath, { force: true });
     }
+    console.log(`Migration complete: ${verified}/${items.length} objects verified on ${targetBase} (${skipped} skipped already-verified)`);
   } else {
     const byTag = new Map();
     for (const item of items) {

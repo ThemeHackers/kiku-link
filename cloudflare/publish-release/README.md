@@ -14,9 +14,11 @@ npx wrangler secret put KIKULINK_PUBLISH_TOKEN
 
 Enter the same 256-bit token stored in `%USERPROFILE%\.kikulink\publish-token.dpapi` (or generate a new one with `pwsh release.ps1 -GeneratePublishToken`).
 
+If your DPAPI token lives on another machine, you can still run `npx wrangler deploy` and `node scripts/migrate-from-supabase.mjs --wrangler` first: public `GET`/`HEAD`/`Range` reads work immediately, while `POST /publish-release` fails closed (`HTTP 500`) until `KIKULINK_PUBLISH_TOKEN` is set.
+
 ## Copy existing releases from Supabase (zero-downtime)
 
-Keep Supabase untouched while copying and verifying every binary SHA-256 on R2:
+Keep Supabase untouched while copying and verifying every binary SHA-256 on R2 (symbol archives are skipped by default):
 
 ```powershell
 node scripts/migrate-from-supabase.mjs --dry-run
