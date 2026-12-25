@@ -1,0 +1,25 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "kikulink-releases",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-25",
+  "workers_dev": true,
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 1,
+    "traces": {
+      "enabled": true,
+      "head_sampling_rate": 0.1
+    }
+  },
+  "r2_buckets": [
+    {
+      "binding": "RELEASES_BUCKET",
+      "bucket_name": "kikulink-releases"
+    }
+  ],
+  "vars": {
+    "KIKULINK_RELEASE_BUCKET": "kikulink-releases",
+    "KIKULINK_UPDATE_BASE_URL": "https://kikulink-releases.themehackers.workers.dev"
+  }
+}
