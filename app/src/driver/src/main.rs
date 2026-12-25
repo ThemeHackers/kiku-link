@@ -4,7 +4,7 @@
 //! ```text
 //! kikulink-driver list [--all] [--out <file>]
 //! kikulink-driver state <instance-id> [--out <file>]
-//! kikulink-driver assign <instance-id> [--method winusb|driver] [--out <file>]
+//! kikulink-driver assign <instance-id> [--method winusb|driver] [--progress <file>] [--out <file>]
 //! kikulink-driver restore <instance-id> [--previous <json> | --previous @<file>] [--keys <file>] [--remove-package <inf>]... [--out <file>]
 //! kikulink-driver restore --records <dir> [--unrecorded] [--out <file>]
 //! kikulink-driver unrecorded --records <dir> [--out <file>]
@@ -145,7 +145,7 @@ mod exit {
 const USAGE: &str = "usage:
   kikulink-driver list [--all] [--out <file>]
   kikulink-driver state <instance-id> [--out <file>]
-  kikulink-driver assign <instance-id> [--method winusb|driver] [--out <file>]
+  kikulink-driver assign <instance-id> [--method winusb|driver] [--progress <file>] [--out <file>]
   kikulink-driver restore <instance-id> [--previous <json> | --previous @<file>] [--keys <file>] [--remove-package <inf>]... [--out <file>]
   kikulink-driver restore --records <dir> [--unrecorded] [--out <file>]
   kikulink-driver unrecorded --records <dir> [--out <file>]
@@ -175,6 +175,24 @@ enum Command {
 struct Args {
     command: Command,
     out: Option<PathBuf>,
+    /// assign only: where the step it is at is written while it runs
+    progress: Option<PathBuf>,
+}
+
+/// `--out <file>` extracted even when `parse_args` rejects another option,
+/// so callers (such as `session-host`) still receive structured usage JSON
+fn out_arg(argv: &[String]) -> Option<PathBuf> {
+    let mut out = None;
+    let mut it = argv.iter();
+    while let Some(a) = it.next() {
+        if a == "--out" {
+            let next = it.next()?;
+            if !next.is_empty() && !next.starts_with("--") {
+                out = Some(PathBuf::from(next));
+            }
+        }
+    }
+    out
 }
 
 /// A log file this big is moved to `<name>.old` before the next run writes
@@ -239,12 +257,12 @@ fn main() -> ExitCode {
 
     let (code, result, out) = match parse_args(&argv) {
         Ok(args) => {
-            let (code, result) = run(&args.command);
+            let (code, result) = run(&args.command, args.progress.as_deref());
             (code, result, args.out)
         }
         Err(message) => {
             eprintln!("{message}\n{USAGE}");
-            (exit::USAGE, error_json("usage", &message), None)
+            (exit::USAGE, error_json("usage", &message), out_arg(&argv))
         }
     };
     let mut result = result;
@@ -265,6 +283,7 @@ fn main() -> ExitCode {
 fn parse_args(argv: &[String]) -> Result<Args, String> {
     let mut positional = Vec::new();
     let mut out = None;
+    let mut progress = None;
     let mut previous = None;
     let mut records = None;
     let mut keys = None;
@@ -279,6 +298,7 @@ fn parse_args(argv: &[String]) -> Result<Args, String> {
     while let Some(a) = it.next() {
         match a.as_str() {
             "--out" => out = Some(PathBuf::from(it.next().ok_or("--out needs a file")?)),
+            "--progress" => progress = Some(PathBuf::from(it.next().ok_or("--progress needs a file")?)),
             "--previous" => previous = Some(it.next().ok_or("--previous needs a value")?.clone()),
             "--records" => records = Some(PathBuf::from(it.next().ok_or("--records needs a folder")?)),
             "--keys" => keys = Some(PathBuf::from(it.next().ok_or("--keys needs a file")?)),
@@ -363,6 +383,9 @@ fn parse_args(argv: &[String]) -> Result<Args, String> {
     if hifi {
         return Err("--hifi is for remove-cable only".into());
     }
+    if progress.is_some() && !matches!(command, Command::Assign { .. }) {
+        return Err("--progress is for assign only".into());
+    }
     if action.is_some() {
         return Err("--action is for repair only".into());
     }
@@ -375,17 +398,17 @@ fn parse_args(argv: &[String]) -> Result<Args, String> {
     if !packages.is_empty() {
         return Err("--remove-package is for restore of one adapter, move and remove-packages only".into());
     }
-    Ok(Args { command, out })
+    Ok(Args { command, out, progress })
 }
 
-fn run(command: &Command) -> (u8, Value) {
+fn run(command: &Command, progress: Option<&std::path::Path>) -> (u8, Value) {
     match command {
         Command::List { all } => list(*all),
         Command::State { instance_id } => match driver::driver_state(instance_id) {
             Ok(state) => (exit::OK, json!({ "ok": true, "command": "state", "state": StateJson::from(&state) })),
             Err(e) => driver_error("state", &e),
         },
-        Command::Assign { instance_id, method } => assign(instance_id, *method),
+        Command::Assign { instance_id, method } => assign(instance_id, *method, progress),
         Command::Restore { instance_id, previous, keys, packages } => {
             restore(instance_id, previous.as_deref(), keys.as_deref(), packages)
         }
@@ -612,9 +635,20 @@ fn package_for(method: BindingMethod) -> Option<PathBuf> {
     }
 }
 
-fn assign(instance_id: &str, method: BindingMethod) -> (u8, Value) {
+/// The step file the core reads while `assign` runs (`--progress`): written
+/// aside and renamed, so a reader never sees half of it
+fn report_stage(path: Option<&std::path::Path>, stage: &str) {
+    let Some(path) = path else { return };
+    let temp = path.with_extension("json.tmp");
+    if std::fs::write(&temp, serde_json::json!({ "stage": stage }).to_string()).is_ok() {
+        let _ = std::fs::rename(&temp, path);
+    }
+}
+
+fn assign(instance_id: &str, method: BindingMethod, progress: Option<&std::path::Path>) -> (u8, Value) {
     let package = package_for(method);
-    match driver::assign(instance_id, method, package.as_deref()) {
+    let mut tell = |stage: driver::AssignStage| report_stage(progress, stage.as_str());
+    match driver::assign_telling(instance_id, method, package.as_deref(), &mut tell) {
         Ok(outcome) => assign_result(instance_id, &outcome),
         Err(e) => {
             let (code, mut v) = driver_error("assign", &e);
@@ -1477,6 +1511,43 @@ mod tests {
     }
 
     #[test]
+    fn the_stage_file_is_what_the_core_reads() {
+        let dir = std::env::temp_dir().join(format!("kikulink-driver-stage-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("driver-progress.json");
+        report_stage(None, driver::AssignStage::Installing.as_str());
+        assert!(!path.exists());
+        report_stage(Some(&path), driver::AssignStage::ResettingPort.as_str());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), r#"{"stage":"resetting_port"}"#);
+        assert!(!dir.join("driver-progress.json.tmp").exists());
+        report_stage(Some(&path), driver::AssignStage::Installing.as_str());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), r#"{"stage":"installing"}"#);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn progress_is_for_assign_only() {
+        let parsed = args(&["assign", "X", "--progress", "p.json"]).unwrap();
+        assert_eq!(parsed.progress, Some(PathBuf::from("p.json")));
+        assert_eq!(parsed.command, Command::Assign { instance_id: "X".into(), method: BindingMethod::WinUsb });
+        let parsed_own = args(&["assign", "X", "--method", "driver", "--progress", "p.json"]).unwrap();
+        assert_eq!(parsed_own.progress, Some(PathBuf::from("p.json")));
+        assert_eq!(parsed_own.command, Command::Assign { instance_id: "X".into(), method: BindingMethod::OwnDriver });
+        assert!(args(&["assign", "X", "--progress"]).is_err());
+        assert!(args(&["list", "--progress", "p.json"]).is_err());
+        assert!(args(&["restore", "X", "--progress", "p.json"]).is_err());
+    }
+
+    #[test]
+    fn out_arg_survives_parse_errors() {
+        let argv = |list: &[&str]| list.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(out_arg(&argv(&["assign", "X", "--unknown", "--out", "r.json"])), Some(PathBuf::from("r.json")));
+        assert_eq!(out_arg(&argv(&["--out", "r.json", "assign", "X", "--unknown"])), Some(PathBuf::from("r.json")));
+        assert_eq!(out_arg(&argv(&["assign", "X", "--out"])), None);
+        assert_eq!(out_arg(&argv(&["assign", "X", "--out", "--unknown"])), None);
+    }
+
+    #[test]
     fn log_options_come_out_first() {
         let argv: Vec<String> = ["assign", "--log", r"C:\l\kikulink-driver.log", "X", "--verbose", "--out", "o.json"]
             .map(String::from)
@@ -1496,6 +1567,7 @@ mod tests {
             Args {
                 command: Command::RemoveCable { setup: PathBuf::from(r"C:\VB\VBCABLE_Setup_x64.exe"), hifi: true },
                 out: Some(PathBuf::from("o.json")),
+                progress: None,
             }
         );
         assert_eq!(
@@ -1513,10 +1585,10 @@ mod tests {
 
     #[test]
     fn command_line() {
-        assert_eq!(args(&["list"]).unwrap(), Args { command: Command::List { all: false }, out: None });
+        assert_eq!(args(&["list"]).unwrap(), Args { command: Command::List { all: false }, out: None, progress: None });
         assert_eq!(
             args(&["list", "--all", "--out", r"C:\t\r.json"]).unwrap(),
-            Args { command: Command::List { all: true }, out: Some(PathBuf::from(r"C:\t\r.json")) }
+            Args { command: Command::List { all: true }, out: Some(PathBuf::from(r"C:\t\r.json")), progress: None }
         );
         assert_eq!(
             args(&["assign", r"USB\VID_0BDA&PID_8771\1"]).unwrap().command,
@@ -1552,7 +1624,8 @@ mod tests {
             args(&["restore", "--records", r"C:\u\KikuLink\driver", "--out", "o.json"]).unwrap(),
             Args {
                 command: Command::RestoreRecords { dir: PathBuf::from(r"C:\u\KikuLink\driver"), unrecorded: false },
-                out: Some(PathBuf::from("o.json"))
+                out: Some(PathBuf::from("o.json")),
+                progress: None,
             }
         );
         assert!(args(&["restore", "--records"]).is_err());

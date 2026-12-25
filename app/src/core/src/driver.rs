@@ -722,6 +722,14 @@ fn move_method(kind: win_sys::driver::DriverKind) -> Option<&'static str> {
     }
 }
 
+/// Whether a failed `--progress` helper call should be retried without the
+/// flag: older helpers reject `--progress` with exit code 2 and error kind
+/// `"usage"`, and pre-fix helpers omitted `--out` on parse errors (yielding
+/// `Value::Null`).
+fn retry_without_progress(ran: &Result<(u32, Value), ErrorInfo>) -> bool {
+    matches!(ran, Ok((2, v)) if v.is_null() || v.pointer("/error/kind").and_then(Value::as_str) == Some("usage"))
+}
+
 /// adapter.assign (and adapter.assign_winusb, with WinUSB): the adapter
 /// bound to KikuLink by `method` through the helper
 pub fn assign(state: &Arc<CoreState>, instance_id: &str, method: ipc::BindingMethod) -> Result<Value, ErrorInfo> {
@@ -750,9 +758,7 @@ pub fn assign(state: &Arc<CoreState>, instance_id: &str, method: ipc::BindingMet
     with_progress.push("--progress");
     with_progress.push(progress_arg.as_str());
     let mut ran = run(&state.config_dir(), &with_progress);
-    // A helper installed before --progress answers "unknown option" (exit
-    // code 2, error kind "usage"): assign as it knows how, without the steps
-    if matches!(&ran, Ok((2, v)) if v.pointer("/error/kind").and_then(Value::as_str) == Some("usage")) {
+    if retry_without_progress(&ran) {
         tracing::info!("driver: the helper does not take --progress; assigning without the steps");
         ran = run(&state.config_dir(), &args);
     }
@@ -1335,6 +1341,17 @@ mod tests {
         assert_eq!(repair_memo(&id.to_lowercase()), Some(RepairMemo::Failed));
         forget_repair(id);
         assert_eq!(repair_memo(id), None);
+    }
+
+    #[test]
+    fn progress_fallback_handles_usage_and_empty_exit_2() {
+        assert!(retry_without_progress(&Ok((2, failure("usage", Value::Null)))));
+        assert!(retry_without_progress(&Ok((2, Value::Null))));
+        assert!(!retry_without_progress(&Ok((0, Value::Null))));
+        assert!(!retry_without_progress(&Ok((1, failure("usage", Value::Null)))));
+        assert!(!retry_without_progress(&Ok((2, failure("win32", Value::Null)))));
+        assert!(!retry_without_progress(&Ok((5, Value::Null))));
+        assert!(!retry_without_progress(&Err(err("adapter.uac_cancelled", "error.uac_cancelled"))));
     }
 
     #[test]
