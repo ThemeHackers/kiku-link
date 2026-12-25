@@ -113,12 +113,49 @@ async function verifyDashboardAdmin(req, env) {
   };
 }
 
-async function probeJsonTarget(url) {
+function summarizeProbeJson(json, status, latencyMs) {
+  const marker = json?.version || json?.revision || json?.updatedAt || json?.generated_at || (Array.isArray(json?.releases) ? `${json.releases.length} releases` : null);
+  return {
+    ok: true,
+    status,
+    latencyMs,
+    marker: marker ? String(marker) : null,
+    count: Array.isArray(json?.clips)
+      ? json.clips.length
+      : Array.isArray(json?.releases)
+        ? json.releases.length
+        : Array.isArray(json?.items)
+          ? json.items.length
+          : null,
+  };
+}
+
+async function probeR2BucketTarget(bucket, key) {
+  const start = Date.now();
+  try {
+    const obj = await bucket.get(key);
+    const latencyMs = Date.now() - start;
+    if (!obj) {
+      return { ok: false, status: 404, latencyMs };
+    }
+    const json = await obj.json().catch(() => null);
+    return summarizeProbeJson(json, 200, latencyMs);
+  } catch {
+    return {
+      ok: false,
+      status: 0,
+      latencyMs: Date.now() - start,
+      error: "r2_error",
+    };
+  }
+}
+
+async function probeJsonTarget(url, fetcher = fetch) {
   const start = Date.now();
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 8000);
   try {
-    const res = await fetch(url, {
+    const res = await fetcher(url, {
       method: "GET",
       signal: controller.signal,
       headers: { "Cache-Control": "no-cache" },
@@ -128,20 +165,7 @@ async function probeJsonTarget(url) {
       return { ok: false, status: res.status, latencyMs };
     }
     const json = await res.json().catch(() => null);
-    const marker = json?.version || json?.revision || json?.updatedAt || json?.generated_at || (Array.isArray(json?.releases) ? `${json.releases.length} releases` : null);
-    return {
-      ok: true,
-      status: res.status,
-      latencyMs,
-      marker: marker ? String(marker) : null,
-      count: Array.isArray(json?.clips)
-        ? json.clips.length
-        : Array.isArray(json?.releases)
-          ? json.releases.length
-          : Array.isArray(json?.items)
-            ? json.items.length
-            : null,
-    };
+    return summarizeProbeJson(json, res.status, latencyMs);
   } catch (e) {
     return {
       ok: false,
@@ -186,8 +210,15 @@ async function handleAdminInfraProbe(req, env) {
 
   const results = await Promise.all(checks.map(async (item) => {
     const origins = INFRA_CANONICAL[item.group];
+    // Read same-account R2 / Worker resources via bindings rather than public
+    // *.workers.dev URLs (same-account workers.dev subrequests return 404).
+    const r2Probe = item.group === "kikulinkReleases"
+      ? probeR2BucketTarget(env.RELEASES_BUCKET, item.key)
+      : env.KIKU_MEDIA
+        ? probeJsonTarget(`https://kiku-media.internal/${item.key}`, (u, init) => env.KIKU_MEDIA.fetch(u, init))
+        : probeJsonTarget(`${origins.r2}/${item.key}`);
     const [r2, supabase] = await Promise.all([
-      probeJsonTarget(`${origins.r2}/${item.key}`),
+      r2Probe,
       probeJsonTarget(`${origins.supabase}/${item.key}`),
     ]);
     const parity = r2.ok && supabase.ok && (
@@ -198,6 +229,7 @@ async function handleAdminInfraProbe(req, env) {
       group: item.group,
       key: item.key,
       label: item.label,
+      backup_policy: item.group === "kikuMedia" ? "r2_only" : "mirrored",
       r2,
       supabase,
       parity: Boolean(parity),
