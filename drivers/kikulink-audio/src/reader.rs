@@ -38,7 +38,7 @@ static CLASS_SYSTEM: GUID =
     GUID { Data1: 0x4D36_E97D, Data2: 0xE325, Data3: 0x11CE, Data4: [0xBF, 0xC1, 0x08, 0x00, 0x2B, 0xE1, 0x03, 0x18] };
 /// SYSTEM and Administrators
 static SECURITY: [u16; 27] = utf16(b"D:P(A;;GA;;;SY)(A;;GA;;;BA)");
-static DEVICE_ID: [u16; 22] = utf16(br"KikuLinkAudio\Reader");
+static DEVICE_ID: [u16; 20] = utf16(br"KikuLinkAudio\Reader");
 static INSTANCE_ID: [u16; 1] = utf16(b"0");
 /// wdm.h: the security applies to every name below the device too
 const FILE_DEVICE_SECURE_OPEN: ULONG = 0x100;
