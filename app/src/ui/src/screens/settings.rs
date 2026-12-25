@@ -101,7 +101,7 @@ fn island_preset(metrics: &[String]) -> &'static str {
 /// The theme, here and on the setup's last step
 pub fn theme_choice(settings: &CoreSettings, cx: &App) -> gpui_kit::Div {
     let choices = vec![
-        Choice::new("system".to_owned(), t("settings.theme_system")),
+        Choice::new("system".to_owned(), t("settings.theme_follow")),
         Choice::new("light".to_owned(), t("settings.theme_light")),
         Choice::new("dark".to_owned(), t("settings.theme_dark")),
     ];
@@ -940,7 +940,11 @@ impl Settings {
     fn quit(window: &mut Window, cx: &mut App) {
         dialog::ask(
             Question::new(t("ui.settings.quit")).confirm(t("ui.settings.quit")).danger(),
-            |_, _| div().child(t("ui.settings.quit_confirm")).into_any_element(),
+            |_, cx| {
+                let tray = host::offers(cx).tray;
+                let text = if tray { "ui.settings.quit_confirm" } else { "ui.settings.quit_confirm_no_tray" };
+                div().child(t(text)).into_any_element()
+            },
             |_, cx| {
                 let quit = app::request::<serde_json::Value>(Method::AppQuit, cx);
                 cx.spawn(async move |cx: &mut AsyncApp| {
@@ -1338,6 +1342,7 @@ impl Settings {
         } else {
             FlyoutFrom::Tray
         };
+        let offers = host::offers(cx);
         let hint: Vec<String> = [
             (from != FlyoutFrom::Tray).then(|| t("ui.settings.flyout_from_hint")),
             (!host::mica()).then(|| t("ui.settings.flyout_from_win11")),
@@ -1349,94 +1354,104 @@ impl Settings {
         ui::section(t("ui.settings.startup"), None, cx)
             // The service add-on starts with Windows whatever this says: on
             // and not changeable while connected to it
-            .child(ui::toggle(
-                "start-with-windows",
-                t("settings.start_with_windows"),
-                None,
-                s.start_with_windows || snap.service_mode,
-                snap.service_mode,
-                |v, _, cx| {
-                    let v = *v;
-                    app::save_settings(move |s| s.start_with_windows = v, cx);
-                },
-                cx,
-            ))
-            // At logon: on starts KikuLink with --background (only the tray
-            // icon), off opens the window; it applies only with Windows
-            .child(ui::toggle(
-                "start-minimized",
-                t("ui.settings.start_minimized"),
-                Some(t("ui.settings.start_minimized_logon").into()),
-                s.start_minimized,
-                !s.start_with_windows || snap.service_mode,
-                |v, _, cx| {
-                    let v = *v;
-                    app::save_settings(move |s| s.start_minimized = v, cx);
-                },
-                cx,
-            ))
-            .child(ui::toggle(
-                "minimize-to-tray",
-                t("settings.minimize_to_tray"),
-                None,
-                s.minimize_to_tray,
-                false,
-                |v, _, cx| {
-                    let v = *v;
-                    app::save_settings(move |s| s.minimize_to_tray = v, cx);
-                },
-                cx,
-            ))
-            .child({
-                let supported = app::core(cx).read(cx).supports("auto_restore_driver");
-                let hint = if supported {
-                    t("settings.auto_restore_driver_hint")
-                } else if snap.service_mode {
-                    t("settings.auto_restore_driver_service_update_hint")
-                } else {
-                    t("settings.auto_restore_driver_core_update_hint")
-                };
-                ui::toggle(
-                    "auto-restore-driver",
-                    t("settings.auto_restore_driver"),
-                    Some(hint.into()),
-                    s.auto_restore_driver,
-                    !supported,
+            .when(offers.autostart, |d| {
+                d.child(ui::toggle(
+                    "start-with-windows",
+                    t("settings.start_with_windows"),
+                    None,
+                    s.start_with_windows || snap.service_mode,
+                    snap.service_mode,
                     |v, _, cx| {
                         let v = *v;
-                        app::save_settings(move |s| s.auto_restore_driver = v, cx);
+                        app::save_settings(move |s| s.start_with_windows = v, cx);
                     },
                     cx,
-                )
+                ))
+            })
+            // At logon: on starts KikuLink with --background (only the tray
+            // icon), off opens the window; it applies only with Windows
+            .when(offers.autostart && offers.tray, |d| {
+                d.child(ui::toggle(
+                    "start-minimized",
+                    t("ui.settings.start_minimized"),
+                    Some(t("ui.settings.start_minimized_logon").into()),
+                    s.start_minimized,
+                    !s.start_with_windows || snap.service_mode,
+                    |v, _, cx| {
+                        let v = *v;
+                        app::save_settings(move |s| s.start_minimized = v, cx);
+                    },
+                    cx,
+                ))
+            })
+            .when(offers.tray, |d| {
+                d.child(ui::toggle(
+                    "minimize-to-tray",
+                    t("settings.minimize_to_tray"),
+                    None,
+                    s.minimize_to_tray,
+                    false,
+                    |v, _, cx| {
+                        let v = *v;
+                        app::save_settings(move |s| s.minimize_to_tray = v, cx);
+                    },
+                    cx,
+                ))
+            })
+            .when(offers.autostart, |d| {
+                d.child({
+                    let supported = app::core(cx).read(cx).supports("auto_restore_driver");
+                    let hint = if supported {
+                        t("settings.auto_restore_driver_hint")
+                    } else if snap.service_mode {
+                        t("settings.auto_restore_driver_service_update_hint")
+                    } else {
+                        t("settings.auto_restore_driver_core_update_hint")
+                    };
+                    ui::toggle(
+                        "auto-restore-driver",
+                        t("settings.auto_restore_driver"),
+                        Some(hint.into()),
+                        s.auto_restore_driver,
+                        !supported,
+                        |v, _, cx| {
+                            let v = *v;
+                            app::save_settings(move |s| s.auto_restore_driver = v, cx);
+                        },
+                        cx,
+                    )
+                })
             })
             // Off the tray icon, the icon's click opens the main window.
             // Quick Settings are Windows 11's, as Mica is
-            .child(ui::field(
-                t("ui.settings.flyout_from"),
-                hint,
-                None,
-                ui::select(
-                    "flyout-from",
-                    &from,
-                    vec![
-                        Choice::new(FlyoutFrom::None, t("ui.settings.flyout_from_none")),
-                        Choice::new(FlyoutFrom::Tray, t("ui.settings.flyout_from_tray")),
-                        Choice::new(FlyoutFrom::Quick, t("ui.settings.flyout_from_quick")).disabled(!host::mica()),
-                    ],
-                    false,
-                    |v: &FlyoutFrom, _, cx| {
-                        let v = *v;
-                        app::save_settings(
-                            move |s| {
-                                s.tray_click_opens_window = v != FlyoutFrom::Tray;
-                                s.flyout_with_quick_settings = v == FlyoutFrom::Quick;
-                            },
-                            cx,
-                        );
-                    },
-                ),
-                cx,
-            ))
+            .when(offers.tray, |d| {
+                d.child(ui::field(
+                    t("ui.settings.flyout_from"),
+                    hint,
+                    None,
+                    ui::select(
+                        "flyout-from",
+                        &from,
+                        vec![
+                            Choice::new(FlyoutFrom::None, t("ui.settings.flyout_from_none")),
+                            Choice::new(FlyoutFrom::Tray, t("ui.settings.flyout_from_tray")),
+                            Choice::new(FlyoutFrom::Quick, t("ui.settings.flyout_from_quick")).disabled(!host::mica()),
+                        ],
+                        false,
+                        |v: &FlyoutFrom, _, cx| {
+                            let v = *v;
+                            app::save_settings(
+                                move |s| {
+                                    s.tray_click_opens_window = v != FlyoutFrom::Tray;
+                                    s.flyout_with_quick_settings = v == FlyoutFrom::Quick;
+                                },
+                                cx,
+                            );
+                        },
+                    ),
+                    cx,
+                ))
+            })
     }
 
     /// Every notification in one place: the master switch, then each event
@@ -2514,7 +2529,12 @@ fn remove_dir_count(dir: &Path) -> std::io::Result<u64> {
 impl Render for Settings {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let Some(snap) = self.core.read(cx).snap().cloned() else { return div().into_any_element() };
-        let tabs = Tab::ALL.into_iter().map(|tab| Choice::new(tab, tab.name()).icon(tab.icon())).collect();
+        let offers = host::offers(cx);
+        let tabs = Tab::ALL
+            .into_iter()
+            .filter(|tab| *tab != Tab::Shortcuts || offers.shortcut_keys)
+            .map(|tab| Choice::new(tab, tab.name()).icon(tab.icon()))
+            .collect();
         let panel = div()
             .id("settings-panel")
             .track_focus(&self.key_focus)
@@ -2526,7 +2546,7 @@ impl Render for Settings {
             Tab::General => panel
                 .child(self.appearance(&snap.settings, window, cx))
                 .child(self.island_choice(&snap.settings, cx))
-                .child(self.startup(&snap, cx))
+                .when(offers.autostart || offers.tray, |d| d.child(self.startup(&snap, cx)))
                 .child(self.notifications(&snap.settings, cx))
                 .child(self.sound_and_alerts(&snap.settings, cx))
                 .child(self.app_rules(&snap, cx)),
@@ -2577,7 +2597,6 @@ fn ask_backup(window: &mut Window, cx: &mut App) {
                 .flex()
                 .flex_col()
                 .gap(theme::S3)
-                .child(div().child(t("ui.settings.backup_text")))
                 .child(
                     div()
                         .flex()

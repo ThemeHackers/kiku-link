@@ -7,13 +7,15 @@ english_only: true
 
 # Headset microphone (developer note)
 
-These notes cover headset mode for classic (HFP) and LE Audio devices.
-
 - **Status**: available to all users since `feat/headset-mic-for-all`. It
   used to require developer mode.
-- **Verified**: classic HFP (mSBC, Auto) on real hardware; LE Audio only on
-  the emulator. See [Verified](#verified) and the hardware checklist at the
-  end.
+- **Verified on real hardware**:
+  - classic HFP: mSBC and Auto on the UB500 + WH-1000XM4 (2026-11-08), and the
+    microphone on a Qualcomm FastConnect 7800 (2026-12-20, #979)
+  - LE Audio: the microphone on several adapters (#498, #641, #686), and Auto on
+    an MT7922 + WH-1000XM6 with 3.1.6 (2026-12-15, #674)
+- See [Verified](#verified) and the
+  [hardware checklist](#not-verified--hardware-checklist) for what still needs testing.
 
 The feature was written in parallel parts. The first sections describe the
 contract between the parts as the API stands now. [As
@@ -51,9 +53,17 @@ sends the PC's audio to the headphones over the same voice link.
   - Playback quality does not change.
 
 The microphone audio is **rendered** to a Windows output device the user
-picks, such as a virtual audio cable (VB-CABLE's "CABLE Input").
-Applications then see the cable's capture side ("CABLE Output") as a
-microphone.
+picks, such as a virtual audio cable (VB-CABLE). Applications record from the
+cable's capture side:
+
+```mermaid
+flowchart LR
+    hs["Headphones"] -->|"microphone"| core["BlueCaster"]
+    pc["PC audio"] --> core
+    core -->|"playback"| hs
+    core -->|"microphone"| cin["CABLE Input"]
+    cin --> cout["CABLE Output"] --> app["Recording app"]
+```
 
 {: .note }
 KikuLink has no audio driver. Without a signed kernel driver, rendering to
@@ -61,7 +71,7 @@ a virtual cable is the only option.
 
 ## Settings and IPC (crate `ipc`, core `state.rs`, UI)
 
-Per device, in `Profile` (`app/src/crates/ipc/src/protocol.rs`), all with
+Per device, in `Profile` (`crates/platform/ipc/src/protocol.rs`), all with
 `#[serde(default)]`:
 
 | Field | Type | Meaning |
@@ -114,9 +124,6 @@ these hold:
 - the profile's mode is not off;
 - the microphone is not muted (`mic_muted`);
 - `mic_device_id` is not empty.
-
-Developer mode is no longer required (it was until
-`feat/headset-mic-for-all`).
 
 - `state.rs` `start_profile` then sets `StreamRequest::headset_mic` (the
   mode) / `mic_output = Some(mic_device_id)`.
@@ -177,20 +184,18 @@ In `app/src/core/src/cli.rs`, "Headset microphone":
 
 ### Language keys
 
-In all 13 files. Hints stay under 120 characters.
+In all 12 language files. Hints stay under 120 characters.
 
 | Key | Text |
 |-----|------|
 | `ui.headset_mic` | "Headset microphone" |
-| `ui.headset_mic_hint` | |
 | `ui.mic_output` | "Microphone output" |
-| `ui.headset_mic_quality` | The quality warning: classic devices play at call quality, LE Audio devices at the microphone's preset |
+| `ui.headset_mic_quality` | The quality warning: "Playback quality may drop while the microphone is open." |
 | `ui.headset_mic_no_output` | No output device chosen |
 | `status.voice_codec` | "Voice: %s" |
 | `codec.cvsd`, `codec.msbc`, `codec.lc3_swb` | Codec names ("lc3" shows as plain "LC3") |
 | `error.headset_mic_loop` | The feedback-loop refusal, a status message |
-| `status.headset_mic_failed`, `status.headset_mic_output_failed` | |
-| `ui.mic_auto_ignore`, `ui.mic_auto_ignore_hint`, `ui.mic_auto_ignore_add` | Auto's per-app ignore list (Input Source) |
+| `status.headset_mic_failed`, `status.headset_mic_adapter_failed`, `status.headset_mic_output_failed` | Why the microphone did not open: the headphones, the adapter or the output |
 
 ## Choosing the microphone's codec (issue #86)
 
@@ -203,7 +208,7 @@ Profile fields, both `#[serde(default)]` and written only when set:
 | Field | Meaning |
 |---|---|
 | `voice_codec` | Classic devices: `"cvsd"`, `"msbc"`, `"lc3_swb"`; `""` = none chosen (Auto). The best call codec the voice link may use. |
-| `mic_rate` | LE Audio: the microphone's sampling rate in Hz; 0 = none chosen (Auto). |
+| `mic_rate` | LE Audio: the sampling rate in Hz that older versions let the user choose. BlueCaster still reads the value from old profiles, but no longer uses it (#739). The microphone preset (`le_mic_preset`) sets the rate now. |
 
 ### HFP
 
@@ -236,17 +241,22 @@ Profile fields, both `#[serde(default)]` and written only when set:
 
 ### LE Audio
 
-`Profile::mic_rate_in_force` -> `LeRequest::mic_rate` ->
-`le_audio::plan::StreamRequest::source_rate`.
+Two ways lead to the plan:
+
+- **Profile**: `Profile::le_mic_preset` -> `LeRequest::preferred_mic_preset`,
+  tried before the usual presets.
+- **CLI**: `--mic-rate` -> `le_audio::plan::StreamRequest::source_rate`.
+
+How the plan uses the rate:
 
 - `plan_source` takes the first fitting source preset at that rate, or the
   first fitting preset at any rate if there is none (logged).
 - `SourcePlan::rates` lists the rates of the fitting presets in the order
   they are tried (Auto's first). The session reports them as
   `StreamStatus.mic_rates` (`ServiceEvent::MicRates`).
-- A change sets up the stream again (`HeadsetChange::Restart`), as does
-  toggling Auto-select while a rate is chosen.
-- The microphone is always mono; there is no channel choice.
+- A change sets up the stream again (`HeadsetChange::Restart`).
+- The microphone is always mono. With two earbuds, `Profile::le_mic_side`
+  chooses the earbud.
 
 ### UI, CLI and emulator
 
@@ -255,12 +265,8 @@ Profile fields, both `#[serde(default)]` and written only when set:
   - with Auto-select off, the user picks one;
   - with Auto-select on, they offer to turn Auto-select off;
   - the card marked as chosen is the codec in use.
-- **LE Audio in the UI**: a device with an active microphone gets a
-  **Microphone** heading and an LC3 card.
-  - The card's "..." picks the rate from `mic_rates`; Auto uses the first
-    rate.
-  - Mono is read-only.
-  - With Auto-select on, the card shows the rate in use.
+- **LE Audio in the UI**: in developer mode, the LC3 card's settings choose the
+  microphone preset (`ui/codec_dev.rs`, `Profile::le_mic_preset`).
 - **CLI**: `--voice-codec`, `--mic-rate`.
 - **Emulator**:
   - `run_test.py --voice lc3swb-msbc`: the HF offers LC3-SWB, mSBC is chosen;
@@ -271,6 +277,24 @@ Profile fields, both `#[serde(default)]` and written only when set:
 `"auto"` opens the microphone only while an application is recording from
 the microphone output. Otherwise the stream plays at full quality: A2DP on
 classic devices, the media configuration on LE Audio devices.
+
+On a classic device:
+
+```mermaid
+stateDiagram-v2
+    state "A2DP" as media
+    state "Voice link" as voice
+    state "Closed until recording stops" as hung
+    state "Held off" as held
+    [*] --> media
+    media --> voice: an app records
+    voice --> media: no recording<br>for 500 ms
+    voice --> hung: headphones<br>hang up
+    hung --> media: recording stopped
+    media --> held: voice link<br>fails or is refused
+    voice --> held: failure
+    held --> media: mode or output<br>changed
+```
 
 - **What pairs**: `win_sys::audio_policy::capture_sessions_active(render_id)
   -> windows::core::Result<Option<bool>>`, through
@@ -322,8 +346,9 @@ classic devices, the media configuration on LE Audio devices.
     started (150-190 ms with the tick).
 - **The poll** (Developer > Stream > Codec settings > Microphone "Auto: look for
   recording apps only every 200 ms", `DevOverrides::auto_mic_tick_poll`):
-  checks on every session tick (200 ms; `AUTO_POLL`, a full look-up each
-  time), as KikuLink did before the watcher.
+  checks on every session tick (200 ms), with a full look-up each time, as
+  KikuLink did before the watcher. `AUTO_POLL` (150 ms) is the shortest time
+  between two checks.
   - Windows reports a recording's start and end immediately (measured with
     the `watch_capture` win-sys example). So the only delay comes from the
     check and the hysteresis below.
@@ -332,9 +357,9 @@ classic devices, the media configuration on LE Audio devices.
 - **Hysteresis**: the first poll that sees a recording turns the voice link
   on. The stream returns to A2DP only after the polls have seen no recording
   for 500 ms (`AUTO_IDLE`).
-  - Previously 2 s, then 1 s, until issue #86 asked for switching back to be
-    as fast as switching to the microphone.
-  - So an app that reopens the device does not bounce the link.
+  - The pause keeps the link from bouncing when an app reopens the device.
+  - The pause was 2 s, then 1 s, until issue #86 asked for switching back to
+    be as fast as switching to the microphone.
   - When Auto closes the link, the status returns to plain Streaming (no
     message). `StreamStatus.voice` is None while Auto is idle.
 - **A slow stream after a voice link** (`bt_host::esco_watch`): the bit rate
@@ -381,7 +406,9 @@ classic devices, the media configuration on LE Audio devices.
   - A profile on Auto that gets a cable keeps Auto (`give_mic`); before,
     an LE Audio profile went Off so the microphone would not open by itself.
   - Unit-tested: `auto_adds_the_microphone_at_once_and_removes_it_after_a_pause`.
-    Not tested on LE Audio hardware.
+    On hardware (2026-12-15, 3.1.6, MT7922 + WH-1000XM6, #674), Auto started
+    the 32 kHz microphone when an app recorded, and returned to 48 kHz stereo
+    after the recording.
 - **The emulator** cannot test the detection: there are no Windows capture
   sessions there.
   - `run_test.py --voice cvsd-auto` runs `--headset-mic auto` with a WAV
@@ -389,19 +416,25 @@ classic devices, the media configuration on LE Audio devices.
     to the cvsd checks.
   - The pairing rule and the hysteresis are unit-tested
     (`capture_endpoints_pair_by_container_then_adapter`,
-    `auto_turns_on_at_once_and_off_after_half_a_second_idle`,
-    `only_applications_count_as_recording_sessions` for the ignore list).
+    `auto_turns_on_at_once_and_off_after_half_a_second_idle`).
   - The ignored `win-sys` test `print_capture_sessions` prints each output's
     pairing and result on a real PC. Record "CABLE Output" to see
     `Some(true)`.
 
-## Voice audio plumbing (crate `app/src/crates/voice-link`)
+## Voice audio plumbing (crates `crates/profiles/voice-link` and `crates/audio/audio-render`)
 
-- `#![forbid(unsafe_code)]`.
-- Dependencies: `wasapi`, `audio-capture` (for `Format`, `Sink`,
-  `render_devices`), `rtrb`, `tracing`, `btstack-sys` / `lc3-sys` (codecs),
-  `win-sys` (COM apartment, MMCSS), `thiserror`.
+- `#![forbid(unsafe_code)]` in both.
+- The renderers, the WAV writer, the tap and the drift control are in
+  `audio-render`, and the processing is in `dsp` (`mic_live`). voice-link
+  re-exports them, so the `voice_link::` paths below still work.
+- voice-link's dependencies: `audio-capture` (for `Format`, `Sink`),
+  `audio-render`, `dsp`, `rtrb`, `tracing`, `sbc-voice-sys` / `lc3-sys`
+  (codecs), `thiserror`.
+- audio-render's dependencies: `wasapi`, `win-sys` (COM apartment, MMCSS),
+  `test-signal`, `rtrb`, `tracing`, `thiserror`; on macOS `cpal` and `resample`.
 - `voice_link` is in `OWN_TARGETS` in `app/src/core/src/logging.rs`.
+  audio-render logs under voice-link's targets (`voice_link::render`,
+  `voice_link::wav`, `voice_link::signal_out`).
 
 ```rust
 /// PCM going to the Windows render endpoint (the headset microphone).
@@ -450,7 +483,7 @@ pub struct VoiceDecoder { .. } // new(codec), decode(payload, status, &mut PcmPr
 
 ### Codecs
 
-The codec primitives come from `btstack-sys` (`btstack_sys::voice`, C glue in
+The codec primitives come from `sbc-voice-sys` (`sbc_voice_sys::voice`, C glue in
 `csrc/voice_codecs.c`), except LC3-SWB.
 
 | Codec | Primitives | Encoder output |
@@ -524,7 +557,7 @@ With `ENABLE_SCO_OVER_HCI`, BTstack's HCI init sends:
 
 ### `HciBackend`
 
-`HciBackend` (`btstack-sys/src/transport.rs`):
+`HciBackend` (`bt-hci/src/lib.rs`):
 
 ```rust
 /// BTstack's set_sco_config: voice setting and number of SCO connections.
@@ -536,7 +569,13 @@ fn is_h2(&self) -> bool { false }
 /// SCO data can flow now (USB: interface 1 claimed and its pipes run);
 /// read when an audio connection comes up, after set_sco_config
 fn sco_ready(&self) -> bool { true }
+/// Whether SCO data can go this way at all, whatever the adapter has
+fn carries_sco(&self) -> bool { true }
 ```
+
+`TransportSource::carries_sco` answers the same before anything is opened:
+false for a controller of the Linux kernel's driver, the shared radio and a
+USB link without isochronous transfers (macOS).
 
 - USB is an H2 transport **only when the stack offers voice**:
   `UsbTransport::with_sco(HostConfig::voice)` (bt-host `backend()`).
@@ -563,6 +602,43 @@ fn sco_ready(&self) -> bool { true }
   though `hfp_ag_create_sdp_record_with_codecs` tests the HF's codec
   negotiation bit (7) instead of the AG's (9). shim.c adds bit 7 only to the
   features it passes to the record builder.
+
+### BlueCaster's own stack (`bt-stack/src/sco.rs`)
+
+`bt-stack` uses the same `HciBackend` contract. `bt-engine` is told one of
+three paths (`ScoPath`):
+
+- **Buffers** (TCP): packets of up to 60 bytes, paced by the controller's
+  Number Of Completed Packets.
+- **Isochronous** (`is_h2()`): packets of 3 ms, 48 bytes for CVSD and 24 for
+  mSBC / LC3-SWB. The transport sets the pace, so Write Synchronous Flow
+  Control Enable is not sent.
+- **None** (`carries_sco()` is false): `voice_check` answers
+  `Refused(NO_SCO_PATH)`.
+
+On an isochronous path:
+
+- Each AudioUp calls `set_sco_config(voice setting, 1)` and then reads
+  `sco_ready()`. If that is false, the audio connection is closed and the
+  core gets `Failed { status: NO_SCO_PATH }`. The same happens when the pipes
+  stop during a call. Every end calls `set_sco_config(_, 0)`.
+- A voice packet goes out whenever `can_send(HCI_SCO_DATA_PACKET)` allows it,
+  even while a command or ACL packet is on its way. The order is commands,
+  voice, ACL data.
+- One turn of the stack thread sends at most 4 voice packets, and takes the
+  waiting messages of the voice link together. On a PC that is too busy, voice
+  then loses packets, but nothing else is held up.
+- The voice setting of mSBC and LC3-SWB is 0x0043 (8-bit), which selects
+  alternate setting 1.
+- The audio connection is requested once the controller has sent the `OK` to
+  `AT+BCS` (or after 200 ms), because a command overtakes ACL data.
+- If no link comes up for mSBC or LC3-SWB, CVSD is negotiated next.
+
+The Broadcom command that routes SCO over HCI is not sent.
+
+Tests: `bt-stack-host/src/tests/voice.rs` runs whole calls, also over
+`UsbTransport` on its in-memory adapter. `tools/emu/usb_voice_test.py` runs
+the emulator's voice cases over usbfs on Linux.
 
 ## HFP audio (crate `bt-host`)
 
@@ -728,11 +804,12 @@ stayed silent until it was switched off or the whole adapter failed.
 
 ### USB SCO (W1)
 
-Compile-tested only. `UsbTransport` is an H2 transport and ports BTstack's
-`platform/windows/hci_transport_h2_winusb.c`.
+`UsbTransport` is an H2 transport and ports BTstack's
+`platform/windows/hci_transport_h2_winusb.c`. It has run on real adapters since
+2026-11-08 (see [Verified](#verified)).
 
 - **Interface 1** is claimed through nusb at open. nusb is vendored as 0.2.8
-  plus `Interface::winusb_handle()` (see `app/src/crates/nusb/SOURCE.txt`),
+  plus `Interface::winusb_handle()` (see `crates/vendored/nusb/SOURCE.txt`),
   wired by `[patch.crates-io]`.
 - **Alternate settings**: `set_sco_config` selects alternate setting 1/2/3
   (8-bit voice) or 2/4/5 (16-bit) for one to three links. It then starts a
@@ -759,6 +836,8 @@ Compile-tested only. `UsbTransport` is an H2 transport and ports BTstack's
     so BTstack's buffer is freed);
   - `sco_ready()` is false, so bt-host gives up the audio connection at
     Established instead of letting it stall without send tokens.
+- **Linux** (`usb_link/usbfs/isoch.rs`): the same thread and rules, with the
+  isochronous transfers of the vendored nusb (`nusb::isoch`).
 - **Packet counts**:
   - high speed adapters: one packet per 2^(bInterval-1) microframes, rounded
     to whole 1 ms frames (bInterval 1: 24 packets per 3 ms read);
@@ -774,7 +853,7 @@ both speeds.
 - **`Renderer` queue**: max(4 x prefill, 250 ms).
 - **`RenderStats`**: `{ frames_written, silence_frames, underruns, overflow,
   dropped, duplicated, queued }` (frames = mono samples at the voice rate).
-- **Drift control** (`drift.rs`, renderer and uplink alike):
+- **Drift control** (audio-render's `drift.rs`, renderer and uplink alike):
   - compares the trough of the queue level over 200 ms against the prefill,
     ± the tolerance (renderer: one device period; uplink: 10 ms);
   - at most 0.25 % correction per window;
@@ -793,7 +872,7 @@ both speeds.
 - **Logs**: 10 s debug summaries "voice link: render ...", "voice link:
   uplink ...", "voice link: downlink ...".
 
-### Headset mode in a classic session (W3; `crates/core/src/voice.rs`, `HeadsetMode`, driven from `stream.rs`)
+### Headset mode in a classic session (W3; `crates/app/core/src/voice.rs`, `HeadsetMode`, driven from `stream.rs`)
 
 #### Events
 
@@ -918,7 +997,7 @@ stack:
   10 s summary, "voice: <codec> link down after N s: ..."), plus voice-link's
   own summaries.
 
-### LE Audio microphone (W4, W6; `crates/core/src/le_stream.rs`)
+### LE Audio microphone (W4, W6; `crates/app/core/src/le_stream.rs`)
 
 - **Before the stream is set up**, `le_mic_target(headset_mic, mic_output,
   source)` resolves the output and runs the feedback-loop check.
@@ -982,8 +1061,7 @@ Emulator facts:
 
 ### `run_test.py --voice`
 
-`run_test.py --voice [cvsd|msbc|lc3swb|cvsd-roundtrip|cvsd-auto]` (base port
-+ 400) runs `--headset-mic --mic-output <out>/mic.wav`. It checks:
+`run_test.py --voice [<case> ...]` (base port + 400) runs `--headset-mic --mic-output <out>/mic.wav`. It checks:
 
 - the negotiated codec in both logs;
 - SCO both ways in both captures;
@@ -1003,13 +1081,23 @@ Emulator facts:
 expects two audio connections. The second connection skips codec
 negotiation, and a busy controller once blocked it permanently (issue #944).
 
+The other cases:
+
+| Case | What it adds |
+|---|---|
+| `cvsd-auto` | `--headset-mic auto` |
+| `lc3swb-msbc`, `lc3swb-cvsd` | `--voice-codec` picks a lower codec than the HF offers |
+| `msbc-gain` | `--mic-gain 6` |
+| `msbc-agent`, `cvsd-agent-killed` | The microphone output runs in the session agent, and the agent is killed |
+| `msbc-pc-link`, `msbc-pc-link-agent` | A paired sending PC uses the microphone |
+
 ### LE
 
 - `emu_le_audio_sink.py --mic [SINKS]` (1-based sink numbers, default all)
   and `--mic-rates` add a Source PAC, source contexts and a source ASE.
 - The source ASE sends a 1 kHz tone (frames from the ignored test
-  `mic_frames` in `app/src/crates/codec/src/lc3.rs`).
-- `run_test.py --le-audio` cases `mic-stereo`, `mic-earbuds`, `mic-mono-16k`
+  `mic_frames` in `crates/codecs/codec-lc3/src/lib.rs`).
+- The `run_test.py --le-audio` cases in `le_audio_tests/mic.py`
   run `--headset-mic --mic-output <out>/mic.wav`. They check:
   - the planned microphone preset;
   - Receiver Start / Stop Ready;
@@ -1023,7 +1111,7 @@ negotiation, and a busy controller once blocked it permanently (issue #944).
 
 ### On the emulator
 
-On the emulator only, 2026-11-08 (W6, after the integration).
+2026-11-08 (W6, after the integration).
 
 `cargo test --workspace` covers the output resolution, the LE microphone
 through `WavSink`, the profile's LE request and the drift control. With the
@@ -1238,11 +1326,11 @@ Still open, in this order:
 
 ### LE Audio headsets
 
-18. A real headset or earbuds with a source ASE: the conversational plan,
-    Receiver Start / Stop Ready, the microphone rendered at 16 / 24 / 32 kHz
-    (and 48 kHz with GMAP `_gs` presets), playback quality unchanged.
-19. Two earbuds with a microphone each (the mono mix aligns the streams by
-    slot; check they stay in step after a burst of lost packets).
+18. A real headset or earbuds with a source ASE: Receiver Start / Stop Ready,
+    the microphone rendered at 24 kHz (and 48 kHz with GMAP `_gs` presets).
+    16 kHz worked with EarFun Air Pro 4 on an RTL8922A (3.0.5-beta.13, #686),
+    and 32 kHz with WH-1000XM6 on an MT7922 (2026-12-15, #674).
+19. Two earbuds with a microphone each (the mono mix aligned by arrival).
 
 ### UI
 
@@ -1252,9 +1340,10 @@ Still open, in this order:
 
 ## Open questions / risks
 
-- **WinUSB isochronous** is verified on one full speed adapter (RTL8761BU,
-  alt 1, one mSBC link). Not verified: high speed adapters, CVSD (alt 2 /
-  48-byte packets), two links, and the Intel / MediaTek loaders with voice.
+- **WinUSB isochronous** is measured on one full speed adapter (RTL8761BU,
+  alt 1, one mSBC link). A FastConnect 7800 also carries voice (2026-12-20,
+  #979). Not verified: CVSD (alt 2 / 48-byte packets), two links, and the
+  Intel / MediaTek loaders with voice.
 - **No call state**: the AG opens HFP audio with
   `hfp_ag_establish_audio_connection` and no call state. The WH-1000XM4
   accepts it silently. Other headphones may refuse or show a call UI, and
@@ -1269,8 +1358,8 @@ Still open, in this order:
 ### Modes
 
 - On is a developer-mode mode (issue #86, 2026-11-18: no use case for users).
-- The UI offers `headsetModes(developer)`: Off / Auto outside developer mode.
-- `headsetMode(p, developer)` and the core's `headset_mic_in_force(p,
+- The UI offers `headset_modes(developer)`: Off / Auto outside developer mode.
+- `headset_mode(headset_mic, developer)` and the core's `headset_mic_in_force(p,
   debug_mode)` take a saved On as Auto.
 - The saved value stays, so turning developer mode on brings On back.
 - Turning developer mode on or off switches a classic stream of such a
@@ -1289,7 +1378,7 @@ round 35; previously on Codecs):
 - **Picker**: always shown below (disabled for Off), so switching does not
   shift the layout.
   - It names each render endpoint by its paired capture endpoint
-    (`AudioDevice.capture_name`, `audio_policy::paired_capture_names`: "CABLE
+    (`AudioDevice.capture_name`, `audio_policy::paired_capture_sides`: "CABLE
     Output").
   - It lists only virtual endpoints with a capture side (not the 16-ch cable
     outside developer mode).
@@ -1305,15 +1394,14 @@ Home's device card and the flyout's state line (`headset_chip` in
 - **When shown**: a mute toggle for a profile with `mic_device_id` and Auto /
   On.
 - **Look**: an icon only, at a fixed size (round 35: its text made the card
-  jump). Accent outline, or `mic_off` while muted.
+  jump). Accent outline, or `IconName::MicOff` while muted.
 - **Click**: saves `mic_muted`.
 - **States**:
   - dashed while Auto has no voice link (`waiting`);
   - `linked` while `StreamStatus.voice` is up for that profile. Its tooltip
-    then names the voice codec (`CodecBadge voice={false}` there; the sidebar
-    keeps `VoiceCodec`);
-  - `warn` for a stream message in `MIC_NOTES` (loop, refused, output
-    failed), with the text as tooltip. `statusText` keeps the card's status
+    then names the voice codec (`voice_codec_name`);
+  - `warn` for a stream message in `MIC_NOTES` (loop, refused, adapter failed,
+    output failed), with the text as tooltip. `status_text` keeps the card's status
     plain.
 - **Muting** closes the voice link (a classic device goes back to A2DP
   quality), through the same `headset_change` path as Off.
@@ -1331,11 +1419,11 @@ Home's device card and the flyout's state line (`headset_chip` in
 ## Volume on the voice link (bt-host `app.rs`, `voice.rs`)
 
 Headphones play the voice link at their HFP speaker gain (0..15). A2DP's
-AVRCP absolute volume does not affect that gain. Before this change, a
-classic device played the call link at whatever gain it last had (often
-low), and the volume keys had no effect on it.
+AVRCP absolute volume does not affect that gain. Without the sync below, a
+classic device plays the call link at whatever gain it last had (often low),
+and the volume keys have no effect on it.
 
-Now, while an audio connection is open (`Voice::audio_acl`):
+While an audio connection is open (`Voice::audio_acl`):
 
 - **Volume to gain**: `HostApp::sync_speaker_gain` sends `+VGS`
   (`hfp_ag_set_speaker_gain`, shim `kikulink_hfp_ag_set_speaker_gain`) for
@@ -1385,7 +1473,7 @@ headset microphone and plays it back to the headphones.
     `error.mic_test_*`).
   - `error`: the reason a running test ended. It uses the same status keys as
     headset mode: `status.headset_mic_failed`, ...
-- **Core** (`crates/core/src/mic_test.rs`, `MicTest` in `Inner`): the phase
+- **Core** (`crates/app/core/src/mic_test.rs`, `MicTest` in `Inner`): the phase
   machine.
   - `wanted()` makes the classic session's `HeadsetMode` hold the voice link
     (`wanted() = mode_wanted() || test`).
@@ -1425,8 +1513,10 @@ headset microphone and plays it back to the headphones.
 - **Not covered**:
   - LE Audio entries (their microphone path would need its own tap and a
     playback into the LC3 encoder);
-  - the emulator run of the test (only unit tests and the UI test);
-  - hardware.
+  - the emulator run of the test (only unit tests and the UI test).
+- **On hardware**: the test recorded Sony headphones over mSBC with the UB500 in
+  the driver's test VM (2026-12-20 and 2026-12-21, see
+  [the driver's README](https://github.com/SeiyaFunaokaJP/BlueCaster/blob/develop-v3.x/drivers/bluecaster-usb/README.md#headphones)).
 
 ## Microphone processing (gain, noise suppression, gate, compressor)
 
@@ -1477,8 +1567,8 @@ Easy-MIC-Booster (same author, MIT OR Apache-2.0).
 
 ### Where it runs
 
-- `PcmProducer::set_processing` hands a `Processor` to whoever reads the
-  queue:
+- `PcmProducer::set_processing` hands the chain (`voice_link::mic_processing`)
+  to whoever reads the queue:
   - the render thread (`Feeder::step`, after the prefill / drift control,
     before `upmix`);
   - or the WAV writer (`PcmConsumer::pop`).

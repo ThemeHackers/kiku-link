@@ -13,9 +13,9 @@
 //! Audio forced on.
 
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 /// `println!` that survives a closed stdout (the console or pipe reading
@@ -43,14 +43,47 @@ macro_rules! out {
     }};
 }
 
-use bt_host::HciCapture;
-use bt_host::media::clamp_media_payload_limit;
+use bt_hci::capture::HciCapture;
 use codec::{CodecKind, Quality};
 use hci_transport::UsbSelector;
+use kikulink_core::adapter_way::{self, WaySetting};
 use kikulink_core::{
-    HeadsetMic, Service, ServiceEvent, ServiceOptions, SourceRequest, StreamRequest, StreamState, VolumeSync,
+    HeadsetMic, NamedController, Service, ServiceEvent, ServiceOptions, SourceRequest, StreamRequest, StreamState,
+    VolumeSync,
 };
-use win_sys::bt_paired::{self, PairedDevice};
+use media_queue::media::clamp_media_payload_limit;
+
+use crate::state::CoreState;
+
+/// The options that need something of the system
+#[cfg_attr(windows, path = "windows/cli.rs")]
+#[cfg_attr(not(windows), path = "portable/cli.rs")]
+mod system;
+
+/// The state --ipc serves ([`ipc_state`])
+static IPC_STATE: OnceLock<Arc<CoreState>> = OnceLock::new();
+
+/// --ipc: the state the clients of this run see. It is not kept up to date:
+/// the service's events stay with the command line, which passes on only the
+/// headphone buttons ([`pass_to_clients`]). With `sampler` (--a2dp-sink) the
+/// link samples run too (diag.subscribe link: the sink tool's reception).
+/// Call inside the server's runtime.
+fn ipc_state(service: Arc<Service>, sampler: bool) -> Arc<CoreState> {
+    let state = CoreState::new(service, Box::new(|_| {}), Box::new(|| {}), Box::new(|_| {}));
+    let _ = IPC_STATE.set(state.clone());
+    outln!("IPC: serving instance {}", ipc::instance_suffix().trim_start_matches('-'));
+    if sampler {
+        tokio::spawn(crate::sampler::sampler(state.clone()));
+    }
+    state
+}
+
+/// An event the clients of --ipc get as well
+fn pass_to_clients(event: ServiceEvent) {
+    if let Some(state) = IPC_STATE.get() {
+        state.on_service_event(event);
+    }
+}
 
 const USAGE: &str = "\
 Usage: kikulink-core --cli [-d XX:XX:XX:XX:XX:XX] [options]
@@ -62,7 +95,10 @@ Usage: kikulink-core --cli [-d XX:XX:XX:XX:XX:XX] [options]
   -l                  list the Bluetooth devices paired with Windows and exit
   -u <adapter>          USB Bluetooth adapter to use when several have WinUSB:
                         instance ID (USB\\VID_0BDA&PID_8771\\...), device path
-                        (\\\\?\\usb#vid_0bda&pid_8771#...) or VID:PID (0bda:8771)
+                        (\\\\?\\usb#vid_0bda&pid_8771#...) or VID:PID (0bda:8771).
+                        On Linux, also the adapter's system name (hci0)
+  --adapter-way <way>   Linux: how to use the adapter: auto (default; direct if
+                        possible), direct, or system (the system's driver)
   -c <codec>           ldac, aptxhd, aptxll, aptx, aptxad, sbcxq, sbc, aac, lhdcv5, opus, opus05, ssc, faststream, auto (default)
   -q <quality>          hq (default); sq, mq for LDAC and LHDC V5; mhq for LHDC V5; ll (low latency)
                         for aptX Adaptive (other codecs: hq, their highest bit rate)
@@ -78,7 +114,8 @@ Usage: kikulink-core --cli [-d XX:XX:XX:XX:XX:XX] [options]
                         --a2dp-sink: what the sink receives; in place of --test-tone),
                         pc_link (what another PC sends over the PC audio link, on
                         --pc-link-port; in place of --test-tone)
-  --audio-device <id>   render device for -m virtual
+  --audio-device <id>   render device for -m virtual (default on Linux:
+                        KikuLink's own output device)
   --app <exe>           executable for -m app
   --rate <hz>           capture sample rate (default: 48 kHz, or the best the device lists)
   --bits <16|24>        bit depth (default: 24 where the codec carries it)
@@ -150,6 +187,9 @@ LE Audio (experimental, LC3 over LE isochronous channels):
                         the receiver picks
   --assist-leave        close the link to each receiver once it plays (it
                         keeps the broadcast; nothing takes it off at the end)
+  --assist-hci-tcp <host:port>
+                        with --assist: reach the receivers through a second
+                        virtual controller (tools/emu) in a process of its own
   --auracast-layout <layout>
                         stereo (default); split: left and right as two
                         broadcasts of their own (<name> L / <name> R, a mono
@@ -298,6 +338,8 @@ More headphones (developer tool):
 
 Development / testing:
   --hci-tcp <host:port> H4 over TCP to a virtual controller (tools/emu)
+  --hci-socket <hciN>   Use this adapter through the system's driver (Linux;
+                        e.g. hci0), regardless of the settings
   --hci-capture <path>  HCI capture (.pklg) of the whole run: no audio, addresses,
                         device names, pairing keys or keyboard and mouse input
   --hci-capture-keep <what>
@@ -332,9 +374,9 @@ Development / testing:
                         Disconnect / Connect in the app (A2DP)
   --wait-off            headphones turned off: wait for them, as the app does
   --services            once streaming, list the services the device gives in SDP
-  --ipc                 serve the IPC pipe during the run (needs
-                        KIKULINK_INSTANCE, so it never takes the installed
-                        core's pipe)
+  --ipc                 let other programs connect to this run (needs
+                        KIKULINK_INSTANCE, which keeps the run apart from
+                        the installed app)
   --eq <point>[,<point>...]
                         the playback EQ on, a point as <Hz>:<dB>[:<Q>[:<type>]]
                         (type peak, lowshelf, highshelf, highpass, lowpass;
@@ -348,7 +390,8 @@ Development / testing:
                         offer it
   --listen-idle         before the first session, start Bluetooth and wait
                         for the headphones to connect to the PC on their own,
-                        as the app does while nothing is streaming
+                        as the app does while nothing is streaming; also after
+                        a session that failed, with --sessions
   --restart-on-link     start the session again as soon as its link is up, as
                         a setting changed while connecting does
   --restart-streaming <s>
@@ -375,6 +418,8 @@ struct Args {
     list: bool,
     /// -u: the adapter, as given and as parsed
     usb: Option<(String, UsbSelector)>,
+    /// --adapter-way: in place of the setting
+    adapter_way: Option<WaySetting>,
     codec: Option<CodecKind>,
     quality: Quality,
     abr: bool,
@@ -426,8 +471,10 @@ struct Args {
     script: Option<PathBuf>,
     allow_writes: bool,
     hci_tcp: Option<String>,
+    /// --hci-socket: a controller of the system's driver (Linux)
+    hci_socket: Option<String>,
     hci_capture: Option<PathBuf>,
-    hci_capture_keep: bt_host::CaptureKeep,
+    hci_capture_keep: bt_hci::capture::Keep,
     test_tone: bool,
     /// --test-tone-quad: the test tone in four channels
     test_tone_quad: bool,
@@ -464,6 +511,15 @@ struct Args {
     /// --sink-adapter / --sink-hci-tcp: the tool on a second adapter
     sink_adapter: Option<String>,
     sink_hci_tcp: Option<String>,
+    /// --assist-hci-tcp: the assistants on a second virtual controller
+    assist_hci_tcp: Option<String>,
+    /// --shared-radio-emu <port>: test switch of debug builds, the shared
+    /// radio of the settings on the emulator's controller (tools/emu).
+    /// Some(None), "system": the system itself gets the virtual controller
+    shared_radio_emu: Option<Option<u16>>,
+    /// --shared-radio-trace <file>: with it, what the broker did with each
+    /// packet
+    shared_radio_trace: Option<PathBuf>,
     /// --sink-codecs: the codecs the tool offers (None: the default ones)
     sink_codecs: Option<Vec<CodecKind>>,
     also: AlsoArgs,
@@ -530,6 +586,9 @@ struct HidArgs {
     /// --hid-helper-record: test switch of debug builds, the input goes
     /// through a real input helper that records it instead of injecting
     helper_record: bool,
+    /// --hid-helper-record-file: with it, the recorded inputs are written
+    /// to this file at the end, one per line (the emulator's input only)
+    helper_record_file: Option<String>,
     /// --hid-confirm: the countdown for --hid-connect's device
     confirm: Option<u64>,
 }
@@ -595,8 +654,8 @@ impl LeArgs {
     /// The stream request: --le-preset tries only that preset. GMAP low
     /// latency is the flag only (not the GUI setting), and an explicit
     /// preset wins: the message to print then.
-    fn request(&self) -> (bt_host::LeStreamRequest, bool, Option<&'static str>) {
-        let mut request = bt_host::LeStreamRequest::default();
+    fn request(&self) -> (bt_api::LeStreamRequest, bool, Option<&'static str>) {
+        let mut request = bt_api::LeStreamRequest::default();
         if !self.replay.is_empty() || self.game_mode {
             // Game Mode as the reference dongle asks for it: its preset, the Game
             // context (--le-preset may still name another)
@@ -629,6 +688,7 @@ fn parse(args: &[String]) -> Result<Args, String> {
         device_name: String::new(),
         list: false,
         usb: None,
+        adapter_way: None,
         codec: None,
         quality: Quality::High,
         abr: false,
@@ -643,7 +703,7 @@ fn parse(args: &[String]) -> Result<Args, String> {
         app: String::new(),
         rate: None,
         bits: None,
-        max_packet: bt_host::media::MEDIA_PAYLOAD_LIMIT_DEFAULT,
+        max_packet: media_queue::media::MEDIA_PAYLOAD_LIMIT_DEFAULT,
         sbc: codec::sbc::SbcParams::default(),
         sbc_bitpool: 0,
         afh: None,
@@ -662,8 +722,9 @@ fn parse(args: &[String]) -> Result<Args, String> {
         script: None,
         allow_writes: false,
         hci_tcp: None,
+        hci_socket: None,
         hci_capture: None,
-        hci_capture_keep: bt_host::CaptureKeep::default(),
+        hci_capture_keep: bt_hci::capture::Keep::default(),
         test_tone: false,
         test_tone_quad: false,
         test_signal: None,
@@ -684,6 +745,9 @@ fn parse(args: &[String]) -> Result<Args, String> {
         sink_output: None,
         sink_adapter: None,
         sink_hci_tcp: None,
+        assist_hci_tcp: None,
+        shared_radio_emu: None,
+        shared_radio_trace: None,
         sink_codecs: None,
         also: AlsoArgs::default(),
         pc_link_send: None,
@@ -705,9 +769,9 @@ fn parse(args: &[String]) -> Result<Args, String> {
             "-l" => a.list = true,
             "-u" => {
                 let u = value(&mut it, "-u")?;
-                let selector = UsbSelector::from_arg(&u)?;
-                a.usb = Some((u.trim().to_string(), selector));
+                a.usb = Some((u.trim().to_string(), adapter_arg(&u)?));
             }
+            "--adapter-way" => a.adapter_way = Some(way_arg(&value(&mut it, "--adapter-way")?)?),
             "-c" => {
                 let c = value(&mut it, "-c")?;
                 a.codec = if c.eq_ignore_ascii_case("auto") {
@@ -883,7 +947,24 @@ fn parse(args: &[String]) -> Result<Args, String> {
                         .map_err(|c| format!("Unknown codec for --sink-codecs: {c}"))?,
                 );
             }
+            "--shared-radio-emu" => {
+                let v = value(&mut it, "--shared-radio-emu")?;
+                a.shared_radio_emu = Some(match v.as_str() {
+                    "system" => None,
+                    port => Some(port.parse().map_err(|_| "bad --shared-radio-emu")?),
+                });
+            }
+            "--shared-radio-trace" => {
+                a.shared_radio_trace = Some(value(&mut it, "--shared-radio-trace")?.into());
+            }
             "--hci-tcp" => a.hci_tcp = Some(value(&mut it, "--hci-tcp")?),
+            "--hci-socket" => {
+                let v = value(&mut it, "--hci-socket")?;
+                if !hci_transport::hci_socket::is_controller_name(&v) {
+                    return Err(format!("--hci-socket takes a name such as hci0, not {v}"));
+                }
+                a.hci_socket = Some(v);
+            }
             "--pc-link-send" => a.pc_link_send = Some(value(&mut it, "--pc-link-send")?),
             "--pc-link-key" => {
                 let v = value(&mut it, "--pc-link-key")?;
@@ -899,9 +980,9 @@ fn parse(args: &[String]) -> Result<Args, String> {
             "--hci-capture" => a.hci_capture = Some(value(&mut it, "--hci-capture")?.into()),
             "--hci-capture-keep" => {
                 a.hci_capture_keep = match value(&mut it, "--hci-capture-keep")?.as_str() {
-                    "audio" => bt_host::CaptureKeep { audio: true, private: false },
-                    "private" => bt_host::CaptureKeep { audio: false, private: true },
-                    "all" => bt_host::CaptureKeep { audio: true, private: true },
+                    "audio" => bt_hci::capture::Keep { audio: true, private: false },
+                    "private" => bt_hci::capture::Keep { audio: false, private: true },
+                    "all" => bt_hci::capture::Keep { audio: true, private: true },
                     _ => return Err("--hci-capture-keep takes audio, private or all".into()),
                 }
             }
@@ -1005,6 +1086,7 @@ fn parse(args: &[String]) -> Result<Args, String> {
             }
             "--assist-bis" => a.le.assist_bis = parse_bis_list(&value(&mut it, "--assist-bis")?)?,
             "--assist-leave" => a.le.assist_leave = true,
+            "--assist-hci-tcp" => a.assist_hci_tcp = Some(value(&mut it, "--assist-hci-tcp")?),
             "--auracast-mono" => a.le.broadcast_mono = true,
             "--auracast-volume" => {
                 let v = value(&mut it, "--auracast-volume")?;
@@ -1024,6 +1106,9 @@ fn parse(args: &[String]) -> Result<Args, String> {
             "--hid-connect" => a.hid.connect = Some(value(&mut it, "--hid-connect")?),
             "--hid-inject" => a.hid.inject = true,
             "--hid-helper-record" => a.hid.helper_record = true,
+            "--hid-helper-record-file" => {
+                a.hid.helper_record_file = Some(value(&mut it, "--hid-helper-record-file")?);
+            }
             "--hid-confirm" => {
                 let v = value(&mut it, "--hid-confirm")?;
                 a.hid.confirm = Some(
@@ -1037,7 +1122,7 @@ fn parse(args: &[String]) -> Result<Args, String> {
             "--auracast-split" => a.le.broadcast_layout = Some("split".into()),
             "--auracast-layout" => {
                 let v = value(&mut it, "--auracast-layout")?;
-                if bt_host::BroadcastLayout::parse(&v).is_none() {
+                if le_audio::broadcast::BroadcastLayout::parse(&v).is_none() {
                     return Err(
                         "--auracast-layout takes stereo, mono, split, single, single-located, single-pairs, single-per-bis, single-2-1, single-2-1-mono, single-3-1, matrix-<front>-<rear> (each stereo, separate, subgroups or off), quad, front-rear, pairs, rear-subgroups or subgroups"
                             .into(),
@@ -1050,7 +1135,7 @@ fn parse(args: &[String]) -> Result<Args, String> {
             }
             "--auracast-latency" => {
                 let v = value(&mut it, "--auracast-latency")?.to_ascii_lowercase();
-                if bt_host::BroadcastLatency::parse(&v).is_none() {
+                if le_audio::broadcast::BroadcastLatency::parse(&v).is_none() {
                     return Err("--auracast-latency takes normal, low or lowest".into());
                 }
                 a.le.broadcast_latency = Some(v);
@@ -1060,10 +1145,10 @@ fn parse(args: &[String]) -> Result<Args, String> {
         }
     }
     // Mono: one channel, not split or a matrix
-    let layout = a.le.broadcast_layout.as_deref().and_then(bt_host::BroadcastLayout::parse);
+    let layout = a.le.broadcast_layout.as_deref().and_then(le_audio::broadcast::BroadcastLayout::parse);
     if a.le.broadcast_mono {
         match layout {
-            Some(bt_host::BroadcastLayout::Split | bt_host::BroadcastLayout::SplitLocated) => {
+            Some(le_audio::broadcast::BroadcastLayout::Split | le_audio::broadcast::BroadcastLayout::SplitLocated) => {
                 return Err("--auracast-mono and --auracast-split cannot be used together".into());
             }
             Some(l) if l.is_matrix() => {
@@ -1076,6 +1161,19 @@ fn parse(args: &[String]) -> Result<Args, String> {
         !a.hid.devices.is_empty() || !a.hid.le_devices.is_empty() || a.hid.connect.is_some() || a.hid.inject;
     if a.hid.helper_record && (a.hid.test.is_none() || a.hid.inject) {
         return Err("--hid-helper-record needs --hid-test and cannot be used with --hid-inject".into());
+    }
+    // What a real keyboard types is never written anywhere
+    if a.hid.helper_record_file.is_some() && (!a.hid.helper_record || a.hci_tcp.is_none()) {
+        return Err("--hid-helper-record-file needs --hid-helper-record and --hci-tcp".into());
+    }
+    if a.shared_radio_emu.is_some() && !cfg!(debug_assertions) {
+        return Err("--shared-radio-emu needs a debug build of kikulink-core".into());
+    }
+    if a.shared_radio_emu.is_some() && a.hci_tcp.is_none() {
+        return Err("--shared-radio-emu needs --hci-tcp".into());
+    }
+    if a.shared_radio_trace.is_some() && a.shared_radio_emu.is_none() {
+        return Err("--shared-radio-trace needs --shared-radio-emu".into());
     }
     if a.hid.test.is_none() && (hid_options || a.hid.leds.is_some()) {
         return Err("--hid-device, --hid-le-device, --hid-connect, --hid-inject and --hid-leds need --hid-test".into());
@@ -1115,6 +1213,9 @@ fn parse(args: &[String]) -> Result<Args, String> {
     }
     if a.pc_link_pairing && a.mode != "pc_link" {
         return Err("--pc-link-pairing needs -m pc_link".into());
+    }
+    if a.hci_tcp.is_some() && a.hci_socket.is_some() {
+        return Err("--hci-tcp and --hci-socket cannot be used together".into());
     }
     if a.pc_link_key.is_some() && (a.pc_link_pair.is_some() || a.pc_link_pairing) {
         return Err("--pc-link-key is a test pairing: not with --pc-link-pair or --pc-link-pairing".into());
@@ -1160,33 +1261,32 @@ fn parse(args: &[String]) -> Result<Args, String> {
     Ok(a)
 }
 
+/// The command line, on a thread for audio paths (`--le-audio` builds one
+/// itself)
 pub fn run(args: &[String]) -> i32 {
+    pipeline::path_thread::run("cli", || run_command(args))
+}
+
+fn run_command(args: &[String]) -> i32 {
     let a = match parse(args) {
         Ok(a) => a,
         Err(e) => {
             if !e.is_empty() {
                 eoutln!("{e}\n");
             }
-            out!("{USAGE}");
+            out!("{USAGE}{}", system::USAGE_NOTE);
             return if e.is_empty() { 0 } else { 2 };
         }
     };
+    if let Some(option) = system::unavailable(&a) {
+        eoutln!("{option} is not available on this system yet.");
+        return 2;
+    }
     if a.list {
-        // Windows' list only: no service, no adapter
-        return match bt_paired::paired_devices() {
-            Ok(devices) => {
-                print_paired(&devices);
-                outln!("\nDone.");
-                0
-            }
-            Err(e) => {
-                eoutln!("BluetoothFindFirstDevice failed: {e}");
-                1
-            }
-        };
+        return system::list_paired();
     }
     if a.session_agent {
-        if let Err(e) = crate::agent::use_agent() {
+        if let Err(e) = system::use_session_agent() {
             eoutln!("{e}");
             return 1;
         }
@@ -1205,15 +1305,25 @@ pub fn run(args: &[String]) -> i32 {
         return pc_link_send(&a, host, &running);
     }
 
-    match (&a.hci_tcp, &a.usb) {
-        (Some(addr), usb) => {
+    let named = named_controller(&a);
+    match (&named, &a.usb) {
+        (Some(NamedController::System(name)), usb) => {
+            outln!("Transport: {name}, through the system's driver");
+            if let Some((u, _)) = usb {
+                outln!("-u {u} is not used with --hci-socket");
+            }
+        }
+        (Some(NamedController::Tcp(addr)), usb) => {
             outln!("Transport: H4 over TCP to {addr} (development / testing)");
             if let Some((u, _)) = usb {
                 outln!("-u {u} is not used with --hci-tcp");
             }
         }
-        (None, Some((u, _))) => outln!("Transport: USB (WinUSB), adapter {u}"),
-        (None, None) => outln!("Transport: USB (WinUSB)"),
+        (None, Some((u, _))) => outln!("Transport: {}, adapter {u}", system::USB_TRANSPORT),
+        (None, None) => outln!("Transport: {}", system::USB_TRANSPORT),
+    }
+    if let Some(way) = a.adapter_way {
+        kikulink_core::adapter_way::force(way);
     }
     let capture = HciCapture::new();
     capture.set_keep(a.hci_capture_keep);
@@ -1225,14 +1335,14 @@ pub fn run(args: &[String]) -> i32 {
         return 1;
     }
     if a.ipc && ipc::instance_suffix().is_empty() {
-        eoutln!("--ipc needs KIKULINK_INSTANCE (a test instance's own pipe)");
+        eoutln!("--ipc needs KIKULINK_INSTANCE (the name of a test instance)");
         return 2;
     }
     let (tx, rx) = mpsc::channel();
     let service = Arc::new(Service::new(
         ServiceOptions {
             config_dir: kikulink_core::paths::config_dir(),
-            hci_tcp: a.hci_tcp.clone(),
+            hci_tcp: named,
             capture: capture.clone(),
             afh: a.afh.clone(),
             usb: a.usb.as_ref().map(|(_, s)| s.clone()).unwrap_or_default(),
@@ -1242,9 +1352,12 @@ pub fn run(args: &[String]) -> i32 {
     // --sink-hci-tcp: the tool's own process on the emulator's second
     // virtual controller (also for sink.start over --ipc)
     service.set_sink_tcp(a.sink_hci_tcp.clone());
-    if a.ipc {
-        serve_ipc(service.clone(), a.sink);
-    }
+    // --assist-hci-tcp: the same for the Auracast assistants' process
+    service.set_assist_tcp(a.assist_hci_tcp.clone());
+    #[cfg(debug_assertions)]
+    service.set_shared_radio_emu(a.shared_radio_emu.map(|port| (port, a.shared_radio_trace.clone())));
+    // Until the end of the run
+    let _ipc = a.ipc.then(|| system::serve_ipc(service.clone(), a.sink));
     if !a.eq.is_empty() {
         let eq = kikulink_core::media_eq::MediaEq { enabled: true, bands: a.eq.clone() };
         outln!("Playback EQ: {} point(s)", eq.settings().bands().len());
@@ -1397,7 +1510,7 @@ pub fn run(args: &[String]) -> i32 {
                 for d in found {
                     outln!(
                         "{}  {:<32} CoD 0x{:06X}  RSSI {}{}",
-                        bt_host::addr_str(&d.addr),
+                        bt_api::addr_str(&d.addr),
                         d.name,
                         d.class_of_device,
                         d.rssi,
@@ -1469,36 +1582,14 @@ pub fn run(args: &[String]) -> i32 {
                 return stop(1);
             }
         },
-        // v1: the first Windows-paired device that is an A2DP sink by its
-        // class of device (works while the adapter has WinUSB: Windows
-        // remembers its paired devices)
-        None => {
-            outln!("Scanning for Bluetooth audio devices...");
-            let devices = match bt_paired::paired_devices() {
-                Ok(devices) => devices,
-                Err(e) => {
-                    eoutln!("BluetoothFindFirstDevice failed: {e}");
-                    Vec::new()
-                }
-            };
-            print_paired(&devices);
-            match bt_paired::first_a2dp_sink(&devices) {
-                Some(d) => {
-                    outln!("Auto-selected device: {} ({})", d.name, d.address_string());
-                    device_name = d.name.clone();
-                    d.address
-                }
-                None => {
-                    eoutln!(
-                        "No Bluetooth audio device found.\n\
-                         Use -d XX:XX:XX:XX:XX:XX to specify the device address.\n\
-                         (Find the address in Windows Settings > Bluetooth before switching to WinUSB,\n\
-                         or list the devices nearby with --scan)"
-                    );
-                    return stop(1);
-                }
+        // The first audio device the system has paired
+        None => match system::first_paired() {
+            Some((address, name)) => {
+                device_name = name;
+                address
             }
-        }
+            None => return stop(1),
+        },
     };
     kikulink_core::measure::set_signal(a.test_signal);
     let source = if a.mode == "bluetooth" {
@@ -1510,17 +1601,21 @@ pub fn run(args: &[String]) -> i32 {
         SourceRequest::TestTone
     } else {
         match a.mode.as_str() {
-            "virtual" => SourceRequest::VirtualDevice {
-                id: a.audio_device.clone(),
-                name: a.audio_device.clone(),
-                auto_switch: true,
-            },
+            "virtual" => {
+                let id = virtual_device(&a.audio_device);
+                SourceRequest::VirtualDevice { name: id.clone(), id, auto_switch: true }
+            }
             "app" => SourceRequest::Application { exe: a.app.clone() },
             _ => SourceRequest::SystemLoopback,
         }
     };
-    outln!("Target device: {}", bt_host::addr_str(&device));
-    let request = StreamRequest {
+    outln!("Target device: {}", bt_api::addr_str(&device));
+    let mut options = codec::CodecOptions::new();
+    options.set_bool("lhdcv5_low_latency", a.lhdcv5_low_latency);
+    options.set_bool("aptxad_source_timed", a.aptxad_source_timed);
+    options.set_u8("sbc_bitpool", a.sbc_bitpool);
+    options.set_u8("sbcxq_bitpool", a.sbc_bitpool);
+    let mut request = StreamRequest {
         device,
         device_name,
         codec: a.codec,
@@ -1532,14 +1627,8 @@ pub fn run(args: &[String]) -> i32 {
         auto_order: codec::AutoOrder::default(),
         quality: a.quality,
         abr: a.abr,
-        lhdcv5_low_latency: a.lhdcv5_low_latency,
         earbuds_low_latency: a.earbuds_low_latency,
-        aptxad_source_timed: a.aptxad_source_timed,
-        sbc_bitpool: a.sbc_bitpool,
-        sbcxq_bitpool: a.sbc_bitpool,
-        sbc_min_bitpool: 0,
-        sbcxq_min_bitpool: 0,
-        sbc: a.sbc,
+        options,
         sample_rate: a.rate,
         bit_depth: a.bits,
         codec_values: Vec::new(),
@@ -1565,9 +1654,9 @@ pub fn run(args: &[String]) -> i32 {
         mic_processing: a.mic_processing,
         silent_resume: false,
     };
+    request.set_sbc_frame(a.sbc);
 
     let mut code = 0;
-    let mut request = request;
     let mut also_run = AlsoRun::default();
     if !a.also.devices.is_empty() {
         service.outputs_allow();
@@ -1580,8 +1669,12 @@ pub fn run(args: &[String]) -> i32 {
         }
         print_sink_on(&service);
     }
+    // --listen-idle: the device connected by itself after a failed session
+    let mut after_error = false;
     for session in 1..=a.sessions {
-        if session > 1 && a.restart {
+        if std::mem::take(&mut after_error) {
+            outln!("The device connected by itself after the error, connecting (session {session} of {})", a.sessions);
+        } else if session > 1 && a.restart {
             // Restart Bluetooth, as the Adapters page does: the session
             // connects again on the new stack
             outln!("\nRestarting Bluetooth (session {} of {})...", session - 1, a.sessions);
@@ -1637,6 +1730,16 @@ pub fn run(args: &[String]) -> i32 {
         let restart = (session == 1).then_some(&request);
         let duration_reached =
             stream_session(&a, &service, &rx, &running, &receiver, restart, &mut also_run, &mut code);
+        if a.listen_idle && code != 0 && session < a.sessions && running.load(Ordering::Acquire) {
+            // The connect failed: the app takes a device that connects by
+            // itself afterwards, the link still up or not (issue #671)
+            outln!("Listening after the error");
+            if device_back(&rx, device, &running) {
+                after_error = true;
+                code = 0;
+                continue;
+            }
+        }
         if !duration_reached || code != 0 {
             break;
         }
@@ -1724,9 +1827,9 @@ impl AlsoRun {
                 match service.outputs_add(d, String::new(), false) {
                     Ok(()) => {
                         service.outputs_offset(d, a.also.offset_ms);
-                        outln!("More headphones: {} added", bt_host::addr_str(&d));
+                        outln!("More headphones: {} added", bt_api::addr_str(&d));
                     }
-                    Err(e) => outln!("More headphones: {} not added ({e})", bt_host::addr_str(&d)),
+                    Err(e) => outln!("More headphones: {} not added ({e})", bt_api::addr_str(&d)),
                 }
             }
         }
@@ -1739,7 +1842,7 @@ impl AlsoRun {
             for (i, &d) in a.also.devices.iter().enumerate() {
                 let codec = a.also.codecs.get(i).or(a.also.codecs.first()).copied().flatten();
                 service.outputs_codec(d, codec);
-                outln!("More headphones: {} codec {}", bt_host::addr_str(&d), codec.map_or("Auto", |k| k.name()));
+                outln!("More headphones: {} codec {}", bt_api::addr_str(&d), codec.map_or("Auto", |k| k.name()));
             }
         }
         if let (Some(added), Some(secs), false) = (self.added, a.also.seconds, self.removed)
@@ -1748,7 +1851,7 @@ impl AlsoRun {
             self.removed = true;
             for &d in &a.also.devices {
                 service.outputs_remove(d);
-                outln!("More headphones: {} removed", bt_host::addr_str(&d));
+                outln!("More headphones: {} removed", bt_api::addr_str(&d));
             }
         }
         let lines: Vec<String> = service
@@ -1757,7 +1860,7 @@ impl AlsoRun {
             .map(|o| {
                 format!(
                     "More headphones: {} {}{}, delay report {}, {} ms added",
-                    bt_host::addr_str(&o.addr),
+                    bt_api::addr_str(&o.addr),
                     o.phase.key(),
                     o.codec.as_ref().map_or(String::new(), |c| format!(" {c}")),
                     o.reported_ms.map_or("none".into(), |r| format!("{r} ms")),
@@ -1938,7 +2041,7 @@ fn stream_session(
                         if a.device.is_none()
                             && let (Some(v), Some(host)) = (a.asha.volume, service.host())
                         {
-                            let set = host.le_request_volume(bt_host::asha_level_of_volume(v));
+                            let set = host.le_request_volume(bt_api::asha::level_of_volume(v));
                             outln!("Hearing aid volume {v}{}", if set { "" } else { " (not taken)" });
                         }
                         if a.services {
@@ -1976,8 +2079,8 @@ fn stream_session(
             Ok(ServiceEvent::VoiceCodecs(c)) => outln!("Headphone voice codecs: {}", c.join(", ")),
             // LE Audio runs in le_run, not here
             Ok(ServiceEvent::MicRates(_)) => {}
-            Ok(ServiceEvent::OtherDeviceBack(a)) => outln!("Another device connected: {}", bt_host::addr_str(&a)),
-            Ok(ServiceEvent::DeviceBack(a)) => outln!("Saved device connected: {}", bt_host::addr_str(&a)),
+            Ok(ServiceEvent::OtherDeviceBack(a)) => outln!("Another device connected: {}", bt_api::addr_str(&a)),
+            Ok(ServiceEvent::DeviceBack(a)) => outln!("Saved device connected: {}", bt_api::addr_str(&a)),
             // The loader's own log lines say it
             Ok(ServiceEvent::Loader(_)) => {}
             // The shared radio: the Adapter screen's, not the CLI's
@@ -2009,9 +2112,7 @@ fn stream_session(
             // --ipc: the clients get the button
             Ok(ServiceEvent::Button(b)) => {
                 outln!("Headphone button: {:?} {}", b.button, if b.pressed { "pressed" } else { "released" });
-                if let Some(state) = IPC_STATE.get() {
-                    state.on_service_event(ServiceEvent::Button(b));
-                }
+                pass_to_clients(ServiceEvent::Button(b));
             }
             Ok(ServiceEvent::Voice(Some(v))) => outln!(
                 "Voice: {} at {} Hz, microphone to {}",
@@ -2026,52 +2127,18 @@ fn stream_session(
     }
 }
 
-/// The state --ipc serves ([`serve_ipc`])
-static IPC_STATE: std::sync::OnceLock<Arc<crate::state::CoreState>> = std::sync::OnceLock::new();
-
-/// --ipc: the IPC pipe of this test instance, for the run (the emulator's
-/// RFCOMM passthrough and button cases). The state the clients see is not
-/// kept up to date: the service's events stay with the command line, which
-/// passes on only the headphone buttons. With `sampler` (--a2dp-sink) the
-/// link samples run too (diag.subscribe link: the sink tool's reception).
-fn serve_ipc(service: Arc<Service>, sampler: bool) {
-    let spawned = std::thread::Builder::new().name("ipc".into()).spawn(move || {
-        let rt = match tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build() {
-            Ok(rt) => rt,
-            Err(e) => return eoutln!("IPC runtime: {e}"),
-        };
-        let sid = match win_sys::pipe::current_user_sid() {
-            Ok(sid) => sid,
-            Err(e) => return eoutln!("cannot read the user SID: {e}"),
-        };
-        let state = crate::state::CoreState::new(service, Box::new(|_| {}), Box::new(|| {}), Box::new(|_| {}));
-        let _ = IPC_STATE.set(state.clone());
-        let (name, old_name) = (ipc::pipe_name(&sid), ipc::old_pipe_name(&sid));
-        outln!("IPC: serving the pipe of instance {}", ipc::instance_suffix().trim_start_matches('-'));
-        if sampler {
-            rt.spawn(crate::resident::sampler(state.clone()));
-        }
-        if let Err(e) = rt.block_on(crate::server::serve(state, name, old_name)) {
-            eoutln!("IPC server: {e}");
-        }
-    });
-    if let Err(e) = spawned {
-        eoutln!("IPC thread: {e}");
-    }
-}
-
 /// --services: asked on a thread of its own, the stream goes on meanwhile
 /// (and after the query each connection makes, Service::learn_services)
 fn print_services(service: &Service, device: Option<&str>) {
-    let (Some(host), Some(addr)) = (service.host(), device.and_then(bt_host::parse_addr)) else { return };
+    let (Some(host), Some(addr)) = (service.host(), device.and_then(bt_api::parse_addr)) else { return };
     let ask = move || {
         for _ in 0..40 {
             match host.device_services(addr) {
-                Err(bt_host::ServicesError::Busy) => std::thread::sleep(Duration::from_millis(500)),
+                Err(bt_api::ServicesError::Busy) => std::thread::sleep(Duration::from_millis(500)),
                 r => return r,
             }
         }
-        Err(bt_host::ServicesError::Busy)
+        Err(bt_api::ServicesError::Busy)
     };
     let _ = std::thread::Builder::new().name("cli-services".into()).spawn(move || match ask() {
         Ok(records) => {
@@ -2106,7 +2173,7 @@ fn print_scanned(found: &[kikulink_core::ScannedDevice]) {
     for d in found {
         let kind = match d.hid_le {
             Some(t) => {
-                format!("  (LE keyboard or mouse, {})", if t == bt_host::LeAddr::PUBLIC { "public" } else { "random" })
+                format!("  (LE keyboard or mouse, {})", if t == bt_api::LeAddr::PUBLIC { "public" } else { "random" })
             }
             None if d.le_audio => "  (LE Audio)".into(),
             None if d.audio => "  (audio)".into(),
@@ -2117,14 +2184,14 @@ fn print_scanned(found: &[kikulink_core::ScannedDevice]) {
 }
 
 /// --hid-le-device: "<address>" (public) or "<address>/random"
-fn parse_hid_le_address(s: &str) -> Option<bt_host::LeAddr> {
+fn parse_hid_le_address(s: &str) -> Option<bt_api::LeAddr> {
     let (address, addr_type) = match s.trim().rsplit_once('/') {
-        Some((a, t)) if t.eq_ignore_ascii_case("random") => (a, bt_host::LeAddr::RANDOM),
-        Some((a, t)) if t.eq_ignore_ascii_case("public") => (a, bt_host::LeAddr::PUBLIC),
+        Some((a, t)) if t.eq_ignore_ascii_case("random") => (a, bt_api::LeAddr::RANDOM),
+        Some((a, t)) if t.eq_ignore_ascii_case("public") => (a, bt_api::LeAddr::PUBLIC),
         Some(_) => return None,
-        None => (s, bt_host::LeAddr::PUBLIC),
+        None => (s, bt_api::LeAddr::PUBLIC),
     };
-    Some(bt_host::LeAddr { addr: parse_device_address(address)?, addr_type })
+    Some(bt_api::LeAddr { addr: parse_device_address(address)?, addr_type })
 }
 
 /// --hid-test: Bluetooth with keyboards and mice forced on and nothing
@@ -2413,7 +2480,7 @@ fn pc_link_send(a: &Args, host: &str, running: &AtomicBool) -> i32 {
 
 fn hid_test(a: &Args, service: &Service, secs: u64, running: &AtomicBool) -> i32 {
     let devices: Vec<[u8; 6]> = a.hid.devices.iter().filter_map(|d| parse_device_address(d)).collect();
-    let le_devices: Vec<bt_host::LeAddr> = a.hid.le_devices.iter().filter_map(|d| parse_hid_le_address(d)).collect();
+    let le_devices: Vec<bt_api::LeAddr> = a.hid.le_devices.iter().filter_map(|d| parse_hid_le_address(d)).collect();
     // The emulator's input must never reach the machine that runs the tests
     let dry_run = !a.hid.inject || a.hci_tcp.is_some();
     if a.hid.inject && dry_run {
@@ -2429,16 +2496,9 @@ fn hid_test(a: &Args, service: &Service, secs: u64, running: &AtomicBool) -> i32
     // The input through a real input helper that only records it (debug
     // builds): what it would inject is read back here and counted
     let recorded = if a.hid.helper_record {
-        if !crate::agent::TEST_SWITCHES {
-            eoutln!("--hid-helper-record is a test switch of debug builds");
-            return 2;
-        }
-        match helper_recorder(service) {
+        match system::record_input_helper(service) {
             Ok(r) => Some(r),
-            Err(e) => {
-                eoutln!("the input helper's record pipe failed: {e}");
-                return 1;
-            }
+            Err(code) => return code,
         }
     } else {
         None
@@ -2473,7 +2533,7 @@ fn hid_test(a: &Args, service: &Service, secs: u64, running: &AtomicBool) -> i32
     if let Some(address) = a.hid.connect.as_deref().and_then(parse_device_address) {
         // As the app adds one: the list (here the command line's) decides
         // classic or LE, and its pairing may show a number
-        if let Err(m) = service.hid_pair(&bt_host::addr_str(&address)) {
+        if let Err(m) = service.hid_pair(&bt_api::addr_str(&address)) {
             eoutln!("hid: connecting failed ({})", m.key);
             return 1;
         }
@@ -2552,28 +2612,14 @@ fn hid_test(a: &Args, service: &Service, secs: u64, running: &AtomicBool) -> i32
         let inputs = lines.iter().filter(|l| !l.starts_with("exit")).count();
         let held = record_held(&lines);
         outln!("hid helper: started={started} connected={} recorded={inputs} held={held}", u8::from(connected));
+        if let Some(path) = &a.hid.helper_record_file
+            && let Err(e) = std::fs::write(path, lines.iter().map(|l| format!("{l}\n")).collect::<String>())
+        {
+            eoutln!("the record could not be written: {e}");
+            return 1;
+        }
     }
     0
-}
-
-/// A pipe the input helper records to (its write end inherited), read on
-/// a thread into lines; the helper is enabled with it
-fn helper_recorder(service: &Service) -> std::io::Result<Arc<std::sync::Mutex<Vec<String>>>> {
-    use std::io::BufRead;
-    let (read, write) = win_sys::input_desktop::inheritable_pipe()?;
-    let number = win_sys::input_desktop::handle_number(std::os::windows::io::AsHandle::as_handle(&write));
-    // Kept open for the life of this process: each helper inherits it
-    std::mem::forget(write);
-    let lines = Arc::new(std::sync::Mutex::new(Vec::new()));
-    let sink = lines.clone();
-    std::thread::Builder::new().name("helper-record".into()).spawn(move || {
-        for line in std::io::BufReader::new(read).lines().map_while(Result::ok) {
-            sink.lock().unwrap_or_else(|e| e.into_inner()).push(line);
-        }
-    })?;
-    let exe = std::env::current_exe()?;
-    service.enable_input_helper(exe, Some(number));
-    Ok(lines)
 }
 
 /// The keys and buttons a record leaves held (downs without their up)
@@ -2589,24 +2635,27 @@ fn record_held(lines: &[String]) -> usize {
     held.len()
 }
 
-fn le_print_stats(host: &bt_host::BtHost) {
+fn le_print_stats(host: &dyn bt_api::LeUnicast) {
     outln!("{}", kikulink_core::le_stats_line(&host.le_stream_stats()));
 }
 
-/// What the CLI needs of the LE core (v1 le_audio::Core): [`bt_host::BtHost`],
-/// or a fake in the tests
+/// What the CLI needs of the LE core (v1 le_audio::Core): the running
+/// stack, or a fake in the tests
 trait LeHost {
-    fn le_find(&self, addr: [u8; 6], timeout: Duration) -> Option<bt_host::LeScanResult>;
-    fn le_connect(&self, addr: bt_host::LeAddr, name: &str, timeout: Duration) -> Result<bt_host::LeDeviceId, String>;
+    fn le_find(&self, addr: [u8; 6], timeout: Duration) -> Option<bt_api::LeScanResult>;
+    fn le_connect(&self, addr: bt_api::LeAddr, name: &str, timeout: Duration) -> Result<bt_api::LeDeviceId, String>;
 }
 
-impl LeHost for bt_host::BtHost {
-    fn le_find(&self, addr: [u8; 6], timeout: Duration) -> Option<bt_host::LeScanResult> {
-        bt_host::BtHost::le_find(self, addr, timeout)
+/// The running stack
+struct OnStack<'a>(&'a dyn bt_api::LeCentral);
+
+impl LeHost for OnStack<'_> {
+    fn le_find(&self, addr: [u8; 6], timeout: Duration) -> Option<bt_api::LeScanResult> {
+        self.0.le_find(addr, timeout)
     }
 
-    fn le_connect(&self, addr: bt_host::LeAddr, name: &str, timeout: Duration) -> Result<bt_host::LeDeviceId, String> {
-        bt_host::BtHost::le_connect(self, addr, name, timeout)
+    fn le_connect(&self, addr: bt_api::LeAddr, name: &str, timeout: Duration) -> Result<bt_api::LeDeviceId, String> {
+        self.0.le_connect(addr, name, timeout)
     }
 }
 
@@ -2617,14 +2666,14 @@ fn le_connect_group(
     host: &dyn LeHost,
     addrs: &[String],
     out: &mut dyn std::io::Write,
-) -> Option<Vec<bt_host::LeDeviceId>> {
+) -> Option<Vec<bt_api::LeDeviceId>> {
     let mut ids = Vec::new();
     for a in addrs {
         let Some(parsed) = parse_device_address(a) else {
             eoutln!("Invalid LE address: {a}");
             return None;
         };
-        let mut addr = bt_host::LeAddr { addr: parsed, addr_type: bt_host::LeAddr::PUBLIC };
+        let mut addr = bt_api::LeAddr { addr: parsed, addr_type: bt_api::LeAddr::PUBLIC };
         let mut name = String::new();
         match host.le_find(parsed, LE_FIND_TIMEOUT) {
             Some(found) => {
@@ -2633,7 +2682,7 @@ fn le_connect_group(
                 let _ = writeln!(
                     out,
                     "Found {a} \"{name}\" (address type {}){}",
-                    if addr.addr_type != bt_host::LeAddr::PUBLIC { "random" } else { "public" },
+                    if addr.addr_type != bt_api::LeAddr::PUBLIC { "random" } else { "public" },
                     if found.le_audio { ", LE Audio" } else { "" }
                 );
                 if let Some(identity) = found.identity
@@ -2668,7 +2717,7 @@ fn run_script(service: &Service, file: &std::path::Path, allow_writes: bool, ada
             return 1;
         }
     };
-    let script = match bt_host::script::parse(&text) {
+    let script = match bt_chips::script::parse(&text) {
         Ok(s) => s,
         Err(errors) => {
             for e in errors {
@@ -2677,14 +2726,14 @@ fn run_script(service: &Service, file: &std::path::Path, allow_writes: bool, ada
             return 1;
         }
     };
-    let line = |l: &bt_host::script::ScriptLine| format!("line {}: {}", l.line, l.text);
+    let line = |l: &bt_chips::script::ScriptLine| format!("line {}: {}", l.line, l.text);
     // The vendor from -u VID:PID; a selector by instance ID or none gets no
     // deny list (the window knows the adapter)
     let vendor = adapter
         .and_then(|u| UsbSelector::from_arg(u).ok())
         .and_then(|s| s.vid_pid)
-        .map_or(bt_host::chips::ChipVendor::Unknown, |(vid, pid)| bt_host::chips::vendor_for_usb(vid, pid, None));
-    let denied = script.denied(bt_host::chips::denied_opcodes(vendor));
+        .map_or(bt_chips::chips::ChipVendor::Unknown, |(vid, pid)| bt_chips::chips::vendor_for_usb(vid, pid, None));
+    let denied = script.denied(bt_chips::chips::denied_opcodes(vendor));
     if !denied.is_empty() {
         eoutln!("These lines could permanently change the chip and will not run on a {} adapter:", vendor.name());
         for l in denied {
@@ -2703,7 +2752,7 @@ fn run_script(service: &Service, file: &std::path::Path, allow_writes: bool, ada
     let total = script.lines.len();
     match service.run_script(None, script) {
         Ok(report) => {
-            for l in bt_host::script::report_text(&report) {
+            for l in bt_chips::script::report_text(&report) {
                 outln!("{l}");
             }
             match &report.error {
@@ -2734,11 +2783,11 @@ fn run_script(service: &Service, file: &std::path::Path, allow_writes: bool, ada
 /// connected: its services and characteristics, the values of Device
 /// Information and BASS (Broadcast Receive State) read and shown. Nothing is
 /// written but what pairing stores.
-fn le_probe(host: &bt_host::BtHost, target: &str) -> i32 {
+fn le_probe(host: &dyn bt_api::Host, target: &str) -> i32 {
     use le_audio::ad::{char_name, describe_ad, service_name, uuid128_str};
     use le_audio::defs::{UUID_CHR_BROADCAST_RECEIVE_STATE, UUID_SERVICE_BASS};
 
-    let show_ad = |r: &bt_host::LeScanResult| {
+    let show_ad = |r: &bt_api::LeScanResult| {
         for (what, data) in [("adv", &r.adv), ("scan rsp", &r.scan_rsp)] {
             for line in describe_ad(data) {
                 outln!("      {what}: {line}");
@@ -2909,13 +2958,13 @@ fn parse_assist(v: &str) -> Result<AssistSpec, String> {
 const LE_PROBE_FIND_TIMEOUT: Duration = Duration::from_secs(15);
 
 /// v1's --le-scan listing line
-fn le_scan_line(r: &bt_host::LeScanResult) -> String {
+fn le_scan_line(r: &bt_api::LeScanResult) -> String {
     format!(
         "  {}  {:<24}  RSSI {:4}  {}{}{}",
         r.addr,
         if r.name.is_empty() { "(no name)" } else { r.name.as_str() },
         r.rssi,
-        if r.addr.addr_type != bt_host::LeAddr::PUBLIC { "random" } else { "public" },
+        if r.addr.addr_type != bt_api::LeAddr::PUBLIC { "random" } else { "public" },
         if r.rsi.is_some() { ", set member" } else { "" },
         if r.note.is_empty() { String::new() } else { format!(", {}", r.note) }
     )
@@ -2924,12 +2973,12 @@ fn le_scan_line(r: &bt_host::LeScanResult) -> String {
 /// Connects the group and starts the stream; Err: the error to print (empty
 /// when it was printed already)
 fn le_setup(
-    host: &bt_host::BtHost,
+    host: &dyn bt_api::Host,
     devices: &[String],
-    request: &bt_host::LeStreamRequest,
-) -> Result<bt_host::LeStreamStarted, String> {
+    request: &bt_api::LeStreamRequest,
+) -> Result<bt_api::LeStreamStarted, String> {
     // (a failed connection printed why)
-    let ids = le_connect_group(host, devices, &mut std::io::stdout()).ok_or_else(String::new)?;
+    let ids = le_connect_group(&OnStack(host), devices, &mut std::io::stdout()).ok_or_else(String::new)?;
     let r = host.le_start_stream(ids, request.clone(), &kikulink_core::le_silence_set);
     // The Game context next to the microphone failed: the usual
     // configuration on a new link, as the app does
@@ -2939,8 +2988,8 @@ fn le_setup(
         tracing::warn!("LE Audio: {}", kikulink_core::split_failed_line(e));
         host.le_stop_stream();
         host.le_disconnect_all();
-        let ids = le_connect_group(host, devices, &mut std::io::stdout()).ok_or_else(String::new)?;
-        let one = bt_host::LeStreamRequest { one_cis_per_device: true, ..request.clone() };
+        let ids = le_connect_group(&OnStack(host), devices, &mut std::io::stdout()).ok_or_else(String::new)?;
+        let one = bt_api::LeStreamRequest { one_cis_per_device: true, ..request.clone() };
         let r = host.le_start_stream(ids, one.clone(), &kikulink_core::le_silence_set);
         return match &r {
             Err(e) if host.le_short_frames_failed() => le_setup_ten_ms(host, devices, &one, e),
@@ -2956,25 +3005,34 @@ fn le_setup(
     tracing::warn!("LE Audio: {}", kikulink_core::duplex_failed_line(e));
     host.le_stop_stream();
     host.le_disconnect_all();
-    let ids = le_connect_group(host, devices, &mut std::io::stdout()).ok_or_else(String::new)?;
-    let usual = bt_host::LeStreamRequest { duplex_refused: true, ..request.clone() };
+    let ids = le_connect_group(&OnStack(host), devices, &mut std::io::stdout()).ok_or_else(String::new)?;
+    let usual = bt_api::LeStreamRequest { duplex_refused: true, ..request.clone() };
     host.le_start_stream(ids, usual, &kikulink_core::le_silence_set)
 }
 
 /// LC3 LL's 7.5 ms presets failed: `request` again with 10 ms frames
 /// first, on a new link, as the app does
 fn le_setup_ten_ms(
-    host: &bt_host::BtHost,
+    host: &dyn bt_api::Host,
     devices: &[String],
-    request: &bt_host::LeStreamRequest,
+    request: &bt_api::LeStreamRequest,
     why: &str,
-) -> Result<bt_host::LeStreamStarted, String> {
+) -> Result<bt_api::LeStreamStarted, String> {
     tracing::warn!("LE Audio: {}", kikulink_core::short_frames_failed_line(why));
     host.le_stop_stream();
     host.le_disconnect_all();
-    let ids = le_connect_group(host, devices, &mut std::io::stdout()).ok_or_else(String::new)?;
-    let ten = bt_host::LeStreamRequest { short_frames_refused: true, ..request.clone() };
+    let ids = le_connect_group(&OnStack(host), devices, &mut std::io::stdout()).ok_or_else(String::new)?;
+    let ten = bt_api::LeStreamRequest { short_frames_refused: true, ..request.clone() };
     host.le_start_stream(ids, ten, &kikulink_core::le_silence_set)
+}
+
+/// The device of `-m virtual`. On Linux KikuLink has one of its own.
+fn virtual_device(chosen: &str) -> String {
+    #[cfg(target_os = "linux")]
+    if chosen.is_empty() {
+        return audio_capture::OWN_DEVICE.to_owned();
+    }
+    chosen.to_owned()
 }
 
 /// The LE Audio source of the command line: the test tone, a virtual
@@ -3004,9 +3062,9 @@ fn le_source(a: &Args) -> SourceRequest {
 
 /// --auracast: broadcast until --duration or Ctrl+C, through the service as
 /// the app's stream.start_broadcast does; the exit code
-fn le_broadcast(a: &Args, service: &Service, rx: &mpsc::Receiver<ServiceEvent>, running: &AtomicBool) -> i32 {
+fn le_broadcast(a: &Args, service: &Arc<Service>, rx: &mpsc::Receiver<ServiceEvent>, running: &AtomicBool) -> i32 {
     let le = &a.le;
-    let b = crate::state::BroadcastStream {
+    let b = crate::stream_requests::BroadcastStream {
         name: le.broadcast.clone().unwrap_or_default(),
         code: le.broadcast_code.clone(),
         quality: "hq".into(),
@@ -3015,13 +3073,14 @@ fn le_broadcast(a: &Args, service: &Service, rx: &mpsc::Receiver<ServiceEvent>, 
         source: "tone".into(),
         ..Default::default()
     };
-    let mut request = match crate::state::broadcast_request(&b, bt_host::media::MEDIA_PAYLOAD_LIMIT_DEFAULT) {
-        Ok(r) => r,
-        Err(e) => {
-            eoutln!("Auracast: {} {:?}", e.code, e.message.args);
-            return 2;
-        }
-    };
+    let mut request =
+        match crate::stream_requests::broadcast_request(&b, media_queue::media::MEDIA_PAYLOAD_LIMIT_DEFAULT) {
+            Ok(r) => r,
+            Err(e) => {
+                eoutln!("Auracast: {} {:?}", e.code, e.message.args);
+                return 2;
+            }
+        };
     request.source = le_source(a);
     if let (Some(p), Some(l)) = (&le.preset, request.le.as_mut()) {
         l.preset = Some(p.clone());
@@ -3030,7 +3089,7 @@ fn le_broadcast(a: &Args, service: &Service, rx: &mpsc::Receiver<ServiceEvent>, 
         b.rear_preset = Some(p.clone());
     }
     if let (Some(l), Some(b)) = (&le.broadcast_latency, request.le.as_mut().and_then(|l| l.broadcast.as_mut())) {
-        b.latency = bt_host::BroadcastLatency::parse(l).unwrap_or_default();
+        b.latency = le_audio::broadcast::BroadcastLatency::parse(l).unwrap_or_default();
     }
     if let Some(pct) = le.broadcast_volume {
         let level = (u32::from(pct) * u32::from(kikulink_core::broadcast_volume::MAX_LEVEL)).div_ceil(100);
@@ -3070,8 +3129,13 @@ fn le_broadcast(a: &Args, service: &Service, rx: &mpsc::Receiver<ServiceEvent>, 
                     })
                     .collect();
                 let out: kikulink_core::auracast_assist::Out = Arc::new(|line: &str| outln!("{line}"));
-                assistants =
-                    Some(kikulink_core::auracast_assist::Assistants::start(move || Some(host.clone()), jobs, out));
+                // The adapter set in the app is not this run's: only the
+                // virtual one asked for gets a process of its own
+                assistants = Some(if a.assist_hci_tcp.is_some() {
+                    service.start_assistants(jobs, out)
+                } else {
+                    kikulink_core::auracast_assist::Assistants::start(move || Some(host.clone()), jobs, out)
+                });
             }
         }
     }
@@ -3098,9 +3162,33 @@ fn le_broadcast(a: &Args, service: &Service, rx: &mpsc::Receiver<ServiceEvent>, 
         service.sink_stop();
     }
     if let Some(host) = service.host() {
-        le_print_stats(&host);
+        le_print_stats(&*host);
     }
     code
+}
+
+/// The adapter after `-u`. On Linux also the name its controller has now:
+/// the core puts the adapter in its place.
+pub(crate) fn adapter_arg(arg: &str) -> Result<UsbSelector, String> {
+    let name = arg.trim();
+    if adapter_way::CHOICE && hci_transport::hci_socket::is_controller_name(name) {
+        return Ok(UsbSelector { instance_id: Some(name.to_owned()), ..Default::default() });
+    }
+    UsbSelector::from_arg(arg)
+}
+
+/// The way after `--adapter-way`
+pub(crate) fn way_arg(arg: &str) -> Result<WaySetting, String> {
+    if !adapter_way::CHOICE {
+        return Err("--adapter-way is only for Linux".into());
+    }
+    WaySetting::from_key(arg).ok_or_else(|| format!("--adapter-way takes auto, direct or system, not {arg}"))
+}
+
+/// --hci-tcp or --hci-socket: the controller in place of a USB adapter
+fn named_controller(a: &Args) -> Option<NamedController> {
+    let system = a.hci_socket.clone().map(NamedController::System);
+    a.hci_tcp.clone().map(NamedController::Tcp).or(system)
 }
 
 /// The LE Audio flow (v1 le_audio_cli_run); the process exit code
@@ -3115,7 +3203,7 @@ fn le_run(a: &Args, service: &Service, running: &Arc<AtomicBool>) -> i32 {
 
     outln!(
         "\n[LE Audio, experimental] Initializing BTstack ({} transport)...",
-        if a.hci_tcp.is_none() { "WinUSB" } else { "H4 over TCP" }
+        if a.hci_tcp.is_none() { system::USB_DRIVER } else { "H4 over TCP" }
     );
     let host = match service.ensure_host() {
         Ok(h) => h,
@@ -3160,7 +3248,7 @@ fn le_run(a: &Args, service: &Service, running: &Arc<AtomicBool>) -> i32 {
         return 0;
     }
     if let Some(target) = &le.probe {
-        return le_probe(&host, target);
+        return le_probe(&*host, target);
     }
 
     let devices: Vec<String> = a.device.iter().chain(le.devices.iter()).cloned().collect();
@@ -3195,8 +3283,8 @@ fn le_run(a: &Args, service: &Service, running: &Arc<AtomicBool>) -> i32 {
         return 1;
     }
     // Game Mode may be planned for --le-game-mode and a replay only
-    bt_host::set_game_mode(le.game_mode || !le.replay.is_empty());
-    bt_host::set_mic_game_any_chip(le.mic_game_any_chip);
+    bt_api::tuning::set_game_mode(le.game_mode || !le.replay.is_empty());
+    bt_api::tuning::set_mic_game_any_chip(le.mic_game_any_chip);
     if !le.replay.is_empty() {
         let paths: Vec<&std::path::Path> = le.replay.iter().map(std::path::Path::new).collect();
         // Either form of Game Mode, as the capture's frames say: joint
@@ -3234,7 +3322,7 @@ fn le_run(a: &Args, service: &Service, running: &Arc<AtomicBool>) -> i32 {
     }
 
     outln!("\nConnecting {} LE Audio device(s)...", devices.len());
-    let started = match le_setup(&host, &devices, &request) {
+    let started = match le_setup(&*host, &devices, &request) {
         Ok(s) => s,
         Err(e) => {
             if !e.is_empty() {
@@ -3249,7 +3337,7 @@ fn le_run(a: &Args, service: &Service, running: &Arc<AtomicBool>) -> i32 {
 
     // Audio at the LC3 rate (WASAPI converts to it)
     let mut rc = 0;
-    let start_audio = |started: &bt_host::LeStreamStarted| match kikulink_core::LeAudioPath::start(
+    let start_audio = |started: &bt_api::LeStreamStarted| match kikulink_core::LeAudioPath::start(
         &source,
         started,
         host.stats().clone(),
@@ -3281,7 +3369,7 @@ fn le_run(a: &Args, service: &Service, running: &Arc<AtomicBool>) -> i32 {
     // The headset microphone (--headset-mic)
     let mut started = started;
     let mut mic_streams = 1;
-    let start_mic = |started: &mut bt_host::LeStreamStarted, n: u32| {
+    let start_mic = |started: &mut bt_api::LeStreamStarted, n: u32| {
         let target = mic_target.as_ref()?;
         let dsp = kikulink_core::MicDsp::new();
         kikulink_core::apply_mic_processing(&dsp, &a.mic_processing);
@@ -3329,10 +3417,10 @@ fn le_run(a: &Args, service: &Service, running: &Arc<AtomicBool>) -> i32 {
         }
         if last_print.elapsed() >= LE_STATS_EVERY {
             last_print = Instant::now();
-            le_print_stats(&host);
+            le_print_stats(&*host);
         }
         if let Some(v) = sim_volume.as_mut() {
-            v.tick(&kikulink_core::volume_sync::LeHeadphones(&host));
+            v.tick(&kikulink_core::volume_sync::LeHeadphones(&*host));
         }
         // A member left while the others play on: looked for, then the
         // stream is set up again with it
@@ -3380,7 +3468,7 @@ fn le_run(a: &Args, service: &Service, running: &Arc<AtomicBool>) -> i32 {
             while again.is_none() && restarts < LE_RESTORE_ATTEMPTS && is_running() {
                 restarts += 1;
                 std::thread::sleep(Duration::from_secs(2));
-                match le_setup(&host, &devices, &request) {
+                match le_setup(&*host, &devices, &request) {
                     Ok(s) => again = Some(s),
                     Err(e) => {
                         if !e.is_empty() {
@@ -3411,7 +3499,7 @@ fn le_run(a: &Args, service: &Service, running: &Arc<AtomicBool>) -> i32 {
         p.stop();
     }
     std::thread::sleep(Duration::from_millis(100));
-    le_print_stats(&host);
+    le_print_stats(&*host);
     host.le_stop_stream();
     // After the stream stopped (Disable ends the receiving): every SDU that
     // arrived is decoded
@@ -3425,8 +3513,6 @@ fn le_run(a: &Args, service: &Service, running: &Arc<AtomicBool>) -> i32 {
     rc
 }
 
-/// v1's listing of the Windows-paired devices (BtDeviceDiscovery::
-/// scan_paired_devices)
 /// "Buds: left 80%, right 75% (charging), case 30%, noise control Transparency of Off, ..."
 fn buds_line(b: &ipc::BudsStatus) -> String {
     let part = |name: &str, p: Option<ipc::BudBattery>| match p {
@@ -3469,17 +3555,6 @@ fn buds_line(b: &ipc::BudsStatus) -> String {
         line += if on { ", low latency on" } else { ", low latency off" };
     }
     line
-}
-
-fn print_paired(devices: &[PairedDevice]) {
-    if devices.is_empty() {
-        outln!("No paired Bluetooth devices found");
-        return;
-    }
-    for d in devices {
-        outln!("  [{}] {} ({})", if d.is_a2dp_sink() { "A2DP" } else { "----" }, d.name, d.address_string());
-    }
-    outln!("Found {} devices ({} with A2DP Sink)", devices.len(), devices.iter().filter(|d| d.is_a2dp_sink()).count());
 }
 
 /// A Bluetooth address as v1 took it (BtDeviceDiscovery::normalize_address):
@@ -3668,6 +3743,33 @@ mod tests {
     }
 
     #[test]
+    fn an_adapter_and_the_way_to_it_are_named() {
+        let named = |line: &str| parse(&args(line)).map(|a| (a.usb.map(|(_, s)| s.instance_id), a.adapter_way));
+        let hci1 = named("--cli -u hci1 --adapter-way system");
+        if adapter_way::CHOICE {
+            assert_eq!(hci1, Ok((Some(Some("hci1".into())), Some(WaySetting::System))));
+            assert!(named("--cli --adapter-way usb").is_err());
+        } else {
+            assert!(hci1.is_err());
+            assert!(named("--cli --adapter-way auto").is_err());
+        }
+        assert!(named("--cli -u hcix").is_err());
+        assert_eq!(named("--cli -u 0bda:8771"), Ok((Some(None), None)));
+    }
+
+    #[test]
+    fn a_controller_of_the_systems_driver_is_named() {
+        let a = parse(&args("--cli --hci-socket hci0 --test-tone")).unwrap();
+        assert_eq!(named_controller(&a), Some(NamedController::System("hci0".into())));
+        let a = parse(&args("--cli --hci-tcp 127.0.0.1:1")).unwrap();
+        assert_eq!(named_controller(&a), Some(NamedController::Tcp("127.0.0.1:1".into())));
+        assert_eq!(named_controller(&parse(&args("--cli --test-tone")).unwrap()), None);
+        for bad in ["--hci-socket", "--hci-socket 0", "--hci-socket eth0", "--hci-socket hci0 --hci-tcp 127.0.0.1:1"] {
+            assert!(parse(&args(&format!("--cli {bad}"))).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
     fn le_audio_options() {
         // As run_test.py --le-audio calls it
         let a = parse(&args(
@@ -3751,10 +3853,14 @@ mod tests {
             vec![spec("AA:BB:CC:DD:EE:FF", None, None), spec("11:22:33:44:55:66", Some(2), Some(vec![1, 2]))]
         );
         assert_eq!(a.le.assist_bis, vec![1]);
+        assert_eq!(a.assist_hci_tcp, None);
+        let a = parse(&args("--cli --auracast Test --assist AA:BB:CC:DD:EE:FF --assist-hci-tcp 127.0.0.1:9302"));
+        assert_eq!(a.unwrap().assist_hci_tcp.as_deref(), Some("127.0.0.1:9302"));
         for bad in [
             "--assist-bis 0",
             "--assist-broadcast 0",
             "--assist nowhere",
+            "--assist AA:BB:CC:DD:EE:FF --assist-hci-tcp",
             "--assist AA:BB:CC:DD:EE:FF@0",
             "--assist AA:BB:CC:DD:EE:FF=x",
         ] {
@@ -3802,6 +3908,21 @@ mod tests {
         assert_eq!(le.iter().map(|l| l.addr_type).collect::<Vec<_>>(), [0, 1]);
         assert!(parse(&args("--cli --hid-test 5 --hid-le-device 00:A2:D0:00:00:05/static")).is_err());
         assert!(parse(&args("--cli --hid-le-device 00:A2:D0:00:00:05")).is_err());
+        // The record file holds what was typed: for the emulator only
+        let a =
+            parse(&args("--cli --hci-tcp 127.0.0.1:1 --hid-test 5 --hid-helper-record --hid-helper-record-file r.txt"))
+                .unwrap();
+        assert_eq!(a.hid.helper_record_file.as_deref(), Some("r.txt"));
+        assert!(parse(&args("--cli --hid-test 5 --hid-helper-record --hid-helper-record-file r.txt")).is_err());
+        assert!(parse(&args("--cli --hci-tcp 127.0.0.1:1 --hid-test 5 --hid-helper-record-file r.txt")).is_err());
+        // The shared radio's test route: never without the emulator
+        let a =
+            parse(&args("--cli --hci-tcp 127.0.0.1:1 --shared-radio-emu 9100 --shared-radio-trace t.jsonl")).unwrap();
+        assert_eq!(a.shared_radio_emu, Some(Some(9100)));
+        let a = parse(&args("--cli --hci-tcp 127.0.0.1:1 --shared-radio-emu system")).unwrap();
+        assert_eq!(a.shared_radio_emu, Some(None));
+        assert!(parse(&args("--cli --shared-radio-emu 9100")).is_err());
+        assert!(parse(&args("--cli --hci-tcp 127.0.0.1:1 --shared-radio-trace t.jsonl")).is_err());
         assert_eq!(parse(&args("--cli --hid-scan 6")).unwrap().hid.scan, Some(6));
         assert!(parse(&args("--cli --hid-scan 6 --hid-test 5")).is_err());
         let a = parse(&args(
@@ -3876,7 +3997,7 @@ mod tests {
         let a = parse(&args("--cli --le-audio --le-low-latency")).unwrap();
         let (request, low_latency, note) = a.le.request();
         assert!(low_latency && note.is_none());
-        assert_eq!(request, bt_host::LeStreamRequest::default());
+        assert_eq!(request, bt_api::LeStreamRequest::default());
 
         let a = parse(&args("--cli --le-audio --le-low-latency --le-preset 48_2_2")).unwrap();
         let (request, low_latency, note) = a.le.request();
@@ -3923,36 +4044,36 @@ mod tests {
 
     /// The LE core of the tests: devices advertise as listed
     struct FakeLe {
-        adverts: Vec<bt_host::LeScanResult>,
+        adverts: Vec<bt_api::LeScanResult>,
         refuse: Option<[u8; 6]>,
         calls: std::cell::RefCell<Vec<String>>,
     }
 
     impl LeHost for FakeLe {
-        fn le_find(&self, addr: [u8; 6], _timeout: Duration) -> Option<bt_host::LeScanResult> {
-            self.calls.borrow_mut().push(format!("find {}", bt_host::addr_str(&addr)));
+        fn le_find(&self, addr: [u8; 6], _timeout: Duration) -> Option<bt_api::LeScanResult> {
+            self.calls.borrow_mut().push(format!("find {}", bt_api::addr_str(&addr)));
             self.adverts.iter().find(|r| r.addr.addr == addr || r.identity.is_some_and(|i| i.addr == addr)).cloned()
         }
         fn le_connect(
             &self,
-            addr: bt_host::LeAddr,
+            addr: bt_api::LeAddr,
             name: &str,
             _timeout: Duration,
-        ) -> Result<bt_host::LeDeviceId, String> {
+        ) -> Result<bt_api::LeDeviceId, String> {
             self.calls.borrow_mut().push(format!("connect {addr} type {} \"{name}\"", addr.addr_type));
             if self.refuse == Some(addr.addr) {
                 return Err("no answer".into());
             }
-            Ok(bt_host::LeDeviceId(self.calls.borrow().len() as u32))
+            Ok(bt_api::LeDeviceId(self.calls.borrow().len() as u32))
         }
     }
 
     #[test]
     fn le_group_is_found_then_connected_in_order() {
-        let rpa = bt_host::LeAddr { addr: [0x5A, 1, 2, 3, 4, 5], addr_type: bt_host::LeAddr::RANDOM };
-        let identity = bt_host::LeAddr { addr: [0x00, 0xA2, 0xD0, 0, 0, 0x12], addr_type: bt_host::LeAddr::PUBLIC };
+        let rpa = bt_api::LeAddr { addr: [0x5A, 1, 2, 3, 4, 5], addr_type: bt_api::LeAddr::RANDOM };
+        let identity = bt_api::LeAddr { addr: [0x00, 0xA2, 0xD0, 0, 0, 0x12], addr_type: bt_api::LeAddr::PUBLIC };
         let le = FakeLe {
-            adverts: vec![bt_host::LeScanResult {
+            adverts: vec![bt_api::LeScanResult {
                 addr: rpa,
                 identity: Some(identity),
                 name: "Buds L".into(),
@@ -3993,8 +4114,8 @@ mod tests {
 
     #[test]
     fn le_scan_lines_as_v1() {
-        let r = bt_host::LeScanResult {
-            addr: bt_host::LeAddr { addr: [0x00, 0xA2, 0xD0, 0, 0, 0x12], addr_type: 0 },
+        let r = bt_api::LeScanResult {
+            addr: bt_api::LeAddr { addr: [0x00, 0xA2, 0xD0, 0, 0, 0x12], addr_type: 0 },
             name: "Buds".into(),
             rssi: -40,
             rsi: Some([0; 6]),
@@ -4006,7 +4127,7 @@ mod tests {
             le_scan_line(&r),
             "  00:A2:D0:00:00:12  Buds                      RSSI  -40  public, set member, CSIP set 0"
         );
-        let r = bt_host::LeScanResult { name: String::new(), rsi: None, note: String::new(), ..r };
+        let r = bt_api::LeScanResult { name: String::new(), rsi: None, note: String::new(), ..r };
         assert_eq!(le_scan_line(&r), "  00:A2:D0:00:00:12  (no name)                 RSSI  -40  public");
     }
 

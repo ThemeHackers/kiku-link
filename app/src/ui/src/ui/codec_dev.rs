@@ -142,7 +142,7 @@ pub fn panel(
             .child(toggle(
                 "dev-aac-config-bitrate0",
                 "ui.dev.aac_config_bitrate0",
-                Some("ui.dev.aac_config_bitrate0_hint"),
+                None,
                 o.aac_config_bitrate0,
                 |s, v| s.dev_overrides.aac_config_bitrate0 = v,
                 cx,

@@ -90,6 +90,8 @@ import threading
 import time
 
 import emu_phone
+from emu_platform import WINDOWS, ipc_config_dir, remove_config_link
+from rust_controllers import RustControllers
 
 # Sink case -> the codec case of run_test.py whose stream the phone replays,
 # and the start of the codec description KikuLink reports
@@ -141,6 +143,8 @@ RELAY_CASES = {
 RECEIVE_STOPPED = re.compile(r'audio source: Bluetooth receive stopped: (\d+) underruns, (\d+) frames dropped')
 ADAPTER2_CASES = ['adapter2', 'adapter2-cycles', 'adapter2-kill', 'adapter2-exit', 'relay-adapter2', 'adapter2-diag',
                   'diag']
+# Those that talk to the core over the IPC (--ipc)
+IPC_CASES = {'adapter2-cycles', 'adapter2-kill', 'adapter2-diag', 'diag'}
 # Link samples Diagnostics' check reads while the phone sends (4 a second)
 DIAG_SECONDS = 5
 CASES = (list(CODEC_CASES) + ['volume', 'concurrent'] + list(B2B_CASES) + list(CLOCK_CASES) + ADAPTER2_CASES
@@ -151,7 +155,7 @@ CHILD_LINE = re.compile(r'^sink: on, discoverable, second adapter process (\d+)$
 # How long the second adapter's process may take to end after a stop
 CHILD_END_S = 8
 VOLUME = 64
-# The tool's volume curve (crates/core/src/sink.rs): (v / 127)^2
+# The tool's volume curve (crates/app/core/src/sink.rs): (v / 127)^2
 VOLUME_GAIN = (VOLUME / 127) ** 2
 TOTALS = re.compile(r'^sink: totals: codec (.*), (\d+) packets, (\d+) lost, (\d+) errors, (\d+) late$', re.M)
 # The end of a stream may lack the tone: the replay's last packets, and
@@ -194,7 +198,7 @@ def check_sink(rt, out, log_text, sink_log, expected_codec, packets, wav, tones=
         failures.append('the phone did not find KikuLink by an inquiry with the rendering class of device')
     m = TOTALS.search(log_text)
     if not m:
-        return failures + ['no "sink: totals" line in kikulink.log'], detail
+        return failures + ['no "sink: totals" line in bluecaster.log'], detail
     codec, got, lost, errors, late = m.group(1), int(m.group(2)), int(m.group(3)), int(m.group(4)), int(m.group(5))
     if not codec.startswith(expected_codec):
         failures.append(f'codec "{codec}", expected "{expected_codec}..."')
@@ -212,9 +216,9 @@ def check_sink(rt, out, log_text, sink_log, expected_codec, packets, wav, tones=
     return failures, detail
 
 
-def start_core(rt, args, out, env, cmd, name='kikulink'):
+def start_core(rt, args, out, env, cmd, name='bluecaster'):
     log = open(os.path.join(out, f'{name}.log'), 'w', encoding='utf-8', errors='replace')
-    return subprocess.Popen([args.kikulink] + cmd, stdout=log, stderr=subprocess.STDOUT, env=env), log
+    return subprocess.Popen([args.bluecaster] + cmd, stdout=log, stderr=subprocess.STDOUT, env=env), log
 
 
 def run_sink_case(rt, args, case, port):
@@ -267,10 +271,10 @@ def run_sink_case(rt, args, case, port):
         env = dict(os.environ, KIKULINK_CONFIG_DIR=os.path.join(out, 'config'))
         cmd = ['--cli', '--hci-tcp', f'127.0.0.1:{port}', '--a2dp-sink', '--sink-output', wav,
                '--duration', str(int(seconds + 2)), '--hci-capture-keep', 'audio',
-               '--hci-capture', os.path.join(out, 'kikulink.pklg')] + core_extra
-        with open(os.path.join(out, 'kikulink.log'), 'w', encoding='utf-8', errors='replace') as log:
+               '--hci-capture', os.path.join(out, 'bluecaster.pklg')] + core_extra
+        with open(os.path.join(out, 'bluecaster.log'), 'w', encoding='utf-8', errors='replace') as log:
             try:
-                rc = subprocess.run([args.kikulink] + cmd, stdout=log, stderr=subprocess.STDOUT, env=env,
+                rc = subprocess.run([args.bluecaster] + cmd, stdout=log, stderr=subprocess.STDOUT, env=env,
                                     timeout=seconds + 90).returncode
             except subprocess.TimeoutExpired:
                 rc = 'timeout'
@@ -279,7 +283,7 @@ def run_sink_case(rt, args, case, port):
         sink.terminate()
         sink.wait(10)
     failures = [] if rc == 0 else [f'KikuLink exited with {rc}']
-    log_text = rt.read_text(os.path.join(out, 'kikulink.log'))
+    log_text = rt.read_text(os.path.join(out, 'bluecaster.log'))
     sink_log = rt.read_text(os.path.join(out, 'sink.log'))
     if case == 'volume':
         more, detail = check_volume(rt, log_text, sink_log, wav, packets)
@@ -378,7 +382,7 @@ def run_concurrent(rt, args, out, port):
             failures.append(f'headset: tone over the whole stream: {notes}')
     else:
         failures.append('headset: no decoded WAV of the received side')
-    log_text = rt.read_text(os.path.join(run_out, 'kikulink.log'))
+    log_text = rt.read_text(os.path.join(run_out, 'bluecaster.log'))
     sink_log = rt.read_text(os.path.join(run_out, 'sink.log'))
     more, sink_detail = check_sink(rt, run_out, log_text, sink_log, 'AAC, ', packets, wav)
     if 'A2DP sink: decoding' not in log_text:
@@ -485,7 +489,7 @@ def run_relay(rt, args, case, out, port):
             failures.append(f'headset: not at {extra[extra.index("--rate") + 1]} Hz: {notes}')
     else:
         failures.append('headset: no decoded WAV of the received side')
-    log_text = rt.read_text(os.path.join(run_out, 'kikulink.log'))
+    log_text = rt.read_text(os.path.join(run_out, 'bluecaster.log'))
     sink_log = rt.read_text(os.path.join(run_out, 'sink.log'))
     more, phone = relay_checks(rt, log_text, sink_log, expected, packets)
     if os.path.exists(wav) and os.path.getsize(wav) > 1000:
@@ -528,10 +532,10 @@ def run_relay_auracast(rt, args, out, port, adapter2=False):
             json.dump({'debug_mode': True, 'le_audio_experimental': True}, f)
         for knob in ('KIKULINK_AURACAST_RTN', 'KIKULINK_AURACAST_LATENCY_MS'):
             env.pop(knob, None)
-        cmd = [args.kikulink, '--cli', '--hci-tcp', f'127.0.0.1:{port}', '--auracast', auracast.NAME,
+        cmd = [args.bluecaster, '--cli', '--hci-tcp', f'127.0.0.1:{port}', '--auracast', auracast.NAME,
                '-m', 'bluetooth', '--a2dp-sink', '--sink-output', wav, '--duration', str(duration),
-               '--hci-capture-keep', 'audio', '--hci-capture', os.path.join(out, 'kikulink.pklg')] + core_extra
-        with open(os.path.join(out, 'kikulink.log'), 'w', encoding='utf-8', errors='replace') as log:
+               '--hci-capture-keep', 'audio', '--hci-capture', os.path.join(out, 'bluecaster.pklg')] + core_extra
+        with open(os.path.join(out, 'bluecaster.log'), 'w', encoding='utf-8', errors='replace') as log:
             try:
                 rc = subprocess.run(cmd, stdout=log, stderr=subprocess.STDOUT, env=env,
                                     timeout=duration + 120).returncode
@@ -543,7 +547,7 @@ def run_relay_auracast(rt, args, out, port, adapter2=False):
         sink.wait(10)
     failures = [] if rc == 0 else [f'KikuLink exited with {rc}']
     sink_log = rt.read_text(os.path.join(out, 'sink.log'))
-    log_text = rt.read_text(os.path.join(out, 'kikulink.log'))
+    log_text = rt.read_text(os.path.join(out, 'bluecaster.log'))
     more, detail = auracast.check(case, sink_log, log_text, duration)
     failures += [f'broadcast: {f}' for f in more]
     more, phone = relay_checks(rt, log_text, sink_log, 'SBC, ', packets)
@@ -558,8 +562,19 @@ def run_b2b(rt, args, case, out, port):
     codec, expected = B2B_CASES[case]
     port = rt.free_port(port)
     port2 = rt.free_port(port + 1)
-    sink = rt.start_sink(port, os.path.join(out, 'sink.pklg'), os.path.join(out, 'sink.log'),
-                         extra=['--second-port', str(port2)])
+    if args.rust_controller:
+        # No headset beside them: nothing connects to it here
+        controllers = RustControllers(args.rust_controller, [(port, '00:A2:D0:00:00:01', None),
+                                                             (port2, '00:A2:D0:00:00:04', None)],
+                                      os.path.join(out, 'controllers.log'))
+        stop_controllers = controllers.stop
+    else:
+        sink = rt.start_sink(port, os.path.join(out, 'sink.pklg'), os.path.join(out, 'sink.log'),
+                             extra=['--second-port', str(port2)])
+
+        def stop_controllers():
+            sink.terminate()
+            sink.wait(10)
     receiver = None
     wav = os.path.join(out, 'sink-out.wav')
     try:
@@ -578,7 +593,7 @@ def run_b2b(rt, args, case, out, port):
         with open(os.path.join(out, 'sender.log'), 'w', encoding='utf-8', errors='replace') as log:
             try:
                 rc = subprocess.run(
-                    [args.kikulink, '--cli', '--hci-tcp', f'127.0.0.1:{port}', '-d', '00:A2:D0:00:00:04',
+                    [args.bluecaster, '--cli', '--hci-tcp', f'127.0.0.1:{port}', '-d', '00:A2:D0:00:00:04',
                      '-c', codec, '--test-tone', '--duration', str(args.duration), '--hci-capture-keep', 'audio',
                      '--hci-capture', os.path.join(out, 'sender.pklg')],
                     stdout=log, stderr=subprocess.STDOUT, env=env, timeout=args.duration + 90).returncode
@@ -592,8 +607,7 @@ def run_b2b(rt, args, case, out, port):
     finally:
         if receiver and receiver.poll() is None:
             receiver.kill()
-        sink.terminate()
-        sink.wait(10)
+        stop_controllers()
     failures = [] if rc == 0 else [f'the sending KikuLink exited with {rc}']
     sender = rt.read_text(os.path.join(out, 'sender.log'))
     if '[Streaming]' not in sender:
@@ -634,7 +648,7 @@ def run_pc_link(rt, args, out, port):
     rt.OWN_INSTANCE.add(name)
     case_args = copy.copy(args)
     case_args.out = os.path.join(args.out, 'sink-pc-link-run')
-    receiver_log = os.path.join(case_args.out, name, 'kikulink.log')
+    receiver_log = os.path.join(case_args.out, name, 'bluecaster.log')
     started = {}
 
     # The sending core starts once the receiving core's stream reads the
@@ -675,7 +689,7 @@ def run_pc_link(rt, args, out, port):
         detail = f'headset: {detail.split(" | ")[0]} | {notes}'
     else:
         failures.append('headset: no decoded WAV of the received side')
-    log_text = rt.read_text(os.path.join(run_out, 'kikulink.log'))
+    log_text = rt.read_text(os.path.join(run_out, 'bluecaster.log'))
     if 'pc link: listening on UDP port' not in log_text:
         failures.append('the receiving core did not listen')
     if 'audio source: PC audio link at' not in log_text:
@@ -732,7 +746,7 @@ def run_pc_link_paired(rt, args, out, port):
     case_args.duration = first + second + unknown + 14
     run_out = os.path.join(case_args.out, name)
     shutil.rmtree(run_out, ignore_errors=True)
-    receiver_log = os.path.join(run_out, 'kikulink.log')
+    receiver_log = os.path.join(run_out, 'bluecaster.log')
     config = os.path.join(out, 'config-sender')
     env = dict(os.environ, KIKULINK_CONFIG_DIR=config, KIKULINK_INSTANCE=f'emu-pc-link-paired-{port}')
     steps = {}
@@ -836,9 +850,28 @@ def run_pc_link_paired(rt, args, out, port):
 
 # ---- The tool on a second adapter --------------------------------------------
 
+_posix_children = {}   # core_children_posix: pid -> the children it was seen with
+
+
+def core_children_posix(pid):
+    """core_children from ps. A process whose parent ended gets another
+    parent: one seen as a child of `pid` before still counts."""
+    running = {}
+    for line in subprocess.run(['ps', '-A', '-o', 'pid=,ppid=,stat=,comm='], capture_output=True,
+                               text=True).stdout.splitlines():
+        child, parent, state, command = line.split(None, 3)
+        if os.path.basename(command.strip()) == 'kikulink-core' and not state.startswith('Z'):
+            running[int(child)] = int(parent)
+    known = _posix_children.setdefault(pid, set())
+    known.update(child for child, parent in running.items() if parent == pid)
+    return sorted(child for child in known if child in running)
+
+
 def core_children(pid):
     """Process ids of the running kikulink-core.exe processes `pid`
     started (also once it ended: Windows keeps the parent's id)"""
+    if not WINDOWS:
+        return core_children_posix(pid)
     import ctypes
     from ctypes import wintypes
 
@@ -911,7 +944,7 @@ def headset_checks(rt, args, out, notes):
     if not (r['config'] or '').startswith('SBC'):
         failures.append(f'headset: configuration "{r["config"]}"')
     if not r['result_ok']:
-        failures.extend(f'headset: {p}' for p in r['problems'] or ['kikulink_decode reported problems'])
+        failures.extend(f'headset: {p}' for p in r['problems'] or ['bluecaster_decode reported problems'])
     if not r['wav'] or not os.path.exists(r['wav']):
         return failures + ['headset: no decoded WAV']
     ok, tone = rt.tone_check_stream(r['wav'], tuple((t,) for t in rt.TONES), max_end_gap=MAX_END_GAP_S)
@@ -937,7 +970,7 @@ def drive_plain(rt, core, log_path, instance, out, notes):
 
 
 def drive_cycles(rt, core, log_path, instance, out, notes):
-    """sink.start / sink.stop over the IPC pipe, three times, while the core
+    """sink.start / sink.stop over the IPC, three times, while the core
     streams to the headset"""
     if not wait_for(log_path, r'\[Streaming\]', 40):
         return ['the core never streamed to the headset']
@@ -1012,6 +1045,7 @@ def drive_exit(rt, core, log_path, instance, out, notes):
     if pid is None:
         return ['no "second adapter process" line: the tool did not start on the second adapter']
     time.sleep(3)
+    core_children(core.pid)   # POSIX: to know the process once the core has ended
     core.kill()   # TerminateProcess, as a crash
     t = time.time()
     left = wait_children(core.pid, 0, CHILD_END_S)
@@ -1137,27 +1171,27 @@ def run_adapter2(rt, args, case, out, port):
         if second:
             sink_extra.append('--phone-to-second')
     sink = rt.start_sink(port, os.path.join(out, 'sink.pklg'), os.path.join(out, 'sink.log'), extra=sink_extra)
-    config = os.path.join(out, 'config')
-    os.makedirs(config)
-    # sink.start is developer mode only
-    with open(os.path.join(config, 'settings.json'), 'w', encoding='utf-8') as f:
-        json.dump({'debug_mode': True}, f)
     instance = f'emu-a2-{port}'
+    config = ipc_config_dir(out, instance)
+    os.makedirs(config, exist_ok=True)
+    # sink.start needs developer mode and its Features > A2DP sink
+    with open(os.path.join(config, 'settings.json'), 'w', encoding='utf-8') as f:
+        json.dump({'debug_mode': True, 'dev_features': {'a2dp_sink': True}}, f)
     env = dict(os.environ, KIKULINK_CONFIG_DIR=config, KIKULINK_INSTANCE=instance)
     wav = os.path.join(out, 'sink-out.wav')
     cmd = ['--cli', '--hci-tcp', f'127.0.0.1:{port}', '-d', rt.SINK_ADDRESS, '-c', 'sbc', '--test-tone',
            '--duration', str(duration), '--hci-capture-keep', 'audio',
-           '--hci-capture', os.path.join(out, 'kikulink.pklg')]
+           '--hci-capture', os.path.join(out, 'bluecaster.pklg')]
     if second:
         cmd += ['--sink-hci-tcp', f'127.0.0.1:{port2}']
     if case != 'adapter2-cycles':
         cmd += ['--a2dp-sink', '--sink-output', wav]
-    if case in ('adapter2-cycles', 'adapter2-kill', 'adapter2-diag', 'diag'):
+    if case in IPC_CASES:
         cmd += ['--ipc']
     if relay:
         # In place of --test-tone: what the tool receives
         cmd += ['-m', 'bluetooth']
-    log_path = os.path.join(out, 'kikulink.log')
+    log_path = os.path.join(out, 'bluecaster.log')
     failures, notes = [], []
     core, log = start_core(rt, args, out, env, cmd)
     rc = None
@@ -1182,6 +1216,7 @@ def run_adapter2(rt, args, case, out, port):
         time.sleep(0.5)
         sink.terminate()
         sink.wait(10)
+        remove_config_link(config)
     # No process of the second adapter outlives the core
     left = wait_children(core.pid, 0, CHILD_END_S)
     if left:
@@ -1217,7 +1252,7 @@ def run_adapter2(rt, args, case, out, port):
     if case == 'diag':
         # The virtual controller answers neither reading (Unknown HCI
         # Command): what can be checked is that both links are read
-        reads = radio_reads(os.path.join(out, 'kikulink.pklg'))
+        reads = radio_reads(os.path.join(out, 'bluecaster.pklg'))
         notes.append(f'RSSI/AFH reads per handle {reads}')
         if len(reads) < 2:
             failures.append(f"RSSI/AFH read on {len(reads)} link(s), expected the headphones' and the phone's")
@@ -1241,7 +1276,8 @@ def main(rt, args):
         rt.print_result(failures, detail)
         return case, failures
 
-    rt.finish(rt.run_cases(args, wanted, one, out_dir=lambda c: os.path.join(args.out, 'sink-' + c)),
+    rt.finish(rt.run_cases(args, wanted, one,
+                           out_dir=lambda c: os.path.join(args.out, 'sink-' + c)),
               'A2DP sink cases', args)
 
 
@@ -1335,9 +1371,9 @@ def run_clock(rt, args, case, out, port):
         env = dict(os.environ, KIKULINK_CONFIG_DIR=os.path.join(out, 'config'), KIKULINK_SINK_PACED_WAV='1')
         cmd = ['--cli', '--hci-tcp', f'127.0.0.1:{port}', '--a2dp-sink', '--sink-output', wav,
                '--duration', str(int(seconds + 2))]
-        with open(os.path.join(out, 'kikulink.log'), 'w', encoding='utf-8', errors='replace') as log:
+        with open(os.path.join(out, 'bluecaster.log'), 'w', encoding='utf-8', errors='replace') as log:
             try:
-                rc = subprocess.run([args.kikulink] + cmd, stdout=log, stderr=subprocess.STDOUT, env=env,
+                rc = subprocess.run([args.bluecaster] + cmd, stdout=log, stderr=subprocess.STDOUT, env=env,
                                     timeout=seconds + 90).returncode
             except subprocess.TimeoutExpired:
                 rc = 'timeout'
@@ -1346,7 +1382,7 @@ def run_clock(rt, args, case, out, port):
         sink.terminate()
         sink.wait(10)
     failures = [] if rc == 0 else [f'KikuLink exited with {rc}']
-    log_text = rt.read_text(os.path.join(out, 'kikulink.log'))
+    log_text = rt.read_text(os.path.join(out, 'bluecaster.log'))
     sink_log = rt.read_text(os.path.join(out, 'sink.log'))
     if 'phone: done' not in sink_log:
         failures.append('the phone did not finish')

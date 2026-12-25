@@ -42,7 +42,7 @@ const GOOGLE_SANS_FONT: &[u8] = include_bytes!("../resources/fonts/GoogleSans.tt
 /// falls back to Windows' system UI fonts for scripts not covered (e.g. CJK)
 pub const FONT: &str = "Google Sans";
 pub const FONT_DISPLAY: &str = "Google Sans";
-pub const FONT_MONO: &str = "Cascadia Mono";
+pub const FONT_MONO: &str = if cfg!(target_os = "macos") { "Menlo" } else { "Cascadia Mono" };
 
 /// Registers the embedded UI font with GPUI's text system once at start-up
 pub fn register_fonts(cx: &App) {
@@ -668,7 +668,7 @@ pub fn refresh(cx: &mut App) {
         (None, false)
     } else {
         (
-            win_sys::accent::accent_colors().and_then(|a| parse_hex(if dark { &a.dark } else { &a.light })),
+            crate::system::accent_colors().and_then(|a| parse_hex(if dark { &a.dark } else { &a.light })),
             crate::windows::glass_backdrop_available(appearance.backdrop),
         )
     };

@@ -20,7 +20,8 @@ advertising. BroadcastController adds both roles on the in-process link:
   Synchronized receiver (the broadcast sink's controller):
   - LE Set Extended Scan Parameters / Enable, LE Extended Advertising
     Reports of the extended advertising sets on the link (SID, periodic
-    advertising interval, non-connectable event type)
+    advertising interval, non-connectable event type) and of the devices
+    that advertise with legacy PDUs (as Bumble's controller reports them)
   - LE Periodic Advertising Create Sync (Cancel, Terminate Sync): Sync
     Established once the set does periodic advertising, then Periodic
     Advertising Reports and, with a BIG on the set, BIGInfo Advertising
@@ -489,6 +490,7 @@ class BroadcastController(LeEmuController):
 
     def on_hci_le_set_extended_scan_enable_command(self, command):
         self.ext_scan_enable = bool(command.enable)
+        self.le_scan_enable = self.ext_scan_enable   # Bumble's own reports, of legacy PDUs
         return hci.HCI_StatusReturnParameters(SUCCESS)
 
     def on_advertising_pdu(self, pdu):

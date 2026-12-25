@@ -10,7 +10,7 @@
 
 - **Works with the Bluetooth you already have.** The built-in Intel, Realtek or MediaTek Bluetooth on many laptops works, and so does an inexpensive USB dongle. KikuLink takes over the adapter, and one click gives it back to Windows.
 - **A headset mic that stays out of the way.** The mic turns on only while an app is recording, so your music plays at full quality the rest of the time. Noise suppression and gain control are built in.
-- **No extra tools needed.** KikuLink sets up the adapter right in the app ([how it works](https://github.com/ThemeHackers/kiku-link/blob/main/docs/architecture.md)).
+- **No extra tools needed.** KikuLink sets up the adapter right in the app, without Zadig ([how it works](https://github.com/ThemeHackers/kiku-link/blob/main/docs/architecture.md)).
 
 ![KikuLink's Codecs screen, streaming LDAC 990 kbps / 96 kHz to Sony WH-1000XM4, with its card above Windows Quick Settings](docs/images/app_sample.png)
 
@@ -40,7 +40,15 @@
 
 ### Why does KikuLink take over a whole adapter?
 
-Windows loads only kernel drivers signed through Microsoft, and that requires an EV code signing certificate (several hundred US dollars a year, usually issued only to companies). Instead, KikuLink switches the adapter to WinUSB, Microsoft's own signed driver, and runs the Bluetooth stack in user mode. If you'd rather keep things simple, commercial software with a signed driver works with the built-in Bluetooth.
+Windows loads only kernel drivers signed through Microsoft, and that requires an EV code signing certificate (several hundred US dollars a year, usually issued only to companies). Instead, KikuLink switches the adapter to WinUSB, Microsoft's own signed driver, and runs the Bluetooth stack in user mode. Windows can keep using another adapter:
+
+```mermaid
+flowchart LR
+    kl["KikuLink"] -->|WinUSB| a1["Adapter for KikuLink"] -. "LDAC, LHDC V5, ..." .-> hp["Headphones"]
+    win["Windows Bluetooth"] --> a2["Another adapter,<br>such as the built-in one"] -.-> kb["Mouse, keyboard, ..."]
+```
+
+If you'd rather keep things simple, commercial software with a signed driver works with the built-in Bluetooth.
 
 ## Setup
 
@@ -49,7 +57,7 @@ Windows loads only kernel drivers signed through Microsoft, and that requires an
 3. **Follow the first-run setup**: choose the adapter and press **Set up this adapter**. KikuLink assigns WinUSB to the adapter (Windows asks for administrator permission) and downloads any firmware a Realtek adapter needs. Then press **Connect** next to your headphones.
 4. After that, connect from **Home** or the tray icon.
 
-> **Warning:** While WinUSB is assigned, Windows' own Bluetooth cannot use the adapter. With the built-in adapter, the PC has no Windows Bluetooth at all until you restore the driver. **Adapters > Restore original driver** returns the adapter to Windows at any time; the uninstaller offers the same option.
+> **Warning:** While WinUSB is assigned, Windows' own Bluetooth cannot use the adapter. **Adapters > Restore original driver** returns the adapter to Windows at any time; the uninstaller offers the same option.
 
 See the [Setup guide](https://github.com/ThemeHackers/kiku-link/blob/main/docs/setup.md) and the [Usage guide](https://github.com/ThemeHackers/kiku-link/blob/main/docs/usage.md). If audio drops out or connections fail, see [Dropouts and Connection Problems](https://github.com/ThemeHackers/kiku-link/blob/main/docs/wireless.md).
 

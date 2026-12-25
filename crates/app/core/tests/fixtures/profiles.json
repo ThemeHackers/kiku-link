@@ -1,0 +1,124 @@
+{
+  "profiles": [
+    {
+      "name": "WH | SBC",
+      "device_address": "00:A2:D0:00:00:02",
+      "device_name": "WH",
+      "codec": "sbc",
+      "quality": "sq",
+      "abr": true,
+      "codec_fallback": true,
+      "codec_forced": true,
+      "unlisted_options": true,
+      "sample_rate": 48000,
+      "bit_depth": 16,
+      "capture_mode": "loopback",
+      "audio_device_id": "",
+      "audio_device_name": "",
+      "auto_switch_device": true,
+      "app_exe": "",
+      "app_name": "",
+      "volume_sync": "auto",
+      "volume_device_id": "",
+      "volume_device_name": "",
+      "max_media_payload": 1023,
+      "sbc_bitpool": 40,
+      "sbcxq_bitpool": 45,
+      "sbc_min_bitpool": 20,
+      "sbcxq_min_bitpool": 30,
+      "sbc_blocks": 8,
+      "sbc_subbands": 4,
+      "sbc_allocation": "snr",
+      "sbc_channel_mode": "stereo",
+      "codec_settings": {
+        "aptxadll": {
+          "quality": "ll",
+          "sample_rate": 0,
+          "bit_depth": 0,
+          "abr": false,
+          "aptxad_source_timed": true
+        },
+        "lhdcv5": {
+          "quality": "mhq",
+          "sample_rate": 96000,
+          "bit_depth": 24,
+          "abr": true,
+          "lhdcv5_low_latency": true
+        },
+        "sbcxq": {
+          "quality": "hq",
+          "sample_rate": 44100,
+          "bit_depth": 0,
+          "abr": false,
+          "sbcxq_bitpool": 38,
+          "sbcxq_min_bitpool": 24,
+          "sbc_blocks": 16,
+          "sbc_subbands": 8,
+          "sbc_allocation": "loudness",
+          "unlisted_options": true
+        }
+      },
+      "codec_order": [
+        "lhdcv5",
+        "sbcxq",
+        "sbc"
+      ],
+      "a_later_key": {
+        "kept": [
+          1,
+          2
+        ]
+      }
+    },
+    {
+      "name": "Buds | aptX Adaptive",
+      "device_address": "00:A2:D0:00:00:03",
+      "device_name": "Buds",
+      "codec": "aptxad",
+      "quality": "ll",
+      "abr": false,
+      "lhdcv5_low_latency": true,
+      "aptxad_source_timed": true,
+      "codec_fallback": false,
+      "sample_rate": 0,
+      "bit_depth": 0,
+      "capture_mode": "virtual",
+      "audio_device_id": "{virtual}",
+      "audio_device_name": "Speakers",
+      "auto_switch_device": false,
+      "app_exe": "",
+      "app_name": "",
+      "volume_sync": "auto",
+      "volume_device_id": "",
+      "volume_device_name": "",
+      "headset_mic": "auto",
+      "mic_device_id": "{cable}",
+      "mic_device_name": "CABLE Input",
+      "voice_codec": "msbc"
+    },
+    {
+      "name": "Earbuds LE",
+      "device_address": "00:A2:D0:00:00:04",
+      "device_name": "Earbuds",
+      "codec": "auto",
+      "quality": "hq",
+      "abr": false,
+      "codec_fallback": true,
+      "sample_rate": 0,
+      "bit_depth": 0,
+      "capture_mode": "loopback",
+      "audio_device_id": "",
+      "audio_device_name": "",
+      "auto_switch_device": true,
+      "app_exe": "",
+      "app_name": "",
+      "volume_sync": "auto",
+      "volume_device_id": "",
+      "volume_device_name": "",
+      "le_audio": true,
+      "le_low_latency": true,
+      "le_preset": "48_4_1",
+      "mic_rate": 16000
+    }
+  ]
+}

@@ -35,9 +35,9 @@ cd KikuLink
 pwsh ./build.ps1
 ```
 
-エクスプローラーで `build.bat` をダブルクリックしても同じです。`build.bat` は `build.ps1` を実行し、最後にキー入力を待ちます。`build.bat -Test` のようにスイッチも渡せます。
+エクスプローラーで `build.bat` をダブルクリックしても同じです。`build.bat` は `build.ps1` を実行し、指定したスイッチをそのまま渡します（`build.bat -Test`）。スイッチを付けない場合、コンソールウィンドウは何かキーを押すまで開いたままです。
 
-`build.ps1` は、まず Rust とサブモジュールがそろっているかを確認します。続いて、3 つのプログラムを `target/release/` に作成します。
+`build.ps1` は、3 つのプログラムを `target/release/` に作成します。
 
 | プログラム | 役割 |
 |:--------|:-----|
@@ -53,7 +53,7 @@ pwsh ./build.ps1
 | スイッチ | 動作 |
 |:-------|:-------|
 | `-Debug` | 開発プロファイル、`target/debug/` |
-| `-Test` | [テスト](#tests)のチェックも実行 |
+| `-Test` | [テスト](#tests)のチェックも実行（`check_layers.py` を除く） |
 | `-Decoder` | デコーダーツールもビルド |
 | `-Emu` | [エミュレーターテスト](#emu)も実行。`-Emu -Codecs sbc,ldac` で指定したコーデックだけをテスト |
 | `-Release -Arch x64` または `-Release -Arch arm64` | リリーススクリプトだけを実行。[リリースパッケージ](#release-packages)を参照 |
@@ -63,6 +63,23 @@ pwsh ./build.ps1
 ```bash
 cargo build --release -p kikulink-core-exe -p kikulink-driver -p kikulink-ui
 ```
+
+## Linux でのビルド {#linux}
+
+Linux では、コマンドラインプログラムの `bluecaster-core` と、そのヘルパーの `bluecaster-hci-open` をビルドできます。ウィンドウはありません。Ubuntu 24.04 または Debian では、必要なパッケージをインストールしてからビルドします。
+
+```bash
+sudo apt install build-essential cmake pkg-config libpipewire-0.3-dev libclang-dev
+cargo build --release -p bluecaster-core-exe -p bluecaster-hci-open
+```
+
+音声を取り込むテストには、`pipewire`、`pipewire-bin`、`wireplumber` パッケージも必要です。テストは、デスクトップのセッションとは別の、専用の PipeWire セッションで実行されます。
+
+```bash
+python3 tools/emu/pipewire_session.py cargo test -p audio-capture --test pipewire -- --test-threads 1
+```
+
+プログラムは `target/release/bluecaster-core --cli` で起動します。アダプターへのアクセスの設定と、送る音声の選び方は、[セットアップ](setup#linux)で説明しています。
 
 ## `--recursive` なしでクローン済みの場合 {#if-you-already-cloned-without---recursive}
 
@@ -80,15 +97,28 @@ KikuLink/
 ├── app/
 │   ├── src/
 │   │   ├── core/           kikulink-core.exe: resident core, tray, IPC server, --cli
-│   │   ├── ui/             kikulink.exe: the window and the tray flyout (GPUI)
+│   │   ├── ui/             bluecaster.exe: the window and the tray flyout (GPUI)
 │   │   ├── driver/         kikulink-driver.exe: WinUSB assign / restore (elevated)
-│   │   └── crates/         Libraries: btstack-sys, hci-transport, bt-host, codec, the codec -sys crates,
-│   │                       pipeline, audio-capture, win-sys, core (kikulink-core), ipc, le-audio, lc3-sys,
-│   │                       aptx-adaptive (aptX Adaptive encoder), ui-model and ui-host (the window's logic)
+│   │   └── hci-open/       bluecaster-hci-open: takes over a controller from the kernel (Linux)
 │   ├── lang/               Localization (en.json is the source; tools/check_lang.py checks the others)
 │   └── resources/          Icon and manifest
+├── crates/                 Libraries, one folder per layer
+│   ├── audio/              audio-capture, audio-render, audio-devices, audio-driver-proto, pcm-link, resample, test-signal
+│   ├── codecs/             codec, codec-api, codec-sbc … codec-g722, a2dp-caps, a2dp-sink, aptx-adaptive (aptX Adaptive encoder), le-game-codec,
+│   │                       sbc-voice-sys and the encoders' -sys crates
+│   ├── processing/         pipeline, media-queue, le-stream, multi-output, chain-api, spatial-matrix, dsp, speaker-layout
+│   ├── profiles/           le-audio, auracast, voice-link, lan-audio, hid-types, hid-input, input-helper, link-api, vendor-control
+│   ├── stack/              bt-api, bt-config, bt-store, bt-host, btstack-sys, bt-stack-host, bt-stack, bt-engine, bt-proto
+│   ├── transport/          bt-hci, bt-chips, hci-transport, driver-proto, driver-logic, driver-info, hci-open-proto, hci-socket-sys
+│   ├── platform/           win-sys, mac-sys, os-api, os-host, ipc, service-trust, session-host, extern-version
+│   ├── app/                core (bluecaster-core), ui-model and ui-host (the window's logic)
+│   └── vendored/           nusb, gpui-pre-windows, accesskit-windows (patched third-party crates)
 ├── Cargo.toml              Cargo workspace
+├── drivers/                BlueCaster's own Windows drivers, in development, each a separate workspace
+│   ├── bluecaster-usb/     USB driver for the Bluetooth adapter
+│   └── bluecaster-audio/   Virtual audio cable
 ├── installer/              Release script, Inno Setup script, updater notes (installer/README.md)
+├── packaging/              Linux: udev rule and scripts for adapter access
 ├── compat/                 MSVC compatibility headers for the AOSP code
 ├── docs/                   Documentation (this site)
 ├── extern/                 Third-party C libraries (git submodules)
@@ -102,7 +132,12 @@ KikuLink/
 └── tools/
     ├── a2dp_decode/        kikulink_decode: checks / decodes the media stream in an HCI capture (.pklg)
     ├── emu/                End-to-end test against a virtual Bluetooth sink (Python)
-    └── linux_sink/         kikulink_sink: measuring A2DP receiver on Linux (Python, Bumble)
+    ├── linux_sink/         bluecaster_sink: measuring A2DP receiver on Linux (Python, Bumble)
+    ├── nrf5340-hci/        Firmware that turns an nRF5340 DK into an adapter for Auracast
+    ├── sign-update/        Signs the installer for in-app updates
+    ├── ui-shot/            Takes screenshots of the window's screens
+    ├── check_lang.py       Checks the language files
+    └── check_layers.py     Checks the dependencies between the crate layers
 ```
 
 ## テスト {#tests}
@@ -112,6 +147,7 @@ cargo fmt --all --check
 cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 python tools/check_lang.py
+python tools/check_layers.py
 ```
 
 `cargo test --workspace` はウィンドウもテストします。各画面のルール、翻訳、表示の書式は `ui-model` にあり、ウィンドウを開かずにテストできます。
@@ -147,8 +183,7 @@ pwsh installer/build-release.ps1 -Arch x64
 
 `tools/emu` は、KikuLink からすべてのコーデックを同じ PC 上の仮想 Bluetooth シンクに配信します。アダプターもヘッドホンも不要です。
 
-- Windows 専用です。
-- **Python 3.11 以降**が必要です。
+- Windows、Linux、macOS で動作します。以下のコマンドは Windows 用です。Linux と macOS では、CI が実行するのは SBC のケースだけです。
 - デコーダーツール用に **CMake**（Visual Studio に同梱）が必要です。
 
 ```bash
@@ -162,9 +197,18 @@ python tools/emu/run_test.py --jobs 8               # same, but 8 cases at a tim
 
 ### 仕組み {#how-it-works}
 
+```mermaid
+flowchart LR
+    subgraph emu["emu_sink.py (Bumble)"]
+        c1["仮想コントローラー 1"] <-->|"プロセス内のリンク"| c2["仮想コントローラー 2"]
+        c2 <--> sink["A2DP シンク"]
+    end
+    core["bluecaster-core.exe<br>--cli"] <-->|"H4 over TCP<br>(127.0.0.1)"| c1
+    core -->|"bluecaster.pklg"| dec["bluecaster_decode"]
+    sink -->|"sink.pklg"| dec
+```
+
 1. `emu_sink.py` は、プロセス内のリンクでつないだ 2 つの [Bumble](https://github.com/google/bumble) 仮想コントローラーを動かします。
-   - KikuLink は、そのうち 1 つに H4 over TCP（`127.0.0.1`）で接続します。
-   - もう 1 つは Bumble の A2DP シンクが使い、HCI の通信を記録します。
    - このシンクは SBC（SBC XQ 対応）、AAC、aptX、aptX HD、aptX LL、LDAC、LHDC V5、FastStream、Opus、Opus 05、aptX Adaptive、SSC を提示します。
 2. `run_test.py` は、コーデックごとに `kikulink-core.exe --cli` を開発用のオプション付きで実行します。
    - `--hci-tcp`: WinUSB の代わりに仮想コントローラーを使う
@@ -190,8 +234,16 @@ python tools/emu/run_test.py --jobs 8               # same, but 8 cases at a tim
 | `--codecs sbc aac ...` | これらのコーデック（`sbc sbcxq aac aptx aptxhd aptxll ldac lhdcv5 faststream opus opus05`）またはネゴシエーションのケース（サンプルレート、低い bitpool、SBC のフレーム設定、aptX Adaptive、SSC、...。`-h` で一覧を表示）だけをテスト。既定: すべて |
 | `--le-audio [case ...]` | 代わりに LE Audio のケースを実行（既定: すべて） |
 | `--auracast [case ...]` | 代わりに Auracast のケースを実行（既定: すべて） |
-| `--scan [case ...]` | 代わりにデバイス検索のケースを実行（`eir`、`name-request`） |
-| `--link [case ...]` | 代わりにリンクのケースを実行（`disconnect`、`device-link`、`device-a2dp`、`device-stream`、`restart-on-link`） |
+| `--scan [case ...]` | 代わりにデバイス検索のケースを実行（`eir`、`name-request`、`le-audio`） |
+| `--sink [case ...]` | 代わりに A2DP シンクツールのケースを実行。模擬のスマートフォンが、各コーデックのストリームを BlueCaster に送信する。音量、ヘッドホンへの同時配信、BlueCaster どうしの接続もテストする |
+| `--link [case ...]` | 代わりにリンクのケースを実行（切断、再接続、デバイス側から開く接続。`-h` で一覧を表示） |
+| `--voice [case ...]` | 代わりにヘッドセットマイク（HFP）のケースを実行 |
+| `--le-pairing [case ...]` | 代わりに、1 台のデバイスを LE と Classic の両方でペアリングするケースを実行 |
+| `--multi [case ...]` | 代わりに、複数のヘッドホンを使うケースを実行 |
+| `--asha [case ...]` | 代わりに補聴器のケースを実行 |
+| `--hid [case ...]` | 代わりにキーボードとマウスのケースを実行 |
+| `--peer [case ...]` | 代わりに[デバッグピア](../debug-peer)のケースを実行 |
+| `--jobs <n>` | 同時に実行するケースの数（既定 1） |
 | `--duration <s>` | コーデックごとの配信時間（秒。既定 5） |
 | `--max-packet <bytes>` | KikuLink に渡す値（最大メディアパケットサイズ。[使い方](usage)を参照） |
 | `--kikulink <exe>` | テストするコア（既定 `target/release/kikulink-core.exe`） |
@@ -221,8 +273,7 @@ Bumble のパッケージはテスト用のツールで、KikuLink には含ま�
 
 ## 依存関係 {#dependencies}
 
-- C のライブラリは git サブモジュールです。
-- Rust のクレートは Cargo が取得します。バージョンは `Cargo.lock` で固定し、ライセンスは `cargo deny check` で確認します。
+Rust のクレートは Cargo が取得します。バージョンは `Cargo.lock` で固定し、ライセンスは `cargo deny check` で確認します。
 
 | ライブラリ | 取得方法 | 固定バージョン | ライセンス |
 |:--------|:-------|:---------------|:--------|

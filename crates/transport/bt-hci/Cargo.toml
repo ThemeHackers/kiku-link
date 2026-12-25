@@ -1,0 +1,18 @@
+[package]
+name = "bt-hci"
+description = "The contract between a Bluetooth host stack and its HCI transports: packets, USB control requests, the way back into the stack"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+# Upstream::for_test: transport tests without a running stack
+test-util = []
+
+[dependencies]
+# capture.rs: a capture started, stopped or saved
+tracing.workspace = true
+
+[lints]
+workspace = true

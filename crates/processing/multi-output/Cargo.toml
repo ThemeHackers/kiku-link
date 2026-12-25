@@ -1,0 +1,26 @@
+[package]
+name = "multi-output"
+description = "One captured stream for several outputs: the fan-out, what each output plays of the sound, the delays that keep them in step, and the bit-rate budget they share"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+# What each output plays of the sound (the output mapping)
+chain-api.workspace = true
+# The codecs an output lists, and each codec's bit rate within a budget
+codec.workspace = true
+# The end of an output's encode thread that takes the audio, its format, the
+# channel an output plays
+pipeline.workspace = true
+# The delay an output reports
+media-queue.workspace = true
+# How many channels a sound has at most
+speaker-layout.workspace = true
+# Outputs at another sample rate than the capture's
+dsp.workspace = true
+tracing.workspace = true
+
+[lints]
+workspace = true

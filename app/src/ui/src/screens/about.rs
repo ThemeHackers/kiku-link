@@ -414,10 +414,12 @@ impl Render for About {
                                     .icon(icon(IconName::Open))
                                     .on_click(|_, _, cx| open_licenses(cx)),
                             )
-                            .child(
-                                ui::button("cables", t("cables.title"), ButtonKind::Subtle)
-                                    .on_click(cx.listener(|this, _, window, cx| this.open_cables(window, cx))),
-                            ),
+                            .when(host::offers(cx).cables, |d| {
+                                d.child(
+                                    ui::button("cables", t("cables.title"), ButtonKind::Subtle)
+                                        .on_click(cx.listener(|this, _, window, cx| this.open_cables(window, cx))),
+                                )
+                            }),
                     ),
             )
     }

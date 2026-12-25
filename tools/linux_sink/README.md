@@ -1,25 +1,25 @@
-# kikulink_sink - measuring receiver on Linux
+# bluecaster_sink - measuring receiver on Linux
 
-`kikulink_sink.py` turns a Linux PC with an ordinary Bluetooth adapter (the
+`bluecaster_sink.py` turns a Linux PC with an ordinary Bluetooth adapter (the
 built-in one is fine, no special driver) into an A2DP sink that KikuLink can
-stream to like to headphones. Nothing is played: every media packet that
-arrives over the air is measured, and the statistics go back to KikuLink over
-the network, so the sending and the receiving side can be compared. KikuLink
-finds the receiver on the local network by itself.
+stream to as it does to headphones. The tool plays nothing. It measures every
+media packet that arrives over the air and sends the statistics back to
+KikuLink over the network, so you can compare the sending and the receiving
+side. KikuLink finds the receiver on the local network automatically.
 
-```
-[PC 1: KikuLink + USB adapter (BTstack)] --A2DP--> [PC 2: Linux, kikulink_sink.py (Bumble)]
-              ^                                               |
-              +---- LAN: UDP 51201 discovery, TCP 51201 statistics
+```mermaid
+flowchart LR
+    pc1["PC 1: KikuLink<br>+ USB adapter (BTstack)"] -->|"A2DP"| pc2["PC 2: Linux,<br>bluecaster_sink.py (Bumble)"]
+    pc1 <-->|"LAN, port 51201:<br>discovery (UDP),<br>statistics (TCP)"| pc2
 ```
 
 While the tool runs, the adapter is taken from BlueZ and driven directly by
 [Bumble](https://github.com/google/bumble) through the kernel's HCI user
 channel. That is what makes all codecs possible: BlueZ always accepts media
 channels with an L2CAP MTU of 672 bytes, too small for LDAC (libldac
-encoders need 679); here the MTU is chosen with `--mtu` (default 1005).
-Other Bluetooth devices of that PC stop working until the tool exits, then
-BlueZ takes the adapter back.
+encoders need 679). Here, `--mtu` sets the MTU (default 1005). Other Bluetooth
+devices of that PC stop working until the tool exits and BlueZ takes the
+adapter back.
 
 ## What is measured
 
@@ -62,11 +62,11 @@ libraries yourself; the script does the rest.
 sudo sh run.sh [options]
 ```
 
-(`run.sh` starts `.venv/bin/python kikulink_sink.py` with the options given.)
+`run.sh` passes the options to `.venv/bin/python bluecaster_sink.py`.
 
 Root is needed for the HCI user channel. The tool is discoverable as
 "KikuLink Sink (&lt;host name&gt;)" and accepts pairing (Just Works); keys are kept
-in `kikulink_sink_keys.json` next to the script.
+in `bluecaster_sink_keys.json` next to the script.
 
 On the KikuLink PC (same network segment - the discovery is a broadcast):
 
@@ -101,7 +101,7 @@ stream ends. Stop it with Ctrl+C.
 | `--port <n>`, `--bind <addr>` | Statistics / discovery port and address (default `0.0.0.0:51201`) |
 | `--csv <file>` | Append one row of statistics per second |
 | `--wav <prefix>` | Write the decoded audio to `<prefix>_<stream>_<codec>.wav` |
-| `--capture <file.pklg>` | HCI capture of the whole run, for `kikulink_decode --received` |
+| `--capture <file.pklg>` | HCI capture of the whole run, for `bluecaster_decode --received` |
 | `--name <name>`, `--no-discoverable`, `--keys <file>` | Bluetooth name, visibility, pairing key file |
 | `--transport <spec>` | A Bumble transport instead of an adapter (testing) |
 | `--verbose` | Show Bumble's warnings and debug log |
@@ -117,7 +117,6 @@ stream ends. Stop it with Ctrl+C.
   configures as dual channel SBC is reported as SBC XQ.
 - FastStream: only the music direction is offered (KikuLink sends no voice
   backchannel).
-- The tool is a measuring device, not a speaker: nothing is played.
 
 ## Statistics protocol
 
@@ -156,7 +155,7 @@ apply from the next Bluetooth connection / stream and show up in the next
 
 `tools/emu/emu_vhci.py` (Linux, root, same virtual environment) creates a
 virtual adapter through `/dev/vhci`, linked to a virtual controller that
-KikuLink reaches over TCP; kikulink_sink then takes that adapter like a real one:
+KikuLink reaches over TCP; bluecaster_sink then takes that adapter like a real one:
 
 ```bash
 sudo .venv/bin/python ../emu/emu_vhci.py [--drop 2] [--stall 400/6]   # Linux, terminal 1

@@ -37,13 +37,13 @@ The following also need their own switch:
 
 ## Developer {#developer}
 
-The **Developer** screen is for testing devices and troubleshooting. Some of its settings work only with certain devices. The screen has five tabs: **Features**, **Stream**, **Logging**, **Debug** and **Verify & Multi-Link**. The adapter settings are on the **Adapters** page.
+The **Developer** screen is for testing devices and troubleshooting. Some of its settings work only with certain devices.
 
-In developer mode, the menu also shows the **Tools** screen. Choose the tools it offers under **Tools > Choose tools**.
+The **Tools** screen shows the tools you turn on under **Tools > Choose tools**.
 
 ### Features {#developer-app-settings}
 
-The **Features** tab groups its switches under **Audio**, **Display** and **Updates**. A feature that is off is hidden and not used.
+A feature that is off is hidden and not used.
 
 | Setting | What it does | Default |
 |:--------|:-------------|:--------|
@@ -72,7 +72,11 @@ On the **Stream** tab, under **Codec settings**:
   - Above 400 kbps, LHDC V5 steps down one level at a time when the connection struggles.
   - LDAC raises quality one step per second, instead of every 2 to 6 seconds.
   - On a weak connection, expect more dropouts.
-- **Suspend A2DP after silence** (seconds, empty or 0 = off). When Windows reports silence for this long, KikuLink pauses sending to the headphones but keeps capturing. Sending resumes as soon as audio plays again. A call restarts the countdown. The setting takes effect on the next stream and works only with a Windows loopback source. It is skipped while **More headphones** has headphones added. If the headphones refuse to resume, for example while a phone is playing to them, KikuLink retries twice. After that, the stream stays paused and KikuLink tries again 5 seconds later if audio is playing. A slow restart can drop audio, because the capture buffer is limited.
+- **Suspend A2DP after silence** (seconds, empty or 0 = off): when Windows reports silence for this long, KikuLink pauses sending to the headphones but keeps capturing. Sending resumes as soon as audio plays again.
+  - Works only with a Windows loopback source, and not while **More headphones** has headphones added.
+  - A call restarts the countdown.
+  - If the headphones refuse to resume, for example while a phone is playing to them, KikuLink retries twice. After that, the stream stays paused and KikuLink tries again 5 seconds later if audio is playing.
+  - A slow restart can drop audio, because the capture buffer is limited.
 - **Send queue limit** (see [Send queue limit](#send-queue-limit)).
 - **Encode at send time**: while the link stalls, audio waits unencoded, instead of as already-encoded packets.
   - With ABR on (SBC, SBC XQ, LDAC, LHDC V5 and aptX Adaptive), the audio is then sent at the bit rate ABR has lowered to in the meantime, not the one in use when the stall began.
@@ -87,28 +91,36 @@ On **Codecs**, the settings for AAC, LHDC V5, Opus and Opus (PipeWire) include *
 - Setting a bit rate turns off ABR for LHDC V5.
 - Some headphones go silent at bit rates that Android never uses.
 
-All of these are off by default and take effect when the next stream starts. While any switch is on, a banner says so. **Turn all off** resets them.
+All of these are off by default and take effect when the next stream starts.
 
 ### Vendors {#developer-vendors}
 
 On the **Stream** tab, **Vendors** sets whether KikuLink uses earbuds' own protocols: Huawei for LDAC and low latency, OPPO for Hi-Res, vivo for LE Audio, AirPods and many other earbuds for battery, noise control, equalizer and multipoint (see [Codecs](usage#codecs)).
 
 - Each vendor has **Vendor protocol**:
-  - **Auto** (the default): earbuds that report that vendor as their maker, whatever their name
+  - **Auto** (the default): earbuds that BlueCaster recognizes as that vendor's, by the maker they report or by the vendor's own Bluetooth service. The name doesn't matter
   - **Always**: any device
   - **Never**
 - OPPO also has **Ask for Hi-Res on every connection (reconnects each time)**.
 - vivo also has **Check for LE Audio on every connection**.
-- Sony: when you choose LDAC, KikuLink turns on the headphones' sound quality mode. This hasn't been tried with real headphones yet, so it works only in developer mode.
-- Nothing and CMF: when you choose LDAC or LHDC V5, KikuLink switches the earbuds' hi-res codec setting to that codec. This hasn't been tried with real earbuds yet, so it works only in developer mode.
-- Soundcore: when you choose LDAC, KikuLink turns on the earbuds' LDAC setting. This hasn't been tried with real earbuds yet, so it works only in developer mode.
-- EarFun: when you choose LDAC or an aptX codec, KikuLink changes the earbuds' codec setting to match. For earbuds that don't report EarFun as their maker, choose **Always**. This hasn't been tried with real earbuds yet, so it works only in developer mode.
-- Technics, Edifier, Audio-Technica, UGREEN and Cambridge Audio: when you choose LDAC, KikuLink turns on the headphones' LDAC setting. Only some Audio-Technica models support this. This hasn't been tried with real headphones yet, so it works only in developer mode.
-- FiiO receivers (BTR series): when you choose LDAC, aptX, aptX HD or AAC and the receiver doesn't offer it, KikuLink adds that codec to the receiver's codec list. This is needed because FiiO Control turns off every codec that isn't ticked in the app. KikuLink never turns a codec off. If the codec still doesn't appear, KikuLink restores the earlier codec list. KikuLink changes only the models it knows. This hasn't been tried with real receivers yet, so it works only in developer mode.
-- SoundPEATS, QCY and Moondrop: when you choose LDAC, KikuLink turns on the earbuds' LDAC setting. KikuLink can't recognize these earbuds by their maker, so **Auto** never changes them. Choose **Always** for the maker instead. KikuLink then changes only earbuds that respond the way that maker's earbuds do. SoundPEATS earbuds are left alone while multipoint is on. For QCY, turn on LE Audio or hearing aids, because KikuLink finds QCY earbuds over Bluetooth LE. This hasn't been tried with real earbuds yet, so it works only in developer mode.
+
+When you choose one of these codecs, KikuLink also changes the setting on the device itself. This hasn't been tried with real devices yet, so it works only in developer mode:
+
+| Maker | Codec you choose | What KikuLink changes on the device |
+|:--|:--|:--|
+| Sony | LDAC | Turns on the sound quality mode |
+| Nothing, CMF | LDAC or LHDC V5 | Switches the hi-res codec setting to that codec |
+| Soundcore, Technics, Edifier, UGREEN, Cambridge Audio, Audio-Technica (some models only) | LDAC | Turns on the LDAC setting |
+| EarFun | LDAC or an aptX codec | Changes the codec setting to match |
+| FiiO receivers (BTR series) | LDAC, aptX, aptX HD or AAC | Adds the codec to the receiver's codec list if the receiver doesn't offer it |
+| SoundPEATS, QCY, Moondrop | LDAC | Turns on the LDAC setting, only with **Always** |
+
+- EarFun: for earbuds that don't report EarFun as their maker, choose **Always**.
+- FiiO: FiiO Control turns off every codec that isn't ticked in the app. KikuLink never turns a codec off. If the codec still doesn't appear, KikuLink restores the earlier codec list. KikuLink changes only the models it knows.
+- SoundPEATS, QCY and Moondrop: KikuLink can't recognize these earbuds by their maker, so **Auto** never changes them. With **Always**, KikuLink changes only earbuds that respond the way that maker's earbuds do. SoundPEATS earbuds are left alone while multipoint is on. For QCY, turn on LE Audio or hearing aids, because KikuLink finds QCY earbuds over Bluetooth LE.
 - SoundPEATS, EarFun, UGREEN, 1MORE, Moondrop, Technics, Shokz, Baseus and Haylou: with **Auto**, KikuLink can recognize these earbuds for noise control by how they respond. If noise control doesn't appear, choose **Always** for the maker, then reconnect the earbuds.
 - If you choose **Always** for several makers, KikuLink tries each maker in turn for noise control, starting with the maker that the earbuds report.
-- Changes take effect when the next stream starts. While any setting is changed, a banner says so, and **Turn all off** resets them.
+- Changes take effect when the next stream starts.
 - These settings are not used while developer mode is off.
 
 ### Adapters {#developer-adapters}
@@ -152,7 +164,7 @@ Turning developer mode off restores the defaults.
 
 ### Peer Receiver Test {#developer-receiver}
 
-To use this tool, turn on **Peer Receiver Test** under **Tools > Choose tools**. The tool streams to the measuring receiver on another PC, and compares what was sent with what arrived (see [Peer Receiver Test](#receiver)).
+Streams to the measuring receiver on another PC and compares what was sent with what arrived (see [Peer Receiver Test](#receiver)).
 
 ### A2DP sink {#developer-sink}
 
@@ -172,7 +184,7 @@ Tries the stream at several bit rates and counts the dropped packets at each (se
 
 ### TWS {#developer-tws}
 
-To use this tool, turn on **TWS** under **Tools > Choose tools**. It contains the **TWS matrix mixer** and **Earbud shift**.
+The tool contains the **TWS matrix mixer** and **Earbud shift**.
 
 **Earbud shift** re-centres the sound on true wireless earbuds whose left and right sides play out of step over LE Audio.
 
@@ -246,7 +258,6 @@ Opus 05 is PipeWire's own A2DP Opus vendor codec (vendor ID 0x000005F1, codec 0x
 - KikuLink sends stereo music only (no 5.1 / 7.1, no return channel).
 - 48 kHz, 10 ms frames (20 ms if the sink supports only that).
 - The same libopus encoder and bit rates as Opus, capped at the sink's limit.
-- Auto never picks it. Choose it on **Codecs** (with the **Opus (PipeWire) codec** switch on) or with `-c opus05`.
 - Opus 05 passes the end-to-end test against a virtual sink that offers PipeWire's capabilities, but has not been tried with a real PipeWire receiver.
 
 | Ubuntu | PipeWire | Decodes |
@@ -273,7 +284,7 @@ As an A2DP sink, PipeWire has decoded Opus 05 since 0.3.57 and Android's Opus (`
 - At 44.1 and 48 kHz, SSC runs at 128 kbps if the earbuds do not list 192 kbps.
 - **ABR** lowers the bit rate when the link is congested and raises it again once the link recovers. Galaxy phones do the same.
 - On the command line, use `-c ssc`. Add `--rate 96000` for 96 kHz.
-- 192 kbps is the highest bit rate at 44.1 and 48 kHz. Only the 96 kHz mode goes higher, and only earbuds that list that mode get it.
+- The 96 kHz mode is available only with earbuds that list it.
 - Galaxy Buds 2 list 44.1 and 48 kHz in 16 bit and 48 kHz in 24 bit, but no 96 kHz mode. SSC therefore runs at 48 kHz, 24 bit and 192 kbps on these earbuds.
 - KikuLink is not affiliated with Samsung, and Samsung has not certified KikuLink's SSC support.
 
@@ -347,7 +358,7 @@ If KikuLink exits unexpectedly, the device stays muted. Unmute it in Windows.
 
 ## Max Media Packet Size (per Device) {#max-packet}
 
-**Max media packet size** sets the upper limit for the audio data in each Bluetooth packet, from 679 to 1679 bytes. Audio devices that need a different value can each have their own.
+**Max media packet size** sets the upper limit for the audio data in each Bluetooth packet, from 679 to 1679 bytes.
 
 - Set it on **Developer > Stream > Codec settings**, one field per saved device, or with `--max-packet <bytes>` in CLI mode.
 - The audio device's own limit (MTU) always applies too, and KikuLink uses the smaller of the two.
@@ -364,14 +375,32 @@ If KikuLink exits unexpectedly, the device stays muted. Unmute it in Windows.
 
 **Developer > Stream > Codec settings > Send queue limit** sets how long a media packet may wait in the send queue before it is dropped: 50 to 2000 ms (empty = 100 ms).
 
-- The limit adds no delay itself, and on a good link no packet comes close to it. The limit does not reduce the delay on a good link (see [Latency](usage#latency)).
+- On a good link, the limit changes nothing: no packet comes close to it, and the delay stays the same (see [Latency](usage#latency)).
 - The limit matters only when the radio stalls. A shorter limit then trades a gap in the sound for less delay afterwards.
 
 ## Stale Audio and Stream Restarts {#stale-audio}
 
-- The adapter drops a media packet it could not deliver within 100 ms. Only the audio is dropped: control messages, AVRCP and calls always arrive. An adapter without this feature keeps every packet.
-- The environment variable `KIKULINK_MEDIA_FLUSH_MS` sets a different limit, up to 1279 ms. `0` turns dropping off, and the send queue limit goes back to 350 ms (100 ms with LHDC V5 low latency).
-- If 40% or more of the audio is lost within 10 s, the stream restarts automatically once the link has been loss-free for 5 s. This happens at most once every 30 s. `KIKULINK_RESYNC_LOSS_PCT` sets a different threshold, and `0` turns the restart off.
+When the radio stalls, late audio is dropped so that the delay doesn't keep growing:
+
+```mermaid
+---
+config:
+  flowchart:
+    wrappingWidth: 480
+    rankSpacing: 30
+---
+flowchart TD
+    q{"Packet passed to the adapter<br>within the send queue limit<br>(100 ms)?"}
+    q -->|"Yes"| a{"Delivered by the adapter<br>within 100 ms?"}
+    q -->|"No"| drop["Dropped"]
+    a -->|"Yes"| play["Plays on the headphones"]
+    a -->|"No"| drop
+    drop -->|"40% or more of the audio<br>lost within 10 s"| rs["Stream restarts once the link<br>has been loss-free for 5 s"]
+```
+
+- Only the audio is dropped: control messages, AVRCP and calls always arrive. An adapter that can't drop late packets keeps every packet.
+- The environment variable `BLUECASTER_MEDIA_FLUSH_MS` sets a different limit for the adapter, up to 1279 ms. `0` turns dropping off, and the send queue limit goes back to 350 ms (100 ms with LHDC V5 low latency).
+- The stream restarts automatically at most once every 30 s. `BLUECASTER_RESYNC_LOSS_PCT` sets a different threshold, and `0` turns the restart off.
 - **Packets dropped** in **Diagnostics > Link Quality** includes the packets the adapter dropped.
 
 ## Verifying the Media Stream (kikulink_decode) {#verify-stream}
@@ -387,9 +416,7 @@ Most headphones cannot show which codec is in use. An HCI capture lets you check
 - **Save Diagnostic Bundle** includes masked captures.
 - To keep the audio for `kikulink_decode`, turn on **Developer > Logging > Keep audio in HCI captures** before you start the capture. In CLI mode, add `--hci-capture-keep audio`.
 - **Keep addresses, keys and input in HCI captures** also keeps device names. A capture recorded with either switch on is left out of the diagnostic bundle.
-- You can start a capture before connecting or while already streaming.
-- If you start it during a connection, KikuLink first writes the connection setup packets it remembered (L2CAP channel setup and AVDTP signaling, including the codec negotiation). The file can then still be analysed.
-- Diagnostics shows the file path while it records and after it stops.
+- If you start a capture during a connection, KikuLink first writes the connection setup packets it remembered (L2CAP channel setup and AVDTP signaling, including the codec negotiation). The file can then still be analysed.
 
 {: .warning }
 At LDAC 990 kbps, a capture grows by roughly 0.5 GB per hour. Capture only as long as you need.
@@ -507,7 +534,7 @@ You do not need to quit anything first: the window uses the running KikuLink.
 - Bluetooth retransmits lost radio packets inside the controllers. The adapter drops audio it could not deliver within 100 ms (see [Stale Audio and Stream Restarts](#stale-audio)).
 - A poor radio link therefore shows up as gaps, jitter and dropouts at the receiver, and as packets dropped on the sending side.
 - Neither side sees how often the controllers retransmit.
-- The adapter's failed contacts count only packets it gave up on. They normally stay at 0, since KikuLink does not give up on packets.
+- The adapter's failed contacts include only packets that the adapter gave up on. Audio dropped after 100 ms can be included too. On a good link, the number stays at 0.
 
 Notes:
 
@@ -528,7 +555,6 @@ A phone or another PC streams to KikuLink, and the audio plays on a Windows outp
 - A stream to headphones keeps running while the tool receives. Both share one adapter's airtime: with a high bit rate codec on both, either stream may stutter. A lower quality for the headphones helps, or a [second adapter](#a2dp-sink-second-adapter).
 - Turning the tool off disconnects the device and makes the PC undiscoverable again. Restarting KikuLink or Bluetooth turns it off too.
 - The phone's clock never runs exactly at the PC's. KikuLink plays a little faster or slower to keep the buffer level, without dropping or repeating samples. **Clock correction** shows by how much, in ppm.
-- The tool shows the codec, bit rate, volume, buffer, and counts of lost packets, underruns (audio that came too late) and decoder errors.
 - While the tool is on, **Diagnostics > Receiving** charts these over the last minute, so you can see crackle and drift as they happen. The page also charts the phone's link: signal (RSSI), channel hopping (AFH) and how much radio time the received stream uses. Radio time is estimated from the packets that arrive, so it leaves out resent packets.
 - **Diagnostics > Radio** also shows the phone's link in its own **Receiving** card. When the tool uses the headphones' adapter, **Total incl. receiving** adds up the radio time of both streams. Above about 80 %, either stream may stutter.
 
@@ -539,13 +565,26 @@ While the tool is on, any nearby device can pair with the PC without a confirmat
 
 ### Sending the received audio on {#a2dp-sink-relay}
 
-The received audio can be the source of a stream, so a phone plays through KikuLink to headphones or to an Auracast broadcast. This works for a phone without LE Audio too.
+The received audio can be the source of a stream to headphones or to an Auracast broadcast. This works for a phone without LE Audio too.
+
+```mermaid
+---
+config:
+  flowchart:
+    wrappingWidth: 480
+    rankSpacing: 30
+---
+flowchart LR
+    phone["Phone or<br>other PC"] -->|"Bluetooth"| bc["KikuLink:<br>decodes, buffers about 80 ms,<br>encodes again"]
+    bc -->|"Bluetooth"| hp["Headphones"]
+    bc -->|"Auracast"| au["Broadcast<br>listeners"]
+```
 
 - On **Audio Devices**, choose **Received over Bluetooth** as the device's source. For a broadcast, choose it as the source on the **Auracast** tab.
 - The audio goes to the stream directly, not through a Windows device. While a stream uses it, the PC's output doesn't play it.
 - The stream sends silence while nothing is received, and keeps running.
 - When the phone's sample rate differs from the stream's, KikuLink converts it. KikuLink also follows the phone's clock, so the buffer stays at about 80 ms.
-- The audio is decoded and encoded again. The delay adds up: the phone's link, the 80 ms buffer, then the headphones' or the broadcast's own delay.
+- The delay adds up: the phone's link, the buffer, then the headphones' or the broadcast's own delay.
 - Outside developer mode, a device with this source sends what Windows plays instead.
 - This works with the tool on a [second adapter](#a2dp-sink-second-adapter) too. Receiving and sending then each have a radio of their own.
 
@@ -556,7 +595,6 @@ From the command line: add `-m bluetooth` to `--a2dp-sink -d <address>` or to `-
 Receiving on a second USB adapter gives receiving and the stream to headphones a radio each. The second adapter must use WinUSB.
 
 - Choose the adapter under **Adapter for receiving**. **Same as for headphones** is the default. The list cannot be changed while only one adapter is on WinUSB.
-- **Adapter for headphones** shows the adapter the headphones use.
 - The second adapter runs in a process of its own while the tool is on. KikuLink's own Bluetooth stays off that adapter until the tool is turned off.
 - A phone pairs with the second adapter separately. These pairings are kept in `sink-adapter\pairing\`, apart from your headphones' pairings.
 - Turning the tool off or exiting KikuLink ends that process. If the process stops unexpectedly, the tool turns off and the headphones keep playing.
@@ -565,19 +603,31 @@ Receiving on a second USB adapter gives receiving and the stream to headphones a
 - This hasn't been tested with two real adapters yet.
 
 From the command line: add `--sink-adapter <instance ID>` to `--a2dp-sink`. The instance ID is the one `-u` takes.
+
 ## More Headphones {#more-headphones}
 
 Windows audio plays on up to 3 more headphones at once, alongside the stream's own headphones (A2DP only).
 
 - Open **Tools > Choose tools** and turn on **More headphones**. Then choose **Add** next to the saved headphones you want in **Tools > More headphones**.
 - Added headphones connect whenever a stream is running. They reconnect automatically after being turned off or going out of range. **Remove** disconnects them.
-- **Codec.** Added headphones each use their own codec. On **Auto**, KikuLink picks a codec with a moderate bit rate so that all streams fit on one adapter: the stream's codec if it's AAC, aptX Adaptive, aptX or SBC and the headphones support it, otherwise the first codec on that list that they support. AAC runs at 192 kbps, SBC at bitpool 35, and aptX Adaptive starts at its middle bit rate with ABR. Auto never picks aptX HD, LDAC, LHDC V5, SBC XQ or Opus for added headphones. The **Codec** list shows what Auto picked. You can choose any codec the headphones support, and KikuLink uses it unchanged. Changing the codec reconnects the headphones.
+- **Codec.** Added headphones each use their own codec. Changing the codec reconnects the headphones.
+  - On **Auto**, KikuLink picks a codec with a moderate bit rate so that all streams fit on one adapter: the stream's codec if it's AAC, aptX Adaptive, aptX or SBC and the headphones support it, otherwise the first codec on that list that they support.
+  - On Auto, AAC runs at 192 kbps, SBC at bitpool 35, and aptX Adaptive starts at its middle bit rate with ABR. Auto never picks aptX HD, LDAC, LHDC V5, SBC XQ or Opus for added headphones.
+  - You can choose any codec the headphones support, and KikuLink uses it unchanged.
 - If headphones on Auto keep dropping audio (at least 2% of packets for 15 seconds), KikuLink reconnects them once at a lower bit rate: AAC at 128 kbps or SBC at bitpool 29. They keep that bit rate until the stream ends or you choose another codec.
 - Added headphones use the stream's sample rate if their codec supports it, up to 48 kHz on Auto. Otherwise, KikuLink resamples the audio.
-- Added headphones each have their own send queue, ABR and stale-audio drops (see [Stale Audio](#stale-audio)). The stream's own settings (EQ, crossfeed, Swap L/R, volume sync) apply only to the stream's headphones. Headphones you add keep their own volume.
-- **Alignment.** Headphones play each packet a short time after it arrives, and many report this delay (**Device delay** on Diagnostics). KikuLink sends audio later to headphones with a shorter delay, so all of them play together if their reports are accurate. The tool shows this extra delay as **Sync delay**. If some headphones report the wrong delay, use **Offset** to make them play earlier or later.
+- Added headphones each have their own send queue, ABR and stale-audio drops (see [Stale Audio](#stale-audio)). Except in a TWS pair, the stream's own settings (EQ, crossfeed, Swap L/R, volume sync) apply only to the stream's headphones. Headphones you add keep their own volume.
+- **Alignment.** Headphones play each packet a short time after it arrives, and many report this delay (**Device delay (reported)** on Diagnostics). KikuLink sends audio later to headphones with a shorter delay, so all of them play together if their reports are accurate. The tool shows this extra delay as **Sync delay**. If some headphones report the wrong delay, use **Offset** to make them play earlier or later.
 - If added headphones have a longer delay than the stream's own headphones, KikuLink delays the stream's headphones to match, so their audio pauses once.
-- **Airtime.** One adapter carries every stream. Classic Bluetooth carries about 1 to 1.4 Mbit/s of audio on a good link, and less with interference. Three or four streams of 200 to 380 kbps should fit. High-bit-rate codecs (LDAC, LHDC V5, aptX HD) on two or more headphones may not. A stream that can't keep up drops old audio. If its codec supports ABR, ABR lowers the bit rate. Added headphones always have ABR on. Adding headphones doesn't change the stream's own codec. If that codec uses a high bit rate, choose a lower bit rate on the stream's codec card.
+- **Airtime.** One adapter carries every stream. Classic Bluetooth carries about 1 to 1.4 Mbit/s of audio on a good link, and less with interference.
+  - Three or four streams of 200 to 380 kbps should fit. High-bit-rate codecs (LDAC, LHDC V5, aptX HD) on two or more headphones may not.
+  - A stream that can't keep up drops old audio. If its codec supports ABR, ABR lowers the bit rate. Added headphones always have ABR on.
+  - Adding headphones doesn't change the stream's own codec. If that codec uses a high bit rate, choose a lower bit rate on the stream's codec card.
+- **Channels** sets what each of the headphones plays: **Stereo**, **Left**, **Right** or **Mono**. Two speakers can each play one side, for example.
+- **Add TWS** joins the stream's headphones and the ones you add into one stereo pair (**TWS pair**). The stream's headphones play the left side, and the added ones play the right side. Only one pair is possible at a time.
+  - The stream's EQ, crossfeed and Swap L/R apply to both sides. The added side uses the stream's codec if the headphones support it.
+  - **Pair shift** corrects a delay between the two sides. With **Volume together** on, both volumes change together.
+  - Headset mode doesn't start while a pair is added.
 - Headphones with different codecs may still play slightly apart, even with accurate delay reports. Using the same codec on all of them usually keeps them in closest sync.
 - The A2DP sink tool can run at the same time: a phone that connects to the PC goes to the sink tool, and headphones that KikuLink connects go to the streams.
 - Doesn't work with LE Audio streams. Headset mode (the voice link) pauses the added headphones along with the stream.
@@ -586,7 +636,21 @@ From the command line: `kikulink-core.exe --cli -d <address> --also <address>[,<
 
 ## PC Audio Link {#pc-audio-link}
 
-Hear other PCs on the headphones connected to this PC. Each PC sends what it plays over your home network. Apps on those PCs can also use the headphones' microphone. Up to 4 PCs can send to one PC.
+Hear other PCs on the headphones connected to this PC. Apps on those PCs can also use the headphones' microphone.
+
+```mermaid
+---
+config:
+  flowchart:
+    wrappingWidth: 480
+    rankSpacing: 30
+---
+flowchart LR
+    send["Sending PCs<br>(up to 4)"] -->|"Audio over the<br>home network"| recv["Receiving PC"]
+    recv -->|"Bluetooth"| hp["Headphones"]
+    hp -.->|"Microphone"| recv
+    recv -.->|"Microphone"| send
+```
 
 Pair the PCs once with a code, as you would a Bluetooth device:
 
@@ -616,14 +680,12 @@ All PCs use port 51210 unless you change **Port**. Use the same port on every PC
 - The sending PC keeps playing through its own speakers, unless its default output is muted or is a virtual device.
 - The audio arrives about 50 to 100 ms later than the sending PC's own sound.
 - Surround sound is mixed down to stereo on the sending PC.
-- The sending PC shows where it found the receiving PC, and the packets sent and lost. The receiving PC lists each sending PC with its packet counts and whether that PC is playing.
 
 **Microphone.** Apps on the sending PC can use the headphones' microphone, for example for a call:
 
 - On the sending PC, turn on **Use the headphones' microphone on this PC**.
 - Under **Microphone for apps**, choose a virtual cable. The list uses the same cable names as your apps. In the app, choose the same cable as the microphone.
 - If you choose a virtual cable, the sending PC uses the microphone only while an app on that PC records from the cable. With **Default output**, the sending PC uses the microphone as long as **Use the headphones' microphone on this PC** is on.
-- The sending PC shows whether the microphone audio is arriving. The receiving PC marks each PC that uses the microphone.
 - With the headphones' microphone set to **Auto** on the receiving PC's **Audio Devices**, the headphones switch to call quality while a sending PC uses the microphone. Music sounds worse until the sending PC stops using the microphone.
 - The receiving PC's microphone adjustments (gain, noise suppression) don't apply to the audio sent to other PCs.
 
@@ -632,7 +694,7 @@ All PCs use port 51210 unless you change **Port**. Use the same port on every PC
 Finds the highest bit rate that your adapter and headphones carry without drops. Start streaming first. Then open **Tools > Choose tools**, turn on **Bit rate test**, and choose **Start** in **Tools > Bit rate test**.
 
 - **Steps**: the bit rates to try, in kbps. Leave the field empty to use the suggested steps. For frame-based codecs, they sit on both sides of each point where the number of frames per packet changes for the stream's packet size.
-- **Time per step**: how long each step plays. The first 5 seconds after each change count as **Startup**, apart from the steady playback after them.
+- **Time per step**: how long each step plays. Drops in the first 5 seconds after each change count as **Startup drops**, and later ones as **Steady drops**.
 - **Long run of the best two**: the two steps with the fewest drops play again for this long.
 
 What each codec steps:
@@ -700,7 +762,7 @@ Anyone with these keys can impersonate the device. Do not share them.
 
 ## Codec implementation notes {#codec-implementation}
 
-- **aptX HD and aptX Low Latency** follow the Android / PipeWire implementations and pass encode/decode round-trip tests.
+- **aptX HD and aptX Low Latency** follow the Android / PipeWire implementations. Both work on a real device (see [Verified Hardware](hardware)).
 - **LHDC V5**: KikuLink uses a C port of the LHDC V5 encoder that Google added to Android 17 (AOSP, Apache-2.0). The port's output is bit-exact with the AOSP Rust encoder, and the A2DP signaling follows Android's `a2dp_vendor_lhdcv5`. LHDC V2/V3 and the lossless "LHDC-RAW" mode have no open-source encoder.
 - **aptX Adaptive**: see [aptX Adaptive Encoder](#aptx-adaptive-encoder). Low Latency uses 270 kbps on R2 sinks. 96 kHz needs an R2 sink that lists 96 kHz. Low Latency never uses 96 kHz, and Auto streams 48 kHz. Choose aptX Adaptive with `-c aptxad` on the command line.
 - **Opus**: Android's A2DP Opus vendor codec (Android 13+, vendor ID 0x000000E0 Google), 20 ms frames, libopus 1.6.1. 256 kbps stereo, as Android requests it (Standard 192, Mobile 128 kbps). Passes the end-to-end test against a virtual sink.
@@ -711,9 +773,10 @@ Anyone with these keys can impersonate the device. Do not share them.
 
 | Component | Windows 10 (x64 / ARM64) | Windows 11 (x64 / ARM64) | Linux (Ubuntu) |
 |:----------|:----------------:|:----------------:|:--------------:|
-| **KikuLink** (window, tray, CLI) | ✅ (not yet tried on real hardware) | ✅ | ❌ |
-| [Building from source](building) (Rust, Visual Studio 2022+) | ✅ | ✅ | ❌ |
-| `kikulink_decode` (stream checker) | ✅ | ✅ | ❌ |
+| **KikuLink** (window, tray) | ✅ (not yet tried on real hardware) | ✅ | ❌ |
+| `kikulink-core --cli` (command line) | ✅ (not yet tried on real hardware) | ✅ | Experimental, no release yet (see [Linux](setup#linux)) |
+| [Building from source](building) | ✅ (Rust, Visual Studio 2022+) | ✅ (Rust, Visual Studio 2022+) | Command line only (see [Building on Linux](building#linux)) |
+| `bluecaster_decode` (stream checker) | ✅ | ✅ | ❌ |
 | End-to-end test `tools/emu/run_test.py` | ✅ | ✅ | ❌ |
 | Virtual adapter `tools/emu/emu_vhci.py` | ❌ | ❌ | ✅ |
 | [Measuring receiver](#receiver) `tools/linux_sink` | ❌ | ❌ | ✅ |
@@ -740,7 +803,7 @@ Anyone with these keys can impersonate the device. Do not share them.
 
 ## All Options {#all-options}
 
-All options of `kikulink-core.exe --cli` (basic use: [CLI Mode](usage#cli-mode)):
+The main options of `kikulink-core.exe --cli` (basic use: [CLI Mode](usage#cli-mode)). `-h` lists every option.
 
 | Option | Description |
 |:-------|:------------|
@@ -748,12 +811,12 @@ All options of `kikulink-core.exe --cli` (basic use: [CLI Mode](usage#cli-mode))
 | `--device-name <name>` | The device's name, with `-d`, as for a saved device |
 | `--noise-control <mode>` | Earbuds with noise control: switches to this noise control mode (`off`, `anc`, `transparency`, `adaptive`) once the earbuds support it |
 | `-l` | List the Bluetooth devices paired with Windows and exit |
-| `-u <adapter>` | The USB adapter to use when several have WinUSB: instance ID, device path or `VID:PID` (e.g. `0bda:8771`) |
+| `-u <adapter>` | The USB adapter to use when several have WinUSB: instance ID, device path or `VID:PID` (e.g. `0bda:8771`). On Linux, you can also use the system's name for the adapter, such as `hci0` |
 | `-c <codec>` | `ldac`, `aptxhd`, `aptxll`, `aptx`, `aptxad`, `aac`, `sbcxq`, `sbc`, `lhdcv5`, `opus`, `opus05`, `ssc`, `faststream`, `auto` (default: `auto`) |
 | `-q <mode>` | Quality: `hq` (High, default); LDAC and LHDC V5 also `sq` (Medium) and `mq` (Low), LHDC V5 also `mhq` (Medium-High); aptX Adaptive also `ll` (Low Latency). Other codecs run any level as `hq` |
 | `-a` | ABR (LDAC, LHDC V5 and aptX Adaptive; SBC / SBC XQ: adaptive bitpool) |
 | `--fallback` | If the headphones do not offer the `-c` codec, fall back to the best one they offer, as the app does, instead of stopping with an error |
-| `-m <mode>` | Capture mode: `loopback` (default), `virtual`, `app` |
+| `-m <mode>` | Capture mode: `loopback` (default), `virtual`, `app`, `bluetooth` (with `--a2dp-sink`), `pc_link` (see [PC Audio Link](#pc-audio-link)) |
 | `--audio-device <id>` | Render device for `-m virtual` |
 | `--app <exe>` | Executable for `-m app` (e.g. `spotify.exe`) |
 | `--headset-mic` | Headset microphone (see [Input Source](usage#input-source)): plays the headphones' microphone into `--mic-output`; a classic device plays at call quality meanwhile. With `--le-audio`, uses the LE Audio setup that also carries the microphone |
@@ -772,7 +835,7 @@ All options of `kikulink-core.exe --cli` (basic use: [CLI Mode](usage#cli-mode))
 | `--scan [seconds]` | List nearby devices and exit (default 10 seconds) |
 | `--probe` | Save the adapter's answers to read commands to `logs\probe\` and exit, for adapters KikuLink cannot use yet (see [Adding Chip Support](chip-support)) |
 | `--script <file>`, `--allow-writes` | Run a chip script on the adapter, save its report and exit; `--allow-writes` allows lines that may change the chip to run (see [Adding Chip Support](chip-support#chip-scripts)) |
-| `-h` | Show the help. It also lists the LE Audio options |
+| `-h` | Show the help |
 | `--services` | List the services the device advertises in SDP once streaming |
 
 ### LE Audio options {#le-audio-cli}
@@ -793,6 +856,8 @@ See [Building](building#emu).
 | Option | Description |
 |:-------|:------------|
 | `--hci-tcp <host:port>` | A virtual controller over TCP instead of the WinUSB adapter |
+| `--adapter-way <way>` | Linux: how to use the adapter: `auto` (default), `direct` or `system`. See [Setup](setup#linux-choose-adapter) |
+| `--hci-socket <hciN>` | Linux: use this adapter, such as `hci0`, through the system's driver, regardless of other options |
 | `--test-tone` | 1 kHz left / 1.5 kHz right instead of captured audio |
 | `--duration <s>` | Stop after this many seconds |
 | `--sessions <n>` | Stream n times in a row, like Disconnect / Connect in the app |

@@ -1,0 +1,4 @@
+# BlueCaster LE Audio: SIRK of bonded coordinated set members (identity address, type, SIRK, size, rank)
+C0:A2:D0:00:00:10 1 404142434445464748494a4b4c4d4e4f 2 1
+C0:A2:D0:00:00:12 0 808182838485868788898a8b8c8d8e8f 0 0
+C0:A2:D0:00:00:11 1 404142434445464748494a4b4c4d4e4f 2 2

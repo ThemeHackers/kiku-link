@@ -59,6 +59,9 @@ Development happens on `dev-main`. The protected `main` branch is reserved for r
 4. Push to the branch (`git push origin feature/my-feature`)
 5. Open a [Pull Request](https://github.com/ThemeHackers/kiku-link/pulls) against `dev-main`
 
+Before a larger change, read the [design principles](docs/design-principles.md): where new
+code goes, what a crate may depend on, and what the audio path may do.
+
 ## Upstream merges
 
 `upstream-main` keeps the original BlueCaster names. Merge it into `dev-main` (never directly into `main`), resolve conflicts in favor of the KikuLink identity, then run `pwsh tools/check_identity.ps1`. The installer's AppId `{C7A109ED-...}` must never change.

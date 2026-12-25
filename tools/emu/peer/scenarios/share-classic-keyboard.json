@@ -1,0 +1,25 @@
+{
+  "description": "Share with Windows: the stand-in for Windows finds, pairs and uses a classic keyboard and mouse",
+  "peers": ["device", "windows"],
+  "steps": [
+    {"peer": "device", "do": "start_role", "role": "hid", "save": "device"},
+    {"peer": "windows", "do": "inquire", "seconds": 5, "expect": {"devices": [{"address": "${device.address}", "name": "BlueCaster Debug Peer"}]}},
+    {"peer": "windows", "do": "open_classic_hid", "address": "${device.address}", "expect": {"encrypted": true, "name": "BlueCaster Debug Peer"}},
+    {"peer": "device", "wait": "paired"},
+    {"peer": "device", "wait": "ready"},
+    {"peer": "device", "do": "type", "text": "Hello, classic radio! 123\n"},
+    {"peer": "device", "do": "type", "keys": ["ctrl+shift+a", "f5", "left"]},
+    {"peer": "device", "do": "mouse_move", "dx": 120, "dy": -45, "steps": 10},
+    {"peer": "device", "do": "mouse_button", "button": "left"},
+    {"peer": "device", "do": "mouse_wheel", "delta": -2},
+    {"peer": "device", "do": "consumer", "key": "volume_up"},
+    {"sleep": 0.5},
+    {"comment": "Switched off, and connected again", "peer": "device", "do": "drop"},
+    {"peer": "windows", "wait": "disconnected", "match": {"transport": "classic"}},
+    {"peer": "windows", "do": "open_classic_hid", "address": "${device.address}", "expect": {"encrypted": true}},
+    {"peer": "device", "do": "type", "text": "again"},
+    {"sleep": 0.5},
+    {"peer": "windows", "do": "disconnect"},
+    {"peer": "device", "wait": "disconnected", "match": {"reason": "0x13"}}
+  ]
+}

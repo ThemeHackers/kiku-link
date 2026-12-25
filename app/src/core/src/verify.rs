@@ -271,7 +271,7 @@ impl AfhBenchmark {
 
     fn run_thread(self: Arc<Self>, core: Arc<CoreState>, stop: Arc<AtomicBool>, run_id: u64) {
         let orig_settings = core.service.settings();
-        let orig_policy = bt_host::afh::effective_policy(&orig_settings.afh, orig_settings.debug_mode).to_owned();
+        let orig_policy = kikulink_core::afh::effective_policy(&orig_settings.afh, orig_settings.debug_mode).to_owned();
 
         let auto_res = self.measure_phase(&core, &stop, "auto", "auto", BENCH_PHASE_SECS, BENCH_PHASE_SECS);
         let blend_res = if auto_res.is_some() && !stop.load(Ordering::Acquire) {

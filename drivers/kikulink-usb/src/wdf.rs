@@ -50,11 +50,7 @@ macro_rules! context {
         pub unsafe fn $getter(handle: wdk_sys::WDFOBJECT) -> *mut $ty {
             // SAFETY: the caller guarantees the handle and its context type.
             unsafe {
-                wdk_sys::call_unsafe_wdf_function_binding!(
-                    WdfObjectGetTypedContextWorker,
-                    handle,
-                    $info.0.UniqueType
-                )
+                wdk_sys::call_unsafe_wdf_function_binding!(WdfObjectGetTypedContextWorker, handle, $info.0.UniqueType)
             }
             .cast::<$ty>()
         }
@@ -169,7 +165,11 @@ pub fn read_input<T: driver_proto::Wire>(request: WDFREQUEST, input_len: usize) 
 }
 
 /// Writes `value` to the start of the output buffer; Ok(bytes written)
-pub fn write_output<T: driver_proto::Wire>(request: WDFREQUEST, output_len: usize, value: &T) -> Result<usize, NtStatus> {
+pub fn write_output<T: driver_proto::Wire>(
+    request: WDFREQUEST,
+    output_len: usize,
+    value: &T,
+) -> Result<usize, NtStatus> {
     let out = output_bytes(request, output_len, T::SIZE)?;
     value.encode_into(&mut out[..T::SIZE]);
     Ok(T::SIZE)
@@ -213,22 +213,23 @@ pub fn output_mdl(request: WDFREQUEST, output_len: usize) -> Result<Option<wdk_s
     Ok(Some(mdl))
 }
 
-/// A partial MDL for the first `len` bytes of `full` (IoAllocateMdl +
+/// A partial MDL for `len` bytes of `full` from byte `at` on (IoAllocateMdl +
 /// IoBuildPartialMdl, at or below DISPATCH_LEVEL); free it with IoFreeMdl
 /// once the USB stack is done with it. None: out of memory.
 ///
 /// # Safety
-/// `full` is a valid, locked MDL of at least `len` bytes, and `len` > 0.
-pub unsafe fn partial_mdl(full: wdk_sys::PMDL, len: usize) -> Option<wdk_sys::PMDL> {
+/// `full` is a valid, locked MDL of at least `at + len` bytes, and
+/// `len` > 0.
+pub unsafe fn partial_mdl(full: wdk_sys::PMDL, at: usize, len: u32) -> Option<wdk_sys::PMDL> {
     // SAFETY: per the caller (MmGetMdlVirtualAddress).
-    let va = unsafe { (*full).StartVa.cast::<u8>().add((*full).ByteOffset as usize) };
+    let va = unsafe { (*full).StartVa.cast::<u8>().add((*full).ByteOffset as usize + at) };
     // SAFETY: IoAllocateMdl at <= DISPATCH_LEVEL; no IRP.
-    let partial = unsafe { wdk_sys::ntddk::IoAllocateMdl(va.cast(), len as u32, 0, 0, null_mut()) };
+    let partial = unsafe { wdk_sys::ntddk::IoAllocateMdl(va.cast(), len, 0, 0, null_mut()) };
     if partial.is_null() {
         return None;
     }
     // SAFETY: both MDLs valid; the range lies inside `full`.
-    unsafe { wdk_sys::ntddk::IoBuildPartialMdl(full, partial, va.cast(), len as u32) };
+    unsafe { wdk_sys::ntddk::IoBuildPartialMdl(full, partial, va.cast(), len) };
     Some(partial)
 }
 
@@ -244,9 +245,7 @@ pub fn interrupt_time_precise() -> u64 {
 pub fn complete(request: WDFREQUEST, st: NtStatus, information: usize) {
     // SAFETY: the caller owns the request (dispatched to it, or returned by
     // a completion routine) and completes it once.
-    unsafe {
-        call_unsafe_wdf_function_binding!(WdfRequestCompleteWithInformation, request, st, information as u64)
-    };
+    unsafe { call_unsafe_wdf_function_binding!(WdfRequestCompleteWithInformation, request, st, information as u64) };
 }
 
 /// Interrupt time in 100 ns units (KeQueryInterruptTime), for the transfer
@@ -262,14 +261,14 @@ pub fn now_100ns() -> u64 {
     unsafe { core::ptr::read_volatile(SHARED_INTERRUPT_TIME as *const u64) }
 }
 
-/// Waits until `count` is 0 or `limit_ms` have passed (PASSIVE_LEVEL).
+/// Waits until `count` is empty or `limit_ms` have passed (PASSIVE_LEVEL).
 /// Bounded by elapsed time: each sleep lasts at least a clock tick
 /// (about 15.6 ms by default), not the 1 ms asked for.
-pub fn wait_until_zero(count: &core::sync::atomic::AtomicU32, limit_ms: u32) -> bool {
+pub fn wait_until_empty(count: &driver_logic::flight::InFlight, limit_ms: u32) -> bool {
     let start = now_100ns();
     let limit = limit_ms as u64 * 10_000;
     loop {
-        if count.load(core::sync::atomic::Ordering::Acquire) == 0 {
+        if count.is_empty() {
             return true;
         }
         if now_100ns().wrapping_sub(start) >= limit {
@@ -286,10 +285,6 @@ pub fn sleep_ms(ms: u32) {
     // cleanup or a PnP callback); interval is a valid pointer. Not
     // alertable, so it returns STATUS_SUCCESS when the time is up.
     let _ = unsafe {
-        wdk_sys::ntddk::KeDelayExecutionThread(
-            wdk_sys::_MODE::KernelMode as i8,
-            0,
-            (&raw mut interval).cast(),
-        )
+        wdk_sys::ntddk::KeDelayExecutionThread(wdk_sys::_MODE::KernelMode as i8, 0, (&raw mut interval).cast())
     };
 }

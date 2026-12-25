@@ -1,0 +1,26 @@
+{
+  "description": "One peer sends files, the other receives them and refuses what it should",
+  "peers": ["receiver", "sender"],
+  "steps": [
+    {"peer": "receiver", "do": "serve", "dir": "received", "max_size": 400000, "save": "serve"},
+
+    {"peer": "sender", "do": "push", "address": "${serve.address}", "name": "photo.jpg", "type": "image/jpeg", "size": 300000, "save": "sent"},
+    {"peer": "receiver", "wait": "file_received", "match": {"name": "photo.jpg", "type": "image/jpeg", "size": 300000, "sha256": "${sent.sha256}"}},
+
+    {"peer": "sender", "do": "push", "address": "${serve.address}", "name": "photo.jpg", "text": "the same name again", "max_packet": 255, "save": "again"},
+    {"peer": "receiver", "wait": "file_received", "match": {"name": "photo (1).jpg", "sha256": "${again.sha256}"}},
+
+    {"peer": "sender", "do": "push", "address": "${serve.address}", "name": "../../outside.txt", "text": ""},
+    {"peer": "receiver", "wait": "file_received", "match": {"name": "outside.txt", "sent_name": "../../outside.txt", "size": 0}},
+
+    {"peer": "sender", "do": "push", "address": "${serve.address}", "name": "big.bin", "size": 400001, "expect_error": "Requested Entity Too Large"},
+    {"peer": "receiver", "wait": "file_refused", "match": {"name": "big.bin"}},
+
+    {"peer": "sender", "do": "push", "address": "${serve.address}", "name": "half.bin", "size": 100000, "abort_after": 50000, "expect": {"aborted": true}},
+    {"peer": "receiver", "wait": "file_aborted", "match": {"name": "half.bin"}},
+
+    {"peer": "receiver", "do": "files", "expect": {"files": [{"name": "photo.jpg"}, {"name": "photo (1).jpg"}, {"name": "outside.txt"}]}},
+    {"peer": "receiver", "do": "stop_serve"},
+    {"peer": "sender", "do": "push", "address": "${serve.address}", "text": "x", "expect_error": "does not take files"}
+  ]
+}

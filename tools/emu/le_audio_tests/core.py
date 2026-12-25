@@ -1,13 +1,13 @@
 """BAP unicast cases: the stream set-ups KikuLink plans from the sink's PACS /
-ASCS (app/src/crates/le-audio/src/presets.rs), one per emu_le_audio_sink.py layout."""
+ASCS (crates/profiles/le-audio/src/presets.rs), one per emu_le_audio_sink.py layout."""
 
 import re
 
 from .case import MONO_TONES, Case
 
-# kikulink.log of the cis-refused cases: the CIG removed, then the error
+# bluecaster.log of the cis-refused cases: the CIG removed, then the error
 CIS_REFUSED = r'(?s)CIG 1 removed.*cannot stream: CIS 0x[0-9a-f]+ could not be established \(0x1e\)'
-# kikulink.log of the enable-rejected case: the CIG removed, then the error
+# bluecaster.log of the enable-rejected case: the CIG removed, then the error
 ENABLE_REJECTED = r'(?s)rejected \(response 0x0e.*CIG 1 removed.*cannot stream: .*rejected \(response 0x0e'
 
 CASES = [
@@ -77,13 +77,13 @@ CASES = [
          sink_args=['--withhold-completions', '1'], tones=None, tags=('cis-stalled',)),
 ]
 
-# kikulink.log at the end of a stream: each CIS's own counters
+# bluecaster.log at the end of a stream: each CIS's own counters
 CIS_SENT = re.compile(r'LE Audio: CIS 0x([0-9A-F]+): (\d+) SDUs sent, (\d+) completed, (\d+) late')
 
 # The emulator's PACS Sink Audio Locations per sink, in capture order
 # (le_audio/bap.py logs them)
 SINK_LOCATIONS = re.compile(r'LE Audio sink, locations 0x([0-9a-fA-F]+)')
-# kikulink_decode --le-audio: a CIS of a stream, its Audio_Channel_Allocation
+# bluecaster_decode --le-audio: a CIS of a stream, its Audio_Channel_Allocation
 # (Config Codec) and the capture (sink) it is in
 CIS_LINE = re.compile(r'^  CIS 0x([0-9A-F]+) +: ASE (\d+) on ACL 0x[0-9A-F]+, location\(s\) (\S+), '
                       r'.*, capture (\d+)$', re.M)
@@ -121,7 +121,7 @@ def check_locations(ctx):
 
 def check(case, ctx):
     failures = []
-    log = ctx['kikulink_log']
+    log = ctx['bluecaster_log']
     failures += check_locations(ctx)
     # Bumble's complaints about a command the emulated controller did not
     # answer (BTstack then waits for ever)
@@ -131,7 +131,7 @@ def check(case, ctx):
     if case.name == 'afh' and 'AFH host classification: avoid Wi-Fi' not in log:
         failures.append('KikuLink did not send the AFH host channel classification (--afh 6,11)')
     if case.name == 'two-cis-refused' and 'trying a preset that fits one CIS' not in log:
-        failures.append('kikulink.log: no "... trying a preset that fits one CIS"')
+        failures.append('bluecaster.log: no "... trying a preset that fits one CIS"')
     if 'Streaming LE Audio:' not in log:
         failures.append('KikuLink did not report "Streaming LE Audio"')
     # The stream must be torn down in order: Disable / Release / Remove CIG
@@ -160,10 +160,10 @@ def check_cis_counters(case, ctx):
     late), except where the case stalls one on purpose (cis-stalled: the
     other CIS plays the whole time, the stalled one is reported and the
     stream is not lost)"""
-    log = ctx['kikulink_log']
+    log = ctx['bluecaster_log']
     counters = [(h, int(sent), int(late)) for h, sent, _, late in CIS_SENT.findall(log)]
     if not counters:
-        return ['no per-CIS counters ("LE Audio: CIS 0x...: N SDUs sent") in kikulink.log']
+        return ['no per-CIS counters ("LE Audio: CIS 0x...: N SDUs sent") in bluecaster.log']
     failures = []
     if 'cis-stalled' in case.tags:
         sent = sorted(n for _, n, _ in counters)

@@ -1,550 +1,109 @@
 //! kikulink-core.exe: the resident KikuLink process (core service, tray, IPC
-//! for the UI). `--cli` runs the command line instead (same core, no tray
-//! and no IPC). A GUI-subsystem program: the resident process opens no
-//! console window; `--cli` attaches to the console it was started from.
-//! `--quit` asks a running core to exit (the installer uses it).
-//! `--resync` asks a running core to restart its A2DP stream (a shortcut
-//! key's target: headphones that grew their buffer drop the delay).
-//! `--headless` runs the core without a tray of its own: the session agent
-//! shows it (what a Windows service will host).
+//! for the UI). On Windows (windows/start.rs) it is the resident process, and
+//! `--cli` runs the command line instead (same core, no tray, and the IPC
+//! only with `--ipc`). On other systems (portable/start.rs) the resident
+//! process has no tray.
+//!
+//! A module declared for Windows alone below belongs to the tray, the
+//! session agent or the Windows service. What the other modules need of
+//! Windows is in `system`, or in a module with a twin in portable/.
 
 #![forbid(unsafe_code)]
 #![windows_subsystem = "windows"]
 
-mod agent;
-mod agent_shell;
 mod alerts;
 mod bundle;
 mod classic;
 mod cli;
+mod client;
 mod crashes;
+mod diagnostics;
+#[cfg_attr(not(windows), path = "portable/driver.rs")]
 mod driver;
 mod gaia;
 mod gatt;
 mod handover;
+#[cfg_attr(not(windows), path = "portable/headless.rs")]
 mod headless;
+#[cfg_attr(not(windows), path = "portable/hotkeys.rs")]
 mod hotkeys;
+mod idle_listen;
 mod logging;
+mod os;
 mod pairing;
 mod processes;
 mod quit;
-mod request;
-mod resident;
 mod resync;
 mod rfcomm;
+#[cfg_attr(not(windows), path = "portable/rules.rs")]
 mod rules;
+mod running;
+mod sampler;
 mod server;
-mod service_host;
-mod service_setup;
 mod settings_backup;
+#[cfg_attr(windows, path = "windows/start.rs")]
+#[cfg_attr(not(windows), path = "portable/start.rs")]
+mod start;
+// The parts for the tray, the start with the system and the service are
+// Windows' own
+#[cfg_attr(not(windows), allow(dead_code))]
 mod state;
-mod tray_image;
+mod stream_requests;
+#[cfg_attr(windows, path = "windows/system.rs")]
+#[cfg_attr(not(windows), path = "portable/system.rs")]
+mod system;
 mod uninstall;
+#[cfg_attr(not(windows), path = "portable/vb_cable.rs")]
 mod vb_cable;
 mod verify;
 mod worker;
 mod zip;
 
+#[cfg(windows)]
+mod agent;
+#[cfg(windows)]
+mod agent_shell;
+#[cfg(windows)]
+mod request;
+#[cfg(windows)]
+mod resident;
+#[cfg(windows)]
+mod service_host;
+#[cfg(windows)]
+mod service_setup;
+#[cfg(windows)]
+mod tray_image;
+
+use pipeline::path_thread;
+
 fn main() {
+    // What the core and the crates below it take from the system, before
+    // anything uses them (every mode of this program)
+    os::install();
     let args: Vec<String> = std::env::args().skip(1).collect();
-    // The keyboards and mice guard (win_sys::hid_guard), started by a core
-    // that passes their input to Windows: no logs, no settings, no window
-    if args.first().map(String::as_str) == Some(win_sys::hid_guard::GUARD_ARG) {
-        std::process::exit(win_sys::hid_guard::run(&args[1..]));
-    }
-    // The input helper (crate input-helper), started by a headless core or
-    // the service: no logs, no settings, no window
-    if args.first().map(String::as_str) == Some(input_helper::HELPER_ARG) {
-        std::process::exit(input_helper::helper::run(&args[1..]));
-    }
-    // The session agent (session_host::run_agent), started by hand or by a
-    // core with --session-agent: logs to that core, no settings, no window
-    if args.first().map(String::as_str) == Some(agent::AGENT_ARG) {
-        std::process::exit(agent::run(&args[1..]));
-    }
+    // The two processes for a second adapter run on a thread for audio paths:
+    // they may build one, and this thread has whatever stack the linker gave it.
+    //
     // The A2DP sink tool on a second adapter (developer mode), started by a
     // core: logs to its stderr, which that core writes into its own log
     if args.first().map(String::as_str) == Some(kikulink_core::sink_child::CHILD_ARG) {
         logging::init_child();
-        std::process::exit(kikulink_core::sink_child::run_child(&args[1..]));
+        std::process::exit(path_thread::run("sink-host", || kikulink_core::sink_child::run_child(&args[1..])));
     }
     // An Auracast broadcast's assistants on a second adapter (developer
     // mode), started by a core: logs to its stderr, as the sink tool's
     if args.first().map(String::as_str) == Some(kikulink_core::assist_child::CHILD_ARG) {
         logging::init_child();
-        std::process::exit(kikulink_core::assist_child::run_child(&args[1..]));
+        std::process::exit(path_thread::run("assist-host", || kikulink_core::assist_child::run_child(&args[1..])));
     }
-    // Service mode's elevated helper: one request to the service, then
-    // exit; neither logs nor the settings folder
-    if args.first().map(String::as_str) == Some(request::REQUEST_ARG) {
-        std::process::exit(request::run(&args));
-    }
-    // The Windows service (`--service`, started by the service control
-    // manager: the headless core in service mode), and creating or
-    // removing it (`--install-service`, `--uninstall-service`)
-    if let Some(code) = service_host::dispatch(&args) {
-        std::process::exit(code);
-    }
-    if args.first().map(String::as_str) == Some(uninstall::UNINSTALL_CLEAN_ARG) {
-        std::process::exit(uninstall::run(&args[1..]));
-    }
-    // Secondary multi-adapter audio worker process
-    if args.first().map(String::as_str) == Some(worker::STREAM_WORKER_ARG) {
-        std::process::exit(worker::run_worker(&args[1..]));
-    }
-    if args.iter().any(|a| a == "--quit") {
-        // Neither logs nor the settings folder: only the running core's
-        win_sys::console::attach_parent();
-        std::process::exit(quit::run());
-    }
-    if args.iter().any(|a| a == "--resync") {
-        // As --quit: the running core logs it
-        win_sys::console::attach_parent();
-        std::process::exit(resync::run());
-    }
-    let cli_mode = args.iter().any(|a| a == "--cli");
-    if cli_mode {
-        win_sys::console::attach_parent();
-    }
-    // The command line logs to the console only; the resident process to
-    // daily files in the settings folder. The folder of 2.0.x is moved only
-    // once no 2.0.x core or v1 writes to it any more (resident::run stops
-    // them, then calls config_dir again)
-    kikulink_core::paths::set_old_app_check(old_app_runs);
-    // Service mode (`--headless --service-data <dir>`): the data root is
-    // that folder, before anything reads a path
-    if args.iter().any(|a| a == headless::HEADLESS_ARG)
-        && let Some(code) = headless::enter_service_mode(&args)
-    {
-        std::process::exit(code);
-    }
-    let config = kikulink_core::paths::config_dir();
-    // Developer mode's logging from the first line (the settings are read
-    // again, with their log lines, when the service starts)
-    let dev = if cli_mode { Default::default() } else { kikulink_core::settings::Settings::load(&config).log() };
-    let log = logging::init(&logging::LogOptions {
-        dir: (!cli_mode).then(|| kikulink_core::paths::log_dir(&config)),
-        console: cli_mode,
-        crash_dir: Some(kikulink_core::paths::crash_dir(&config)),
-        dev,
-        agent: false,
-    });
-    if let Some(note) = kikulink_core::paths::take_folder_note() {
-        tracing::info!("{note}");
-    }
-    // The driver packages tell unlisted adapters' chips and every adapter's
-    // driver facts: read from the start, on their own thread (the first
-    // read after Windows started takes a while; the kept list of the
-    // store's USB INFs shortens it while the store is unchanged)
-    if !cli_mode {
-        bt_host::driver_package::set_kept_file(kikulink_core::paths::driver_packages_file(&config));
-        bt_host::driver_package::start_reading();
-    }
-    let code = if cli_mode {
-        cli::run(&args)
-    } else if args.iter().any(|a| a == headless::HEADLESS_ARG) {
-        headless::run(&args)
-    } else {
-        resident::run(&args)
-    };
-    // process::exit skips destructors: flush the log first
-    drop(log);
-    std::process::exit(code);
-}
-/// A 2.0.x core or v1 runs (paths::set_old_app_check). Not when a core of
-/// this version runs already: it holds their mutexes itself, and has dealt
-/// with their folder.
-fn old_app_runs() -> bool {
-    use win_sys::single_instance::{V1_MUTEX_NAME, is_held};
-    !is_held(&ipc::core_mutex_name()) && (is_held(&ipc::old_core_mutex_name()) || is_held(V1_MUTEX_NAME))
-}
-
-fn core_state(s: ipc::StreamState) -> kikulink_core::StreamState {
-    use kikulink_core::StreamState as S;
-    match s {
-        ipc::StreamState::Idle => S::Idle,
-        ipc::StreamState::Connecting => S::Connecting,
-        ipc::StreamState::Streaming => S::Streaming,
-        ipc::StreamState::Reconnecting => S::Reconnecting,
-        ipc::StreamState::Error => S::Error,
-    }
-}
-
-/// The connection flow for the diagnostics view (diag.flow)
-pub(crate) fn flow_view(state: &state::CoreState) -> ipc::FlowView {
-    let flow = logging::hub().flow();
-    let now = state.with_snapshot(|s| core_state(s.stream.state));
-    flow_view_of(&flow, now, state.rates())
-}
-
-fn flow_view_of(
-    flow: &kikulink_core::diag::ConnectionFlow,
-    now: kikulink_core::StreamState,
-    rates: Option<kikulink_core::diag::AudioRates>,
-) -> ipc::FlowView {
-    let sess = flow.session();
-    let steps = flow
-        .rows(Some(now), rates)
-        .into_iter()
-        .map(|r| ipc::FlowStepView {
-            step: r.step.key().trim_start_matches("dbgc.step.").into(),
-            status: r.status.key().trim_start_matches("dbgc.status.").into(),
-            elapsed_ms: r.elapsed_ms,
-            detail: r.detail,
-            detail_msg: r.detail_msg.map(|m| ipc::Msg { key: m.key.into(), args: m.args }),
-            seq: (r.seq != 0).then_some(r.seq),
-            time_ms: r.time_ms,
-        })
-        .collect();
-    ipc::FlowView {
-        session: sess.id,
-        first_seq: (sess.id != 0).then_some(sess.first_seq),
-        start_ms: sess.start_ms,
-        stop_ms: sess.stop_ms,
-        reconnects: sess.reconnects,
-        steps,
-    }
-}
-
-/// The codec details back in the core's types (the same fields)
-fn core_codec_details(d: ipc::CodecDetails) -> kikulink_core::CodecDetails {
-    kikulink_core::CodecDetails {
-        mtu: d.mtu,
-        rtp: d.rtp,
-        media_header: d.media_header,
-        frame_samples: d.frame_samples,
-        frame_bytes: d.frame_bytes,
-        frames_per_packet: d.frames_per_packet,
-        sbc: d.sbc.map(|s| kikulink_core::SbcDetails {
-            channel_mode: s.channel_mode,
-            blocks: s.blocks,
-            subbands: s.subbands,
-            allocation: s.allocation,
-            bitpool: s.bitpool,
-            config_bitpool: s.config_bitpool,
-            abr_bitpool: s.abr_bitpool,
-            device: s.device.map(|c| kikulink_core::SbcDeviceCaps {
-                sample_rates: c.sample_rates,
-                channel_modes: c.channel_modes,
-                blocks: c.blocks,
-                subbands: c.subbands,
-                allocations: c.allocations,
-                min_bitpool: c.min_bitpool,
-                max_bitpool: c.max_bitpool,
-            }),
-        }),
-        aac: d.aac.map(|a| kikulink_core::AacDetails {
-            object_type: a.object_type,
-            bit_rate: a.bit_rate,
-            device: a.device.map(|c| kikulink_core::AacDeviceCaps {
-                object_types: c.object_types,
-                sample_rates: c.sample_rates,
-                channels: c.channels,
-                max_bitrate: c.max_bitrate,
-                vbr: c.vbr,
-            }),
-        }),
-        device: d.device.map(|c| kikulink_core::CodecDeviceCaps {
-            codec: c.codec,
-            sample_rates: c.sample_rates,
-            bit_depths: c.bit_depths,
-            max_bitrate: c.max_bitrate,
-            lhdcv5_low_latency: c.lhdcv5_low_latency,
-        }),
-        aptx_adaptive: d
-            .aptx_adaptive
-            .map(|a| kikulink_core::AptxAdaptiveDetails { r2: a.r2, source_timed: a.source_timed }),
-    }
-}
-
-/// The PC around the adapter KikuLink uses (the [Environment] section),
-/// read now: Copy Diagnostics, the bundle and reports ask for it, never the
-/// window's refresh
-pub(crate) fn environment(state: &state::CoreState) -> kikulink_core::environment::Report {
-    let (_, s) = state.snapshot();
-    let settings = state.service.settings();
-    let winusb: Vec<&ipc::AdapterInfo> = s.adapter.adapters.iter().filter(|a| a.driver.usable()).collect();
-    // The adapter the stack has open, else the one it would open
-    let chosen = settings.adapter_id.trim();
-    let in_use = s
-        .adapter
-        .active_instance
-        .clone()
-        .or_else(|| winusb.iter().find(|a| a.instance_id.eq_ignore_ascii_case(chosen)).map(|a| a.instance_id.clone()))
-        .or_else(|| winusb.first().map(|a| a.instance_id.clone()));
-    kikulink_core::environment::gather(&kikulink_core::environment::Context {
-        in_use,
-        filter: settings.adapter_filter_on(),
-        service: kikulink_core::paths::service_mode(),
-    })
-}
-
-/// The diagnostic info with the facts a report is prefilled with (diag.info)
-pub(crate) fn diag_info(state: &state::CoreState, mask: bool) -> ipc::DiagInfo {
-    let env = environment(state);
-    ipc::DiagInfo { text: diag_text(state, mask, &env), facts: Some(env.facts()) }
-}
-
-/// The text of "copy diagnostic info", with `env`'s section
-pub(crate) fn diag_text(state: &state::CoreState, mask: bool, env: &kikulink_core::environment::Report) -> String {
-    use kikulink_core::diag;
-    let (_, s) = state.snapshot();
-    let hub = logging::hub();
-    let flow = hub.flow();
-    let lines = hub.recent();
-    let log: Vec<_> = lines.iter().map(logging::entry).collect();
-    // The driver packages: a read that has not finished in a few seconds
-    // (the first after Windows started) leaves them out
-    let packages = bt_host::driver_package::this_pc_within(std::time::Duration::from_secs(5));
-    // One block per adapter: its driver facts, state and firmware, with
-    // what the adapter list and the environment read of it
-    let adapters: Vec<String> = kikulink_core::adapter::adapters(false, state.service.settings().adapter_filter_on())
-        .iter()
-        .map(|a| {
-            let id = a.device.instance_id.as_str();
-            let info = s.adapter.adapters.iter().find(|i| i.instance_id.eq_ignore_ascii_case(id));
-            let radio = env.radios.usb.iter().find(|r| r.instance_id.eq_ignore_ascii_case(id));
-            diag::adapter_block(a, packages.as_deref(), info, radio)
-        })
-        .collect();
-    let settings = state.service.settings();
-    let profile = s
-        .active_profile
-        .as_ref()
-        .and_then(|n| kikulink_core::profiles::load(&state.config_dir()).into_iter().find(|p| &p.name == n));
-    let stream_state = core_state(s.stream.state);
-    let info = s.stream.info.as_ref().map(|i| kikulink_core::StreamInfo {
-        codec: i.codec.clone(),
-        bitrate_kbps: i.bitrate_kbps,
-        sample_rate: i.sample_rate,
-        channels: i.channels,
-        bits: i.bits,
-        source_sample_rate: i.source_sample_rate,
-        source_channels: i.source_channels,
-        source_bits: i.source_bits,
-        requested_codec: i.requested_codec.clone(),
-        requested_in_use: i.requested_in_use,
-        abr: i.abr,
-        bitrate_capped: i.bitrate_capped,
-        hi_res_set: i.hi_res_set,
-        low_latency: i.low_latency,
-        source: core_source(i.source.as_ref()),
-        details: i.details.clone().map(|d| Box::new(core_codec_details(*d))),
-    });
-    let firmware = bt_host::loaded_firmware().summary();
-    // LE Audio (experimental) of the running stack: stream, ISO counters,
-    // devices with their TMAP / GMAP roles
-    let le_audio = state.service.host().filter(|_| state.service.le_audio_active()).map(|h| {
-        let stream = state.service.le_stream().map(|d| d.summary);
-        diag::LeAudioDiag { stats: stream.is_some().then(|| h.le_stream_stats()), stream, devices: h.le_devices() }
-    });
-    let stats = state.service.stats();
-    let capture = state.service.capture();
-    let capture_path = capture.path();
-    let adapter_addresses = adapter_addresses(&s.adapter.adapters);
-    let environment = env.section();
-    diag::diag_text(&diag::DiagInput {
-        env: diag::Environment::current(),
-        settings: &settings,
-        state: stream_state,
-        adapters: &adapters,
-        firmware: firmware.as_deref(),
-        profile: profile.as_ref(),
-        stream: info.as_ref(),
-        stats: Some(&stats),
-        hci_capture: capture_path.as_deref().map(|p| (p, capture.bytes_written())),
-        flow: &flow,
-        rates: state.rates(),
-        log: &log,
-        clock: hub.clock(),
-        mask,
-        adapter_addresses: &adapter_addresses,
-        le_audio: le_audio.as_ref(),
-        logging: Some(&logging_line(&state.config_dir())),
-        clients: &server::clients(),
-        environment: Some(&environment),
-    })
+    std::process::exit(start::run(&args));
 }
 
 /// The saved devices' names, for the HCI capture to mask wherever they
 /// appear (it learns the others from the packets that name a device)
-pub(crate) fn know_saved_names(capture: &bt_host::HciCapture, config: &std::path::Path) {
+pub(crate) fn know_saved_names(capture: &bt_hci::capture::HciCapture, config: &std::path::Path) {
     let profiles = kikulink_core::profiles::load(config);
     let devices = kikulink_core::devices::load(config).into_iter().chain(kikulink_core::devices::load_le(config));
     let names: Vec<String> = profiles.into_iter().map(|p| p.device_name).chain(devices.map(|d| d.name)).collect();
     capture.know_names(names.iter().map(String::as_str));
-}
-
-/// The adapters' own addresses, as remembered (`<adapter>` in masked text)
-pub(crate) fn adapter_addresses(adapters: &[ipc::AdapterInfo]) -> Vec<String> {
-    adapters.iter().filter_map(|a| a.address.clone()).collect()
-}
-
-/// "Logging" of the diagnostic info: verbose logging, and the crash
-/// reports and flight recorder files a diagnostic bundle would include
-fn logging_line(config: &std::path::Path) -> String {
-    use kikulink_core::paths;
-    let count = |dir: std::path::PathBuf, ext: &str| {
-        std::fs::read_dir(dir)
-            .map_or(0, |d| d.flatten().filter(|e| e.path().extension().is_some_and(|x| x == ext)).count())
-    };
-    let verbose = match logging::verbose() {
-        Some(v) => {
-            format!("verbose ({:?}, {} min left)", v.level, v.until_ms.saturating_sub(logging::unix_ms()) / 60_000)
-        }
-        None => "normal".into(),
-    };
-    let always = match logging::always_verbose() {
-        Some(l) => format!(", always {l:?} (developer mode)"),
-        None => String::new(),
-    };
-    let capped = if logging::file_capped() { " (today's file is full: debug lines stopped)" } else { "" };
-    format!(
-        "{verbose}{always}{capped}; {} crash report(s); {} HCI flight recording(s)",
-        count(paths::crash_dir(config), "txt"),
-        count(paths::recorder_dir(config), "pklg")
-    )
-}
-
-/// The protocol's source back to the core's (for diag_text)
-fn core_source(s: Option<&ipc::SourceInfo>) -> kikulink_core::SourceInfo {
-    let kind = match s.map(|s| s.kind.as_str()) {
-        Some("virtual") => "virtual",
-        Some("output") => "output",
-        Some("app") => "app",
-        Some("tone") => "tone",
-        _ => "loopback",
-    };
-    kikulink_core::SourceInfo {
-        kind,
-        name: s.map(|s| s.name.clone()).unwrap_or_default(),
-        waiting: s.is_some_and(|s| s.waiting),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use kikulink_core::diag::{AudioRates, ConnectionFlow};
-    use tracing::Level;
-
-    fn streaming_flow() -> ConnectionFlow {
-        let mut f = ConnectionFlow::new();
-        let lines = [
-            (100, "kikulink_core::stream", "stream: device AA:BB:CC:DD:EE:FF codec None"),
-            (200, "bt_host", "connecting to AA:BB:CC:DD:EE:FF"),
-            (300, "bt_host::app", "signaling connection established (cid 0x0041)"),
-            (400, "kikulink_core::service", "state Streaming: Streaming"),
-        ];
-        for (t, target, m) in lines {
-            f.feed(t, target, Level::INFO, m);
-        }
-        f
-    }
-
-    #[test]
-    fn flow_steps_name_their_lines() {
-        let v = flow_view_of(&streaming_flow(), kikulink_core::StreamState::Streaming, None);
-        assert_eq!((v.session, v.first_seq), (1, Some(1)));
-        let connect = v.steps.iter().find(|s| s.step == "connect").unwrap();
-        assert_eq!((connect.seq, connect.time_ms, connect.elapsed_ms), (Some(3), Some(300), Some(200)));
-        let pending = v.steps.iter().find(|s| s.step == "encoder").unwrap();
-        assert_eq!((pending.seq, pending.time_ms), (None, None));
-        let empty = flow_view_of(&ConnectionFlow::new(), kikulink_core::StreamState::Idle, None);
-        assert_eq!(empty.first_seq, None);
-    }
-
-    #[test]
-    fn audio_rates_reach_the_audio_step() {
-        // The Audio step only reports live rates once it finished
-        let mut f = streaming_flow();
-        f.feed(500, "bt_host::app", Level::INFO, "streaming started");
-        f.feed(600, "audio_capture", Level::INFO, "audio capture started: 48000 Hz");
-        let idle = AudioRates::default();
-        let stalled = AudioRates { packets_per_second: 0.0, kbps: 0.0, capture_frames_per_second: 48000.0 };
-        let live = AudioRates { packets_per_second: 120.0, kbps: 990.0, capture_frames_per_second: 48000.0 };
-        for (rates, key) in [(idle, "dbgc.audio_idle"), (stalled, "dbgc.audio_stalled"), (live, "dbgc.audio_live")] {
-            let v = flow_view_of(&f, kikulink_core::StreamState::Streaming, Some(rates));
-            let audio = v.steps.iter().find(|s| s.step == "audio").unwrap();
-            assert_eq!(audio.detail_msg.as_ref().map(|m| m.key.as_str()), Some(key));
-        }
-        // Without rates the log's detail stays
-        let v = flow_view_of(&f, kikulink_core::StreamState::Streaming, None);
-        let audio = v.steps.iter().find(|s| s.step == "audio").unwrap();
-        assert!(audio.detail_msg.is_none());
-    }
-
-    #[test]
-    fn firmware_status_per_adapter() {
-        let a = ipc::AdapterInfo {
-            instance_id: String::new(),
-            vid: 0x2357,
-            pid: 0x0604,
-            display_name: "RTL8761BU".into(),
-            device_name: String::new(),
-            vendor: "Realtek".into(),
-            driver: ipc::DriverKind::Winusb,
-            driver_service: "WinUSB".into(),
-            realtek_chip: Some("RTL8761BU".into()),
-            firmware_present: Some(false),
-            firmware_files: vec!["rtl8761bu_fw.bin".into(), "rtl8761bu_config.bin".into()],
-            firmware_invalid: None,
-            firmware_download: true,
-            firmware_from_driver: false,
-            firmware_driver: false,
-            vendor_note: None,
-            restart_needed: false,
-            le_audio: None,
-            address: None,
-            bt_version: None,
-            windows_name: None,
-            driver_firmware: None,
-            windows_paired_hid: 0,
-            windows_paired_audio: 0,
-            problem_code: None,
-            health: None,
-            driver_packages: None,
-            firmware_source: None,
-        };
-        let csr = ipc::AdapterInfo { display_name: "CSR8510".into(), firmware_present: None, ..a.clone() };
-        let intel = ipc::AdapterInfo {
-            display_name: "Intel".into(),
-            firmware_present: None,
-            vendor_note: Some(ipc::Msg::new("firmware.vendor_intel")),
-            ..a.clone()
-        };
-        let page = ipc::AdapterInfo { firmware_invalid: Some("rtl8761bu_fw.bin".into()), ..a.clone() };
-        let mediatek = ipc::AdapterInfo {
-            display_name: "MT7925".into(),
-            firmware_present: None,
-            vendor_note: Some(ipc::Msg::new("firmware.vendor_mediatek")),
-            firmware_source: Some(ipc::FirmwareSource {
-                available: true,
-                summary: "driver BT_RAM_CODE_MT7925_1_1_hdr.bin (mtkbtfilterx.inf 26.40.3.69)".into(),
-                ..ipc::FirmwareSource::default()
-            }),
-            ..a.clone()
-        };
-        let status = kikulink_core::diag::firmware_status;
-        assert_eq!(
-            status(&mediatek),
-            "loaded at start (vendor's driver or firmware folder); found before the start: driver \
-             BT_RAM_CODE_MT7925_1_1_hdr.bin (mtkbtfilterx.inf 26.40.3.69)"
-        );
-        assert_eq!(status(&a), "MISSING (rtl8761bu_fw.bin, rtl8761bu_config.bin)");
-        assert_eq!(status(&csr), "none needed");
-        assert_eq!(
-            status(&page),
-            "INVALID: rtl8761bu_fw.bin is not a valid file (rtl8761bu_fw.bin, rtl8761bu_config.bin)"
-        );
-        assert_eq!(status(&intel), "loaded at start when needed (firmware folder or Intel's driver)");
-    }
-
-    #[test]
-    fn sources_go_back_to_the_core() {
-        let s = ipc::SourceInfo { kind: "app".into(), name: "x.exe".into(), waiting: true };
-        let c = core_source(Some(&s));
-        assert_eq!((c.kind, c.name.as_str(), c.waiting), ("app", "x.exe", true));
-        assert_eq!(core_source(None).kind, "loopback");
-    }
 }

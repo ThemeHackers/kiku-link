@@ -12,17 +12,32 @@ KikuLink 直接驅動藍牙介面卡（WinUSB）。因此 KikuLink 必須完成�
 | 廠商 | 已支援 | 尚未在實際硬體上測試 | 尚無載入程式 |
 |:--|:--|:--|:--|
 | Intel、Broadcom、CSR | 全部 | | |
-| Realtek | 其他全部 | | RTL8922D |
-| MediaTek | MT7925、MT7921 | MT7927、MT7922、MT7902、MT7663 | 其他（較舊的）MediaTek 晶片 |
-| Qualcomm | | QCA61x4、QCA9377、WCN6855、WCN785x、AR30xx | QCA6290 |
+| Realtek | 其他全部 | RTL8852BD、RTL8852BT | RTL8922D |
+| MediaTek | MT7925、MT7922、MT7921 | MT7927、MT7920、MT7902、MT7663 | MT7935，以及 MT7630、MT7650 等較舊的晶片 |
+| Qualcomm | WCN785x（FastConnect 7800） | QCA61x4、QCA9377、WCN6855、AR30xx | QCA6290 |
+| Barrot | Bluetooth 5.3 到 6.0 接收器 | 33FA:0013、33FA:0014 | |
+| Marvell、Actions | | 88W8897、ATS2851 | |
 
-「尚未在實際硬體上測試」的晶片已有載入程式，但還沒有人在實際的介面卡上試過。
+CSR、Barrot 與 Actions 晶片直接從 ROM 執行，因此不需要載入程式。Marvell 晶片的韌體由 Wi-Fi 驅動程式載入。
 
-沒有載入程式的晶片目前還無法使用，因為還沒有人為它們撰寫。若要支援其他 MediaTek 晶片，請從 `app/src/crates/bt-host/src/mediatek.rs` 中的 MT79xx 載入程式著手。
+若要支援其他 MediaTek 晶片，請從 `crates/transport/bt-chips/src/mediatek.rs` 中的 MT79xx 載入程式著手。
 
-本頁說明如何加入載入程式。
+### Linux 上的 Realtek 晶片 {#realtek-chips-on-linux}
 
-- 您需要一張採用該晶片的介面卡。維護者手上沒有這些介面卡。
+在 Linux 上，BlueCaster 會用另一個載入程式（`bt-chips` 中的 `realtek_common`）載入 Realtek 韌體。這個載入程式尚未在實際的介面卡上測試過。
+
+| | Realtek 晶片 |
+|:--|:--|
+| 已有載入程式 | RTL8723B、RTL8723D、RTL8761A、RTL8761B、RTL8821A、RTL8821C、RTL8822B、RTL8822C、RTL8851B、RTL8852A、RTL8852B、RTL8852BT、RTL8852C、RTL8922A |
+| 尚無載入程式 | RTL8723A、RTL8723F、RTL8725A、RTL8821D、RTL8822E、RTL8851A、RTL8922D |
+
+大多數發行版都在 `/lib/firmware/rtl_bt` 內附韌體檔案。如果您的發行版沒有，請把 linux-firmware 的 `rtl_bt/` 資料夾中的檔案複製到 `~/.config/bluecaster/firmware`。TP-Link UB500 需要 `rtl8761bu_fw.bin` 與 `rtl8761bu_config.bin`。
+
+如果檔名結尾是 `.zst` 或 `.xz`，請把檔案解壓縮到 `~/.config/bluecaster/firmware`。
+
+### 加入載入程式 {#adding-a-loader}
+
+- 您需要一張採用目標晶片的介面卡。維護者手上沒有這些介面卡。
 - 即使不寫程式，您也能幫忙：步驟 1 與 2 可以產生貢獻者所需的回報。
 
 {: .note }
@@ -36,13 +51,13 @@ KikuLink 直接驅動藍牙介面卡（WinUSB）。因此 KikuLink 必須完成�
 
 ---
 
-## 需要準備的東西
+## 需要準備的東西 {#what-you-need}
 
 - 該介面卡，插在 Windows 10 / 11 電腦上
 - KikuLink 3.0 或更新版本（以下步驟只需要應用程式本身）
 - 若要撰寫載入程式：依照 [建置](building) 準備的建置環境，以及用來記錄 Windows 驅動程式動作的 [USBPcap](https://desowin.org/usbpcap/) 與 [Wireshark](https://www.wireshark.org/)
 
-## 步驟 1：將介面卡交給 KikuLink
+## 步驟 1：將介面卡交給 KikuLink {#step-1-give-the-adapter-to-bluecaster}
 
 1. **設定 > 進階 > 開發人員模式**：開啟
 2. **介面卡**：在該介面卡的卡片上按 **替換為 WinUSB 驅動程式**（Windows 會要求系統管理員權限）。對於 KikuLink 尚無法使用的晶片，這個按鈕只有在開發人員模式下才能使用。
@@ -51,15 +66,12 @@ KikuLink 直接驅動藍牙介面卡（WinUSB）。因此 KikuLink 必須完成�
 {: .warning }
 介面卡使用 WinUSB 期間，Windows 本身的藍牙無法使用這張介面卡。如果筆電唯一的藍牙就是這顆晶片，透過 Windows 連線的鍵盤、滑鼠與耳機都會停止運作。若要恢復，請在同一張卡片上按 **還原原始驅動程式**。
 
-## 步驟 2：讀取晶片的回應（晶片探測）
+## 步驟 2：讀取晶片的回應（晶片探測） {#step-2-read-what-the-chip-says-chip-probe}
 
-晶片探測會把晶片回報的自身資訊存成一份報告。
+1. 在介面卡卡片的 **韌體** 區段按 **讀取晶片資訊**。探測執行期間，藍牙堆疊會短暫停止。
+2. 檔案總管會開啟報告：設定資料夾（`%APPDATA%\BlueCaster`）內 `logs\probe\` 中的 `probe-<date>_<time>.json`。最多保留最新的 10 份。
 
-1. 在介面卡卡片的 **韌體** 區段按 **讀取晶片資訊**。
-2. 探測執行期間，藍牙堆疊會短暫停止。
-3. 檔案總管會開啟報告：設定資料夾（`%APPDATA%\KikuLink`）內 `logs\probe\` 中的 `probe-<date>_<time>.json`。最多保留最新的 10 份。
-
-### 探測讀取的內容
+### 探測讀取的內容 {#what-the-probe-reads}
 
 探測只會讀取資料。探測不會傳送 HCI Reset，也不會傳送任何廠商命令。
 
@@ -78,7 +90,7 @@ KikuLink 直接驅動藍牙介面卡（WinUSB）。因此 KikuLink 必須完成�
 - 晶片主動送出的任何事件
 - 每個沒有回應的請求。載入韌體前完全不回應的晶片，本身就是一項發現。
 
-### 從命令列執行
+### 從命令列執行 {#from-the-command-line}
 
 請指定介面卡的 VID:PID 或執行個體 ID（顯示在介面卡卡片上）：
 
@@ -88,20 +100,19 @@ KikuLink 直接驅動藍牙介面卡（WinUSB）。因此 KikuLink 必須完成�
 
 請先從系統匣結束 KikuLink。同一時間只有一個程式能使用介面卡。
 
-### 傳送回報
+### 傳送回報 {#sending-a-report}
 
-按下 **讀取晶片資訊** 後，介面卡卡片會顯示讀取到的內容，以及 **在 GitHub 回報** 按鈕。
+按下 **讀取晶片資訊** 後，介面卡卡片會顯示讀取到的內容，以及 **在 GitHub 上回報** 按鈕。
 
-1. 按 **在 GitHub 回報**。這會開啟新的 issue，並預先填入版本、介面卡、摘要、您的 Windows 組建以及報告內容。
+1. 按 **在 GitHub 上回報**。這會開啟新的 issue，並預先填入版本、介面卡、摘要、您的 Windows 組建以及報告內容。
 2. 補充說明介面卡的來源。筆電內建的介面卡請註明筆電型號。
 
 如果報告太長，無法填入 issue，**Probe report** 欄位會保持空白，檔案總管則會顯示報告檔案。請將檔案拖曳到這個欄位；沒有這個檔案，GitHub 不會建立 issue。
 
-- 報告存放在 `%APPDATA%\KikuLink\logs\probe`。檔名日期最新的就是最新的報告。
 - 報告包含介面卡的藍牙位址與名稱。報告不含任何與您耳機有關的資訊。
 - 開啟 HCI 擷取的 **診斷套件**（**診斷** 畫面）也會在 `probe/` 下附上探測報告。
 
-## 步驟 3：記錄 Windows 驅動程式的動作
+## 步驟 3：記錄 Windows 驅動程式的動作 {#step-3-record-what-windows-driver-does}
 
 探測只能看出晶片目前的狀態，看不出如何改變這個狀態。廠商的 Windows 驅動程式知道該怎麼做。只要記錄一次驅動程式的動作，載入程式就能重複相同的步驟。
 
@@ -114,7 +125,7 @@ KikuLink 直接驅動藍牙介面卡（WinUSB）。因此 KikuLink 必須完成�
 4. 介面卡出現在 Windows 的藍牙設定後，停止擷取。
 5. 在最前面的幾個封包中找到介面卡的裝置描述元（VID:PID）。以介面卡的位址篩選（`usb.bus_id == <bus> && usb.device_address == <address>`），然後儲存擷取檔。
 
-### 要檢查的內容
+### 要檢查的內容 {#what-to-look-for}
 
 請依序檢查：
 
@@ -140,17 +151,17 @@ KikuLink 直接驅動藍牙介面卡（WinUSB）。因此 KikuLink 必須完成�
 - 沒有該介面卡的人也能撰寫指令碼，再交給擁有介面卡的人執行。
 - 結果會以報告的形式傳回，不需要重新建置。
 
-### 執行指令碼
+### 執行指令碼 {#running-a-script}
 
 1. 在開發人員模式下，開啟 **工具 > 選擇工具**，並開啟 **晶片工具與不支援的介面卡**。接著開啟 **工具 > 晶片**。
 2. 選擇介面卡（使用 WinUSB）。
 3. 輸入指令碼或開啟檔案。
-4. 按 **執行**。每一行的回應會顯示在下方。
+4. 按 **執行**。
 5. **顯示報告** 會開啟 `logs\probe\` 中的 `script-<date>_<time>.json`。報告中也包含指令碼。
 
 從命令列執行：`kikulink-core --cli -u <adapter> --script <file>`。
 
-### 指令碼的各行
+### 指令碼的各行 {#script-lines}
 
 ```text
 # 每行一個請求；數字為十六進位（0x 可省略），wait、timeout= 與 chunk= 除外
@@ -174,41 +185,57 @@ upload-bulk patch.bin fc09 01      # 同上，但走 bulk OUT 管道
 - 指令碼會在第一個失敗的行（沒有回應、發生錯誤、找不到檔案）停止，並指出是哪一行。
 - 沒有對應任何一行的事件，也會保留在報告中。
 
-### 安全性
+### 安全性 {#safety}
 
 - **直接執行**：只有已知為唯讀的請求。包括標準 HCI 讀取（資訊參數與狀態參數、Read Local Name、LE 讀取）、標準 USB 描述元請求、`wait`、`expect` 與 `bootloader`。
 - **經您允許才執行**：含有其他任何一行的指令碼。請在這些行的清單下方按 **允許執行**，命令列則使用 `--allow-writes`。
-- **一律不執行**：可能寫入晶片斷電後仍會保留之記憶體的廠商命令，無論您是否允許。這些命令列在 `app/src/crates/bt-host/src/chips.rs` 的 `denied_opcodes` 中（目前為 CSR 的 BCCMD）。
+- **一律不執行**：可能寫入晶片斷電後仍會保留之記憶體的廠商命令，無論您是否允許。這些命令列在 `crates/transport/bt-chips/src/chips.rs` 的 `denied_opcodes` 中（目前為 CSR 的 BCCMD）。
 - bootloader 模式從一開始就是開啟的，因此執行後關閉介面卡時不會傳送 HCI Reset。
 - 載入到晶片 RAM 的韌體，在重新插拔後就會消失。
 
-## 步驟 4：撰寫載入程式
+## 步驟 4：撰寫載入程式 {#step-4-write-the-loader}
 
-從這裡開始，路徑都是相對於儲存庫根目錄。相關的 crate 有三個：
+從這裡開始，路徑都是相對於儲存庫根目錄。相關的 crate 如下：
 
 | Crate（套件） | 資料夾 | 內容 |
 |:--|:--|:--|
-| `bt-host` | `app/src/crates/bt-host` | 藍牙主機：載入程式、探測、晶片偵測 |
-| `kikulink-core`（程式庫） | `app/src/crates/core` | 設定與介面卡：決定執行哪個載入程式 |
-| `kikulink-core-exe` | `app/src/core` | 服務執行檔（`kikulink-core.exe`）：處理視窗的請求、介面卡說明 |
+| `bt-chips` | `crates/transport/bt-chips` | 晶片準備：載入程式、探測、晶片偵測 |
+| `bt-config` | `crates/stack/bt-config` | `HostConfig`，用來告訴協定堆疊要執行哪個載入程式 |
+| `bt-host` | `crates/stack/bt-host` | Windows 上的藍牙主機（BTstack）：在協定堆疊的執行緒上執行載入程式 |
+| `bt-stack-host` | `crates/stack/bt-stack-host` | Linux 與 macOS 上的藍牙主機（KikuLink 自有的協定堆疊）：執行相同的載入程式 |
+| `kikulink-core`（程式庫） | `crates/app/core` | 設定與介面卡：決定執行哪個載入程式 |
+| `kikulink-core-exe` | `app/src/core` | 核心程式（`kikulink-core.exe`）：處理視窗的請求、介面卡說明 |
 
 後兩者的名稱中都有「core」。`cargo -p` 使用的是上表中的套件名稱。
 
 載入程式是一個本身不做 I/O 的狀態機：
 
-- 載入程式接收控制器的事件、自己發出的 USB 請求的結果，以及自己的計時器。
-- 載入程式傳回 **動作**，交由應用程式執行。
-- 因此不需要晶片也能測試載入程式，USB 與執行緒的細節也不會混入其中。
+```mermaid
+sequenceDiagram
+    participant L as 載入程式
+    participant A as 應用程式
+    participant C as 晶片
+    A->>L: start()
+    loop 直到 Done
+        L-->>A: 動作<br>（Command、UsbControl、Timer）
+        A->>C: HCI 命令或 USB 請求
+        C-->>A: 事件或 USB 結果
+        A->>L: on_event / on_control / on_timeout
+    end
+    L-->>A: Done (Ok / Err)
+```
 
-1. 將 `app/src/crates/bt-host/src/bringup/sample.rs` 複製為 `app/src/crates/bt-host/src/<vendor>.rs`（例如 `mediatek.rs`）。這個範例是一個虛構晶片的完整載入程式，附有測試。
-2. 在 `app/src/crates/bt-host/src/lib.rs` 中加入 `pub mod <vendor>;`，並與其他模組依字母順序排列。
-3. 保留名稱：型別為 `Loader`（以 `<vendor>::Loader` 使用），`vendor()` 傳回廠商名稱。比照範例，將測試保留在同一個檔案中。
+因此不需要晶片也能測試載入程式，USB 與執行緒的細節也不會混入其中。
+
+1. 將 `crates/transport/bt-chips/src/bringup/sample.rs` 複製為 `crates/transport/bt-chips/src/<vendor>.rs`（例如 `mediatek.rs`）。這個範例是一個虛構晶片的完整載入程式，附有測試。
+2. 在 `crates/transport/bt-chips/src/lib.rs` 中加入 `pub mod <vendor>;`，並與其他模組依字母順序排列。接著在 `crates/stack/bt-host/src/lib.rs` 的 `pub use bt_chips::{...}` 清單中加入 `<vendor>`。其餘程式碼透過這份清單以 `bt_host::<vendor>` 使用該模組。
+3. 保留名稱：型別為 `Loader`（以 `<vendor>::Loader` 使用），`vendor()` 傳回廠商名稱。比照範例，將測試保留在同一個檔案中。記錄目標維持範例的格式：`LOG_TARGET` 為 `"bt_host::<vendor>"`。核心的診斷功能依據這個名稱判斷。
 4. 將範例中標示為「made up」的所有內容，換成步驟 2 與 3 得到的資訊：版本檢查、USB 請求、檔案名稱、下載命令及其確認方式，以及韌體的啟動方式。
 5. 改寫最上方的模組註解：晶片需要什麼、各步驟的順序，以及每項資訊的來源（您擷取的 Windows 驅動程式動作、廠商文件、探測報告）。請勿把其他驅動程式的原始碼列為任何步驟的來源。
 
-### 介面
+### 介面 {#the-interface}
 
-全部位於 `app/src/crates/bt-host/src/bringup.rs`。
+全部位於 `crates/transport/bt-chips/src/bringup.rs`。
 
 | `ChipLoader` 方法 | 呼叫時機 |
 |:--|:--|
@@ -241,16 +268,19 @@ upload-bulk patch.bin fc09 01      # 同上，但走 bulk OUT 管道
   - `Vendor(params)`（事件 0xFF）
   - `Other { code, params }`（其他任何代碼，包括廠商自訂的代碼，例如 0xE4）
 
-**韌體檔案**：載入程式會取得一個 `FileReader`，並以 **不含資料夾的檔名**（`"BT_RAM_CODE_MT7961_1_2_hdr.bin"`）要求檔案。應用程式會依照 linux-firmware 的配置，在兩個位置尋找：
+**韌體檔案**：載入程式會取得一個 `FileReader`，並以 **不含資料夾的檔名**（`"BT_RAM_CODE_MT7961_1_2_hdr.bin"`）要求檔案。`bt-chips` 中的 `firmware_pick` 會依下列順序尋找：
 
-- 韌體資料夾（`%APPDATA%\KikuLink\firmware`）
-- 其中的廠商子資料夾（`firmware\mediatek\`）。子資料夾在步驟 6 中設定。
+1. 韌體資料夾（`%APPDATA%\KikuLink\firmware`），接著是其中的廠商子資料夾（`firmware\mediatek\`）
+2. 廠商的 Windows 驅動程式（如果已安裝）
+3. 在 Linux 上為 `/lib/firmware`
 
-### 模式
+載入程式的 `SOURCE`（型別為 `firmware_pick::Source`）會指定子資料夾與驅動程式的檔案，並檢查每個檔案。請參考 `mediatek.rs` 中的 `SOURCE`。
+
+### 模式 {#patterns}
 
 範例示範了以下每一種模式；用不到的請刪除。
 
-#### 確認
+#### 確認 {#acknowledgments}
 
 - **一個命令，一個確認**：傳送命令、啟動計時器，並在等待狀態中只接受該 opcode 的確認。也就是 Command Complete，或是（結果稍後才傳回的命令）status 為 0 的 Command Status。其他一律忽略，以免遲到的回應讓載入程式往下走。
 - **以廠商事件確認**：有些晶片會以自己的事件，而不是 Command Complete，來回應每個韌體部分。
@@ -260,12 +290,12 @@ upload-bulk patch.bin fc09 01      # 同上，但走 bulk OUT 管道
 - **回應兩次的命令**（先確認，再送出「韌體已啟動」之類的廠商事件）：使用兩個狀態，第二個狀態有自己的計時器。範例中的 `Launching` 與 `Starting` 就是如此。如果事件帶有結果代碼，代碼錯誤時以 `Rejected(code)` 結束載入程式。
 - Command Complete 或 Command Status 中的 **錯誤 status** 會以 `Command { opcode, status }` 結束載入程式。
 
-#### 檔案
+#### 檔案 {#files}
 
 - **多個檔案**（先 patch，再 configuration）：傳送前先載入並檢查所有檔案，再依序傳送。在 `Loaded { firmware, .. }` 中寫出最後一個檔案；其他檔案會寫在記錄中。
 - **先檢查檔案**：傳送任何內容之前，先解析並檢查整個檔案（`BadFile` 附上原因），並指出缺少的確切檔案。
 
-#### 時序與狀態
+#### 時序與狀態 {#timing-and-state}
 
 - **刻意的暫停**（驅動程式在下一步之前等待 100 ms）：為暫停建立一個狀態，並送出 `Timer(100)`。在該狀態下，`on_timeout` 會傳送下一步，而不是視為失敗。測試中的 `SimRun::timeouts` 也會計入這類暫停。
 - **Bootloader 模式**：在第一個命令之前（甚至在版本檢查之前）送出 `Bootloader(true)`。
@@ -275,14 +305,14 @@ upload-bulk patch.bin fc09 01      # 同上，但走 bulk OUT 管道
 - **已在執行**：版本或暫存器顯示正式韌體已在執行時，立即以 `AlreadyRunning` 結束。介面卡在斷電之前都會保留韌體，再次下載可能會失敗。
 - **只限您的晶片**：如果載入程式只涵蓋某廠商的部分晶片，傳送任何內容之前，請先確認介面卡是其中之一。請使用晶片本身的晶片 ID 暫存器，或以 `ControlRequest::device_descriptor()` 取得的 USB ID。否則以 `Unsupported` 結束。
 
-#### 記錄與限制
+#### 記錄與限制 {#logging-and-limits}
 
 - 以 `info` 等級 **記錄** 從晶片得知的資訊（晶片 ID、ROM 版本、選用的檔案）。回報中看到的就是這些記錄。
 - 絕對不要寫入晶片的快閃記憶體或 OTP 記憶體，並且只透過 `FileReader` 讀取檔案。
 
-## 步驟 5：以模擬控制器測試
+## 步驟 5：以模擬控制器測試 {#step-5-test-it-against-a-simulated-controller}
 
-測試使用 `app/src/crates/bt-host/src/bringup/sim.rs`。
+測試使用 `crates/transport/bt-chips/src/bringup/sim.rs`。
 
 1. 撰寫一個小型的模擬晶片（`impl SimController`）。模擬晶片要依照擷取檔中真實晶片的方式回應命令與控制傳輸。bulk 命令則在 `bulk_command` 中回應。
 2. `sim::run(&mut loader, &mut chip)` 會完全比照應用程式（包括計時器）來驅動載入程式。
@@ -307,21 +337,22 @@ upload-bulk patch.bin fc09 01      # 同上，但走 bulk OUT 管道
 從擷取檔複製的位元組是最好的測試資料。使用下列命令執行測試：
 
 ```bat
-cargo test -p bt-host
+cargo test -p bt-chips
 ```
 
-## 步驟 6：接入應用程式
+## 步驟 6：接入應用程式 {#step-6-hook-it-into-the-app}
 
-以下是所有需要修改的檔案，適用於已列為不支援的廠商（MediaTek、Qualcomm）或新廠商。
+以下是需要修改的檔案。不論是為 BlueCaster 已認得的廠商（MediaTek、Qualcomm）加入更多晶片，還是加入新廠商，都適用。
 
 - 若是新廠商，編譯器會指出哪些 `match` 需要加入新的變體。
-- 其餘部分，包括已列出廠商的所有修改，都只能靠這份清單。
+- 其餘部分都只能靠這份清單。
+- 如果該廠商現有的載入程式也適用於新晶片，只需完成 [偵測](#detection) 與 [文件](#docs) 中的步驟。
 
-### 一顆晶片還是整個廠商？
+### 一顆晶片還是整個廠商？ {#one-chip-or-the-whole-vendor}
 
-載入程式通常只涵蓋某廠商的部分晶片（例如 MT7921，但不含 MT7925）。此時只有這些晶片可以移除「不支援」的狀態：
+載入程式通常只涵蓋某廠商的部分晶片（例如 MT7925，但不含 MT7935）。此時只有這些晶片可以移除「不支援」的狀態：
 
-- 在 `app/src/crates/bt-host/src/chips.rs` 的 `LOADER_CHIPS` 中列出這些晶片的 VID:PID，並將該廠商保留在 `listed_chips_only()` 中。
+- 在 `crates/transport/bt-chips/src/chips.rs` 的 `LOADER_CHIPS` 中列出這些晶片的 VID:PID，並將該廠商保留在 `listed_chips_only()` 中。
 - 這樣 `chips::chip_supported(vendor, vid, pid)` 與 `chip_support_tag()` 就會逐一判斷每張介面卡。
 - 以下項目會依據判斷結果變化：介面卡的名稱標籤、**介面卡** 畫面上的說明、該畫面是否提供 WinUSB，以及「not implemented」警告。
 
@@ -330,9 +361,9 @@ cargo test -p bt-host
 {: .note }
 請保留每個檔案原本的換行字元：有些原始檔使用 CRLF，有些使用 LF。部分編輯器與 Git Bash 中的 `sed -i` 會在不知不覺中改寫換行字元，而 `cargo fmt` 不會改回來。`git diff --stat` 可以看出這個問題：只改了幾處的檔案，卻顯示每一行都有變更。此時請在提交前把檔案轉回原本的換行字元（例如使用 VS Code 狀態列中的換行字元切換）。
 
-### 偵測
+### 偵測 {#detection}
 
-在 `app/src/crates/bt-host/src/chips.rs` 中：
+在 `crates/transport/bt-chips/src/chips.rs` 中：
 
 1. `ChipVendor`：新廠商需要一個變體（附一行文件註解），以及 `name()` 中的一個分支。不論是哪個廠商，都要更新 enum 的文件註解（哪些廠商有載入程式）與變體的文件註解（"not supported"）。
 2. 部分晶片：將 VID:PID 加入 `LOADER_CHIPS`，並在載入程式的模組中加入測試，確認載入程式本身的晶片檢查（晶片 ID、版本）只接受這些項目。整個廠商：將廠商從 `listed_chips_only()` 中移除。
@@ -341,51 +372,52 @@ cargo test -p bt-host
    - 這裡列出的每個 VID，也會讓 `is_bluetooth_vendor_vid` 把該製造商的裝置視為藍牙介面卡。
    - BTstack 的 Realtek 表或 `OEM_TABLE`（兩者都在本檔案的 `resolve_realtek_pid` 中）裡的 VID:PID，會在查詢 `vendor_for_usb` 之前就被視為 Realtek。請確認您的 VID:PID 不在兩者之中。
 4. `company_name()`：Read Local Version 傳回的 Bluetooth SIG company ID（如果尚未列出）。
-5. 測試：`app/src/crates/bt-host/tests/chips.rs`（VID:PID 與標籤）。
+5. 測試：`crates/transport/bt-chips/tests/chips.rs`（VID:PID 與標籤）。
 
-### 開啟介面卡
+### 開啟介面卡 {#opening-the-adapter}
 
 - 藍牙類別的裝置（類別 E0/01/01）不需修改即可開啟。
-- 如果晶片在 ROM 狀態下回報廠商類別（FF），還需要將晶片的 VID:PID 加入 `app/src/crates/core/src/adapter.rs` 的 `BUILTIN_VENDOR_CLASS`。探測報告中的 `usb.interfaces` 一行會顯示類別。
+- 如果晶片在 ROM 狀態下回報廠商類別（FF），還需要將晶片的 VID:PID 加入 `crates/app/core/src/adapter.rs` 的 `BUILTIN_VENDOR_CLASS`。探測報告中的 `usb.interfaces` 一行會顯示類別。
 
-### 啟動載入程式
+### 啟動載入程式 {#starting-the-loader}
 
 比照 Intel 的做法（搜尋 `intel_loader`）：
 
-6. `app/src/crates/bt-host/src/lib.rs`：
-   - 加入一個類似 `intel_loader` 的 `HostConfig` 欄位，包括它在 `HostConfig::new` 中的預設值、`BtHost::launch` 中的解構，以及除錯記錄行。
-   - 在 `BtHost::launch` 中加入分支：安裝傳輸層並呼叫應用程式的啟動函式，以取代 `setup_hci_and_power_on`。只在非 H4 時進入這個分支（`&& !tcp`，與 Intel 相同）：模擬器的控制器並非真正的晶片。
+6. `crates/stack/bt-host/src/lib.rs`：
+   - 在 `crates/stack/bt-config/src/lib.rs` 中，加入一個類似 `intel_loader` 的 `HostConfig` 欄位，並在 `HostConfig::new` 中設定預設值。在 `bt-host` 中，把這個欄位加入 `BtHost::launch` 的解構與除錯記錄行。
+   - 在 `crates/stack/bt-host/src/chip_setup.rs` 的 `FirmwareLoader` 和 `firmware_loader()` 中加入這個載入程式，並在 `start_firmware_loader`（`app.rs`）中啟動。這樣，播放一般音訊或與 Windows 共用時都會執行載入程式。模擬器的控制器並非真正的晶片，因此不會執行載入程式。
    - 每次啟動只會執行一個載入程式。如果兩個廠商的旗標都已設定（兩張介面卡都使用 WinUSB），會由前面的分支優先，因此測試時請只讓您的介面卡使用 WinUSB。
-7. `app/src/crates/bt-host/src/app.rs`：一個類似 `start_intel_loader` 的 `start_<vendor>_loader`（加上 `use crate::<vendor>;`）。這個函式會把 `read_firmware_file(&dir, "<vendor>", name)`（子資料夾名稱與 linux-firmware 相同）交給載入程式，並呼叫 `start_loader`。
-8. `app/src/crates/core/src/adapter.rs` 的 `configure()`：
+7. 啟動函式，每個協定堆疊各一個：
+   - `crates/stack/bt-host/src/app.rs`：一個類似 `start_mediatek_loader` 的 `start_<vendor>_loader`（在列出載入程式的 `use crate::{...}` 這一行加入 `<vendor>`）。這個函式會把 `firmware_pick::reader(dir, adapter, <vendor>::SOURCE)` 交給載入程式，並呼叫 `start_loader`。
+   - `crates/stack/bt-stack-host/src/firmware.rs`：一個 `ChipFirmware` 變體，以及 `Firmware::loader` 中的對應分支。`crates/app/core/src/stack.rs` 中的 `chip_firmware()` 會依新的 `HostConfig` 欄位選擇變體。
+   - `crates/transport/bt-chips/src/firmware_pick.rs` 中的 `family()`：加入一個分支，讓 **介面卡** 畫面顯示是否已有韌體。
+8. `crates/app/core/src/adapter.rs` 的 `configure()`：
    - 當該廠商的介面卡符合 `chips::chip_supported(a.vendor, a.device.vid, a.device.pid)`、使用 WinUSB 且未被占用時，設定這個欄位（比照 `config.intel_loader`；其他介面卡則使用 Intel 的「in use by another program」記錄）。
-   - 把欄位加入該處的 `adapter:` 除錯記錄行。
+   - 把欄位加入 `firmware_adapter()` 與 `adapter:` 除錯記錄行。
    - 下方的「firmware loading for this chip is not implemented」警告已經依循 `chip_supported`。
-9. `app/src/crates/core/src/service.rs` 的 `host_config()`：把這個欄位加入除錯記錄行。
+9. `crates/app/core/src/service.rs` 的 `host_config()`：把這個欄位加入除錯記錄行。
 
-### 視窗顯示的內容
+### 視窗顯示的內容 {#what-the-window-shows}
 
-10. `app/src/core/src/state.rs` 的 `vendor_note()`：從 `MediaTek | Qualcomm` 分支中拆出一個使用新鍵 `firmware.vendor_<vendor>` 的分支，並加入測試。
+10. `app/src/core/src/state.rs` 的 `vendor_note()`：加入一個使用新鍵 `firmware.vendor_<vendor>` 的分支，並加入測試。
     - 在這個分支之前，函式會對 `chip_supported` 拒絕的晶片傳回 `firmware.vendor_unsupported`，因此該廠商的其他晶片仍會顯示原本的說明。
     - **介面卡** 畫面會為說明不是 `firmware.vendor_unsupported` 的每張介面卡提供 WinUSB。
 11. `app/lang/*.json`（全部 12 種語言，每個檔案的同一行）：新增鍵，比照 Intel 的鍵（「Intel 介面卡。…」）。
     - 提到按鈕或資料夾時，請使用同一檔案中該語言的用語（韌體資料夾的按鈕為 `firmware.open_folder`）。
-    - 整個廠商：從 `firmware.vendor_unsupported` 中移除廠商名稱。
-    - 部分晶片：保留名稱，因為該廠商的其他晶片仍會顯示這段文字。
-12. `app/src/crates/ui-model/src/links.rs`：該廠商的韌體頁面（加在 `LINKS`、`firmware_url()` 與 `vendor_firmware_url()` 中，比照 Intel 的 linux-firmware 資料夾），讓 **介面卡** 畫面顯示檔案的取得位置。測試請加在同一個檔案中。
+12. `crates/app/ui-model/src/links.rs`：該廠商的韌體頁面（加在 `LINKS`、`firmware_url()` 與 `vendor_firmware_url()` 中，比照 Intel 的 linux-firmware 資料夾），讓 **介面卡** 畫面顯示檔案的取得位置。測試請加在同一個檔案中。
     - **介面卡** 畫面只會為說明不是 `firmware.vendor_unsupported` 的介面卡顯示這個頁面，因此該廠商的其他晶片不會看到。
 
-### 文件
+### 文件 {#docs}
 
-13. `docs/setup.md` 與 `docs/*/setup.md`（所有語言）中的晶片表格：比照 Intel 新增一列。
+13. `docs/setup.md` 與 `docs/*/setup.md`（所有語言）中 [建議的介面卡](setup#adapters) 下方的表格：比照 MediaTek 新增一列。
     - 這一列要寫出涵蓋的晶片、韌體檔案及存放位置：韌體資料夾（`%APPDATA%\KikuLink\firmware`）或其中的 `<vendor>` 子資料夾。
     - 視窗中的按鈕名稱，請依照各語言的 `app/lang/*.json`：**介面卡** 畫面為 `ui.nav.adapter`，開啟該資料夾的按鈕為 `firmware.open_folder`。
-    - 整個廠商：從「Not supported」那一列中移除。部分晶片：保留該廠商，並寫出仍不支援的晶片。
-    - 將該廠商加入 韌體一節開頭的句子（「Intel、MediaTek MT79xx、Qualcomm 與 Broadcom 介面卡可能需要各自的韌體檔案」）。
+    - 從「不支援」那一列中移除這些晶片。
+    - 若是新廠商，也要在 [其他廠商](setup#other-vendors) 下方的標籤表格中新增一列。
 14. 有人實際使用過該介面卡後，更新 [已驗證的硬體](hardware)（`docs/hardware.md`）。
-15. 本頁的開頭（`docs/chip-support.md`，所有語言），其中列出尚無載入程式的廠商（部分晶片時寫成「the other <vendor> chips」）。
+15. 本頁最上方的表格（`docs/chip-support.md`，所有語言）。
 
-## 步驟 7：在介面卡上實測
+## 步驟 7：在介面卡上實測 {#step-7-try-it-on-the-adapter}
 
 1. 在儲存庫根目錄建置：`cargo build --release -p kikulink-core-exe`。
 2. 結束已安裝的應用程式（從系統匣圖示）。
@@ -407,7 +439,7 @@ cargo test -p bt-host
 - 確認 **重新啟動藍牙** 與重新插拔都能讓介面卡恢復運作。
 - 介面卡啟動期間，**介面卡** 畫面會在藍牙狀態下方顯示載入程式的狀態（「正在載入 42%」或載入失敗）。在開發人員模式下，介面卡就緒後狀態仍會顯示，並附上您的 `step()` 名稱與結果。
 
-## 步驟 8：開啟 pull request
+## 步驟 8：開啟 pull request {#step-8-open-the-pull-request}
 
 開啟之前，請在儲存庫根目錄執行以下檢查（環境準備請參閱 [建置](building)）。`cargo test` 也會檢查您在步驟 6 對 `links.rs` 的修改（第 12 項）。
 
@@ -418,11 +450,11 @@ cargo clippy --workspace --all-targets -- -D warnings
 python tools/check_lang.py
 ```
 
-`pwsh ./build.ps1 -Test` 會執行全部檢查。
+`pwsh ./build.ps1 -Test` 會建置 BlueCaster 並執行上述所有檢查。
 
 - Clippy 也會檢查命名：名為 `PatchState` 的 `State` 變體會因 `enum_variant_names` 而失敗，請改名為 `Patch`。
 - `check_lang.py` 可能會回報您修改之前就已存在的「long hints left」。您只需要修正錯誤與缺少的鍵。
-- 其他地方也順帶提到 MediaTek 或 Qualcomm 不受支援（UI 的測試、`view/adapter.rs` 與 `probe.rs` 中的註解、「非 Realtek」選項）。這些地方維持原樣即可。
+- 視窗的測試使用虛構的不支援介面卡（MediaTek 與 Qualcomm）。請維持原樣。
 
 在 pull request 中：
 

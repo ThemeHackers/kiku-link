@@ -32,6 +32,10 @@
 
 // Until main.rs calls init() and the server subscribes; remove then
 
+#[cfg_attr(windows, path = "windows/logging.rs")]
+#[cfg_attr(not(windows), path = "portable/logging.rs")]
+mod system;
+
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicI32, AtomicU64, AtomicUsize, Ordering};
@@ -69,23 +73,49 @@ pub const VERBOSE_FOR: Duration = Duration::from_secs(24 * 3600);
 /// ...and at trace: every HCI and media packet, hundreds of MB an hour
 pub const TRACE_FOR: Duration = Duration::from_secs(3600);
 /// KikuLink's own modules (tracing targets): what verbose logging turns up,
-/// leaving the libraries (tokio, reqwest, ...) at the base level
+/// leaving the libraries (tokio, reqwest, ...) at the base level. A target
+/// matches every target it begins ("codec" also covers codec_sbc). Every
+/// workspace crate that logs in this process must be covered: the test
+/// `every_crate_that_logs_is_turned_up` checks it.
 pub const OWN_TARGETS: &[&str] = &[
     "kikulink_core",
     "bt_host",
+    "bt_config",
+    // The Rust stack: bt_stack and bt_stack_host
+    "bt_stack",
+    "bt_hci",
+    "bt_chips",
+    "bt_store",
     "btstack_sys",
     "hci_transport",
     "codec",
+    "a2dp_caps",
+    "a2dp_sink",
     "audio_capture",
+    "audio_render",
+    "audio_devices",
     "le_audio",
+    "le_stream",
+    "auracast",
     "pipeline",
+    "media_queue",
+    "multi_output",
+    "spatial_matrix",
     "win_sys",
+    "os_host",
     "ipc",
     "voice_link",
-    // Explicit targets: the USB transport, BTstack's own log, LE Audio
+    "input_helper",
+    "lan_audio",
+    "vendor_control",
+    "session_host",
+    // Explicit targets: the USB transport, BTstack's own log, LE Audio,
+    // Share with Windows (its virtual controller), the session agent
     "hci",
     "btstack",
     "le",
+    "shared_radio",
+    "session_agent",
     // The USB library (through the log crate): transfer and device errors.
     // At debug it logs every transfer (80% of a tester's day log, which then
     // left only its last hours in a 16 MB bundle): Info below trace
@@ -275,9 +305,9 @@ pub fn init(opts: &LogOptions) -> LogGuard {
             .with_writer(std::io::stderr)
             .with_target(false)
             .with_timer(timer)
-            .with_filter(tracing_subscriber::filter::filter_fn(move |_| !agent || !session_host::agent::forwarding()))
+            .with_filter(tracing_subscriber::filter::filter_fn(move |_| !agent || !system::forwarding()))
     });
-    let forward_layer = opts.agent.then_some(session_host::LogForwardLayer);
+    let forward_layer = opts.agent.then(system::forward_layer);
 
     let hub = hub();
     hub.set_clock(offset);
@@ -310,16 +340,16 @@ pub fn init(opts: &LogOptions) -> LogGuard {
 /// diagnostic info
 fn log_header(verbose: Option<VerboseState>, dev: &DevLog) {
     tracing::info!(
-        "kikulink-core {} ({}) starting: pid {}, Windows build {}, {}",
+        "kikulink-core {} ({}) starting: pid {}, {}, {}",
         env!("CARGO_PKG_VERSION"),
         std::env::consts::ARCH,
         std::process::id(),
-        audio_capture::windows_build(),
+        system::system_text(),
         // The service's log names no path
         if kikulink_core::paths::service_mode() {
             "service".to_string()
         } else {
-            std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_default()
+            std::env::current_exe().map(|p| system::program_text(&p)).unwrap_or_default()
         }
     );
     if let Ok(env) = std::env::var("KIKULINK_LOG") {
@@ -411,14 +441,14 @@ pub fn mark(note: &str) -> u64 {
 /// Panics: logged, and a crash report with the backtrace. Native crashes:
 /// a crash report (win_sys::crash).
 fn install_crash_reports(dir: &Path) {
-    win_sys::crash::install(dir, "kikulink-core", &format!("kikulink-core {}", env!("CARGO_PKG_VERSION")));
+    system::install_crash_reports(dir);
     let default_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         let thread = std::thread::current();
         let reason = format!("panic in thread {}: {info}", thread.name().unwrap_or("unnamed"));
         tracing::error!(target: "kikulink_core::crash", "{reason}");
         let backtrace = std::backtrace::Backtrace::force_capture().to_string();
-        if let Some(p) = win_sys::crash::write(&reason, &backtrace) {
+        if let Some(p) = system::write_crash_report(&reason, &backtrace) {
             tracing::error!(target: "kikulink_core::crash", "crash report written: {}", p.display());
         }
         default_hook(info);
@@ -1025,6 +1055,64 @@ mod tests {
         assert!(EnvFilter::try_new(filter_directives("warn", Some(LogLevel::Trace))).is_ok());
         assert_eq!(verbose_level(Some(LogLevel::Info)), None);
         assert_eq!(verbose_level(Some(LogLevel::Trace)), Some(LogLevel::Trace));
+    }
+
+    /// Crates of the workspace that log in another process (their own
+    /// filter) or not at all
+    const OTHER_PROCESSES: &[&str] =
+        &["kikulink_driver", "kikulink_island", "kikulink_ui", "ui_model", "ui_host", "sign_update"];
+
+    fn turned_up(target: &str) -> bool {
+        // EnvFilter matches a directive's target as a prefix
+        OWN_TARGETS.iter().any(|t| target.starts_with(t))
+    }
+
+    fn rust_files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+        for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                if !matches!(p.file_name().and_then(|n| n.to_str()), Some("target" | "extern" | ".git")) {
+                    rust_files(&p, out);
+                }
+            } else if p.extension().is_some_and(|x| x == "rs") {
+                out.push(p);
+            }
+        }
+    }
+
+    /// Verbose logging missed whole crates (#983: the shared radio's
+    /// unanswered commands never reached the log)
+    #[test]
+    fn every_crate_that_logs_is_turned_up() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+        let workspace = std::fs::read_to_string(root.join("Cargo.toml")).unwrap();
+        let members = workspace.split("members = [").nth(1).unwrap().split(']').next().unwrap();
+        let mut missing = Vec::new();
+        for member in members.split('"').skip(1).step_by(2) {
+            let manifest = std::fs::read_to_string(root.join(member).join("Cargo.toml")).unwrap();
+            let logs =
+                manifest.lines().any(|l| l.starts_with("tracing") || l.starts_with("log ") || l.starts_with("log."));
+            let name = manifest.lines().find_map(|l| l.strip_prefix("name = \"")).unwrap().trim_end_matches('"');
+            let target = name.replace('-', "_");
+            if logs && !OTHER_PROCESSES.contains(&target.as_str()) && !turned_up(&target) {
+                missing.push(target);
+            }
+        }
+        // Explicit targets in the sources (a target given in a tracing macro)
+        let mut files = Vec::new();
+        rust_files(&root.join("crates"), &mut files);
+        rust_files(&root.join("app/src/core"), &mut files);
+        for f in files {
+            let text = std::fs::read_to_string(&f).unwrap_or_default();
+            for part in text.split("!(target: \"").skip(1) {
+                let target = part.split('"').next().unwrap_or_default();
+                // This file's own tests log to "t"
+                if !target.is_empty() && target != "t" && !turned_up(target) && !missing.iter().any(|m| m == target) {
+                    missing.push(target.to_owned());
+                }
+            }
+        }
+        assert!(missing.is_empty(), "add these to OWN_TARGETS: {missing:?}");
     }
 
     #[test]

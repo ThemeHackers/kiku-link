@@ -106,10 +106,9 @@ pub fn field_warn(text: impl Into<SharedString>, with_icon: bool, cx: &App) -> D
         .child(div().flex_1().min_w_0().child(text.into()))
 }
 
-/// Whether this Windows can capture one application (build 19041 or
-/// later); the core still refuses the stream on an older one
+/// Whether this system can capture one application
 pub fn app_capture_support() -> AppCaptureSupport {
-    if windows_version::OsVersion::current().build >= 19041 { AppCaptureSupport::Yes } else { AppCaptureSupport::No }
+    if crate::system::captures_apps() { AppCaptureSupport::Yes } else { AppCaptureSupport::No }
 }
 
 /// The narrowest an output or input column gets before they stack: both
@@ -466,6 +465,7 @@ impl Render for DeviceSettings {
                     .children(right.map(|r| r.when(both, |r| r.border_t_1().border_color(p.border))))
             })
         };
+        let names_version = crate::host::offers(cx).windows_tools;
         let output = half(false)
             .child(head)
             .child(control)
@@ -475,7 +475,8 @@ impl Render for DeviceSettings {
             .when_some(format.as_ref().and_then(format_warning), |d, w| d.child(field_warn(w, true, cx)))
             // Whether this Windows can capture one app: only the core knows
             // for sure (it refuses the stream on an older Windows)
-            .when(self.f.capture_mode == "app" && self.app_support == AppCaptureSupport::No, |d| {
+            // The text names the Windows version that can
+            .when(self.f.capture_mode == "app" && self.app_support == AppCaptureSupport::No && names_version, |d| {
                 d.child(super::banner(
                     BannerKind::Warn,
                     None,

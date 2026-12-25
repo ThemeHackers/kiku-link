@@ -1,0 +1,565 @@
+[
+  {
+    "id": "lhdcv5",
+    "codec": "lhdcv5",
+    "name": "LHDC V5",
+    "built_in": true,
+    "developer": false,
+    "auto": true,
+    "bars": {
+      "quality": 5,
+      "latency": 2,
+      "stability": 2
+    },
+    "qualities": [
+      {
+        "id": "hq",
+        "kbps": "1000",
+        "kbps_44k": null,
+        "kbps_96k": null
+      },
+      {
+        "id": "mhq",
+        "kbps": "900",
+        "kbps_44k": null,
+        "kbps_96k": null
+      },
+      {
+        "id": "sq",
+        "kbps": "500",
+        "kbps_44k": "480",
+        "kbps_96k": null
+      },
+      {
+        "id": "mq",
+        "kbps": "400",
+        "kbps_44k": null,
+        "kbps_96k": null
+      }
+    ],
+    "abr": true,
+    "vbr": false,
+    "bitpool": false,
+    "rates": [
+      0,
+      44100,
+      48000,
+      96000,
+      192000
+    ],
+    "depths": [
+      0,
+      16,
+      24
+    ],
+    "fixed_kbps": null,
+    "bits": null,
+    "options": [
+      {
+        "key": "lhdcv5_low_latency",
+        "kind": "bool"
+      }
+    ]
+  },
+  {
+    "id": "ldac",
+    "codec": "ldac",
+    "name": "LDAC",
+    "built_in": true,
+    "developer": false,
+    "auto": true,
+    "bars": {
+      "quality": 5,
+      "latency": 2,
+      "stability": 2
+    },
+    "qualities": [
+      {
+        "id": "hq",
+        "kbps": "990",
+        "kbps_44k": "909",
+        "kbps_96k": null
+      },
+      {
+        "id": "sq",
+        "kbps": "660",
+        "kbps_44k": "606",
+        "kbps_96k": null
+      },
+      {
+        "id": "mq",
+        "kbps": "330",
+        "kbps_44k": "303",
+        "kbps_96k": null
+      }
+    ],
+    "abr": true,
+    "vbr": false,
+    "bitpool": false,
+    "rates": [
+      0,
+      44100,
+      48000,
+      88200,
+      96000
+    ],
+    "depths": [
+      0,
+      16,
+      24
+    ],
+    "fixed_kbps": null,
+    "bits": null,
+    "options": []
+  },
+  {
+    "id": "aptxad",
+    "codec": "aptxad",
+    "name": "aptX Adaptive",
+    "built_in": true,
+    "developer": false,
+    "auto": true,
+    "bars": {
+      "quality": 4,
+      "latency": 3,
+      "stability": 4
+    },
+    "qualities": [
+      {
+        "id": "hq",
+        "kbps": "427",
+        "kbps_44k": null,
+        "kbps_96k": "646"
+      },
+      {
+        "id": "ll",
+        "kbps": "265",
+        "kbps_44k": null,
+        "kbps_96k": null
+      }
+    ],
+    "abr": true,
+    "vbr": false,
+    "bitpool": false,
+    "rates": [
+      0,
+      48000,
+      96000
+    ],
+    "depths": [
+      0
+    ],
+    "fixed_kbps": null,
+    "bits": 24,
+    "options": [
+      {
+        "key": "aptxad_source_timed",
+        "kind": "bool"
+      }
+    ]
+  },
+  {
+    "id": "aptxadll",
+    "codec": "aptxad",
+    "name": "aptX Adaptive LL",
+    "built_in": true,
+    "developer": false,
+    "auto": false,
+    "bars": {
+      "quality": 3,
+      "latency": 5,
+      "stability": 3
+    },
+    "qualities": [],
+    "abr": false,
+    "vbr": false,
+    "bitpool": false,
+    "rates": [
+      0,
+      48000
+    ],
+    "depths": [
+      0
+    ],
+    "fixed_kbps": [
+      265,
+      265
+    ],
+    "bits": 24,
+    "options": [
+      {
+        "key": "aptxad_source_timed",
+        "kind": "bool"
+      }
+    ]
+  },
+  {
+    "id": "opus",
+    "codec": "opus",
+    "name": "Opus",
+    "built_in": true,
+    "developer": false,
+    "auto": true,
+    "bars": {
+      "quality": 4,
+      "latency": 3,
+      "stability": 4
+    },
+    "qualities": [
+      {
+        "id": "hq",
+        "kbps": "256",
+        "kbps_44k": null,
+        "kbps_96k": null
+      }
+    ],
+    "abr": false,
+    "vbr": false,
+    "bitpool": false,
+    "rates": [
+      0,
+      48000
+    ],
+    "depths": [
+      0
+    ],
+    "fixed_kbps": null,
+    "bits": null,
+    "options": []
+  },
+  {
+    "id": "opus05",
+    "codec": "opus05",
+    "name": "Opus 05",
+    "built_in": true,
+    "developer": true,
+    "auto": false,
+    "bars": {
+      "quality": 4,
+      "latency": 3,
+      "stability": 3
+    },
+    "qualities": [
+      {
+        "id": "hq",
+        "kbps": "256",
+        "kbps_44k": null,
+        "kbps_96k": null
+      }
+    ],
+    "abr": false,
+    "vbr": false,
+    "bitpool": false,
+    "rates": [
+      0,
+      48000
+    ],
+    "depths": [
+      0
+    ],
+    "fixed_kbps": null,
+    "bits": null,
+    "options": []
+  },
+  {
+    "id": "aptxhd",
+    "codec": "aptxhd",
+    "name": "aptX HD",
+    "built_in": true,
+    "developer": false,
+    "auto": true,
+    "bars": {
+      "quality": 4,
+      "latency": 3,
+      "stability": 3
+    },
+    "qualities": [],
+    "abr": false,
+    "vbr": false,
+    "bitpool": false,
+    "rates": [
+      0,
+      44100,
+      48000
+    ],
+    "depths": [
+      0
+    ],
+    "fixed_kbps": [
+      529,
+      576
+    ],
+    "bits": 24,
+    "options": []
+  },
+  {
+    "id": "aptx",
+    "codec": "aptx",
+    "name": "aptX",
+    "built_in": true,
+    "developer": false,
+    "auto": true,
+    "bars": {
+      "quality": 3,
+      "latency": 3,
+      "stability": 4
+    },
+    "qualities": [],
+    "abr": false,
+    "vbr": false,
+    "bitpool": false,
+    "rates": [
+      0,
+      44100,
+      48000
+    ],
+    "depths": [
+      0
+    ],
+    "fixed_kbps": [
+      352,
+      384
+    ],
+    "bits": null,
+    "options": []
+  },
+  {
+    "id": "aptxll",
+    "codec": "aptxll",
+    "name": "aptX Low Latency",
+    "built_in": true,
+    "developer": false,
+    "auto": true,
+    "bars": {
+      "quality": 2,
+      "latency": 5,
+      "stability": 4
+    },
+    "qualities": [],
+    "abr": false,
+    "vbr": false,
+    "bitpool": false,
+    "rates": [
+      0,
+      44100,
+      48000
+    ],
+    "depths": [
+      0
+    ],
+    "fixed_kbps": [
+      352,
+      384
+    ],
+    "bits": null,
+    "options": []
+  },
+  {
+    "id": "aac",
+    "codec": "aac",
+    "name": "AAC",
+    "built_in": true,
+    "developer": false,
+    "auto": true,
+    "bars": {
+      "quality": 3,
+      "latency": 2,
+      "stability": 4
+    },
+    "qualities": [
+      {
+        "id": "hq",
+        "kbps": "256",
+        "kbps_44k": null,
+        "kbps_96k": null
+      }
+    ],
+    "abr": false,
+    "vbr": true,
+    "bitpool": false,
+    "rates": [
+      0,
+      44100,
+      48000
+    ],
+    "depths": [
+      0
+    ],
+    "fixed_kbps": null,
+    "bits": null,
+    "options": []
+  },
+  {
+    "id": "sbcxq",
+    "codec": "sbcxq",
+    "name": "SBC XQ",
+    "built_in": true,
+    "developer": false,
+    "auto": true,
+    "bars": {
+      "quality": 3,
+      "latency": 3,
+      "stability": 3
+    },
+    "qualities": [
+      {
+        "id": "hq",
+        "kbps": "~552",
+        "kbps_44k": null,
+        "kbps_96k": null
+      }
+    ],
+    "abr": true,
+    "vbr": false,
+    "bitpool": true,
+    "rates": [
+      0,
+      44100,
+      48000
+    ],
+    "depths": [
+      0
+    ],
+    "fixed_kbps": null,
+    "bits": null,
+    "options": [
+      {
+        "key": "sbcxq_bitpool",
+        "kind": "int"
+      },
+      {
+        "key": "sbcxq_min_bitpool",
+        "kind": "int"
+      }
+    ]
+  },
+  {
+    "id": "sbc",
+    "codec": "sbc",
+    "name": "SBC",
+    "built_in": true,
+    "developer": false,
+    "auto": true,
+    "bars": {
+      "quality": 2,
+      "latency": 3,
+      "stability": 5
+    },
+    "qualities": [
+      {
+        "id": "hq",
+        "kbps": "~345",
+        "kbps_44k": null,
+        "kbps_96k": null
+      }
+    ],
+    "abr": true,
+    "vbr": false,
+    "bitpool": true,
+    "rates": [
+      0,
+      44100,
+      48000
+    ],
+    "depths": [
+      0
+    ],
+    "fixed_kbps": null,
+    "bits": null,
+    "options": [
+      {
+        "key": "sbc_bitpool",
+        "kind": "int"
+      },
+      {
+        "key": "sbc_min_bitpool",
+        "kind": "int"
+      },
+      {
+        "key": "sbc_blocks",
+        "kind": "int"
+      },
+      {
+        "key": "sbc_subbands",
+        "kind": "int"
+      },
+      {
+        "key": "sbc_allocation",
+        "kind": "text"
+      },
+      {
+        "key": "sbc_channel_mode",
+        "kind": "text"
+      }
+    ]
+  },
+  {
+    "id": "ssc",
+    "codec": "ssc",
+    "name": "SSC",
+    "built_in": true,
+    "developer": false,
+    "auto": false,
+    "bars": {
+      "quality": 4,
+      "latency": 3,
+      "stability": 4
+    },
+    "qualities": [
+      {
+        "id": "hq",
+        "kbps": "192",
+        "kbps_44k": null,
+        "kbps_96k": "584"
+      }
+    ],
+    "abr": true,
+    "vbr": false,
+    "bitpool": false,
+    "rates": [
+      0,
+      44100,
+      48000,
+      96000
+    ],
+    "depths": [
+      0,
+      16,
+      24
+    ],
+    "fixed_kbps": null,
+    "bits": null,
+    "options": []
+  },
+  {
+    "id": "faststream",
+    "codec": "faststream",
+    "name": "FastStream",
+    "built_in": true,
+    "developer": false,
+    "auto": false,
+    "bars": {
+      "quality": 1,
+      "latency": 4,
+      "stability": 4
+    },
+    "qualities": [],
+    "abr": false,
+    "vbr": false,
+    "bitpool": false,
+    "rates": [
+      0,
+      44100,
+      48000
+    ],
+    "depths": [
+      0
+    ],
+    "fixed_kbps": [
+      198,
+      216
+    ],
+    "bits": null,
+    "options": []
+  }
+]

@@ -16,14 +16,14 @@ nav_order: 1
 
 ---
 
-## Prérequis
+## Prérequis {#prerequisites}
 
 - **Windows 10 / 11** (x64 ou ARM64)
 - **Un adaptateur Bluetooth USB pour KikuLink.** Un dongle séparé est l'idéal. Un adaptateur USB intégré convient aussi, mais Windows perd alors son propre Bluetooth (voir l'[étape 2](#winusb)).
 
 KikuLink attribue lui-même le pilote WinUSB : [Zadig](#zadig) n'est donc pas nécessaire.
 
-## Installer KikuLink
+## Installer KikuLink {#installing-bluecaster}
 
 Chaque [version](https://github.com/ThemeHackers/kiku-link/releases) est proposée sous deux formes contenant les mêmes fichiers.
 
@@ -51,19 +51,19 @@ Branchez l'adaptateur Bluetooth USB et lancez KikuLink. L'**Assistant de configu
 - L'assistant s'ouvre quand il n'y a encore aucun appareil audio, ou aucun adaptateur avec WinUSB.
 - **Configurer plus tard** ignore la suite. **Paramètres > Avancé > Lancer la configuration** rouvre l'assistant.
 
-### 1. Choisir l'adaptateur
+### 1. Choisir l'adaptateur {#1-choose-the-adapter}
 
 - Si votre adaptateur n'apparaît pas, branchez-le et cliquez sur **Actualiser**.
 - Les adaptateurs marqués **Non pris en charge** ne peuvent pas être sélectionnés.
 
-### 2. Pilote et firmware
+### 2. Pilote et firmware {#2-driver-and-firmware}
 
 **Configurer cet adaptateur** remplace le pilote de l'adaptateur par WinUSB ([étape 2](#winusb)) et télécharge le firmware Realtek dont il a besoin ([Firmware](#firmware)). Windows demande l'autorisation de l'administrateur.
 
 {: .warning }
 Les appareils que Windows a associés par cet adaptateur, comme un clavier ou une souris, cessent de fonctionner dans Windows tant que KikuLink utilise l'adaptateur. **Configurer cet adaptateur** les liste d'abord, et **Annuler** permet de les garder. Les appareils dotés de leur propre récepteur USB ne sont pas concernés.
 
-### 3. Trouver vos appareils audio
+### 3. Trouver vos appareils audio {#3-find-your-audio-devices}
 
 1. Mettez l'appareil audio en mode d'association. La recherche démarre automatiquement.
 2. Cliquez sur **Connecter** à côté de l'appareil, ou saisissez son adresse et cliquez sur **Utiliser**.
@@ -73,9 +73,9 @@ Les appareils que Windows a associés par cet adaptateur, comme un clavier ou un
 - **Importer les associations de Windows** reprend les appareils que Windows a associés par cet adaptateur ([étape 3](#headphones)).
 - **Suivant** fonctionne aussi sans appareil. Vous pourrez ajouter des appareils plus tard dans **Périphériques audio**.
 
-#### Câbles virtuels
+#### Câbles virtuels {#virtual-cables}
 
-Les nouveaux appareils utilisent comme source le **Hi-Fi Cable** s'il est installé, sinon VB-CABLE.
+BlueCaster choisit la source de sortie et le câble du micro d'un nouvel appareil selon les câbles installés ([détails](usage#microphone-cables)).
 
 | Câble | Recommandé pour | Dans l'assistant |
 |:--|:--|:--|
@@ -83,31 +83,39 @@ Les nouveaux appareils utilisent comme source le **Hi-Fi Cable** s'il est instal
 | VB-CABLE | Le micro du casque | **Installer** télécharge et installe le paquet de VB-Audio (1,3 Mo) |
 
 - Si la demande d'autorisation administrateur pour VB-CABLE n'apparaît pas, redémarrez Windows.
-- Quand KikuLink détecte un nouveau câble, les appareils réglés sur **Périphérique par défaut** passent à ce câble.
+- Quand vous installez un câble plus tard, KikuLink configure de nouveau les appareils qu'il a configurés automatiquement.
 
 {: .note }
 Les deux câbles sont des donationwares de VB-Audio ([vb-cable.com](https://vb-cable.com/)). KikuLink n'inclut pas VB-CABLE, et les dons vont à VB-Audio. Les entreprises et autres organisations ont besoin d'une licence par installation ([licences](https://vb-audio.com/Services/licensing.htm)).
 
-### 4. Paramètres généraux
+### 4. Paramètres généraux {#4-general-settings}
 
-Choisissez le thème, le démarrage, les notifications et les mises à jour, comme dans Paramètres. La première configuration active **Démarrer avec Windows** et **Démarrer dans la zone de notification**.
+Les mêmes options se trouvent dans Paramètres. La première configuration active **Démarrer avec Windows** et **Démarrer dans la zone de notification**.
 
 ## Étape 2 : attribuer WinUSB à l'adaptateur {#winusb}
 
-KikuLink pilote directement l'adaptateur via WinUSB, le pilote USB générique inclus dans Windows. Avec un **adaptateur dédié**, votre Bluetooth intégré continue de fonctionner dans Windows.
+KikuLink pilote directement l'adaptateur via WinUSB, le pilote USB générique inclus dans Windows.
 
-**Configurer cet adaptateur**, dans l'assistant, s'en charge pour vous. Pour le faire à la main :
+```mermaid
+---
+config:
+  flowchart:
+    wrappingWidth: 480
+    rankSpacing: 60
+---
+flowchart LR
+    win["Pilote Windows<br>L'adaptateur fonctionne dans Windows"] -->|"Configurer cet adaptateur"| usb["WinUSB<br>L'adaptateur fonctionne dans BlueCaster"]
+    usb -->|"Restaurer le pilote d'origine"| win
+```
 
-1. Ouvrez l'écran **Adaptateur**.
-2. Cliquez sur **Remplacer par le pilote WinUSB** et confirmez la demande d'autorisation administrateur.
-3. La ligne du pilote indique désormais **WinUSB**.
+**Configurer cet adaptateur**, dans l'assistant, s'en charge pour vous. Pour le faire à la main, cliquez sur **Remplacer par le pilote WinUSB** sur l'écran **Adaptateur**.
 
 Si la ligne du pilote indique **Rebranchez ou redémarrez Windows**, débranchez l'adaptateur et rebranchez-le (pour un adaptateur intégré, redémarrez Windows). D'ici là, la connexion échoue avec `failed to initialize WinUSB (error 50)`.
 
 {: .warning }
 Tant que l'adaptateur a WinUSB, le Bluetooth de Windows ne peut pas l'utiliser. Si vous confiez à KikuLink un adaptateur intégré, **le PC n'a plus du tout de Bluetooth Windows** (ni souris, ni clavier, ni autre appareil audio) jusqu'à la restauration de son pilote.
 
-### Rendre l'adaptateur à Windows
+### Rendre l'adaptateur à Windows {#giving-the-adapter-back-to-windows}
 
 **Restaurer le pilote d'origine**, sur l'écran **Adaptateur**, rend l'adaptateur au Bluetooth de Windows.
 
@@ -115,14 +123,13 @@ Tant que l'adaptateur a WinUSB, le Bluetooth de Windows ne peut pas l'utiliser. 
 - Les casques que Windows avait associés par cet adaptateur se connectent dans Windows sans nouvelle association. KikuLink transmet la nouvelle clé à Windows.
 - Les appareils LE (LE Audio) doivent être associés de nouveau dans Windows. Le mode développeur permet d'essayer de transmettre aussi les clés LE ([Avancé](advanced#developer-debug)).
 
-### Lors de la désinstallation
+### Lors de la désinstallation {#when-you-uninstall}
 
 | Option | Effet | Par défaut |
 |:--|:--|:--|
 | **Rétablir le pilote Bluetooth d'origine** | Restaure chaque adaptateur que KikuLink a passé sous WinUSB | Activée |
 | **Supprimer les données utilisateur** | Supprime les paramètres, codecs, associations et firmware dans `%APPDATA%\KikuLink` | Activée |
-| **Supprimer VB-CABLE** | Affichée si VB-CABLE est installé | Désactivée, car d'autres applications peuvent l'utiliser |
-| **Supprimer Hi-Fi Cable** | Affichée si le Hi-Fi Cable est installé | Désactivée, car d'autres applications peuvent l'utiliser |
+| **Supprimer VB-CABLE**, **Supprimer Hi-Fi Cable** | Désinstalle le câble virtuel | Désactivée, car d'autres applications peuvent l'utiliser |
 
 - Pour les adaptateurs configurés avec Zadig, **Rétablir le pilote Bluetooth d'origine** est désactivée par défaut. Si vous l'activez, Windows choisit leur pilote.
 - Les mises à jour et une désinstallation silencieuse (`/S`) conservent WinUSB et vos données utilisateur.
@@ -157,21 +164,20 @@ Utilisez le Gestionnaire de périphériques (clic droit sur **Démarrer**) si l'
 
 Mettez le casque en mode d'association, puis cliquez sur **Rechercher** dans **Périphériques audio**. La recherche dure 30 secondes. Dans l'assistant, la recherche continue jusqu'à ce qu'un appareil se connecte.
 
-### Saisir l'adresse à la main
+### Saisir l'adresse à la main {#entering-the-address-by-hand}
 
 Si la recherche ne trouve pas le casque, saisissez son adresse Bluetooth sous **Manuel :** et cliquez sur **Utiliser**. Tous les formats courants fonctionnent, comme `AA:BB:CC:DD:EE:FF` ou `AABBCCDDEEFF`.
 
 Pour trouver l'adresse d'un casque associé à Windows, ouvrez **Paramètres > Bluetooth et appareils**, cliquez sur l'appareil, puis sur **Propriétés**.
 
-### Importer les associations de Windows
+### Importer les associations de Windows {#importing-pairings-from-windows}
 
 Les casques que Windows a associés par cet adaptateur peuvent garder cette association.
 
 - **Importer les associations de Windows**, dans l'assistant, les liste. Les appareils importés se connectent sans passer par le mode d'association.
-- Windows demande l'autorisation de l'administrateur.
 - **Ajouter quand même** associe de nouveau un tel appareil comme un nouvel appareil.
 
-Un nouveau casque démarre avec le codec réglé sur **Auto** et l'audio du système comme source. Voir [Utilisation](usage) pour tout le reste.
+Voir [Utilisation](usage) pour tout le reste.
 
 ---
 
@@ -182,19 +188,13 @@ Les adaptateurs à puce Realtek (comme le TP-Link UB500) ont besoin du firmware 
 {: .note }
 Sans le firmware, un adaptateur Realtek s'ouvre quand même et semble fonctionner, mais la connexion ou la diffusion échoue. Un adaptateur garde le firmware chargé tant qu'il reste alimenté : la suppression des fichiers n'a donc d'effet qu'après un redémarrage ou un rebranchement.
 
-### Dans l'application (téléchargement guidé)
+### Dans l'application (téléchargement guidé) {#in-the-app-guided-download}
 
-L'écran **Adaptateur** et l'assistant indiquent l'état du firmware :
-
-| État | Signification |
-|:--|:--|
-| **Firmware OK** | Les fichiers de firmware sont en place |
-| **Aucun fichier Realtek requis** | La puce est réglée sur **Pas Realtek** |
-| **Firmware introuvable** | Des fichiers manquent. L'état indique leurs noms |
+L'écran **Adaptateur** et l'assistant indiquent l'état du firmware. **Firmware introuvable** précise aussi quels fichiers manquent. **Aucun fichier Realtek requis** signifie que la puce est réglée sur **Pas Realtek**.
 
 **Télécharger le firmware** télécharge les fichiers depuis linux-firmware (kernel.org), les vérifie et les enregistre dans le dossier du firmware. Les fichiers ne font pas partie de KikuLink et ne sont téléchargés que si vous le demandez.
 
-### Téléchargement manuel
+### Téléchargement manuel {#manual-download}
 
 1. **Ouvrir la page de téléchargement** ouvre [linux-firmware/rtl_bt](https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/tree/rtl_bt). Téléchargez les fichiers `.bin` de firmware et de configuration de votre puce (comme `rtl8761bu_fw.bin` et `rtl8761bu_config.bin`).
 2. **Ouvrir le dossier du firmware** ouvre `%APPDATA%\KikuLink\firmware`. Placez-y les deux fichiers.
@@ -202,13 +202,13 @@ L'écran **Adaptateur** et l'assistant indiquent l'état du firmware :
 {: .note }
 Ces fichiers propriétaires de Realtek proviennent du projet linux-firmware. Voir [WHENCE](https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/tree/WHENCE) pour les conditions de redistribution.
 
-### RTL8761B avec le pilote Windows de Realtek
+### RTL8761B avec le pilote Windows de Realtek {#rtl8761b-with-realteks-windows-driver}
 
 Si le pilote Windows de Realtek est installé, un adaptateur RTL8761B (comme le TP-Link UB500) n'a besoin d'aucun téléchargement. KikuLink utilise le firmware du pilote.
 
 Pour charger plutôt les fichiers du dossier du firmware, sélectionnez **Utiliser un firmware personnalisé** dans le cadre Firmware de l'adaptateur. **Utiliser le firmware du pilote** permet de revenir en arrière.
 
-### Autres fabricants
+### Autres fabricants {#other-vendors}
 
 Pour les autres fabricants, une étiquette indique d'où vient le firmware :
 
@@ -223,7 +223,7 @@ Pour les autres fabricants, une étiquette indique d'où vient le firmware :
 
 Après le chargement, l'étiquette indique **Chargé** ou **Non chargé**.
 
-### Réglage Puce Bluetooth
+### Réglage Puce Bluetooth {#bluetooth-chip-setting}
 
 La liste **Puce Bluetooth** de l'écran **Adaptateur** détermine si KikuLink envoie le firmware Realtek :
 
@@ -246,7 +246,8 @@ Les adaptateurs Bluetooth USB 5.0+ donnent les meilleurs résultats avec les dé
 | Puce | Exemples de produits | Firmware | Remarques |
 |:--------|:-----------------|:---------|:------|
 | Realtek | TP-Link UB500, RTL8761BU | Celui du pilote de Realtek, ou [téléchargez-le](#firmware) | Le mieux testé |
-| Realtek | RTL8852BD (`0BDA:B853`), RTL8852BT, RTL8922A | Celui du pilote Windows de Realtek, ou le fichier indiqué dans le journal | Pas encore testé sur le matériel |
+| Realtek | RTL8852BD (`0BDA:B853`), RTL8852BT | Celui du pilote Windows de Realtek, ou le fichier indiqué dans le journal | Pas encore testé sur le matériel |
+| Realtek | RTL8922A (`0BDA:D922`) | Celui du pilote Windows de Realtek, ou le fichier indiqué dans le journal | Fonctionne, y compris en LE Audio |
 | Realtek | Dongles RTL8761C (ASUS USB-BT540, USB-BT600, Edimax `7392:F611`) | Aucun | Fonctionne d'emblée |
 | Realtek | RTL8922D | – | Non pris en charge ([aider à en ajouter](chip-support)) |
 | CSR | Dongles CSR8510 | Aucun | Fonctionne d'emblée |
@@ -255,16 +256,17 @@ Les adaptateurs Bluetooth USB 5.0+ donnent les meilleurs résultats avec les dé
 | Marvell | Microsoft Surface Pro / Surface Book (88W8897) | Celui du pilote Wi-Fi : laissez le Wi-Fi activé | Pas encore testé sur le matériel |
 | Actions | Dongles ATS2851 (`10D7:B012`) | Aucun | Pas encore testé sur le matériel |
 | Broadcom | ASUS BT400 (BCM20702), autres BCM20702 / BCM20703 / BCM43142 | Correctif facultatif ([détails](#broadcom-details)) | Fonctionne sans le correctif |
-| Intel | 7260 / 3160 / 7265 / 3165 / 3168 / 8260 / 8265 / 9260 / AX200 / AX201 / AX210 / AX211 | `ibt-*.sfi` + `ibt-*.ddc` ([détails](#intel-details)) | La lecture des fichiers depuis le pilote Intel n'est pas encore testée sur le matériel |
-| MediaTek | MT7925, MT7927, MT7922, MT7921, MT7902 (AMD RZ717, RZ738, RZ616, RZ608) | `BT_RAM_CODE_MT*_hdr.bin` du pilote de MediaTek, ou `mediatek/` dans linux-firmware | Le MT7927 n'est pas encore testé sur le matériel |
+| Intel | 7260 / 3160 / 7265 / 3165 / 3168 / 8260 / 8265 / 9260 / 9560 / AX200 / AX201 / AX210 / AX211 | `ibt-*.sfi` + `ibt-*.ddc` ([détails](#intel-details)) | La lecture des fichiers depuis le pilote Intel n'est pas encore testée sur le matériel |
+| MediaTek | MT7925, MT7927, MT7922, MT7921, MT7920, MT7902 (AMD RZ717, RZ738, RZ616, RZ608) | `BT_RAM_CODE_MT*_hdr.bin` du pilote de MediaTek, ou `mediatek/` dans linux-firmware | Les MT7927, MT7920 et MT7902 ne sont pas encore testés sur le matériel |
 | MediaTek | MT7663 | Fichier de correctif du pilote de MediaTek, ou le fichier indiqué dans le journal | Pas encore testé sur le matériel |
-| Qualcomm | QCA61x4, QCA9377, WCN6855 (FastConnect 6900), WCN785x (FastConnect 7800) | Celui du pilote de Qualcomm, ou `qca/` dans linux-firmware | Pas encore testé sur le matériel |
+| Qualcomm | WCN785x (FastConnect 7800) | Celui du pilote de Qualcomm, ou `qca/` dans linux-firmware | Fonctionne, micro compris. Un seul rapport d'utilisateur pour l'instant |
+| Qualcomm | QCA61x4, QCA9377, WCN6855 (FastConnect 6900) | Celui du pilote de Qualcomm, ou `qca/` dans linux-firmware | Pas encore testé sur le matériel |
 | Qualcomm Atheros | AR3012 et autres AR30xx (anciens portables) | Celui du pilote de Qualcomm Atheros, ou les fichiers indiqués dans le journal | Pas encore testé sur le matériel |
 | MediaTek, Qualcomm | MT7935, MT7630, MT7650, QCA6290 | – | Non pris en charge ([aider à en ajouter](chip-support)) |
 
 Les fichiers issus de linux-firmware ou indiqués dans le journal vont dans le dossier du firmware.
 
-### Choisir parmi plusieurs adaptateurs
+### Choisir parmi plusieurs adaptateurs {#choosing-between-several-adapters}
 
 KikuLink utilise le premier adaptateur avec WinUSB qu'il trouve. Pour en utiliser un autre, cliquez sur **Utiliser cet adaptateur** sur sa carte, sur l'écran **Adaptateur**.
 
@@ -279,3 +281,96 @@ KikuLink utilise le premier adaptateur avec WinUSB qu'il trouve. Pour en utilise
 - Après un démarrage à froid, l'adaptateur a besoin des fichiers `ibt-*.sfi` et `ibt-*.ddc` indiqués dans le journal.
 - KikuLink les lit dans le pilote Windows d'Intel, s'il est installé. Sinon, placez dans le dossier du firmware les fichiers de `intel/` dans linux-firmware.
 - Les 7260 / 3160 / 7265 / 3165 / 3168 n'ont besoin d'aucun fichier.
+
+---
+
+## Linux (expérimental) {#linux}
+
+Il n'existe pas encore de version pour Linux. Vous pouvez compiler `bluecaster-core`, le programme en ligne de commande de BlueCaster, [à partir des sources](building#linux). BlueCaster n'a pas encore été testé sous Linux avec de vrais adaptateurs USB.
+
+Sous Linux, vous n'avez aucun pilote à installer. BlueCaster peut utiliser un adaptateur de deux façons et en choisit une automatiquement :
+
+| | Via le pilote du système | Directement |
+|:--|:--|:--|
+| Adaptateurs | Tous les adaptateurs Bluetooth pris en charge par Linux, y compris les adaptateurs intégrés | Certains adaptateurs USB seulement |
+| Micro du casque | Non pris en charge | Pris en charge, pas encore testé sur du matériel |
+| Préparation | Installer un petit programme d'aide | Installer une règle udev |
+| Option pour toujours l'utiliser | `--adapter-way system` | `--adapter-way direct` |
+
+Commencez par le pilote du système, qui fonctionne avec le plus grand nombre d'adaptateurs. Si vous préparez les deux façons, BlueCaster utilise l'adaptateur directement quand c'est possible. Sinon, BlueCaster passe par le pilote du système.
+
+Aucune des deux façons ne prend encore en charge LE Audio.
+
+{: .warning }
+Tant que BlueCaster utilise un adaptateur, le Bluetooth du système ne peut pas utiliser cet adaptateur. Les claviers, souris et autres appareils connectés via cet adaptateur sont déconnectés.
+
+### Utiliser le pilote du système {#linux-system-driver}
+
+1. Compilez BlueCaster et son programme d'aide :
+
+   ```bash
+   cargo build --release -p bluecaster-core-exe -p bluecaster-hci-open
+   ```
+
+2. Installez le programme d'aide. Le script a besoin de `setcap` (paquet `libcap2-bin` sous Debian et Ubuntu, `libcap` sous Fedora).
+
+   ```bash
+   sudo sh packaging/linux/install-helper.sh
+   ```
+
+3. Démarrez BlueCaster avec l'adresse Bluetooth de votre casque :
+
+   ```bash
+   target/release/bluecaster-core --cli -d XX:XX:XX:XX:XX:XX
+   ```
+
+   Si vous avez aussi installé la règle udev, ajoutez `--adapter-way system`.
+
+- **Autorisations :** Le programme d'aide ouvre l'adaptateur pour BlueCaster. Vous pouvez donc exécuter BlueCaster sans `sudo`. Tous les utilisateurs de cet ordinateur peuvent utiliser le programme d'aide.
+- **Mises à jour :** Relancez le script d'installation après chaque mise à jour de BlueCaster.
+- **Adaptateur en cours d'utilisation :** Si BlueCaster indique que l'adaptateur est en cours d'utilisation, désactivez le Bluetooth dans les paramètres du système, puis réessayez.
+- **Rendre l'adaptateur au système :** Quittez BlueCaster. Si le Bluetooth reste désactivé, activez-le dans les paramètres du système.
+
+### Utiliser l'adaptateur directement {#linux-direct}
+
+1. Installez la règle udev depuis le dossier des sources :
+
+   ```bash
+   sudo cp packaging/linux/60-bluecaster.rules /etc/udev/rules.d/
+   sudo udevadm control --reload
+   ```
+
+2. Débranchez l'adaptateur, puis rebranchez-le.
+
+- **Rendre l'adaptateur au système :** Quittez BlueCaster. Si le Bluetooth du système ne peut toujours pas utiliser l'adaptateur, débranchez l'adaptateur, puis rebranchez-le.
+- **Firmware :** BlueCaster cherche d'abord dans son propre dossier du firmware, puis dans `/lib/firmware`. BlueCaster ne peut pas lire les fichiers compressés (`.zst`, `.xz`). Décompressez ces fichiers dans le dossier du firmware de BlueCaster.
+- **Adaptateurs Realtek :** Le chargeur de firmware pour des adaptateurs comme le TP-Link UB500 est nouveau et n'a pas encore été testé sur du vrai matériel. Voir [Puces Realtek sous Linux](chip-support#realtek-chips-on-linux).
+
+### Choisir l'adaptateur {#linux-choose-adapter}
+
+Si votre ordinateur a plusieurs adaptateurs, choisissez-en un avec `-u`. Pour choisir comment BlueCaster utilise l'adaptateur, ajoutez `--adapter-way`. Les deux options fonctionnent avec `--cli` et quand BlueCaster [s'exécute en arrière-plan](integration#socket).
+
+| Option | Effet |
+|:--|:--|
+| `-u 0bda:8771` | Utilise l'adaptateur USB portant ces identifiants de fabricant et de produit |
+| `-u hci0` | Utilise l'adaptateur que le système appelle `hci0`. `ls /sys/class/bluetooth` affiche les noms |
+| `--adapter-way auto` | Choisit automatiquement comment utiliser l'adaptateur (par défaut) |
+| `--adapter-way direct` | Utilise toujours l'adaptateur directement |
+| `--adapter-way system` | Utilise toujours le pilote du système |
+
+Si vous débranchez l'adaptateur, rebranchez-le sur le même port USB. BlueCaster le retrouve alors, même si son nom `hci` a changé.
+
+### Choisir ce qui est envoyé {#linux-sound}
+
+Pour capturer le son, BlueCaster a besoin de [PipeWire](https://pipewire.org) avec le gestionnaire de session WirePlumber. Les éditions de bureau actuelles d'Ubuntu, de Fedora et de Debian (avec GNOME) utilisent PipeWire par défaut. Sur un système qui utilise PulseAudio, passez d'abord à PipeWire.
+
+| Option | Envoie | Vos haut-parleurs |
+|:-------|:------|:--------------|
+| Aucune | Le son du périphérique de sortie par défaut | Restent actifs |
+| `-m virtual` | Tout ce que les applications lisent sur le périphérique de sortie **BlueCaster** | Muets |
+| `-m virtual --audio-device <name>` | Le son du périphérique de sortie dont le nœud PipeWire porte ce nom | Muets, sauf si vous choisissez le périphérique des haut-parleurs eux-mêmes |
+
+- **Pour n'entendre le son que dans votre casque**, utilisez `-m virtual`. BlueCaster ajoute un périphérique de sortie nommé **BlueCaster** et le définit comme périphérique par défaut pendant la diffusion. À la fin de la diffusion, BlueCaster rétablit votre périphérique de sortie par défaut précédent.
+- **Sans option**, vos haut-parleurs restent actifs eux aussi. Si vous coupez le son des haut-parleurs, le son continue dans le casque.
+- Si vous changez de périphérique de sortie par défaut pendant la diffusion, BlueCaster passe au nouveau périphérique.
+- Sous Linux, BlueCaster ne peut pas encore capturer une seule application.

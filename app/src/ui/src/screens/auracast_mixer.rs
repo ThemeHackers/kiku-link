@@ -1359,12 +1359,6 @@ impl AuracastMixer {
         );
 
         let tws = self.tws();
-        let live_hint = match (tws, st.live) {
-            (false, true) => t("ui.dev.auracast_mix_live"),
-            (false, false) => t("ui.dev.auracast_mix_next"),
-            (true, true) => t("ui.dev.tws_mix_live"),
-            (true, false) => t("ui.dev.tws_mix_next"),
-        };
         let enabled_row = tws.then(|| {
             ui::toggle(
                 "mix-enabled",
@@ -1380,7 +1374,6 @@ impl AuracastMixer {
         let section = ui::section(title, None, cx)
             .children(children)
             .children(enabled_row)
-            .child(ui::hint(live_hint, cx))
             .child(
                 ui::setting_cells(cx).child(ui::cell(t("ui.dev.auracast_mix_preset"), None, preset_select, cx)).child(
                     ui::cell(

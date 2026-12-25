@@ -66,7 +66,7 @@ fn type_into(
 ) {
     h.on(cx, w, |window, cx| {
         input.update(cx, |s, cx| s.focus(window, cx));
-        window.press("ctrl-a", cx);
+        window.press("secondary-a", cx);
         window.press("backspace", cx);
         window.input(text, cx);
     });

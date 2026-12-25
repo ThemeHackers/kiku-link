@@ -249,6 +249,7 @@ mod tests {
 
     /// The archive opens with Windows' own reader (tar.exe, bsdtar) and
     /// gives the files back
+    #[cfg(windows)]
     #[test]
     fn round_trips_through_tar() {
         let mut z = ZipWriter::new((2026, 10, 21, 12, 34, 56));

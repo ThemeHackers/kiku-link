@@ -41,13 +41,13 @@ fn a_new_name_is_held_to_64_characters(cx: &mut TestAppContext) {
     assert_eq!(name(&picker, cx), "Old Name");
     let long = "n".repeat(70);
     h.on(cx, w, |window, cx| {
-        window.press("ctrl-a", cx);
+        window.press("secondary-a", cx);
         window.input(&long, cx);
     });
     assert_eq!(name(&picker, cx).chars().count(), 64);
     // Counted as the old UI did: a character outside the BMP is two
     h.on(cx, w, |window, cx| {
-        window.press("ctrl-a", cx);
+        window.press("secondary-a", cx);
         window.input(&"n".repeat(63), cx);
         window.input("🎧", cx);
     });
@@ -60,7 +60,7 @@ fn an_empty_or_broken_name_is_not_saved(cx: &mut TestAppContext) {
     start_rename(&mut h, cx, w, &picker);
     for bad in ["   ", "Left|Right"] {
         h.on(cx, w, |window, cx| {
-            window.press("ctrl-a", cx);
+            window.press("secondary-a", cx);
             window.press("backspace", cx);
             window.input(bad, cx);
             window.press("enter", cx);
@@ -80,7 +80,7 @@ fn enter_saves_the_trimmed_name_and_closes(cx: &mut TestAppContext) {
     h.answer("device.rename", Answer::Ok(serde_json::Value::Null));
     start_rename(&mut h, cx, w, &picker);
     h.on(cx, w, |window, cx| {
-        window.press("ctrl-a", cx);
+        window.press("secondary-a", cx);
         window.input("  New Name ", cx);
         window.press("enter", cx);
     });
@@ -97,7 +97,7 @@ fn escape_closes_the_rename_unless_it_is_saving(cx: &mut TestAppContext) {
     h.answer("device.rename", Answer::Hold);
     start_rename(&mut h, cx, w, &picker);
     h.on(cx, w, |window, cx| {
-        window.press("ctrl-a", cx);
+        window.press("secondary-a", cx);
         window.input("Held", cx);
         window.press("enter", cx);
     });
@@ -115,7 +115,7 @@ fn type_address(h: &mut Harness, cx: &mut TestAppContext, w: AnyWindowHandle, p:
     let input = cx.read(|cx| p.read(cx).manual.clone());
     h.on(cx, w, |window, cx| {
         input.update(cx, |s, cx| s.focus(window, cx));
-        window.press("ctrl-a", cx);
+        window.press("secondary-a", cx);
         window.press("backspace", cx);
         window.input(text, cx);
     });

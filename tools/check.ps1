@@ -87,7 +87,7 @@ try {
     $hintRe = [regex]'^tooltip\.|[._](?:help|hint|tip|tooltip)$'
     $langErrors = 0
     foreach ($k in $enDict.Keys) {
-        $limit = if ($k -eq 'tooltip.codec_fallback_help') { 188 } else { 120 }
+        $limit = if ($k -in @('tooltip.codec_fallback_help', 'tooltip.codec_fallback_help_system')) { 188 } else { 120 }
         if ($hintRe.IsMatch($k) -and $enDict[$k].Length -gt $limit) {
             Write-Host ("en.json hint too long: {0} ({1} > {2})" -f $k, $enDict[$k].Length, $limit) -ForegroundColor Red
             $langErrors++

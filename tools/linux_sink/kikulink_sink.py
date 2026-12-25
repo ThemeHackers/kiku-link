@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""kikulink_sink - A2DP sink on Linux that measures the stream KikuLink sends.
+"""bluecaster_sink - A2DP sink on Linux that measures the stream KikuLink sends.
 
 Runs on a Linux PC with an ordinary Bluetooth adapter (built-in is fine).
 While it runs, the adapter is taken from BlueZ and driven directly through
@@ -31,12 +31,12 @@ Statistics are printed once per second and served to KikuLink over TCP (one
 JSON object per line, default port 51201); KikuLink shows them in its link
 quality window next to what it sent. KikuLink finds the receiver by itself on
 the local network (UDP broadcast on the same port). Optional CSV log, WAV of
-the decoded audio and HCI capture for kikulink_decode --received.
+the decoded audio and HCI capture for bluecaster_decode --received.
 
 Requirements: Python 3.11+, Bumble (see requirements.txt), root for the HCI
 user channel; optional libsbc1, libfreeaptx0, libfdk-aac2, libopus0. See README.md.
 
-    sudo .venv/bin/python kikulink_sink.py [--adapter hci0] [--mtu 1005]
+    sudo .venv/bin/python bluecaster_sink.py [--adapter hci0] [--mtu 1005]
 
 Stop with Ctrl+C; the adapter then returns to BlueZ.
 """
@@ -96,7 +96,7 @@ SBC_FAMILY = (SBC, SBC_XQ, FASTSTREAM)
 LDAC_MIN_MTU = 679
 # SBC XQ is not an endpoint of its own: it is the SBC endpoint configured for
 # dual channel. KikuLink uses it when that endpoint allows dual channel and a
-# bitpool of at least 43 (app/src/crates/codec/src/caps.rs
+# bitpool of at least 43 (crates/codecs/a2dp-caps/src/caps.rs
 # SBC_XQ_MIN_MAX_BITPOOL), and then sends bitpool 47 (44.1 kHz) / 43 (48 kHz)
 SBC_XQ_MIN_MAX_BITPOOL = 43
 # FastStream: up to three SBC frames per packet, each padded to an even length
@@ -1048,7 +1048,7 @@ class DiscoveryResponder(asyncio.DatagramProtocol):
 
 class PacketLoggerSnooper(Snooper):
     """Writes HCI packets in PacketLogger format (as KikuLink's own capture),
-    for kikulink_decode --received."""
+    for bluecaster_decode --received."""
 
     def __init__(self, path):
         self.file = open(path, 'wb', buffering=0)  # unbuffered: survives being killed
@@ -1485,10 +1485,10 @@ def main():
     parser.add_argument('--wav', metavar='PREFIX',
                         help='write the decoded audio to PREFIX_<stream>_<codec>.wav')
     parser.add_argument('--capture', metavar='FILE.pklg',
-                        help='HCI capture of the whole run, for kikulink_decode --received')
+                        help='HCI capture of the whole run, for bluecaster_decode --received')
     parser.add_argument('--name', help='Bluetooth name (default "KikuLink Sink (<host name>)")')
     parser.add_argument('--keys', default=os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                                                       'kikulink_sink_keys.json'),
+                                                       'bluecaster_sink_keys.json'),
                         help='where pairing keys are kept (default: next to this script)')
     parser.add_argument('--verbose', action='store_true', help='show Bumble warnings and debug logs')
     parser.add_argument('--no-discoverable', action='store_true',

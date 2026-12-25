@@ -17,7 +17,7 @@ A third-party tool can talk to the KikuLink core to:
 Tools that do this are listed on [Works With](works-with).
 
 {: .warning }
-> The protocol may still change between versions. The source of truth is [`app/src/crates/ipc/src/protocol.rs`](https://github.com/ThemeHackers/kiku-link/blob/main/app/src/crates/ipc/src/protocol.rs) and the TypeScript types generated from it in [`app/src/crates/ipc/bindings`](https://github.com/ThemeHackers/kiku-link/tree/main/app/src/crates/ipc/bindings). This page explains how to use them; it does not list every field.
+> The protocol may still change between versions. The source of truth is [`crates/platform/ipc/src/protocol.rs`](https://github.com/ThemeHackers/kiku-link/blob/main/crates/platform/ipc/src/protocol.rs) and the TypeScript types generated from it in [`crates/platform/ipc/bindings`](https://github.com/ThemeHackers/kiku-link/tree/main/crates/platform/ipc/bindings).
 
 ## Table of contents
 {: .no_toc .text-delta }
@@ -27,7 +27,9 @@ Tools that do this are listed on [Works With](works-with).
 
 ## Connecting
 
-The core (`kikulink-core.exe`) runs whenever KikuLink runs, with or without the window. The core listens on a named pipe for the user it runs as:
+The core (`kikulink-core.exe`) runs whenever KikuLink runs, with or without the window. On Windows, the core listens on a named pipe for the user it runs as. On Linux and macOS, the core listens on a [Unix domain socket](#socket) instead.
+
+The pipe's name is:
 
 ```
 \\.\pipe\kikulink-<user SID>
@@ -36,12 +38,28 @@ The core (`kikulink-core.exe`) runs whenever KikuLink runs, with or without the 
 - `<user SID>` is the logged-on user's SID string (`S-1-5-21-...`), for example from `whoami /user`.
 - Each user has their own core and pipe. The pipe's DACL admits only that user, and remote clients are refused.
 - The pipe is in byte mode.
-- Several clients can be connected at once (the KikuLink window is one of them). Each client gets the same state and events.
+- Several clients can be connected at once (the KikuLink window is one of them).
 - To check whether the core is running, look for the pipe, not the core's mutex. If the pipe does not exist, the core is not running.
 - Development builds started with `KIKULINK_INSTANCE=<name>` listen on `\\.\pipe\kikulink-<SID>-<name>` instead, so they can run alongside the installed version.
 
 {: .note }
 Through 2.0.x the pipe was named `\\.\pipe\a2dpwb-<user SID>`. KikuLink serves **both** names, and keeps serving the old one for at least 6 months after 3.0.0. A client should try `kikulink-<user SID>` first and fall back to the old name. The protocol version stays 1.
+
+### The socket on Linux and macOS {#socket}
+
+Support for Linux and macOS is experimental, and there is no window or tray icon yet. Start the core with `bluecaster-core` and stop it with `bluecaster-core --quit`. The core listens on a Unix domain stream socket:
+
+| System | Path |
+|:-------|:-----|
+| Linux | `$XDG_RUNTIME_DIR/bluecaster/core.sock` |
+| Linux without `XDG_RUNTIME_DIR` | `<settings folder>/run/core.sock` |
+| macOS | `<settings folder>/run/core.sock` |
+
+- The settings folder is `~/.config/bluecaster` on Linux (or `$XDG_CONFIG_HOME/bluecaster`) and `~/Library/Application Support/BlueCaster` on macOS. `BLUECASTER_CONFIG_DIR` overrides both.
+- Frames, the handshake and requests are the same as on Windows. Requests for Windows-only features return an error.
+- Only programs running as the same user can connect. The folder has mode `0700` and the socket has mode `0600`. The core also checks the user ID of each client.
+- To check whether the core is running, connect to the socket. A crashed core can leave the socket file behind, so the file alone does not mean that the core is running.
+- A core started with `BLUECASTER_INSTANCE=<name>` listens on `core-<name>.sock` in the same folder.
 
 ### The service pipe
 
@@ -90,7 +108,7 @@ Frames over 4 MiB are refused.
    `client` is any name and version you choose. The name appears in the core's log.
 2. The core answers with `welcome`, or with `reject` and closes the pipe (wrong protocol version, or no hello):
    ```json
-   {"type": "welcome", "protocol": 1, "server": "kikulink-core/2.0.2-beta.12", "features": ["rfcomm"]}
+   {"type": "welcome", "protocol": 1, "server": "kikulink-core/3.1.9", "features": ["rfcomm", "media_button", "tool_controls", ...]}
    {"type": "reject", "reason": "protocol 2 not supported (core speaks 1)"}
    ```
 3. The core sends a `snapshot` with its whole state, then `event`s.
@@ -135,7 +153,8 @@ A client needs no state of its own. The client keeps the last snapshot and appli
 | `settings` | `settings` |
 | `update` | `update` |
 | `capture` | `capture` |
-| `v1_running`, `verbose`, `crashes` | the field of that name |
+| `hid_check` | `hid_checks` and `hid_rolled_back` |
+| `v1_running`, `verbose`, `crashes`, `hotkeys_failed`, `audio_endpoints`, `outputs`, `outputs_channel`, `sink`, `pc_link`, `gaia`, `rate_test`, `hid_devices`, `hid_candidates`, `hid_passkey`, `hid_health` | the field of that name |
 
 - `stream.state` is one of `idle`, `connecting`, `streaming`, `reconnecting`, `error`.
 - `stream.message` says why, as a [message key](#errors-and-messages).
@@ -154,14 +173,30 @@ A client needs no state of its own. The client keeps the last snapshot and appli
 - `windows_name`, `chip` and `bt_version` can be `null`.
 - `chip` is known only for Realtek adapters.
 
+### The codec catalogue {#codec-catalogue}
+
+`codec_catalogue` lists the codecs of the core, with one entry per codec card in BlueCaster. The list stays the same while the core runs, so there is no event for it. Older cores do not send this field.
+
+```json
+{"id": "lhdcv5", "codec": "lhdcv5", "name": "LHDC V5", "built_in": true, "developer": false, "auto": true, "qualities": [{"id": "hq", "kbps": "1000", ...}, ...], "abr": true, "rates": [0, 44100, 48000, 96000, 192000], "depths": [0, 16, 24], "options": [{"key": "lhdcv5_low_latency", "kind": "bool"}], ...}
+```
+
+- `id` is the card's key in a profile's `codec_settings` and `codec_order`.
+- `codec` is the value to use for a profile's `codec`. It differs from `id` only for `aptxadll`, the low latency mode of aptX Adaptive (`codec` is `aptxad`, and the profile's `quality` is `ll`).
+- `built_in` is `false` for a codec that this build cannot stream. `developer` marks codecs that need developer mode.
+- In `rates` and `depths`, `0` means Auto.
+- `options` lists the codec's own settings. Their keys appear in a profile and in its `codec_settings` entries.
+
 ### Revisions
 
 - Every state event carries the next revision (`rev` + 1).
 - A gap means an event was lost: send `state.snapshot` for a new one.
 - If a client reads too slowly, the core also sends the client a new `snapshot` unprompted.
-- Non-state events (`link`, `log`, `receiver`, `rfcomm_data`, `rfcomm_closed`, `gatt_notification`, `gatt_closed`, `media_button`) carry the current revision and do not advance it.
+- Non-state events (`link`, `log`, `receiver`, `rfcomm_data`, `rfcomm_closed`, `gatt_notification`, `gatt_closed`, `media_button`, `ui_close`) carry the current revision and do not advance it.
 
 When the core shuts down, it sends the event `bye` and closes the pipe.
+
+`ui_close` asks the BlueCaster window to close while the core keeps running as a service. Tools can ignore this event.
 
 ## Requests
 
@@ -222,25 +257,41 @@ The KikuLink window uses these methods. A tool should use them only with care:
 - `settings.set`: replaces **all** settings. Send the latest `settings` with your change, never a partial object.
 - `device.forget` / `device.rename`
 - `adapter.*`:
-  - `adapter.assign_winusb` and `adapter.restore_driver` show a UAC prompt.
+  - `adapter.assign_winusb`, `adapter.assign`, `adapter.restore_driver` and `adapter.repair` show a UAC prompt.
   - `adapter.probe` and `adapter.run_script`, developer mode's chip tools, stop the Bluetooth stack.
 - `app.quit`
 
 #### Window-only methods
 
-These methods serve the window's own screens and may change without notice:
+Every method not listed above serves the window's own screens and may change without notice. Examples:
 
-- `stream.start_custom`
+- the other `stream.*` and `settings.*` methods
 - the other `device.*` methods (`device.import_windows_pairings` shows a UAC prompt)
-- `audio.apps`, `audio.input_devices`, `audio.mixer` / `audio.mixer_set`
-- `diag.*` beyond the two above
-- `receiver.*` and `app.*`
+- the other `audio.*`, `diag.*` and `app.*` methods
+- `auracast.*`, `outputs.*`, `measure.*`, `hid.*` and `receiver.*`
 
 The full list with parameters and results is the `Method` enum in `protocol.rs`.
 
 ## RFCOMM passthrough
 
 Available when `welcome.features` contains `"rfcomm"` (2.0.2-beta.10 and later). The passthrough lets a tool reach the headphones' own RFCOMM services (vendor control apps: battery, noise control, EQ) over KikuLink's existing link. Windows itself does not see headphones connected through KikuLink.
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant B as bluecaster-core
+    participant H as Headphones
+    C->>B: rfcomm.open (address, uuid)
+    B->>H: Open the RFCOMM channel
+    B-->>C: channel_id, mtu
+    loop While the channel is open
+        C->>B: rfcomm.send (channel_id, data)
+        B->>H: Data, at most mtu per frame
+        H-->>B: Data
+        B-->>C: rfcomm_data (channel_id, data)
+    end
+    C->>B: rfcomm.close (channel_id)
+```
 
 ### Opening a channel
 
@@ -282,11 +333,11 @@ A channel also closes when the pipe connection ends, or with an `rfcomm_closed` 
 
 ## GATT passthrough
 
-Available when `welcome.features` contains `"gatt"`. The GATT passthrough does for LE devices what the RFCOMM passthrough does for Classic ones. A tool reaches the headphones' own GATT services (for example Qualcomm GAIA, `00001100-d102-11e1-9b23-00025b00a5a5`) over the LE link KikuLink already has. Windows itself does not see headphones connected through KikuLink over LE.
+Available when `welcome.features` contains `"gatt"`. The GATT passthrough does for LE devices what the RFCOMM passthrough does for Classic ones. A tool reaches the headphones' own GATT services (for example Qualcomm GAIA, `00001100-d102-11e1-9b23-00025b00a5a5`) over the LE link KikuLink already has.
 
 Only vendor services are passed through: 128-bit UUIDs, and the member UUIDs `FD00`-`FFFF` (for example Fast Pair, `FE2C`). Standard Bluetooth SIG services (16-bit UUIDs below `FD00`, such as LE Audio, battery and device information) and the hearing aid service (`FDF0`) are reserved for KikuLink. `gatt.open` rejects them with `gatt.service_reserved`. It also rejects a vendor service that one of KikuLink's own tools is using at that moment, such as Developer > Tools > GAIA.
 
-UUIDs are given as for `rfcomm.open`: a full 128-bit UUID or a 16-bit `"xxxx"` on the Bluetooth base UUID. The core answers with full lower-case 128-bit UUIDs.
+UUIDs take the same forms as in `rfcomm.open`. The core answers with full lower-case 128-bit UUIDs.
 
 ### Finding the device and its services
 
@@ -351,8 +402,7 @@ Available when `welcome.features` contains `"media_button"`. Every client receiv
 
 Available when `welcome.features` contains `"tool_controls"`. Each method changes one setting, so a tool never has to send a whole profile.
 
-{: .warning }
-**Experimental until KikuLink 3.1.** The method names and parameters may still change based on feedback. An incompatible change replaces `"tool_controls"` with a new feature name, so a tool can tell which version the core supports.
+An incompatible change to these methods replaces `"tool_controls"` with a new feature name, so a tool can tell which version the core supports.
 
 ### For every quick control
 
@@ -388,8 +438,7 @@ Available when `welcome.features` contains `"tool_controls"`. Each method change
 - **New fields.** The core adds fields to the state and to events over time.
   - Ignore unknown fields; do not reject a message because of them.
   - New event kinds are added the same way: skip an event whose `kind` you do not know.
-- **Pipe and mutex names** (upstream #193):
-  - The pipe is `\\.\pipe\kikulink-<SID>`. Try `kikulink-<SID>` first and fall back to `a2dpwb-<SID>`.
+- **Rename in 3.0.0** ([#193](https://github.com/ThemeHackers/kiku-link/issues/193)):
   - The core keeps listening on `\\.\pipe\a2dpwb-<SID>` as well, with the same protocol, for at least 6 months after 3.0.0. The removal is announced in the release notes first.
   - The core's mutex is `Local\KikuLink_Core`. The core keeps holding `Local\A2DPWB_v2_Core` as well for the same period, and both removals are announced together.
 
@@ -435,4 +484,21 @@ while True:
         break
 ```
 
-To try a tool without touching the installed KikuLink, run a development build with `KIKULINK_INSTANCE` and `KIKULINK_CONFIG_DIR` set (see [Building](building)) and connect to its pipe.
+On Linux and macOS, connect to the socket instead of opening the pipe. The rest of the example stays the same:
+
+```python
+import os, socket, sys
+
+runtime = os.environ.get("XDG_RUNTIME_DIR", "")
+if sys.platform == "darwin":
+    path = os.path.expanduser("~/Library/Application Support/KikuLink/run/core.sock")
+elif os.path.isabs(runtime):
+    path = os.path.join(runtime, "bluecaster", "core.sock")
+else:
+    path = os.path.expanduser("~/.config/bluecaster/run/core.sock")
+sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+sock.connect(path)
+pipe = sock.makefile("rwb", buffering=0)
+```
+
+To try a tool without touching the installed KikuLink, run a development build with `BLUECASTER_INSTANCE` and `BLUECASTER_CONFIG_DIR` set (see [Building](building)) and connect to its pipe or socket.

@@ -1,0 +1,24 @@
+Rust crates in BlueCaster driver (driver\bluecasterusb.sys)
+==========================================================
+
+The driver is built from the Rust crates below. Each licence is given once,
+followed by the crates it applies to.
+
+Overview
+--------
+{{#each overview}}
+{{{name}}} ({{count}})
+{{/each}}
+
+{{#each licenses}}
+--------------------------------------------------------------------------------
+{{{name}}}
+
+Used by:
+{{#each used_by}}
+  {{crate.name}} {{crate.version}}{{#if crate.repository}}  {{crate.repository}}{{/if}}
+{{/each}}
+
+{{{text}}}
+
+{{/each}}

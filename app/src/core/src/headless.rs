@@ -23,8 +23,6 @@
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 
-use bt_host::HciCapture;
-use kikulink_core::{Service, ServiceOptions};
 use session_host::shell::{BalloonModel, ToCore, TrayItem, TrayModel, UiPage};
 
 use crate::state::{BalloonRequest, CoreState, TrayView};
@@ -454,12 +452,7 @@ pub(crate) fn run_with(args: &[String], running: Option<Running>) -> i32 {
     if service_mode && let Err(e) = kikulink_core::service_data::note_pending(&config_dir) {
         tracing::warn!("migration: the folder's files were not recorded ({})", e.kind());
     }
-    let capture = HciCapture::new();
-    crate::know_saved_names(&capture, &config_dir);
-    let service = Arc::new(Service::new(
-        ServiceOptions { config_dir, hci_tcp: None, capture, afh: None, usb: Default::default() },
-        tx,
-    ));
+    let service = crate::running::service(config_dir, tx);
     // Keyboards and mice: through the input helper (as SYSTEM on every
     // desktop once this runs as a service); the guard stays for the
     // resident mode and the command line
@@ -508,93 +501,40 @@ pub(crate) fn run_with(args: &[String], running: Option<Running>) -> i32 {
             })
             .expect("spawning the tray action thread");
     }
-    {
-        let state = state.clone();
-        std::thread::Builder::new()
-            .name("audio-endpoints".into())
-            .spawn(move || crate::resident::watch_audio_endpoints(&state))
-            .expect("spawning the audio endpoint thread");
-    }
-    {
-        let state = state.clone();
-        std::thread::Builder::new()
-            .name("wireless-watch".into())
-            .spawn(move || crate::resident::watch_wireless_environment(&state))
-            .expect("spawning the wireless watch thread");
-    }
-    state.apply_hotkeys();
-    let initial_settings = state.service.settings();
-    state.service.apply_low_latency(initial_settings.le_audio_low_latency);
-    crate::processes::apply_process_tuning(&state);
-    {
-        let state = state.clone();
-        std::thread::Builder::new()
-            .name("automation-watch".into())
-            .spawn(move || crate::state::watch_automation(&state))
-            .expect("spawning the automation watch thread");
-    }
-    {
-        let state = state.clone();
-        std::thread::Builder::new()
-            .name("service-events".into())
-            .spawn(move || {
-                while let Ok(e) = rx.recv() {
-                    state.on_service_event(e);
-                }
-            })
-            .expect("spawning the service event thread");
-    }
-    state.watch_idle_listen();
-    state.watch_le_returning();
+    crate::running::watch(&state, rx);
     // Service mode: when the user's agent connects (below)
     if !service_mode {
         state.resume_last_session();
     }
     static IPC_FAILED: OnceLock<()> = OnceLock::new();
-    {
-        let state = state.clone();
-        std::thread::Builder::new()
-            .name("ipc".into())
-            .spawn(move || {
-                let rt = match tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build() {
-                    Ok(rt) => rt,
-                    Err(e) => {
-                        tracing::error!("IPC runtime: {e}");
-                        return;
-                    }
-                };
-                rt.block_on(async move {
-                    tokio::spawn(crate::resident::sampler(state.clone()));
-                    if watches_v1 {
-                        tokio::spawn(crate::resident::watch_v1(state.clone()));
-                    }
-                    if !holds_old_core_mutex {
-                        tokio::spawn(crate::resident::hold_old_core_mutex());
-                    }
-                    let quit = state.clone();
-                    // Service mode: one pipe for every user, and the
-                    // request rules (crate::rules)
-                    let served = if kikulink_core::paths::service_mode() {
-                        crate::server::serve_service(state, ipc::service_pipe_name()).await
-                    } else {
-                        let (name, old_name) = match win_sys::pipe::current_user_sid() {
-                            Ok(sid) => (ipc::pipe_name(&sid), ipc::old_pipe_name(&sid)),
-                            Err(e) => {
-                                tracing::error!("cannot read the user SID: {e}");
-                                return;
-                            }
-                        };
-                        crate::server::serve(state, name, old_name).await
-                    };
-                    if let Err(e) = served {
-                        tracing::error!("IPC server: {e}");
-                        let _ = IPC_FAILED.set(());
-                        quit.quit();
-                    }
-                });
-            })
-            .expect("spawning the IPC thread");
-    }
+    crate::running::spawn_ipc(state.clone(), move |state| async move {
+        if watches_v1 {
+            tokio::spawn(crate::resident::watch_v1(state.clone()));
+        }
+        if !holds_old_core_mutex {
+            tokio::spawn(crate::resident::hold_old_core_mutex());
+        }
+        let quit = state.clone();
+        // Service mode: one pipe for every user, and the request rules
+        // (crate::rules)
+        let served = if kikulink_core::paths::service_mode() {
+            crate::server::serve_service(state, ipc::service_pipe_name()).await
+        } else {
+            let (name, old_name) = match win_sys::pipe::current_user_sid() {
+                Ok(sid) => (ipc::pipe_name(&sid), ipc::old_pipe_name(&sid)),
+                Err(e) => {
+                    tracing::error!("cannot read the user SID: {e}");
+                    return;
+                }
+            };
+            crate::server::serve(state, name, old_name).await
+        };
+        if let Err(e) = served {
+            tracing::error!("IPC server: {e}");
+            let _ = IPC_FAILED.set(());
+            quit.quit();
+        }
+    });
     // Not in service mode: the window looks for updates of the app, and the
     // set-up tool updates the service. The check also saves the settings
     // (its date) from the copy in memory, which at this point may still be
@@ -664,9 +604,7 @@ pub(crate) fn run_with(args: &[String], running: Option<Running>) -> i32 {
     // a failed IPC server only; Windows stops the service), or the
     // service's stop (request_stop)
     let _ = quit_rx.recv();
-    tracing::info!("exiting");
-    // Streaming stops and the adapter is released before exit
-    service.shutdown();
+    crate::running::shut_down(&state);
     // The agent's connection closes: its tray goes, the child agent exits
     if let Some(hub) = session_host::hub() {
         hub.tell_agent_to_exit();

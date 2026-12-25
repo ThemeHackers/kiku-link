@@ -24,7 +24,7 @@ KikuLink 无需内核驱动程序，就能让 Windows 使用高音质的蓝牙�
 - **Windows 自带的蓝牙堆栈**：在 A2DP 上只支持 SBC、经典 aptX 和 AAC（仅限 Windows 11）。其他编解码器由 KikuLink 提供。
 - **传输层**：**BTstack + WinUSB**。一切都在用户模式下运行，因此无需驱动程序签名。
   - KikuLink 自己的适配器驱动程序正在开发中，将作为开发者模式下的实验性选项提供。详情请参阅[开发者笔记](../driver-method-dev)。
-- **语言**：KikuLink 2.0 使用 Rust 编写。
+- **语言**：KikuLink 自 2.0 版起使用 Rust 编写。
   - 无法替换的 C 库（BTstack 和各编解码器的编码器）从源代码编译，并通过小型 FFI crate 调用。
   - 其余部分均为 Rust，包括 SBC 编码器。
 
@@ -44,6 +44,9 @@ config:
   flowchart:
     wrappingWidth: 480
     rankSpacing: 30
+    subGraphTitleMargin:
+      top: 4
+      bottom: 16
 ---
 flowchart TB
     ui["kikulink.exe：<br>窗口和托盘浮出窗口<br>（GPUI）"]
@@ -51,19 +54,21 @@ flowchart TB
     subgraph core["kikulink-core.exe"]
         ctl["托盘菜单 / IPC 服务器 /<br>CLI（--cli）"] --> svc["核心服务：<br>连接状态机、编解码器选择、<br>配置文件、重新连接"]
         svc --> cap["WASAPI 捕获"]
-        cap -- PCM --> enc["编码器流水线：<br>LDAC / aptX 系列 / LHDC V5 /<br>Opus / AAC / SBC"]
-        enc --> bt["BTstack：<br>HCI / L2CAP / AVDTP /<br>A2DP / AVRCP"]
+        cap -- PCM --> enc["编码器流水线"]
+        enc --> bt["BTstack"]
     end
     ui <-->|"每个用户的命名管道"| ctl
     src --> cap
     bt -->|"WinUSB（nusb）"| usb["USB 蓝牙适配器<br>（WinUSB 驱动程序）"]
     usb -. 蓝牙 .-> hp["耳机 / 音箱"]
-    usb -.-|SetupAPI| drv["kikulink-driver.exe（提升权限）：<br>分配 / 恢复 WinUSB，<br>读取 Windows 的链接密钥"]
+    svc -->|UAC| drv["kikulink-driver.exe（提升权限）：<br>分配 / 恢复 WinUSB，<br>读取 Windows 的链接密钥"]
+    drv -->|SetupAPI| usb
 ```
 
 - **核心不是 Windows 服务。**
   - 核心以已登录用户的普通进程运行，因为 WASAPI 环回捕获的是该用户会话的音频。
   - 每个会话的互斥体保证只运行一个实例。再次启动核心会打开窗口。
+  - [BlueCaster 服务](integration#the-service-pipe)是例外。这项服务是开发者模式中的原型功能，让用户可以在登录屏幕上使用蓝牙键盘和鼠标。核心由服务运行，音频则由用户会话中的会话代理捕获和播放。
 - **托盘属于核心。**
   - 托盘图标的右键菜单（打开、前 10 台设备、断开连接、退出）会立即打开，无需启动窗口。
   - 左键单击会打开浮出窗口或主窗口，取决于设置。
@@ -71,6 +76,10 @@ flowchart TB
   - 窗口先接收核心状态的快照，之后接收每次变更。
   - 关闭窗口或窗口崩溃都不会中断音频。
   - 关闭窗口只是将其隐藏，因此从托盘重新打开会立即显示。
+- **Linux 和 macOS 上还没有窗口和托盘图标。**
+  - 不带 `--cli` 启动的 `kikulink-core` 会持续运行，其他程序通过核心的套接字控制核心。
+  - 套接字只能由一个核心占用。启动第二个核心时，会提示 KikuLink 已在运行。
+  - `kikulink-core --quit`、Ctrl+C 和 `SIGTERM` 会停止串流、释放适配器并删除套接字。
 - **命令行使用同一个核心。** `kikulink-core.exe --cli` 在没有托盘和 IPC 的情况下运行核心。模拟器测试就是以这种方式运行的。
 
 ## 传输层：BTstack + WinUSB {#transport-btstack--winusb}
@@ -94,11 +103,6 @@ KikuLink 完全绕过 Windows 的蓝牙堆栈，直接与 USB 蓝牙适配器通
 **工作原理**：
 1. 用户在应用中（**适配器 > 替换为 WinUSB 驱动程序**，请参阅[驱动程序分配](#driver-assignment)）或用 Zadig 为 USB 蓝牙适配器分配 WinUSB
 2. `hci-transport` crate 通过 WinUSB 使用 `nusb` 打开适配器，并将其作为 HCI 传输连接到 BTstack
-3. BTstack 发送 HCI 命令初始化蓝牙控制器
-4. 对于 Realtek、Intel 和 Broadcom 适配器，KikuLink 会根据需要上传固件
-5. BTstack 建立 ACL 连接并打开 L2CAP 信道（PSM 0x0019）
-6. AVDTP 信令发现远端 SEP 并协商编解码器
-7. 编码后的音频作为 AVDTP 媒体数据包通过 L2CAP 发送
 
 ```mermaid
 sequenceDiagram
@@ -106,7 +110,7 @@ sequenceDiagram
     participant Ad as USB 适配器
     participant Sink as 耳机
     App->>Ad: 通过 WinUSB 打开，<br>HCI reset / 初始化
-    opt Realtek、Intel、Broadcom
+    opt 适配器需要固件
         App->>Ad: 上传固件
     end
     App->>Sink: ACL 连接
@@ -120,7 +124,7 @@ sequenceDiagram
     end
 ```
 
-### USB 恢复措施
+### USB 恢复措施 {#usb-recovery-steps}
 
 USB 传输层保留了 v1 中真实适配器所需的恢复措施，这样下一次会话面对的就是一个空闲的控制器：
 
@@ -129,38 +133,153 @@ USB 传输层保留了 v1 中真实适配器所需的恢复措施，这样下一
 - HCI 命令设有超时
 - 关闭适配器时发送 HCI Reset（仍处于 bootloader 中的控制器除外）
 
+### 在 USB 上运行 BlueCaster 自有的协议栈 {#bluecasters-own-stack-on-usb}
+
+BlueCaster 自有的协议栈（`bt-stack-host`）使用同一个 USB 传输层。在 Windows 以外的系统上，它是唯一的协议栈。在 Windows 上，开发时可以用环境变量 `BLUECASTER_STACK=rust` 选择这个协议栈。
+
+- **Linux**：传输层通过 usbfs 从内核的蓝牙驱动程序手中接管适配器，关闭时再把适配器交还给该驱动程序。耳机麦克风使用等时传输，BlueCaster 自带的 `nusb` 副本增加了对它的支持。
+- **固件**：`bt-stack` 在设置控制器之前运行 `bt-chips` 中的芯片加载程序。`realtek_common` 涵盖大多数 Realtek 芯片（RTL8761B 等）。`bt-stack` 会拒绝没有加载程序的 Realtek 芯片。
+- **数据包顺序**：事件和 ACL 数据经由不同的 USB 端点到达，因此到达顺序可能错乱。`bt-engine` 会暂存新链路的数据，直到通告该链路的事件到达。
+- **LE Audio**：`bt-stack-host` 还支持播放 LE Audio、Auracast 广播和助听器（ASHA）音频。这部分目前只在模拟器上运行过。`bt-engine` 根据流句柄识别从 bulk 管道收到的 ISO 数据。
+
+### 通过内核的蓝牙驱动程序运行 BlueCaster 自有的协议栈（Linux） {#bluecasters-own-stack-over-the-kernels-bluetooth-driver-linux}
+
+在这条路径上，适配器仍由内核的蓝牙驱动程序管理，固件也由该驱动程序加载。BlueCaster 通过用户信道模式的原始 HCI 套接字与控制器交换 HCI 数据包。在这种模式下，控制器由一个程序独占使用。
+
+- **辅助程序**：打开信道需要 `CAP_NET_ADMIN`。只有 `bluecaster-hci-open` 拥有这项权能。核心启动辅助程序时，把一对套接字的一端作为辅助程序的标准输入。辅助程序关闭控制器，打开信道，放弃权能，把套接字传给核心，然后退出。`hci-open-proto` 定义辅助程序的参数及其给核心的答复。
+- **固件**：`bt-stack` 跳过芯片加载程序，因此 Realtek 芯片也能使用。
+- **数据包**：每次读取和写入都传送一个完整的数据包。套接字拒绝数据超过 1023 字节的 ACL 数据包，因此 `bt-engine` 把数据包控制在这个限制以内。
+- **不支持**：语音链路。内核会接受数据包，但不会把数据包发送给适配器。
+- **交还**：套接字关闭后，内核会把处于关闭状态的控制器交还给系统，崩溃后也是如此。正常退出时，BlueCaster 会先重置控制器。崩溃后，已连接的耳机会保持连接，直到控制器再次打开。
+
+`tools/emu/hci_socket_test.py` 使用内核中的虚拟 USB 适配器测试这条路径。
+
+### 在两条路径之间选择（Linux） {#choosing-between-the-two-paths-linux}
+
+`bluecaster-core` 中的 `adapter_way` 把每个物理适配器只列出一次，并决定如何打开。`adapter_way` 通过实例 ID 把内核的控制器与对应的 USB 设备关联起来。不经由 USB 连接的内置控制器只能使用内核的驱动程序。
+
+- **自动**：如果 BlueCaster 有权访问该 USB 设备，并且能够启动芯片，就直接打开适配器。否则使用内核的驱动程序。
+- **强制指定**：设置 `adapter_way`（`direct` 或 `system`）或选项 `--adapter-way` 可以指定其中一条路径。`--hci-socket hci0` 会跳过这一选择，通过内核的驱动程序打开指定的控制器。
+- **两条路径都不可用**：适配器列表会显示原因。开始串流时会失败，并显示相同的消息。
+- **重新插拔**：每次启动协议栈时，BlueCaster 都会重新选择。BlueCaster 按实例 ID 记住适配器，因为内核可能会给控制器分配不同的编号。
+- **固件下载失败**：BlueCaster 在选择路径之前检查固件文件是否存在。如果之后下载失败，BlueCaster 不会改用另一条路径。
+
 ## Crate 结构 {#crate-structure}
 
-代码是一个 Cargo 工作区（仓库根目录的 `Cargo.toml`），分为五层。
+代码是一个 Cargo 工作区（仓库根目录的 `Cargo.toml`）。
 
-- 每一层只依赖其下方的层。
-- **库**：`app/src/crates/`。
-- **程序**：`app/src/core`、`app/src/ui` 和 `app/src/driver`。
-- 内置的 `aptx-adaptive` crate 是 `codec` 的路径依赖，不在工作区内。
+- **库**：`crates/<layer>/<crate>`，每层一个文件夹。
+- **程序**：`app/src/core`、`app/src/ui`、`app/src/driver` 和 `app/src/hci-open`。
+- 内置的 `aptx-adaptive` crate 是 `codec-aptx-adaptive` 的路径依赖，不在工作区内。
 - 只有 `*-sys` crate 和 `win-sys` 可以包含 `unsafe` 代码。其他所有 crate 都带有 `#![forbid(unsafe_code)]`。
 
-| 层 | Crate | 作用 |
-|:------|:------|:-----|
-| 1. FFI | `btstack-sys` | 用 `cc`（MSVC）构建 BTstack，手写的 FFI 声明和安全封装，`btstack_config.h`。BTstack 只能在其运行循环线程上调用，`!Send` 的 `Stack` 令牌保证了这一点 |
-| 1. FFI | `ldac-sys`、`openaptx-sys`、`fdkaac-sys`、`lhdcv5-sys`、`opus-sys`、`lc3-sys` | 构建 C 编码器并对外提供；每个库一个 crate，使各自的许可证保持分离 |
-| 1. FFI | `win-sys` | 没有 Rust 库可用的 Win32 API：MMCSS、默认音频设备（IPolicyConfig）、WLAN API（AFH）、电源通知、Run 注册表项、媒体键、管道的 DACL、权限提升、WinUSB 驱动程序分配（SetupAPI），以及 Windows 自带的蓝牙（其无线电、已配对设备和链接密钥） |
-| 2. 组件 | `hci-transport` | 使用 `nusb` 的 USB 上 HCI（“H2”），以及通过 TCP 连接虚拟控制器（`tools/emu`）的 H4 |
-| 2. 组件 | `aptx-adaptive` | Rust 编写的 aptX Adaptive 编码器（内置自 AKS-Logic/aptx-adaptive-linux，MIT） |
-| 2. 组件 | `codec` | `Encoder` trait、SBC 编码器（Bluedroid 编码器的 Rust 移植版）、C 编码器的安全封装、Codec Information 解析以及编解码器选择 |
-| 2. 组件 | `audio-capture` | WASAPI 捕获（`wasapi` crate）：系统环回、虚拟设备、单个应用（进程环回）；设备和应用列表、测试音、按应用的音量（音量合成器） |
-| 2. 组件 | `pcm-link` | 两个进程之间的 PCM：共享内存中的无锁环形缓冲区和一个唤醒事件 |
-| 2. 组件 | `voice-link` | 耳机麦克风的音频（开发者模式）：把单声道 PCM 播放到所选输出设备（WASAPI）、把捕获的音频缩混后用于上行，以及基于 SCO 负载的语音编解码器 CVSD / mSBC / LC3-SWB |
-| 2. 组件 | `le-audio` | LE Audio：不依赖 BTstack 和 Windows 的逻辑（assigned numbers、LTV、PACS / ASCS PDU、预设、CSIP / VCP / MCP / CCP 模型） |
-| 3. 引擎 | `session-host` | 在统一的接口 `SessionHost` 之后运行与会话绑定的工作（设备列表、捕获、播放），可以在核心的进程中运行，也可以通过命名管道在会话代理（`--session-agent`）中运行 |
-| 3. 引擎 | `bt-host` | 在独立线程上运行 BTstack，由命令和类型化事件驱动：GAP、A2DP Source、AVRCP、SDP、用于直通（`rfcomm.*`）的 RFCOMM 信道、链接密钥、设备的 SDP 服务、AFH、固件加载和芯片加载程序（`bringup`）、芯片探测和芯片脚本、HCI 捕获（`.pklg`）、LE Audio（`le/`） |
-| 3. 引擎 | `pipeline` | PCM 环形缓冲区、格式转换、缩混、编码、媒体负载、发送节奏控制、ABR |
-| 4. 核心 | `kikulink-core`（目录 `core`） | 状态机、重新连接、睡眠 / 恢复、配置文件、设置和 v1 迁移、音量同步、输出静音、更新检查、Realtek 固件下载、接收器测试客户端、统计、厂商协议（`vendor/`） |
-| 4. 核心 | `ipc` | 核心与窗口共享的协议类型（serde；用 `ts-rs` 生成 TypeScript 类型）以及管道分帧 |
-| 4. 核心 | `ui-model` | 不依赖窗口本身的窗口逻辑：窗口所见的核心状态、翻译、格式化以及各页面的规则；全部可用普通的 `cargo test` 测试 |
-| 4. 核心 | `ui-host` | 窗口进程中与界面无关的工作：与核心的连接、应用内更新（用 `minisign-verify` 校验签名）、服务附加组件、单实例处理和日志 |
-| 5. 程序 | `kikulink-core-exe`（`app/src/core`） | `kikulink-core.exe`：核心、托盘（`tao` 事件循环上的 `tray-icon`）、IPC 服务器、`--cli` |
-| 5. 程序 | `kikulink-ui`（`app/src/ui`） | `kikulink.exe`：基于 GPUI（`gpui-kit`）的页面、控件和主题，以及托盘浮出窗口 |
-| 5. 程序 | `kikulink-driver`（`app/src/driver`） | `kikulink-driver.exe`：提升权限运行的辅助程序 |
+音频按以下顺序经过各层：audio → codecs → processing → profiles → stack → transport。目前 `cargo tree` 可以确认以下规则：
+
+- transport 中的 crate 不依赖协议栈（`btstack-sys`、`bt-host`）。
+- processing 中的 crate 也不依赖协议栈。
+- `vendor-control` 也不依赖协议栈。它只通过 `link-api` 中的 trait 与已连接的设备通信，这些 trait 由两个协议栈分别实现。
+- `kikulink-core` 同样只通过 `bt-api` 调用运行中的协议栈。`bt-config` 保存协议栈启动时使用的配置。只有 `stack.rs` 会指明具体的协议栈：Windows 上的 `bt-host`，或 KikuLink 自有的 `bt-stack-host`。密钥文件来自 `bt-store`，HCI 捕获来自 `bt-hci`。
+- 协议栈不依赖编码器，也不了解任何编解码器。协议栈通过 `bt-api` 以原始编解码器信息的形式接收流端点和每次配置，并以同样的形式向上传递设备的能力。
+- 协议栈不直接或间接依赖任何调用操作系统的 crate。启动时，核心以 `bt-hci` 中 `TransportSource` trait 的形式把传输层交给协议栈。
+
+实线箭头从一个 crate 指向它所使用的 crate。
+
+```mermaid
+flowchart LR
+    core["kikulink-core"] --> api["bt-api / link-api<br>（trait）"]
+    vendor["vendor-control"] --> api
+    host["bt-host<br>（BTstack）"] -.->|"实现"| api
+    own["bt-stack-host<br>（自有协议栈）"] -.->|"实现"| api
+    own --> run["bt-stack"]
+    run --> eng["bt-engine"] --> proto["bt-proto"]
+    host --> mq["media-queue"]
+    run --> mq
+    pipe["pipeline"] --> mq
+    host --> hci["bt-hci<br>（TransportSource）"]
+    run --> hci
+    usb["hci-transport"] -.->|"实现"| hci
+```
+
+其他依赖关系尚未遵循这一顺序。例如，`auracast` 使用 `stack` 中的 `bt-api`。
+
+调用操作系统的代码留在负责相应功能的层中：
+
+- platform 层
+- audio 层的设备 crate（`audio-capture`、`audio-render`、`audio-devices`）
+- `pcm-link`，即两个进程共享的音频内存
+- 负责连接适配器的 `hci-transport`
+- 把键盘和鼠标输入传给 Windows 的 `input-helper`
+- `app/src` 中的程序，以及属于窗口程序的 `ui-host`
+
+其他 crate 需要操作系统的功能时，通过钩子或 trait 获取，由负责该功能的 crate 提供实现。启动时，`kikulink-core.exe` 将 `os-api` 的实现传给核心，核心再用它设置大多数钩子（`os_hooks`）。
+
+`python tools/check_layers.py` 会检查这些规则，CI 也会运行该脚本。脚本中列出了所有例外及其原因。
+
+| 文件夹 | Crate | 作用 |
+|:--|:--|:--|
+| `crates/audio` | `audio-capture` | WASAPI 捕获（`wasapi` crate）：系统环回、虚拟设备、单个应用（进程环回）；在 Linux 上是 PipeWire 捕获（`pipewire` crate）：默认输出设备、KikuLink 自有的输出设备；应用列表、测试音、重新打开已停止的音源（`supervise`） |
+| `crates/audio` | `audio-render` | 输出到 Windows 的音频：在输出设备上播放耳机麦克风和 A2DP 接收工具的音乐（WASAPI）、WAV 文件、在第二个输出上播放测试信号 |
+| `crates/audio` | `audio-devices` | 系统的音频设备：设备列表、默认设备、输出音量、按应用的音量（音量合成器，仅限 Windows） |
+| `crates/audio` | `audio-driver-proto` | 应用与 KikuLink 自有虚拟音频驱动程序之间的消息 |
+| `crates/audio` | `pcm-link` | 两个进程之间的 PCM：共享内存中的无锁环形缓冲区和一个唤醒事件 |
+| `crates/audio` | `resample` | 在音频 API 不转换采样率的系统上，转换流式音频的采样率。采用带限重采样，可以安全地在音频回调中运行 |
+| `crates/audio` | `test-signal` | 用于测量的测试信号（音调、扫频、噪声、咔嗒声）及其 WAV 文件 |
+| `crates/codecs` | `ldac-sys`、`openaptx-sys`、`fdkaac-sys`、`lhdcv5-sys`、`opus-sys`、`ssc-sys`、`lc3-sys` | 构建 C 编码器并对外提供；每个库一个 crate，使各自的许可证保持分离 |
+| `crates/codecs` | `sbc-voice-sys` | 独立于协议栈构建 BTstack 自带的编解码器：SBC 解码器、mSBC 编码器和解码器、CVSD 丢包补偿 |
+| `crates/codecs` | `a2dp-caps` | A2DP 编解码器及其协商所用的类型（不含编码器）：编解码器表（`CodecKind`）、SBC 和 AAC 的 Codec Information 格式、`Negotiate` trait 及其读取的 `Offer`、配置、开发者模式设置 |
+| `crates/codecs` | `codec-api` | 编码器的公共接口：`Encoder` trait 及其配置和错误类型，以及描述符 trait `Codec`；不含任何编解码器专用内容 |
+| `crates/codecs` | `codec-sbc`, `codec-aac`, `codec-aptx`, `codec-aptx-adaptive`, `codec-ldac`, `codec-lhdcv5`, `codec-opus`, `codec-ssc`, `codec-lc3`, `codec-g722` | 每个编解码器系列一个 crate：该系列的编码器；A2DP 系列还包含读取自身 Codec Information 的代码（始终编入）和各编解码器的描述符（`Codec`）。SBC 编码器是 Bluedroid 编码器的 Rust 移植版，也用于 SBC XQ 和 FastStream；G.722 用 Rust 编写；其他编码器是安全封装 |
+| `crates/codecs` | `codec` | 注册中心：提供每个编解码器的协商和描述符（`codec::negotiation`、`codec::descriptor`），构建其编码器，保存设备提供的内容（`codec::caps::RemoteCaps`）并选择编解码器。每个编解码器系列都有一个 feature，用来编入该系列的编码器。关闭 feature 后，KikuLink 仍会在设备提供的内容中识别该编解码器，但不会使用 |
+| `crates/codecs` | `aptx-adaptive` | Rust 编写的 aptX Adaptive 编码器（内置自 AKS-Logic/aptx-adaptive-linux，MIT） |
+| `crates/codecs` | `le-game-codec` | 游戏模式：LE Audio 游戏适配器的游戏编解码器，包括编码器和解码器 |
+| `crates/codecs` | `a2dp-sink` | A2DP 接收工具的接收端：对音源发送的数据解包并解码 |
+| `crates/processing` | `pipeline` | PCM 环形缓冲区、格式转换、缩混、编码、媒体负载、发送节奏控制、ABR |
+| `crates/processing` | `media-queue` | 把编码后的音频从编码线程交给协议栈：媒体数据包环形缓冲区、LE Audio SDU 队列、链路统计 |
+| `crates/processing` | `le-stream` | 编码线程与 LE Audio 代码共用的部分：流的配置（声道、编解码器、时序），以及两者之间传递编码后音频的队列 |
+| `crates/processing` | `multi-output` | 将一路捕获发送到多个输出：使各输出保持同步的延迟、左右耳各用一个输出的配对、各输出之间的比特率分配 |
+| `crates/processing` | `chain-api` | 音频处理模块的公共接口：一个 trait 用于音频分配到各输出之前的空间处理，一个 trait 用于单个输出的处理，以及在播放过程中更改设置的方式 |
+| `crates/processing` | `spatial-matrix` | 矩阵混音器（开发者模式），首个空间处理模块：为每个输出混合音源的各声道，并应用该输出的延迟、极性、均衡器和分频 |
+| `crates/processing` | `dsp`、`speaker-layout` | 均衡器、噪声门和限幅器；各声道对应的扬声器以及立体声缩混 |
+| `crates/profiles` | `le-audio` | LE Audio：不依赖 BTstack 和 Windows 的逻辑（assigned numbers、LTV、PACS / ASCS PDU、预设、CSIP / VCP / MCP / CCP 模型） |
+| `crates/profiles` | `auracast` | Auracast 广播：广播的配置和音量、通过两个适配器发送 5.1、指示接收器播放广播的助手 |
+| `crates/profiles` | `voice-link` | 耳机麦克风的音频（开发者模式）：把捕获的音频缩混后用于上行，以及基于 SCO 负载的语音编解码器 CVSD / mSBC / LC3-SWB。麦克风的声音由 `audio-render` 在所选的输出设备上播放 |
+| `crates/profiles` | `lan-audio` | 电脑音频互联：通过局域网把 PCM 从一台 PC 发送到另一台 PC，经过配对和加密 |
+| `crates/profiles` | `hid-types`、`hid-input`、`input-helper` | 键盘和鼠标：把 HID 报告解码为按键和鼠标事件，再由用户会话中的辅助进程传给 Windows。`hid-types` 提供 `bt-api` 使用的输入类型 |
+| `crates/profiles` | `link-api` | 协议栈之上的代码与已连接设备通信所用的 API：RFCOMM、L2CAP、GATT 和 SDP 各一个 trait，以及它们的数据类型。`bt-api` 也包含全部这些内容 |
+| `crates/profiles` | `vendor-control` | 耳机厂商自己的控制协议（噪声控制、均衡器、多点连接、电量、编解码器设置），通过 RFCOMM、经典 L2CAP 和 GATT 传输 |
+| `crates/stack` | `btstack-sys` | 用 `cc`（MSVC）构建 BTstack，手写的 FFI 声明和安全封装，`btstack_config.h`。BTstack 只能在其运行循环线程上调用，`!Send` 的 `Stack` 令牌保证了这一点 |
+| `crates/stack` | `bt-host` | 在独立线程上运行 BTstack，由命令和类型化事件驱动：GAP、A2DP Source、AVRCP、SDP、用于直通（`rfcomm.*`）的 RFCOMM 信道、设备的 SDP 服务、AFH、运行 `bt-chips` 中的芯片加载程序、芯片探测和芯片脚本、LE Audio（`le/`） |
+| `crates/stack` | `bt-config` | 协议栈启动时使用的配置，不含协议栈本身：`HostConfig`、适配器名称、AFH 信道策略、媒体刷新超时 |
+| `crates/stack` | `bt-api` | 供协议栈之上的代码使用、不依赖具体协议栈的 API：按角色划分的调用（A2DP 流、音量和按键、语音链路、LE Audio、广播、助听器、键盘和鼠标、配对、设备搜索、RFCOMM、L2CAP、GATT、SDP）以 trait 形式提供，以及它们的数据类型；还有以原始编解码器信息表示的 A2DP 流端点。这些 trait 由 `bt-host`（`BtHost`）和 `bt-stack-host`（`StackHost`）实现 |
+| `crates/stack` | `bt-store` | 配对文件：链接密钥、LE 绑定、从 Windows 获取的 LE 密钥、协调集、GATT 缓存和 HID 描述符。协议栈在运行期间使用这些文件；协议栈停止时由核心修改 |
+| `crates/stack` | `bt-stack-host` | 以 `bt-api` 为接口的 KikuLink 自有协议栈：连接策略、链接密钥、事件和日志行。键盘和鼠标尚未实现（`src/missing`） |
+| `crates/stack` | `bt-stack` | 在独立线程上运行 `bt-engine`，并负责传输层、HCI 捕获、计时器和媒体队列。首先运行 `bt-chips` 中的芯片加载程序 |
+| `crates/stack` | `bt-engine` | KikuLink 自有协议栈的状态机，不含 I/O、线程和时钟：HCI、ACL 链路、L2CAP、SDP、AVDTP 源端、AVRCP、RFCOMM、HFP，以及带有 GATT 客户端、配对和 ISO 流功能的 LE |
+| `crates/stack` | `bt-proto` | 为 `bt-engine` 编码和解析蓝牙数据包：HCI、L2CAP、SDP、AVDTP、AVRCP、RFCOMM、HFP、ATT、SMP、RTP。不保存任何状态 |
+| `crates/transport` | `bt-hci` | 协议栈与其 HCI 传输之间的约定：数据包、USB 控制请求、返回协议栈的路径；HCI 捕获（`.pklg`） |
+| `crates/transport` | `hci-transport` | USB 上的 HCI（“H2”），使用 `nusb`（WinUSB、macOS 上的 IOKit、Linux 上的 usbfs）或 KikuLink 自有的 Windows 驱动程序；通过 TCP 连接虚拟控制器（`tools/emu`）的 H4；在 Linux 上，还可通过 `bluecaster-hci-open` 打开的原始套接字收发 HCI |
+| `crates/transport` | `bt-chips` | HCI 初始化之前的控制器准备：芯片加载程序（`bringup`）、固件查找、芯片探测和芯片脚本、芯片检测 |
+| `crates/transport` | `hci-socket-sys` | 从内核的蓝牙驱动程序手中接管控制器的 Linux 系统调用：打开套接字、关闭控制器、绑定。只有 `bluecaster-hci-open` 使用 |
+| `crates/transport` | `hci-open-proto` | 核心传给 `bluecaster-hci-open` 的参数，以及辅助程序的答复 |
+| `crates/transport` | `driver-proto` | 应用与 KikuLink 自有 USB 驱动程序之间传递的消息 |
+| `crates/transport` | `driver-logic` | KikuLink 自有 USB 驱动程序中无需调用 Windows 就能做出的判断，因此不用驱动程序工具包也能测试。只有该驱动程序使用 |
+| `crates/transport` | `driver-info` | 以纯数据表示 Windows 中有关 USB 适配器及其驱动程序的信息：设备的 ID 和状态、驱动程序包的 INF、Zadig 等工具生成的程序包、已安装的驱动程序。由 `win-sys` 读取，供 `bt-chips` 和核心使用 |
+| `crates/platform` | `win-sys` | 没有 Rust 库可用的 Win32 API：MMCSS、默认音频设备（IPolicyConfig）、WLAN API（AFH）、电源通知、Run 注册表项、媒体键、管道的 DACL、权限提升、WinUSB 驱动程序分配（SetupAPI），以及 Windows 自带的蓝牙（其无线电、已配对设备和链接密钥） |
+| `crates/platform` | `mac-sys` | 没有安全的 Rust 库可用的 macOS API：音频线程的调度、音频设备的连接方式及其音量、默认设备、设备变更通知、共享时钟、睡眠和唤醒、电源、macOS 版本，以及进程的 CPU 时间和线程。在其他系统上为空 |
+| `crates/platform` | `os-api` | 核心需要操作系统提供的功能：每种角色一个 trait（加密文件、USB 适配器、Windows 自带的蓝牙、Wi-Fi、电源、系统信息、进程、输入、名称）及其数据类型 |
+| `crates/platform` | `os-host` | 实现 `os-api` 的 trait：在 Windows 上使用 `win-sys`，在 macOS 上使用 `mac-sys`，在 Linux 上使用内核和 D-Bus |
+| `crates/platform` | `ipc` | 核心与窗口共享的协议类型（serde；用 `ts-rs` 生成 TypeScript 类型）、消息分帧，以及用于 Linux 和 macOS 的 Unix 域套接字 |
+| `crates/platform` | `service-trust` | 向 Windows 查询 KikuLink 服务的状态，并检查管道是否确实属于该服务 |
+| `crates/platform` | `session-host` | 在统一的接口 `SessionHost` 之后运行与会话绑定的工作（设备列表、捕获、播放），可以在核心的进程中运行，也可以通过命名管道在会话代理（`--session-agent`）中运行 |
+| `crates/platform` | `extern-version` | 构建时检查 `extern/` 中的每个库是否位于 `extern/versions.txt` 列出的提交 |
+| `crates/app` | `kikulink-core`（目录 `core`） | 状态机、重新连接、睡眠 / 恢复、配置文件、设置和 v1 迁移、音量同步、输出静音、更新检查、Realtek 固件下载、接收器测试客户端、统计 |
+| `crates/app` | `ui-model` | 不依赖窗口本身的窗口逻辑：窗口所见的核心状态、翻译、格式化以及各页面的规则；全部可用普通的 `cargo test` 测试 |
+| `crates/app` | `ui-host` | 窗口进程中与界面无关的工作：与核心的连接、应用内更新（用 `minisign-verify` 校验签名）、服务附加组件、单实例处理和日志。在 Windows 以外的系统上，只有与核心的连接、单实例处理和日志可用 |
+| `crates/vendored` | `nusb`、`gpui-pre-windows`、`accesskit-windows` | 经 KikuLink 修改的第三方 crate，用来替代其 crates.io 版本 |
+| `app/src` | `kikulink-core-exe`（`app/src/core`） | `kikulink-core.exe`：核心、托盘（`tao` 事件循环上的 `tray-icon`）、IPC 服务器、`--cli` |
+| `app/src` | `bluecaster-ui`（`app/src/ui`） | `bluecaster.exe`：基于 GPUI（`gpui-kit`）的页面、控件和主题，以及托盘浮出窗口。窗口也可以在 macOS 上构建，但不含浮出窗口；不同系统的代码分别位于 `os/windows` 和 `os/portable` |
+| `app/src` | `kikulink-driver`（`app/src/driver`） | `kikulink-driver.exe`：提升权限运行的辅助程序 |
+| `app/src` | `bluecaster-hci-open`（`app/src/hci-open`） | Linux 上的辅助程序，替核心从内核的蓝牙驱动程序手中接管控制器 |
 
 ## 音频路径与线程 {#audio-path-and-threads}
 
@@ -196,23 +315,22 @@ flowchart TD
 
 窗口通过用户的命名管道 `\\.\pipe\kikulink-<user SID>` 与核心通信。该管道的 DACL 只允许该用户访问。消息是带长度前缀的 JSON 帧。
 
-### 连接过程
+在 Linux 和 macOS 上，核心通过只有该用户才能打开的 Unix 域套接字提供相同的消息。套接字的路径请参阅[集成（IPC）](integration#socket)。
 
-1. 窗口发送 `hello { protocol, client }`。
-   - 如果核心的协议版本不同，核心会以 `reject` 应答。窗口随即提示这两个程序版本不一致。
-   - 否则核心以 `welcome { protocol, server, features }` 应答。`features` 列出协议的新增内容（`rfcomm`）。
-2. 核心发送 `snapshot`：包含其全部状态（适配器、设备、流、配置文件、设置、更新）和一个修订号。
-3. 此后核心以 `event` 发送变更。如果窗口漏掉了某个修订号，窗口会重新获取快照。
-4. 每个操作以 `request { id, method, params }` 发送，并以 `response { id, result | error }` 应答。方法分组为 `state.*`、`stream.*`、`device.*`、`profile.*`、`settings.*`、`adapter.*`、`audio.*`、`diag.*`、`receiver.*`、`rfcomm.*` 和 `app.*`。
+### 连接过程 {#connection-sequence}
 
-### 错误、订阅和其他客户端
+窗口的连接方式与其他客户端相同。握手、事件和请求请参阅[集成（IPC）](integration#handshake)。
 
-- **其他程序**也使用同一个管道，请参阅[集成（IPC）](integration)。
-- **旧的管道名称**：3.0.0 之前的版本将该管道命名为 `\\.\pipe\a2dpwb-<user SID>`。在 3.0.0 之后至少 6 个月内，核心也会在该名称上提供服务。
+- 如果核心以 `reject` 应答，窗口会提示这两个程序版本不一致。
+- 如果窗口漏掉了某个修订号，窗口会重新获取快照。
+
+### 错误、订阅和其他客户端 {#errors-subscriptions-and-other-clients}
+
+- **其他程序**也使用同一个管道或套接字，请参阅[集成（IPC）](integration)。
 - **错误**是带参数的代码（例如 `adapter.driver_missing`），而不是文本。窗口会翻译这些代码，并在消息旁边显示解决方法。
 - **高频数据**（链路质量、日志）只在有页面订阅时才会发送。
 
-### 连接状态机
+### 连接状态机 {#connection-state-machine}
 
 ```mermaid
 stateDiagram-v2
@@ -224,6 +342,7 @@ stateDiagram-v2
     Streaming --> Reconnecting: 连接断开
     Reconnecting --> Streaming: 已重新连接
     Reconnecting --> Error: 重新连接失败
+    Reconnecting --> Idle: 停止
     Streaming --> Idle: 停止
     Error --> Connecting: 再次开始
 ```
@@ -231,8 +350,11 @@ stateDiagram-v2
 | 情况 | 尝试次数 |
 |:----------|:---------|
 | 连接失败 | 最多 3 次 |
-| 链路断开 | 最多 3 次 |
+| 链路断开：耳机超出范围 | 立即尝试 3 次，之后在约 9 分钟内再尝试 10 次。后续的尝试可以通过开发者模式中的设置更改 |
+| 链路断开：耳机关闭后又重新连接 | 最多 3 次 |
 | 堆栈重启后链路断开（睡眠之后，或适配器停止工作之后） | 最多 10 次 |
+
+如果耳机已关闭，或已切换到其他设备，BlueCaster 不会主动连接耳机，以免把耳机从手机那里抢过来。这时 BlueCaster 会等待耳机重新连接。
 
 PC 进入睡眠时，核心会停止 BTstack，但不把断开的链路算作失败。PC 唤醒后，核心会重新连接。
 
@@ -247,7 +369,7 @@ Windows 8 及更高版本自带 Microsoft 签名的 WinUSB 驱动程序（`winus
    - Zadig / libwdi 则会用自签名证书为生成的 INF 签名。
 4. **恢复**：删除设备（`DiUninstallDevice`）并重新枚举。
    - Windows 随后会再次选择排名最高的驱动程序（通常是 `BthUSB` 或厂商的驱动程序）。
-   - 适配器之前的驱动程序会记录在设置文件夹（`driver\`）中，并在恢复后进行比对。
+   - 适配器之前的驱动程序会记录在设置文件夹（`adapters\driver\`）中，并在恢复后进行比对。
    - `restore --records <folder>` 会在一次提升权限的运行中恢复所有已记录的适配器。卸载程序会在询问用户后使用这一命令。
 
 **提升权限**：
@@ -273,15 +395,25 @@ sequenceDiagram
 
 ## 主要模块 {#key-modules}
 
-### 编解码器选择（`codec::caps`）
+### 编解码器选择（`codec::caps`） {#codec-choice-codeccaps}
 
 `codec::caps` 读取远端提供的内容，决定串流使用哪种编解码器、采样率和音质。
+
+```mermaid
+flowchart TD
+    mode{"配置文件中的编解码器"} -->|"自动"| pick["用“自动”选择的<br>编解码器串流"]
+    mode -->|"指定的编解码器"| offers{"设备是否提供<br>该编解码器？"}
+    offers -->|"是"| use["用所选的编解码器串流"]
+    offers -->|"否"| forced{"仍在其卡片上选择了它？<br>（codec_forced）"}
+    forced -->|"是"| use
+    forced -->|"否（配置文件或 --fallback）"| pick
+    forced -->|"否（命令行）"| err["报告错误"]
+```
 
 - **远端的能力**：解析标准的 SBC 和 AAC 元素以及厂商编解码器。
   - aptX LL 在两种厂商 ID 下都能识别。
   - aptX Adaptive 可识别 R1 和 R2 接收端，仅在支持 48 kHz 立体声时可用。
 - **选择编解码器**：“自动”会选择远端提供的音质最高的编解码器。
-  - 如果远端不提供所请求的编解码器，就改用“自动”会选择的编解码器。配置文件始终这样回退（自 issue #86 起）。命令行仅在使用 `--fallback` 时回退，否则报告错误。
   - 如果远端不提供某个编解码器，但用户仍在其卡片上选择了它（配置文件的 `codec_forced`），则照样请求，不回退（`RemoteCaps::forcing`）。
   - 如果某个编解码器的卡片提供的选项多于远端列出的内容（`unlisted_options`），则按 `RemoteCaps::unlisted` 配置。
 - **自动选择设置**（`auto_codec`，**编解码器 > 自动选择支持的音质最高的编解码器**）：该设置开启时，每个 A2DP 配置文件都以“自动”及其默认设置串流。
@@ -312,13 +444,13 @@ sequenceDiagram
 
 </details>
 
-### 蓝牙主机（`bt-host`）
+### 蓝牙主机（`bt-host`） {#bluetooth-host-bt-host}
 
 **职责**：
 
 - **堆栈**
   - 在独立线程上以 USB（或 TCP）HCI 传输运行 BTstack
-  - 注册流端点：厂商编解码器（LDAC、aptX HD、aptX、aptX LL、LHDC V5、FastStream、Opus、Opus 05、aptX Adaptive、SSC）以及 SBC（SBC XQ 也使用它）和 AAC：共 12 个（BTstack 的 `MAX_NR_AVDTP_STREAM_ENDPOINTS`）
+  - 注册流端点：厂商编解码器（LDAC、aptX HD、aptX、aptX LL、LHDC V5、FastStream、Opus、Opus 05、aptX Adaptive、SSC）以及 SBC（SBC XQ 也使用它）和 AAC：共 12 个。BTstack 的上限（`MAX_NR_AVDTP_STREAM_ENDPOINTS`）更高，为 A2DP 接收工具和同时使用多副耳机留出余量
   - 注册 SDP 记录：A2DP Source、AVRCP Controller、AVRCP Target，以及 HFP Audio Gateway（仅用于电量，在该设置开启期间）
 - **连接**
   - 管理 SSP 配对（Just Works、General Bonding；链接密钥持久保存）
@@ -330,8 +462,8 @@ sequenceDiagram
   - AVRCP 绝对音量和耳机按键
   - AFH 主机信道分类，以及为链路质量视图读取 RSSI / AFH
 - **固件加载**
-  - Realtek 和 Broadcom 通过 BTstack 的芯片组驱动加载
-  - Intel（传统和 TLV bootloader）基于通用芯片加载程序接口（`bringup`）以 Rust 实现
+  - 大多数 Realtek 芯片的固件，以及固件文件夹中的 Broadcom `.hcd` 文件，由 BTstack 的芯片组驱动加载
+  - `bt-chips` 中的加载程序涵盖 Intel、MediaTek、Qualcomm（包括 AR30xx）、Broadcom 的 Windows 驱动程序中的补丁，以及固件只包含在 Realtek 的 Windows 驱动程序中的 Realtek 芯片（`realtek_btnic`）。这些加载程序由 `bt-host` 在自己的线程上运行
   - 适配器启动期间，**适配器**页面会显示加载进度
 - **开发者模式**
   - 芯片探测：适配器对标准读取命令的应答，以 JSON 报告保存在 `logs\probe\`
@@ -346,29 +478,78 @@ sequenceDiagram
 - `a2dp_source_stream_send_media_payload_rtp()`——发送带 RTP 标头的编码音频（LDAC、aptX HD、AAC、SBC、SBC XQ、LHDC V5、Opus）
 - `a2dp_source_stream_send_media_packet()`——发送不带 RTP 标头的原始媒体数据包（aptX、aptX LL、FastStream），或带有 KikuLink 自己的 RTP 标头的媒体数据包（aptX Adaptive）
 
-### 音频捕获（`audio-capture`）
+### 音频捕获（`audio-capture`） {#audio-capture-audio-capture}
 
-使用 Windows 音频会话 API 实时捕获音频。
+在 Windows 上，`audio-capture` 使用 Windows 音频会话 API：
 
 - **来源**：默认输出设备的系统环回、所选（虚拟）设备的环回，或单个应用及其子进程的进程环回（Windows 10 内部版本 19041 或更高版本）
 - **格式**：提供设备在共享模式下的混音格式（通常为 float32）。由流水线为编码器转换。
 - **应用程序模式**：等待应用启动，并在应用重启后继续捕获
-- **应用音量**（`mixer`）：像 Windows 的音量合成器一样，在默认输出上设置应用的音量和静音。
+- **在 Linux 上**（`src/linux/`）：通过 PipeWire（`pipewire` crate）捕获，没有单个应用的音源。
+  - 系统环回录制默认输出设备，默认设备更改时会跟着切换。
+  - 虚拟设备是 BlueCaster 自有的虚拟音频设备（仅扬声器）。这个设备就是捕获流本身，因此只在捕获期间存在，也不需要驱动程序。用途相同的 [Windows 驱动程序](../virtual-audio-driver-dev)正在开发中。
+  - PipeWire 把声音转换为所请求的采样率，并在自己的实时线程上以 float32 提供。
+- **应用音量**（`audio-devices`）：像 Windows 的音量合成器一样，在默认输出上设置应用的音量和静音。
   - 会话的音量会作用于环回捕获。
   - 即使在系统环回串流期间核心将该输出静音，也是如此（`kikulink-core::mute_output`）。
 
-### 厂商协议（`kikulink-core::vendor`）
+### 厂商协议（`vendor-control`） {#vendor-protocols-kikulink-corevendor}
 
-有些耳塞只有在厂商应用通过耳塞自己的 RFCOMM 服务打开某个模式后，才会提供某个编解码器或比特率。KikuLink 为每个厂商提供一个模块，通过 KikuLink 的链路完成同样的操作，并根据耳塞 Device ID 记录中的厂商 ID 识别耳塞。没有 Device ID 记录的耳塞，则根据只有该厂商耳塞才提供的服务来识别。模块从不按设备名称识别，因为用户可以更改名称。
+有些耳塞只有在厂商应用通过耳塞自己的 RFCOMM 服务打开某个模式后，才会提供某个编解码器或比特率。各厂商模块通过 KikuLink 的链路完成同样的操作。
+
+这些模块位于 `vendor-control` crate 中，`kikulink-core` 将其重新导出为 `vendor`。该 crate 还包含不切换编解码器的模块。这些模块为 AirPods、Samsung、Bose、Sennheiser、Pixel Buds、realme、小米、1MORE、TOZO、Jabra、Jieli、Baseus、Haylou、Shokz、JBL 和 Bowers & Wilkins 提供噪声控制、均衡器、多点连接或电量功能。
+
+模块识别耳塞的方式：
+
+- **Device ID 记录**：以记录中的制造商 ID 为准。
+- **没有记录**：如果耳塞列出了只有某个厂商的耳塞才提供的服务，就视为该厂商的耳塞。
+- **记录中是芯片制造商的 ID**：对于 vivo、Sony、Nothing、Soundcore、Edifier、Sennheiser、realme 和小米，无论 Device ID 标明哪个制造商，都以厂商自己的服务为准（`Vendor::service_over_device_id`、`Vendor::claim`）。对于 OPPO，只要有 Device ID，就以 Device ID 为准。
+- **没有已知的 ID**：对于 SoundPEATS、QCY 和 Moondrop，只有在**开发者 > 流传输 > 厂商**中选择**始终**，才会启用编解码器切换。这些模块在写入任何内容之前，还会检查设备自身的应答。
+- **探测**：如果 Device ID 和服务都不能表明制造商，噪声控制功能会依次尝试部分制造商的模块（`probe.rs`）。每个模块只发送一次不会更改任何内容的读取请求，仅当应答符合该制造商的格式时才继续。
+- **从不使用设备名称**，因为用户可以更改名称。
+
+每次连接时，核心都会把 Device ID 写入日志（`vendor::device_id_text`，会标明芯片制造商的 ID），同时记录设备列出了哪些制造商自己的服务（`vendor::makers_by_service`）。开发者模式会在**无线**选项卡的设备卡片上显示 Device ID（`RemoteChip.device_id`），方便用户报告尚未收录的 ID。
+
+表中从 Sony 开始往下的每个模块：
+
+- 只在开发者模式下运行，并且尚未在真实的耳机上试用过
+- 使用表格下方介绍的通用编解码器切换机制
+
+这些模块和 Huawei 的模块只针对配置文件中指定的编解码器运行，“自动”时从不运行。
 
 | 厂商 | 运行时机 | 模块的操作 |
 |:-------|:----------|:---------------------|
-| **Huawei / Honor** | 配置文件请求 LDAC，而耳塞没有列出 LDAC。“自动”时从不运行 | 打开耳塞的“音质优先”模式并重新连接。如果仍然没有 LDAC，而耳塞原本关闭了该模式，模块会把它关回去 |
-| **OPPO** | LHDC V5 串流时（手动选择或由“自动”选择） | 向耳塞请求一次 Hi-Res，并重新连接一次，读取耳塞随后列出的内容。结果与设备的编解码器一起保存（`device_codecs.json`），直到被 `device.forget_codecs` 清除 |
+| **Huawei / Honor** | 配置文件请求 LDAC，而耳塞没有列出 LDAC | 打开耳塞的“音质优先”模式并重新连接。如果仍然没有 LDAC，而耳塞原本关闭了该模式，模块会把它关回去 |
+| **OPPO** | LHDC V5 串流时（手动选择或由“自动”选择） | 向耳塞请求一次 Hi-Res，并重新连接一次，读取耳塞随后列出的内容。结果与设备的编解码器一起保存（`device_codecs.json`），直到被 `device.forget_codecs` 清除。如果打开 Hi-Res 后没有任何变化，而耳塞原本关闭了 Hi-Res，模块会把它关回去 |
+| **vivo / iQOO** | 在 [LE Audio 检查](#le-audio-check)之前，且适配器能够以 LE Audio 串流时。即使 Device ID 标明的是其他制造商，也以 vivo 自己的服务为准（TWS 5 Pro 的 Device ID 标明的是芯片制造商 Bestechnic） | 打开游戏模式，因为耳塞只在该模式下提供 LE Audio。如果检查没有发现 LE Audio，而耳塞原本关闭了游戏模式，模块会把它关回去。如果耳塞在 BlueCaster 中使用 LE Audio，模块会让游戏模式保持打开 |
+| **Sony** | 配置文件请求 LDAC，而耳机没有列出 LDAC | 把连接模式设为音质优先并重新连接。耳机可能会为此重启，因此最多尝试 15 秒。如果仍然没有 LDAC，模块会恢复之前的模式 |
+| **Nothing / CMF** | 配置文件请求 LDAC 或 LHDC V5，而耳塞没有列出该编解码器 | 把高清编解码器设置改为该编解码器并重新连接。耳塞可能会为此重启，因此最多尝试 15 秒。已知不支持该编解码器的型号不会被更改。如果该编解码器仍未出现，模块会恢复之前的值 |
+| **Soundcore** | 配置文件请求 LDAC，而耳塞没有列出 LDAC | 打开耳塞的 LDAC 设置并重新连接，做法与 Sony 模块相同。如果仍然没有 LDAC，模块会把该设置关回去。服务 UUID 的最后几位因型号而异，因此模块只匹配 UUID 的前缀，并打开耳塞的 SDP 记录中列出的 UUID |
+| **EarFun** | 配置文件请求 LDAC、aptX、aptX HD 或 aptX Adaptive，而耳塞没有列出该编解码器 | 通过耳塞的串行端口服务读取编解码器设置，并写入能让耳塞提供该编解码器的值（LDAC 或 aptX 系列）。耳塞会为此重启。与 Sony 一样，串流会重新连接；如果该编解码器仍未出现，模块会恢复之前的值。许多设备都有串行端口服务，因此如果设备没有以 EarFun 的格式应答读取请求，模块不会写入任何内容 |
+| **Technics** | 配置文件请求 LDAC，而耳塞没有列出 LDAC | 读取耳塞报告的型号，仅对已知的 Technics 型号继续操作。这是因为控制服务属于芯片制造商，其他厂商的耳塞会把同样的命令用于其他用途。随后把连接模式设为支持 LDAC 的模式。多点连接设置只读取：如果允许连接三台设备，模块不会写入任何内容 |
+| **Edifier** | 配置文件请求 LDAC，而耳机没有列出 LDAC | 通过 Edifier 自己的服务（或串行端口服务）打开 LDAC 设置，支持 Edifier 的两种数据包格式。此后耳机可能只接受 LDAC，因此如果 LDAC 没有出现，模块会把该设置关回去 |
+| **Audio-Technica** | 配置文件请求 LDAC，而耳机没有列出 LDAC | 在采用 Realtek 芯片的型号上，把编解码器偏好设为 LDAC。如果仍然没有 LDAC，模块会恢复之前的偏好。在采用其他芯片的型号上，模块只读取 |
+| **UGREEN** | 配置文件请求 LDAC，而耳机没有列出 LDAC | 通过串行端口服务打开 Hi-Res 设置，但前提是先读取到校验和正确的状态。模块把该设置恢复原状时，如果耳机已关闭双设备连接和游戏模式，会重新打开这两项 |
+| **Cambridge Audio** | 配置文件请求 LDAC，而耳塞没有列出 LDAC | 先读取耳塞已启用的编解码器列表，再使用 Cambridge Audio 自己的 GAIA 厂商 ID 把 LDAC 加入该列表。绝不移除耳塞原有的编解码器。在这些耳塞上，打开 LDAC 会关闭多点连接；模块不会写入多点连接设置。如果 LDAC 没有出现，模块只会移除 LDAC |
+| **FiiO** | 配置文件请求 LDAC、aptX、aptX HD 或 AAC，而接收器没有列出该编解码器 | FiiO Control 会关闭所有未勾选的编解码器，因此模块会把该编解码器加入接收器的编解码器列表。模块绝不移除原有的编解码器；如果该编解码器仍未出现，会恢复之前的列表。模块只更改设备类型已知的接收器，其他接收器只读取 |
+| **SoundPEATS** | 配置文件请求 LDAC，而耳塞没有列出 LDAC。没有已知的 ID：仅限**始终** | 通过串行端口服务打开 LDAC 设置，但仅当耳塞报告的固件字符串符合 SoundPEATS 的格式时才执行。多点连接打开时，模块不会写入任何内容 |
+| **QCY** | 配置文件请求 LDAC，而耳塞没有列出 LDAC。没有已知的 ID：仅限**始终**。需要使用适配器的 LE 功能（开启 LE Audio 或助听器） | 通过耳塞的 LE 广播查找耳塞（广播中带有耳塞的经典蓝牙地址），并通过 GATT 打开 LDAC 设置 |
+| **Moondrop** | 配置文件请求 LDAC，而耳塞没有列出 LDAC。没有已知的 ID：仅限**始终** | 使用厂商应用的编解码器设置打开 LDAC，但仅当耳塞的功能列表中有 Moondrop 的编解码器功能时才执行 |
 
 **开发者 > 流传输 > 厂商**可以设置各模块何时运行（自动、始终、不使用），并提供该厂商自己的选项。
 
-### 配对（`link_keys`、`win-sys::bt_keys`）
+较新的模块不在串流代码中加入自己的代码，而是接入一个通用步骤：一个带有 `CodecSwitch` 的 `Vendor` 条目（更改设置后可用的编解码器、`ask`、`set_back`）。串流代码会使用第一个切换功能支持所选编解码器的制造商模块，向耳机发出请求。如果更改设置后该编解码器仍未出现，或者耳机原本就已设为该编解码器，串流代码会把它记录下来（`device_codecs.json` 中的 `switch_asked`），避免每次连接都向耳机发出请求。标记为 `untested` 的模块只在开发者模式下运行。
+
+#### 经典设备的 LE Audio 检查（`le_gatt_check`） {#le-audio-check}
+
+有些耳塞支持 LE Audio，却不在广播中表明这一点。如果与经典设备配对时 BlueCaster 也获得了 LE 密钥，BlueCaster 会在首次串流开始之前查找 LE Audio：
+
+- BlueCaster 通过 LE 连接设备，并读取 GATT 服务。如果设备列出 PACS 和 ASCS，BlueCaster 会为其添加 LE Audio 端，并与经典端一起保存为同一台设备。
+- 结果记录在 `device_codecs.json` 中，因此每次配对只检查一次。如果检查失败，会在之后的连接中重试，总共最多 3 次。
+
+有些制造商的应用可能会隐藏某个编解码器（`vendor::APP_HINTS`）。如果所选的编解码器发生回退，而 Device ID 或制造商自己的服务指向这样的制造商，主页会在该流播放期间提示应检查哪个应用。在其他页面上，编解码器的警告标记会注明该应用。此提示不需要厂商协议，对所有用户都有效。
+
+### 配对（`link_keys`、`win-sys::bt_keys`） {#pairings-link_keys-win-sysbt_keys}
 
 - **链接密钥**保存在 `link_keys.txt` 中。
 - **从 Windows 导入**：添加设备时，核心可以导入 Windows 蓝牙堆栈为 KikuLink 当前所用适配器保存的密钥。
@@ -377,16 +558,16 @@ sequenceDiagram
   - 导入的音频设备以 Windows 中的名称保存。
 - **开发者模式**会显示设备的链接密钥及其列出的 SDP 服务。
 
-#### 密钥文件加密
+#### 密钥文件加密 {#key-file-encryption}
 
 - `pairing\` 中的密钥文件（链接密钥、LE 绑定信息、协调集、从 Windows 接管的 LE 密钥、被替换的 Windows 密钥）使用 DPAPI 按 Windows 用户加密（`win-sys::dpapi`）。
 - 其他用户无法读取这些文件，复制到其他电脑上也无法读取。
 - 旧版本的明文文件会被读取并以加密形式重写。
-- 无法解密的文件保留为 `<名称>.undecryptable`，其设备需要重新配对。
-- BTstack 的 LE TLV 由 KikuLink 自己保存（`btstack-sys` 的 `TlvStore`，内容与 `btstack_tlv_windows` 写入的相同）。
+- 无法解密的文件保留为 `<name>.undecryptable`，其设备需要重新配对。
+- BTstack 的 LE TLV 由 KikuLink 自己保存（`bt-store` 的 `TlvFile`，内容与 `btstack_tlv_windows` 写入的相同）。
 - 恢复时由管理员权限的辅助程序读取的 `keys_for_windows.json` 仍为明文，因为辅助程序可能以另一位管理员身份运行。辅助程序结束后即删除该文件。
 
-### 音频编码器
+### 音频编码器 {#audio-encoders}
 
 | 编码器 | 库 | 比特率 | 特性 |
 |---------|---------|---------|----------|
@@ -403,7 +584,7 @@ sequenceDiagram
 | SBC | Bluedroid 编码器的 Rust 移植版 | 最高约 345 kbps | A2DP 必备的基础编解码器；与 C 编码器逐位一致（已在所有配置下测试） |
 | FastStream | 同一 SBC 编码器 | 198/216 kbps（44.1/48 kHz） | CSR 厂商编解码器，仅音乐方向（无语音回传）：SBC 联合立体声、bitpool 29，帧填充到 72 字节，每个数据包 3 帧，无媒体负载标头也无 RTP 标头（与 PipeWire 相同）；“自动”从不选择 |
 
-#### LHDC V5 队列保护
+#### LHDC V5 队列保护 {#lhdc-v5-queue-guard}
 
 在低延迟开启、ABR 关闭时生效。
 
@@ -411,7 +592,7 @@ sequenceDiagram
 - **升高**：平稳一分钟后，编码器将比特率升高一级。
 - **退避**：如果升高后未能保持 30 s，等待时间加倍，最长 10 分钟。
 
-#### LHDC V5 ABR
+#### LHDC V5 ABR {#lhdc-v5-abr}
 
 - **档位**：采用 Android 的档位，160 到 400 kbps（96 和 192 kHz 下为 256 到 400）。
 - **降低**：与 Android 相同。每发送 4 个数据包，如果平均发送队列大于 0，比特率就降到最低档位。
@@ -419,7 +600,7 @@ sequenceDiagram
 - **回升**：采用 KikuLink 自己的方式。Android 每个档位等待 3000 个数据包（约一分钟）。KikuLink 在队列持续为空 5 s 后升高一个档位。
 - **重试**：曾出现队列积压的档位，会在与 SBC 相同的等待时间后重试：10 s，该档位每次再出现停滞就加倍，最长 2 分钟。
 
-#### 扩展 ABR
+#### 扩展 ABR {#extended-abr}
 
 开发者模式，`abr_extended`。
 
@@ -434,9 +615,9 @@ sequenceDiagram
   - 队列每保持清空一秒，就沿档位（MQ、396、492 kbps、SQ、HQ）升高一级。
   - 以与 SBC 相同的方式记住停滞。
 
-#### 编码器接口
+#### 编码器接口 {#encoder-interface}
 
-- 所有编码器都实现了 `codec::Encoder` trait。编码器声明 PCM 格式以及每次调用消耗的帧数，并返回编解码器帧。
+- 所有编码器都实现了 `codec::Encoder` trait。编码器声明 PCM 格式以及每次调用消耗的帧数，并返回编解码器帧。如需添加编解码器，请参阅[开发者笔记](../codec-dev)。
 - libopenaptx 要求输入为每组 4 个立体声采样、打包为 24 位小端序的 PCM。
   - aptX 封装会将 16 位或 32 位采样转换为该格式。
   - 单声道输入会复制到两个声道。
@@ -460,7 +641,7 @@ sequenceDiagram
 
 AAC 和 SBC 使用 A2DP 规范中定义的标准 A2DP 编解码器 ID。
 
-### 元素大小与布局
+### 元素大小与布局 {#element-sizes-and-layout}
 
 编解码器信息元素的大小（包括 6 字节的 vendor/codec ID）：
 
@@ -490,7 +671,7 @@ AAC 和 SBC 使用 A2DP 规范中定义的标准 A2DP 编解码器 ID。
   - R1 接收端会收到它自己的目标延迟字节，其中 LL0 提高到至少 80 ms，HQ 延迟为 0 时改为 200 ms。
   - R2 接收端会收到源端自己的 R2 块。
 
-### RTP 标头
+### RTP 标头 {#rtp-header}
 
 **有无 RTP**：
 
@@ -508,7 +689,6 @@ AAC 和 SBC 使用 A2DP 规范中定义的标准 A2DP 编解码器 ID。
 - SSRC = 接收端的延迟模式（0x000000A3 HQ、0x000000A1 LL）
 - 负载按 16 位字进行字节交换。
 - HQ 数据包为 656 字节（12 ms），LL 数据包为 348 字节（10 ms）。
-- “自动”将 aptX Adaptive 排在经典 aptX、Opus 和 AAC 之前，LHDC V5 和 LDAC 之后（issue #86 的顺序）。
 
 ## 设置与文件 {#settings-and-files}
 
@@ -519,10 +699,11 @@ AAC 和 SBC 使用 A2DP 规范中定义的标准 A2DP 编解码器 ID。
 | `settings.json` | 应用设置，带有 `schema_version`；未知的键会被保留 |
 | `ui-state.json` | 在多次启动之间保留的窗口状态：用**稍后**推迟的更新、**仅显示支持的编解码器**的选择，以及已关闭的通知 |
 | `profiles.json` | 配置文件 |
+| `eq_presets.json` | 已保存的均衡器预设，所有设备共用 |
 | `devices\devices.txt` | 已知设备 |
 | `devices\le_audio_devices.txt` | LE Audio：设备列表中的 LE Audio 条目 |
 | `devices\le_audio_sets.txt` | LE Audio：已保存设备的协调集（仅成员地址；一对耳机算作一个设备） |
-| `devices\device_codecs.json` | 每台经典设备上次连接时提供的内容（以及是否已向 OPPO 耳塞请求过 Hi-Res） |
+| `devices\device_codecs.json` | 每台经典设备上次连接时提供的内容（以及是否已向 OPPO 耳塞请求过 Hi-Res、是否已检查过设备的 LE Audio，以及更改制造商的设置后仍未出现的编解码器） |
 | `pairing\link_keys.txt` | 链接密钥：与 v1 或 2.0.x 配对过的耳机无需重新配对即可再次连接 |
 | `pairing\le_audio_bonds.tlv`、`pairing\le_audio_csip.txt` | LE Audio：LE 绑定信息（含 GATT 服务器持久保存的 CCC 值）以及协调集 |
 | `pairing\windows_le_keys.txt`、`pairing\replaced_windows_keys.json` | 从 Windows 接管的 LE 密钥（保留到某个协议栈将其加入为止）；**恢复原始驱动程序**替换掉的 Windows 密钥 |
@@ -539,12 +720,12 @@ AAC 和 SBC 使用 A2DP 规范中定义的标准 A2DP 编解码器 ID。
 | `backup\v2\` | 2.0.x 设置和配对的副本，在 3.0.0 首次启动时创建一次 |
 | `backup\profiles-before-codecs.json` | **编解码器**页面将一台设备的多个配置文件合并为一个之前的 `profiles.json`（只写入一次） |
 
-### 其他文件夹
+### 其他文件夹 {#other-folders}
 
 - **程序文件夹**：`%LOCALAPPDATA%\KikuLink\`。其中包含三个程序、卸载程序和 `licenses\`（`licenses\README.txt`、`licenses\kikulink\LICENSE...`、`licenses\third-party\...`）。
 - **固件下载缓存**：`%TEMP%\kikulink-cache`。
 
-### 从早期版本升级
+### 从早期版本升级 {#upgrading-from-earlier-versions}
 
 - v1 和 2.0.x 的文件保持原有格式。
 - 2.0.x 使用 `%APPDATA%\A2DPWB`。3.0.0 首次启动时会重命名该文件夹，并把文件整理到上述文件夹中。
@@ -554,10 +735,9 @@ AAC 和 SBC 使用 A2DP 规范中定义的标准 A2DP 编解码器 ID。
 - 程序由 **Cargo** 构建，不需要 CMake。
   - 每个 `-sys` crate 在 `build.rs` 中用 MSVC 从 `extern/` 中的 git 子模块编译其 C 库。
   - 只有开发者工具 `tools/a2dp_decode` 使用 CMake 构建。
-- **窗口**与其他部分一样用 Rust 编写，因此只用 Cargo 即可构建 `kikulink.exe`。
-- 供第三方工具使用的 **TypeScript 类型**：`cargo test -p ipc export_bindings` 会根据 Rust 类型生成 IPC 协议的 TypeScript 类型，输出到 `app/src/crates/ipc/bindings`。
+- 供第三方工具使用的 **TypeScript 类型**：`cargo test -p ipc export_bindings` 会根据 Rust 类型生成 IPC 协议的 TypeScript 类型，输出到 `crates/platform/ipc/bindings`。
 - **语言文件**（`app/lang/*.json`）：窗口和核心的托盘菜单都使用这些文件。
-- **发布**：`installer/build-release.ps1` 生成安装程序（Inno Setup，`installer/KikuLink.iss`）、便携版 zip 和更新程序清单。请参阅[构建](building)。
+- **发布**：`installer/build-release.ps1` 生成安装程序（Inno Setup，`installer/KikuLink.iss`）、便携版 zip、符号 zip 和更新程序清单。请参阅[构建](building)。
 
 ## 重要注意事项 {#important-considerations}
 
@@ -565,9 +745,6 @@ AAC 和 SBC 使用 A2DP 规范中定义的标准 A2DP 编解码器 ID。
   - Realtek 适配器需要在启动时上传固件，处于 bootloader 模式的 Intel 适配器也是如此。
   - 某些适配器的固件会限制可达到的比特率。
   - USB 蓝牙 5.0+ 适配器通常能很好地支持 LDAC。
-- **配对**：KikuLink 使用 SSP Just Works 和 General Bonding。链接密钥保存到本地文件，或从 Windows 蓝牙中导入该适配器的密钥。
 - **建议使用第二个适配器**：内置蓝牙留给 Windows 使用，KikuLink 使用专用的 USB 适配器。
 - **自动选择编解码器的优先级**（按音质，issue #86）：LHDC V5 > LDAC > aptX Adaptive > Opus > aptX HD > aptX > aptX LL > AAC > SBC XQ > SBC。
   - FastStream、Opus 05 和 SSC 仅在明确选择时使用。
-  - 如果设备不再提供所选的编解码器，则回退到设备编解码器顺序中设备提供的第一个编解码器。
-  - 如果设备不提供某个编解码器，但用户仍在其卡片上选择了它，则照样请求（`codec_forced`，不回退）。

@@ -14,6 +14,8 @@
 //! Each test has its own instance. Only processes these tests start are
 //! ended; nothing outside the temp folders is written.
 
+#![cfg(windows)]
+
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};

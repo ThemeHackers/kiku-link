@@ -1,0 +1,23 @@
+{
+  "description": "Share with Windows, beside a stream to a headset: the headset stays BlueCaster's, and a file and a classic keyboard get through",
+  "peers": ["device", "windows"],
+  "steps": [
+    {"peer": "windows", "do": "push", "address": "00:A2:D0:00:00:02", "text": "a file", "expect_error": "UNACCEPTABLE_BD_ADDR"},
+    {"peer": "device", "do": "serve", "save": "device"},
+    {"peer": "windows", "do": "inquire", "seconds": 5, "expect": {"devices": [{"address": "00:A2:D0:00:00:02"}, {"address": "${device.address}"}]}},
+    {"peer": "windows", "do": "push", "address": "${device.address}", "name": "photo.jpg", "size": 200000, "timeout": 120, "save": "sent"},
+    {"peer": "device", "wait": "file_received", "match": {"name": "photo.jpg", "sha256": "${sent.sha256}"}},
+    {"peer": "device", "do": "start_role", "role": "hid"},
+    {"peer": "windows", "do": "open_classic_hid", "address": "${device.address}"},
+    {"peer": "device", "wait": "ready"},
+    {"peer": "device", "do": "type", "text": "Hello, classic radio! 123\n"},
+    {"peer": "device", "do": "type", "keys": ["ctrl+shift+a", "f5", "left"]},
+    {"peer": "device", "do": "mouse_move", "dx": 120, "dy": -45, "steps": 10},
+    {"peer": "device", "do": "mouse_button", "button": "left"},
+    {"peer": "device", "do": "mouse_wheel", "delta": -2},
+    {"peer": "device", "do": "consumer", "key": "volume_up"},
+    {"sleep": 0.5},
+    {"comment": "The headset is still refused", "peer": "windows", "do": "push", "address": "00:A2:D0:00:00:02", "text": "a file", "expect_error": "UNACCEPTABLE_BD_ADDR"},
+    {"peer": "windows", "do": "broker", "count_only": true, "expect": {"refused": {"0x0405 status 0x0f": 2}}}
+  ]
+}

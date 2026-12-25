@@ -1,6 +1,6 @@
 # cargo-about: the licence texts of the Rust crates built into the release
-# binaries. installer/build-release.ps1 writes licenses/rust-crates.txt with
-# installer/about.hbs. The accepted licences are deny.toml's.
+# binaries. installer/build-release.ps1 and packaging/macos/build-bundle.sh
+# write rust-crates.txt with installer/about.hbs. The accepted licences are deny.toml's.
 
 accepted = [
     "Apache-2.0",
@@ -19,6 +19,11 @@ accepted = [
     # enum-iterator (the GPUI component library)
     "0BSD",
 ]
-targets = ["x86_64-pc-windows-msvc", "aarch64-pc-windows-msvc"]
+targets = [
+    "x86_64-pc-windows-msvc",
+    "aarch64-pc-windows-msvc",
+    "x86_64-apple-darwin",
+    "aarch64-apple-darwin",
+]
 ignore-build-dependencies = true
 ignore-dev-dependencies = true

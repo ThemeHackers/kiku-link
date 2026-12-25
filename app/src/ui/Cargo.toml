@@ -23,12 +23,12 @@ ui-demo = []
 # for development, never in a release build
 ui-shot = ["ui-demo", "gpui-kit/test-support"]
 
-[build-dependencies]
+# build.rs: the program's resources
+[target.'cfg(windows)'.build-dependencies]
 embed-resource = "3"
 
 [dependencies]
 ipc.workspace = true
-win-sys.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 gpui-kit = { version = "0.11", default-features = false, features = ["component", "assets"] }
@@ -38,10 +38,21 @@ ui-model.workspace = true
 # Developer > Measurements: WAV files of the test signals
 test-signal.workspace = true
 ui-host.workspace = true
-raw-window-handle = "0.6"
+# main.rs: the computer's names, which the masked texts leave out
+os-api.workspace = true
+os-host.workspace = true
 # Auracast: a receiver's spoken channel goes to the core as base64
 base64 = "0.22"
+
+# os/windows/
+[target.'cfg(windows)'.dependencies]
+win-sys.workspace = true
+raw-window-handle = "0.6"
 windows-version = "0.1"
+
+# os/macos/
+[target.'cfg(target_os = "macos")'.dependencies]
+mac-sys.workspace = true
 
 [dev-dependencies]
 # ICU4X's Thai line-break model, exercised by thai_segmenter_tests.rs

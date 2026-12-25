@@ -186,7 +186,7 @@ fn all_devices(
         .when(s.developer_mode, |d| d.child(tabs(tab, on_select)))
         .map(|d| {
             let rows: Vec<gpui_kit::Div> = match tab {
-                SettingsTab::Settings => all_settings(s, names, fallback_choices, cx).into(),
+                SettingsTab::Settings => all_settings(s, names, fallback_choices, cx),
                 SettingsTab::Developer => away_reconnect(s, cx).into(),
             };
             // Under the tabs' own line: no second line above the first row
@@ -218,109 +218,134 @@ fn all_settings(
     names: Vec<(String, String)>,
     fallback_choices: Vec<ui::Choice<String>>,
     cx: &gpui_kit::App,
-) -> [gpui_kit::Div; 7] {
+) -> Vec<gpui_kit::Div> {
+    let offers = crate::host::offers(cx);
     let p = *cx.palette();
-    [
-        ui::toggle(
-            "volume-sync",
-            t("capture.volume_sync"),
-            Some(t("capture.volume_sync_hint").into()),
-            s.volume_sync,
-            false,
-            |v, _, cx| {
-                let v = *v;
-                app::save_settings(move |s| s.volume_sync = v, cx);
-            },
-            cx,
-        ),
-        ui::indented(
-            "volume-indicator-row",
+    let rows = [
+        (
+            offers.volume_sync,
             ui::toggle(
-                "volume-indicator",
-                t("capture.volume_indicator"),
+                "volume-sync",
+                t("capture.volume_sync"),
                 None,
-                s.volume_sync && s.volume_indicator,
-                !s.volume_sync,
+                s.volume_sync,
+                false,
                 |v, _, cx| {
                     let v = *v;
-                    app::save_settings(move |s| s.volume_indicator = v, cx);
+                    app::save_settings(move |s| s.volume_sync = v, cx);
                 },
                 cx,
             ),
         ),
-        ui::toggle(
-            "media-keys",
-            t("settings.media_keys"),
-            None,
-            s.media_keys,
-            false,
-            |v, _, cx| {
-                let v = *v;
-                app::save_settings(move |s| s.media_keys = v, cx);
-            },
-            cx,
+        (
+            offers.volume_indicator,
+            ui::indented(
+                "volume-indicator-row",
+                ui::toggle(
+                    "volume-indicator",
+                    t("capture.volume_indicator"),
+                    None,
+                    s.volume_sync && s.volume_indicator,
+                    !s.volume_sync,
+                    |v, _, cx| {
+                        let v = *v;
+                        app::save_settings(move |s| s.volume_indicator = v, cx);
+                    },
+                    cx,
+                ),
+            ),
         ),
-        ui::toggle(
-            "auto-reconnect",
-            t("settings.auto_reconnect"),
-            None,
-            s.auto_reconnect,
-            false,
-            |v, _, cx| {
-                let v = *v;
-                app::save_settings(move |s| s.auto_reconnect = v, cx);
-            },
-            cx,
-        ),
-        ui::toggle(
-            "auto-connect-paired",
-            t("ui.devices.auto_connect_paired"),
-            Some(t("ui.devices.auto_connect_paired_hint").into()),
-            s.auto_connect_paired,
-            !s.auto_reconnect,
-            |v, _, cx| {
-                let v = *v;
-                app::save_settings(move |s| s.auto_connect_paired = v, cx);
-            },
-            cx,
-        ),
-        div()
-            .flex()
-            .flex_col()
-            .gap(theme::S2)
-            .child(div().text_size(theme::FS_SMALL).text_color(p.text_2).child(t("ui.devices.fallback_output")))
-            .child(ui::select_labelled(
-                "fallback-output",
-                t("ui.devices.fallback_output"),
-                &s.fallback_output_id,
-                fallback_choices,
+        (
+            offers.media_keys,
+            ui::toggle(
+                "media-keys",
+                t("settings.media_keys"),
+                None,
+                s.media_keys,
                 false,
-                move |id: &String, _, cx| {
-                    let id = id.clone();
-                    let name = names.iter().find(|(i, _)| i == &id).map(|(_, n)| n.clone()).unwrap_or_default();
-                    app::save_settings(
-                        move |s| {
-                            s.fallback_output_id = id.clone();
-                            s.fallback_output_name = name.clone();
-                        },
-                        cx,
-                    );
+                |v, _, cx| {
+                    let v = *v;
+                    app::save_settings(move |s| s.media_keys = v, cx);
                 },
-            ))
-            .child(div().text_size(theme::FS_SMALL).text_color(p.text_2).child(t("ui.devices.fallback_output_hint"))),
-        ui::toggle(
-            "connect-at-startup",
-            t("settings.connect_at_startup"),
-            None,
-            s.connect_at_startup,
-            false,
-            |v, _, cx| {
-                let v = *v;
-                app::save_settings(move |s| s.connect_at_startup = v, cx);
-            },
-            cx,
+                cx,
+            ),
         ),
-    ]
+        (
+            true,
+            ui::toggle(
+                "auto-connect-paired",
+                t("ui.devices.auto_connect_paired"),
+                Some(t("ui.devices.auto_connect_paired_hint").into()),
+                s.auto_connect_paired,
+                !s.auto_reconnect,
+                |v, _, cx| {
+                    let v = *v;
+                    app::save_settings(move |s| s.auto_connect_paired = v, cx);
+                },
+                cx,
+            ),
+        ),
+        (
+            true,
+            div()
+                .flex()
+                .flex_col()
+                .gap(theme::S2)
+                .child(div().text_size(theme::FS_SMALL).text_color(p.text_2).child(t("ui.devices.fallback_output")))
+                .child(ui::select_labelled(
+                    "fallback-output",
+                    t("ui.devices.fallback_output"),
+                    &s.fallback_output_id,
+                    fallback_choices,
+                    false,
+                    move |id: &String, _, cx| {
+                        let id = id.clone();
+                        let name = names.iter().find(|(i, _)| i == &id).map(|(_, n)| n.clone()).unwrap_or_default();
+                        app::save_settings(
+                            move |s| {
+                                s.fallback_output_id = id.clone();
+                                s.fallback_output_name = name.clone();
+                            },
+                            cx,
+                        );
+                    },
+                ))
+                .child(
+                    div().text_size(theme::FS_SMALL).text_color(p.text_2).child(t("ui.devices.fallback_output_hint")),
+                ),
+        ),
+        (
+            true,
+            ui::toggle(
+                "auto-reconnect",
+                t("settings.auto_reconnect"),
+                None,
+                s.auto_reconnect,
+                false,
+                |v, _, cx| {
+                    let v = *v;
+                    app::save_settings(move |s| s.auto_reconnect = v, cx);
+                },
+                cx,
+            ),
+        ),
+        (
+            true,
+            ui::toggle(
+                "connect-at-startup",
+                t("settings.connect_at_startup"),
+                None,
+                s.connect_at_startup,
+                false,
+                |v, _, cx| {
+                    let v = *v;
+                    app::save_settings(move |s| s.connect_at_startup = v, cx);
+                },
+                cx,
+            ),
+        ),
+    ];
+    rows.into_iter().filter_map(|(offered, row)| offered.then_some(row)).collect()
 }
 
 /// The Developer tab: the pages for headphones out of range after the quick

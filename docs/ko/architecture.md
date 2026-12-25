@@ -16,7 +16,7 @@ nav_order: 4
 
 ---
 
-## 개요
+## 개요 {#overview}
 
 KikuLink는 커널 드라이버 없이 Windows에서 고음질 Bluetooth 코덱을 쓸 수 있게 해 줍니다.
 
@@ -24,11 +24,11 @@ KikuLink는 커널 드라이버 없이 Windows에서 고음질 Bluetooth 코덱�
 - **Windows 자체 Bluetooth 스택**: A2DP에서 SBC, 기본 aptX, AAC(Windows 11만)만 지원합니다. 나머지는 KikuLink가 추가합니다.
 - **전송 계층**: **BTstack + WinUSB**. 모든 것이 사용자 모드에서 실행되므로 드라이버 서명이 필요 없습니다.
   - KikuLink 자체 어댑터 드라이버를 개발자 모드의 실험적 옵션으로 개발하고 있습니다. 자세한 내용은 [개발자 노트](../driver-method-dev)를 참고하세요.
-- **언어**: KikuLink 2.0은 Rust로 작성되었습니다.
+- **언어**: KikuLink는 2.0부터 Rust로 작성되어 있습니다.
   - 대체할 수 없는 C 라이브러리(BTstack과 코덱 인코더)는 소스에서 컴파일해 작은 FFI 크레이트로 호출합니다.
   - SBC 인코더를 포함한 나머지는 모두 Rust입니다.
 
-## 프로세스
+## 프로세스 {#processes}
 
 KikuLink는 최대 세 개의 프로그램으로 실행됩니다.
 
@@ -44,6 +44,9 @@ config:
   flowchart:
     wrappingWidth: 480
     rankSpacing: 30
+    subGraphTitleMargin:
+      top: 4
+      bottom: 16
 ---
 flowchart TB
     ui["kikulink.exe:<br>창과 트레이 플라이아웃<br>(GPUI)"]
@@ -51,19 +54,21 @@ flowchart TB
     subgraph core["kikulink-core.exe"]
         ctl["트레이 메뉴 / IPC 서버 /<br>CLI (--cli)"] --> svc["코어 서비스:<br>연결 상태 머신, 코덱 선택,<br>프로필, 다시 연결"]
         svc --> cap["WASAPI 캡처"]
-        cap -- PCM --> enc["인코더 파이프라인:<br>LDAC / aptX 계열 / LHDC V5 /<br>Opus / AAC / SBC"]
-        enc --> bt["BTstack:<br>HCI / L2CAP / AVDTP /<br>A2DP / AVRCP"]
+        cap -- PCM --> enc["인코더 파이프라인"]
+        enc --> bt["BTstack"]
     end
     ui <-->|"사용자별 named pipe"| ctl
     src --> cap
     bt -->|"WinUSB (nusb)"| usb["USB Bluetooth 어댑터<br>(WinUSB 드라이버)"]
     usb -. Bluetooth .-> hp["헤드폰 / 스피커"]
-    usb -.-|SetupAPI| drv["kikulink-driver.exe (관리자 권한):<br>WinUSB 할당 / 복원,<br>Windows 링크 키 읽기"]
+    svc -->|UAC| drv["kikulink-driver.exe (관리자 권한):<br>WinUSB 할당 / 복원,<br>Windows 링크 키 읽기"]
+    drv -->|SetupAPI| usb
 ```
 
 - **코어는 Windows 서비스가 아닙니다.**
   - WASAPI 루프백은 로그인한 사용자 세션의 오디오를 캡처하므로, 코어는 그 사용자의 일반 프로세스로 실행됩니다.
   - 세션별 뮤텍스로 인스턴스를 하나만 허용합니다. 코어를 다시 시작하면 창이 열립니다.
+  - 예외는 로그인 화면에서 Bluetooth 키보드와 마우스를 쓰기 위한 개발자 모드 프로토타입인 [BlueCaster 서비스](integration#the-service-pipe)입니다. 이때는 서비스가 코어를 실행하고, 사용자 세션의 세션 에이전트가 오디오를 캡처하고 재생합니다.
 - **트레이는 코어에 속합니다.**
   - 트레이 아이콘의 오른쪽 클릭 메뉴(열기, 처음 10개 장치, 연결 끊기, 종료)는 창을 띄우지 않고 바로 열립니다.
   - 왼쪽 클릭하면 설정에 따라 플라이아웃이나 기본 창이 열립니다.
@@ -71,9 +76,13 @@ flowchart TB
   - 창은 코어 상태의 스냅샷을 받은 뒤 변경 사항을 하나씩 받습니다.
   - 창을 닫거나 창이 비정상 종료되어도 오디오는 멈추지 않습니다.
   - 창을 닫으면 숨겨질 뿐이므로, 트레이에서 다시 열면 바로 표시됩니다.
+- **Linux와 macOS에는 아직 창과 트레이 아이콘이 없습니다.**
+  - `kikulink-core`를 `--cli` 없이 시작하면 계속 실행되며, 다른 프로그램이 소켓을 통해 코어를 제어합니다.
+  - 소켓은 코어 하나만 가질 수 있습니다. 코어를 하나 더 시작하면 KikuLink가 이미 실행 중이라고 표시됩니다.
+  - `kikulink-core --quit`, Ctrl+C, `SIGTERM`은 스트림을 중지하고 어댑터를 반환한 뒤 소켓을 삭제합니다.
 - **명령줄도 같은 코어를 사용합니다.** `kikulink-core.exe --cli`는 트레이와 IPC 없이 코어를 실행합니다. 에뮬레이터 테스트도 이 모드를 씁니다.
 
-## 전송 계층: BTstack + WinUSB
+## 전송 계층: BTstack + WinUSB {#transport-btstack--winusb}
 
 KikuLink는 Windows Bluetooth 스택을 전혀 거치지 않고 USB Bluetooth 어댑터와 직접 통신합니다.
 
@@ -94,11 +103,6 @@ KikuLink는 Windows Bluetooth 스택을 전혀 거치지 않고 USB Bluetooth �
 **작동 방식**:
 1. 앱(**어댑터 > WinUSB 드라이버로 교체**, [드라이버 할당](#driver-assignment) 참고) 또는 Zadig로 USB Bluetooth 어댑터에 WinUSB를 할당
 2. `hci-transport` 크레이트가 `nusb`로 WinUSB를 통해 어댑터를 열고, BTstack의 HCI 전송으로 연결
-3. BTstack이 HCI 명령을 보내 Bluetooth 컨트롤러를 초기화
-4. Realtek, Intel, Broadcom 어댑터는 필요하면 KikuLink가 펌웨어를 업로드
-5. BTstack이 ACL 연결을 설정하고 L2CAP 채널(PSM 0x0019)을 엶
-6. AVDTP 시그널링으로 원격 SEP를 검색하고 코덱을 협상
-7. 인코딩된 오디오를 L2CAP를 통해 AVDTP 미디어 패킷으로 전송
 
 ```mermaid
 sequenceDiagram
@@ -106,7 +110,7 @@ sequenceDiagram
     participant Ad as USB 어댑터
     participant Sink as 헤드폰
     App->>Ad: WinUSB로 열기, HCI reset / 초기화
-    opt Realtek, Intel, Broadcom
+    opt 펌웨어가 필요한 어댑터
         App->>Ad: 펌웨어 업로드
     end
     App->>Sink: ACL 연결
@@ -120,7 +124,7 @@ sequenceDiagram
     end
 ```
 
-### USB 복구 절차
+### USB 복구 절차 {#usb-recovery-steps}
 
 USB 전송 계층에는 v1에서 실제 어댑터 때문에 필요했던 복구 절차가 그대로 남아 있습니다. 그래서 다음 세션은 유휴 상태의 컨트롤러로 시작합니다.
 
@@ -129,40 +133,155 @@ USB 전송 계층에는 v1에서 실제 어댑터 때문에 필요했던 복구 
 - HCI 명령에 시간 제한을 둠
 - 어댑터를 닫을 때 HCI Reset을 보냄(아직 부트로더 상태인 컨트롤러는 제외)
 
-## 크레이트 구조
+### USB에서 동작하는 BlueCaster 자체 스택 {#bluecasters-own-stack-on-usb}
 
-코드는 Cargo 워크스페이스 하나(저장소 루트의 `Cargo.toml`)로, 다섯 계층으로 나뉩니다.
+BlueCaster 자체 스택(`bt-stack-host`)도 같은 USB 전송 계층을 사용합니다. Windows 밖에서는 이 스택만 사용할 수 있습니다. Windows에서는 개발용으로 환경 변수 `BLUECASTER_STACK=rust`를 지정하면 이 스택이 선택됩니다.
 
-- 각 계층은 그 아래 계층에만 의존합니다.
-- **라이브러리**: `app/src/crates/`.
-- **프로그램**: `app/src/core`, `app/src/ui`, `app/src/driver`.
-- 외부에서 가져온 `aptx-adaptive` 크레이트는 `codec`의 경로 종속성이며 워크스페이스에는 포함되지 않습니다.
+- **Linux**: 전송 계층이 usbfs를 통해 커널의 Bluetooth 드라이버에서 어댑터를 넘겨받고, 닫을 때 어댑터를 그 드라이버에 돌려줍니다. 헤드셋 마이크는 등시성 전송을 사용합니다. BlueCaster에 포함된 `nusb` 사본에 등시성 전송 지원이 추가되어 있습니다.
+- **펌웨어**: `bt-stack`은 컨트롤러를 설정하기 전에 `bt-chips`의 칩 로더를 실행합니다. `realtek_common`이 대부분의 Realtek 칩(RTL8761B 등)을 담당합니다. 로더가 없는 Realtek 칩은 `bt-stack`이 거부합니다.
+- **패킷 순서**: 이벤트와 ACL 데이터는 서로 다른 USB 엔드포인트로 들어오므로 순서가 바뀌어 도착할 수 있습니다. `bt-engine`은 새 링크를 알리는 이벤트가 도착할 때까지 그 링크의 데이터를 보류합니다.
+- **LE Audio**: `bt-stack-host`는 LE Audio, Auracast 브로드캐스트, 보청기(ASHA) 재생도 지원합니다. 이 부분은 아직 에뮬레이터에서만 실행해 보았습니다. `bt-engine`은 벌크 파이프로 수신한 ISO 데이터를 스트림 핸들로 구분합니다.
+
+### 커널의 Bluetooth 드라이버를 통해 동작하는 BlueCaster 자체 스택 (Linux) {#bluecasters-own-stack-over-the-kernels-bluetooth-driver-linux}
+
+이 경로에서는 커널의 Bluetooth 드라이버가 어댑터를 계속 맡고 펌웨어도 로드합니다. BlueCaster는 사용자 채널 모드의 원시 HCI 소켓으로 컨트롤러와 HCI 패킷을 주고받습니다. 사용자 채널 모드에서는 한 프로그램이 컨트롤러를 단독으로 사용합니다.
+
+- **도우미**: 채널을 열려면 `CAP_NET_ADMIN`이 필요합니다. 이 권한은 `bluecaster-hci-open`에만 있습니다. 코어는 소켓 쌍의 한쪽 끝을 표준 입력으로 넘겨 도우미를 시작합니다. 도우미는 컨트롤러를 끄고, 채널을 열고, 권한을 내려놓고, 소켓을 코어에 넘긴 다음 종료합니다. 도우미의 인수와 코어에 보내는 응답은 `hci-open-proto`가 정의합니다.
+- **펌웨어**: `bt-stack`이 칩 로더를 건너뛰므로 Realtek 칩도 작동합니다.
+- **패킷**: 읽기와 쓰기 한 번에 패킷 하나가 통째로 오갑니다. 소켓은 데이터가 1023바이트를 넘는 ACL 패킷을 거부하므로, `bt-engine`이 패킷을 이 한도 안으로 유지합니다.
+- **지원되지 않음**: 음성 링크. 커널이 패킷을 받기는 하지만 어댑터로 보내지 않습니다.
+- **반환**: 소켓이 닫히면, 충돌 뒤라도 커널이 컨트롤러를 꺼진 상태로 시스템에 돌려줍니다. 정상 종료할 때는 BlueCaster가 먼저 컨트롤러를 재설정합니다. 충돌 뒤에는 컨트롤러를 다시 켤 때까지 연결된 헤드폰이 연결된 채로 남습니다.
+
+`tools/emu/hci_socket_test.py`가 커널의 가상 USB 어댑터로 이 경로를 테스트합니다.
+
+### 두 경로 중 선택하기 (Linux) {#choosing-between-the-two-paths-linux}
+
+`bluecaster-core`의 `adapter_way`는 물리적 어댑터를 하나씩만 목록에 넣고, 각 어댑터를 어떻게 열지 정합니다. 커널 컨트롤러와 USB 장치는 인스턴스 ID로 짝짓습니다. USB로 연결되지 않은 내장 컨트롤러는 커널의 드라이버로만 사용할 수 있습니다.
+
+- **자동**: USB 장치에 접근할 수 있고 칩을 준비할 수 있으면 BlueCaster가 어댑터를 직접 엽니다. 그렇지 않으면 커널의 드라이버를 사용합니다.
+- **직접 지정**: 설정 `adapter_way`(`direct` 또는 `system`)나 옵션 `--adapter-way`로 한쪽 경로를 고릅니다. `--hci-socket hci0`은 이 선택 과정을 건너뛰고 해당 컨트롤러를 커널의 드라이버로 엽니다.
+- **두 경로 모두 사용할 수 없을 때**: 어댑터 목록에 이유가 표시되고, 스트림을 시작하면 같은 메시지와 함께 실패합니다.
+- **다시 꽂기**: BlueCaster는 스택이 시작될 때마다 경로를 다시 선택합니다. 커널이 컨트롤러에 다른 번호를 붙일 수 있으므로 어댑터는 인스턴스 ID로 기억합니다.
+- **펌웨어 다운로드 실패**: BlueCaster는 경로를 선택하기 전에 펌웨어 파일이 있는지 확인합니다. 그 뒤에 칩으로의 다운로드가 실패해도 다른 경로로 바꾸지 않습니다.
+
+## 크레이트 구조 {#crate-structure}
+
+코드는 Cargo 워크스페이스 하나(저장소 루트의 `Cargo.toml`)입니다.
+
+- **라이브러리**: `crates/<layer>/<crate>`. 계층마다 폴더가 하나씩 있습니다.
+- **프로그램**: `app/src/core`, `app/src/ui`, `app/src/driver`, `app/src/hci-open`.
+- 외부에서 가져온 `aptx-adaptive` 크레이트는 `codec-aptx-adaptive`의 경로 종속성이며 워크스페이스에는 포함되지 않습니다.
 - `unsafe` 코드는 `*-sys` 크레이트와 `win-sys`에만 허용됩니다. 그 밖의 모든 크레이트에는 `#![forbid(unsafe_code)]`가 지정되어 있습니다.
 
-| 계층 | 크레이트 | 역할 |
-|:-----|:---------|:-----|
-| 1. FFI | `btstack-sys` | `cc`(MSVC)로 BTstack 빌드, 직접 작성한 FFI 선언과 안전한 래퍼, `btstack_config.h`. BTstack은 자체 run loop 스레드에서만 호출할 수 있으며, `!Send`인 `Stack` 토큰이 이를 강제함 |
-| 1. FFI | `ldac-sys`, `openaptx-sys`, `fdkaac-sys`, `lhdcv5-sys`, `opus-sys`, `lc3-sys` | C 인코더를 빌드하여 제공. 라이브러리마다 크레이트 하나씩이므로 각 라이선스가 분리됨 |
-| 1. FFI | `win-sys` | Rust 라이브러리가 없는 Win32 API: MMCSS, 기본 오디오 장치(IPolicyConfig), WLAN API(AFH), 전원 알림, Run 키, 미디어 키, 파이프의 DACL, 권한 상승, WinUSB 드라이버 할당(SetupAPI), 그리고 Windows 자체 Bluetooth(무선 장치, 페어링된 장치, 링크 키) |
-| 2. 부품 | `hci-transport` | `nusb`를 사용한 USB를 통한 HCI("H2"), 가상 컨트롤러(`tools/emu`)로의 TCP를 통한 H4 |
-| 2. 부품 | `aptx-adaptive` | Rust로 작성된 aptX Adaptive 인코더 (AKS-Logic/aptx-adaptive-linux에서 가져옴, MIT) |
-| 2. 부품 | `codec` | `Encoder` 트레이트, SBC 인코더(Bluedroid 인코더의 Rust 포팅), C 인코더의 안전한 래퍼, Codec Information 구문 분석과 코덱 선택 |
-| 2. 부품 | `audio-capture` | WASAPI 캡처(`wasapi` 크레이트): 시스템 루프백, 가상 장치, 한 응용 프로그램(프로세스 루프백), 장치 및 앱 목록, 테스트 톤, 앱별 볼륨(볼륨 믹서) |
-| 2. 부품 | `pcm-link` | 두 프로세스 사이의 PCM: 공유 메모리의 lock-free 링 버퍼와 깨우기 이벤트 |
-| 2. 부품 | `voice-link` | 헤드셋 마이크의 오디오(개발자 모드): 선택한 출력 장치로 모노 PCM 재생(WASAPI), 업링크용 캡처 다운믹스, SCO 페이로드로 전송하는 음성 코덱 CVSD / mSBC / LC3-SWB |
-| 2. 부품 | `le-audio` | LE Audio: BTstack이나 Windows에 의존하지 않는 로직(할당 번호, LTV, PACS / ASCS PDU, 프리셋, CSIP / VCP / MCP / CCP 모델) |
-| 3. 엔진 | `session-host` | 세션에 묶인 작업(장치 목록, 캡처, 재생)을 하나의 파사드 `SessionHost` 뒤에서 실행. 코어 프로세스 안에서 실행하거나, named pipe를 통해 세션 에이전트(`--session-agent`)에서 실행 |
-| 3. 엔진 | `bt-host` | BTstack을 전용 스레드에서 실행하고, 명령과 타입이 지정된 이벤트로 구동: GAP, A2DP Source, AVRCP, SDP, 패스스루용 RFCOMM 채널(`rfcomm.*`), 링크 키, 장치의 SDP 서비스, AFH, 펌웨어 로딩과 칩 로더(`bringup`), 칩 프로브와 칩 스크립트, HCI 캡처(`.pklg`), LE Audio(`le/`) |
-| 3. 엔진 | `pipeline` | PCM 링 버퍼, 형식 변환, 다운믹스, 인코딩, 미디어 페이로드, 전송 속도 조절, ABR |
-| 4. 코어 | `kikulink-core` (디렉터리 `core`) | 상태 머신, 다시 연결, 절전 / 복귀, 프로필, 설정과 v1 마이그레이션, 볼륨 동기화, 출력 음소거, 업데이트 확인, Realtek 펌웨어 다운로드, 수신기 테스트 클라이언트, 통계, 제조사 프로토콜(`vendor/`) |
-| 4. 코어 | `ipc` | 코어와 창이 공유하는 프로토콜 타입(serde, `ts-rs`로 TypeScript 타입 생성)과 파이프 프레이밍 |
-| 4. 코어 | `ui-model` | 창 없이 동작하는 창의 로직: 창이 보는 코어 상태, 번역, 서식, 각 화면의 규칙. 모두 일반 `cargo test`로 테스트됨 |
-| 4. 코어 | `ui-host` | 창 프로세스의 UI 외 작업: 코어 연결, 앱 내 업데이트(`minisign-verify`로 서명 확인), 서비스 추가 기능, 단일 인스턴스 처리, 로그 |
-| 5. 프로그램 | `kikulink-core-exe` (`app/src/core`) | `kikulink-core.exe`: 코어, 트레이(`tao` 이벤트 루프 위의 `tray-icon`), IPC 서버, `--cli` |
-| 5. 프로그램 | `kikulink-ui` (`app/src/ui`) | `kikulink.exe`: GPUI(`gpui-kit`)로 만든 화면, 컨트롤, 테마와 트레이 플라이아웃 창 |
-| 5. 프로그램 | `kikulink-driver` (`app/src/driver`) | `kikulink-driver.exe`: 관리자 권한으로 실행되는 도우미 |
+오디오는 audio → codecs → processing → profiles → stack → transport 순서로 계층을 지납니다. 현재 `cargo tree`로 다음 규칙을 확인할 수 있습니다.
 
-## 오디오 경로와 스레드
+- transport의 크레이트는 스택(`btstack-sys`, `bt-host`)에 의존하지 않습니다.
+- processing의 크레이트도 스택에 의존하지 않습니다.
+- `vendor-control`도 스택에 의존하지 않습니다. 연결된 장치와는 `link-api`의 트레이트를 통해서만 통신하며, 두 스택이 모두 이 트레이트를 구현합니다.
+- `bluecaster-core`도 실행 중인 스택을 `bt-api`를 통해서만 호출합니다. 스택이 시작할 때 쓰는 구성은 `bt-config`에 있습니다. 스택의 이름을 직접 쓰는 곳은 `stack.rs`뿐입니다. Windows의 `bt-host` 또는 BlueCaster 자체 스택 `bt-stack-host`입니다. 키 파일은 `bt-store`에, HCI 캡처는 `bt-hci`에 있습니다.
+- 스택은 인코더에 의존하지 않으며 코덱도 알지 못합니다. 스택은 스트림 엔드포인트와 각 구성을 `bt-api`를 통해 원시 코덱 정보로 받고, 장치의 기능도 같은 방식으로 위로 전달합니다.
+- 스택은 운영 체제를 호출하는 크레이트에 직접적으로도 간접적으로도 의존하지 않습니다. 시작할 때 코어가 `bt-hci`의 `TransportSource` 트레이트로 스택에 전송 계층을 전달합니다.
+
+실선 화살표는 크레이트에서 그 크레이트가 사용하는 크레이트로 향합니다.
+
+```mermaid
+flowchart LR
+    core["bluecaster-core"] --> api["bt-api / link-api<br>(트레이트)"]
+    vendor["vendor-control"] --> api
+    host["bt-host<br>(BTstack)"] -.->|"구현"| api
+    own["bt-stack-host<br>(자체 스택)"] -.->|"구현"| api
+    own --> run["bt-stack"]
+    run --> eng["bt-engine"] --> proto["bt-proto"]
+    host --> mq["media-queue"]
+    run --> mq
+    pipe["pipeline"] --> mq
+    host --> hci["bt-hci<br>(TransportSource)"]
+    run --> hci
+    usb["hci-transport"] -.->|"구현"| hci
+```
+
+다른 의존 관계는 아직 이 순서를 따르지 않습니다. 예를 들어 `auracast`는 `stack`의 `bt-api`를 사용합니다.
+
+운영 체제를 호출하는 코드는 해당 기능을 담당하는 계층에 둡니다.
+
+- platform 계층
+- audio 계층의 장치 크레이트(`audio-capture`, `audio-render`, `audio-devices`)
+- 두 프로세스가 오디오용으로 공유하는 메모리를 담당하는 `pcm-link`
+- 어댑터 연결을 담당하는 `hci-transport`
+- 키보드와 마우스 입력을 Windows에 전달하는 `input-helper`
+- `app/src`의 프로그램과, 창 프로그램의 일부인 `ui-host`
+
+그 밖의 크레이트는 운영 체제의 기능이 필요하면 훅이나 트레이트를 통해 받습니다. 구현은 해당 기능을 담당하는 크레이트가 제공합니다. 시작할 때 `bluecaster-core.exe`가 `os-api`의 구현을 코어에 전달하고, 코어는 이를 사용해 대부분의 훅을 설정합니다(`os_hooks`).
+
+`python tools/check_layers.py`가 이 규칙을 검사하며, CI에서도 실행됩니다. 모든 예외와 그 이유는 이 스크립트에 적혀 있습니다.
+
+| 폴더 | 크레이트 | 역할 |
+|:--|:--|:--|
+| `crates/audio` | `audio-capture` | WASAPI 캡처(`wasapi` 크레이트): 시스템 루프백, 가상 장치, 한 응용 프로그램(프로세스 루프백). Linux에서는 PipeWire 캡처(`pipewire` 크레이트): 기본 출력 장치, BlueCaster 자체 출력 장치. 앱 목록, 테스트 톤, 멈춘 소스 다시 열기(`supervise`) |
+| `crates/audio` | `audio-render` | Windows에서의 재생: 헤드셋 마이크와 A2DP 싱크 도구의 음악을 출력 장치에서 재생(WASAPI), WAV 파일, 두 번째 출력의 테스트 신호 |
+| `crates/audio` | `audio-devices` | 시스템의 오디오 장치: 장치 목록, 기본 장치, 출력 볼륨, 앱별 볼륨(볼륨 믹서, Windows 전용) |
+| `crates/audio` | `audio-driver-proto` | 앱과 BlueCaster 자체 가상 오디오 드라이버 사이의 메시지 |
+| `crates/audio` | `pcm-link` | 두 프로세스 사이의 PCM: 공유 메모리의 lock-free 링 버퍼와 깨우기 이벤트 |
+| `crates/audio` | `resample` | 오디오 API가 샘플링 속도를 변환해 주지 않는 시스템에서 스트리밍 오디오의 샘플링 속도를 변환. 대역 제한 방식이며 오디오 콜백 안에서도 안전하게 실행할 수 있음 |
+| `crates/audio` | `test-signal` | 측정용 테스트 신호(톤, 스윕, 노이즈, 클릭)와 그 WAV 파일 |
+| `crates/codecs` | `ldac-sys`, `openaptx-sys`, `fdkaac-sys`, `lhdcv5-sys`, `opus-sys`, `ssc-sys`, `lc3-sys` | C 인코더를 빌드하여 제공. 라이브러리마다 크레이트 하나씩이므로 각 라이선스가 분리됨 |
+| `crates/codecs` | `sbc-voice-sys` | BTstack에 포함된 코덱을 스택과 따로 빌드: SBC 디코더, mSBC 인코더와 디코더, CVSD 패킷 손실 은닉 |
+| `crates/codecs` | `a2dp-caps` | A2DP 코덱의 식별 정보와 협상에 쓰는 타입(인코더 제외): 코덱 표(`CodecKind`), SBC와 AAC의 Codec Information 구조, `Negotiate` 트레이트와 이것이 읽는 `Offer`, 구성 타입, 개발자용 재정의 |
+| `crates/codecs` | `codec-api` | 인코더 공통 규약: `Encoder` 트레이트와 그 구성·오류 타입, 코덱 디스크립터 트레이트 `Codec`. 특정 코덱 전용 내용은 없음 |
+| `crates/codecs` | `codec-sbc`, `codec-aac`, `codec-aptx`, `codec-aptx-adaptive`, `codec-ldac`, `codec-lhdcv5`, `codec-opus`, `codec-ssc`, `codec-lc3`, `codec-g722` | 코덱 계열마다 하나씩인 크레이트: 해당 인코더. A2DP 계열은 자신의 Codec Information을 읽는 코드(항상 포함)와 코덱 디스크립터(`Codec`)도 가짐. SBC 인코더는 Bluedroid 인코더의 Rust 포팅(SBC XQ와 FastStream에도 사용), G.722는 Rust로 작성, 나머지 인코더는 안전한 래퍼 |
+| `crates/codecs` | `codec` | 레지스트리: 각 코덱의 협상과 디스크립터를 제공하고(`codec::negotiation`, `codec::descriptor`), 인코더를 만들고, 장치가 제시하는 내용을 보관하고(`codec::caps::RemoteCaps`), 코덱을 선택함. 코덱 계열마다 있는 feature가 그 계열의 인코더를 빌드에 넣음. feature를 꺼도 BlueCaster는 장치가 제시한 내용에서 해당 코덱을 인식하지만 사용하지는 않음 |
+| `crates/codecs` | `aptx-adaptive` | Rust로 작성된 aptX Adaptive 인코더 (AKS-Logic/aptx-adaptive-linux에서 가져옴, MIT) |
+| `crates/codecs` | `le-game-codec` | 게임 모드: LE Audio 게이밍 동글의 게임용 코덱. 인코더와 디코더 |
+| `crates/codecs` | `a2dp-sink` | A2DP 싱크 도구의 수신 쪽: 소스가 보낸 데이터의 패킷을 풀고 디코딩 |
+| `crates/processing` | `pipeline` | PCM 링 버퍼, 형식 변환, 다운믹스, 인코딩, 미디어 페이로드, 전송 속도 조절, ABR |
+| `crates/processing` | `media-queue` | 인코딩된 오디오를 인코딩 스레드에서 스택으로 전달: 미디어 패킷 링 버퍼, LE Audio SDU 큐, 링크 통계 |
+| `crates/processing` | `le-stream` | 인코딩 스레드와 LE Audio 코드가 함께 사용하는 부분: 스트림 구성(채널, 코덱, 타이밍)과 둘 사이에서 인코딩된 오디오를 전달하는 큐 |
+| `crates/processing` | `multi-output` | 하나의 캡처를 여러 출력으로 전송: 출력 간 동기화를 유지하는 지연, 양쪽 귀에 출력을 하나씩 쓰는 페어, 출력 간 비트레이트 배분 |
+| `crates/processing` | `chain-api` | 오디오 처리 모듈의 공통 규약: 오디오를 출력별로 나누기 전의 공간 처리용 트레이트, 출력별 처리용 트레이트, 재생 중에 설정을 바꾸는 방법 |
+| `crates/processing` | `spatial-matrix` | 매트릭스 믹서(개발자 모드), 첫 번째 공간 처리 모듈: 소스의 채널을 출력별로 믹스하고 출력마다 지연, 극성, 이퀄라이저, 크로스오버를 적용 |
+| `crates/processing` | `dsp`, `speaker-layout` | 이퀄라이저, 노이즈 게이트, 리미터. 채널별 스피커 배치와 스테레오 다운믹스 |
+| `crates/profiles` | `le-audio` | LE Audio: BTstack이나 Windows에 의존하지 않는 로직(할당 번호, LTV, PACS / ASCS PDU, 프리셋, CSIP / VCP / MCP / CCP 모델) |
+| `crates/profiles` | `auracast` | Auracast 브로드캐스트: 브로드캐스트의 구성과 볼륨, 어댑터 두 개를 사용한 5.1 전송, 수신기에 브로드캐스트 재생을 지시하는 어시스턴트 |
+| `crates/profiles` | `voice-link` | 헤드셋 마이크의 오디오(개발자 모드): 업링크용 캡처 다운믹스, SCO 페이로드로 전송하는 음성 코덱 CVSD / mSBC / LC3-SWB. 마이크 재생은 `audio-render`가 담당 |
+| `crates/profiles` | `lan-audio` | PC 오디오 연결: 로컬 네트워크를 통해 한 PC에서 다른 PC로 PCM 전송. 페어링과 암호화 포함 |
+| `crates/profiles` | `hid-types`, `hid-input`, `input-helper` | 키보드와 마우스: HID 보고서를 키와 마우스 이벤트로 디코딩. 사용자 세션의 도우미 프로세스가 이를 Windows에 전달. `hid-types`는 `bt-api`가 사용하는 입력 타입 |
+| `crates/profiles` | `link-api` | 스택 위의 코드가 연결된 장치와 통신하는 데 사용하는 API: RFCOMM, L2CAP, GATT, SDP 각각의 트레이트와 그 데이터 타입. `bt-api`에도 모두 포함됨 |
+| `crates/profiles` | `vendor-control` | 헤드폰 제조사 고유의 제어 프로토콜(소음 제어, EQ, 멀티포인트, 배터리, 코덱 설정). RFCOMM, 클래식 L2CAP, GATT 사용 |
+| `crates/stack` | `btstack-sys` | `cc`(MSVC)로 BTstack 빌드, 직접 작성한 FFI 선언과 안전한 래퍼, `btstack_config.h`. BTstack은 자체 run loop 스레드에서만 호출할 수 있으며, `!Send`인 `Stack` 토큰이 이를 강제함 |
+| `crates/stack` | `bt-host` | BTstack을 전용 스레드에서 실행하고, 명령과 타입이 지정된 이벤트로 구동: GAP, A2DP Source, AVRCP, SDP, 패스스루용 RFCOMM 채널(`rfcomm.*`), 장치의 SDP 서비스, AFH, `bt-chips`의 칩 로더, 칩 프로브, 칩 스크립트 실행, LE Audio(`le/`) |
+| `crates/stack` | `bt-config` | 스택 자체는 포함하지 않는, 스택의 시작 구성: `HostConfig`, 어댑터 이름, AFH 채널 정책, 미디어 플러시 시간 제한 |
+| `crates/stack` | `bt-api` | 스택 위의 코드가 사용하는, 스택에 의존하지 않는 API. 역할별 호출(A2DP 스트림, 볼륨과 버튼, 음성 링크, LE Audio, 브로드캐스트, 보청기, 키보드와 마우스, 페어링, 장치 검색, RFCOMM, L2CAP, GATT, SDP)의 트레이트와 그 데이터 타입. 원시 코덱 정보로 된 A2DP 스트림 엔드포인트. `bt-host`(`BtHost`)와 `bt-stack-host`(`StackHost`)가 이 트레이트를 구현함 |
+| `crates/stack` | `bt-store` | 페어링 파일: 링크 키, LE 본드, Windows에서 가져온 LE 키, 조정 세트, GATT 캐시, HID 디스크립터. 스택이 실행 중일 때는 스택이 사용하고, 중지되어 있을 때는 코어가 변경함 |
+| `crates/stack` | `bt-stack-host` | `bt-api`를 구현하는 BlueCaster 자체 스택: 연결 정책, 링크 키, 이벤트, 로그. 키보드와 마우스는 아직 구현되지 않음(`src/missing`) |
+| `crates/stack` | `bt-stack` | `bt-engine`을 전용 스레드에서 실행하며 전송 계층, HCI 캡처, 타이머, 미디어 큐를 연결. 그 전에 `bt-chips`의 칩 로더를 먼저 실행 |
+| `crates/stack` | `bt-engine` | BlueCaster 자체 스택의 상태 머신. I/O, 스레드, 시계 없이 동작: HCI, ACL 링크, L2CAP, SDP, AVDTP 소스, AVRCP, RFCOMM, HFP, 그리고 GATT 클라이언트, 페어링, ISO 스트림을 포함한 LE |
+| `crates/stack` | `bt-proto` | `bt-engine`이 쓰는 Bluetooth 패킷의 인코딩과 해석: HCI, L2CAP, SDP, AVDTP, AVRCP, RFCOMM, HFP, ATT, SMP, RTP. 상태를 갖지 않음 |
+| `crates/transport` | `bt-hci` | 스택과 HCI 전송 계층 사이의 약속: 패킷, USB 제어 요청, 스택으로 돌아가는 경로, HCI 캡처(`.pklg`) |
+| `crates/transport` | `hci-transport` | USB를 통한 HCI("H2"): `nusb`(WinUSB, macOS의 IOKit, Linux의 usbfs) 또는 BlueCaster 자체 Windows 드라이버 사용. 가상 컨트롤러(`tools/emu`)로의 TCP를 통한 H4. Linux에서는 `bluecaster-hci-open`이 여는 원시 소켓을 통한 HCI |
+| `crates/transport` | `bt-chips` | HCI 초기화 전 컨트롤러 준비: 칩 로더(`bringup`), 펌웨어 찾기, 칩 프로브와 칩 스크립트, 칩 감지 |
+| `crates/transport` | `hci-socket-sys` | 커널의 Bluetooth 드라이버에서 컨트롤러를 넘겨받는 Linux 시스템 호출: 소켓 열기, 컨트롤러 끄기, 바인드. `bluecaster-hci-open`만 사용 |
+| `crates/transport` | `hci-open-proto` | 코어가 `bluecaster-hci-open`에 넘기는 인수와 도우미의 응답 |
+| `crates/transport` | `driver-proto` | 앱과 BlueCaster 자체 USB 드라이버가 주고받는 메시지 |
+| `crates/transport` | `driver-logic` | BlueCaster 자체 USB 드라이버가 Windows를 호출하지 않고 내리는 판단. 드라이버 키트 없이 테스트할 수 있음. 드라이버만 사용 |
+| `crates/transport` | `driver-info` | USB 어댑터와 드라이버에 대해 Windows가 가진 정보를 담은 데이터: 장치의 ID와 상태, 드라이버 패키지의 INF, Zadig 같은 도구가 생성한 패키지, 설치된 드라이버. `win-sys`가 읽고 `bt-chips`와 코어가 사용 |
+| `crates/platform` | `win-sys` | Rust 라이브러리가 없는 Win32 API: MMCSS, 기본 오디오 장치(IPolicyConfig), WLAN API(AFH), 전원 알림, Run 키, 미디어 키, 파이프의 DACL, 권한 상승, WinUSB 드라이버 할당(SetupAPI), 그리고 Windows 자체 Bluetooth(무선 장치, 페어링된 장치, 링크 키) |
+| `crates/platform` | `mac-sys` | 안전한 Rust 라이브러리가 없는 macOS API: 오디오 스레드의 스케줄링, 오디오 장치의 연결 방식과 볼륨, 기본 장치, 장치 변경 알림, 공유 클록, 잠자기와 깨우기, 전원 공급원, macOS 버전, 프로세스의 CPU 시간과 스레드. 다른 시스템에서는 비어 있음 |
+| `crates/platform` | `os-api` | 코어가 운영 체제에서 필요로 하는 기능: 역할별 트레이트(암호화된 파일, USB 어댑터, Windows 자체 Bluetooth, Wi-Fi, 전원, 시스템 정보, 프로세스, 입력, 이름)와 그 데이터 타입 |
+| `crates/platform` | `os-host` | `os-api`의 트레이트를 구현: Windows에서는 `win-sys`, macOS에서는 `mac-sys`, Linux에서는 커널과 D-Bus 사용 |
+| `crates/platform` | `ipc` | 코어와 창이 공유하는 프로토콜 타입(serde, `ts-rs`로 TypeScript 타입 생성), 메시지 프레이밍, Linux와 macOS용 Unix 도메인 소켓 |
+| `crates/platform` | `service-trust` | BlueCaster 서비스의 상태를 Windows에 조회하고, 파이프가 실제로 서비스의 것인지 확인 |
+| `crates/platform` | `session-host` | 세션에 묶인 작업(장치 목록, 캡처, 재생)을 하나의 파사드 `SessionHost` 뒤에서 실행. 코어 프로세스 안에서 실행하거나, named pipe를 통해 세션 에이전트(`--session-agent`)에서 실행 |
+| `crates/platform` | `extern-version` | `extern/`의 각 라이브러리가 `extern/versions.txt`에 적힌 커밋인지 빌드할 때 확인 |
+| `crates/app` | `bluecaster-core` (디렉터리 `core`) | 상태 머신, 다시 연결, 절전 / 복귀, 프로필, 설정과 v1 마이그레이션, 볼륨 동기화, 출력 음소거, 업데이트 확인, Realtek 펌웨어 다운로드, 수신기 테스트 클라이언트, 통계 |
+| `crates/app` | `ui-model` | 창 없이 동작하는 창의 로직: 창이 보는 코어 상태, 번역, 서식, 각 화면의 규칙. 모두 일반 `cargo test`로 테스트됨 |
+| `crates/app` | `ui-host` | 창 프로세스의 UI 외 작업: 코어 연결, 앱 내 업데이트(`minisign-verify`로 서명 확인), 서비스 추가 기능, 단일 인스턴스 처리, 로그. Windows가 아닌 시스템에서는 코어 연결, 단일 인스턴스 처리, 로그만 동작 |
+| `crates/vendored` | `nusb`, `gpui-pre-windows`, `accesskit-windows` | BlueCaster가 변경한 서드파티 크레이트. crates.io 버전 대신 사용 |
+| `app/src` | `bluecaster-core-exe` (`app/src/core`) | `bluecaster-core.exe`: 코어, 트레이(`tao` 이벤트 루프 위의 `tray-icon`), IPC 서버, `--cli` |
+| `app/src` | `bluecaster-ui` (`app/src/ui`) | `bluecaster.exe`: GPUI(`gpui-kit`)로 만든 화면, 컨트롤, 테마와 트레이 플라이아웃 창. 창은 macOS에서도 빌드되지만 플라이아웃은 없음. 시스템별로 다른 코드는 `os/windows`와 `os/portable`에 있음 |
+| `app/src` | `bluecaster-driver` (`app/src/driver`) | `bluecaster-driver.exe`: 관리자 권한으로 실행되는 도우미 |
+| `app/src` | `bluecaster-hci-open` (`app/src/hci-open`) | 코어를 위해 커널의 Bluetooth 드라이버에서 컨트롤러를 넘겨받는 Linux용 도우미 |
+
+## 오디오 경로와 스레드 {#audio-path-and-threads}
 
 ```mermaid
 ---
@@ -192,27 +311,26 @@ flowchart TD
 - **통계**: 원자적 카운터이며, 코어가 1초에 네 번 읽습니다.
 - **BTstack 접근**: BTstack은 스레드 안전하지 않습니다. 그래서 다른 스레드는 명령을 보내기만 하고, 명령은 bt-runloop 스레드에서 실행됩니다.
 
-## 코어와 IPC
+## 코어와 IPC {#core-and-ipc}
 
 창은 사용자별 named pipe `\\.\pipe\kikulink-<user SID>`로 코어와 통신합니다. 이 파이프의 DACL은 해당 사용자만 허용합니다. 메시지는 앞에 길이가 붙은 JSON 프레임입니다.
 
-### 연결 순서
+Linux와 macOS에서는 코어가 해당 사용자만 열 수 있는 Unix 도메인 소켓으로 같은 메시지를 주고받습니다. 경로는 [연동 (IPC)](integration#socket)을 참고하세요.
 
-1. 창이 `hello { protocol, client }`를 보냅니다.
-   - 프로토콜 버전이 다른 코어는 `reject`로 응답합니다. 그러면 창에 두 프로그램의 버전이 다르다고 표시됩니다.
-   - 버전이 같으면 코어는 `welcome { protocol, server, features }`로 응답합니다. `features`는 프로토콜에 추가된 기능(`rfcomm`)을 나타냅니다.
-2. 코어가 `snapshot`을 보냅니다. 전체 상태(어댑터, 장치, 스트림, 프로필, 설정, 업데이트)와 리비전 번호가 담겨 있습니다.
-3. 그 뒤로 코어는 변경 사항을 `event`로 보냅니다. 리비전이 빠지면 창은 새 스냅샷을 가져옵니다.
-4. 작업은 `request { id, method, params }`로 요청하고 `response { id, result | error }`로 응답받습니다. 메서드 그룹은 `state.*`, `stream.*`, `device.*`, `profile.*`, `settings.*`, `adapter.*`, `audio.*`, `diag.*`, `receiver.*`, `rfcomm.*`, `app.*`입니다.
+### 연결 순서 {#connection-sequence}
 
-### 오류, 구독, 다른 클라이언트
+창은 다른 클라이언트와 같은 방식으로 연결합니다. 핸드셰이크, 이벤트, 요청은 [연동 (IPC)](integration#handshake)을 참고하세요.
 
-- **다른 프로그램**도 같은 파이프를 사용합니다. [연동 (IPC)](integration)을 참고하세요.
-- **이전 파이프 이름**: 3.0.0 이전 버전의 파이프 이름은 `\\.\pipe\a2dpwb-<user SID>`였습니다. 코어는 3.0.0 이후 최소 6개월 동안 이 이름으로도 연결을 받습니다.
+- 코어가 `reject`로 응답하면 창에 두 프로그램의 버전이 다르다고 표시됩니다.
+- 리비전이 빠지면 창은 새 스냅샷을 가져옵니다.
+
+### 오류, 구독, 다른 클라이언트 {#errors-subscriptions-and-other-clients}
+
+- **다른 프로그램**도 같은 파이프나 소켓을 사용합니다. [연동 (IPC)](integration)을 참고하세요.
 - **오류**는 텍스트가 아니라 매개변수가 붙은 코드(예: `adapter.driver_missing`)입니다. 창이 코드를 번역하고, 메시지 옆에 해결 방법을 보여 줍니다.
 - **자주 갱신되는 데이터**(연결 품질, 로그)는 화면이 구독하는 동안에만 보냅니다.
 
-### 연결 상태 머신
+### 연결 상태 머신 {#connection-state-machine}
 
 ```mermaid
 stateDiagram-v2
@@ -224,6 +342,7 @@ stateDiagram-v2
     Streaming --> Reconnecting: 연결 끊김
     Reconnecting --> Streaming: 다시 연결됨
     Reconnecting --> Error: 다시 연결 실패
+    Reconnecting --> Idle: 중지
     Streaming --> Idle: 중지
     Error --> Connecting: 다시 시작
 ```
@@ -231,8 +350,11 @@ stateDiagram-v2
 | 상황 | 시도 횟수 |
 |:-----|:----------|
 | 연결 실패 | 최대 3회 |
-| 연결 끊김 | 최대 3회 |
+| 연결 끊김: 헤드폰이 범위를 벗어남 | 바로 3회, 이후 약 9분 동안 10회. 이후의 시도는 개발자 모드 설정으로 바꿀 수 있음 |
+| 연결 끊김: 헤드폰을 껐다가 다시 연결함 | 최대 3회 |
 | 스택을 다시 시작한 뒤의 연결 끊김(절전 후, 또는 어댑터가 작동을 멈춘 뒤) | 최대 10회 |
+
+사용자가 헤드폰을 껐거나 다른 장치로 전환했으면 BlueCaster는 연결을 시도하지 않습니다. 휴대폰에 연결된 헤드폰을 빼앗을 수 있기 때문입니다. 대신 헤드폰이 다시 연결해 오기를 기다립니다.
 
 PC가 절전 모드로 전환되면 코어는 끊어진 연결을 실패로 세지 않고 BTstack을 중지합니다. PC가 깨어나면 코어가 다시 연결합니다.
 
@@ -244,10 +366,10 @@ Windows 8 이상에는 Microsoft가 서명한 WinUSB 드라이버(`winusb.inf`)�
 2. WinUSB가 장치 인터페이스를 등록하도록 어댑터의 `Device Parameters`에 `DeviceInterfaceGUIDs` 값을 기록합니다.
 3. `%SystemRoot%\INF\winusb.inf`의 "WinUsb Device" 모델을 선택하고 `DiInstallDevice`로 설치합니다.
    - 기본 제공 드라이버는 서명되어 있으므로 인증서를 설치하지 않습니다.
-   - 반면 Zadig / libwdi는 생성한 INF에 자체 제작 인증서로 서명합니다.
+   - 반면 Zadig / libwdi는 생성한 INF에 자체 서명 인증서로 서명합니다.
 4. **복원**: 장치를 제거하고(`DiUninstallDevice`) 다시 열거합니다.
    - 그러면 Windows가 다시 가장 순위가 높은 드라이버(보통 `BthUSB` 또는 제조사 드라이버)를 선택합니다.
-   - 어댑터가 이전에 쓰던 드라이버는 설정 폴더(`driver\`)에 기록해 두고, 복원 후 결과와 비교합니다.
+   - 어댑터가 이전에 쓰던 드라이버는 설정 폴더(`adapters\driver\`)에 기록해 두고, 복원 후 결과와 비교합니다.
    - `restore --records <folder>`는 기록된 모든 어댑터를 관리자 권한 실행 한 번으로 복원합니다. 제거 프로그램은 사용자에게 확인한 뒤 이 기능을 씁니다.
 
 **권한 상승**:
@@ -271,17 +393,27 @@ sequenceDiagram
     Drv-->>Core: 결과 (JSON)
 ```
 
-## 주요 모듈
+## 주요 모듈 {#key-modules}
 
-### 코덱 선택 (`codec::caps`)
+### 코덱 선택 (`codec::caps`) {#codec-choice-codeccaps}
 
 `codec::caps`는 원격 장치가 제공하는 내용을 읽고, 어떤 코덱, 샘플링 속도, 음질로 스트리밍할지 정합니다.
+
+```mermaid
+flowchart TD
+    mode{"프로필의 코덱"} -->|"자동"| pick["자동이 고른 코덱으로 스트리밍"]
+    mode -->|"특정 코덱"| offers{"장치가 그 코덱을<br>제공하는가?"}
+    offers -->|"예"| use["선택한 코덱으로 스트리밍"]
+    offers -->|"아니요"| forced{"그래도 카드에서 선택했는가?<br>(codec_forced)"}
+    forced -->|"예"| use
+    forced -->|"아니요 (프로필 또는 --fallback)"| pick
+    forced -->|"아니요 (명령줄)"| err["오류 표시"]
+```
 
 - **원격 장치의 기능**: 표준 SBC·AAC 요소와 벤더 코덱을 해석합니다.
   - aptX LL은 두 벤더 ID 모두로 인식합니다.
   - aptX Adaptive는 R1·R2 싱크에서 인식하며, 48 kHz 스테레오에서만 사용할 수 있습니다.
 - **코덱 고르기**: 자동은 원격 장치가 제공하는 코덱 중 음질이 가장 높은 코덱을 고릅니다.
-  - 요청한 코덱을 원격 장치가 제공하지 않으면 자동이 고를 코덱으로 대체합니다. 프로필은 항상 이렇게 대체합니다(issue #86 이후). 명령줄은 `--fallback`을 지정했을 때만 대체하고, 그렇지 않으면 오류를 알립니다.
   - 원격 장치가 제공하지 않는데 카드에서 선택한 코덱(프로필의 `codec_forced`)은 대체 없이 그대로 요청합니다(`RemoteCaps::forcing`).
   - 원격 장치가 알리는 것보다 많은 옵션을 카드에서 제공하는 코덱(`unlisted_options`)은 `RemoteCaps::unlisted`로 구성합니다.
 - **자동 선택 설정**(`auto_codec`, **코덱 > 지원하는 코덱 중 음질이 가장 높은 코덱 자동 선택**): 이 설정이 켜져 있으면 모든 A2DP 프로필을 자동과 자동의 기본 설정으로 스트리밍합니다.
@@ -312,13 +444,13 @@ sequenceDiagram
 
 </details>
 
-### Bluetooth 호스트 (`bt-host`)
+### Bluetooth 호스트 (`bt-host`) {#bluetooth-host-bt-host}
 
 **역할**:
 
 - **스택**
   - USB(또는 TCP) HCI 전송으로 BTstack을 전용 스레드에서 실행
-  - 스트림 엔드포인트 등록: 벤더 코덱(LDAC, aptX HD, aptX, aptX LL, LHDC V5, FastStream, Opus, Opus 05, aptX Adaptive, SSC), SBC(SBC XQ도 사용), AAC 등 모두 12개 (BTstack의 `MAX_NR_AVDTP_STREAM_ENDPOINTS`)
+  - 스트림 엔드포인트 등록: 벤더 코덱(LDAC, aptX HD, aptX, aptX LL, LHDC V5, FastStream, Opus, Opus 05, aptX Adaptive, SSC), SBC(SBC XQ도 사용), AAC 등 모두 12개. BTstack의 한도(`MAX_NR_AVDTP_STREAM_ENDPOINTS`)는 A2DP 싱크 도구와 여러 헤드폰 동시 사용을 위해 이보다 높음
   - SDP 레코드 등록: A2DP Source, AVRCP Controller, AVRCP Target, 그리고 해당 설정이 켜져 있으면 배터리 잔량 전용 HFP Audio Gateway
 - **연결**
   - SSP 페어링 관리 (Just Works, General Bonding, 링크 키 저장)
@@ -330,9 +462,9 @@ sequenceDiagram
   - AVRCP 절대 볼륨과 헤드폰 버튼
   - AFH 호스트 채널 분류 및 연결 품질 화면용 RSSI / AFH 읽기
 - **펌웨어 로딩**
-  - Realtek과 Broadcom은 BTstack의 칩셋 드라이버로 처리
-  - Intel(레거시 및 TLV 부트로더)은 공통 칩 로더 인터페이스(`bringup`) 위의 Rust 코드로 처리
-  - 어댑터가 시작되는 동안 어댑터 화면에 진행 상황이 표시됨
+  - 대부분의 Realtek 칩과 펌웨어 폴더의 Broadcom `.hcd` 파일은 BTstack의 칩셋 드라이버가 로드
+  - `bt-chips`의 로더는 Intel, MediaTek, Qualcomm(AR30xx 포함), Broadcom의 Windows 드라이버에 든 패치, 그리고 Realtek의 Windows 드라이버에만 펌웨어가 있는 Realtek 칩(`realtek_btnic`)을 담당. `bt-host`가 자체 스레드에서 이 로더를 실행
+  - 어댑터가 시작되는 동안 어댑터 화면에 로드 진행 상황이 표시됨
 - **개발자 모드**
   - 칩 프로브: 어댑터가 표준 읽기 명령에 어떻게 응답하는지 `logs\probe\`에 JSON 보고서로 남김
   - 칩 스크립트: 텍스트로 작성한 요청을 WinUSB 어댑터에서 실행
@@ -346,29 +478,78 @@ sequenceDiagram
 - `a2dp_source_stream_send_media_payload_rtp()` — 인코딩된 오디오를 RTP 헤더와 함께 전송 (LDAC, aptX HD, AAC, SBC, SBC XQ, LHDC V5, Opus)
 - `a2dp_source_stream_send_media_packet()` — RTP 헤더 없이 원시 미디어 패킷 전송 (aptX, aptX LL, FastStream), 또는 KikuLink 자체 RTP 헤더와 함께 전송 (aptX Adaptive)
 
-### 오디오 캡처 (`audio-capture`)
+### 오디오 캡처 (`audio-capture`) {#audio-capture-audio-capture}
 
-Windows Audio Session API로 오디오를 실시간 캡처합니다.
+Windows에서는 `audio-capture`가 Windows Audio Session API를 사용합니다.
 
 - **소스**: 기본 출력 장치의 시스템 루프백, 선택한 (가상) 장치의 루프백, 또는 한 응용 프로그램과 그 하위 프로세스의 프로세스 루프백(Windows 10 빌드 19041 이상)
 - **형식**: 장치의 공유 모드 믹스 형식(보통 float32)을 그대로 넘깁니다. 파이프라인이 인코더용으로 변환합니다.
 - **응용 프로그램 모드**: 응용 프로그램이 시작되기를 기다리고, 다시 시작되면 캡처를 재개합니다.
-- **앱 볼륨**(`mixer`): Windows 볼륨 믹서처럼 기본 출력에서 앱의 볼륨과 음소거를 설정합니다.
+- **Linux**(`src/linux/`): PipeWire(`pipewire` 크레이트)로 캡처합니다. 응용 프로그램 하나만 캡처하는 소스는 없습니다.
+  - 시스템 루프백은 기본 출력 장치를 녹음하고, 기본 장치가 바뀌면 새 장치를 따라갑니다.
+  - 가상 장치는 BlueCaster 자체 가상 오디오 장치(스피커만)입니다. 이 장치는 캡처 스트림 자체이므로 캡처하는 동안에만 존재하고 드라이버가 필요 없습니다. 같은 용도의 [Windows 드라이버](../virtual-audio-driver-dev)는 개발 중입니다.
+  - PipeWire가 소리를 요청된 샘플링 속도로 변환하고, 자체 실시간 스레드에서 float32로 넘깁니다.
+- **앱 볼륨**(`audio-devices`): Windows 볼륨 믹서처럼 기본 출력에서 앱의 볼륨과 음소거를 설정합니다.
   - 세션 볼륨은 루프백 캡처에도 반영됩니다.
   - System Loopback 스트림 중 코어가 그 출력을 음소거하고 있을 때도 마찬가지입니다(`kikulink-core::mute_output`).
 
-### 제조사 프로토콜 (`kikulink-core::vendor`)
+### 제조사 프로토콜 (`vendor-control`) {#vendor-protocols-kikulink-corevendor}
 
-일부 이어폰은 제조사 앱이 이어폰의 RFCOMM 서비스로 모드를 바꿔야만 특정 코덱이나 비트레이트를 제공합니다. 제조사마다 모듈이 하나씩 있어, KikuLink의 연결을 통해 같은 작업을 하고, 이어폰의 Device ID 레코드에 있는 제조사 ID로 대상을 알아봅니다. Device ID 레코드가 없는 이어폰은 해당 제조사 이어폰에만 있는 서비스로 알아봅니다. 장치 이름은 사용자가 바꿀 수 있으므로 이름으로는 판단하지 않습니다.
+일부 이어폰은 제조사 앱이 이어폰 자체의 RFCOMM 서비스로 모드를 켜야만 특정 코덱이나 비트레이트를 제공합니다. 각 제조사 모듈은 KikuLink의 연결을 통해 같은 작업을 합니다.
+
+모듈은 `vendor-control` 크레이트에 있으며, `kikulink-core`가 이를 `vendor`로 다시 내보냅니다. 이 크레이트에는 코덱을 전환하지 않는 모듈도 있습니다. 이런 모듈은 AirPods, Samsung, Bose, Sennheiser, Pixel Buds, realme, Xiaomi, 1MORE, TOZO, Jabra, Jieli, Baseus, Haylou, Shokz, JBL, Bowers & Wilkins의 소음 제어, EQ, 멀티포인트 또는 배터리 잔량을 다룹니다.
+
+모듈은 다음과 같이 대상 이어폰을 알아봅니다.
+
+- **Device ID 레코드가 있을 때**: 레코드에 있는 제조사 ID로 판단합니다.
+- **레코드가 없을 때**: 해당 제조사 이어폰에만 있는 서비스를 알리면 그 제조사의 이어폰으로 봅니다.
+- **레코드에 칩 제조사의 ID가 있을 때**: vivo, Sony, Nothing, Soundcore, Edifier, Sennheiser, realme, Xiaomi는 Device ID에 어떤 제조사가 적혀 있든 제조사 자체 서비스가 있으면 인정합니다(`Vendor::service_over_device_id`, `Vendor::claim`). OPPO는 Device ID가 있으면 항상 Device ID를 따릅니다.
+- **알려진 ID가 없을 때**: SoundPEATS, QCY, Moondrop의 코덱 전환은 **개발자 > 스트림 > 제조사**에서 **항상**을 선택해야만 켜집니다. 이때 모듈은 무엇이든 쓰기 전에 장치의 응답을 확인합니다.
+- **프로브**: Device ID와 서비스 어느 쪽으로도 제조사를 알 수 없으면, 소음 제어는 일부 제조사의 모듈에 차례로 확인을 맡깁니다(`probe.rs`). 각 모듈은 아무것도 바꾸지 않는 읽기 요청을 하나 보내고, 응답이 해당 제조사의 형식일 때만 계속합니다.
+- **장치 이름은 사용하지 않습니다.** 사용자가 바꿀 수 있기 때문입니다.
+
+코어는 연결할 때마다 Device ID(`vendor::device_id_text`. 칩 제조사의 ID이면 표시함)와, 장치가 알리는 서비스로 알아낸 제조사(`vendor::makers_by_service`)를 로그에 남깁니다. 개발자 모드에서는 **무선** 탭의 장치 카드에 Device ID가 표시됩니다(`RemoteChip.device_id`). 그래서 사용자가 아직 알려지지 않은 ID를 보고할 수 있습니다.
+
+아래 표에서 Sony부터 그 아래의 모든 모듈은 다음과 같습니다.
+
+- 개발자 모드에서만 동작하며, 실제 헤드폰에서는 아직 시험하지 않았습니다.
+- 표 아래에서 설명하는 공통 코덱 전환 단계를 사용합니다.
+
+이 모듈들과 Huawei 모듈은 프로필에서 코덱을 직접 선택했을 때만 동작하고, 자동에서는 동작하지 않습니다.
 
 | 제조사 | 동작 시점 | 모듈이 하는 일 |
 |:-------|:----------|:---------------|
-| **Huawei / Honor** | 프로필이 LDAC을 요청했는데 이어폰이 LDAC을 알리지 않을 때. 자동에서는 동작하지 않음 | 이어폰의 "음질 우선" 모드를 켜고 다시 연결합니다. 그래도 LDAC이 나오지 않으면, 원래 이 모드가 꺼져 있던 이어폰은 다시 끕니다 |
-| **OPPO** | LHDC V5로 스트리밍할 때(직접 선택했든 자동이든) | 이어폰에 Hi-Res를 한 번 요청하고, 이어폰이 새로 알리는 내용을 읽기 위해 한 번 다시 연결합니다. 이 결과는 `device.forget_codecs`로 지울 때까지 장치의 코덱 정보(`device_codecs.json`)와 함께 보관됩니다 |
+| **Huawei / Honor** | 프로필이 LDAC을 요청했는데 이어폰이 LDAC을 알리지 않을 때 | 이어폰의 "음질 우선" 모드를 켜고 다시 연결합니다. 그래도 LDAC이 나오지 않으면, 원래 이 모드가 꺼져 있던 이어폰에서는 다시 끕니다 |
+| **OPPO** | LHDC V5로 스트리밍할 때(직접 선택했든 자동이든) | 이어폰에 Hi-Res를 한 번 요청하고, 이어폰이 새로 알리는 내용을 읽기 위해 한 번 다시 연결합니다. 이 결과는 `device.forget_codecs`로 지울 때까지 장치의 코덱 정보(`device_codecs.json`)와 함께 보관됩니다. Hi-Res로 달라지는 것이 없으면, 원래 꺼져 있던 이어폰에서는 다시 끕니다 |
+| **vivo / iQOO** | 어댑터가 LE Audio로 스트리밍할 수 있을 때 [LE Audio 확인](#le-audio-check) 전에. Device ID에 다른 제조사가 적혀 있어도 vivo 자체 서비스가 있으면 vivo로 봅니다(TWS 5 Pro의 Device ID에는 칩 제조사 Bestechnic이 적혀 있음) | 게임 모드를 켭니다. 이 이어폰은 게임 모드에서만 LE Audio를 제공하기 때문입니다. 확인에서 LE Audio를 찾지 못하면, 원래 게임 모드가 꺼져 있던 이어폰에서는 다시 끕니다. 이어폰이 BlueCaster에서 LE Audio를 사용하면 게임 모드를 켜 둡니다 |
+| **Sony** | 프로필이 LDAC을 요청했는데 헤드폰이 LDAC을 알리지 않을 때 | 연결 모드를 음질 우선으로 바꾸고 다시 연결합니다. 헤드폰이 변경을 적용하느라 다시 시작할 수 있으므로 최대 15초 동안 시도합니다. 그래도 LDAC이 나오지 않으면 이전 모드로 되돌립니다 |
+| **Nothing / CMF** | 프로필이 LDAC이나 LHDC V5를 요청했는데 이어폰이 그 코덱을 알리지 않을 때 | 고해상도 코덱 설정을 그 코덱으로 바꾸고 다시 연결합니다. 이어폰이 변경을 적용하느라 다시 시작할 수 있으므로 최대 15초 동안 시도합니다. 그 코덱이 없다고 알려진 모델은 건드리지 않습니다. 그래도 코덱이 나오지 않으면 이전 값으로 되돌립니다 |
+| **Soundcore** | 프로필이 LDAC을 요청했는데 이어폰이 LDAC을 알리지 않을 때 | Sony 모듈처럼 이어폰의 LDAC 설정을 켜고 다시 연결합니다. 그래도 LDAC이 나오지 않으면 설정을 다시 끕니다. 서비스 UUID의 마지막 자리는 모델마다 다릅니다. 그래서 UUID의 앞부분만 비교하고, 이어폰의 SDP 레코드에 있는 UUID로 엽니다 |
+| **EarFun** | 프로필이 LDAC, aptX, aptX HD, aptX Adaptive 중 하나를 요청했는데 이어폰이 그 코덱을 알리지 않을 때 | 직렬 포트 서비스로 이어폰의 코덱 설정을 읽고, 그 코덱(LDAC 또는 aptX 계열)을 제공하게 하는 값을 씁니다. 이어폰은 변경을 적용하느라 다시 시작합니다. Sony처럼 스트림이 다시 연결되며, 그래도 코덱이 나오지 않으면 이전 값으로 되돌립니다. 직렬 포트 서비스는 많은 장치에 있으므로, 읽기 요청에 EarFun 형식으로 응답하지 않는 장치에는 아무것도 쓰지 않습니다 |
+| **Technics** | 프로필이 LDAC을 요청했는데 이어폰이 LDAC을 알리지 않을 때 | 이어폰이 알리는 모델을 읽고, 알려진 Technics 모델일 때만 계속합니다. 제어 서비스는 칩 제조사의 것이고, 다른 제조사의 이어폰은 같은 명령을 다른 용도로 쓰기 때문입니다. 그런 다음 연결 모드를 LDAC이 포함된 모드로 바꿉니다. 멀티포인트 설정은 읽기만 합니다. 장치 세 대가 허용되어 있으면 아무것도 쓰지 않습니다 |
+| **Edifier** | 프로필이 LDAC을 요청했는데 헤드폰이 LDAC을 알리지 않을 때 | Edifier 자체 서비스(또는 직렬 포트 서비스)로 LDAC 설정을 켭니다. Edifier의 두 가지 패킷 형식을 모두 지원합니다. 설정을 켜면 헤드폰이 LDAC만 받을 수 있으므로, LDAC이 나오지 않으면 설정을 다시 끕니다 |
+| **Audio-Technica** | 프로필이 LDAC을 요청했는데 헤드폰이 LDAC을 알리지 않을 때 | Realtek 칩을 쓰는 모델에서 코덱 우선 설정을 LDAC으로 바꿉니다. 그래도 LDAC이 나오지 않으면 이전 설정으로 되돌립니다. 다른 칩을 쓰는 모델에서는 읽기만 합니다 |
+| **UGREEN** | 프로필이 LDAC을 요청했는데 헤드폰이 LDAC을 알리지 않을 때 | 직렬 포트 서비스로 Hi-Res 설정을 켭니다. 단, 먼저 읽은 상태의 체크섬이 올바를 때만 켭니다. 설정을 되돌릴 때, 헤드폰이 듀얼 연결과 게임 모드를 껐다면 이 둘도 다시 켭니다 |
+| **Cambridge Audio** | 프로필이 LDAC을 요청했는데 이어폰이 LDAC을 알리지 않을 때 | 이어폰에서 사용하도록 설정된 코덱 목록을 읽은 뒤, Cambridge Audio 자체의 GAIA vendor id로 LDAC을 목록에 추가합니다. 원래 있던 코덱은 제거하지 않습니다. 이 이어폰은 LDAC을 켜면 멀티포인트가 꺼집니다. 모듈은 멀티포인트 설정을 쓰지 않습니다. LDAC이 나오지 않으면 LDAC만 다시 제거합니다 |
+| **FiiO** | 프로필이 LDAC, aptX, aptX HD, AAC 중 하나를 요청했는데 수신기가 그 코덱을 알리지 않을 때 | FiiO Control은 선택하지 않은 코덱을 모두 끕니다. 그래서 모듈이 수신기의 코덱 목록에 그 코덱을 추가합니다. 원래 있던 코덱은 제거하지 않으며, 그래도 코덱이 나오지 않으면 이전 목록으로 되돌립니다. 모듈이 아는 장치 유형의 수신기만 변경하고, 나머지는 읽기만 합니다 |
+| **SoundPEATS** | 프로필이 LDAC을 요청했는데 이어폰이 LDAC을 알리지 않을 때. 알려진 ID가 없어 **항상**일 때만 | 직렬 포트 서비스로 LDAC 설정을 켭니다. 단, 이어폰이 알리는 펌웨어 문자열이 SoundPEATS 형식일 때만 켭니다. 멀티포인트가 켜져 있으면 아무것도 쓰지 않습니다 |
+| **QCY** | 프로필이 LDAC을 요청했는데 이어폰이 LDAC을 알리지 않을 때. 알려진 ID가 없어 **항상**일 때만. 어댑터의 LE 기능이 필요함(LE Audio 또는 보청기가 켜져 있어야 함) | 이어폰의 클래식 주소가 담긴 LE 광고 패킷으로 이어폰을 찾은 다음, GATT로 LDAC 설정을 켭니다 |
+| **Moondrop** | 프로필이 LDAC을 요청했는데 이어폰이 LDAC을 알리지 않을 때. 알려진 ID가 없어 **항상**일 때만 | 제조사 앱의 코덱 설정을 사용해 LDAC을 켭니다. 단, 이어폰의 기능 목록에 Moondrop의 코덱 기능이 있을 때만 켭니다 |
 
 **개발자 > 스트림 > 제조사**에서 각 모듈을 언제 쓸지(자동, 항상, 사용 안 함) 정할 수 있고, 제조사별 옵션도 설정할 수 있습니다.
 
-### 페어링 (`link_keys`, `win-sys::bt_keys`)
+새로운 모듈은 스트림에 전용 코드를 두지 않고 하나의 공통 단계에 연결됩니다. 모듈마다 `CodecSwitch`(설정으로 쓸 수 있게 되는 코덱, `ask`, `set_back`)가 있는 `Vendor` 항목을 둡니다. 스트림은 프로필에서 선택한 코덱을 다루는 첫 번째 제조사 모듈에 전환을 요청합니다. 설정을 바꿔도 나오지 않았거나 이미 설정되어 있던 코덱은 `device_codecs.json`의 `switch_asked`에 기록하므로, 연결할 때마다 헤드폰에 요청하지는 않습니다. `untested`로 표시된 모듈은 개발자 모드에서만 동작합니다.
+
+#### 클래식 장치의 LE Audio 확인 (`le_gatt_check`) {#le-audio-check}
+
+일부 이어폰은 LE Audio를 지원하면서도 이를 알리지 않습니다. 클래식 장치를 페어링할 때 BlueCaster가 LE 키도 받았다면, 첫 스트림을 시작하기 전에 LE Audio 지원 여부를 확인합니다.
+
+- BlueCaster가 LE로 연결해 GATT 서비스를 읽습니다. PACS와 ASCS가 있는 장치에는 LE Audio 항목을 추가하고, 클래식 항목과 함께 하나의 장치로 저장합니다.
+- 결과는 `device_codecs.json`에 기록되므로 확인은 페어링당 한 번만 합니다. 확인에 실패하면 다음 연결에서 다시 시도하며, 모두 합해 최대 3회입니다.
+
+선택한 코덱을 쓸 수 없어 다른 코덱으로 대체될 때, 제조사 앱의 설정 때문에 그 코덱이 숨겨져 있을 수 있습니다. Device ID나 제조사 자체 서비스로 그런 제조사(`vendor::APP_HINTS`)임을 알아내면, 해당 스트림이 재생되는 동안 홈 화면에 확인할 앱이 표시됩니다. 다른 페이지에서는 코덱의 경고 표시에 앱 이름이 나옵니다. 이 안내는 제조사 프로토콜이 필요 없으며 모든 사용자에게 표시됩니다.
+
+### 페어링 (`link_keys`, `win-sys::bt_keys`) {#pairings-link_keys-win-sysbt_keys}
 
 - **링크 키**는 `link_keys.txt`에 저장됩니다.
 - **Windows에서 가져오기**: 장치를 추가할 때 코어는, KikuLink가 지금 쓰는 어댑터용으로 Windows의 Bluetooth 스택이 저장한 키를 가져올 수 있습니다.
@@ -377,16 +558,16 @@ Windows Audio Session API로 오디오를 실시간 캡처합니다.
   - 가져온 오디오 장치는 Windows에서 쓰던 이름으로 저장됩니다.
 - **개발자 모드**에서는 장치의 링크 키와 그 장치가 알리는 SDP 서비스를 볼 수 있습니다.
 
-#### 키 파일 암호화
+#### 키 파일 암호화 {#key-file-encryption}
 
 - `pairing\`의 키 파일(링크 키, LE 본딩 정보, 조정 세트, Windows에서 가져온 LE 키, 교체된 Windows 키)은 DPAPI로 Windows 사용자별로 암호화됩니다(`win-sys::dpapi`).
 - 다른 사용자는 읽을 수 없고, 다른 PC에 복사해도 읽을 수 없습니다.
 - 이전 버전의 평문 파일은 읽은 뒤 암호화해서 다시 씁니다.
-- 복호화할 수 없는 파일은 `<이름>.undecryptable`로 남겨 두고, 해당 장치는 다시 페어링합니다.
-- BTstack의 LE TLV는 KikuLink가 직접 보관합니다(`btstack-sys`의 `TlvStore`, 내용은 `btstack_tlv_windows`가 쓰던 것과 같음).
+- 복호화할 수 없는 파일은 `<name>.undecryptable`로 남겨 두고, 해당 장치는 다시 페어링합니다.
+- BTstack의 LE TLV는 KikuLink가 직접 보관합니다(`bt-store`의 `TlvFile`, 내용은 `btstack_tlv_windows`가 쓰던 것과 같음).
 - 복원할 때 관리자 권한 도우미가 읽는 `keys_for_windows.json`은 평문으로 남습니다. 도우미가 다른 관리자로 실행될 수 있기 때문입니다. 이 파일은 도우미가 끝나면 삭제됩니다.
 
-### 오디오 인코더
+### 오디오 인코더 {#audio-encoders}
 
 | 인코더 | 라이브러리 | 비트레이트 | 특징 |
 |---------|---------|---------|----------|
@@ -403,7 +584,7 @@ Windows Audio Session API로 오디오를 실시간 캡처합니다.
 | SBC | Bluedroid 인코더의 Rust 포팅 | 최대 약 345 kbps | A2DP 필수 기본 코덱. C 인코더와 비트 단위로 일치 (모든 구성에서 테스트) |
 | FastStream | 같은 SBC 인코더 | 198/216 kbps (44.1/48 kHz) | CSR 벤더 코덱, 음악 방향만 (음성 백채널 없음): SBC joint stereo bitpool 29, 프레임을 72바이트로 패딩, 패킷당 3개, 미디어 페이로드 헤더와 RTP 헤더 없음 (PipeWire와 동일). 자동에서는 선택되지 않음 |
 
-#### LHDC V5 대기열 보호
+#### LHDC V5 대기열 보호 {#lhdc-v5-queue-guard}
 
 저지연이 켜져 있고 ABR이 꺼져 있을 때 적용됩니다.
 
@@ -411,7 +592,7 @@ Windows Audio Session API로 오디오를 실시간 캡처합니다.
 - **올리기**: 안정된 상태가 1분 이어지면 한 단계 올립니다.
 - **대기 늘리기**: 올린 단계가 30 s를 버티지 못하면 대기 시간이 두 배가 되며, 최대 10분까지 늘어납니다.
 
-#### LHDC V5 ABR
+#### LHDC V5 ABR {#lhdc-v5-abr}
 
 - **단계**: Android의 단계와 같은 160~400 kbps(96 kHz와 192 kHz에서는 256~400).
 - **낮추기**: Android와 같습니다. 패킷을 4개 보낼 때마다 평균 전송 대기열이 0보다 크면 비트레이트를 가장 낮은 단계로 낮춥니다.
@@ -419,7 +600,7 @@ Windows Audio Session API로 오디오를 실시간 캡처합니다.
 - **올리기**: KikuLink 고유의 방식입니다. Android는 단계마다 3000패킷(약 1분)을 기다립니다. KikuLink는 대기열이 비어 있는 5초마다 한 단계씩 올립니다.
 - **다시 시도**: 대기열이 밀렸던 단계는 SBC와 같은 대기 후 다시 시도합니다. 처음에는 10초이고, 그 단계에서 새로 밀릴 때마다 두 배가 되며, 최대 2분입니다.
 
-#### 확장 ABR
+#### 확장 ABR {#extended-abr}
 
 개발자 모드, `abr_extended`.
 
@@ -434,14 +615,14 @@ Windows Audio Session API로 오디오를 실시간 캡처합니다.
   - 대기열이 비어 있는 1초마다 사다리(MQ, 396, 492 kbps, SQ, HQ)를 한 단계씩 올립니다.
   - 정체를 SBC와 같은 방식으로 기억합니다.
 
-#### 인코더 인터페이스
+#### 인코더 인터페이스 {#encoder-interface}
 
-- 모든 인코더는 `codec::Encoder` 트레이트를 구현합니다. 각 인코더는 PCM 형식과 한 번 호출할 때 소비하는 프레임 수를 밝히고, 코덱 프레임을 반환합니다.
+- 모든 인코더는 `codec::Encoder` 트레이트를 구현합니다. 각 인코더는 PCM 형식과 한 번 호출할 때 소비하는 프레임 수를 밝히고, 코덱 프레임을 반환합니다. 코덱을 추가하는 방법은 [개발자 노트](../codec-dev)를 참고하세요.
 - libopenaptx는 스테레오 샘플 4개 단위의 packed 24-bit little-endian PCM을 입력으로 받습니다.
   - aptX 래퍼는 16비트 또는 32비트 샘플을 이 형식으로 변환합니다.
   - 모노 입력은 양쪽 채널에 복제합니다.
 
-## 벤더 코덱 정보 요소
+## 벤더 코덱 정보 요소 {#vendor-codec-information-elements}
 
 비표준 코덱은 AVDTP에서 Vendor Specific으로 등록됩니다.
 
@@ -460,7 +641,7 @@ Windows Audio Session API로 오디오를 실시간 캡처합니다.
 
 AAC와 SBC는 A2DP 사양에 정의된 표준 A2DP 코덱 ID를 사용합니다.
 
-### 요소 크기와 구성
+### 요소 크기와 구성 {#element-sizes-and-layout}
 
 코덱 정보 요소 크기 (6바이트 vendor/codec ID 포함):
 
@@ -490,7 +671,7 @@ AAC와 SBC는 A2DP 사양에 정의된 표준 A2DP 코덱 ID를 사용합니다.
   - R1 싱크에는 싱크가 보낸 목표 지연 바이트를 그대로 돌려주되, LL0은 80 ms 이상으로 올리고 HQ 지연이 0이면 200 ms로 바꿉니다.
   - R2 싱크에는 소스 자체의 R2 블록을 보냅니다.
 
-### RTP 헤더
+### RTP 헤더 {#rtp-header}
 
 **RTP 사용 여부**:
 
@@ -508,7 +689,6 @@ AAC와 SBC는 A2DP 사양에 정의된 표준 A2DP 코덱 ID를 사용합니다.
 - SSRC = 싱크의 지연 모드(HQ 0x000000A3, LL 0x000000A1)
 - 페이로드는 16비트 워드 단위로 바이트 순서를 바꿉니다.
 - HQ 패킷은 656바이트(12 ms), LL 패킷은 348바이트(10 ms)입니다.
-- 자동 선택에서는 기본 aptX, Opus, AAC보다 앞서고 LHDC V5와 LDAC보다는 뒤입니다(issue #86의 순서).
 
 ## 설정과 파일 {#settings-and-files}
 
@@ -519,10 +699,11 @@ AAC와 SBC는 A2DP 사양에 정의된 표준 A2DP 코덱 ID를 사용합니다.
 | `settings.json` | 앱 설정 (`schema_version` 포함). 알 수 없는 키는 유지됨 |
 | `ui-state.json` | 다음 실행 때도 유지되는 창 상태: **나중에**로 미룬 업데이트, **지원되는 코덱만 표시** 선택, 닫은 알림 |
 | `profiles.json` | 프로필 |
+| `eq_presets.json` | 저장된 이퀄라이저 프리셋(모든 장치 공용) |
 | `devices\devices.txt` | 알려진 장치 |
 | `devices\le_audio_devices.txt` | LE Audio: 장치 목록의 LE Audio 항목 |
 | `devices\le_audio_sets.txt` | LE Audio: 저장된 장치의 조정 세트(구성원 주소만 저장하며, 한 쌍의 이어폰은 장치 하나로 취급) |
-| `devices\device_codecs.json` | 각 클래식 장치가 마지막으로 연결했을 때 제공한 내용 (그리고 OPPO 이어폰에 Hi-Res를 요청했는지 여부) |
+| `devices\device_codecs.json` | 각 클래식 장치가 마지막으로 연결했을 때 제공한 내용 (그리고 OPPO 이어폰에 Hi-Res를 요청했는지, LE Audio 지원을 확인했는지, 제조사 설정을 바꿔도 나오지 않은 코덱이 무엇인지) |
 | `pairing\link_keys.txt` | 링크 키: v1이나 2.0.x에서 페어링한 헤드폰은 다시 페어링하지 않고 다시 연결됨 |
 | `pairing\le_audio_bonds.tlv`, `pairing\le_audio_csip.txt` | LE Audio: LE 본딩 정보(GATT 서버가 유지하는 CCC 값 포함)와 조정 세트 |
 | `pairing\windows_le_keys.txt`, `pairing\replaced_windows_keys.json` | Windows에서 가져온 LE 키(스택이 추가할 때까지)와 **원래 드라이버 복원**이 교체한 Windows의 키 |
@@ -539,35 +720,31 @@ AAC와 SBC는 A2DP 사양에 정의된 표준 A2DP 코덱 ID를 사용합니다.
 | `backup\v2\` | 3.0.0을 처음 시작할 때 한 번 만드는 2.0.x 설정과 페어링 사본 |
 | `backup\profiles-before-codecs.json` | 코덱 화면이 한 장치의 여러 프로필을 하나로 합치기 전의 `profiles.json` (한 번만 기록됨) |
 
-### 그 밖의 폴더
+### 그 밖의 폴더 {#other-folders}
 
 - **프로그램 폴더**: `%LOCALAPPDATA%\KikuLink\`. 세 프로그램, 제거 프로그램, `licenses\`(`licenses\README.txt`, `licenses\kikulink\LICENSE...`, `licenses\third-party\...`)가 들어 있습니다.
 - **펌웨어 다운로드 캐시**: `%TEMP%\kikulink-cache`.
 
-### 이전 버전에서 업그레이드
+### 이전 버전에서 업그레이드 {#upgrading-from-earlier-versions}
 
 - v1과 2.0.x 때부터 있던 파일은 형식이 그대로입니다.
 - 2.0.x는 `%APPDATA%\A2DPWB`를 썼습니다. 3.0.0은 처음 시작할 때 이 폴더의 이름을 바꾸고 파일을 위 폴더로 나누어 옮깁니다.
 
-## 빌드 시스템
+## 빌드 시스템 {#build-system}
 
 - 프로그램은 **Cargo**로 빌드하며 CMake가 필요 없습니다.
   - 각 `-sys` 크레이트는 `build.rs`에서 `extern/`의 git 서브모듈에 있는 C 라이브러리를 MSVC로 컴파일합니다.
   - CMake로 빌드하는 것은 개발자 도구 `tools/a2dp_decode`뿐입니다.
-- **창**도 다른 부분처럼 Rust로 작성되어 있어, Cargo만으로 `kikulink.exe`를 빌드합니다.
-- **타사 도구용 TypeScript 타입**: `cargo test -p ipc export_bindings`가 Rust 타입에서 IPC 프로토콜의 TypeScript 타입을 생성해 `app/src/crates/ipc/bindings`에 둡니다.
+- **타사 도구용 TypeScript 타입**: `cargo test -p ipc export_bindings`가 Rust 타입에서 IPC 프로토콜의 TypeScript 타입을 생성해 `crates/platform/ipc/bindings`에 둡니다.
 - **언어 파일**(`app/lang/*.json`): 창과 코어의 트레이 메뉴가 함께 씁니다.
-- **릴리스**: `installer/build-release.ps1`이 설치 프로그램(Inno Setup, `installer/KikuLink.iss`), 포터블 zip, 업데이터 매니페스트를 만듭니다. [빌드](building)를 참고하세요.
+- **릴리스**: `installer/build-release.ps1`이 설치 프로그램(Inno Setup, `installer/KikuLink.iss`), 포터블 zip, 심볼 zip, 업데이터 매니페스트를 만듭니다. [빌드](building)를 참고하세요.
 
-## 중요 고려 사항
+## 중요 고려 사항 {#important-considerations}
 
 - **어댑터 호환성**: Realtek(가장 많이 테스트됨), CSR, Intel, Broadcom, MediaTek 등([검증된 하드웨어](hardware)).
   - Realtek 어댑터와 부트로더 모드의 Intel 어댑터는 시작 시 펌웨어 업로드가 필요합니다.
   - 일부 어댑터는 펌웨어 때문에 낼 수 있는 비트레이트가 제한됩니다.
   - USB Bluetooth 5.0 이상 어댑터는 일반적으로 LDAC에서 잘 작동합니다.
-- **페어링**: SSP Just Works와 General Bonding을 사용합니다. 링크 키는 로컬 파일에 저장하거나, 해당 어댑터용으로 Windows의 Bluetooth에 저장된 키를 가져옵니다.
 - **두 번째 어댑터 권장**: 내장 Bluetooth는 Windows용으로 유지하고, KikuLink에는 전용 USB 어댑터를 사용하세요.
 - **자동 코덱 선택 우선순위**(음질 순, issue #86): LHDC V5 > LDAC > aptX Adaptive > Opus > aptX HD > aptX > aptX LL > AAC > SBC XQ > SBC.
   - FastStream, Opus 05, SSC는 직접 선택한 경우에만 사용합니다.
-  - 선택한 코덱을 장치가 더 이상 제공하지 않으면, 장치의 코덱 순서에서 장치가 제공하는 첫 코덱으로 대체합니다.
-  - 장치가 제공하지 않는데 카드에서 선택한 코덱은 그대로 요청합니다(`codec_forced`, 대체 없음).

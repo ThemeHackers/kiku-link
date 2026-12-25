@@ -20,7 +20,7 @@ use tray_icon::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIc
 use win_sys::notify::{Balloon, BalloonIcon, ClickAction, TrayNotifier};
 
 /// A notification's level as the toast's icon shows it
-fn balloon_icon(level: session_host::shell::BalloonLevel) -> BalloonIcon {
+pub(crate) fn balloon_icon(level: session_host::shell::BalloonLevel) -> BalloonIcon {
     match level {
         session_host::shell::BalloonLevel::Info => BalloonIcon::Info,
         session_host::shell::BalloonLevel::Warning => BalloonIcon::Warning,

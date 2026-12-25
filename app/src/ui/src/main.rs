@@ -5,21 +5,41 @@
 //! Arguments: `--flyout` opens the tray flyout instead of the main window
 //! (the core starts the UI this way when the tray icon is clicked);
 //! `--quick-settings` opens it above Quick Settings, which just opened.
+//! Both open the main window on the other systems, which have no flyout.
+//!
+//! What needs the operating system is in os/windows/, and has a twin in
+//! os/portable/ for the other systems. What only macOS has is in os/macos/.
 
 #![forbid(unsafe_code)]
 // No console window in release builds
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod app;
+mod app_menu;
 mod core;
 mod demo;
+#[cfg_attr(windows, path = "os/windows/flyout_window.rs")]
+#[cfg_attr(not(windows), path = "os/portable/flyout_window.rs")]
 mod flyout_window;
 mod host;
+#[cfg_attr(windows, path = "os/windows/hotkey.rs")]
+#[cfg_attr(not(windows), path = "os/portable/hotkey.rs")]
+mod hotkey;
 mod island_supervisor;
+mod offers;
 mod screens;
 mod shell;
 #[cfg(feature = "ui-shot")]
 mod shot;
+#[cfg(all(test, not(windows)))]
+#[path = "os/portable/socket_test.rs"]
+mod socket_test;
+#[cfg(target_os = "macos")]
+#[path = "os/macos/status_item.rs"]
+mod status_item;
+#[cfg_attr(windows, path = "os/windows/system.rs")]
+#[cfg_attr(not(windows), path = "os/portable/system.rs")]
+mod system;
 #[cfg(test)]
 mod testing;
 #[cfg(test)]
@@ -33,6 +53,7 @@ use std::sync::Arc;
 
 use gpui_kit::{App, AppContext as _, AsyncApp, KeyBinding, QuitMode, actions};
 use ipc::ServerMessage;
+use os_api::Names as _;
 use ui_host::HostEvent;
 use ui_host::single_instance::{self, Instance, Launch};
 
@@ -64,12 +85,19 @@ fn main() {
         }
     }
     tracing::info!("kikulink {} starting ({launch:?})", host::VERSION);
+    #[cfg(windows)]
     if primary.is_some() {
         ui_host::webview_data::remove_in_background(ui_host::webview_data::LEGACY_IDENTIFIER);
     }
+    // <computer> in the masked log, copies and reports
+    ui_model::format::know_computers(os_host::HostOs {}.computer_names());
     let launches = primary.as_mut().and_then(|p| p.launches());
 
-    gpui_kit::application().with_assets(gpui_kit::assets::Assets).with_quit_mode(QuitMode::Explicit).run(move |cx| {
+    let app = gpui_kit::application().with_assets(gpui_kit::assets::Assets).with_quit_mode(QuitMode::Explicit);
+    // A click on the Dock icon while no window is open
+    #[cfg(target_os = "macos")]
+    app.on_reopen(|cx| windows::show_main(None, true, cx));
+    app.run(move |cx| {
         // The AppUserModelID of the installer's shortcuts, before any window:
         // the taskbar groups the windows under the pinned shortcut
         cx.set_app_identity(&single_instance::identifier(), "KikuLink");
@@ -107,6 +135,11 @@ fn main() {
         }
 
         bind_shortcuts(cx);
+        if host::offers(cx).menu_bar {
+            app_menu::install(cx);
+        }
+        #[cfg(target_os = "macos")]
+        status_item::install(cx);
 
         // A picture without a route is one of Home
         if let Some(route) = demo::route().or_else(|| demo::hidden().then(String::new)) {
@@ -123,7 +156,10 @@ fn main() {
         } else {
             on_launch(launch, cx);
         }
-        windows::start_idle_exit(cx);
+        // Where the application stays in the Dock, only the user ends it
+        if !host::offers(cx).menu_bar {
+            windows::start_idle_exit(cx);
+        }
         #[cfg(feature = "ui-shot")]
         shot::start(cx);
     });
@@ -161,7 +197,10 @@ fn on_host_event(event: HostEvent, cx: &mut App) {
         },
         HostEvent::Status(status) => app::core(cx).update(cx, |core, cx| core.on_status(status.into(), cx)),
         HostEvent::UpdatePhase(phase) => host::on_update_phase(phase, cx),
-        HostEvent::Exit => cx.quit(),
+        HostEvent::Exit => {
+            app_menu::core_ends(cx);
+            cx.quit();
+        }
     }
 }
 

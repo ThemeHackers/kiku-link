@@ -1,0 +1,20 @@
+[package]
+name = "spatial-matrix"
+description = "The matrix mixer, the first module of the processing chain's spatial slot: each output channel a mix of the source's speakers, with the outputs' width, equalizers, crossover, delays and polarity"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+# The slot it fills, the mapping of its outputs, and how its settings reach
+# the encode thread
+chain-api.workspace = true
+# The outputs' equalizers and the crossover's filters
+dsp.workspace = true
+# The speakers of the source's channels and of the lanes
+speaker-layout.workspace = true
+tracing.workspace = true
+
+[lints]
+workspace = true

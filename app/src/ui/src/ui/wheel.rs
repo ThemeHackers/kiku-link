@@ -52,7 +52,7 @@ pub fn scroll_slider(
         return;
     }
     cx.stop_propagation();
-    let turned = notches(ev.delta, win_sys::window::wheel_scroll_lines());
+    let turned = notches(ev.delta, crate::system::wheel_scroll_lines());
     let id = slider.entity_id();
     let whole = REST.with_borrow_mut(|rest| take_whole(rest.entry(id).or_insert(0.), turned));
     if whole == 0. {

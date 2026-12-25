@@ -18,7 +18,7 @@ nav_order: 2.7
 Інструменти, які це вміють, перелічено на сторінці [Сумісні програми](works-with).
 
 {: .warning }
-> Протокол ще може змінюватися між версіями. Джерелом істини є [`app/src/crates/ipc/src/protocol.rs`](https://github.com/ThemeHackers/kiku-link/blob/main/app/src/crates/ipc/src/protocol.rs) і згенеровані з нього типи TypeScript у [`app/src/crates/ipc/bindings`](https://github.com/ThemeHackers/kiku-link/tree/main/app/src/crates/ipc/bindings). Ця сторінка пояснює, як ними користуватися, але не перелічує всіх полів.
+> Протокол ще може змінюватися між версіями. Джерелом істини є [`crates/platform/ipc/src/protocol.rs`](https://github.com/ThemeHackers/kiku-link/blob/main/crates/platform/ipc/src/protocol.rs) і згенеровані з нього типи TypeScript у [`crates/platform/ipc/bindings`](https://github.com/ThemeHackers/kiku-link/tree/main/crates/platform/ipc/bindings).
 
 ## Зміст
 {: .no_toc .text-delta }
@@ -28,7 +28,9 @@ nav_order: 2.7
 
 ## Підключення {#connecting}
 
-Ядро (`kikulink-core.exe`) працює щоразу, коли працює KikuLink, з вікном або без нього. Ядро очікує підключень на іменованому каналі того користувача, від імені якого запущене:
+Ядро (`kikulink-core.exe`) працює щоразу, коли працює KikuLink, з вікном або без нього. У Windows ядро очікує підключень на іменованому каналі того користувача, від імені якого запущене. У Linux і macOS ядро натомість очікує підключень на [доменному сокеті Unix](#socket).
+
+Назва каналу:
 
 ```
 \\.\pipe\kikulink-<user SID>
@@ -37,12 +39,28 @@ nav_order: 2.7
 - `<user SID>` — рядок SID користувача, що ввійшов у систему (`S-1-5-21-...`), наприклад із виводу `whoami /user`.
 - Кожен користувач має власне ядро й канал. DACL каналу пускає лише цього користувача, а віддаленим клієнтам відмовлено.
 - Канал працює в байтовому режимі.
-- Одночасно можуть бути підключені кілька клієнтів (вікно KikuLink — один із них). Кожен клієнт отримує той самий стан і ті самі події.
+- Одночасно можуть бути підключені кілька клієнтів (вікно KikuLink — один із них).
 - Щоб перевірити, чи працює ядро, шукайте канал, а не м'ютекс ядра. Якщо каналу немає, ядро не запущене.
 - Збірки для розробки, запущені з `KIKULINK_INSTANCE=<name>`, натомість очікують підключень на `\\.\pipe\kikulink-<SID>-<name>`, щоб працювати поруч зі встановленою версією.
 
 {: .note }
 До 2.0.x включно канал називався `\\.\pipe\a2dpwb-<user SID>`. KikuLink обслуговує **обидві** назви і обслуговуватиме стару щонайменше 6 місяців після виходу 3.0.0. Клієнт має спершу пробувати `kikulink-<user SID>`, а в разі невдачі — стару назву. Версія протоколу лишається 1.
+
+### Сокет у Linux і macOS {#socket}
+
+Підтримка Linux і macOS експериментальна, а вікна й значка в області сповіщень поки немає. Запускайте ядро командою `bluecaster-core`, а зупиняйте командою `bluecaster-core --quit`. Ядро очікує підключень на потоковому доменному сокеті Unix:
+
+| Система | Шлях |
+|:--------|:-----|
+| Linux | `$XDG_RUNTIME_DIR/bluecaster/core.sock` |
+| Linux без `XDG_RUNTIME_DIR` | `<settings folder>/run/core.sock` |
+| macOS | `<settings folder>/run/core.sock` |
+
+- Папка параметрів (`<settings folder>`) у Linux — `~/.config/bluecaster` (або `$XDG_CONFIG_HOME/bluecaster`), а в macOS — `~/Library/Application Support/BlueCaster`. `BLUECASTER_CONFIG_DIR` має перевагу над обома.
+- Кадри, рукостискання й запити такі самі, як у Windows. Запити до функцій, які є лише у Windows, повертають помилку.
+- Підключитися можуть лише програми, запущені від імені того самого користувача. Папка має права доступу `0700`, а сокет — `0600`. Ядро також перевіряє ідентифікатор користувача кожного клієнта.
+- Щоб перевірити, чи працює ядро, підключіться до сокета. Після аварійного завершення ядра файл сокета може залишитися, тому сама наявність файлу ще не означає, що ядро працює.
+- Ядро, запущене з `BLUECASTER_INSTANCE=<name>`, очікує підключень на `core-<name>.sock` у тій самій папці.
 
 ### Канал служби {#the-service-pipe}
 
@@ -73,7 +91,7 @@ nav_order: 2.7
 | `ipc.needs_admin` | Запити, що змінюють увесь ПК: наприклад, режим розробника, драйвери адаптера або додавання клавіатур і мишей. Інструмент не може надати дозвіл адміністратора | Попросіть користувача внести зміну у вікні KikuLink. Вікно саме запитає дозвіл у Windows |
 | `ipc.not_in_service` | Деякі запити, коли ядро працює як служба. Один із них — `app.quit`, бо служба має працювати й далі для клавіатур і мишей | Натомість використовуйте `app.close`. Цей метод зупиняє трансляцію і закриває вікно KikuLink та значок в області сповіщень |
 
-### Кадри
+### Кадри {#frames}
 
 Кожне повідомлення в обох напрямках — це один кадр:
 
@@ -82,7 +100,7 @@ nav_order: 2.7
 
 Кадри понад 4 MiB відхиляються.
 
-### Рукостискання
+### Рукостискання {#handshake}
 
 1. Клієнт надсилає `hello` протягом 5 секунд після підключення:
    ```json
@@ -91,7 +109,7 @@ nav_order: 2.7
    `client` — довільні назва й версія на ваш вибір. Назва з'являється в журналі ядра.
 2. Ядро відповідає `welcome` або `reject`; у другому випадку воно закриває канал (неправильна версія протоколу або немає hello):
    ```json
-   {"type": "welcome", "protocol": 1, "server": "kikulink-core/2.0.2-beta.12", "features": ["rfcomm"]}
+   {"type": "welcome", "protocol": 1, "server": "kikulink-core/3.1.9", "features": ["rfcomm", "media_button", "tool_controls", ...]}
    {"type": "reject", "reason": "protocol 2 not supported (core speaks 1)"}
    ```
 3. Ядро надсилає `snapshot` з усім своїм станом, а потім події `event`.
@@ -136,7 +154,8 @@ sequenceDiagram
 | `settings` | `settings` |
 | `update` | `update` |
 | `capture` | `capture` |
-| `v1_running`, `verbose`, `crashes` | поле з тією самою назвою |
+| `hid_check` | `hid_checks` і `hid_rolled_back` |
+| `v1_running`, `verbose`, `crashes`, `hotkeys_failed`, `audio_endpoints`, `outputs`, `outputs_channel`, `sink`, `pc_link`, `gaia`, `rate_test`, `hid_devices`, `hid_candidates`, `hid_passkey`, `hid_health` | поле з тією самою назвою |
 
 - `stream.state` — одне зі значень `idle`, `connecting`, `streaming`, `reconnecting`, `error`.
 - `stream.message` пояснює причину у вигляді [ключа повідомлення](#errors-and-messages).
@@ -155,14 +174,30 @@ sequenceDiagram
 - `windows_name`, `chip` і `bt_version` можуть бути `null`.
 - `chip` відомий лише для адаптерів Realtek.
 
+### Каталог кодеків {#codec-catalogue}
+
+`codec_catalogue` — список кодеків ядра: по одному запису на кожну картку кодека в BlueCaster. Поки ядро працює, список не змінюється, тому події для нього немає. Старіші версії ядра не надсилають це поле.
+
+```json
+{"id": "lhdcv5", "codec": "lhdcv5", "name": "LHDC V5", "built_in": true, "developer": false, "auto": true, "qualities": [{"id": "hq", "kbps": "1000", ...}, ...], "abr": true, "rates": [0, 44100, 48000, 96000, 192000], "depths": [0, 16, 24], "options": [{"key": "lhdcv5_low_latency", "kind": "bool"}], ...}
+```
+
+- `id` — ключ картки в полях `codec_settings` і `codec_order` профілю.
+- `codec` — значення для поля `codec` профілю. Воно відрізняється від `id` лише для `aptxadll`, режиму низької затримки aptX Adaptive (`codec` — `aptxad`, а `quality` у профілі — `ll`).
+- `built_in` має значення `false` для кодека, який ця збірка не може передавати. `developer` позначає кодеки, для яких потрібен режим розробника.
+- У `rates` і `depths` значення `0` означає «Авто».
+- `options` — список власних налаштувань кодека. Їхні ключі використовуються в профілі та в записах `codec_settings`.
+
 ### Ревізії {#revisions}
 
 - Кожна подія стану несе наступну ревізію (`rev` + 1).
 - Пропуск означає, що подію втрачено: надішліть `state.snapshot`, щоб отримати новий знімок.
 - Якщо клієнт читає надто повільно, ядро саме надсилає клієнтові новий `snapshot`.
-- Події, що не стосуються стану (`link`, `log`, `receiver`, `rfcomm_data`, `rfcomm_closed`, `media_button`), несуть поточну ревізію й не збільшують її.
+- Події, що не стосуються стану (`link`, `log`, `receiver`, `rfcomm_data`, `rfcomm_closed`, `gatt_notification`, `gatt_closed`, `media_button`, `ui_close`), несуть поточну ревізію й не збільшують її.
 
 Під час завершення роботи ядро надсилає подію `bye` і закриває канал.
+
+Подія `ui_close` просить вікно BlueCaster закритися, тоді як ядро продовжує працювати як служба. Інструменти можуть ігнорувати цю подію.
 
 ## Запити {#requests}
 
@@ -199,15 +234,16 @@ sequenceDiagram
 | `stream.set_volume` | `volume` (абсолютна гучність AVRCP 0-127) | `null` |
 | `stream.volume_step` | `delta` (від -127 до 127) | нова гучність; див. [Швидке керування](#quick-controls) |
 | `profile.set_active` | `name` | `null` |
-| `profile.set_headset_mic` | `name` (необов’язково), `mode` (`off`, `auto`, `on`) | `null`; див. [Швидке керування](#quick-controls) |
-| `profile.set_mic_muted` | `name` (необов’язково), `muted` (bool) | `null`; див. [Швидке керування](#quick-controls) |
-| `profile.set_media_eq` | `name` (необов’язково), `enabled` (bool) | `null`; див. [Швидке керування](#quick-controls) |
+| `profile.set_headset_mic` | `name` (необов'язково), `mode` (`off`, `auto`, `on`) | `null`; див. [Швидке керування](#quick-controls) |
+| `profile.set_mic_muted` | `name` (необов'язково), `muted` (bool) | `null`; див. [Швидке керування](#quick-controls) |
+| `profile.set_media_eq` | `name` (необов'язково), `enabled` (bool) | `null`; див. [Швидке керування](#quick-controls) |
 | `device.scan` | `seconds` (3-600) | `Device[]`, а також подія `devices` |
 | `device.scan_stop` | -- | `null`; після цього запущений `device.scan` повертає результат |
 | `audio.devices` | -- | `AudioDevice[]` (джерела запису) |
 | `diag.subscribe` | `logs` (рівень або `null`), `link` (bool), `receiver` (bool, необов'язковий) | `null`; вмикає або вимикає події `log` / `link` / `receiver` для цього підключення |
 | `diag.info` | `{"mask": bool}` (необов'язковий) | `DiagInfo` (текст «Копіювати діагностику») |
 | `rfcomm.open`, `rfcomm.send`, `rfcomm.close` | див. [Наскрізний канал RFCOMM](#rfcomm-passthrough) | |
+| `gatt.devices`, `gatt.open`, `gatt.read`, `gatt.write`, `gatt.subscribe`, `gatt.close` | див. [Наскрізний доступ до GATT](#gatt-passthrough) | |
 
 {: .note }
 Передавайте і `logs`, і `link` під час кожного виклику `diag.subscribe`. Кожен виклик задає обидва значення, тому без `logs` події журналу вимикаються.
@@ -222,25 +258,41 @@ sequenceDiagram
 - `settings.set`: замінює **всі** параметри. Надсилайте останні `settings` зі своєю зміною, ніколи не частковий об'єкт.
 - `device.forget` / `device.rename`
 - `adapter.*`:
-  - `adapter.assign_winusb` і `adapter.restore_driver` показують запит UAC.
+  - `adapter.assign_winusb`, `adapter.assign`, `adapter.restore_driver` і `adapter.repair` показують запит UAC.
   - `adapter.probe` і `adapter.run_script`, інструменти для мікросхем у режимі розробника, зупиняють стек Bluetooth.
 - `app.quit`
 
 #### Методи лише для вікна {#window-only-methods}
 
-Ці методи обслуговують власні екрани вікна й можуть змінитися без попередження:
+Усі методи, не перелічені вище, обслуговують власні екрани вікна й можуть змінитися без попередження. Приклади:
 
-- `stream.start_custom`
+- інші методи `stream.*` і `settings.*`
 - інші методи `device.*` (`device.import_windows_pairings` показує запит UAC)
-- `audio.apps`, `audio.input_devices`, `audio.mixer` / `audio.mixer_set`
-- `diag.*`, крім двох наведених вище
-- `receiver.*` і `app.*`
+- інші методи `audio.*`, `diag.*` і `app.*`
+- `auracast.*`, `outputs.*`, `measure.*`, `hid.*` і `receiver.*`
 
 Повний список із параметрами й результатами див. у переліку `Method` у `protocol.rs`.
 
 ## Наскрізний канал RFCOMM {#rfcomm-passthrough}
 
 Доступний, якщо `welcome.features` містить `"rfcomm"` (2.0.2-beta.10 і новіші). Наскрізний канал дає інструменту доступ до власних служб RFCOMM навушників (програми керування від виробників: заряд, шумоподавлення, еквалайзер) через уже наявне з'єднання KikuLink. Сама Windows не бачить навушників, підключених через KikuLink.
+
+```mermaid
+sequenceDiagram
+    participant C as Клієнт
+    participant B as bluecaster-core
+    participant H as Навушники
+    C->>B: rfcomm.open (address, uuid)
+    B->>H: Відкрити канал RFCOMM
+    B-->>C: channel_id, mtu
+    loop Поки канал відкритий
+        C->>B: rfcomm.send (channel_id, data)
+        B->>H: Дані, щонайбільше mtu на кадр
+        H-->>B: Дані
+        B-->>C: rfcomm_data (channel_id, data)
+    end
+    C->>B: rfcomm.close (channel_id)
+```
 
 ### Відкриття каналу {#opening-a-channel}
 
@@ -251,9 +303,9 @@ sequenceDiagram
 - Відповідь надходить протягом 20 s, навіть якщо запит стоїть у черзі за іншими відкриттями, тож чекайте щонайменше 25 s.
 - Помилки: `rfcomm.not_connected`, `rfcomm.service_not_found`, `rfcomm.service_reserved`, `rfcomm.open_failed`, `rfcomm.busy`.
 - Служби гарнітури та гучного зв'язку (`1108`, `1112`, `111E`, `111F`) відхиляються з помилкою `rfcomm.service_reserved` у будь-якій формі UUID. KikuLink використовує їх для мікрофона гарнітури.
-- Наскрізному каналу потрібне з'єднання Classic (A2DP). Для пристрою, підключеного через LE Audio, `rfcomm.open` завжди повертає `rfcomm.not_connected`.
+- Наскрізному каналу потрібне з'єднання Classic (A2DP). Для пристрою, підключеного через LE Audio, `rfcomm.open` завжди повертає `rfcomm.not_connected`. Для таких пристроїв використовуйте [наскрізний доступ до GATT](#gatt-passthrough).
 - Багато навушників приймають на службі керування лише одного клієнта. Щойно клієнт відкриває канал до навушників, KikuLink закриває свій канал керування. KikuLink знову відкриває цей канал, коли клієнт відключається від ядра.
-- Поки клієнт керує навушниками, KikuLink показує налаштування керування шумом, еквалайзера й багатоточкового підключення, які навушники повідомляють клієнту. Користувачі не можуть змінити їх у KikuLink.
+- Поки клієнт керує навушниками, KikuLink показує налаштування керування шумом, еквалайзера й мультипоінт-підключення, які навушники повідомляють клієнту. Користувачі не можуть змінити їх у KikuLink.
 
 ### Надсилання й отримання {#sending-and-receiving}
 
@@ -280,6 +332,56 @@ sequenceDiagram
 | `stopped` | Стек Bluetooth зупинився |
 | `overflow` | Клієнт залишив непрочитаними понад 1 MiB отриманих даних |
 
+## Наскрізний доступ до GATT {#gatt-passthrough}
+
+Доступний, якщо `welcome.features` містить `"gatt"`. Наскрізний доступ до GATT дає для пристроїв LE те саме, що наскрізний канал RFCOMM — для пристроїв Classic. Інструмент звертається до власних служб GATT навушників (наприклад, Qualcomm GAIA, `00001100-d102-11e1-9b23-00025b00a5a5`) через уже наявне LE-з'єднання BlueCaster.
+
+Доступні лише служби виробників: зі 128-бітними UUID і з UUID учасників Bluetooth SIG `FD00`-`FFFF` (наприклад, Fast Pair, `FE2C`). Стандартні служби Bluetooth SIG (16-бітні UUID, менші за `FD00`, як-от LE Audio, заряд акумулятора й відомості про пристрій) і служба слухових апаратів (`FDF0`) зарезервовані для BlueCaster. Для них `gatt.open` повертає помилку `gatt.service_reserved`. Та сама помилка повертається для служби виробника, яку в цей момент використовує один із власних інструментів BlueCaster, наприклад «Розробник > Інструменти > GAIA».
+
+UUID можна вказувати в тих самих формах, що й для `rfcomm.open`. У відповідях ядра UUID завжди повні, 128-бітні, у нижньому регістрі.
+
+### Пошук пристрою та його служб {#finding-the-device-and-its-services}
+
+`gatt.devices` → `GattDevice[]`: пристрої LE, підключені до BlueCaster, кожен у вигляді `{address, name, services}`. `services` перелічує служби, які приймає `gatt.open`, і характеристики кожної з них `{uuid, properties}`. `properties` може містити `read`, `write`, `write_without_response`, `notify` та `indicate`.
+
+Навушники-вкладиші, підключені через LE Audio, — це два пристрої, по одному на кожен вкладиш. Служба виробника може бути на одному з них або на обох.
+
+### Відкриття сеансу {#opening-a-session}
+
+`gatt.open {address, service}` → `{session_id, characteristics}`
+
+- `address` має бути пристроєм LE, підключеним до BlueCaster (`gatt.devices`). Заради цього ядро ніколи не підключається й не виконує сполучення (`gatt.not_connected`).
+- Помилки: `gatt.not_connected`, `gatt.service_not_found`, `gatt.service_reserved`.
+
+### Читання, запис і сповіщення {#reading-writing-and-notifications}
+
+`characteristic` — це UUID характеристики зі списку `characteristics` сеансу. Відповідь на запит надходить після того, як відповість пристрій. Запити одного підключення виконуються по черзі.
+
+| Метод | Параметри | Результат |
+|:--|:--|:--|
+| `gatt.read` | `session_id`, `characteristic` | `{data}`, base64; довге значення зчитується повністю |
+| `gatt.write` | `session_id`, `characteristic`, `data` (base64, щонайбільше 512 байтів), `without_response` (bool, необов'язково) | `null`. Надсилає Write Request, на який пристрій відповідає. З `without_response` надсилає Write Command (щонайбільше ATT MTU - 3 байти) |
+| `gatt.subscribe` | `session_id`, `characteristic` | `null`. Вмикає сповіщення (notifications) або індикації (indications), якщо характеристика підтримує лише їх |
+| `gatt.close` | `session_id` | `null`. Подія `gatt_closed` після цього не надходить |
+
+- Сповіщення надходять як події `gatt_notification` `{session_id, characteristic, data}` і лише до того підключення, яке відкрило сеанс.
+- Помилки: `gatt.no_session`, `gatt.no_characteristic`, `gatt.failed` (помилка ATT від пристрою, наприклад `0x03` — запис заборонено), `gatt.timeout` (пристрій не відповів вчасно: невідомо, чи виконано запит), `gatt.bad_request`.
+- Після `gatt.close` сповіщення на пристрої лишаються ввімкненими. Ядро лише перестає їх передавати.
+- Якщо ту саму службу відкрили два клієнти, обидва отримують усі її сповіщення.
+
+{: .warning }
+Як і у випадку з RFCOMM, LE-з'єднання передає також звук. Надсилайте великі обсяги даних повільно.
+
+### Завершення сеансу {#end-of-a-session}
+
+Сеанс також завершується, коли завершується підключення до іменованого каналу, або з подією `gatt_closed` `{session_id, reason}`:
+
+| `reason` | Значення |
+|:--|:--|
+| `disconnected` | LE-з'єднання з пристроєм розірвалося |
+| `stopped` | Стек Bluetooth зупинився |
+| `overflow` | Клієнт залишив непрочитаними понад 1 MiB сповіщень |
+
 ## Кнопки навушників {#headphone-buttons}
 
 Доступно, якщо `welcome.features` містить `"media_button"`. Коли на навушниках натискають або відпускають кнопку, кожен клієнт отримує подію `media_button`. Підписка не потрібна.
@@ -301,8 +403,7 @@ sequenceDiagram
 
 Доступне, якщо `welcome.features` містить `"tool_controls"`. Кожен метод змінює лише одне налаштування, тож інструменту не потрібно надсилати профіль повністю.
 
-{: .warning }
-**Експериментальна функція до KikuLink 3.1.** Назви методів і параметри ще можуть змінитися з урахуванням відгуків. У разі несумісної зміни `"tool_controls"` буде замінено новою назвою функції. Так інструмент зможе визначити, яку версію підтримує ядро.
+У разі несумісної зміни цих методів `"tool_controls"` буде замінено новою назвою функції. Так інструмент зможе визначити, яку версію підтримує ядро.
 
 ### Для всіх методів швидкого керування {#for-every-quick-control}
 
@@ -338,8 +439,7 @@ sequenceDiagram
 - **Нові поля.** З часом ядро додає поля до стану й подій.
   - Ігноруйте невідомі поля й не відхиляйте через них повідомлення.
   - Нові типи подій додаються так само: пропускайте подію з невідомим `kind`.
-- **Назви каналу та м'ютекса** (upstream #193):
-  - Канал — `\\.\pipe\kikulink-<SID>`. Спершу пробуйте `kikulink-<SID>`, а в разі невдачі — `a2dpwb-<SID>`.
+- **Перейменування в 3.0.0** ([#193](https://github.com/ThemeHackers/kiku-link/issues/193)):
   - Ядро й далі очікує підключень також на `\\.\pipe\a2dpwb-<SID>` з тим самим протоколом щонайменше 6 місяців після 3.0.0. Про припинення підтримки буде заздалегідь оголошено в примітках до випуску.
   - М'ютекс ядра — `Local\KikuLink_Core`. Протягом того самого періоду ядро утримує також `Local\A2DPWB_v2_Core`, і про вилучення обох буде оголошено разом.
 
@@ -385,4 +485,21 @@ while True:
         break
 ```
 
-Щоб випробувати інструмент, не зачіпаючи встановленого KikuLink, запустіть збірку для розробки із заданими `KIKULINK_INSTANCE` і `KIKULINK_CONFIG_DIR` (див. [Збирання](building)) і підключіться до її каналу.
+У Linux і macOS замість відкриття каналу підключіться до сокета. Решта прикладу не змінюється:
+
+```python
+import os, socket, sys
+
+runtime = os.environ.get("XDG_RUNTIME_DIR", "")
+if sys.platform == "darwin":
+    path = os.path.expanduser("~/Library/Application Support/KikuLink/run/core.sock")
+elif os.path.isabs(runtime):
+    path = os.path.join(runtime, "bluecaster", "core.sock")
+else:
+    path = os.path.expanduser("~/.config/bluecaster/run/core.sock")
+sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+sock.connect(path)
+pipe = sock.makefile("rwb", buffering=0)
+```
+
+Щоб випробувати інструмент, не зачіпаючи встановленого KikuLink, запустіть збірку для розробки із заданими `BLUECASTER_INSTANCE` і `BLUECASTER_CONFIG_DIR` (див. [Збирання](building)) і підключіться до її каналу або сокета.

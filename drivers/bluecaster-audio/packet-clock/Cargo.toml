@@ -1,0 +1,12 @@
+# The driver's clock and packet arithmetic, apart from the WDK so that its
+# tests run anywhere: cargo test -p packet-clock
+[package]
+name = "packet-clock"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0 OR MIT"
+publish = false
+description = "Clock and packet arithmetic of BlueCaster's virtual audio device"
+
+[dependencies]
+audio-driver-proto = { path = "../../../crates/audio/audio-driver-proto" }

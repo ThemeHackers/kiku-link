@@ -27,7 +27,7 @@ pub fn to_win_priority(priority: ProcessPriority) -> PriorityClass {
         ProcessPriority::BelowNormal => PriorityClass::BelowNormal,
         ProcessPriority::Normal => PriorityClass::Normal,
         ProcessPriority::AboveNormal => PriorityClass::AboveNormal,
-        ProcessPriority::High => PriorityClass::High,
+        ProcessPriority::High | ProcessPriority::Realtime => PriorityClass::High,
     }
 }
 

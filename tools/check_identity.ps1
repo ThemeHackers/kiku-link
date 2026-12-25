@@ -103,7 +103,9 @@ function Assert-NoBlueCasterName {
     param(
         [Parameter(Mandatory)][string[]]$Roots,
         [string[]]$Include = @('*.rs', '*.ts'),
-        [string[]]$AllowedPaths = @()
+        [string[]]$AllowedPaths = @(),
+        [string[]]$AllowedPrefixes = @(),
+        [string]$AllowLinePattern = ''
     )
 
     $script:checks++
@@ -115,13 +117,16 @@ function Assert-NoBlueCasterName {
         }
         foreach ($file in Get-ChildItem -LiteralPath $fullRoot -Recurse -File -Include $Include) {
             $relative = $file.FullName.Substring($repo.Length + 1).Replace('\', '/')
-            if ($AllowedPaths -contains $relative) {
+            if ($AllowedPaths -contains $relative -or ($AllowedPrefixes | Where-Object { $relative.StartsWith($_) })) {
                 continue
             }
             $lineNumber = 0
             foreach ($line in [System.IO.File]::ReadAllLines($file.FullName)) {
                 $lineNumber++
                 if ($line -match '(?i)bluecaster') {
+                    if ($AllowLinePattern -and ($line -match $AllowLinePattern)) {
+                        continue
+                    }
                     [void]$failures.Add("${relative}:${lineNumber}: the BlueCaster name appears here: $($line.Trim())")
                 }
             }
@@ -198,35 +203,36 @@ if (-not (Test-Path -LiteralPath (Join-Path $repo 'app/src/ui/resources/app-icon
 
 # The app writes these names to %APPDATA%, the service manager, HKCU and
 # the window's single-instance mutex.
-Assert-Pattern 'app/src/crates/core/src/paths.rs' '^pub const FOLDER_NAME: &str = "KikuLink";\s*$' 'FOLDER_NAME = "KikuLink"'
-Assert-Pattern 'app/src/crates/core/src/paths.rs' '^pub const OLD_FOLDER_NAME: &str = "A2DPWB";\s*$' 'OLD_FOLDER_NAME = "A2DPWB"'
-Assert-Pattern 'app/src/crates/core/src/paths.rs' '^pub const OLD_CONFIG_DIR_VAR: &str = "A2DPWB_CONFIG_DIR";\s*$' 'OLD_CONFIG_DIR_VAR = "A2DPWB_CONFIG_DIR"'
-Assert-Pattern 'app/src/crates/ipc/src/access.rs' '^pub const SERVICE_NAME: &str = "KikuLink";\s*$' 'SERVICE_NAME = "KikuLink"'
-Assert-Pattern 'app/src/crates/win-sys/src/autostart.rs' '^pub const VALUE_NAME: &str = "KikuLink";\s*$' 'the Run value name "KikuLink"'
-Assert-Pattern 'app/src/crates/win-sys/src/locale.rs' 'pub const REGISTRY_KEY: &str\s*=\s*r"Software\\KikuLink";' "REGISTRY_KEY = Software\KikuLink"
-Assert-Pattern 'app/src/crates/win-sys/src/locale.rs' 'pub const OLD_REGISTRY_KEY: &str\s*=\s*r"Software\\A2DPWB";' "OLD_REGISTRY_KEY = Software\A2DPWB"
-Assert-Pattern 'app/src/crates/win-sys/src/service_files.rs' '^pub const SERVICE_FOLDER_NAME: &str = "KikuLink Service";\s*$' 'SERVICE_FOLDER_NAME = "KikuLink Service"'
-Assert-Pattern 'app/src/crates/win-sys/src/service_files.rs' '^pub const CORE_EXE: &str = "kikulink-core\.exe";\s*$' 'the service core name'
-Assert-Pattern 'app/src/crates/win-sys/src/service_files.rs' '^pub const DRIVER_EXE: &str = "kikulink-driver\.exe";\s*$' 'the service driver name'
-Assert-Pattern 'app/src/crates/win-sys/src/service_files.rs' '^pub const UI_EXE: &str = "kikulink\.exe";\s*$' 'the window program name'
-Assert-Pattern 'app/src/crates/win-sys/src/service_files.rs' '^pub const ISLAND_EXE: &str = "kikulink-island\.exe";\s*$' 'the island program name'
-Assert-Pattern 'app/src/crates/ui-host/src/single_instance.rs' '^pub const IDENTIFIER: &str = "io\.github\.themehackers\.kikulink";\s*$' 'the window identifier'
-Assert-Pattern 'app/src/crates/ui-host/src/update.rs' '^const APP_NAME: &str = "KikuLink";\s*$' 'the updater product name'
-Assert-Pattern 'app/src/crates/ui-host/src/update.rs' 'concat!\("kikulink-ui/"' 'the updater user agent'
-Assert-Pattern 'app/src/crates/ui-host/src/webview_data.rs' '^pub const LEGACY_IDENTIFIER: &str = "io\.github\.seiyafunaokajp\.bluecaster";\s*$' 'the old WebView2 identifier, kept for cleanup'
+Assert-Pattern 'crates/app/core/src/paths.rs' '^pub const FOLDER_NAME: &str = "KikuLink";\s*$' 'FOLDER_NAME = "KikuLink"'
+Assert-Pattern 'crates/app/core/src/paths.rs' '^pub const OLD_FOLDER_NAME: &str = "A2DPWB";\s*$' 'OLD_FOLDER_NAME = "A2DPWB"'
+Assert-Pattern 'crates/app/core/src/paths.rs' '^pub const OLD_CONFIG_DIR_VAR: &str = "A2DPWB_CONFIG_DIR";\s*$' 'OLD_CONFIG_DIR_VAR = "A2DPWB_CONFIG_DIR"'
+Assert-Pattern 'crates/platform/ipc/src/access.rs' '^pub const SERVICE_NAME: &str = "KikuLink";\s*$' 'SERVICE_NAME = "KikuLink"'
+Assert-Pattern 'crates/platform/win-sys/src/autostart.rs' '^pub const VALUE_NAME: &str = "KikuLink";\s*$' 'the Run value name "KikuLink"'
+Assert-Pattern 'crates/platform/win-sys/src/locale.rs' 'pub const REGISTRY_KEY: &str\s*=\s*r"Software\\KikuLink";' "REGISTRY_KEY = Software\KikuLink"
+Assert-Pattern 'crates/platform/win-sys/src/locale.rs' 'pub use os_api::old_names::OLD_REGISTRY_KEY;' "OLD_REGISTRY_KEY re-exported from os_api::old_names"
+Assert-Pattern 'crates/platform/os-api/src/old_names.rs' 'pub const OLD_REGISTRY_KEY: &str\s*=\s*r"Software\\A2DPWB";' "OLD_REGISTRY_KEY = Software\A2DPWB"
+Assert-Pattern 'crates/platform/win-sys/src/service_files.rs' '^pub const SERVICE_FOLDER_NAME: &str = "KikuLink Service";\s*$' 'SERVICE_FOLDER_NAME = "KikuLink Service"'
+Assert-Pattern 'crates/platform/win-sys/src/service_files.rs' '^pub const CORE_EXE: &str = "kikulink-core\.exe";\s*$' 'the service core name'
+Assert-Pattern 'crates/platform/win-sys/src/service_files.rs' '^pub const DRIVER_EXE: &str = "kikulink-driver\.exe";\s*$' 'the service driver name'
+Assert-Pattern 'crates/platform/win-sys/src/service_files.rs' '^pub const UI_EXE: &str = "kikulink\.exe";\s*$' 'the window program name'
+Assert-Pattern 'crates/platform/win-sys/src/service_files.rs' '^pub const ISLAND_EXE: &str = "kikulink-island\.exe";\s*$' 'the island program name'
+Assert-Pattern 'crates/app/ui-host/src/single_instance.rs' '^pub const IDENTIFIER: &str = "io\.github\.themehackers\.kikulink";\s*$' 'the window identifier'
+Assert-Pattern 'crates/app/ui-host/src/update.rs' '^const APP_NAME: &str = "KikuLink";\s*$' 'the updater product name'
+Assert-Pattern 'crates/app/ui-host/src/update.rs' 'concat!\("kikulink-ui/"' 'the updater user agent'
+Assert-Pattern 'crates/app/ui-host/src/windows/webview_data.rs' '^pub const LEGACY_IDENTIFIER: &str = "io\.github\.seiyafunaokajp\.bluecaster";\s*$' 'the old WebView2 identifier, kept for cleanup'
 
 # No active constant in these files may use the old name. Comments and the
 # old A2DPWB compatibility names are allowed; the legacy WebView2 cleanup is
 # the one deliberate "bluecaster" constant (checked above).
 $activeIdentityFiles = @(
-    'app/src/crates/core/src/paths.rs',
-    'app/src/crates/core/src/compat.rs',
-    'app/src/crates/ipc/src/access.rs',
-    'app/src/crates/win-sys/src/autostart.rs',
-    'app/src/crates/win-sys/src/locale.rs',
-    'app/src/crates/win-sys/src/service_files.rs',
-    'app/src/crates/ui-host/src/single_instance.rs',
-    'app/src/crates/ui-host/src/update.rs'
+    'crates/app/core/src/paths.rs',
+    'crates/app/core/src/compat.rs',
+    'crates/platform/ipc/src/access.rs',
+    'crates/platform/win-sys/src/autostart.rs',
+    'crates/platform/win-sys/src/locale.rs',
+    'crates/platform/win-sys/src/service_files.rs',
+    'crates/app/ui-host/src/single_instance.rs',
+    'crates/app/ui-host/src/update.rs'
 )
 foreach ($file in $activeIdentityFiles) {
     Assert-NoBlueCasterConstant $file
@@ -237,11 +243,11 @@ foreach ($file in $activeIdentityFiles) {
 # window left behind (asserted above), the copyright line the licence needs,
 # and the link to the original project the About page shows.
 $legacyBlueCasterPaths = @(
-    'app/src/crates/ui-host/src/webview_data.rs',
+    'crates/app/ui-host/src/windows/webview_data.rs',
     'app/resources/version_rc.rs',
-    'app/src/crates/ui-model/src/links.rs'
+    'crates/app/ui-model/src/links.rs'
 )
-Assert-NoBlueCasterName -Roots @('app/src', 'app/resources') -AllowedPaths $legacyBlueCasterPaths
+Assert-NoBlueCasterName -Roots @('app/src', 'app/resources') -AllowedPaths $legacyBlueCasterPaths -AllowedPrefixes @('app/src/hci-open/')
 
 # The strings the window shows are where the name leaked last time (the Help
 # page's fork notice), so every translation file gets the same sweep.
@@ -253,26 +259,28 @@ Assert-NoBlueCasterName -Roots @('.github/ISSUE_TEMPLATE') -Include @('*.yml', '
 # Upstream's own USB driver feature: the app's driver contract, the helper and
 # the kernel driver package in drivers/ must keep the KikuLink names so the
 # binder finds the package and the INF installs the service the app expects.
-Assert-Pattern 'app/src/crates/driver-proto/src/lib.rs' '^pub const SERVICE_NAME: &str = "KikuLinkUsb";' 'SERVICE_NAME = "KikuLinkUsb"'
-Assert-Pattern 'app/src/crates/driver-proto/src/lib.rs' '^pub const INF_NAME: &str = "kikulinkusb\.inf";' 'INF_NAME = "kikulinkusb.inf"'
+Assert-Pattern 'crates/transport/driver-proto/src/lib.rs' '^pub const SERVICE_NAME: &str = "KikuLinkUsb";' 'SERVICE_NAME = "KikuLinkUsb"'
+Assert-Pattern 'crates/transport/driver-proto/src/lib.rs' '^pub const INF_NAME: &str = "kikulinkusb\.inf";' 'INF_NAME = "kikulinkusb.inf"'
 Assert-Pattern 'drivers/kikulink-usb/Cargo.toml' '^name = "kikulink-usb"' 'the driver crate kikulink-usb'
 Assert-Pattern 'drivers/kikulink-usb/kikulinkusb.inx' 'AddService = KikuLinkUsb, 0x00000002, KikuLinkUsb_Service' 'the INF AddService KikuLinkUsb'
 Assert-Pattern 'drivers/kikulink-usb/kikulinkusb.inx' 'kikulinkusb\.sys' 'the INF copies kikulinkusb.sys'
 Assert-Pattern 'drivers/kikulink-usb/kikulinkusb.inx' 'USB\\KIKULINK_USB_PASSTHROUGH' 'the placeholder hardware ID KIKULINK_USB_PASSTHROUGH'
-Assert-NoPattern 'app/src/crates/driver-proto/Cargo.toml' '(?i)bluecaster' 'the BlueCaster name in the driver-proto description'
-Assert-NoPattern 'app/src/crates/hci-transport/Cargo.toml' '(?i)bluecaster' 'the BlueCaster name in the hci-transport description'
+Assert-NoPattern 'crates/transport/driver-proto/Cargo.toml' '(?i)bluecaster' 'the BlueCaster name in the driver-proto description'
+Assert-NoPattern 'crates/transport/hci-transport/Cargo.toml' '(?i)bluecaster' 'the BlueCaster name in the hci-transport description'
+Assert-Pattern 'crates/transport/driver-info/src/version.rs' 'USB\\KIKULINK_USB_PASSTHROUGH' 'driver-info OWN_DRIVER_HARDWARE_ID uses KIKULINK_USB_PASSTHROUGH'
+Assert-NoPattern 'crates/transport/driver-info/src/version.rs' '(?i)bluecaster' 'the BlueCaster name in driver-info/src/version.rs'
 $checks++
 if (Test-Path -LiteralPath (Join-Path $repo 'drivers/bluecaster-usb')) {
     [void]$failures.Add('drivers/bluecaster-usb exists: the driver package must stay drivers/kikulink-usb')
 }
-Assert-NoBlueCasterName -Roots @('drivers/kikulink-usb') -Include @('*.rs', '*.toml', '*.md', '*.inx', '*.ps1', '*.psd1')
+Assert-NoBlueCasterName -Roots @('drivers/kikulink-usb') -Include @('*.rs', '*.toml', '*.md', '*.inx', '*.ps1', '*.psd1') -AllowLinePattern 'bluecaster-audio|bluecasteraudio'
 
 # KikuLink fork boundaries that an upstream merge must not silently undo.
 Assert-Pattern 'app/src/core/src/settings_backup.rs' '"lm_studio_api_key"' 'settings backup strips lm_studio_api_key before export'
 Assert-Pattern 'installer/build-release.ps1' "'kikulink_island'" 'release symbols package includes kikulink_island.pdb'
 Assert-Pattern 'app/src/ui/src/screens/status.rs' 'UpdatePhase::Unavailable' 'update banner handles Portable/Unsigned releases without calling update_install'
 Assert-Pattern 'app/src/ui/src/screens/status.rs' 'host::open_url\(LINKS\.releases' 'update banner opens KikuLink releases page when in-app install is unavailable'
-Assert-Pattern 'app/src/crates/core/src/stream.rs' 'is_isuper_protected' 'QCY codec switch respects iSUPER read-only monitor protection'
+Assert-Pattern 'crates/app/core/src/stream.rs' 'is_isuper_protected' 'QCY codec switch respects iSUPER read-only monitor protection'
 Assert-Pattern 'app/src/ui/src/screens/settings.rs' 'conflicts_with_island' 'Shortcuts settings detect conflicts with island_hotkey'
 Assert-Pattern 'app/src/ui/src/screens/settings.rs' 'island_conflict_action' 'Island hotkey setting detects conflicts with Shortcuts'
 

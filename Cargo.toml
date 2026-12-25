@@ -1,53 +1,100 @@
 [workspace]
 resolver = "3"
 members = [
-    "app/src/crates/extern-version",
-    "app/src/crates/btstack-sys",
-    "app/src/crates/ldac-sys",
-    "app/src/crates/openaptx-sys",
-    "app/src/crates/fdkaac-sys",
-    "app/src/crates/lhdcv5-sys",
-    "app/src/crates/opus-sys",
-    "app/src/crates/ssc-sys",
-    "app/src/crates/lc3-sys",
-    "app/src/crates/driver-proto",
-    "app/src/crates/win-sys",
-    "app/src/crates/hci-transport",
-    "app/src/crates/codec",
-    "app/src/crates/le-game-codec",
-    "app/src/crates/audio-capture",
-    "app/src/crates/le-audio",
-    "app/src/crates/bt-host",
-    "app/src/crates/a2dp-sink",
-    "app/src/crates/pipeline",
-    "app/src/crates/core",
-    "app/src/crates/ipc",
-    "app/src/crates/voice-link",
-    "app/src/crates/dsp",
-    "app/src/crates/test-signal",
-    "app/src/crates/hid-input",
-    "app/src/crates/input-helper",
-    "app/src/crates/pcm-link",
-    "app/src/crates/lan-audio",
-    "app/src/crates/speaker-layout",
-    "app/src/crates/session-host",
+    "crates/platform/extern-version",
+    "crates/stack/bt-api",
+    "crates/stack/btstack-sys",
+    "crates/codecs/ldac-sys",
+    "crates/codecs/openaptx-sys",
+    "crates/codecs/fdkaac-sys",
+    "crates/codecs/lhdcv5-sys",
+    "crates/codecs/opus-sys",
+    "crates/codecs/ssc-sys",
+    "crates/codecs/lc3-sys",
+    "crates/codecs/sbc-voice-sys",
+    "crates/transport/driver-proto",
+    "crates/transport/driver-logic",
+    "crates/transport/driver-info",
+    "crates/transport/hci-open-proto",
+    "crates/transport/hci-socket-sys",
+    "crates/transport/bt-hci",
+    "crates/transport/bt-chips",
+    "crates/platform/win-sys",
+    "crates/platform/mac-sys",
+    "crates/platform/os-api",
+    "crates/platform/os-host",
+    "crates/transport/hci-transport",
+    "crates/codecs/a2dp-caps",
+    "crates/codecs/codec-api",
+    "crates/codecs/codec-sbc",
+    "crates/codecs/codec-aac",
+    "crates/codecs/codec-aptx",
+    "crates/codecs/codec-aptx-adaptive",
+    "crates/codecs/codec-ldac",
+    "crates/codecs/codec-lhdcv5",
+    "crates/codecs/codec-opus",
+    "crates/codecs/codec-ssc",
+    "crates/codecs/codec-lc3",
+    "crates/codecs/codec-g722",
+    "crates/codecs/codec",
+    "crates/codecs/le-game-codec",
+    "crates/audio/audio-driver-proto",
+    "crates/audio/audio-capture",
+    "crates/audio/audio-render",
+    "crates/audio/audio-devices",
+    "crates/profiles/le-audio",
+    "crates/profiles/auracast",
+    "crates/stack/bt-store",
+    "crates/stack/bt-config",
+    "crates/stack/bt-host",
+    "crates/stack/bt-proto",
+    "crates/stack/bt-engine",
+    "crates/stack/bt-stack",
+    "crates/stack/bt-stack-host",
+    "crates/codecs/a2dp-sink",
+    "crates/processing/le-stream",
+    "crates/processing/media-queue",
+    "crates/processing/pipeline",
+    "crates/processing/multi-output",
+    "crates/processing/chain-api",
+    "crates/processing/spatial-matrix",
+    "crates/app/core",
+    "crates/platform/ipc",
+    "crates/platform/service-trust",
+    "crates/profiles/voice-link",
+    "crates/processing/dsp",
+    "crates/audio/test-signal",
+    "crates/audio/resample",
+    "crates/profiles/link-api",
+    "crates/profiles/hid-types",
+    "crates/profiles/hid-input",
+    "crates/profiles/input-helper",
+    "crates/audio/pcm-link",
+    "crates/profiles/lan-audio",
+    "crates/profiles/vendor-control",
+    "crates/processing/speaker-layout",
+    "crates/platform/session-host",
     "app/src/core",
     "app/src/driver",
+    "app/src/hci-open",
     "app/src/ui",
     "app/src/island",
-    "app/src/crates/ui-model",
-    "app/src/crates/ui-host",
+    "crates/app/ui-model",
+    "crates/app/ui-host",
     "tools/sign-update",
+    "tools/bt-virtual-controller",
+    "tools/bluecaster-emu",
+    "tools/bluecaster-emu-test",
 ]
-# Vendored aptX Adaptive encoder: a path dependency of codec, kept out of the
-# workspace (its unit tests read upstream's reference vectors, not vendored).
+# Vendored aptX Adaptive encoder: a path dependency of codec-aptx-adaptive,
+# kept out of the workspace (its unit tests read upstream's reference vectors, not vendored).
 # Vendored nusb, gpui-pre-windows and accesskit-windows: patched in below,
 # built as from crates.io. extern/gpui-pre is the fork's own GPUI copy.
 exclude = [
-    "app/src/crates/aptx-adaptive",
-    "app/src/crates/nusb",
-    "app/src/crates/gpui-pre-windows",
-    "app/src/crates/accesskit-windows",
+    "crates/codecs/aptx-adaptive",
+    "crates/vendored/nusb",
+    "crates/vendored/gpui-pre-windows",
+    "crates/vendored/accesskit-windows",
     "extern/gpui-pre",
 ]
 
@@ -59,43 +106,102 @@ license = "Apache-2.0 OR MIT"
 publish = false
 
 [workspace.dependencies]
-btstack-sys = { path = "app/src/crates/btstack-sys" }
-extern-version = { path = "app/src/crates/extern-version" }
-hci-transport = { path = "app/src/crates/hci-transport" }
+btstack-sys = { path = "crates/stack/btstack-sys" }
+bt-api = { path = "crates/stack/bt-api" }
+link-api = { path = "crates/profiles/link-api" }
+bt-hci = { path = "crates/transport/bt-hci" }
+bt-chips = { path = "crates/transport/bt-chips" }
+extern-version = { path = "crates/platform/extern-version" }
+hci-transport = { path = "crates/transport/hci-transport" }
+a2dp-caps = { path = "crates/codecs/a2dp-caps" }
+codec-api = { path = "crates/codecs/codec-api" }
+# One crate per codec family; codec registers them, their encoders behind
+# its features (a family's feature "encoder")
+codec-sbc = { path = "crates/codecs/codec-sbc" }
+codec-aac = { path = "crates/codecs/codec-aac", default-features = false }
+codec-aptx = { path = "crates/codecs/codec-aptx", default-features = false }
+codec-aptx-adaptive = { path = "crates/codecs/codec-aptx-adaptive", default-features = false }
+codec-ldac = { path = "crates/codecs/codec-ldac", default-features = false }
+codec-lhdcv5 = { path = "crates/codecs/codec-lhdcv5", default-features = false }
+codec-opus = { path = "crates/codecs/codec-opus", default-features = false }
+codec-ssc = { path = "crates/codecs/codec-ssc", default-features = false }
+codec-lc3 = { path = "crates/codecs/codec-lc3" }
+codec-g722 = { path = "crates/codecs/codec-g722" }
 # Members opt in to codecs: core takes "default", the others only what they use
-codec = { path = "app/src/crates/codec", default-features = false }
-le-game-codec = { path = "app/src/crates/le-game-codec" }
-bt-host = { path = "app/src/crates/bt-host" }
-a2dp-sink = { path = "app/src/crates/a2dp-sink" }
-pipeline = { path = "app/src/crates/pipeline", default-features = false }
-kikulink-core = { path = "app/src/crates/core", default-features = false }
-win-sys = { path = "app/src/crates/win-sys" }
-driver-proto = { path = "app/src/crates/driver-proto" }
-audio-capture = { path = "app/src/crates/audio-capture" }
-ipc = { path = "app/src/crates/ipc" }
-le-audio = { path = "app/src/crates/le-audio" }
-lc3-sys = { path = "app/src/crates/lc3-sys" }
-aptx-adaptive = { path = "app/src/crates/aptx-adaptive" }
-voice-link = { path = "app/src/crates/voice-link" }
-dsp = { path = "app/src/crates/dsp" }
-test-signal = { path = "app/src/crates/test-signal" }
-hid-input = { path = "app/src/crates/hid-input" }
-input-helper = { path = "app/src/crates/input-helper" }
-pcm-link = { path = "app/src/crates/pcm-link" }
-lan-audio = { path = "app/src/crates/lan-audio" }
-speaker-layout = { path = "app/src/crates/speaker-layout" }
-session-host = { path = "app/src/crates/session-host" }
-ui-model = { path = "app/src/crates/ui-model" }
-ui-host = { path = "app/src/crates/ui-host" }
+codec = { path = "crates/codecs/codec", default-features = false }
+le-game-codec = { path = "crates/codecs/le-game-codec" }
+bt-store = { path = "crates/stack/bt-store" }
+bt-config = { path = "crates/stack/bt-config" }
+bt-host = { path = "crates/stack/bt-host" }
+bt-proto = { path = "crates/stack/bt-proto" }
+bt-engine = { path = "crates/stack/bt-engine" }
+bt-stack = { path = "crates/stack/bt-stack" }
+bt-stack-host = { path = "crates/stack/bt-stack-host" }
+a2dp-sink = { path = "crates/codecs/a2dp-sink" }
+media-queue = { path = "crates/processing/media-queue" }
+pipeline = { path = "crates/processing/pipeline", default-features = false }
+multi-output = { path = "crates/processing/multi-output" }
+le-stream = { path = "crates/processing/le-stream" }
+chain-api = { path = "crates/processing/chain-api" }
+spatial-matrix = { path = "crates/processing/spatial-matrix" }
+kikulink-core = { path = "crates/app/core", default-features = false }
+win-sys = { path = "crates/platform/win-sys" }
+mac-sys = { path = "crates/platform/mac-sys" }
+os-api = { path = "crates/platform/os-api" }
+os-host = { path = "crates/platform/os-host" }
+hci-open-proto = { path = "crates/transport/hci-open-proto" }
+hci-socket-sys = { path = "crates/transport/hci-socket-sys" }
+driver-proto = { path = "crates/transport/driver-proto" }
+driver-logic = { path = "crates/transport/driver-logic" }
+driver-info = { path = "crates/transport/driver-info" }
+audio-capture = { path = "crates/audio/audio-capture" }
+audio-render = { path = "crates/audio/audio-render" }
+audio-devices = { path = "crates/audio/audio-devices" }
+ipc = { path = "crates/platform/ipc" }
+service-trust = { path = "crates/platform/service-trust" }
+vendor-control = { path = "crates/profiles/vendor-control" }
+le-audio = { path = "crates/profiles/le-audio" }
+auracast = { path = "crates/profiles/auracast" }
+lc3-sys = { path = "crates/codecs/lc3-sys" }
+sbc-voice-sys = { path = "crates/codecs/sbc-voice-sys" }
+aptx-adaptive = { path = "crates/codecs/aptx-adaptive" }
+voice-link = { path = "crates/profiles/voice-link" }
+dsp = { path = "crates/processing/dsp" }
+test-signal = { path = "crates/audio/test-signal" }
+resample = { path = "crates/audio/resample" }
+hid-types = { path = "crates/profiles/hid-types" }
+hid-input = { path = "crates/profiles/hid-input" }
+input-helper = { path = "crates/profiles/input-helper" }
+pcm-link = { path = "crates/audio/pcm-link" }
+lan-audio = { path = "crates/profiles/lan-audio" }
+speaker-layout = { path = "crates/processing/speaker-layout" }
+session-host = { path = "crates/platform/session-host" }
+ui-model = { path = "crates/app/ui-model" }
+ui-host = { path = "crates/app/ui-host" }
+bt-virtual-controller = { path = "tools/bt-virtual-controller" }
 
 cc = "1.2"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 rtrb = "0.3"
+# macOS audio devices and streams (Core Audio); only the macOS backends of
+# the audio crates use it
+cpal = "0.18.2"
+# Linux audio devices and capture (PipeWire); only the Linux backends of the
+# audio crates use it. Needs libpipewire-0.3-dev and libclang to build
+pipewire = "0.10.1"
 socket2 = "0.6"
 thiserror = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# The patterns of tools/bluecaster-emu-test
+regex = "1"
+# Pairing over Bluetooth LE in our own stack (bt-engine): AES-128, AES-CMAC
+# and P-256 (RustCrypto), and random numbers from the system
+aes = "0.8"
+cmac = "0.7"
+p256 = { version = "0.14", default-features = false, features = ["ecdh"] }
+getrandom = "0.3"
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"
@@ -104,16 +210,16 @@ unsafe_op_in_unsafe_fn = "deny"
 undocumented_unsafe_blocks = "deny"
 
 # nusb 0.2.8 with one accessor for the WinUSB interface handle (SCO over
-# isochronous pipes): app/src/crates/nusb/SOURCE.txt
+# isochronous pipes): crates/vendored/nusb/SOURCE.txt
 [patch.crates-io]
-nusb = { path = "app/src/crates/nusb" }
+nusb = { path = "crates/vendored/nusb" }
 # Thai and other complex scripts need ICU4X's auto line-break models.
 gpui-pre = { path = "extern/gpui-pre" }
-gpui-pre-windows = { path = "app/src/crates/gpui-pre-windows" }
+gpui-pre-windows = { path = "crates/vendored/gpui-pre-windows" }
 # accesskit_windows 0.34.0 that turns a panic in a UI Automation call into an
 # error instead of ending the window's process (#954):
-# app/src/crates/accesskit-windows/SOURCE.txt
-accesskit_windows = { path = "app/src/crates/accesskit-windows" }
+# crates/vendored/accesskit-windows/SOURCE.txt
+accesskit_windows = { path = "crates/vendored/accesskit-windows" }
 
 [profile.dev]
 # GPUI's full debug info exceeds MSVC's 4 GB PDB limit (LNK1140) when linking UI tests

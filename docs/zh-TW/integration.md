@@ -18,7 +18,7 @@ nav_order: 2.7
 有這類功能的工具列在 [搭配使用的工具](works-with)。
 
 {: .warning }
-> 通訊協定在不同版本之間仍可能變更。以 [`app/src/crates/ipc/src/protocol.rs`](https://github.com/ThemeHackers/kiku-link/blob/main/app/src/crates/ipc/src/protocol.rs)，以及由它產生、位於 [`app/src/crates/ipc/bindings`](https://github.com/ThemeHackers/kiku-link/tree/main/app/src/crates/ipc/bindings) 的 TypeScript 型別為準。本頁說明如何使用，不會列出每個欄位。
+> 通訊協定在不同版本之間仍可能變更。以 [`crates/platform/ipc/src/protocol.rs`](https://github.com/ThemeHackers/kiku-link/blob/main/crates/platform/ipc/src/protocol.rs)，以及由它產生、位於 [`crates/platform/ipc/bindings`](https://github.com/ThemeHackers/kiku-link/tree/main/crates/platform/ipc/bindings) 的 TypeScript 型別為準。
 
 ## 目錄
 {: .no_toc .text-delta }
@@ -28,7 +28,9 @@ nav_order: 2.7
 
 ## 連線 {#connecting}
 
-只要 KikuLink 在執行，核心（`kikulink-core.exe`）就會執行，無論視窗是否開啟。核心會在一條屬於執行它的使用者的具名管道上接聽：
+只要 KikuLink 在執行，核心（`kikulink-core.exe`）就會執行，無論視窗是否開啟。在 Windows 上，核心會在執行核心之使用者專屬的具名管道上接聽。在 Linux 與 macOS 上，核心則改在 [Unix 網域 socket](#socket) 上接聽。
+
+管道的名稱為：
 
 ```
 \\.\pipe\kikulink-<user SID>
@@ -37,12 +39,28 @@ nav_order: 2.7
 - `<user SID>` 是已登入使用者的 SID 字串（`S-1-5-21-...`），例如可用 `whoami /user` 查詢。
 - 每位使用者都有自己的核心與管道。管道的 DACL 只允許該使用者存取，並拒絕遠端用戶端。
 - 管道使用位元組模式。
-- 可同時連線多個用戶端（KikuLink 視窗就是其中之一）。每個用戶端都會收到相同的狀態與事件。
+- 可同時連線多個用戶端（KikuLink 視窗就是其中之一）。
 - 要檢查核心是否在執行，請查看管道，而不是核心的 mutex。管道不存在，就表示核心沒有執行。
 - 以 `KIKULINK_INSTANCE=<name>` 啟動的開發版本，會改在 `\\.\pipe\kikulink-<SID>-<name>` 上接聽，因此可以與已安裝的版本同時執行。
 
 {: .note }
 在 2.0.x 以前，管道名稱為 `\\.\pipe\a2dpwb-<user SID>`。KikuLink **兩個** 名稱都提供，並在 3.0.0 推出後至少 6 個月內繼續提供舊名稱。用戶端應先嘗試 `kikulink-<user SID>`，失敗時再改用舊名稱。通訊協定版本仍為 1。
+
+### Linux 與 macOS 上的 socket {#socket}
+
+對 Linux 與 macOS 的支援仍為實驗性，目前沒有視窗，也沒有系統匣圖示。請用 `bluecaster-core` 啟動核心，用 `bluecaster-core --quit` 停止核心。核心會在 Unix 網域串流 socket 上接聽：
+
+| 系統 | 路徑 |
+|:-------|:-----|
+| Linux | `$XDG_RUNTIME_DIR/bluecaster/core.sock` |
+| 沒有 `XDG_RUNTIME_DIR` 的 Linux | `<settings folder>/run/core.sock` |
+| macOS | `<settings folder>/run/core.sock` |
+
+- `<settings folder>` 是設定資料夾：在 Linux 上為 `~/.config/bluecaster`（或 `$XDG_CONFIG_HOME/bluecaster`），在 macOS 上為 `~/Library/Application Support/BlueCaster`。設定 `BLUECASTER_CONFIG_DIR` 時，兩個系統都會改用其指定的資料夾。
+- 訊框、交握與請求都與 Windows 上相同。僅限 Windows 之功能的請求會傳回錯誤。
+- 只有以同一位使用者身分執行的程式可以連線。資料夾的權限為 `0700`，socket 的權限為 `0600`。核心也會檢查每個用戶端的使用者 ID。
+- 要檢查核心是否在執行，請連線到 socket。核心當機後可能會留下 socket 檔案，因此檔案存在並不代表核心正在執行。
+- 以 `BLUECASTER_INSTANCE=<name>` 啟動的核心，會在同一資料夾中的 `core-<name>.sock` 上接聽。
 
 ### 服務管道 {#the-service-pipe}
 
@@ -91,7 +109,7 @@ KikuLink 服務是開發人員模式中的原型功能，可讓使用者在登�
    `client` 是您自訂的名稱與版本。這個名稱會顯示在核心的記錄中。
 2. 核心會回應 `welcome`；或是回應 `reject` 並關閉管道（通訊協定版本不符，或沒有收到 hello）：
    ```json
-   {"type": "welcome", "protocol": 1, "server": "kikulink-core/2.0.2-beta.12", "features": ["rfcomm"]}
+   {"type": "welcome", "protocol": 1, "server": "kikulink-core/3.1.9", "features": ["rfcomm", "media_button", "tool_controls", ...]}
    {"type": "reject", "reason": "protocol 2 not supported (core speaks 1)"}
    ```
 3. 核心傳送包含完整狀態的 `snapshot`，之後再傳送 `event`。
@@ -136,7 +154,8 @@ sequenceDiagram
 | `settings` | `settings` |
 | `update` | `update` |
 | `capture` | `capture` |
-| `v1_running`、`verbose`、`crashes` | 同名的欄位 |
+| `hid_check` | `hid_checks` 與 `hid_rolled_back` |
+| `v1_running`、`verbose`、`crashes`、`hotkeys_failed`、`audio_endpoints`、`outputs`、`outputs_channel`、`sink`、`pc_link`、`gaia`、`rate_test`、`hid_devices`、`hid_candidates`、`hid_passkey`、`hid_health` | 同名的欄位 |
 
 - `stream.state` 為 `idle`、`connecting`、`streaming`、`reconnecting`、`error` 之一。
 - `stream.message` 以 [訊息鍵](#errors-and-messages) 說明原因。
@@ -155,14 +174,30 @@ sequenceDiagram
 - `windows_name`、`chip` 和 `bt_version` 可能為 `null`。
 - 只有 Realtek 介面卡才能得知 `chip`。
 
+### 編解碼器目錄 {#codec-catalogue}
+
+`codec_catalogue` 列出核心的編解碼器，BlueCaster 中的每張編解碼器卡片對應一個項目。核心執行期間清單不會變動，因此沒有對應的事件。舊版核心不會傳送此欄位。
+
+```json
+{"id": "lhdcv5", "codec": "lhdcv5", "name": "LHDC V5", "built_in": true, "developer": false, "auto": true, "qualities": [{"id": "hq", "kbps": "1000", ...}, ...], "abr": true, "rates": [0, 44100, 48000, 96000, 192000], "depths": [0, 16, 24], "options": [{"key": "lhdcv5_low_latency", "kind": "bool"}], ...}
+```
+
+- `id` 是卡片在設定檔的 `codec_settings` 和 `codec_order` 中使用的鍵。
+- `codec` 是設定檔的 `codec` 應使用的值。只有 aptX Adaptive 的低延遲模式 `aptxadll`，其 `codec` 與 `id` 不同（`codec` 為 `aptxad`，設定檔的 `quality` 為 `ll`）。
+- 如果此組建無法傳輸某個編解碼器，其 `built_in` 為 `false`。`developer` 表示該編解碼器需要開發人員模式。
+- 在 `rates` 和 `depths` 中，`0` 表示自動。
+- `options` 列出編解碼器本身的設定。這些鍵用於設定檔及其 `codec_settings` 的各個項目。
+
 ### 修訂編號 {#revisions}
 
 - 每個狀態事件都帶有下一個修訂編號（`rev` + 1）。
 - 編號出現缺漏，表示遺失了事件：請傳送 `state.snapshot` 取得新的快照。
 - 用戶端讀取太慢時，核心也會主動傳送新的 `snapshot` 給該用戶端。
-- 非狀態事件（`link`、`log`、`receiver`、`rfcomm_data`、`rfcomm_closed`、`media_button`）帶有目前的修訂編號，但不會讓編號遞增。
+- 非狀態事件（`link`、`log`、`receiver`、`rfcomm_data`、`rfcomm_closed`、`gatt_notification`、`gatt_closed`、`media_button`、`ui_close`）帶有目前的修訂編號，但不會讓編號遞增。
 
 核心關閉時，會傳送 `bye` 事件並關閉管道。
+
+`ui_close` 會要求關閉 BlueCaster 視窗，核心則繼續以服務形式執行。工具可以忽略這個事件。
 
 ## 請求 {#requests}
 
@@ -208,6 +243,7 @@ sequenceDiagram
 | `diag.subscribe` | `logs`（層級或 `null`）、`link`（bool）、`receiver`（bool，選用） | `null`；為此連線開始或停止 `log` / `link` / `receiver` 事件 |
 | `diag.info` | `{"mask": bool}`（選用） | `DiagInfo`（「複製診斷資訊」的文字） |
 | `rfcomm.open`、`rfcomm.send`、`rfcomm.close` | 請參閱 [RFCOMM 轉送](#rfcomm-passthrough) | |
+| `gatt.devices`、`gatt.open`、`gatt.read`、`gatt.write`、`gatt.subscribe`、`gatt.close` | 請參閱 [GATT 轉送](#gatt-passthrough) | |
 
 {: .note }
 呼叫 `diag.subscribe` 時，請一律同時傳入 `logs` 和 `link`。每次呼叫都會同時設定兩者，因此省略 `logs` 會關閉記錄事件。
@@ -222,25 +258,41 @@ sequenceDiagram
 - `settings.set`：會取代 **所有** 設定。請傳送最新的 `settings` 並附上您的變更，絕不要只傳送部分物件。
 - `device.forget` / `device.rename`
 - `adapter.*`：
-  - `adapter.assign_winusb` 與 `adapter.restore_driver` 會顯示 UAC 提示。
+  - `adapter.assign_winusb`、`adapter.assign`、`adapter.restore_driver` 與 `adapter.repair` 會顯示 UAC 提示。
   - `adapter.probe` 與 `adapter.run_script` 是開發人員模式的晶片工具，會停止藍牙堆疊。
 - `app.quit`
 
 #### 僅供視窗使用的方法 {#window-only-methods}
 
-以下方法只供視窗本身的畫面使用，可能隨時變更，恕不另行通知：
+上面沒有列出的方法，都只供視窗本身的畫面使用，可能隨時變更，恕不另行通知。例如：
 
-- `stream.start_custom`
+- 其他 `stream.*` 與 `settings.*` 方法
 - 其他 `device.*` 方法（`device.import_windows_pairings` 會顯示 UAC 提示）
-- `audio.apps`、`audio.input_devices`、`audio.mixer` / `audio.mixer_set`
-- 上述兩者以外的 `diag.*`
-- `receiver.*` 與 `app.*`
+- 其他 `audio.*`、`diag.*` 與 `app.*` 方法
+- `auracast.*`、`outputs.*`、`measure.*`、`hid.*` 與 `receiver.*`
 
 包含參數與結果的完整清單，請參閱 `protocol.rs` 中的 `Method` enum。
 
 ## RFCOMM 轉送 {#rfcomm-passthrough}
 
 `welcome.features` 包含 `"rfcomm"` 時可用（2.0.2-beta.10 以上）。工具可以透過 KikuLink 既有的連結，存取耳機本身的 RFCOMM 服務（廠商控制 App 使用的電量、降噪、EQ 等）。Windows 本身看不到透過 KikuLink 連線的耳機。
+
+```mermaid
+sequenceDiagram
+    participant C as 用戶端
+    participant B as bluecaster-core
+    participant H as 耳機
+    C->>B: rfcomm.open (address, uuid)
+    B->>H: 開啟 RFCOMM 通道
+    B-->>C: channel_id, mtu
+    loop 通道開啟期間
+        C->>B: rfcomm.send (channel_id, data)
+        B->>H: 資料（每個訊框最多 mtu）
+        H-->>B: 資料
+        B-->>C: rfcomm_data (channel_id, data)
+    end
+    C->>B: rfcomm.close (channel_id)
+```
 
 ### 開啟通道 {#opening-a-channel}
 
@@ -251,7 +303,7 @@ sequenceDiagram
 - 即使排在其他開啟請求之後，回應也會在 20 秒內送達，因此請至少等待 25 秒。
 - 錯誤：`rfcomm.not_connected`、`rfcomm.service_not_found`、`rfcomm.service_reserved`、`rfcomm.open_failed`、`rfcomm.busy`。
 - 耳機與免持服務（`1108`、`1112`、`111E`、`111F`）不論使用哪種 UUID 形式，都會被拒絕並傳回 `rfcomm.service_reserved`。KikuLink 會將這些服務用於耳機麥克風。
-- RFCOMM 轉送需要傳統藍牙（A2DP）連線。對於透過 LE Audio 連線的裝置，`rfcomm.open` 一律傳回 `rfcomm.not_connected`。
+- RFCOMM 轉送需要傳統藍牙（A2DP）連線。對於透過 LE Audio 連線的裝置，`rfcomm.open` 一律傳回 `rfcomm.not_connected`。這類裝置請使用 [GATT 轉送](#gatt-passthrough)。
 - 許多耳機的控制服務只接受一個用戶端。用戶端一開啟通往耳機的通道，KikuLink 就會關閉自己的控制通道。用戶端的管道連線結束後，KikuLink 會重新開啟該通道。
 - 在用戶端控制耳機期間，KikuLink 會顯示耳機回報給該用戶端的噪音控制、等化器和多點連線設定。使用者無法在 KikuLink 中變更這些設定。
 
@@ -280,6 +332,56 @@ sequenceDiagram
 | `stopped` | 藍牙堆疊停止 |
 | `overflow` | 用戶端有超過 1 MiB 的已接收資料未讀取 |
 
+## GATT 轉送 {#gatt-passthrough}
+
+`welcome.features` 包含 `"gatt"` 時可用。RFCOMM 轉送適用於傳統藍牙裝置，GATT 轉送則為 LE 裝置提供相同的功能。工具可以透過 BlueCaster 既有的 LE 連結，存取耳機本身的 GATT 服務（例如 Qualcomm GAIA，`00001100-d102-11e1-9b23-00025b00a5a5`）。
+
+只有廠商服務可以轉送：128 位元 UUID，以及成員 UUID `FD00`-`FFFF`（例如 Fast Pair，`FE2C`）。Bluetooth SIG 的標準服務（小於 `FD00` 的 16 位元 UUID，例如 LE Audio、電量與裝置資訊）以及助聽器服務（`FDF0`）保留給 BlueCaster 使用。`gatt.open` 會拒絕這些服務，並傳回 `gatt.service_reserved`。如果 BlueCaster 本身的工具（例如 **開發者 > 工具 > GAIA**）當時正在使用某個廠商服務，該服務也會被拒絕。
+
+UUID 的寫法與 `rfcomm.open` 相同。核心在回應中一律使用完整的 128 位元小寫 UUID。
+
+### 尋找裝置及其服務 {#finding-the-device-and-its-services}
+
+`gatt.devices` → `GattDevice[]`：已連線到 BlueCaster 的 LE 裝置，每個裝置為 `{address, name, services}`。`services` 列出 `gatt.open` 接受的服務，以及各服務的特徵 `{uuid, properties}`。`properties` 可包含 `read`、`write`、`write_without_response`、`notify`、`indicate`。
+
+透過 LE Audio 連線的耳塞式耳機會顯示為兩個裝置，左右耳各一個。廠商服務可能只在其中一個裝置上，也可能兩個都有。
+
+### 開啟工作階段 {#opening-a-session}
+
+`gatt.open {address, service}` → `{session_id, characteristics}`
+
+- `address` 必須是已連線到 BlueCaster 的 LE 裝置（`gatt.devices`）。核心絕不會為此另外連線或配對（`gatt.not_connected`）。
+- 錯誤：`gatt.not_connected`、`gatt.service_not_found`、`gatt.service_reserved`。
+
+### 讀取、寫入與通知 {#reading-writing-and-notifications}
+
+`characteristic` 是工作階段的 `characteristics` 中某個特徵的 UUID。核心會等到裝置回應後，才回應各個請求。同一條連線的請求會依序執行。
+
+| 方法 | 參數 | 結果 |
+|:--|:--|:--|
+| `gatt.read` | `session_id`、`characteristic` | `{data}`，base64；較長的值也會完整讀取 |
+| `gatt.write` | `session_id`、`characteristic`、`data`（base64，最多 512 位元組）、`without_response`（bool，選用） | `null`。傳送 Write Request，裝置會回應。使用 `without_response` 時傳送 Write Command（最多為 ATT MTU - 3 位元組） |
+| `gatt.subscribe` | `session_id`、`characteristic` | `null`。開啟通知；如果特徵只支援 indication，則開啟 indication |
+| `gatt.close` | `session_id` | `null`。之後不會再收到 `gatt_closed` |
+
+- 通知會以 `gatt_notification` 事件 `{session_id, characteristic, data}` 送達，而且只會送到開啟該工作階段的連線。
+- 錯誤：`gatt.no_session`、`gatt.no_characteristic`、`gatt.failed`（裝置的 ATT 錯誤，例如 `0x03` 表示不允許寫入）、`gatt.timeout`（未及時收到回應：無法得知請求是否已完成）、`gatt.bad_request`。
+- 呼叫 `gatt.close` 後，裝置上的通知仍保持開啟，但核心不會再轉送這些通知。
+- 如果兩個用戶端開啟同一個服務，兩者都會收到該服務的所有通知。
+
+{: .warning }
+與 RFCOMM 相同，LE 連結也用來傳輸音訊。傳送大量資料時，請放慢速度。
+
+### 工作階段結束 {#end-of-a-session}
+
+管道連線結束時，工作階段也會結束。工作階段也可能以 `gatt_closed` 事件 `{session_id, reason}` 結束：
+
+| `reason` | 意義 |
+|:--|:--|
+| `disconnected` | 與裝置的 LE 連結中斷 |
+| `stopped` | 藍牙堆疊停止 |
+| `overflow` | 用戶端有超過 1 MiB 的通知未讀取 |
+
 ## 耳機按鈕 {#headphone-buttons}
 
 `welcome.features` 包含 `"media_button"` 時可用。耳機上的按鈕按下或放開時，每個用戶端都會收到 `media_button` 事件。不需要訂閱。
@@ -301,8 +403,7 @@ sequenceDiagram
 
 當 `welcome.features` 包含 `"tool_controls"` 時可以使用。每個方法只變更一項設定，因此工具不需要傳送整個設定檔。
 
-{: .warning }
-**在 KikuLink 3.1 之前為實驗性功能。** 方法名稱和參數仍可能依據意見回饋調整。如有不相容的變更，`"tool_controls"` 將替換為新的功能名稱，讓工具能判斷核心支援哪個版本。
+如果這些方法有不相容的變更，`"tool_controls"` 會換成新的功能名稱，讓工具能判斷核心支援哪個版本。
 
 ### 所有快速控制的共通規則 {#for-every-quick-control}
 
@@ -338,8 +439,7 @@ sequenceDiagram
 - **新欄位。** 核心會陸續在狀態與事件中加入新欄位。
   - 請忽略不認得的欄位，不要因此拒絕訊息。
   - 事件種類也會以同樣的方式增加：遇到不認得的 `kind` 時，請略過該事件。
-- **管道與 mutex 名稱**（upstream #193）：
-  - 管道為 `\\.\pipe\kikulink-<SID>`。請先嘗試 `kikulink-<SID>`，失敗時再改用 `a2dpwb-<SID>`。
+- **3.0.0 的更名**（[#193](https://github.com/ThemeHackers/kiku-link/issues/193)）：
   - 在 3.0.0 推出後至少 6 個月內，核心也會繼續以相同的通訊協定在 `\\.\pipe\a2dpwb-<SID>` 上接聽。移除前會先在發行說明中公告。
   - 核心的 mutex 為 `Local\KikuLink_Core`。同一期間內，核心也會繼續持有 `Local\A2DPWB_v2_Core`，兩者的移除會一併公告。
 
@@ -385,4 +485,21 @@ while True:
         break
 ```
 
-若要試用工具而不影響已安裝的 KikuLink，請設定 `KIKULINK_INSTANCE` 與 `KIKULINK_CONFIG_DIR` 後執行開發版本（請參閱 [建置](building)），並連線到開發版本的管道。
+在 Linux 與 macOS 上，請連線到 socket，而不是開啟管道。範例的其餘部分不變：
+
+```python
+import os, socket, sys
+
+runtime = os.environ.get("XDG_RUNTIME_DIR", "")
+if sys.platform == "darwin":
+    path = os.path.expanduser("~/Library/Application Support/KikuLink/run/core.sock")
+elif os.path.isabs(runtime):
+    path = os.path.join(runtime, "bluecaster", "core.sock")
+else:
+    path = os.path.expanduser("~/.config/bluecaster/run/core.sock")
+sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+sock.connect(path)
+pipe = sock.makefile("rwb", buffering=0)
+```
+
+若要試用工具而不影響已安裝的 KikuLink，請設定 `BLUECASTER_INSTANCE` 與 `BLUECASTER_CONFIG_DIR` 後執行開發版本（請參閱 [建置](building)），並連線到開發版本的管道或 socket。

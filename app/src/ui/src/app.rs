@@ -226,7 +226,7 @@ pub fn sync_ui_priority(priority: ipc::ProcessPriority, battery_eco_mode: bool) 
         ipc::ProcessPriority::BelowNormal => win_sys::process::PriorityClass::BelowNormal,
         ipc::ProcessPriority::Normal => win_sys::process::PriorityClass::Normal,
         ipc::ProcessPriority::AboveNormal => win_sys::process::PriorityClass::AboveNormal,
-        ipc::ProcessPriority::High => win_sys::process::PriorityClass::High,
+        ipc::ProcessPriority::High | ipc::ProcessPriority::Realtime => win_sys::process::PriorityClass::High,
     };
     match win_sys::process::set_current_priority(class) {
         Ok(()) => *UI_PRIORITY.lock().unwrap_or_else(|e| e.into_inner()) = Some(eff),
@@ -277,6 +277,9 @@ fn follow_settings(core: &Entity<Core>, cx: &mut App) {
             language = new_language;
             if i18n::set_language(&language) {
                 cx.refresh_windows();
+                if crate::host::offers(cx).menu_bar {
+                    crate::app_menu::set(cx);
+                }
             }
         }
         if next != appearance {

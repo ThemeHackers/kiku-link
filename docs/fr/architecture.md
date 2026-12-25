@@ -16,7 +16,7 @@ nav_order: 4
 
 ---
 
-## Vue d'ensemble
+## Vue d'ensemble {#overview}
 
 KikuLink apporte à Windows des codecs Bluetooth de haute qualité, sans pilote noyau.
 
@@ -24,11 +24,11 @@ KikuLink apporte à Windows des codecs Bluetooth de haute qualité, sans pilote 
 - **Pile Bluetooth de Windows** : ne prend en charge que SBC, l'aptX classique et AAC (Windows 11 uniquement) pour A2DP. KikuLink ajoute les autres.
 - **Transport** : **BTstack + WinUSB**. Tout s'exécute en mode utilisateur, sans signature de pilote.
   - Un pilote KikuLink pour les adaptateurs est en cours de développement, comme option expérimentale du mode développeur. Consultez la [note pour les développeurs](../driver-method-dev).
-- **Langage** : KikuLink 2.0 est écrit en Rust.
+- **Langage** : KikuLink est écrit en Rust depuis la version 2.0.
   - Les bibliothèques C qui ne peuvent pas être remplacées (BTstack et les encodeurs des codecs) sont compilées depuis les sources et appelées via de petites crates FFI.
   - Tout le reste est en Rust, y compris l'encodeur SBC.
 
-## Processus
+## Processus {#processes}
 
 KikuLink s'exécute sous la forme de trois programmes au plus :
 
@@ -44,6 +44,9 @@ config:
   flowchart:
     wrappingWidth: 480
     rankSpacing: 30
+    subGraphTitleMargin:
+      top: 4
+      bottom: 16
 ---
 flowchart TB
     ui["kikulink.exe :<br>fenêtre et volet de la<br>zone de notification<br>(GPUI)"]
@@ -51,19 +54,21 @@ flowchart TB
     subgraph core["kikulink-core.exe"]
         ctl["Menu de la zone de notification /<br>serveur IPC / CLI (--cli)"] --> svc["Service du cœur :<br>machine à états de la connexion,<br>choix du codec, profils,<br>reconnexion"]
         svc --> cap["Capture WASAPI"]
-        cap -- PCM --> enc["Pipeline d'encodage :<br>LDAC / famille aptX / LHDC V5 /<br>Opus / AAC / SBC"]
-        enc --> bt["BTstack :<br>HCI / L2CAP / AVDTP /<br>A2DP / AVRCP"]
+        cap -- PCM --> enc["Pipeline d'encodage"]
+        enc --> bt["BTstack"]
     end
     ui <-->|"canal nommé<br>par utilisateur"| ctl
     src --> cap
     bt -->|"WinUSB (nusb)"| usb["Adaptateur Bluetooth USB<br>(pilote WinUSB)"]
     usb -. Bluetooth .-> hp["Casque / enceintes"]
-    usb -.-|SetupAPI| drv["kikulink-driver.exe (élevé) :<br>attribuer / restaurer WinUSB,<br>lire les clés de liaison de Windows"]
+    svc -->|UAC| drv["kikulink-driver.exe (élevé) :<br>attribuer / restaurer WinUSB,<br>lire les clés de liaison de Windows"]
+    drv -->|SetupAPI| usb
 ```
 
 - **Le cœur n'est pas un service Windows.**
   - Le cœur s'exécute comme un processus ordinaire de l'utilisateur connecté, car le bouclage WASAPI capture l'audio de la session de cet utilisateur.
   - Un mutex par session limite le cœur à une seule instance. Relancer le cœur ouvre la fenêtre.
+  - Seule exception : le [service BlueCaster](integration#the-service-pipe), un prototype du mode développeur pour les claviers et souris Bluetooth sur l'écran de connexion. Le service exécute le cœur, et un agent dans la session de l'utilisateur capture et lit l'audio.
 - **La zone de notification appartient au cœur.**
   - Le menu du clic droit sur l'icône (ouvrir, les 10 premiers appareils, déconnecter, quitter) s'ouvre immédiatement, sans démarrer la fenêtre.
   - Un clic gauche ouvre le volet ou la fenêtre principale, selon les Paramètres.
@@ -71,9 +76,13 @@ flowchart TB
   - La fenêtre reçoit un instantané de l'état du cœur, puis chaque modification.
   - La fermeture de la fenêtre, ou son plantage, n'arrête pas l'audio.
   - Fermer la fenêtre ne fait que la masquer : la rouvrir depuis la zone de notification est donc instantané.
+- **Sous Linux et macOS, il n'y a encore ni fenêtre ni icône de zone de notification.**
+  - Sans `--cli`, `kikulink-core` reste en cours d'exécution, et d'autres programmes le contrôlent par son socket.
+  - Un seul cœur peut détenir le socket. Si vous démarrez un second cœur, il signale que KikuLink est déjà en cours d'exécution.
+  - `kikulink-core --quit`, Ctrl+C et `SIGTERM` arrêtent le flux, libèrent l'adaptateur et suppriment le socket.
 - **La ligne de commande utilise le même cœur.** `kikulink-core.exe --cli` exécute le cœur sans zone de notification ni IPC. Le test avec l'émulateur utilise ce mode.
 
-## Transport : BTstack + WinUSB
+## Transport : BTstack + WinUSB {#transport-btstack--winusb}
 
 KikuLink contourne entièrement la pile Bluetooth de Windows et communique directement avec un adaptateur Bluetooth USB.
 
@@ -94,11 +103,6 @@ KikuLink contourne entièrement la pile Bluetooth de Windows et communique direc
 **Fonctionnement** :
 1. L'utilisateur attribue WinUSB à un adaptateur Bluetooth USB, dans l'application (**Adaptateur > Remplacer par le pilote WinUSB**, voir [Attribution du pilote](#driver-assignment)) ou avec Zadig
 2. La crate `hci-transport` ouvre l'adaptateur via WinUSB avec `nusb` et le connecte à BTstack comme transport HCI
-3. BTstack envoie des commandes HCI pour initialiser le contrôleur Bluetooth
-4. Pour les adaptateurs Realtek, Intel et Broadcom, KikuLink envoie le firmware si nécessaire
-5. BTstack établit une connexion ACL et ouvre des canaux L2CAP (PSM 0x0019)
-6. La signalisation AVDTP découvre les SEP distants et négocie les codecs
-7. L'audio encodé est envoyé sous forme de paquets média AVDTP sur L2CAP
 
 ```mermaid
 sequenceDiagram
@@ -106,7 +110,7 @@ sequenceDiagram
     participant Ad as Adaptateur USB
     participant Sink as Casque
     App->>Ad: Ouverture via WinUSB,<br>reset / init HCI
-    opt Realtek, Intel, Broadcom
+    opt L'adaptateur a besoin d'un firmware
         App->>Ad: Envoi du firmware
     end
     App->>Sink: Connexion ACL
@@ -120,7 +124,7 @@ sequenceDiagram
     end
 ```
 
-### Étapes de récupération USB
+### Étapes de récupération USB {#usb-recovery-steps}
 
 Le transport USB conserve les étapes de récupération dont les vrais adaptateurs avaient besoin en v1. La session suivante trouve ainsi un contrôleur au repos :
 
@@ -129,40 +133,155 @@ Le transport USB conserve les étapes de récupération dont les vrais adaptateu
 - Applique un délai d'expiration aux commandes HCI
 - Envoie HCI Reset à la fermeture de l'adaptateur, sauf à un contrôleur encore dans son bootloader
 
-## Structure des crates
+### La pile propre à BlueCaster sur USB {#bluecasters-own-stack-on-usb}
 
-Le code forme un seul workspace Cargo (`Cargo.toml` à la racine du dépôt) en cinq couches.
+La pile propre à BlueCaster (`bt-stack-host`) utilise le même transport USB. C'est la seule pile disponible hors de Windows. Sous Windows, la variable d'environnement `BLUECASTER_STACK=rust` sélectionne cette pile pour le développement.
 
-- Chaque couche ne dépend que des couches inférieures.
-- **Bibliothèques** : `app/src/crates/`.
-- **Programmes** : `app/src/core`, `app/src/ui` et `app/src/driver`.
-- La crate `aptx-adaptive`, intégrée au dépôt, est une dépendance par chemin de `codec` et reste hors du workspace.
+- **Linux** : Le transport reprend l'adaptateur au pilote Bluetooth du noyau via usbfs, et rend l'adaptateur à ce pilote à la fermeture. Le micro du casque utilise des transferts isochrones. La copie de `nusb` incluse dans BlueCaster en ajoute la prise en charge.
+- **Firmware** : `bt-stack` exécute les chargeurs de puce de `bt-chips` avant de configurer le contrôleur. `realtek_common` couvre la plupart des puces Realtek (RTL8761B et autres). `bt-stack` refuse les puces Realtek qui n'ont pas de chargeur.
+- **Ordre des paquets** : Les événements et les données ACL arrivent sur des endpoints USB différents. Ils peuvent donc arriver dans le désordre. `bt-engine` retient les données d'une nouvelle liaison jusqu'à l'arrivée de l'événement qui annonce cette liaison.
+- **LE Audio** : `bt-stack-host` prend aussi en charge la lecture en LE Audio, les diffusions Auracast et les appareils auditifs (ASHA). Pour l'instant, cette partie n'a fonctionné qu'avec l'émulateur. `bt-engine` reconnaît les données ISO reçues sur le pipe bulk au handle de leur flux.
+
+### La pile propre à BlueCaster via le pilote Bluetooth du noyau (Linux) {#bluecasters-own-stack-over-the-kernels-bluetooth-driver-linux}
+
+Sur ce chemin, le pilote Bluetooth du noyau garde l'adaptateur et charge son firmware. BlueCaster échange des paquets HCI avec le contrôleur par un socket HCI brut en mode canal utilisateur. Ce mode donne à un seul programme l'usage exclusif du contrôleur.
+
+- **Programme d'aide** : L'ouverture du canal exige `CAP_NET_ADMIN`. Seul `bluecaster-hci-open` possède cette capacité. Le cœur démarre le programme d'aide avec une extrémité d'une paire de sockets comme entrée standard. Le programme d'aide éteint le contrôleur, ouvre le canal, abandonne la capacité, transmet le socket au cœur, puis se termine. `hci-open-proto` définit les arguments du programme d'aide et ses réponses au cœur.
+- **Firmware** : `bt-stack` n'exécute pas les chargeurs de puce. Les puces Realtek fonctionnent donc aussi.
+- **Paquets** : Chaque lecture et chaque écriture transporte un paquet entier. Le socket refuse les paquets ACL de plus de 1023 octets de données. `bt-engine` maintient donc les paquets sous cette limite.
+- **Non pris en charge** : Les liaisons vocales. Le noyau accepte les paquets, mais ne les envoie pas à l'adaptateur.
+- **Restitution** : À la fermeture du socket, même après un plantage, le noyau rend le contrôleur au système, éteint. Lors d'une sortie normale, BlueCaster réinitialise d'abord le contrôleur. Après un plantage, les casques connectés restent connectés jusqu'à ce que le contrôleur soit rallumé.
+
+`tools/emu/hci_socket_test.py` teste ce chemin avec un adaptateur USB virtuel dans le noyau.
+
+### Choix entre les deux chemins (Linux) {#choosing-between-the-two-paths-linux}
+
+Dans `bluecaster-core`, `adapter_way` répertorie chaque adaptateur physique une seule fois et décide comment l'ouvrir. L'ID d'instance permet de rapprocher un contrôleur du noyau de son périphérique USB. Un contrôleur intégré qui n'est pas relié en USB ne peut utiliser que le pilote du noyau.
+
+- **Automatique** : BlueCaster ouvre l'adaptateur directement s'il a accès au périphérique USB et sait mettre la puce en route. Sinon, BlueCaster passe par le pilote du noyau.
+- **Imposé** : Le paramètre `adapter_way` (`direct` ou `system`) ou l'option `--adapter-way` impose un chemin. `--hci-socket hci0` ignore ce choix et ouvre ce contrôleur par le pilote du noyau.
+- **Aucun chemin utilisable** : La liste des adaptateurs en affiche la raison, et le démarrage d'un flux échoue avec le même message.
+- **Rebranchement** : BlueCaster refait ce choix à chaque démarrage de la pile. L'adaptateur est mémorisé par son ID d'instance, car le noyau peut attribuer un autre numéro au contrôleur.
+- **Échec du chargement du firmware** : BlueCaster vérifie la présence des fichiers de firmware avant de choisir un chemin. Si le chargement échoue ensuite, BlueCaster ne passe pas à l'autre chemin.
+
+## Structure des crates {#crate-structure}
+
+Le code forme un seul workspace Cargo (`Cargo.toml` à la racine du dépôt).
+
+- **Bibliothèques** : `crates/<layer>/<crate>`, un dossier par couche.
+- **Programmes** : `app/src/core`, `app/src/ui`, `app/src/driver` et `app/src/hci-open`.
+- La crate `aptx-adaptive`, intégrée au dépôt, est une dépendance par chemin de `codec-aptx-adaptive` et reste hors du workspace.
 - Seules les crates `*-sys` et `win-sys` peuvent contenir du code `unsafe`. Toutes les autres crates ont `#![forbid(unsafe_code)]`.
 
-| Couche | Crate | Rôle |
-|:------|:------|:-----|
-| 1. FFI | `btstack-sys` | Compile BTstack avec `cc` (MSVC), déclarations FFI écrites à la main et enveloppes sûres, `btstack_config.h`. BTstack ne peut être appelé que sur le thread de sa boucle d'exécution : le jeton `Stack`, `!Send`, l'impose |
-| 1. FFI | `ldac-sys`, `openaptx-sys`, `fdkaac-sys`, `lhdcv5-sys`, `opus-sys`, `lc3-sys` | Compilent les encodeurs C et les exposent ; une crate par bibliothèque, pour que chaque licence reste séparée |
-| 1. FFI | `win-sys` | API Win32 sans bibliothèque Rust : MMCSS, le périphérique audio par défaut (IPolicyConfig), l'API WLAN (AFH), les notifications d'alimentation, la clé Run, les touches multimédias, la DACL du canal nommé, l'élévation, l'attribution du pilote WinUSB (SetupAPI) et le Bluetooth propre à Windows (ses radios, ses appareils associés et ses clés de liaison) |
-| 2. Composants | `hci-transport` | HCI sur USB (« H2 ») avec `nusb`, et H4 sur TCP vers un contrôleur virtuel (`tools/emu`) |
-| 2. Composants | `aptx-adaptive` | L'encodeur aptX Adaptive en Rust (intégré au dépôt depuis AKS-Logic/aptx-adaptive-linux, MIT) |
-| 2. Composants | `codec` | Le trait `Encoder`, l'encodeur SBC (portage en Rust de celui de Bluedroid), les enveloppes sûres des encodeurs C, l'analyse des Codec Information et le choix du codec |
-| 2. Composants | `audio-capture` | Capture WASAPI (crate `wasapi`) : bouclage système, périphérique virtuel, une application (bouclage de processus) ; listes des périphériques et des applications, signal de test, volume par application (Mélangeur de volume) |
-| 2. Composants | `pcm-link` | PCM entre deux processus : un anneau sans verrou en mémoire partagée et un événement de réveil |
-| 2. Composants | `voice-link` | Le son du micro du casque (mode développeur) : PCM mono joué sur le périphérique de sortie choisi (WASAPI), la capture mixée en mono pour le sens montant et les codecs vocaux CVSD / mSBC / LC3-SWB sur les charges SCO |
-| 2. Composants | `le-audio` | LE Audio : la logique sans BTstack ni Windows (assigned numbers, LTV, PDU PACS / ASCS, préréglages, modèles CSIP / VCP / MCP / CCP) |
-| 3. Moteur | `session-host` | Exécute le travail lié à la session (listes de périphériques, capture, lecture) derrière une seule façade, `SessionHost`, soit dans le processus du cœur, soit dans l'agent de session (`--session-agent`) via un canal nommé |
-| 3. Moteur | `bt-host` | Exécute BTstack sur son propre thread, piloté par des commandes et des événements typés : GAP, A2DP Source, AVRCP, SDP, canaux RFCOMM pour le relais (`rfcomm.*`), clés de liaison, services SDP d'un appareil, AFH, chargement du firmware et chargeurs de puce (`bringup`), sonde de puce et scripts de puce, capture HCI (`.pklg`), LE Audio (`le/`) |
-| 3. Moteur | `pipeline` | Anneaux PCM, conversion de format, downmix, encodage, charges utiles média, cadencement, ABR |
-| 4. Cœur | `kikulink-core` (répertoire `core`) | La machine à états, les reconnexions, la veille / reprise, les profils, les paramètres et la migration depuis la v1, la synchro du volume, la coupure de la sortie, la recherche de mises à jour, le téléchargement du firmware Realtek, le client du test avec récepteur, les statistiques, les protocoles des fabricants (`vendor/`) |
-| 4. Cœur | `ipc` | Les types du protocole partagés par le cœur et la fenêtre (serde ; types TypeScript générés avec `ts-rs`) et le découpage en trames sur le canal nommé |
-| 4. Cœur | `ui-model` | La logique de la fenêtre sans la fenêtre : l'état du cœur tel que la fenêtre le voit, les traductions, la mise en forme et les règles des écrans. Un simple `cargo test` couvre l'ensemble |
-| 4. Cœur | `ui-host` | Le travail du processus de la fenêtre hors interface : la connexion au cœur, les mises à jour depuis l'application (signatures vérifiées avec `minisign-verify`), le module complémentaire de service, la gestion de l'instance unique et le journal |
-| 5. Programmes | `kikulink-core-exe` (`app/src/core`) | `kikulink-core.exe` : cœur, zone de notification (`tray-icon` sur une boucle d'événements `tao`), serveur IPC, `--cli` |
-| 5. Programmes | `kikulink-ui` (`app/src/ui`) | `kikulink.exe` : les écrans, les contrôles et le thème, construits sur GPUI (`gpui-kit`), et la fenêtre du volet de la zone de notification |
-| 5. Programmes | `kikulink-driver` (`app/src/driver`) | `kikulink-driver.exe` : le programme d'aide exécuté avec élévation |
+Le son traverse les couches dans cet ordre : audio → codecs → processing → profiles → stack → transport. Aujourd'hui, `cargo tree` confirme ces règles :
 
-## Trajet audio et threads
+- Les crates de transport ne dépendent pas de la pile (`btstack-sys`, `bt-host`).
+- Les crates de processing ne dépendent pas non plus de la pile.
+- `vendor-control` ne dépend pas non plus de la pile. Il ne communique avec un appareil connecté qu'à travers les traits de `link-api`, que les deux piles implémentent.
+- `bluecaster-core` n'appelle lui aussi la pile en cours d'exécution qu'à travers `bt-api`. `bt-config` contient la configuration avec laquelle une pile démarre. Seul `stack.rs` nomme une pile : `bt-host` sous Windows, ou `bt-stack-host`, la pile propre à BlueCaster. Les fichiers de clés viennent de `bt-store` et la capture HCI de `bt-hci`.
+- La pile ne dépend d'aucun encodeur et ne connaît aucun codec. Une pile reçoit ses stream endpoints et chaque configuration par `bt-api`, sous forme d'informations de codec brutes, et transmet de la même façon les capacités d'un appareil.
+- La pile ne dépend d'aucune crate qui appelle le système d'exploitation, même indirectement. Au démarrage, le cœur fournit à la pile son transport sous la forme du trait `TransportSource` de `bt-hci`.
+
+Les flèches pleines vont d'une crate vers les crates qu'elle utilise.
+
+```mermaid
+flowchart LR
+    core["bluecaster-core"] --> api["bt-api / link-api<br>(traits)"]
+    vendor["vendor-control"] --> api
+    host["bt-host<br>(BTstack)"] -.->|"implémente"| api
+    own["bt-stack-host<br>(pile propre)"] -.->|"implémente"| api
+    own --> run["bt-stack"]
+    run --> eng["bt-engine"] --> proto["bt-proto"]
+    host --> mq["media-queue"]
+    run --> mq
+    pipe["pipeline"] --> mq
+    host --> hci["bt-hci<br>(TransportSource)"]
+    run --> hci
+    usb["hci-transport"] -.->|"implémente"| hci
+```
+
+D'autres dépendances ne suivent pas encore cet ordre. Par exemple, `auracast` utilise `bt-api`, de `stack`.
+
+Le code qui appelle le système d'exploitation reste dans la couche dont il relève :
+
+- la couche platform
+- les crates de périphériques de la couche audio (`audio-capture`, `audio-render`, `audio-devices`)
+- `pcm-link`, la mémoire que deux processus partagent pour l'audio
+- `hci-transport`, la connexion à l'adaptateur
+- `input-helper`, qui transmet à Windows les saisies du clavier et de la souris
+- les programmes de `app/src`, et `ui-host`, qui fait partie du programme de la fenêtre
+
+Les autres crates obtiennent ce dont elles ont besoin du système d'exploitation par un hook ou un trait. Une crate chargée de cette partie du système en fournit l'implémentation. Au démarrage, `bluecaster-core.exe` transmet au cœur une implémentation de `os-api`, avec laquelle le cœur installe la plupart des hooks (`os_hooks`).
+
+`python tools/check_layers.py` vérifie ces règles, y compris dans la CI. Le script indique chaque exception et sa raison.
+
+| Dossier | Crate | Rôle |
+|:--|:--|:--|
+| `crates/audio` | `audio-capture` | Capture WASAPI (crate `wasapi`) : bouclage système, périphérique virtuel, une application (bouclage de processus) ; sous Linux, capture PipeWire (crate `pipewire`) : périphérique de sortie par défaut, périphérique de sortie propre à BlueCaster ; liste des applications, signal de test, réouverture d'une source qui s'est arrêtée (`supervise`) |
+| `crates/audio` | `audio-render` | Lecture sous Windows : le micro du casque et la musique de l'outil récepteur A2DP sur un périphérique de sortie (WASAPI), fichiers WAV, signaux de test sur une deuxième sortie |
+| `crates/audio` | `audio-devices` | Les périphériques audio du système : listes des périphériques, périphérique par défaut, volume de sortie, volume par application (Mélangeur de volume, Windows uniquement) |
+| `crates/audio` | `audio-driver-proto` | Les messages entre l'application et le pilote audio virtuel de BlueCaster |
+| `crates/audio` | `pcm-link` | PCM entre deux processus : un anneau sans verrou en mémoire partagée et un événement de réveil |
+| `crates/audio` | `resample` | Convertit la fréquence d'échantillonnage du son en continu sur les systèmes dont l'API audio ne le fait pas. La conversion est à bande limitée et peut s'exécuter sans risque dans un callback audio |
+| `crates/audio` | `test-signal` | Signaux de test pour les mesures (tonalité, balayage, bruit, clics) et leurs fichiers WAV |
+| `crates/codecs` | `ldac-sys`, `openaptx-sys`, `fdkaac-sys`, `lhdcv5-sys`, `opus-sys`, `ssc-sys`, `lc3-sys` | Compilent les encodeurs C et les exposent ; une crate par bibliothèque, pour que chaque licence reste séparée |
+| `crates/codecs` | `sbc-voice-sys` | Compile les codecs fournis avec BTstack, à part de la pile : le décodeur SBC, l'encodeur et le décodeur mSBC, le masquage des paquets CVSD perdus |
+| `crates/codecs` | `a2dp-caps` | Les codecs A2DP et les types de leur négociation, sans encodeur : la table des codecs (`CodecKind`), le format des Codec Information de SBC et AAC, le trait `Negotiate` avec l'`Offer` qu'il lit, la configuration, les réglages du mode développeur |
+| `crates/codecs` | `codec-api` | Le contrat des encodeurs : le trait `Encoder` avec ses types de configuration et d'erreur, et le trait `Codec` des descripteurs ; rien de propre à un seul codec |
+| `crates/codecs` | `codec-sbc`, `codec-aac`, `codec-aptx`, `codec-aptx-adaptive`, `codec-ldac`, `codec-lhdcv5`, `codec-opus`, `codec-ssc`, `codec-lc3`, `codec-g722` | Une crate par famille de codecs : son encodeur et, pour une famille A2DP, aussi le code qui lit ses Codec Information (toujours inclus) et les descripteurs de ses codecs (`Codec`). L'encodeur SBC est un portage en Rust de celui de Bluedroid, aussi pour SBC XQ et FastStream ; G.722 est écrit en Rust ; les autres encodeurs sont des enveloppes sûres |
+| `crates/codecs` | `codec` | Le registre : fournit la négociation et le descripteur de chaque codec (`codec::negotiation`, `codec::descriptor`), crée son encodeur, garde ce qu'un appareil propose (`codec::caps::RemoteCaps`) et choisit le codec. Chaque famille de codecs a une feature qui inclut son encodeur. Sans cette feature, BlueCaster reconnaît toujours le codec dans ce que propose un appareil, mais ne l'utilise jamais |
+| `crates/codecs` | `aptx-adaptive` | L'encodeur aptX Adaptive en Rust (intégré au dépôt depuis AKS-Logic/aptx-adaptive-linux, MIT) |
+| `crates/codecs` | `le-game-codec` | Mode jeu : le codec de jeu des dongles LE Audio pour le jeu, avec un encodeur et un décodeur |
+| `crates/codecs` | `a2dp-sink` | La partie réception de l'outil récepteur A2DP : dépaquette et décode ce qu'envoie une source |
+| `crates/processing` | `pipeline` | Anneaux PCM, conversion de format, downmix, encodage, charges utiles média, cadencement, ABR |
+| `crates/processing` | `media-queue` | Transmet le son encodé des threads d'encodage à la pile : l'anneau des paquets média, les files de SDU LE Audio, les statistiques de la liaison |
+| `crates/processing` | `le-stream` | Ce que partagent les threads d'encodage et le code LE Audio : la configuration d'un flux (canaux, codec et timing) et la file du son encodé entre les deux |
+| `crates/processing` | `multi-output` | Envoie une capture vers plusieurs sorties : les délais qui gardent les sorties synchronisées, une paire avec une sortie par oreille, le partage du débit |
+| `crates/processing` | `chain-api` | Le contrat des modules de traitement audio : un trait pour le traitement spatial avant la répartition de l'audio entre les sorties, un autre pour le traitement d'une seule sortie, et un moyen de changer les réglages pendant la lecture |
+| `crates/processing` | `spatial-matrix` | Le mélangeur matriciel (mode développeur), premier module spatial : mélange les canaux de la source pour chaque sortie et applique le retard, la polarité, l'égaliseur et le crossover de cette sortie |
+| `crates/processing` | `dsp`, `speaker-layout` | Égaliseur, noise gate et limiteur ; le haut-parleur de chaque canal et le mixage en stéréo |
+| `crates/profiles` | `le-audio` | LE Audio : la logique sans BTstack ni Windows (assigned numbers, LTV, PDU PACS / ASCS, préréglages, modèles CSIP / VCP / MCP / CCP) |
+| `crates/profiles` | `auracast` | Diffusions Auracast : la configuration et le volume d'une diffusion, le 5.1 envoyé par deux adaptateurs, l'assistant qui demande aux récepteurs de lire la diffusion |
+| `crates/profiles` | `voice-link` | Le son du micro du casque (mode développeur) : la capture mixée en mono pour le sens montant et les codecs vocaux CVSD / mSBC / LC3-SWB sur les charges SCO. `audio-render` joue le micro sur le périphérique de sortie choisi |
+| `crates/profiles` | `lan-audio` | Liaison audio entre PC : du PCM d'un PC à un autre sur le réseau local, appairé et chiffré |
+| `crates/profiles` | `hid-types`, `hid-input`, `input-helper` | Claviers et souris : les rapports HID sont décodés en événements de touche et de souris. Un processus d'aide dans la session de l'utilisateur les transmet à Windows. `hid-types` contient les types d'entrée que `bt-api` utilise |
+| `crates/profiles` | `link-api` | Comment le code situé au-dessus de la pile communique avec un appareil connecté : un trait chacun pour RFCOMM, L2CAP, GATT et SDP, et leurs types de données. `bt-api` contient aussi tout cela |
+| `crates/profiles` | `vendor-control` | Les protocoles de contrôle propres aux fabricants de casques (contrôle du bruit, égaliseur, multipoint, batterie, réglages du codec) sur RFCOMM, L2CAP classique et GATT |
+| `crates/stack` | `btstack-sys` | Compile BTstack avec `cc` (MSVC), déclarations FFI écrites à la main et enveloppes sûres, `btstack_config.h`. BTstack ne peut être appelé que sur le thread de sa boucle d'exécution : le jeton `Stack`, `!Send`, l'impose |
+| `crates/stack` | `bt-host` | Exécute BTstack sur son propre thread, piloté par des commandes et des événements typés : GAP, A2DP Source, AVRCP, SDP, canaux RFCOMM pour le relais (`rfcomm.*`), services SDP d'un appareil, AFH, exécution des chargeurs de puce, de la sonde de puce et des scripts de puce de `bt-chips`, LE Audio (`le/`) |
+| `crates/stack` | `bt-config` | Ce qui sert à démarrer une pile, sans la pile : `HostConfig`, le nom de l'adaptateur, la politique de canaux AFH, le délai d'abandon des paquets média |
+| `crates/stack` | `bt-api` | L'API indépendante de la pile pour le code situé au-dessus : un trait par rôle (le flux A2DP, le volume et les boutons, la liaison vocale, LE Audio, les diffusions, les appareils auditifs, les claviers et souris, l'appairage, la recherche d'appareils, RFCOMM, L2CAP, GATT, SDP), leurs types de données, et les stream endpoints A2DP sous forme d'informations de codec brutes. `bt-host` (`BtHost`) et `bt-stack-host` (`StackHost`) implémentent ces traits |
+| `crates/stack` | `bt-store` | Les fichiers d'appairage : clés de liaison, liaisons LE, clés LE reprises de Windows, ensembles coordonnés, cache GATT et descripteurs HID. La pile les utilise pendant qu'elle fonctionne, et le cœur les modifie lorsque la pile est arrêtée |
+| `crates/stack` | `bt-stack-host` | La pile propre à BlueCaster derrière `bt-api` : la politique de connexion, les clés de liaison, les événements et les lignes du journal. Les claviers et souris ne sont pas encore implémentés (`src/missing`) |
+| `crates/stack` | `bt-stack` | Exécute `bt-engine` sur son propre thread, avec le transport, la capture HCI, les minuteurs et la file média. Exécute d'abord les chargeurs de puce de `bt-chips` |
+| `crates/stack` | `bt-engine` | Les machines à états de la pile propre à BlueCaster, sans E/S, ni threads, ni horloge : HCI, liaisons ACL, L2CAP, SDP, source AVDTP, AVRCP, RFCOMM, HFP, et LE avec un client GATT, l'appairage et les flux ISO |
+| `crates/stack` | `bt-proto` | Encode et analyse les paquets Bluetooth pour `bt-engine` : HCI, L2CAP, SDP, AVDTP, AVRCP, RFCOMM, HFP, ATT, SMP, RTP. Ne conserve aucun état |
+| `crates/transport` | `bt-hci` | Le contrat entre la pile et ses transports HCI : les paquets, les requêtes de contrôle USB, le retour vers la pile ; la capture HCI (`.pklg`) |
+| `crates/transport` | `hci-transport` | HCI sur USB (« H2 ») avec `nusb` (WinUSB, IOKit sous macOS, usbfs sous Linux) ou via le pilote Windows propre à BlueCaster, H4 sur TCP vers un contrôleur virtuel (`tools/emu`) et, sous Linux, HCI sur le socket brut qu'ouvre `bluecaster-hci-open` |
+| `crates/transport` | `bt-chips` | La mise en route du contrôleur avant l'initialisation HCI : les chargeurs de puce (`bringup`), la recherche du firmware, la sonde de puce et les scripts de puce, la détection des puces |
+| `crates/transport` | `hci-socket-sys` | Les appels système Linux qui reprennent un contrôleur au pilote Bluetooth du noyau : ouvrir le socket, éteindre le contrôleur, lier le socket. Seul `bluecaster-hci-open` l'utilise |
+| `crates/transport` | `hci-open-proto` | Les arguments que le cœur passe à `bluecaster-hci-open`, et les réponses du programme d'aide |
+| `crates/transport` | `driver-proto` | Les messages entre l'application et le pilote USB propre à BlueCaster |
+| `crates/transport` | `driver-logic` | Ce que le pilote USB propre à BlueCaster décide sans appeler Windows, afin de pouvoir le tester sans le kit de développement de pilotes. Seul le pilote l'utilise |
+| `crates/transport` | `driver-info` | Ce que Windows sait d'un adaptateur USB et de son pilote, sous forme de simples données : le périphérique avec ses identifiants et son état, les INF des paquets de pilotes, les paquets générés par un outil comme Zadig, le pilote installé. `win-sys` lit ces données ; `bt-chips` et le cœur les exploitent |
+| `crates/platform` | `win-sys` | API Win32 sans bibliothèque Rust : MMCSS, le périphérique audio par défaut (IPolicyConfig), l'API WLAN (AFH), les notifications d'alimentation, la clé Run, les touches multimédias, la DACL du canal nommé, l'élévation, l'attribution du pilote WinUSB (SetupAPI) et le Bluetooth propre à Windows (ses radios, ses appareils associés et ses clés de liaison) |
+| `crates/platform` | `mac-sys` | API macOS sans bibliothèque Rust sûre : l'ordonnancement des threads audio, le mode de connexion d'un périphérique audio, son volume, le périphérique par défaut, les notifications de changement de périphériques, l'horloge partagée, la veille et la reprise, la source d'alimentation, la version de macOS, ainsi que le temps processeur et les threads du processus. Vide sur les autres systèmes |
+| `crates/platform` | `os-api` | Ce dont le cœur a besoin de la part du système d'exploitation, avec un trait par rôle (fichiers chiffrés, adaptateurs USB, Bluetooth de Windows, Wi-Fi, alimentation, informations système, processus, saisie, noms), et les types de données associés |
+| `crates/platform` | `os-host` | Implémente les traits de `os-api` : avec `win-sys` sous Windows, avec `mac-sys` sous macOS, et avec le noyau et D-Bus sous Linux |
+| `crates/platform` | `ipc` | Les types du protocole partagés par le cœur et la fenêtre (serde ; types TypeScript générés avec `ts-rs`), le découpage des messages en trames, et le socket de domaine Unix pour Linux et macOS |
+| `crates/platform` | `service-trust` | Interroge Windows sur le service BlueCaster et vérifie qu'un canal appartient bien au service |
+| `crates/platform` | `session-host` | Exécute le travail lié à la session (listes de périphériques, capture, lecture) derrière une seule façade, `SessionHost`, soit dans le processus du cœur, soit dans l'agent de session (`--session-agent`) via un canal nommé |
+| `crates/platform` | `extern-version` | Vérifie à la compilation que chaque bibliothèque de `extern/` est au commit indiqué dans `extern/versions.txt` |
+| `crates/app` | `bluecaster-core` (répertoire `core`) | La machine à états, les reconnexions, la veille / reprise, les profils, les paramètres et la migration depuis la v1, la synchro du volume, la coupure de la sortie, la recherche de mises à jour, le téléchargement du firmware Realtek, le client du test avec récepteur, les statistiques |
+| `crates/app` | `ui-model` | La logique de la fenêtre sans la fenêtre : l'état du cœur tel que la fenêtre le voit, les traductions, la mise en forme et les règles des écrans. Un simple `cargo test` couvre l'ensemble |
+| `crates/app` | `ui-host` | Le travail du processus de la fenêtre hors interface : la connexion au cœur, les mises à jour depuis l'application (signatures vérifiées avec `minisign-verify`), le module complémentaire de service, la gestion de l'instance unique et le journal. Hors de Windows, seuls la connexion, la gestion de l'instance unique et le journal fonctionnent |
+| `crates/vendored` | `nusb`, `gpui-pre-windows`, `accesskit-windows` | Crates tierces modifiées par BlueCaster, utilisées à la place de leurs versions de crates.io |
+| `app/src` | `bluecaster-core-exe` (`app/src/core`) | `bluecaster-core.exe` : cœur, zone de notification (`tray-icon` sur une boucle d'événements `tao`), serveur IPC, `--cli` |
+| `app/src` | `bluecaster-ui` (`app/src/ui`) | `bluecaster.exe` : les écrans, les contrôles et le thème, construits sur GPUI (`gpui-kit`), et la fenêtre du volet de la zone de notification. La fenêtre se compile aussi sous macOS, sans le volet ; `os/windows` et `os/portable` contiennent le code qui diffère |
+| `app/src` | `bluecaster-driver` (`app/src/driver`) | `bluecaster-driver.exe` : le programme d'aide exécuté avec élévation |
+| `app/src` | `bluecaster-hci-open` (`app/src/hci-open`) | Le programme d'aide Linux qui reprend un contrôleur au pilote Bluetooth du noyau pour le cœur |
+
+## Trajet audio et threads {#audio-path-and-threads}
 
 ```mermaid
 ---
@@ -192,27 +311,26 @@ flowchart TD
 - **Statistiques** : des compteurs atomiques que le cœur lit quatre fois par seconde.
 - **Accès à BTstack** : BTstack n'est pas thread-safe. Les autres threads lui envoient donc des commandes, qui s'exécutent sur le thread bt-runloop.
 
-## Cœur et IPC
+## Cœur et IPC {#core-and-ipc}
 
 La fenêtre communique avec le cœur via le canal nommé de l'utilisateur `\\.\pipe\kikulink-<user SID>`. La DACL du canal n'admet que cet utilisateur. Les messages sont des trames JSON préfixées par leur longueur.
 
-### Séquence de connexion
+Sous Linux et macOS, le cœur échange les mêmes messages sur un socket de domaine Unix que seul l'utilisateur peut ouvrir. Son chemin est indiqué dans [Intégration (IPC)](integration#socket).
 
-1. La fenêtre envoie `hello { protocol, client }`.
-   - Un cœur avec une autre version de protocole répond `reject`. La fenêtre indique alors que les deux programmes proviennent de versions différentes.
-   - Sinon, le cœur répond `welcome { protocol, server, features }`. `features` nomme les ajouts au protocole (`rfcomm`).
-2. Le cœur envoie un `snapshot` : son état complet (adaptateur, appareils, flux, profils, paramètres, mise à jour) et un numéro de révision.
-3. Le cœur envoie ensuite des `event` avec les modifications. Si la fenêtre manque une révision, la fenêtre récupère un nouvel instantané.
-4. Chaque action est une `request { id, method, params }`, à laquelle répond une `response { id, result | error }`. Les groupes de méthodes sont `state.*`, `stream.*`, `device.*`, `profile.*`, `settings.*`, `adapter.*`, `audio.*`, `diag.*`, `receiver.*`, `rfcomm.*` et `app.*`.
+### Séquence de connexion {#connection-sequence}
 
-### Erreurs, abonnements et autres clients
+La fenêtre se connecte comme n'importe quel autre client. La négociation, les événements et les requêtes sont décrits dans [Intégration (IPC)](integration#handshake).
 
-- **Autres programmes** : ils utilisent le même canal ; voir [Intégration (IPC)](integration).
-- **Ancien nom du canal** : les versions antérieures à la 3.0.0 nommaient le canal `\\.\pipe\a2dpwb-<user SID>`. Le cœur sert aussi ce nom pendant au moins 6 mois après la 3.0.0.
+- Si le cœur répond `reject`, la fenêtre indique que les deux programmes proviennent de versions différentes.
+- Si la fenêtre manque une révision, elle récupère un nouvel instantané.
+
+### Erreurs, abonnements et autres clients {#errors-subscriptions-and-other-clients}
+
+- **Autres programmes** : ils utilisent le même canal ou socket ; voir [Intégration (IPC)](integration).
 - **Erreurs** : ce sont des codes avec paramètres (par exemple `adapter.driver_missing`), et non des textes. La fenêtre les traduit et affiche la correction à côté du message.
 - **Données à haut débit** (qualité de liaison, journal) : envoyées uniquement tant qu'un écran y est abonné.
 
-### Machine à états de la connexion
+### Machine à états de la connexion {#connection-state-machine}
 
 ```mermaid
 stateDiagram-v2
@@ -224,6 +342,7 @@ stateDiagram-v2
     Streaming --> Reconnecting: connexion perdue
     Reconnecting --> Streaming: reconnecté
     Reconnecting --> Error: échec de la reconnexion
+    Reconnecting --> Idle: Arrêter
     Streaming --> Idle: Arrêter
     Error --> Connecting: Relancer
 ```
@@ -231,8 +350,11 @@ stateDiagram-v2
 | Situation | Tentatives |
 |:----------|:-----------|
 | Connexion échouée | Jusqu'à 3 |
-| Liaison perdue | Jusqu'à 3 |
+| Liaison perdue : casque hors de portée | 3 immédiatement, puis 10 autres sur environ 9 minutes. Un réglage du mode développeur modifie ces tentatives ultérieures |
+| Liaison perdue : casque éteint, puis reconnecté | Jusqu'à 3 |
 | Liaison perdue après un redémarrage de la pile (après une veille, ou après qu'un adaptateur a cessé de fonctionner) | Jusqu'à 10 |
+
+BlueCaster n'essaie pas de joindre un casque éteint ou passé sur un autre appareil, car cette tentative pourrait enlever le casque à un téléphone. BlueCaster attend plutôt que le casque se reconnecte.
 
 Lorsque le PC se met en veille, le cœur arrête BTstack sans compter la liaison perdue comme un échec. Le cœur se reconnecte à la sortie de veille.
 
@@ -247,7 +369,7 @@ Windows 8 et ultérieur incluent le pilote WinUSB signé par Microsoft (`winusb.
    - Zadig / libwdi, au contraire, signent un INF généré avec un certificat auto-signé.
 4. **Restauration** : supprimer le périphérique (`DiUninstallDevice`) et le réénumérer.
    - Windows choisit alors de nouveau le pilote le mieux classé (normalement `BthUSB` ou le pilote du fabricant).
-   - Le pilote précédent de l'adaptateur est consigné dans le dossier des paramètres (`driver\`) et comparé au résultat après la restauration.
+   - Le pilote précédent de l'adaptateur est consigné dans le dossier des paramètres (`adapters\driver\`) et comparé au résultat après la restauration.
    - `restore --records <folder>` restaure tous les adaptateurs consignés en une seule exécution élevée. Le programme de désinstallation l'utilise après avoir demandé l'accord de l'utilisateur.
 
 **Élévation** :
@@ -271,17 +393,27 @@ sequenceDiagram
     Drv-->>Core: résultat (JSON)
 ```
 
-## Modules principaux
+## Modules principaux {#key-modules}
 
-### Choix du codec (`codec::caps`)
+### Choix du codec (`codec::caps`) {#codec-choice-codeccaps}
 
 `codec::caps` lit ce que propose l'appareil distant et décide du codec, de la fréquence d'échantillonnage et de la qualité de la diffusion.
+
+```mermaid
+flowchart TD
+    mode{"Codec du profil"} -->|"Auto"| pick["Diffuser avec le codec<br>que choisit Auto"]
+    mode -->|"Un codec précis"| offers{"L'appareil propose-t-il<br>ce codec ?"}
+    offers -->|"Oui"| use["Diffuser avec<br>le codec choisi"]
+    offers -->|"Non"| forced{"Choisi quand même<br>sur sa carte ?<br>(codec_forced)"}
+    forced -->|"Oui"| use
+    forced -->|"Non (profil ou --fallback)"| pick
+    forced -->|"Non (ligne de commande)"| err["Signaler une erreur"]
+```
 
 - **Capacités de l'appareil distant** : analyse les éléments standard SBC et AAC et les codecs constructeur.
   - L'aptX LL est reconnu sous ses deux Vendor IDs.
   - L'aptX Adaptive est reconnu pour les récepteurs R1 et R2, et n'est utilisable qu'en 48 kHz stéréo.
 - **Choix du codec** : Auto prend le codec de meilleure qualité sonore que propose l'appareil distant.
-  - Si l'appareil distant ne propose pas un codec demandé, le codec que prendrait Auto le remplace. Les profils se replient toujours ainsi (depuis l'issue #86). La ligne de commande ne se replie qu'avec `--fallback` et signale sinon une erreur.
   - Un codec choisi sur sa carte alors que l'appareil distant ne le propose pas (le `codec_forced` du profil) est demandé quand même, sans repli (`RemoteCaps::forcing`).
   - Un codec dont la carte propose plus que ce qu'annonce l'appareil distant (`unlisted_options`) est configuré à partir de `RemoteCaps::unlisted`.
 - **Réglage de sélection automatique** (`auto_codec`, Codecs > Sélectionner automatiquement le codec pris en charge de meilleure qualité) : tant que ce réglage est activé, chaque profil A2DP diffuse en Auto, avec les réglages par défaut d'Auto.
@@ -312,13 +444,13 @@ Les bêtas de la 2.0.2 avaient un seul ordre des codecs pour tous les appareils,
 
 </details>
 
-### Hôte Bluetooth (`bt-host`)
+### Hôte Bluetooth (`bt-host`) {#bluetooth-host-bt-host}
 
 **Responsabilités** :
 
 - **Pile**
   - Exécuter BTstack avec le transport HCI USB (ou TCP) sur son propre thread
-  - Enregistrer les stream endpoints : codecs constructeur (LDAC, aptX HD, aptX, aptX LL, LHDC V5, FastStream, Opus, Opus 05, aptX Adaptive, SSC) plus SBC (également utilisé par SBC XQ) et AAC : 12 en tout (`MAX_NR_AVDTP_STREAM_ENDPOINTS` de BTstack)
+  - Enregistrer les stream endpoints : codecs constructeur (LDAC, aptX HD, aptX, aptX LL, LHDC V5, FastStream, Opus, Opus 05, aptX Adaptive, SSC) plus SBC (également utilisé par SBC XQ) et AAC : 12 en tout. La limite de BTstack (`MAX_NR_AVDTP_STREAM_ENDPOINTS`) est plus élevée, pour l'outil récepteur A2DP et l'utilisation de plusieurs casques à la fois
   - Enregistrer les enregistrements SDP : A2DP Source, AVRCP Controller, AVRCP Target et HFP Audio Gateway (uniquement pour le niveau de batterie, tant que ce réglage est activé)
 - **Connexions**
   - Gérer l'association SSP (Just Works, General Bonding ; clés de liaison conservées)
@@ -330,8 +462,8 @@ Les bêtas de la 2.0.2 avaient un seul ordre des codecs pour tous les appareils,
   - Volume absolu AVRCP et boutons du casque
   - Classification des canaux AFH par l'hôte et lectures RSSI / AFH pour la vue Qualité de liaison
 - **Chargement du firmware**
-  - Realtek et Broadcom via les pilotes de chipset de BTstack
-  - Intel (bootloaders legacy et TLV) en Rust sur l'interface commune des chargeurs de puce (`bringup`)
+  - Les pilotes de chipset de BTstack chargent la plupart des puces Realtek, ainsi qu'un fichier Broadcom `.hcd` du dossier du firmware
+  - Les chargeurs de `bt-chips` couvrent Intel, MediaTek, Qualcomm (AR30xx compris), le correctif du pilote Windows de Broadcom, et les puces Realtek dont le firmware ne se trouve que dans le pilote Windows de Realtek (`realtek_btnic`). `bt-host` les exécute sur son propre thread
   - L'écran Adaptateur affiche la progression du chargement pendant le démarrage de l'adaptateur
 - **Mode développeur**
   - La sonde de puce : ce qu'un adaptateur répond à des commandes de lecture standard, sous forme de rapport JSON dans `logs\probe\`
@@ -346,29 +478,78 @@ Les bêtas de la 2.0.2 avaient un seul ordre des codecs pour tous les appareils,
 - `a2dp_source_stream_send_media_payload_rtp()` — Envoyer l'audio encodé avec un en-tête RTP (LDAC, aptX HD, AAC, SBC, SBC XQ, LHDC V5, Opus)
 - `a2dp_source_stream_send_media_packet()` — Envoyer des paquets média bruts sans en-tête RTP (aptX, aptX LL, FastStream), ou avec l'en-tête RTP propre à KikuLink (aptX Adaptive)
 
-### Capture audio (`audio-capture`)
+### Capture audio (`audio-capture`) {#audio-capture-audio-capture}
 
-Capture l'audio en temps réel avec Windows Audio Session API (WASAPI).
+Sous Windows, `audio-capture` utilise Windows Audio Session API (WASAPI) :
 
 - **Sources** : bouclage système du périphérique de sortie par défaut, bouclage d'un périphérique (virtuel) choisi, ou bouclage de processus d'une application et de ses processus enfants (Windows 10 build 19041 ou ultérieur)
 - **Format** : fournit le format de mixage du mode partagé du périphérique (généralement float32). Le pipeline le convertit pour l'encodeur.
 - **Mode Application** : attend le démarrage de l'application et reprend sa capture après un redémarrage
-- **Volume des applications** (`mixer`) : règle le volume et la coupure du son d'une application sur la sortie par défaut, comme le fait le mélangeur de volume de Windows.
+- **Sous Linux** (`src/linux/`), capture via PipeWire (crate `pipewire`), sans source limitée à une seule application.
+  - Le bouclage système enregistre le périphérique de sortie par défaut et suit le nouveau périphérique quand le périphérique par défaut change.
+  - Le périphérique virtuel est le périphérique audio virtuel propre à BlueCaster (haut-parleur uniquement). Ce périphérique est le flux de capture lui-même. Il n'existe donc que pendant une capture et n'a besoin d'aucun pilote. Le [pilote Windows](../virtual-audio-driver-dev) destiné au même usage est en cours de développement.
+  - PipeWire convertit le son à la fréquence demandée et fournit du float32 sur son thread temps réel.
+- **Volume des applications** (`audio-devices`) : règle le volume et la coupure du son d'une application sur la sortie par défaut, comme le fait le mélangeur de volume de Windows.
   - Le volume d'une session se répercute sur la capture en bouclage.
   - C'est vrai même pendant que le cœur coupe cette sortie lors d'un flux en Bouclage système (`kikulink-core::mute_output`).
 
-### Protocoles des fabricants (`kikulink-core::vendor`)
+### Protocoles des fabricants (`vendor-control`) {#vendor-protocols-kikulink-corevendor}
 
-Certains écouteurs ne proposent un codec ou un débit qu'une fois que l'application du fabricant a activé un mode via le propre service RFCOMM des écouteurs. Un module par fabricant fait de même par la liaison de KikuLink et reconnaît les écouteurs à l'identifiant du fabricant dans leur enregistrement Device ID. Sans cet enregistrement, le module les reconnaît à un service que seuls les écouteurs de ce fabricant proposent. Le module ne se fie jamais au nom de l'appareil, car l'utilisateur peut le modifier.
+Certains écouteurs ne proposent un codec ou un débit qu'une fois que l'application du fabricant a activé un mode via le propre service RFCOMM des écouteurs. Chaque module de fabricant fait de même par la liaison de KikuLink.
+
+Les modules se trouvent dans la crate `vendor-control`, que `kikulink-core` réexporte sous le nom `vendor`. La crate contient aussi des modules qui n'activent aucun codec. Ces modules gèrent le contrôle du bruit, l'égaliseur, le multipoint ou le niveau de batterie pour AirPods, Samsung, Bose, Sennheiser, Pixel Buds, realme, Xiaomi, 1MORE, TOZO, Jabra, Jieli, Baseus, Haylou, Shokz, JBL et Bowers & Wilkins.
+
+Comment un module reconnaît ses écouteurs :
+
+- **Enregistrement Device ID** : l'identifiant du fabricant dans cet enregistrement est déterminant.
+- **Pas d'enregistrement** : les écouteurs sont attribués au fabricant quand ils annoncent un service que seuls les écouteurs de ce fabricant proposent.
+- **Identifiant du fabricant de la puce dans l'enregistrement** : pour vivo, Sony, Nothing, Soundcore, Edifier, Sennheiser, realme et Xiaomi, le service propre au fabricant suffit, quel que soit le fabricant qu'indique le Device ID (`Vendor::service_over_device_id`, `Vendor::claim`). Pour OPPO, le Device ID l'emporte dès qu'il existe.
+- **Aucun identifiant connu** : pour SoundPEATS, QCY et Moondrop, seul **Toujours** dans Développeur > Flux > Fabricants active le changement de codec. Leurs modules vérifient alors les réponses de l'appareil avant toute écriture.
+- **Sonde** : quand ni le Device ID ni un service ne désigne un fabricant, le contrôle du bruit interroge tour à tour les modules de certains fabricants (`probe.rs`). Chaque module envoie une seule lecture, qui ne modifie rien, et ne continue que si la réponse est au format de son fabricant.
+- **Jamais le nom de l'appareil**, car l'utilisateur peut le modifier.
+
+À chaque connexion, le cœur consigne dans le journal le Device ID (`vendor::device_id_text`, qui signale l'identifiant d'un fabricant de puces) et les fabricants dont l'appareil annonce les services propres (`vendor::makers_by_service`). Le mode développeur affiche le Device ID sur la carte de l'appareil, dans l'onglet Radio (`RemoteChip.device_id`). Les utilisateurs peuvent ainsi signaler les identifiants encore inconnus.
+
+Dans le tableau, tous les modules à partir de Sony :
+
+- ne s'exécutent qu'en mode développeur et n'ont pas été essayés avec un vrai casque
+- utilisent le mécanisme générique de changement de codec décrit sous le tableau
+
+Ces modules et celui de Huawei ne s'exécutent que pour un codec choisi dans le profil, jamais pour Auto.
 
 | Fabricant | S'exécute quand | Ce que fait le module |
 |:-------|:----------|:---------------------|
-| **Huawei / Honor** | Un profil demande LDAC et les écouteurs ne l'annoncent pas. Jamais pour Auto | Active le mode « priorité à la qualité sonore » des écouteurs, puis se reconnecte. Si LDAC n'apparaît toujours pas, le module désactive de nouveau ce mode sur les écouteurs où il l'était |
-| **OPPO** | LHDC V5 diffuse (choisi ou par Auto) | Demande une fois le Hi-Res aux écouteurs et se reconnecte une fois pour lire ce qu'ils annoncent alors. Le résultat est enregistré avec les codecs de l'appareil (`device_codecs.json`) jusqu'à ce que `device.forget_codecs` l'efface |
+| **Huawei / Honor** | Un profil demande LDAC et les écouteurs ne l'annoncent pas | Active le mode « priorité à la qualité sonore » des écouteurs, puis se reconnecte. Si LDAC n'apparaît toujours pas, le module désactive de nouveau ce mode sur les écouteurs où il l'était |
+| **OPPO** | LHDC V5 diffuse (choisi ou par Auto) | Demande une fois le Hi-Res aux écouteurs et se reconnecte une fois pour lire ce qu'ils annoncent alors. Le résultat est enregistré avec les codecs de l'appareil (`device_codecs.json`) jusqu'à ce que `device.forget_codecs` l'efface. Si le Hi-Res n'apporte rien, le module le désactive de nouveau sur les écouteurs où il l'était |
+| **vivo / iQOO** | Avant la [vérification LE Audio](#le-audio-check), quand l'adaptateur peut diffuser en LE Audio. Le service propre à vivo suffit même quand le Device ID désigne un autre fabricant (celui des TWS 5 Pro désigne le fabricant de leur puce, Bestechnic) | Active le mode jeu, car les écouteurs ne proposent LE Audio que dans ce mode. Si la vérification ne trouve pas LE Audio, le module désactive de nouveau le mode jeu sur les écouteurs où il l'était. Si les écouteurs utilisent LE Audio dans BlueCaster, le module laisse le mode jeu activé |
+| **Sony** | Un profil demande LDAC et le casque ne l'annonce pas | Règle le mode de connexion sur la priorité à la qualité sonore et se reconnecte, pendant 15 s au plus, car le casque peut redémarrer pour ce changement. Si LDAC n'apparaît toujours pas, le module rétablit le mode précédent |
+| **Nothing / CMF** | Un profil demande LDAC ou LHDC V5 et les écouteurs ne l'annoncent pas | Règle le codec haute résolution sur ce codec et se reconnecte, pendant 15 s au plus, car les écouteurs peuvent redémarrer pour ce changement. Le module ne touche pas aux modèles connus pour ne pas avoir ce codec. Si le codec n'apparaît toujours pas, le module rétablit la valeur précédente |
+| **Soundcore** | Un profil demande LDAC et les écouteurs ne l'annoncent pas | Active le réglage LDAC des écouteurs et se reconnecte, comme le module Sony. Si LDAC n'apparaît toujours pas, le module désactive de nouveau ce réglage. Les derniers chiffres de l'UUID du service varient selon le modèle. Le module ne compare donc que le préfixe de l'UUID et ouvre l'UUID indiqué dans les enregistrements SDP des écouteurs |
+| **EarFun** | Un profil demande LDAC, aptX, aptX HD ou aptX Adaptive et les écouteurs ne l'annoncent pas | Lit le réglage de codec des écouteurs via leur service de port série et écrit la valeur qui leur fait proposer ce codec (LDAC, ou la famille aptX). Les écouteurs redémarrent pour ce changement. Comme pour Sony, le flux se reconnecte, et le module rétablit la valeur précédente si le codec n'apparaît toujours pas. De nombreux appareils ont un service de port série : le module n'écrit donc rien sur un appareil qui ne répond pas à la lecture au format d'EarFun |
+| **Technics** | Un profil demande LDAC et les écouteurs ne l'annoncent pas | Lit le modèle qu'indiquent les écouteurs et ne continue que pour les modèles Technics connus. Le service de contrôle est celui du fabricant de la puce, et les écouteurs d'autres marques utilisent les mêmes commandes pour autre chose. Le module choisit ensuite un mode de connexion avec LDAC. Le réglage multipoint est seulement lu : si trois appareils sont autorisés, le module n'écrit rien |
+| **Edifier** | Un profil demande LDAC et le casque ne l'annonce pas | Active le réglage LDAC via le service propre à Edifier (ou le service de port série), dans l'un des deux formats de paquets d'Edifier. Le casque peut alors n'accepter que LDAC. Le module désactive donc de nouveau ce réglage si LDAC n'apparaît pas |
+| **Audio-Technica** | Un profil demande LDAC et le casque ne l'annonce pas | Règle la préférence de codec sur LDAC pour les modèles équipés d'une puce Realtek. Si LDAC n'apparaît toujours pas, le module rétablit la préférence précédente. Sur les modèles équipés d'autres puces, le module se contente de lire |
+| **UGREEN** | Un profil demande LDAC et le casque ne l'annonce pas | Active le réglage Hi-Res via le service de port série, mais seulement après une lecture de l'état dont la somme de contrôle est valide. Quand le module rétablit ce réglage, il réactive aussi la double connexion et le mode jeu si le casque les avait désactivés |
+| **Cambridge Audio** | Un profil demande LDAC et les écouteurs ne l'annoncent pas | Lit la liste des codecs activés des écouteurs, puis y ajoute LDAC sous l'identifiant de fabricant GAIA propre à Cambridge Audio. Ne retire jamais un codec déjà présent. Sur ces écouteurs, l'activation de LDAC désactive le multipoint ; le module n'écrit pas le réglage multipoint. Si LDAC n'apparaît pas, le module ne retire que LDAC |
+| **FiiO** | Un profil demande LDAC, aptX, aptX HD ou AAC et le récepteur ne l'annonce pas | FiiO Control désactive tous les codecs qui ne sont pas cochés. Le module ajoute donc le codec à la liste des codecs du récepteur. Il ne retire jamais un codec, et rétablit la liste précédente si le codec n'apparaît toujours pas. Le module ne modifie que les récepteurs dont il connaît le type ; les autres sont seulement lus |
+| **SoundPEATS** | Un profil demande LDAC et les écouteurs ne l'annoncent pas. Aucun identifiant connu : **Toujours** uniquement | Active le réglage LDAC via le service de port série, mais seulement si la chaîne de version du firmware des écouteurs a la forme utilisée par SoundPEATS. Si le multipoint est activé, le module n'écrit rien |
+| **QCY** | Un profil demande LDAC et les écouteurs ne l'annoncent pas. Aucun identifiant connu : **Toujours** uniquement. Nécessite le côté LE de l'adaptateur (LE Audio ou appareils auditifs activés) | Trouve les écouteurs grâce à leur annonce LE, qui contient leur adresse Classic, et active le réglage LDAC via GATT |
+| **Moondrop** | Un profil demande LDAC et les écouteurs ne l'annoncent pas. Aucun identifiant connu : **Toujours** uniquement | Active LDAC avec le réglage de codec de l'application, mais seulement si la liste des fonctions des écouteurs contient la fonction de codec de Moondrop |
 
 Développeur > Flux > Fabricants détermine quand chaque module s'exécute (Automatique, Toujours, Jamais) et propose les options propres au fabricant.
 
-### Associations (`link_keys`, `win-sys::bt_keys`)
+Les modules récents n'ont pas de code propre dans le flux : ils s'insèrent dans une étape générique, sous la forme d'une entrée `Vendor` avec un `CodecSwitch` (les codecs qu'apporte son réglage, `ask`, `set_back`). Le flux s'adresse au premier fabricant dont le `CodecSwitch` couvre le codec choisi dans le profil. Il enregistre les codecs que le réglage n'a pas apportés, ou que ce réglage activait déjà (`switch_asked` dans `device_codecs.json`), pour ne pas refaire la demande au casque à chaque connexion. Un module marqué `untested` ne s'exécute qu'en mode développeur.
+
+#### Vérification LE Audio des appareils Classic (`le_gatt_check`) {#le-audio-check}
+
+Certains écouteurs prennent en charge LE Audio sans l'annoncer. Si l'association d'un appareil Classic a aussi fourni des clés LE à BlueCaster, BlueCaster recherche LE Audio avant le démarrage du premier flux :
+
+- BlueCaster se connecte en LE et lit les services GATT. Un appareil qui annonce PACS et ASCS reçoit un côté LE Audio, enregistré avec le côté Classic comme un seul appareil.
+- Le résultat est enregistré dans `device_codecs.json` : la vérification n'a donc lieu qu'une fois par association. Une vérification qui échoue est refaite lors des connexions suivantes, jusqu'à 3 fois en tout.
+
+Il arrive que le codec choisi soit remplacé par un codec de repli alors que le Device ID ou le service propre au fabricant désigne un fabricant dont l'application peut masquer ce codec (`vendor::APP_HINTS`). L'Accueil indique alors quelle application vérifier pendant la diffusion de ce flux. Sur les autres pages, le symbole d'avertissement du codec nomme l'application. Cette indication ne nécessite aucun protocole de fabricant et fonctionne pour tous les utilisateurs.
+
+### Associations (`link_keys`, `win-sys::bt_keys`) {#pairings-link_keys-win-sysbt_keys}
 
 - **Clés de liaison** : enregistrées dans `link_keys.txt`.
 - **Importation depuis Windows** : lors de l'ajout d'appareils, le cœur peut importer les clés que le Bluetooth de Windows a enregistrées pour l'adaptateur qu'utilise désormais KikuLink.
@@ -377,16 +558,16 @@ Développeur > Flux > Fabricants détermine quand chaque module s'exécute (Auto
   - Les appareils audio importés sont enregistrés sous leur nom dans Windows.
 - **Mode développeur** : affiche la clé de liaison d'un appareil et les services SDP que l'appareil annonce.
 
-#### Chiffrement des fichiers de clés
+#### Chiffrement des fichiers de clés {#key-file-encryption}
 
 - Les fichiers de clés de `pairing\` (clés de liaison, liaisons LE, ensembles coordonnés, clés LE reprises de Windows, clés de Windows remplacées) sont chiffrés avec DPAPI pour l'utilisateur Windows (`win-sys::dpapi`).
 - Les autres utilisateurs ne peuvent pas les lire, pas plus qu'un autre PC si les fichiers y sont copiés.
 - Les fichiers en clair des versions précédentes sont lus puis réécrits chiffrés.
-- Un fichier impossible à déchiffrer est conservé sous `<nom>.undecryptable`, et ses appareils sont associés de nouveau.
-- KikuLink gère lui-même le TLV LE de BTstack (le `TlvStore` de `btstack-sys`, avec le contenu qu'écrivait `btstack_tlv_windows`).
+- Un fichier impossible à déchiffrer est conservé sous `<name>.undecryptable`, et ses appareils sont associés de nouveau.
+- KikuLink gère lui-même le TLV LE de BTstack (le `TlvFile` de `bt-store`, avec le contenu qu'écrivait `btstack_tlv_windows`).
 - `keys_for_windows.json`, que le programme d'aide lancé en administrateur lit pendant une restauration, reste en clair, car ce programme peut s'exécuter sous un autre compte administrateur. Le fichier est supprimé quand le programme d'aide se termine.
 
-### Encodeurs audio
+### Encodeurs audio {#audio-encoders}
 
 | Encodeur | Bibliothèque | Débit | Caractéristiques |
 |---------|---------|---------|----------|
@@ -403,7 +584,7 @@ Développeur > Flux > Fabricants détermine quand chaque module s'exécute (Auto
 | SBC | Portage en Rust de l'encodeur Bluedroid | jusqu'à ~345 kbps | Base A2DP obligatoire ; identique bit à bit à l'encodeur C (testé sur toutes les configurations) |
 | FastStream | le même encodeur SBC | 198/216 kbps (44.1/48 kHz) | Codec constructeur CSR, sens musique uniquement (pas de voie retour vocale) : SBC joint stereo bitpool 29, trames complétées à 72 octets, 3 par paquet, sans en-tête de charge utile média ni en-tête RTP (comme PipeWire) ; jamais choisi par Auto |
 
-#### Protection de file LHDC V5
+#### Protection de file LHDC V5 {#lhdc-v5-queue-guard}
 
 S'applique quand la faible latence est activée et l'ABR désactivé.
 
@@ -411,7 +592,7 @@ S'applique quand la faible latence est activée et l'ABR désactivé.
 - **Remontée** : après une minute calme, l'encodeur remonte d'un niveau.
 - **Temporisation** : si une remontée ne tient pas 30 s, l'attente double, jusqu'à 10 minutes.
 
-#### ABR LHDC V5
+#### ABR LHDC V5 {#lhdc-v5-abr}
 
 - **Paliers** : ceux d'Android, de 160 à 400 kbps (de 256 à 400 à 96 et 192 kHz).
 - **Baisse** : comme Android. Tous les 4 paquets envoyés, si la file d'envoi moyenne dépasse 0, le débit tombe au palier le plus bas.
@@ -419,7 +600,7 @@ S'applique quand la faible latence est activée et l'ABR désactivé.
 - **Montée** : propre à KikuLink. Android attend 3000 paquets par palier (environ une minute). KikuLink monte d'un palier toutes les 5 s de file vide.
 - **Nouvel essai** : un palier où la file s'est engorgée est retenté après la même attente que pour SBC : 10 s, doublées à chaque nouveau blocage à ce palier, jusqu'à 2 minutes.
 
-#### ABR étendu
+#### ABR étendu {#extended-abr}
 
 Mode développeur, `abr_extended`.
 
@@ -434,14 +615,14 @@ Mode développeur, `abr_extended`.
   - Un échelon de plus sur l'échelle (MQ, 396, 492 kbps, SQ, HQ) pour chaque seconde où la file reste vide.
   - Retient les blocages de la même façon que SBC.
 
-#### Interface des encodeurs
+#### Interface des encodeurs {#encoder-interface}
 
-- Tous les encodeurs implémentent le trait `codec::Encoder`. Un encodeur indique le format PCM et le nombre de trames consommées par appel, et renvoie des trames codec.
+- Tous les encodeurs implémentent le trait `codec::Encoder`. Un encodeur indique le format PCM et le nombre de trames consommées par appel, et renvoie des trames codec. Pour ajouter un codec, consultez la [note pour les développeurs](../codec-dev).
 - libopenaptx attend des groupes de 4 échantillons stéréo en PCM 24 bits little-endian compacté.
   - Les enveloppes aptX convertissent les échantillons 16 bits ou 32 bits dans ce format.
   - Une entrée mono est dupliquée sur les deux canaux.
 
-## Information Elements des codecs constructeur
+## Information Elements des codecs constructeur {#vendor-codec-information-elements}
 
 Les codecs non standard sont enregistrés comme Vendor Specific dans AVDTP :
 
@@ -460,7 +641,7 @@ Les codecs non standard sont enregistrés comme Vendor Specific dans AVDTP :
 
 AAC et SBC utilisent les Codec IDs A2DP standard définis dans la spécification A2DP.
 
-### Tailles et structure des éléments
+### Tailles et structure des éléments {#element-sizes-and-layout}
 
 Tailles des Information Elements des codecs (y compris les 6 octets de Vendor ID/Codec ID) :
 
@@ -490,7 +671,7 @@ Tailles des Information Elements des codecs (y compris les 6 octets de Vendor ID
   - Un récepteur R1 reçoit en retour ses propres octets de latence cible, avec LL0 porté à au moins 80 ms et une latence HQ nulle remplacée par 200 ms.
   - Un récepteur R2 reçoit le bloc R2 propre à la source.
 
-### En-tête RTP
+### En-tête RTP {#rtp-header}
 
 **RTP ou non** :
 
@@ -508,7 +689,6 @@ Tailles des Information Elements des codecs (y compris les 6 octets de Vendor ID
 - SSRC = mode de latence du récepteur (0x000000A3 HQ, 0x000000A1 LL)
 - La charge utile est permutée octet par octet par mots de 16 bits.
 - Les paquets HQ font 656 octets (12 ms), les paquets LL 348 octets (10 ms).
-- Auto classe l'aptX Adaptive avant l'aptX classique, Opus et AAC, et après LHDC V5 et LDAC (l'ordre de l'issue #86).
 
 ## Paramètres et fichiers {#settings-and-files}
 
@@ -519,10 +699,11 @@ Tout est enregistré dans le dossier des paramètres, `%APPDATA%\KikuLink`, ou d
 | `settings.json` | Paramètres de l'application, avec un `schema_version` ; les clés inconnues sont conservées |
 | `ui-state.json` | État de la fenêtre conservé d'un démarrage à l'autre : la mise à jour reportée avec **Plus tard**, le choix **Afficher uniquement les codecs pris en charge** et un avis masqué |
 | `profiles.json` | Profils |
+| `eq_presets.json` | Préréglages enregistrés de l'égaliseur, communs à tous les appareils |
 | `devices\devices.txt` | Appareils connus |
 | `devices\le_audio_devices.txt` | LE Audio : les entrées LE Audio de la liste des appareils |
 | `devices\le_audio_sets.txt` | LE Audio : les ensembles coordonnés des appareils enregistrés (seulement les adresses des membres ; les deux écouteurs d'une paire forment un seul appareil) |
-| `devices\device_codecs.json` | Ce que chaque appareil classique a proposé lors de sa dernière connexion (et si des écouteurs OPPO se sont vu demander le Hi-Res) |
+| `devices\device_codecs.json` | Ce que chaque appareil classique a proposé lors de sa dernière connexion (et si le Hi-Res a été demandé à des écouteurs OPPO, si LE Audio a été recherché sur l'appareil, et quels codecs le réglage d'un fabricant n'a pas apportés) |
 | `pairing\link_keys.txt` | Clés de liaison : les casques associés avec la v1 ou la 2.0.x se reconnectent sans nouvelle association |
 | `pairing\le_audio_bonds.tlv`, `pairing\le_audio_csip.txt` | LE Audio : les liaisons LE (avec les valeurs CCC persistantes du serveur GATT) et les ensembles coordonnés |
 | `pairing\windows_le_keys.txt`, `pairing\replaced_windows_keys.json` | Clés LE reprises de Windows, jusqu'à ce qu'une pile les ajoute ; les clés de Windows que **Restaurer le pilote d'origine** a remplacées |
@@ -539,35 +720,31 @@ Tout est enregistré dans le dossier des paramètres, `%APPDATA%\KikuLink`, ou d
 | `backup\v2\` | Une copie des paramètres et des associations de la 2.0.x, faite une seule fois au premier démarrage de la 3.0.0 |
 | `backup\profiles-before-codecs.json` | `profiles.json` tel qu'il était avant que l'écran Codecs ne fusionne plusieurs profils d'un même appareil en un seul (écrit une seule fois) |
 
-### Autres dossiers
+### Autres dossiers {#other-folders}
 
 - **Dossier du programme** : `%LOCALAPPDATA%\KikuLink\`. Contient les trois programmes, le programme de désinstallation et `licenses\` (`licenses\README.txt`, `licenses\kikulink\LICENSE...`, `licenses\third-party\...`).
 - **Cache des téléchargements de firmware** : `%TEMP%\kikulink-cache`.
 
-### Mise à niveau depuis les versions précédentes
+### Mise à niveau depuis les versions précédentes {#upgrading-from-earlier-versions}
 
 - Les fichiers de la v1 et de la 2.0.x gardent leurs formats.
 - La 2.0.x utilisait `%APPDATA%\A2DPWB`. La 3.0.0 renomme ce dossier à son premier démarrage et range les fichiers dans les dossiers ci-dessus.
 
-## Système de compilation
+## Système de compilation {#build-system}
 
 - **Cargo** compile les programmes ; ils n'ont pas besoin de CMake.
   - Chaque crate `-sys` compile sa bibliothèque C depuis le sous-module git dans `extern/` avec MSVC dans `build.rs`.
   - Seul l'outil de développement `tools/a2dp_decode` est compilé avec CMake.
-- **La fenêtre** est écrite en Rust comme le reste. Cargo suffit donc à compiler `kikulink.exe`.
-- **Types TypeScript** pour les outils tiers : `cargo test -p ipc export_bindings` génère les types TypeScript du protocole IPC à partir des types Rust dans `app/src/crates/ipc/bindings`.
+- **Types TypeScript** pour les outils tiers : `cargo test -p ipc export_bindings` génère les types TypeScript du protocole IPC à partir des types Rust dans `crates/platform/ipc/bindings`.
 - **Fichiers de langue** (`app/lang/*.json`) : utilisés par la fenêtre et par le menu de la zone de notification du cœur.
-- **Publication** : `installer/build-release.ps1` produit le programme d'installation (Inno Setup, `installer/KikuLink.iss`), le zip portable et le manifeste de mise à jour. Voir [Compilation](building).
+- **Publication** : `installer/build-release.ps1` produit le programme d'installation (Inno Setup, `installer/KikuLink.iss`), le zip portable, le zip des symboles et le manifeste de mise à jour. Voir [Compilation](building).
 
-## Points importants
+## Points importants {#important-considerations}
 
 - **Compatibilité des adaptateurs** : Realtek (les mieux testés), CSR, Intel, Broadcom, MediaTek et d'autres ([Matériel vérifié](hardware)).
   - Les adaptateurs Realtek, ainsi que les adaptateurs Intel en mode bootloader, nécessitent l'envoi du firmware au démarrage.
   - Le firmware de certains adaptateurs limite le débit atteignable.
   - Les adaptateurs Bluetooth USB 5.0+ fonctionnent généralement bien pour LDAC.
-- **Association** : KikuLink utilise SSP Just Works avec General Bonding. Les clés de liaison sont conservées dans un fichier local, ou reprises du Bluetooth de Windows pour l'adaptateur.
 - **Second adaptateur recommandé** : gardez le Bluetooth intégré pour Windows et utilisez un adaptateur USB dédié pour KikuLink.
 - **Priorité du choix automatique du codec** (par qualité sonore, issue #86) : LHDC V5 > LDAC > aptX Adaptive > Opus > aptX HD > aptX > aptX LL > AAC > SBC XQ > SBC.
   - FastStream, Opus 05 et SSC ne sont utilisés que s'ils sont choisis.
-  - Un codec choisi que l'appareil ne propose plus est remplacé par le premier codec de l'ordre de l'appareil que celui-ci propose.
-  - Un codec choisi sur sa carte alors que l'appareil ne le propose pas est demandé quand même (`codec_forced`, sans repli).

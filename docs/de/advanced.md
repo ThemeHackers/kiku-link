@@ -28,6 +28,7 @@ Werkzeuge, um Geräte zu testen, die Verbindung abzustimmen und zu prüfen, was 
 - die Seiten [Entwickler](#developer) und **Tools**
 - den SBC-**Frame-Aufbau** in den Codec-Einstellungen (siehe [Codec-Optionen](#developer-codec-options))
 - mehr Details im Protokoll
+- die Einstellung **Mikrofon** für LE-Audio-Ohrhörer (siehe [Mikrofon der Ohrhörer](#mic-earbud))
 
 Für Folgendes muss zusätzlich ein eigener Schalter eingeschaltet sein:
 
@@ -37,13 +38,13 @@ Für Folgendes muss zusätzlich ein eigener Schalter eingeschaltet sein:
 
 ## Entwickler {#developer}
 
-Die Seite **Entwickler** dient zum Testen von Geräten und zur Fehlersuche. Manche ihrer Einstellungen funktionieren nur mit bestimmten Geräten. Die Seite hat fünf Registerkarten: **Funktionen**, **Stream**, **Protokollierung**, **Debug** und **Prüfung & Multi-Link**. Die Adaptereinstellungen finden Sie auf der Seite **Adapter**.
+Die Seite **Entwickler** dient zum Testen von Geräten und zur Fehlersuche. Manche ihrer Einstellungen funktionieren nur mit bestimmten Geräten.
 
-Im Entwicklermodus zeigt das Menü außerdem die Seite **Tools**. Welche Tools sie anbietet, wählen Sie unter **Tools > Tools auswählen**.
+Die Seite **Tools** zeigt die Tools, die Sie unter **Tools > Tools auswählen** einschalten.
 
 ### Funktionen {#developer-app-settings}
 
-Unter **Funktionen** sind die Schalter in **Audio**, **Anzeige** und **Updates** gruppiert. Eine ausgeschaltete Funktion ist ausgeblendet und wird nicht verwendet.
+Eine ausgeschaltete Funktion ist ausgeblendet und wird nicht verwendet.
 
 | Einstellung | Funktion | Standard |
 |:------------|:---------|:---------|
@@ -72,6 +73,11 @@ Auf der Registerkarte **Stream** unter **Codec-Einstellungen**:
   - Über 400 kbps senkt LHDC V5 die Bitrate bei Verbindungsproblemen um jeweils eine Stufe.
   - LDAC erhöht die Qualität jede Sekunde um eine Stufe statt alle 2 bis 6 Sekunden.
   - Bei schwacher Verbindung gibt es dadurch mehr Aussetzer.
+- **A2DP bei Stille pausieren** (Sekunden, leer oder 0 = aus): Meldet Windows so lange Stille, sendet BlueCaster nichts mehr an die Kopfhörer, nimmt aber weiter auf. Sobald wieder Audio läuft, wird auch wieder gesendet.
+  - Das funktioniert nur mit einer Windows-Loopback-Quelle und nicht, solange unter **Weitere Kopfhörer** Kopfhörer hinzugefügt sind.
+  - Ein Anruf startet die Zeitmessung neu.
+  - Nehmen die Kopfhörer die Wiedergabe nicht wieder auf, etwa weil gerade ein Smartphone darauf abspielt, versucht BlueCaster es noch zweimal. Danach bleibt der Stream pausiert. Läuft Audio, folgt nach 5 Sekunden der nächste Versuch.
+  - Dauert das Fortsetzen lange, kann Audio verloren gehen, weil der Aufnahmepuffer begrenzt ist.
 - **Limit der Sendewarteschlange** (siehe [Limit der Sendewarteschlange](#send-queue-limit)).
 - **Erst beim Senden kodieren**: Solange die Verbindung stockt, wartet das Audio unkodiert statt als bereits kodierte Pakete.
   - Mit eingeschaltetem ABR (SBC, SBC XQ, LDAC, LHDC V5 und aptX Adaptive) wird das Audio dann mit der Bitrate gesendet, auf die ABR inzwischen gesenkt hat, nicht mit der vom Beginn des Stockens.
@@ -86,28 +92,36 @@ Unter **Codecs** haben die Einstellungen von AAC, LHDC V5, Opus und Opus (PipeWi
 - Eine eingestellte Bitrate schaltet ABR für LHDC V5 aus.
 - Manche Kopfhörer verstummen bei Bitraten, die Android nie verwendet.
 
-Alle diese Schalter sind standardmäßig aus und gelten ab dem nächsten Streamstart. Solange einer eingeschaltet ist, weist ein Banner darauf hin. **Alle ausschalten** setzt sie zurück.
+Alle diese Schalter sind standardmäßig aus und gelten ab dem nächsten Streamstart.
 
 ### Hersteller {#developer-vendors}
 
 Auf der Registerkarte **Stream** legen Sie unter **Hersteller** fest, ob KikuLink die eigenen Protokolle von Ohrhörern verwendet: Huawei für LDAC und niedrige Latenz, OPPO für Hi-Res, vivo für LE Audio, AirPods und viele andere Ohrhörer für Akku, Geräuschkontrolle, Equalizer und Multipoint (siehe [Codecs](usage#codecs)).
 
 - Jeder Hersteller hat **Herstellerprotokoll**:
-  - **Automatisch** (Standard): Ohrhörer, die sich als Geräte dieses Herstellers melden, unabhängig vom Namen
+  - **Automatisch** (Standard): Ohrhörer, die BlueCaster am gemeldeten Hersteller oder am eigenen Bluetooth-Dienst des Herstellers erkennt. Der Name spielt keine Rolle
   - **Immer**: jedes Gerät
   - **Nie**
 - OPPO hat außerdem **Bei jeder Verbindung Hi-Res anfordern (verbindet jedes Mal neu)**.
 - vivo hat außerdem **Bei jeder Verbindung auf LE Audio prüfen**.
-- Sony: Wenn Sie LDAC wählen, schaltet KikuLink den Klangqualitätsmodus der Kopfhörer ein. Das wurde noch nicht mit echten Kopfhörern getestet und funktioniert daher nur im Entwicklermodus.
-- Nothing (und CMF): Wenn Sie LDAC oder LHDC V5 wählen, stellt KikuLink die Hi-Res-Codec-Einstellung der Ohrhörer auf diesen Codec um. Das wurde noch nicht mit echten Ohrhörern getestet und funktioniert daher nur im Entwicklermodus.
-- Soundcore: Wenn Sie LDAC wählen, schaltet KikuLink die LDAC-Einstellung der Ohrhörer ein. Das wurde noch nicht mit echten Ohrhörern getestet und funktioniert daher nur im Entwicklermodus.
-- EarFun: Wenn Sie LDAC oder einen aptX-Codec wählen, stellt KikuLink die Codec-Einstellung der Ohrhörer passend um. Für Ohrhörer, die sich nicht als EarFun-Geräte melden, wählen Sie **Immer**. Das wurde noch nicht mit echten Ohrhörern getestet und funktioniert daher nur im Entwicklermodus.
-- Technics, Edifier, Audio-Technica, UGREEN und Cambridge Audio: Wenn Sie LDAC wählen, schaltet KikuLink die LDAC-Einstellung der Kopfhörer ein. Bei Audio-Technica unterstützen das nur einige Modelle. Das wurde noch nicht mit echten Kopfhörern getestet und funktioniert daher nur im Entwicklermodus.
-- FiiO-Empfänger (BTR-Serie): Wenn Sie LDAC, aptX, aptX HD oder AAC wählen und der Empfänger diesen Codec nicht anbietet, schaltet KikuLink den Codec im Empfänger ein. FiiO Control schaltet jeden Codec aus, der dort nicht angehakt ist. KikuLink schaltet nie einen Codec aus. Erscheint der Codec trotzdem nicht, stellt KikuLink die vorherige Codec-Liste wieder her. Geändert werden nur Modelle, die KikuLink kennt. Das wurde noch nicht mit echten Empfängern getestet und funktioniert daher nur im Entwicklermodus.
-- SoundPEATS, QCY und Moondrop: Wenn Sie LDAC wählen, schaltet KikuLink die LDAC-Einstellung der Ohrhörer ein. KikuLink kann diese Ohrhörer nicht am Hersteller erkennen, daher greift **Automatisch** hier nie. Wählen Sie stattdessen für diesen Hersteller **Immer**. KikuLink ändert dann nur Ohrhörer, die wie die Geräte dieses Herstellers antworten, und lässt andere Geräte unverändert. Bei SoundPEATS-Ohrhörern ändert KikuLink nichts, solange Multipoint eingeschaltet ist. Für QCY muss LE Audio oder die Hörgeräte-Funktion eingeschaltet sein, weil KikuLink QCY-Ohrhörer über Bluetooth LE findet. Das wurde noch nicht mit echten Ohrhörern getestet und funktioniert daher nur im Entwicklermodus.
+
+Wenn Sie einen dieser Codecs wählen, ändert KikuLink auch die Einstellung im Gerät selbst. Das wurde noch nicht mit echten Geräten getestet und funktioniert daher nur im Entwicklermodus:
+
+| Hersteller | Gewählter Codec | Was BlueCaster im Gerät ändert |
+|:--|:--|:--|
+| Sony | LDAC | Schaltet den Klangqualitätsmodus ein |
+| Nothing, CMF | LDAC oder LHDC V5 | Stellt die Hi-Res-Codec-Einstellung auf diesen Codec um |
+| Soundcore, Technics, Edifier, UGREEN, Cambridge Audio, Audio-Technica (nur einige Modelle) | LDAC | Schaltet die LDAC-Einstellung ein |
+| EarFun | LDAC oder ein aptX-Codec | Stellt die Codec-Einstellung passend um |
+| FiiO-Empfänger (BTR-Serie) | LDAC, aptX, aptX HD oder AAC | Trägt den Codec in die Codec-Liste des Empfängers ein, wenn der Empfänger ihn nicht anbietet |
+| SoundPEATS, QCY, Moondrop | LDAC | Schaltet die LDAC-Einstellung ein, nur mit **Immer** |
+
+- EarFun: Für Ohrhörer, die sich nicht als EarFun-Geräte melden, wählen Sie **Immer**.
+- FiiO: FiiO Control schaltet jeden Codec aus, der in der App nicht angehakt ist. KikuLink schaltet nie einen Codec aus. Erscheint der Codec trotzdem nicht, stellt KikuLink die vorherige Codec-Liste wieder her. Geändert werden nur Modelle, die KikuLink kennt.
+- SoundPEATS, QCY und Moondrop: KikuLink kann diese Ohrhörer nicht am Hersteller erkennen, daher greift **Automatisch** hier nie. Wählen Sie stattdessen für diesen Hersteller **Immer**. KikuLink ändert dann nur Ohrhörer, die wie die Geräte dieses Herstellers antworten, und lässt andere Geräte unverändert. Bei SoundPEATS-Ohrhörern ändert KikuLink nichts, solange Multipoint eingeschaltet ist. Für QCY muss LE Audio oder die Hörgeräte-Funktion eingeschaltet sein, weil KikuLink QCY-Ohrhörer über Bluetooth LE findet.
 - SoundPEATS, EarFun, UGREEN, 1MORE, Moondrop, Technics, Shokz, Baseus und Haylou: Mit **Automatisch** kann KikuLink diese Ohrhörer für die Geräuschkontrolle an ihrem Antwortverhalten erkennen. Wenn die Geräuschkontrolle nicht erscheint, wählen Sie beim Hersteller **Immer**, und verbinden Sie die Ohrhörer dann neu.
 - Wenn Sie bei mehreren Herstellern **Immer** wählen, probiert KikuLink für die Geräuschkontrolle einen Hersteller nach dem anderen aus. Zuerst kommt der Hersteller, den die Ohrhörer selbst melden.
-- Änderungen gelten ab dem nächsten Streamstart. Solange eine Einstellung geändert ist, weist ein Banner darauf hin, und **Alle ausschalten** setzt sie zurück.
+- Änderungen gelten ab dem nächsten Streamstart.
 - Ohne Entwicklermodus werden diese Einstellungen nicht verwendet.
 
 ### Adapter {#developer-adapters}
@@ -133,7 +147,38 @@ Wird der Entwicklermodus ausgeschaltet, gelten wieder die Standardwerte.
 
 ### Peer-Empfängertest {#developer-receiver}
 
-Um dieses Tool zu verwenden, schalten Sie **Peer-Empfängertest** unter **Tools > Tools auswählen** ein. Das Tool streamt an den messenden Empfänger auf einem anderen PC und vergleicht, was gesendet wurde, mit dem, was ankam (siehe [Peer-Empfängertest](#receiver)).
+Das Tool streamt an den messenden Empfänger auf einem anderen PC und vergleicht, was gesendet wurde, mit dem, was ankam (siehe [Peer-Empfängertest](#receiver)).
+
+### A2DP-Sink {#developer-sink}
+
+Spielt den Ton eines Smartphones oder eines anderen PCs über diesen PC ab, wie ein Bluetooth-Lautsprecher (siehe [A2DP-Sink](#a2dp-sink)).
+
+### Weitere Kopfhörer {#developer-more-headphones}
+
+Gibt den Stream gleichzeitig auf weiteren Kopfhörern wieder (siehe [Weitere Kopfhörer](#more-headphones)).
+
+### PC-Audioverbindung {#developer-pc-link}
+
+Gibt den Ton anderer PCs über das Heimnetzwerk auf den Kopfhörern dieses PCs wieder. Die PCs werden einmalig mit einem Code gekoppelt (siehe [PC-Audioverbindung](#pc-audio-link)).
+
+### Bitratentest {#developer-rate-test}
+
+Testet den Stream mit mehreren Bitraten und zählt jeweils die verworfenen Pakete (siehe [Bitratentest](#rate-test)).
+
+### TWS {#developer-tws}
+
+Das Tool enthält den **TWS-Matrixmischer** und **Versatz der Ohrhörer**.
+
+**Versatz der Ohrhörer** rückt den Klang wieder in die Mitte, wenn die linke und die rechte Seite von True-Wireless-Ohrhörern über LE Audio zeitversetzt spielen.
+
+- Funktioniert während der LE-Audio-Wiedergabe (nicht bei Auracast).
+- Ziehen Sie den Regler zu der Seite, zu der der Klang wandern soll. Die Tasten ändern den Versatz um 0,1 ms oder einen Codec-Frame. Oft beträgt der Versatz der Ohrhörer eine ganze Zahl von Frames.
+- Schalten Sie **Mono** ein, um auf beiden Seiten denselben Ton zu hören. So lässt sich die Mitte leichter finden.
+- Die Korrektur gilt nur für den aktuellen Stream. Wird der Stream neu eingerichtet, springt sie auf 0 zurück, weil sich der Versatz dann meist ändert. **Mono** bleibt bis zur nächsten Verbindung an.
+- Beim Ändern der Korrektur kann es knacken.
+- Wenn Sie **TWS** oder den Entwicklermodus ausschalten, wird die Korrektur zurückgesetzt und **Mono** ausgeschaltet.
+
+Wenn eine Korrektur den Klang in die Mitte rückt, melden Sie das bitte auf GitHub, mit Ohrhörern, Adapter, Codec und Anzahl der Frames. Diese Meldungen helfen uns, eine automatische Korrektur zu entwickeln.
 
 ### Chip {#developer-chip}
 
@@ -196,7 +241,6 @@ Opus 05 ist der eigene A2DP-Opus-Herstellercodec von PipeWire (Vendor ID 0x00000
 - KikuLink sendet nur Stereomusik (kein 5.1 / 7.1, kein Rückkanal).
 - 48 kHz, Frames von 10 ms (20 ms, wenn die Senke nur das unterstützt).
 - Derselbe libopus-Encoder und dieselben Bitraten wie bei Opus, begrenzt auf das Limit der Senke.
-- Die automatische Auswahl nimmt ihn nie. Wählen Sie ihn unter **Codecs** (bei eingeschaltetem Schalter) oder mit `-c opus05`.
 - Opus 05 besteht den End-to-End-Test gegen eine virtuelle Senke mit den Fähigkeiten von PipeWire, wurde aber noch nicht mit einem echten PipeWire-Empfänger ausprobiert.
 
 | Ubuntu | PipeWire | Dekodiert |
@@ -223,7 +267,7 @@ Als A2DP-Senke dekodiert PipeWire Opus 05 seit 0.3.57 und das Opus von Android (
 - Bei 44,1 und 48 kHz läuft SSC mit 128 kbps, wenn die Ohrhörer 192 kbps nicht aufführen.
 - **ABR** senkt die Bitrate, wenn die Verbindung überlastet ist, und erhöht sie wieder, sobald sich die Verbindung erholt. Galaxy-Smartphones machen es genauso.
 - In der Befehlszeile wählen Sie SSC mit `-c ssc`. Für 96 kHz fügen Sie `--rate 96000` hinzu.
-- 192 kbps ist die höchste Bitrate bei 44,1 und 48 kHz. Höher geht nur der 96-kHz-Modus, und nur mit Ohrhörern, die diesen Modus aufführen.
+- Den 96-kHz-Modus gibt es nur mit Ohrhörern, die ihn aufführen.
 - Galaxy Buds 2 führen 44,1 und 48 kHz mit 16 Bit und 48 kHz mit 24 Bit auf, aber keinen 96-kHz-Modus. SSC läuft mit diesen Ohrhörern deshalb mit 48 kHz, 24 Bit und 192 kbps.
 - KikuLink steht in keiner Verbindung zu Samsung, und Samsung hat die SSC-Unterstützung von KikuLink nicht zertifiziert.
 
@@ -241,6 +285,14 @@ Ist **Entwickler > Funktionen > Crossfeed** eingeschaltet, hat jedes Gerät unte
 - **Sehr stark** (1000 Hz, 2 dB) und **Stark** (700 Hz, 3 dB) mischen mehr vom anderen Kanal bei als jede bs2b-Voreinstellung.
 - Im Flyout gibt es einen Schalter **Crossfeed** für das verwendete Gerät. Beim Ausschalten bleibt die Voreinstellung erhalten.
 - Crossfeed wirkt nur bei Stereo-Streams. Änderungen werden sofort übernommen, auch während der Wiedergabe.
+
+### Mikrofon der Ohrhörer {#mic-earbud}
+
+Im Entwicklermodus haben LE-Audio-Ohrhörer unter **Audiogeräte** im Bereich **Mikrofon anpassen** die Einstellung **Mikrofon**: **Auto**, **Links** oder **Rechts**.
+
+- **Links** oder **Rechts** verwendet das Mikrofon dieses Ohrhörers. Hat er kein Mikrofon oder ist er nicht verbunden, verwendet BlueCaster den anderen.
+- Beim Ändern dieser Einstellung wird der Stream neu eingerichtet.
+- Mit echten Ohrhörern wurde das noch nicht getestet. Ohne Entwicklermodus verwendet BlueCaster immer **Auto**.
 
 ### Windows-Standardgeräte {#developer-default-devices}
 
@@ -289,7 +341,7 @@ Beendet sich KikuLink unerwartet, bleibt das Gerät stumm. Heben Sie die Stummsc
 
 ## Max. Mediapaketgröße (pro Gerät) {#max-packet}
 
-Die **Max. Mediapaketgröße** legt die Obergrenze für die Audiodaten in jedem Bluetooth-Paket fest, von 679 bis 1679 Bytes. Audiogeräte, die einen anderen Wert brauchen, können jeweils ihren eigenen erhalten.
+Die **Max. Mediapaketgröße** legt die Obergrenze für die Audiodaten in jedem Bluetooth-Paket fest, von 679 bis 1679 Bytes.
 
 - Stellen Sie den Wert unter **Entwickler > Stream > Codec-Einstellungen** ein, ein Feld pro gespeichertem Gerät, oder im CLI-Modus mit `--max-packet <bytes>`.
 - Zusätzlich gilt immer die eigene Grenze des Audiogeräts (MTU), und KikuLink verwendet den kleineren der beiden Werte.
@@ -306,14 +358,32 @@ Die **Max. Mediapaketgröße** legt die Obergrenze für die Audiodaten in jedem 
 
 **Entwickler > Stream > Codec-Einstellungen > Limit der Sendewarteschlange** legt fest, wie lange ein Medienpaket in der Sendewarteschlange warten darf, bevor es verworfen wird: 50 bis 2000 ms (leer = 100 ms).
 
-- Das Limit fügt selbst keine Verzögerung hinzu, und bei guter Verbindung kommt kein Paket auch nur in seine Nähe. Bei guter Verbindung verringert das Limit die Verzögerung nicht (siehe [Latenz](usage#latency)).
+- Bei guter Verbindung ändert das Limit nichts: Kein Paket kommt auch nur in seine Nähe, und die Verzögerung bleibt gleich (siehe [Latenz](usage#latency)).
 - Das Limit zählt nur, wenn der Funk stockt. Dann tauscht ein kürzeres Limit eine Lücke im Ton gegen weniger Verzögerung danach.
 
 ## Veraltetes Audio und Neustarts des Streams {#stale-audio}
 
-- Der Adapter verwirft ein Medienpaket, das er nicht innerhalb von 100 ms zustellen konnte. Verworfen wird nur Audio: Steuernachrichten, AVRCP und Anrufe kommen immer an. Ein Adapter ohne diese Funktion behält jedes Paket.
-- Die Umgebungsvariable `KIKULINK_MEDIA_FLUSH_MS` legt ein anderes Limit fest, bis 1279 ms. `0` schaltet das Verwerfen aus, und das Limit der Sendewarteschlange liegt wieder bei 350 ms (100 ms bei LHDC V5 mit niedriger Latenz).
-- Gehen innerhalb von 10 s 40% oder mehr des Audios verloren, startet der Stream automatisch neu, sobald die Verbindung 5 s lang verlustfrei war. Das geschieht höchstens einmal alle 30 s. `KIKULINK_RESYNC_LOSS_PCT` legt eine andere Schwelle fest, `0` schaltet den Neustart aus.
+Stockt der Funk, wird verspätetes Audio verworfen, damit die Verzögerung nicht weiter wächst:
+
+```mermaid
+---
+config:
+  flowchart:
+    wrappingWidth: 480
+    rankSpacing: 30
+---
+flowchart TD
+    q{"Paket innerhalb des Limits<br>der Sendewarteschlange (100 ms)<br>an den Adapter übergeben?"}
+    q -->|"Ja"| a{"Vom Adapter innerhalb<br>von 100 ms zugestellt?"}
+    q -->|"Nein"| drop["Verworfen"]
+    a -->|"Ja"| play["Kopfhörer spielen es ab"]
+    a -->|"Nein"| drop
+    drop -->|"40 % oder mehr des Audios<br>innerhalb von 10 s verloren"| rs["Stream startet neu, sobald die<br>Verbindung 5 s verlustfrei war"]
+```
+
+- Verworfen wird nur Audio: Steuernachrichten, AVRCP und Anrufe kommen immer an. Ein Adapter, der verspätete Pakete nicht verwerfen kann, behält jedes Paket.
+- Die Umgebungsvariable `BLUECASTER_MEDIA_FLUSH_MS` legt für den Adapter ein anderes Limit fest, bis 1279 ms. `0` schaltet das Verwerfen aus, und das Limit der Sendewarteschlange liegt wieder bei 350 ms (100 ms bei LHDC V5 mit niedriger Latenz).
+- Der Stream startet höchstens einmal alle 30 s automatisch neu. `BLUECASTER_RESYNC_LOSS_PCT` legt eine andere Schwelle fest, `0` schaltet den Neustart aus.
 - **Verworfene Pakete** unter **Diagnose > Verbindungsqualität** enthält auch die Pakete, die der Adapter verworfen hat.
 
 ## Den Medienstream prüfen (kikulink_decode) {#verify-stream}
@@ -329,9 +399,7 @@ Die meisten Kopfhörer können nicht anzeigen, welcher Codec verwendet wird. Mit
 - **Diagnosepaket speichern** enthält auch maskierte Aufzeichnungen.
 - Um das Audio für `kikulink_decode` zu behalten, schalten Sie vor dem Start der Aufzeichnung **Entwickler > Protokollierung > Audio in HCI-Aufzeichnungen behalten** ein. Im CLI-Modus fügen Sie `--hci-capture-keep audio` hinzu.
 - **Adressen, Schlüssel und Eingaben in HCI-Aufzeichnungen behalten** behält auch die Gerätenamen. Eine Aufzeichnung, die mit einem der beiden Schalter erstellt wurde, kommt nicht in das Diagnosepaket.
-- Sie können eine Aufzeichnung vor dem Verbinden oder während des Streamings starten.
 - Starten Sie die Aufzeichnung während einer Verbindung, schreibt KikuLink zuerst die gemerkten Pakete des Verbindungsaufbaus (L2CAP-Kanalaufbau und AVDTP-Signalisierung, einschließlich der Codec-Aushandlung). So lässt sich die Datei trotzdem auswerten.
-- Die Diagnose zeigt den Dateipfad während der Aufzeichnung und nach dem Beenden.
 
 {: .warning }
 Bei LDAC mit 990 kbps wächst eine Aufzeichnung um etwa 0,5 GB pro Stunde. Zeichnen Sie nur so lange auf wie nötig.
@@ -449,13 +517,183 @@ Sie müssen vorher nichts beenden: Das Fenster verwendet das laufende KikuLink.
 - Bluetooth überträgt verlorene Funkpakete innerhalb der Controller erneut. Der Adapter verwirft Audio, das er nicht innerhalb von 100 ms zustellen konnte (siehe [Veraltetes Audio und Neustarts des Streams](#stale-audio)).
 - Eine schlechte Funkverbindung zeigt sich daher beim Empfänger als Lücken, Jitter und Aussetzer und auf der Sendeseite als verworfene Pakete.
 - Keine der beiden Seiten sieht, wie oft die Controller neu übertragen.
-- Die aufgegebenen Übertragungen des Adapters zählen nur Pakete, die er aufgegeben hat. Sie bleiben normalerweise bei 0, da KikuLink keine Pakete aufgibt.
+- Als aufgegebene Übertragungen zählen nur Pakete, deren Zustellung der Adapter aufgegeben hat. Auch Audio, das er nach 100 ms verworfen hat, kann mitzählen. Bei guter Verbindung bleibt der Wert bei 0.
 
 Hinweise:
 
 - Solange das Werkzeug läuft, steht der Adapter des Empfängers dem eigenen Bluetooth-Stack dieses PCs nicht zur Verfügung.
 - Die Suche verwendet einen UDP-Broadcast auf Port 51201, daher müssen beide PCs im selben Netzwerksegment sein. Sonst geben Sie die Adresse ein.
 - Alle Optionen und das Statistikprotokoll finden Sie in `tools/linux_sink/README.md`.
+
+## A2DP-Sink {#a2dp-sink}
+
+Ein Smartphone oder ein anderer PC streamt an BlueCaster, und der Ton kommt aus einer Windows-Ausgabe.
+
+- Öffnen Sie **Tools > Tools auswählen** und schalten Sie **A2DP-Sink** ein. Schalten Sie dann unter **Tools > A2DP-Sink** die Option **Audio empfangen** ein.
+- 3 Minuten lang finden andere Geräte den PC als Audioempfänger. Koppeln und verbinden Sie ihn vom Smartphone aus. Ein bereits gekoppeltes Gerät kann sich auch später verbinden, solange das Tool an ist.
+- Das Ausgabegerät wählen Sie im Tool. Ohne Auswahl wird das Standardausgabegerät verwendet.
+- Die Lautstärke des Smartphones bestimmt die Wiedergabelautstärke (AVRCP Absolute Volume).
+- Unterstützt werden SBC (auch SBC XQ), AAC, aptX, aptX HD, aptX LL, FastStream, Opus, Opus 05 und SSC. Für LDAC, LHDC V5 und aptX Adaptive hat BlueCaster keinen Decoder und bietet diese Codecs deshalb nicht an.
+- Unter **Erlaubte Codecs** legen Sie fest, welche Codecs das Smartphone wählen kann. Ändern lässt sich die Auswahl nur, solange **Audio empfangen** aus ist. SBC ist immer erlaubt. Googles Opus ist standardmäßig aus: Ein Pixel wechselte bei jedem Wiedergabestart zwischen Opus und aptX HD, und es kam kein Ton.
+- Ein Stream an Kopfhörer läuft weiter, während das Tool empfängt. Beide teilen sich die Funkzeit eines Adapters. Bei Codecs mit hoher Bitrate auf beiden Seiten kann einer der Streams stocken. Dann hilft eine niedrigere Qualität für die Kopfhörer oder ein [zweiter Adapter](#a2dp-sink-second-adapter).
+- Wenn Sie das Tool ausschalten, wird das Gerät getrennt und der PC ist nicht mehr sichtbar. Auch ein Neustart von BlueCaster oder Bluetooth schaltet das Tool aus.
+- Der Takt des Smartphones stimmt nie genau mit dem des PCs überein. BlueCaster spielt deshalb minimal schneller oder langsamer ab und hält so den Puffer konstant, ohne Samples zu verwerfen oder zu wiederholen. **Taktkorrektur** zeigt die Abweichung in ppm.
+- Solange das Tool an ist, zeigt **Diagnose > Empfang** Diagramme der letzten Minute. Knackser und Taktabweichungen sehen Sie so in dem Moment, in dem sie auftreten. Auch die Verbindung zum Smartphone wird dargestellt: Signalstärke (RSSI), Kanalwechsel (AFH) und die Funkzeit des empfangenen Streams. Die Funkzeit wird aus den ankommenden Paketen geschätzt und enthält daher keine Wiederholungen.
+- **Diagnose > Funk** zeigt die Verbindung zum Smartphone in einer eigenen Karte **Empfang**. Nutzt das Tool den Adapter der Kopfhörer, steht unter **Gesamt inkl. Empfang** die Funkzeit beider Streams zusammen. Ab etwa 80 % kann einer der Streams stocken.
+
+Auf der Befehlszeile: `bluecaster-core.exe --cli --a2dp-sink`, auf Wunsch mit `--sink-output <Datei>.wav` oder neben einem Stream (`-d <Adresse>`). `--sink-codecs sbc,aac,aptxhd,opus` legt die erlaubten Codecs fest.
+
+{: .warning }
+Solange das Tool an ist, kann sich jedes Gerät in der Nähe ohne Bestätigung mit dem PC koppeln. Schalten Sie es nach Gebrauch aus.
+
+### Empfangenes Audio weitersenden {#a2dp-sink-relay}
+
+Das empfangene Audio kann als Quelle für einen Stream an Kopfhörer oder für eine Auracast-Übertragung dienen. Das klappt auch mit einem Smartphone ohne LE Audio.
+
+```mermaid
+---
+config:
+  flowchart:
+    wrappingWidth: 480
+    rankSpacing: 30
+---
+flowchart LR
+    phone["Smartphone oder<br>anderer PC"] -->|"Bluetooth"| bc["BlueCaster:<br>dekodiert, puffert etwa 80 ms,<br>kodiert neu"]
+    bc -->|"Bluetooth"| hp["Kopfhörer"]
+    bc -->|"Auracast"| au["Hörer der<br>Übertragung"]
+```
+
+- Wählen Sie unter **Audiogeräte** als Quelle des Geräts **Über Bluetooth empfangen**. Bei einer Übertragung wählen Sie diese Quelle auf der Registerkarte **Auracast**.
+- Das Audio geht direkt an den Stream, ohne Umweg über ein Windows-Gerät. Solange ein Stream es verwendet, gibt der PC es nicht selbst aus.
+- Wird nichts empfangen, sendet der Stream Stille und läuft weiter.
+- Unterscheiden sich die Abtastraten von Smartphone und Stream, rechnet BlueCaster um. BlueCaster folgt außerdem dem Takt des Smartphones, sodass der Puffer bei etwa 80 ms bleibt.
+- Die Verzögerungen addieren sich: die Verbindung zum Smartphone, der Puffer und die Verzögerung der Kopfhörer oder der Übertragung.
+- Ohne Entwicklermodus erhält ein Gerät mit dieser Quelle stattdessen den Ton, den Windows wiedergibt.
+- Das geht auch, wenn das Tool auf einem [zweiten Adapter](#a2dp-sink-second-adapter) empfängt. Empfang und Senden nutzen dann jeweils ein eigenes Funkmodul.
+
+Auf der Befehlszeile: Ergänzen Sie `-m bluetooth` bei `--a2dp-sink -d <Adresse>` oder bei `--a2dp-sink --auracast <Name>`.
+
+### Empfang mit einem zweiten Adapter {#a2dp-sink-second-adapter}
+
+Mit einem zweiten USB-Adapter für den Empfang nutzen Empfang und Kopfhörer-Stream jeweils ein eigenes Funkmodul. Der zweite Adapter muss WinUSB verwenden.
+
+- Wählen Sie den Adapter unter **Adapter für den Empfang**. Standard ist **Derselbe wie für die Kopfhörer**. Solange nur ein Adapter WinUSB verwendet, lässt sich die Auswahl nicht ändern.
+- Der zweite Adapter läuft in einem eigenen Prozess, solange das Tool an ist. Bis Sie das Tool ausschalten, verwendet BlueCaster diesen Adapter für nichts anderes.
+- Das Smartphone wird mit dem zweiten Adapter separat gekoppelt. Diese Kopplungen liegen in `sink-adapter\pairing\`, getrennt von denen Ihrer Kopfhörer.
+- Der Prozess endet, wenn Sie das Tool ausschalten oder BlueCaster beenden. Bricht er unerwartet ab, schaltet sich das Tool aus, und die Kopfhörer spielen weiter.
+- **Diagnose > Empfang** zeigt die Verbindung und die Funkzeit des zweiten Adapters. Diese Funkzeit zählt nicht zum Adapter der Kopfhörer.
+- Zwei Adapter direkt nebeneinander teilen sich trotzdem das 2,4-GHz-Band. Mit einem USB-Verlängerungskabel schaffen Sie Abstand.
+- Mit zwei echten Adaptern wurde das noch nicht getestet.
+
+Auf der Befehlszeile: Ergänzen Sie `--sink-adapter <Instanz-ID>` bei `--a2dp-sink`. Es ist dieselbe Instanz-ID wie bei `-u`.
+
+## Weitere Kopfhörer {#more-headphones}
+
+Der Windows-Ton läuft gleichzeitig auf bis zu 3 weiteren Kopfhörern, zusätzlich zu den Kopfhörern des Streams (nur A2DP).
+
+- Öffnen Sie **Tools > Tools auswählen** und schalten Sie **Weitere Kopfhörer** ein. Klicken Sie dann unter **Tools > Weitere Kopfhörer** neben den gewünschten gespeicherten Kopfhörern auf **Hinzufügen**.
+- Hinzugefügte Kopfhörer verbinden sich, sobald ein Stream läuft. Nach dem Ausschalten oder außer Reichweite verbinden sie sich automatisch wieder. **Entfernen** trennt sie.
+- **Codec.** Alle hinzugefügten Kopfhörer verwenden ihren eigenen Codec. Ein Codec-Wechsel verbindet die Kopfhörer neu.
+  - Mit **Automatisch** wählt BlueCaster einen Codec mit mäßiger Bitrate, damit alle Streams auf einen Adapter passen. Das ist der Codec des Streams, sofern es AAC, aptX Adaptive, aptX oder SBC ist und die Kopfhörer ihn unterstützen. Andernfalls ist es der erste unterstützte Codec aus dieser Liste.
+  - Bei automatischer Wahl läuft AAC mit 192 kbps und SBC mit Bitpool 35. aptX Adaptive beginnt mit ABR bei der mittleren Bitrate. aptX HD, LDAC, LHDC V5, SBC XQ und Opus werden für hinzugefügte Kopfhörer nie automatisch gewählt.
+  - Sie können jeden Codec wählen, den die Kopfhörer unterstützen. BlueCaster verwendet ihn dann unverändert.
+- Verlieren Kopfhörer mit automatischer Wahl anhaltend Audio (mindestens 2 % der Pakete, 15 Sekunden lang), verbindet BlueCaster sie einmal mit niedrigerer Bitrate neu: AAC mit 128 kbps oder SBC mit Bitpool 29. Dabei bleibt es, bis der Stream endet oder Sie einen anderen Codec wählen.
+- Hinzugefügte Kopfhörer verwenden die Abtastrate des Streams, wenn ihr Codec sie unterstützt, bei automatischer Wahl bis 48 kHz. Andernfalls rechnet BlueCaster das Audio um.
+- Sendewarteschlange, ABR und das Verwerfen veralteten Audios arbeiten für alle hinzugefügten Kopfhörer getrennt (siehe [Veraltetes Audio](#stale-audio)). Die Einstellungen des Streams (EQ, Crossfeed, L/R-Tausch, Lautstärkesynchronisierung) gelten außer bei einem TWS-Paar nur für die Kopfhörer des Streams. Hinzugefügte Kopfhörer behalten ihre eigene Lautstärke.
+- **Zeitabgleich.** Kopfhörer geben ein Paket erst kurz nach dem Eintreffen wieder, und viele melden diese Verzögerung (**Gerätelatenz (gemeldet)** in der Diagnose). Kopfhörern mit kürzerer Verzögerung schickt BlueCaster das Audio später. Stimmen die Angaben, spielen alle gleichzeitig. Das Tool zeigt die zusätzliche Verzögerung als **Sync-Verzögerung**. Melden Kopfhörer einen falschen Wert, lassen Sie sie mit **Versatz** früher oder später spielen.
+- Haben hinzugefügte Kopfhörer eine längere Verzögerung als die des Streams, verzögert BlueCaster die Kopfhörer des Streams entsprechend. Ihr Ton setzt dabei einmal kurz aus.
+- **Funkzeit.** Ein Adapter überträgt alle Streams. Klassisches Bluetooth schafft bei guter Verbindung etwa 1 bis 1,4 Mbit/s Audio, bei Störungen weniger.
+  - Drei oder vier Streams mit 200 bis 380 kbps sollten passen. Codecs mit hoher Bitrate (LDAC, LHDC V5, aptX HD) auf zwei oder mehr Kopfhörern passen möglicherweise nicht.
+  - Kommt ein Stream nicht mit, verwirft er altes Audio. Unterstützt sein Codec ABR, senkt ABR die Bitrate. Bei hinzugefügten Kopfhörern ist ABR immer an.
+  - Der Codec des Streams selbst ändert sich durch weitere Kopfhörer nicht. Hat er eine hohe Bitrate, wählen Sie auf seiner Codec-Karte eine niedrigere.
+- Unter **Kanäle** legen Sie fest, was die einzelnen Kopfhörer wiedergeben: **Stereo**, **Links**, **Rechts** oder **Mono**. So kann zum Beispiel jeder von zwei Lautsprechern eine Seite übernehmen.
+- **Als TWS hinzufügen** verbindet die Kopfhörer des Streams und die hinzugefügten zu einem Stereopaar (**TWS-Paar**). Die Kopfhörer des Streams spielen links, die hinzugefügten rechts. Es ist nur ein Paar gleichzeitig möglich.
+  - EQ, Crossfeed und L/R-Tausch des Streams gelten für beide Seiten. Die hinzugefügte Seite verwendet den Codec des Streams, wenn die Kopfhörer ihn unterstützen.
+  - **Versatz im Paar** gleicht einen Zeitversatz zwischen den Seiten aus. Mit **Lautstärke gemeinsam** ändern sich beide Lautstärken zusammen.
+  - Solange ein Paar hinzugefügt ist, startet der Headset-Modus nicht.
+- Kopfhörer mit verschiedenen Codecs können trotz korrekter Angaben leicht versetzt spielen. Am besten passen sie meist zusammen, wenn alle denselben Codec verwenden.
+- Das Tool A2DP-Sink kann gleichzeitig laufen. Ein Smartphone, das sich mit dem PC verbindet, landet beim A2DP-Sink. Kopfhörer, die BlueCaster verbindet, erhalten den Stream.
+- Mit LE-Audio-Streams funktioniert das nicht. Der Headset-Modus (die Sprachverbindung) pausiert die hinzugefügten Kopfhörer zusammen mit dem Stream.
+
+Auf der Befehlszeile: `bluecaster-core.exe --cli -d <Adresse> --also <Adresse>[,<Adresse>]`, dazu `--also-at`, `--also-for`, `--also-offset`, `--also-codec` und `--also-codec-at` (siehe `--help`).
+
+## PC-Audioverbindung {#pc-audio-link}
+
+Hören Sie andere PCs über die Kopfhörer, die mit diesem PC verbunden sind. Apps auf diesen PCs können auch das Mikrofon der Kopfhörer nutzen.
+
+```mermaid
+---
+config:
+  flowchart:
+    wrappingWidth: 480
+    rankSpacing: 30
+---
+flowchart LR
+    send["Sendende PCs<br>(bis zu 4)"] -->|"Audio über das<br>Heimnetzwerk"| recv["Empfangender PC"]
+    recv -->|"Bluetooth"| hp["Kopfhörer"]
+    hp -.->|"Mikrofon"| recv
+    recv -.->|"Mikrofon"| send
+```
+
+Koppeln Sie die PCs einmalig mit einem Code, wie ein Bluetooth-Gerät:
+
+1. Schalten Sie auf jedem PC **Einstellungen > Erweitert > Entwicklermodus** ein. Öffnen Sie dann **Tools > Tools auswählen** und schalten Sie **PC-Audioverbindung** ein.
+2. Wählen Sie auf dem PC mit den Kopfhörern unter **Tools > PC-Audioverbindung** die Option **Audio anderer PCs wiedergeben**. Lassen Sie BlueCaster in der Windows-Firewall zu, wenn Windows danach fragt.
+3. Klicken Sie auf diesem PC unter **Gekoppelte PCs** auf **Neuen PC zulassen**. Ein 6-stelliger Code erscheint, der 2 Minuten lang gilt.
+4. Wählen Sie auf dem sendenden PC **Audio dieses PCs senden** und klicken Sie unter **Empfangende PCs im Netzwerk** auf **Suchen**.
+5. Klicken Sie neben dem empfangenden PC auf **Koppeln**, geben Sie den Code ein und klicken Sie erneut auf **Koppeln**. Sobald Audio übertragen wird, zeigt das Tool **Mit dem empfangenden PC verbunden** an.
+
+Mehr zur Kopplung:
+
+- Nach 3 falschen Codes oder 2 Minuten endet die Kopplung. Mit **Neuen PC zulassen** erhalten Sie einen neuen Code.
+- Der Code erscheint nur in dem Fenster, in dem Sie auf **Neuen PC zulassen** geklickt haben. Haben Sie dieses Fenster geschlossen, klicken Sie auf **Neuen Code anzeigen**. Der alte Code gilt dann nicht mehr.
+- Beide PCs merken sich die Kopplung. **Entfernen** unter **Gekoppelte PCs** löscht sie nur auf dem PC, auf dem Sie klicken. Um zwei PCs vollständig zu entkoppeln, klicken Sie auf beiden auf **Entfernen**.
+- Ein PC, der mit mehreren empfangenden PCs gekoppelt ist, sendet an den unter **Senden an** gewählten.
+- Das Audio zwischen gekoppelten PCs ist verschlüsselt. Ein nicht gekoppelter PC kann weder Audio senden noch das Mikrofon hören.
+- Solange auf einem PC **Audio anderer PCs wiedergeben** gewählt ist, sehen andere PCs im lokalen Netzwerk bei der Suche seinen Namen.
+
+Manche Netzwerke blockieren die Suche zwischen PCs. Fehlt der empfangende PC in der Liste, geben Sie seine IP-Adresse oder seinen Namen unter **Adresse des empfangenden PCs** ein und klicken Sie erneut auf **Suchen**. Der sendende PC verbindet sich dann immer mit dieser Adresse.
+
+Alle PCs verwenden Port 51210, sofern Sie **Port** nicht ändern. Stellen Sie auf allen PCs denselben Port ein.
+
+**Wiedergabe.**
+
+- Auf dem empfangenden PC läuft der Ton der anderen PCs über die Windows-Standardausgabe und mischt sich mit dem eigenen Ton. Mit der üblichen Ausgabequelle ist beides auf den Kopfhörern zu hören.
+- Um den Ton eines PCs direkt an die Kopfhörer zu senden, wählen Sie unter **Audiogeräte** als Ausgabequelle des Geräts **Von einem anderen PC empfangen**. Dann ist nur der PC zu hören, der zuerst Audio sendet.
+- Der sendende PC spielt weiter über seine eigenen Lautsprecher, außer seine Standardausgabe ist stummgeschaltet oder ein virtuelles Gerät.
+- Das Audio kommt etwa 50 bis 100 ms später an als der eigene Ton des sendenden PCs.
+- Surround-Ton wird auf dem sendenden PC auf Stereo heruntergemischt.
+
+**Mikrofon.** Apps auf dem sendenden PC können das Mikrofon der Kopfhörer nutzen, zum Beispiel für einen Anruf:
+
+- Schalten Sie auf dem sendenden PC **Mikrofon des Kopfhörers an diesem PC verwenden** ein.
+- Wählen Sie unter **Mikrofon für Apps** ein virtuelles Kabel. Die Kabel heißen in der Liste genauso wie in Ihren Apps. Wählen Sie in der App dasselbe Kabel als Mikrofon.
+- Mit einem virtuellen Kabel nutzt der sendende PC das Mikrofon nur, solange dort eine App vom Kabel aufnimmt. Mit **Standardausgabegerät** nutzt er das Mikrofon, solange **Mikrofon des Kopfhörers an diesem PC verwenden** eingeschaltet ist.
+- Steht das Mikrofon der Kopfhörer auf dem empfangenden PC unter **Audiogeräte** auf **Auto**, wechseln die Kopfhörer in Anrufqualität, solange ein sendender PC das Mikrofon nutzt. Musik klingt in dieser Zeit schlechter.
+- Die Mikrofonanpassungen des empfangenden PCs (Verstärkung, Rauschunterdrückung) gelten nicht für das Audio, das an andere PCs geht.
+
+## Bitratentest {#rate-test}
+
+Findet die höchste Bitrate, die Ihr Adapter und Ihre Kopfhörer ohne Verluste übertragen. Starten Sie zuerst einen Stream. Öffnen Sie dann **Tools > Tools auswählen**, schalten Sie **Bitratentest** ein und klicken Sie unter **Tools > Bitratentest** auf **Start**.
+
+- **Stufen**: die Bitraten in kbps, die getestet werden. Lassen Sie das Feld leer, um die vorgeschlagenen Stufen zu verwenden. Bei Codecs mit Frames liegen sie auf beiden Seiten jeder Stelle, an der sich die Zahl der Frames pro Paket ändert. Diese Stellen hängen von der Paketgröße des Streams ab.
+- **Zeit pro Stufe**: wie lange jede Stufe läuft. Verluste in den ersten 5 Sekunden nach jedem Wechsel zählen als **Verluste beim Start**, spätere als **Verluste im Dauerbetrieb**.
+- **Langer Test der besten zwei**: Die zwei Stufen mit den wenigsten Verlusten laufen noch einmal so lange.
+
+Was sich je Codec ändert:
+
+| Codec | Stufen |
+|---|---|
+| LHDC V5, AAC, Opus, Opus 05 | Die Bitrate des Encoders, wie im Bitratenfeld der Entwicklereinstellungen eines Codecs |
+| LDAC | Die Qualitätsmodi: 330, 660 und 990 kbps |
+| SBC, SBC XQ | Der Bitpool, innerhalb des von den Kopfhörern akzeptierten Bereichs |
+| aptX, aptX HD, aptX LL, aptX Adaptive, FastStream, SSC | Nichts: Ihre Bitrate lässt sich nicht einstellen |
+
+Jede Stufe ändert nur den Encoder. Die Verbindung bleibt bestehen und der Ton läuft weiter, mit einer kurzen Lücke bei jedem Wechsel. ABR ist während des Tests aus. Wenn der Test endet, abgebrochen wird oder der Stream endet, gelten wieder die Einstellungen des Streams. Der Test speichert nichts.
+
+Die Verluste sind die eigenen Zähler von BlueCaster: aus der Sendewarteschlange verworfene Pakete, vom Adapter nicht zugestellte und verworfene Pakete sowie Sendefehler. Was an Ihren Ohren ankam, messen sie nicht. **Ergebnisse kopieren** kopiert die Tabelle als Text für einen Fehlerbericht. Dieselbe Tabelle steht auch im Protokoll.
+
+Auf der Befehlszeile startet `--rate-test <Stufe>[:<lang>[:<Stufen>]]` den Test 2 Sekunden nach Beginn des Streams, zum Beispiel `--rate-test 20:180:400,530,540`.
 
 ## Dienste und Kopplungsschlüssel {#shared-pairing}
 
@@ -507,7 +745,7 @@ Wer diese Schlüssel hat, kann sich als das Gerät ausgeben. Geben Sie sie nicht
 
 ## Hinweise zur Codec-Implementierung {#codec-implementation}
 
-- **aptX HD und aptX Low Latency** folgen den Implementierungen von Android / PipeWire und bestehen Round-Trip-Tests (Kodieren/Dekodieren).
+- **aptX HD und aptX Low Latency** folgen den Implementierungen von Android / PipeWire. Beide funktionieren mit einem echten Gerät (siehe [Geprüfte Hardware](hardware)).
 - **LHDC V5**: KikuLink verwendet eine C-Portierung des LHDC-V5-Encoders, den Google in Android 17 aufgenommen hat (AOSP, Apache-2.0). Die Ausgabe der Portierung ist bitgenau gleich der des Rust-Encoders von AOSP, und die A2DP-Signalisierung folgt `a2dp_vendor_lhdcv5` von Android. Für LHDC V2/V3 und den verlustfreien Modus „LHDC-RAW“ gibt es keinen Open-Source-Encoder.
 - **aptX Adaptive**: siehe [aptX-Adaptive-Encoder](#aptx-adaptive-encoder). Niedrige Latenz verwendet bei R2-Senken 270 kbps. 96 kHz erfordert eine R2-Senke, die 96 kHz aufführt. Niedrige Latenz verwendet nie 96 kHz, und Automatisch streamt 48 kHz. In der Befehlszeile wählen Sie aptX Adaptive mit `-c aptxad`.
 - **Opus**: der A2DP-Opus-Herstellercodec von Android (Android 13+, Vendor ID 0x000000E0 Google), Frames von 20 ms, libopus 1.6.1. 256 kbps Stereo, wie Android es anfordert (Standard 192, Mobil 128 kbps). Besteht den End-to-End-Test gegen eine virtuelle Senke.
@@ -518,9 +756,10 @@ Wer diese Schlüssel hat, kann sich als das Gerät ausgeben. Geben Sie sie nicht
 
 | Komponente | Windows 10 (x64 / ARM64) | Windows 11 (x64 / ARM64) | Linux (Ubuntu) |
 |:-----------|:----------------:|:----------------:|:--------------:|
-| **KikuLink** (Fenster, Infobereich, CLI) | ✅ (noch nicht auf echter Hardware ausprobiert) | ✅ | ❌ |
-| [Aus dem Quellcode bauen](building) (Rust, Visual Studio 2022+) | ✅ | ✅ | ❌ |
-| `kikulink_decode` (Stream-Prüfer) | ✅ | ✅ | ❌ |
+| **KikuLink** (Fenster, Infobereich) | ✅ (noch nicht auf echter Hardware ausprobiert) | ✅ | ❌ |
+| `kikulink-core --cli` (Befehlszeile) | ✅ (noch nicht auf echter Hardware ausprobiert) | ✅ | Experimentell, noch keine Veröffentlichung (siehe [Linux](setup#linux)) |
+| [Aus dem Quellcode bauen](building) | ✅ (Rust, Visual Studio 2022+) | ✅ (Rust, Visual Studio 2022+) | Nur Befehlszeile (siehe [Unter Linux bauen](building#linux)) |
+| `bluecaster_decode` (Stream-Prüfer) | ✅ | ✅ | ❌ |
 | End-to-End-Test `tools/emu/run_test.py` | ✅ | ✅ | ❌ |
 | Virtueller Adapter `tools/emu/emu_vhci.py` | ❌ | ❌ | ✅ |
 | [Messender Empfänger](#receiver) `tools/linux_sink` | ❌ | ❌ | ✅ |
@@ -547,7 +786,7 @@ Wer diese Schlüssel hat, kann sich als das Gerät ausgeben. Geben Sie sie nicht
 
 ## Alle Optionen {#all-options}
 
-Alle Optionen von `kikulink-core.exe --cli` (Grundlagen: [CLI-Modus](usage#cli-mode)):
+Die wichtigsten Optionen von `kikulink-core.exe --cli` (Grundlagen: [CLI-Modus](usage#cli-mode)). `-h` listet alle Optionen auf.
 
 | Option | Beschreibung |
 |:-------|:-------------|
@@ -555,12 +794,12 @@ Alle Optionen von `kikulink-core.exe --cli` (Grundlagen: [CLI-Modus](usage#cli-m
 | `--device-name <name>` | Der Name des Geräts, zusammen mit `-d`, wie bei einem gespeicherten Gerät |
 | `--noise-control <mode>` | Ohrhörer mit Geräuschkontrolle: wechselt in diesen Modus der Geräuschkontrolle (`off`, `anc`, `transparency`, `adaptive`), sobald die Ohrhörer ihn unterstützen |
 | `-l` | Die mit Windows gekoppelten Bluetooth-Geräte auflisten und beenden |
-| `-u <adapter>` | Der zu verwendende USB-Adapter, wenn mehrere WinUSB haben: Instanz-ID, Gerätepfad oder `VID:PID` (z. B. `0bda:8771`) |
+| `-u <adapter>` | Der zu verwendende USB-Adapter, wenn mehrere WinUSB haben: Instanz-ID, Gerätepfad oder `VID:PID` (z. B. `0bda:8771`). Unter Linux geht auch der Systemname des Adapters, etwa `hci0` |
 | `-c <codec>` | `ldac`, `aptxhd`, `aptxll`, `aptx`, `aptxad`, `aac`, `sbcxq`, `sbc`, `lhdcv5`, `opus`, `opus05`, `ssc`, `faststream`, `auto` (Standard: `auto`) |
 | `-q <mode>` | Qualität: `hq` (Hoch, Standard); LDAC und LHDC V5 auch `sq` (Mittel) und `mq` (Niedrig), LHDC V5 auch `mhq` (Mittel-hoch); aptX Adaptive auch `ll` (Niedrige Latenz). Andere Codecs laufen bei jeder Stufe als `hq` |
 | `-a` | ABR (LDAC, LHDC V5 und aptX Adaptive; SBC / SBC XQ: adaptiver Bitpool) |
 | `--fallback` | Bieten die Kopfhörer den mit `-c` gewählten Codec nicht an, wie die App auf den besten angebotenen ausweichen, statt mit einem Fehler abzubrechen |
-| `-m <mode>` | Aufnahmemodus: `loopback` (Standard), `virtual`, `app` |
+| `-m <mode>` | Aufnahmemodus: `loopback` (Standard), `virtual`, `app`, `bluetooth` (mit `--a2dp-sink`), `pc_link` (siehe [PC-Audioverbindung](#pc-audio-link)) |
 | `--audio-device <id>` | Wiedergabegerät für `-m virtual` |
 | `--app <exe>` | Ausführbare Datei für `-m app` (z. B. `spotify.exe`) |
 | `--headset-mic` | Headset-Mikrofon (siehe [Eingangsquelle](usage#input-source)): spielt das Mikrofon der Kopfhörer in `--mic-output`; ein klassisches Gerät spielt währenddessen in Anrufqualität. Mit `--le-audio` wird die LE-Audio-Konfiguration verwendet, die auch das Mikrofon überträgt |
@@ -579,7 +818,7 @@ Alle Optionen von `kikulink-core.exe --cli` (Grundlagen: [CLI-Modus](usage#cli-m
 | `--scan [seconds]` | Geräte in der Nähe auflisten und beenden (Standard 10 Sekunden) |
 | `--probe` | Die Antworten des Adapters auf Lesebefehle in `logs\probe\` speichern und beenden, für Adapter, die KikuLink noch nicht verwenden kann (siehe [Unterstützung für Chips hinzufügen](chip-support)) |
 | `--script <file>`, `--allow-writes` | Ein Chip-Skript auf dem Adapter ausführen, seinen Bericht speichern und beenden; `--allow-writes` erlaubt Zeilen, die den Chip verändern können (siehe [Unterstützung für Chips hinzufügen](chip-support#chip-scripts)) |
-| `-h` | Hilfe anzeigen. Sie listet auch die LE-Audio-Optionen auf |
+| `-h` | Hilfe anzeigen |
 | `--services` | Nach dem Streamstart die Dienste auflisten, die das Gerät per SDP ankündigt |
 
 ### LE-Audio-Optionen {#le-audio-cli}
@@ -600,6 +839,8 @@ Siehe [Bauen](building#emu).
 | Option | Beschreibung |
 |:-------|:-------------|
 | `--hci-tcp <host:port>` | Ein virtueller Controller über TCP statt des WinUSB-Adapters |
+| `--adapter-way <way>` | Linux: wie der Adapter verwendet wird: `auto` (Standard), `direct` oder `system`. Siehe [Einrichtung](setup#linux-choose-adapter) |
+| `--hci-socket <hciN>` | Linux: diesen Adapter, etwa `hci0`, unabhängig von anderen Optionen über den Treiber des Systems verwenden |
 | `--test-tone` | 1 kHz links / 1,5 kHz rechts statt des aufgenommenen Audios |
 | `--duration <s>` | Nach dieser Anzahl Sekunden beenden |
 | `--sessions <n>` | n-mal hintereinander streamen, wie Trennen / Verbinden in der App |

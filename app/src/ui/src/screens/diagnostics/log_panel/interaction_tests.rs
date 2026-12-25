@@ -87,9 +87,9 @@ fn ctrl_a_ctrl_c_and_escape(cx: &mut TestAppContext) {
     // A click gives the list the keyboard
     let l2 = line_at(&mut h, cx, w, 2);
     h.on(cx, w, |window, cx| click_at(window, l2, cx));
-    h.on(cx, w, |window, cx| window.press("ctrl-a", cx));
+    h.on(cx, w, |window, cx| window.press("secondary-a", cx));
     assert_eq!(selected(&view, cx), keys(&[0, 1, 2, 3, 4]));
-    h.on(cx, w, |window, cx| window.press("ctrl-c", cx));
+    h.on(cx, w, |window, cx| window.press("secondary-c", cx));
     let copied = cx.update(|cx| cx.read_from_clipboard()).and_then(|c| c.text()).unwrap_or_default();
     let lines: Vec<&str> = copied.lines().collect();
     assert_eq!(lines.len(), 5);
@@ -112,18 +112,18 @@ fn the_search_filters_as_typed_and_ctrl_a_takes_what_it_shows(cx: &mut TestAppCo
     assert_eq!(cx.read(|cx| view.read(cx).query.clone()), "beta");
     assert_eq!(cx.read(|cx| panel.read(cx).shown.len()), 2);
     // Ctrl+A in the search box selects its text, not the lines
-    h.on(cx, w, |window, cx| window.press("ctrl-a", cx));
+    h.on(cx, w, |window, cx| window.press("secondary-a", cx));
     assert!(selected(&view, cx).is_empty());
     let l0 = line_at(&mut h, cx, w, 0);
     h.on(cx, w, |window, cx| {
         click_at(window, l0, cx);
-        window.press("ctrl-a", cx);
+        window.press("secondary-a", cx);
     });
     assert_eq!(selected(&view, cx), keys(&[1, 3]));
     // Emptied, everything shows again
     h.on(cx, w, |window, cx| {
         search.update(cx, |s, cx| s.focus(window, cx));
-        window.press("ctrl-a", cx);
+        window.press("secondary-a", cx);
         window.press("backspace", cx);
     });
     assert_eq!(cx.read(|cx| panel.read(cx).shown.len()), 5);

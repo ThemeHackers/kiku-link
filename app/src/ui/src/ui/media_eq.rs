@@ -11,7 +11,9 @@
 //! the fields and the buttons stay, disabled, and the fields are empty while
 //! no point is selected. Export saves the points as an Equalizer APO /
 //! AutoEq parametric EQ (ui_model::eq eq_apo_text); Import replaces them
-//! with one (parse_apo_text, issue #941).
+//! with one (parse_apo_text, issue #941). The curve can be saved as a named
+//! preset; the presets are one list for every device (media_eq.presets, issue
+//! #1053), and choosing one replaces the points as Import does.
 //!
 //! While a point is dragged the stream plays it at once (media_eq.preview);
 //! the profile is saved when it is let go. The curve is the core's own
@@ -36,13 +38,14 @@ use gpui_kit::component::menu::PopupMenu;
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AccessibleAction, Anchor, App, AppContext as _, AsyncApp, Bounds, ClickEvent, Context, CursorStyle, DismissEvent,
-    Div, ElementId, Entity, EventEmitter, FocusHandle, Focusable as _, FontWeight, Hsla, InteractiveElement as _,
-    IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement as _, Pixels,
-    Point, Render, Role, ScrollDelta, ScrollEvent, ScrollHandle, StatefulInteractiveElement as _, Styled as _,
-    Subscription, Task, WeakEntity, Window, anchored, canvas, deferred, div, point, px, relative,
+    AccessibleAction, Anchor, App, AppContext as _, AsyncApp, AsyncWindowContext, Bounds, ClickEvent, Context,
+    CursorStyle, DismissEvent, Div, ElementId, Entity, EventEmitter, FocusHandle, Focusable as _, FontWeight, Hsla,
+    InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
+    ParentElement as _, Pixels, Point, Render, Role, ScrollDelta, ScrollEvent, ScrollHandle,
+    StatefulInteractiveElement as _, Styled as _, Subscription, Task, WeakEntity, Window, anchored, canvas, deferred,
+    div, point, px, relative,
 };
-use ipc::{Device, EqBandType, EqPoint, MediaEq, Method, StreamState};
+use ipc::{Device, EqBandType, EqPoint, EqPreset, MediaEq, Method, StreamState};
 use ui_model::ai::{build_eq_prompt, check_ai_eq, extract_ai_eq_bands};
 use ui_model::autoeq::{self, AutoEqEntry};
 use ui_model::eq::{
@@ -55,9 +58,9 @@ use ui_model::t;
 use ui_model::view::auracast::MixEq;
 use ui_model::view::media_eq::{
     self as rules, EXPORT_NAME, EqKey, EqPresetChoice, FREQ_FIELD, GAIN_FIELD, GRID_DB, GRID_F, H, KeyAction,
-    PLOT_BOTTOM, PLOT_LEFT, PLOT_RIGHT, PLOT_TOP, PREVIEW_MS, Q_FIELD, W, add_at, db_axis_label, eq_controls,
-    field_text, freq_axis_label, point_label, point_y, preset_choice, preset_choices, preset_label, shown_bands,
-    tip_text, toggled, type_label, typed_number, without, x_of, y_of,
+    PLOT_BOTTOM, PLOT_LEFT, PLOT_RIGHT, PLOT_TOP, PRESET_NAME_MAX, PREVIEW_MS, Q_FIELD, W, add_at, db_axis_label,
+    eq_controls, field_text, freq_axis_label, point_label, point_y, preset_choice, preset_choices, preset_in_use,
+    preset_label, preset_name, shown_bands, tip_text, toggled, type_label, typed_number, without, x_of, y_of,
 };
 
 use crate::app;
@@ -336,6 +339,12 @@ pub struct MediaEqEditor {
     scroll_bottom: bool,
     graph: Entity<EqGraph>,
     fields: Vec<NumberField>,
+    /// The saved presets, the same for every device
+    presets: Vec<EqPreset>,
+    /// The one chosen or saved last
+    last_preset: String,
+    /// The name to save the curve under
+    preset_input: Entity<InputState>,
     /// A device's headphones' own equalizer, below this one
     headphones: Option<Entity<HeadphoneEq>>,
     _subscriptions: Vec<Subscription>,
@@ -402,6 +411,29 @@ impl MediaEqEditor {
             }));
             fields.push(NumberField { kind, input, synced: None });
         }
+        let preset_input =
+            cx.new(|cx| InputState::new(window, cx).validate(|s, _| s.encode_utf16().count() <= PRESET_NAME_MAX));
+        subs.push(cx.subscribe_in(&preset_input, window, |this: &mut Self, _, ev: &InputEvent, window, cx| match ev {
+            InputEvent::PressEnter { .. } => this.save_preset(window, cx),
+            // Save preset needs a name
+            InputEvent::Change => cx.notify(),
+            _ => {}
+        }));
+        let presets = app::request::<Vec<EqPreset>>(Method::MediaEqPresets, cx);
+        cx.spawn_in(window, async move |this: WeakEntity<Self>, cx: &mut AsyncWindowContext| {
+            let Ok(presets) = presets.await else { return };
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.presets = presets;
+                // The preset in use, ready to be saved again under its name
+                let bands = this.eq(cx).bands;
+                let name = preset_in_use(&this.presets, "", &bands).map(|p| p.name.clone());
+                if let Some(name) = name.filter(|_| this.preset_input.read(cx).value().is_empty()) {
+                    this.name_preset(name, window, cx);
+                }
+                cx.notify();
+            });
+        })
+        .detach();
         let headphones = match &target {
             EqTarget::Device(key) => {
                 entry_of(key, cx).map(|e| cx.new(|cx| HeadphoneEq::new(e.address.clone(), window, cx)))
@@ -432,6 +464,9 @@ impl MediaEqEditor {
             scroll_bottom: false,
             graph,
             fields,
+            presets: Vec::new(),
+            last_preset: String::new(),
+            preset_input,
             headphones,
             _subscriptions: subs,
         }
@@ -612,6 +647,119 @@ impl MediaEqEditor {
         self.file_note = None;
         let next = rules::apply_preset(&self.eq(cx), id);
         self.commit(next, cx);
+    }
+
+    // ---- presets ---------------------------------------------------------------
+
+    /// `name` is the preset in use now, and in the box to save it again
+    fn name_preset(&mut self, name: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.preset_input.update(cx, |s, cx| s.set_value(name.clone(), window, cx));
+        self.last_preset = name;
+    }
+
+    /// The preset's points in place of these, heard at once as any change
+    fn choose_preset(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(p) = self.presets.iter().find(|p| p.name == name).cloned() else { return };
+        self.name_preset(p.name, window, cx);
+        self.file_note = None;
+        self.selected = None;
+        self.set_bands(p.bands, true, cx);
+    }
+
+    fn save_preset(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let eq = self.eq(cx);
+        let typed = self.preset_input.read(cx).value().to_string();
+        let Some(name) = preset_name(&typed).map(str::to_owned) else { return };
+        if !eq_controls(&eq, self.can_save(cx), None).save_preset {
+            return;
+        }
+        let method = Method::MediaEqPresetSave { name: name.clone(), bands: eq.bands };
+        self.change_presets(method, name, window, cx);
+    }
+
+    fn delete_preset(&mut self, name: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.change_presets(Method::MediaEqPresetDelete { name }, String::new(), window, cx);
+    }
+
+    /// Runs a change of the saved presets; done, `name` is the one in use
+    fn change_presets(&mut self, method: Method, name: String, window: &mut Window, cx: &mut Context<Self>) {
+        let task = app::run(app::request::<Vec<EqPreset>>(method, cx), cx);
+        cx.spawn_in(window, async move |this: WeakEntity<Self>, cx: &mut AsyncWindowContext| {
+            let Some(presets) = task.await else { return };
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.presets = presets;
+                this.name_preset(name, window, cx);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// The saved presets, and the name to save this curve under
+    fn preset_row(&self, bands: &[EqPoint], c: &rules::EqControls, cx: &mut Context<Self>) -> Div {
+        let in_use = c.presets.then(|| preset_in_use(&self.presets, &self.last_preset, bands)).flatten();
+        let in_use = in_use.map(|p| p.name.clone());
+        let mut choices: Vec<Choice<Option<String>>> = Vec::new();
+        if in_use.is_none() {
+            choices.push(Choice::new(None, t("eq.preset_pick")).disabled(true));
+        }
+        choices.extend(self.presets.iter().map(|p| Choice::new(Some(p.name.clone()), p.name.clone())));
+        let named = preset_name(&self.preset_input.read(cx).value()).is_some();
+        let delete = in_use.clone();
+        div()
+            .flex()
+            .flex_wrap()
+            .items_end()
+            .gap_x(theme::S4)
+            .gap_y(theme::S3)
+            .child(
+                eq_field(t("eq.preset"), cx).child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(theme::S1)
+                        .child(
+                            ui::icon_button("eq-preset-delete", IconName::Delete, t("eq.preset_delete"))
+                                .disabled(delete.is_none())
+                                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                                    if let Some(name) = delete.clone() {
+                                        this.delete_preset(name, window, cx);
+                                    }
+                                })),
+                        )
+                        .child(div().w(px(200.)).child(ui::select_wide(
+                            "eq-saved-preset",
+                            t("eq.preset_pick"),
+                            &in_use,
+                            choices,
+                            !c.presets || self.presets.is_empty(),
+                            cx.listener(|this, v: &Option<String>, window, cx| {
+                                if let Some(name) = v {
+                                    this.choose_preset(name, window, cx);
+                                }
+                            }),
+                        ))),
+                ),
+            )
+            .child(
+                eq_field(t("eq.preset_name"), cx).flex_1().min_w(px(280.)).child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(theme::S2)
+                        .child(
+                            Input::new(&self.preset_input)
+                                .aria_label(t("eq.preset_name"))
+                                .disabled(!c.save_preset)
+                                .flex_1(),
+                        )
+                        .child(
+                            ui::button("eq-preset-save", t("eq.preset_save"), ButtonKind::Default)
+                                .disabled(!c.save_preset || !named)
+                                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.save_preset(window, cx))),
+                        ),
+                ),
+            )
     }
 
     /// The points of an Equalizer APO / AutoEq file in place of these
@@ -1032,6 +1180,8 @@ impl Render for MediaEqEditor {
             .child(gain)
             .child(q);
 
+        let presets = self.preset_row(&eq.bands, &c, cx);
+
         // The buttons under a line, at the end as in every dialog
         let actions = div()
             .flex()
@@ -1353,6 +1503,7 @@ impl Render for MediaEqEditor {
                                 .child(div().flex_1().min_w_0().child(ui::text(msg))),
                         )
                     })
+                    .child(presets)
                     .child(self.graph.clone())
                     .child(ui::hint(t("eq.graph_hint"), cx))
                     .child(fields)

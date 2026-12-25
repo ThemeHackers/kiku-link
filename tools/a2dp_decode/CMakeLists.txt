@@ -101,7 +101,7 @@ endif()
 add_executable(kikulink_decode a2dp_decode.cpp le_audio_decode.cpp)
 
 # Game Mode (vendor codec, experimental): its decoder (le_game_codec.h, a
-# port of app/src/crates/le-game-codec), on by default like the app's
+# port of crates/codecs/le-game-codec), on by default like the app's
 # le-game-codec feature
 option(KIKULINK_LE_GAME_CODEC "Decode Game Mode (vendor codec, experimental) LE Audio streams" ON)
 if(KIKULINK_LE_GAME_CODEC)
