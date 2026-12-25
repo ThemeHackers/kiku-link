@@ -1,4 +1,4 @@
-//! The device side of the signal player where BlueCaster has none
+//! The device side of the signal player where KikuLink has none
 //! yet: the thread reports that and ends.
 
 use std::sync::{Arc, mpsc};

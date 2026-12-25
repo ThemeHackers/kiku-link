@@ -73,10 +73,10 @@ Dans l'onglet **Flux**, sous **Réglages des codecs** :
   - Au-delà de 400 kbps, LHDC V5 redescend d'un niveau à la fois quand la connexion faiblit.
   - LDAC augmente la qualité d'un niveau par seconde, au lieu de toutes les 2 à 6 secondes.
   - Sur une connexion faible, attendez-vous à plus de coupures.
-- **Suspendre A2DP après un silence** (secondes ; vide ou 0 = désactivé) : lorsque Windows signale un silence de cette durée, BlueCaster cesse d'envoyer l'audio au casque, mais continue la capture. L'envoi reprend dès que du son est lu.
+- **Suspendre A2DP après un silence** (secondes ; vide ou 0 = désactivé) : lorsque Windows signale un silence de cette durée, KikuLink cesse d'envoyer l'audio au casque, mais continue la capture. L'envoi reprend dès que du son est lu.
   - Fonctionne uniquement avec une source de bouclage Windows, et pas tant que des casques sont ajoutés dans **Casques supplémentaires**.
   - Un appel remet le compteur à zéro.
-  - Si le casque refuse de reprendre, par exemple parce qu'un téléphone y joue du son, BlueCaster réessaie deux fois. Ensuite, le flux reste suspendu et, si du son est lu, BlueCaster fait une nouvelle tentative 5 secondes plus tard.
+  - Si le casque refuse de reprendre, par exemple parce qu'un téléphone y joue du son, KikuLink réessaie deux fois. Ensuite, le flux reste suspendu et, si du son est lu, KikuLink fait une nouvelle tentative 5 secondes plus tard.
   - Une reprise lente peut faire perdre de l'audio, car le tampon de capture est limité.
 - **Limite de la file d'envoi** (voir [Limite de la file d'envoi](#send-queue-limit)).
 - **Encoder à l'envoi** : quand la liaison est bloquée, l'audio attend non encodé, et non sous forme de paquets déjà encodés.
@@ -99,7 +99,7 @@ Tous ces réglages sont désactivés par défaut et s'appliquent au démarrage d
 Dans l'onglet **Flux**, **Fabricants** définit si KikuLink utilise les protocoles propres aux écouteurs : Huawei pour LDAC et la faible latence, OPPO pour le Hi-Res, vivo pour LE Audio, AirPods et de nombreux autres écouteurs pour la batterie, le contrôle du bruit, l'égaliseur et le multipoint (voir [Codecs](usage#codecs)).
 
 - Chaque fabricant a un **Protocole du fabricant** :
-  - **Automatique** (par défaut) : les écouteurs que BlueCaster reconnaît comme ceux de ce fabricant, d'après le fabricant qu'ils indiquent ou le service Bluetooth propre à la marque. Leur nom n'a pas d'importance
+  - **Automatique** (par défaut) : les écouteurs que KikuLink reconnaît comme ceux de ce fabricant, d'après le fabricant qu'ils indiquent ou le service Bluetooth propre à la marque. Leur nom n'a pas d'importance
   - **Toujours** : n'importe quel appareil
   - **Jamais**
 - OPPO propose aussi **Demander Hi-Res à chaque connexion (reconnexion à chaque fois)**.
@@ -290,9 +290,9 @@ Avec **Développeur > Fonctionnalités > Crossfeed** activé, chaque appareil de
 
 En mode développeur, les écouteurs LE Audio ont un réglage **Micro** dans **Périphériques audio**, sous **Réglages du micro** : **Auto**, **Gauche** ou **Droit**.
 
-- **Gauche** ou **Droit** utilise le micro de cet écouteur. S'il n'a pas de micro ou n'est pas connecté, BlueCaster utilise l'autre.
+- **Gauche** ou **Droit** utilise le micro de cet écouteur. S'il n'a pas de micro ou n'est pas connecté, KikuLink utilise l'autre.
 - Le flux est reconfiguré quand ce réglage change.
-- Ce réglage n'a pas encore été testé avec de vrais écouteurs. Hors du mode développeur, BlueCaster utilise toujours **Auto**.
+- Ce réglage n'a pas encore été testé avec de vrais écouteurs. Hors du mode développeur, KikuLink utilise toujours **Auto**.
 
 ### Périphériques par défaut de Windows {#developer-default-devices}
 
@@ -382,8 +382,8 @@ flowchart TD
 ```
 
 - Seul l'audio est abandonné : les messages de contrôle, l'AVRCP et les appels arrivent toujours. Un adaptateur qui ne peut pas abandonner les paquets en retard les garde tous.
-- La variable d'environnement `BLUECASTER_MEDIA_FLUSH_MS` fixe une autre limite pour l'adaptateur, jusqu'à 1279 ms. `0` désactive l'abandon, et la limite de la file d'envoi revient à 350 ms (100 ms avec la faible latence LHDC V5).
-- Le flux redémarre automatiquement au plus une fois toutes les 30 s. `BLUECASTER_RESYNC_LOSS_PCT` fixe un autre seuil, et `0` désactive le redémarrage.
+- La variable d'environnement `KIKULINK_MEDIA_FLUSH_MS` fixe une autre limite pour l'adaptateur, jusqu'à 1279 ms. `0` désactive l'abandon, et la limite de la file d'envoi revient à 350 ms (100 ms avec la faible latence LHDC V5).
+- Le flux redémarre automatiquement au plus une fois toutes les 30 s. `KIKULINK_RESYNC_LOSS_PCT` fixe un autre seuil, et `0` désactive le redémarrage.
 - **Paquets abandonnés** dans **Diagnostic > Qualité de liaison** inclut les paquets abandonnés par l'adaptateur.
 
 ## Vérifier le flux média (kikulink_decode) {#verify-stream}
@@ -527,21 +527,21 @@ Remarques :
 
 ## Récepteur A2DP {#a2dp-sink}
 
-Un téléphone ou un autre PC diffuse vers BlueCaster, et le son est lu sur une sortie Windows.
+Un téléphone ou un autre PC diffuse vers KikuLink, et le son est lu sur une sortie Windows.
 
 - Ouvrez **Outils > Choisir les outils** et activez **Récepteur A2DP**. Activez ensuite **Recevoir l'audio** dans **Outils > Récepteur A2DP**.
 - Pendant 3 minutes, les autres appareils voient le PC comme un récepteur audio. Lancez l'association et la connexion depuis le téléphone. Un appareil déjà associé peut se connecter plus tard, tant que l'outil est activé.
 - Choisissez la sortie dans l'outil. À défaut, la sortie par défaut est utilisée.
 - Le volume du téléphone règle le volume de lecture (volume absolu AVRCP).
-- Les codecs pris en charge sont SBC (y compris SBC XQ), AAC, aptX, aptX HD, aptX LL, FastStream, Opus, Opus 05 et SSC. BlueCaster n'a pas de décodeur pour LDAC, LHDC V5 et aptX Adaptive, et ne les propose donc pas.
+- Les codecs pris en charge sont SBC (y compris SBC XQ), AAC, aptX, aptX HD, aptX LL, FastStream, Opus, Opus 05 et SSC. KikuLink n'a pas de décodeur pour LDAC, LHDC V5 et aptX Adaptive, et ne les propose donc pas.
 - Sous **Codecs autorisés**, vous définissez les codecs que le téléphone peut choisir. La sélection ne peut être modifiée que lorsque **Recevoir l'audio** est désactivé. SBC est toujours autorisé. L'Opus de Google est désactivé par défaut : un Pixel alternait entre Opus et aptX HD à chaque démarrage de la lecture, sans aucun son.
 - Le flux vers le casque continue pendant la réception. Les deux partagent le temps radio d'un même adaptateur : avec des codecs à haut débit de part et d'autre, l'un ou l'autre peut saccader. Réduisez alors la qualité du casque ou utilisez un [second adaptateur](#a2dp-sink-second-adapter).
-- Désactiver l'outil déconnecte l'appareil et rend le PC de nouveau invisible. Redémarrer BlueCaster ou le Bluetooth désactive aussi l'outil.
-- L'horloge du téléphone ne correspond jamais exactement à celle du PC. BlueCaster lit donc un peu plus vite ou un peu plus lentement pour garder le tampon stable, sans supprimer ni répéter d'échantillons. **Correction d'horloge** indique l'écart en ppm.
+- Désactiver l'outil déconnecte l'appareil et rend le PC de nouveau invisible. Redémarrer KikuLink ou le Bluetooth désactive aussi l'outil.
+- L'horloge du téléphone ne correspond jamais exactement à celle du PC. KikuLink lit donc un peu plus vite ou un peu plus lentement pour garder le tampon stable, sans supprimer ni répéter d'échantillons. **Correction d'horloge** indique l'écart en ppm.
 - Tant que l'outil est activé, **Diagnostic > Réception** affiche des graphiques de la dernière minute, pour voir les craquements et la dérive au moment où ils se produisent. La page montre aussi la liaison avec le téléphone : signal (RSSI), saut de canaux (AFH) et temps radio utilisé par le flux reçu. Le temps radio est estimé d'après les paquets reçus, et ne compte donc pas les renvois.
 - **Diagnostic > Radio** montre aussi la liaison avec le téléphone, dans sa propre carte **Réception**. Quand l'outil utilise l'adaptateur du casque, **Total, réception incluse** additionne le temps radio des deux flux. Au-delà d'environ 80 %, l'un ou l'autre peut saccader.
 
-En ligne de commande : `bluecaster-core.exe --cli --a2dp-sink`, éventuellement avec `--sink-output <fichier>.wav` ou en parallèle d'un flux (`-d <adresse>`). `--sink-codecs sbc,aac,aptxhd,opus` définit les codecs autorisés.
+En ligne de commande : `kikulink-core.exe --cli --a2dp-sink`, éventuellement avec `--sink-output <fichier>.wav` ou en parallèle d'un flux (`-d <adresse>`). `--sink-codecs sbc,aac,aptxhd,opus` définit les codecs autorisés.
 
 {: .warning }
 Tant que l'outil est activé, tout appareil à proximité peut s'associer au PC sans confirmation. Désactivez-le quand vous avez terminé.
@@ -558,7 +558,7 @@ config:
     rankSpacing: 30
 ---
 flowchart LR
-    phone["Téléphone ou<br>autre PC"] -->|"Bluetooth"| bc["BlueCaster :<br>décode, met en tampon environ 80 ms,<br>puis réencode"]
+    phone["Téléphone ou<br>autre PC"] -->|"Bluetooth"| bc["KikuLink :<br>décode, met en tampon environ 80 ms,<br>puis réencode"]
     bc -->|"Bluetooth"| hp["Casque"]
     bc -->|"Auracast"| au["Auditeurs de<br>la diffusion"]
 ```
@@ -566,7 +566,7 @@ flowchart LR
 - Dans **Périphériques audio**, choisissez **Reçu par Bluetooth** comme source de l'appareil. Pour une diffusion, choisissez cette source dans l'onglet **Auracast**.
 - L'audio va directement au flux, sans passer par un périphérique Windows. Tant qu'un flux l'utilise, la sortie du PC ne le lit pas.
 - Quand rien n'est reçu, le flux envoie du silence et continue.
-- Si la fréquence d'échantillonnage du téléphone diffère de celle du flux, BlueCaster la convertit. BlueCaster suit aussi l'horloge du téléphone : le tampon reste à environ 80 ms.
+- Si la fréquence d'échantillonnage du téléphone diffère de celle du flux, KikuLink la convertit. KikuLink suit aussi l'horloge du téléphone : le tampon reste à environ 80 ms.
 - Les délais s'additionnent : la liaison avec le téléphone, le tampon, puis le délai propre au casque ou à la diffusion.
 - Hors du mode développeur, un appareil avec cette source reçoit à la place le son lu par Windows.
 - Cela fonctionne aussi quand l'outil utilise un [second adaptateur](#a2dp-sink-second-adapter). La réception et l'envoi ont alors chacun leur propre radio.
@@ -578,9 +578,9 @@ En ligne de commande : ajoutez `-m bluetooth` à `--a2dp-sink -d <adresse>` ou �
 Avec un second adaptateur USB pour la réception, la réception et le flux vers le casque ont chacun leur propre radio. Le second adaptateur doit utiliser WinUSB.
 
 - Choisissez l'adaptateur sous **Adaptateur de réception**. La valeur par défaut est **Le même que pour le casque**. La liste ne peut pas être modifiée tant qu'un seul adaptateur utilise WinUSB.
-- Le second adaptateur fonctionne dans son propre processus tant que l'outil est activé. Le Bluetooth principal de BlueCaster n'utilise pas cet adaptateur avant la désactivation de l'outil.
+- Le second adaptateur fonctionne dans son propre processus tant que l'outil est activé. Le Bluetooth principal de KikuLink n'utilise pas cet adaptateur avant la désactivation de l'outil.
 - Le téléphone s'associe séparément au second adaptateur. Ces associations sont conservées dans `sink-adapter\pairing\`, à part de celles de vos casques.
-- Ce processus se termine quand vous désactivez l'outil ou quittez BlueCaster. S'il s'arrête de façon inattendue, l'outil se désactive et la lecture continue dans le casque.
+- Ce processus se termine quand vous désactivez l'outil ou quittez KikuLink. S'il s'arrête de façon inattendue, l'outil se désactive et la lecture continue dans le casque.
 - **Diagnostic > Réception** montre la liaison et le temps radio du second adaptateur. Ce temps radio n'est pas compté pour l'adaptateur du casque.
 - Deux adaptateurs côte à côte partagent toujours la bande 2,4 GHz. Une rallonge USB permet de les éloigner.
 - Cela n'a pas encore été testé avec deux vrais adaptateurs.
@@ -594,14 +594,14 @@ Le son de Windows est lu sur 3 casques supplémentaires au maximum, en même tem
 - Ouvrez **Outils > Choisir les outils** et activez **Casques supplémentaires**. Dans **Outils > Casques supplémentaires**, choisissez ensuite **Ajouter** à côté des casques enregistrés voulus.
 - Les casques ajoutés se connectent dès qu'un flux est en cours. Ils se reconnectent automatiquement après une extinction ou un passage hors de portée. **Retirer** les déconnecte.
 - **Codec.** Chaque casque ajouté utilise son propre codec. Un changement de codec reconnecte le casque.
-  - Sur **Auto**, BlueCaster choisit un codec au débit modéré pour que tous les flux tiennent sur un seul adaptateur. C'est le codec du flux s'il s'agit d'AAC, d'aptX Adaptive, d'aptX ou de SBC et que le casque le prend en charge. Sinon, c'est le premier de cette liste que le casque prend en charge.
+  - Sur **Auto**, KikuLink choisit un codec au débit modéré pour que tous les flux tiennent sur un seul adaptateur. C'est le codec du flux s'il s'agit d'AAC, d'aptX Adaptive, d'aptX ou de SBC et que le casque le prend en charge. Sinon, c'est le premier de cette liste que le casque prend en charge.
   - Sur Auto, AAC fonctionne à 192 kbps et SBC avec un bitpool de 35. aptX Adaptive démarre à son débit intermédiaire, avec ABR. aptX HD, LDAC, LHDC V5, SBC XQ et Opus ne sont jamais choisis automatiquement pour un casque ajouté.
-  - Vous pouvez choisir n'importe quel codec pris en charge par le casque, et BlueCaster l'utilise tel quel.
-- Si un casque sur Auto continue à perdre de l'audio (au moins 2 % des paquets pendant 15 secondes), BlueCaster le reconnecte une fois à un débit plus bas : AAC à 128 kbps ou SBC avec un bitpool de 29. Le casque garde ce débit jusqu'à la fin du flux ou jusqu'au choix d'un autre codec.
-- Un casque ajouté utilise la fréquence d'échantillonnage du flux si son codec la prend en charge, jusqu'à 48 kHz sur Auto. Sinon, BlueCaster rééchantillonne l'audio.
+  - Vous pouvez choisir n'importe quel codec pris en charge par le casque, et KikuLink l'utilise tel quel.
+- Si un casque sur Auto continue à perdre de l'audio (au moins 2 % des paquets pendant 15 secondes), KikuLink le reconnecte une fois à un débit plus bas : AAC à 128 kbps ou SBC avec un bitpool de 29. Le casque garde ce débit jusqu'à la fin du flux ou jusqu'au choix d'un autre codec.
+- Un casque ajouté utilise la fréquence d'échantillonnage du flux si son codec la prend en charge, jusqu'à 48 kHz sur Auto. Sinon, KikuLink rééchantillonne l'audio.
 - Chaque casque ajouté a sa propre file d'envoi et son propre ABR, et son audio périmé est abandonné séparément (voir [Audio périmé](#stale-audio)). Sauf dans une paire TWS, les réglages du flux (égaliseur, crossfeed, inversion G/D, synchronisation du volume) ne s'appliquent qu'au casque du flux. Les casques ajoutés gardent leur propre volume.
-- **Alignement.** Un casque lit chaque paquet peu après son arrivée, et beaucoup signalent ce délai (**Délai de l'appareil (signalé)** dans Diagnostic). BlueCaster envoie l'audio plus tard aux casques dont le délai est plus court : si les valeurs signalées sont exactes, tous jouent ensemble. L'outil affiche ce retard ajouté sous **Retard de synchronisation**. Si un casque signale un délai erroné, utilisez **Décalage** pour avancer ou retarder sa lecture.
-- Si un casque ajouté a un délai plus long que celui du flux, BlueCaster retarde le casque du flux pour les aligner. Le son de ce dernier s'interrompt alors une fois.
+- **Alignement.** Un casque lit chaque paquet peu après son arrivée, et beaucoup signalent ce délai (**Délai de l'appareil (signalé)** dans Diagnostic). KikuLink envoie l'audio plus tard aux casques dont le délai est plus court : si les valeurs signalées sont exactes, tous jouent ensemble. L'outil affiche ce retard ajouté sous **Retard de synchronisation**. Si un casque signale un délai erroné, utilisez **Décalage** pour avancer ou retarder sa lecture.
+- Si un casque ajouté a un délai plus long que celui du flux, KikuLink retarde le casque du flux pour les aligner. Le son de ce dernier s'interrompt alors une fois.
 - **Temps radio.** Un seul adaptateur transporte tous les flux. Le Bluetooth classique transporte environ 1 à 1,4 Mbit/s d'audio sur une bonne liaison, et moins en cas d'interférences.
   - Trois ou quatre flux de 200 à 380 kbps devraient passer. Les codecs à haut débit (LDAC, LHDC V5, aptX HD) sur deux casques ou plus risquent de ne pas passer.
   - Un flux qui ne suit plus abandonne l'audio ancien. Si son codec prend en charge l'ABR, celui-ci baisse le débit. L'ABR est toujours activé pour les casques ajoutés.
@@ -612,10 +612,10 @@ Le son de Windows est lu sur 3 casques supplémentaires au maximum, en même tem
   - **Décalage de la paire** corrige un retard entre les deux côtés. Avec **Volume commun**, les deux volumes changent ensemble.
   - Le mode casque-micro ne démarre pas tant qu'une paire est ajoutée.
 - Des casques aux codecs différents peuvent rester légèrement décalés, même si les délais signalés sont exacts. Le même codec partout donne en général la meilleure synchronisation.
-- L'outil Récepteur A2DP peut fonctionner en même temps : un téléphone qui se connecte au PC va à cet outil, et les casques que BlueCaster connecte vont aux flux.
+- L'outil Récepteur A2DP peut fonctionner en même temps : un téléphone qui se connecte au PC va à cet outil, et les casques que KikuLink connecte vont aux flux.
 - Ne fonctionne pas avec les flux LE Audio. Le mode casque-micro (la liaison vocale) met en pause les casques ajoutés en même temps que le flux.
 
-En ligne de commande : `bluecaster-core.exe --cli -d <adresse> --also <adresse>[,<adresse>]`, avec `--also-at`, `--also-for`, `--also-offset`, `--also-codec` et `--also-codec-at` (voir `--help`).
+En ligne de commande : `kikulink-core.exe --cli -d <adresse> --also <adresse>[,<adresse>]`, avec `--also-at`, `--also-for`, `--also-offset`, `--also-codec` et `--also-codec-at` (voir `--help`).
 
 ## Liaison audio entre PC {#pc-audio-link}
 
@@ -638,7 +638,7 @@ flowchart LR
 Associez les PC une seule fois avec un code, comme un appareil Bluetooth :
 
 1. Sur chaque PC, activez **Paramètres > Avancé > Mode développeur**. Ouvrez ensuite **Outils > Choisir les outils** et activez **Liaison audio entre PC**.
-2. Sur le PC auquel le casque est connecté, choisissez **Lire l'audio des autres PC** dans **Outils > Liaison audio entre PC**. Si Windows le demande, autorisez BlueCaster dans le Pare-feu Windows.
+2. Sur le PC auquel le casque est connecté, choisissez **Lire l'audio des autres PC** dans **Outils > Liaison audio entre PC**. Si Windows le demande, autorisez KikuLink dans le Pare-feu Windows.
 3. Sur ce PC, sélectionnez **Autoriser un nouveau PC** sous **PC associés**. Un code à 6 chiffres apparaît ; il est valable 2 minutes.
 4. Sur le PC d'envoi, choisissez **Envoyer l'audio de ce PC**, puis sélectionnez **Rechercher** sous **PC de réception sur le réseau**.
 5. Sélectionnez **Associer** à côté du PC de réception, saisissez le code, puis sélectionnez de nouveau **Associer**. L'outil affiche **Connecté au PC de réception** dès que l'audio circule.
@@ -691,7 +691,7 @@ Ce qui change selon le codec :
 
 Chaque étape ne change que l'encodeur. La connexion est maintenue et le son continue, avec une brève coupure à chaque changement. L'ABR est désactivé pendant le test. Quand le test se termine ou s'arrête, ou quand le flux prend fin, les réglages du flux sont rétablis. Le test n'enregistre rien.
 
-Les pertes proviennent des compteurs de BlueCaster : paquets abandonnés dans la file d'envoi, paquets abandonnés par l'adaptateur sans avoir été remis et erreurs d'envoi. Elles ne mesurent pas ce que vous avez entendu. **Copier les résultats** copie le tableau sous forme de texte pour un rapport de problème. Le journal contient le même tableau.
+Les pertes proviennent des compteurs de KikuLink : paquets abandonnés dans la file d'envoi, paquets abandonnés par l'adaptateur sans avoir été remis et erreurs d'envoi. Elles ne mesurent pas ce que vous avez entendu. **Copier les résultats** copie le tableau sous forme de texte pour un rapport de problème. Le journal contient le même tableau.
 
 En ligne de commande, `--rate-test <étape>[:<long>[:<étapes>]]` lance le test 2 secondes après le début du flux, par exemple `--rate-test 20:180:400,530,540`.
 
@@ -759,7 +759,7 @@ Toute personne qui possède ces clés peut se faire passer pour l'appareil. Ne l
 | **KikuLink** (fenêtre, zone de notification) | ✅ (pas encore essayé sur du vrai matériel) | ✅ | ❌ |
 | `kikulink-core --cli` (ligne de commande) | ✅ (pas encore essayé sur du vrai matériel) | ✅ | Expérimental, pas encore de version publiée (voir [Linux](setup#linux)) |
 | [Compilation depuis les sources](building) | ✅ (Rust, Visual Studio 2022+) | ✅ (Rust, Visual Studio 2022+) | Ligne de commande uniquement (voir [Compiler sous Linux](building#linux)) |
-| `bluecaster_decode` (vérificateur de flux) | ✅ | ✅ | ❌ |
+| `kikulink_decode` (vérificateur de flux) | ✅ | ✅ | ❌ |
 | Test de bout en bout `tools/emu/run_test.py` | ✅ | ✅ | ❌ |
 | Adaptateur virtuel `tools/emu/emu_vhci.py` | ❌ | ❌ | ✅ |
 | [Récepteur de mesure](#receiver) `tools/linux_sink` | ❌ | ❌ | ✅ |

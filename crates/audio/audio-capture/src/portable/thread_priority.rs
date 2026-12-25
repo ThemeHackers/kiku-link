@@ -1,4 +1,4 @@
-//! The priority of the threads that carry audio, where BlueCaster has no code
+//! The priority of the threads that carry audio, where KikuLink has no code
 //! for it.
 
 /// Nothing to hold; the audio threads keep their normal priority

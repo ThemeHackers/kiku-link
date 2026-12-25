@@ -10,9 +10,9 @@
 
 use audio_capture::{EndpointRole as Role, EndpointVolume};
 
-/// The log target [`WindowsInputs`] had in bluecaster-core, which log
+/// The log target [`WindowsInputs`] had in kikulink-core, which log
 /// filters match on
-const INPUT_LOG_TARGET: &str = "bluecaster_core::default_input";
+const INPUT_LOG_TARGET: &str = "kikulink_core::default_input";
 
 /// The Windows side: the master volume of one output device
 pub trait Endpoint {

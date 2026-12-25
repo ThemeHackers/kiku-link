@@ -1,5 +1,5 @@
-//! End-to-end tests of BlueCaster without Bluetooth hardware: starts
-//! `bluecaster-core` and the emulated devices it talks to, and checks logs,
+//! End-to-end tests of KikuLink without Bluetooth hardware: starts
+//! `kikulink-core` and the emulated devices it talks to, and checks logs,
 //! HCI captures and the decoded sound. Replaces `tools/emu/run_test.py` suite
 //! by suite: docs/virtual-controller-dev.md.
 //!

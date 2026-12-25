@@ -1320,7 +1320,7 @@ mod tests {
         };
         assert_eq!(firmware_hint(&disabled, None), None);
         assert_eq!(card_messages(&disabled, None), vec![Msg::new("error.adapter_disabled")]);
-        // An older driver of BlueCaster's keeps nothing from working: both
+        // An older driver of KikuLink's keeps nothing from working: both
         let outdated = AdapterInfo {
             driver: DriverKind::OwnDriver,
             health: Some(AdapterHealth {

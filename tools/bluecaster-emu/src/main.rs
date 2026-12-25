@@ -1,6 +1,6 @@
 //! Virtual Bluetooth adapters on one virtual link, for tests without
 //! hardware. A host stack connects to an adapter's TCP port and talks H4:
-//! `bluecaster-core --cli --hci-tcp 127.0.0.1:9001`, or Bumble's transport
+//! `kikulink-core --cli --hci-tcp 127.0.0.1:9001`, or Bumble's transport
 //! `tcp-client:127.0.0.1:9001`. Usage and commands:
 //! docs/virtual-controller-dev.md
 

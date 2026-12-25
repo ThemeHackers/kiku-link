@@ -1,4 +1,4 @@
-//! The encoder contract of BlueCaster's codecs, shared by every codec
+//! The encoder contract of KikuLink's codecs, shared by every codec
 //! family crate (codec-sbc, codec-aac, ...) and by crate codec, the
 //! registry that builds them.
 //!

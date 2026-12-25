@@ -1,4 +1,4 @@
-//! The way to each adapter on Linux, where there are two: BlueCaster opens
+//! The way to each adapter on Linux, where there are two: KikuLink opens
 //! the USB device itself and loads its firmware (direct), or it uses the
 //! controller through the system's driver, which a helper program opens
 //! ([`hci_transport::hci_socket`]). [`decide`] picks one for an adapter from
@@ -27,7 +27,7 @@ use crate::adapter::{Adapter, usable};
 pub const CHOICE: bool = cfg!(target_os = "linux");
 
 /// How long a start waits for the system's driver to take an adapter that
-/// was just plugged in, or that BlueCaster just gave back
+/// was just plugged in, or that KikuLink just gave back
 pub(crate) const CONTROLLER_WAIT: Duration = Duration::from_secs(2);
 
 /// Settings::adapter_way
@@ -62,7 +62,7 @@ impl WaySetting {
 /// The way to one adapter
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Way {
-    /// BlueCaster opens the USB device
+    /// KikuLink opens the USB device
     Direct,
     /// Through the system's driver, by the controller's name now ("hci0")
     System(String),
@@ -70,7 +70,7 @@ pub enum Way {
     Refused(&'static str),
 }
 
-/// Whether BlueCaster can run an adapter's chip when it opens the adapter
+/// Whether KikuLink can run an adapter's chip when it opens the adapter
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Chip {
     /// There is no loader for it

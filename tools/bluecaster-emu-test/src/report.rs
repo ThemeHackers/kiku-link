@@ -1,4 +1,4 @@
-//! The reports of `bluecaster_decode`.
+//! The reports of `kikulink_decode`.
 
 use std::path::PathBuf;
 

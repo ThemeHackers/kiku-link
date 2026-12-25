@@ -68,7 +68,7 @@ flowchart TB
 - **Çekirdek bir Windows hizmeti değildir.**
   - Çekirdek, oturum açmış kullanıcının sıradan bir işlemi olarak çalışır, çünkü WASAPI geri döngüsü o kullanıcının oturumundaki sesi yakalar.
   - Oturum başına bir mutex yalnızca tek bir örneğe izin verir. Çekirdek ikinci kez başlatıldığında pencere açılır.
-  - [BlueCaster hizmeti](integration#the-service-pipe) bu kuralın istisnasıdır. Bu hizmet, oturum açma ekranında Bluetooth klavye ve fareleri kullanmak için bir geliştirici modu prototipidir. Çekirdeği hizmet çalıştırır, sesi ise kullanıcının oturumundaki bir oturum aracısı yakalar ve çalar.
+  - [KikuLink hizmeti](integration#the-service-pipe) bu kuralın istisnasıdır. Bu hizmet, oturum açma ekranında Bluetooth klavye ve fareleri kullanmak için bir geliştirici modu prototipidir. Çekirdeği hizmet çalıştırır, sesi ise kullanıcının oturumundaki bir oturum aracısı yakalar ve çalar.
 - **Bildirim alanı çekirdeğe aittir.**
   - Bildirim alanı simgesinin sağ tık menüsü (aç, ilk 10 cihaz, bağlantıyı kes, çıkış) pencereyi başlatmadan anında açılır.
   - Sol tık, Ayarlar'a bağlı olarak açılır paneli veya ana pencereyi açar.
@@ -133,36 +133,36 @@ USB aktarımı, gerçek bağdaştırıcıların v1'de ihtiyaç duyduğu kurtarma
 - HCI komutlarına zaman aşımı uygular
 - Bağdaştırıcıyı kapatırken HCI Reset gönderir (hâlâ önyükleyicisinde olan bir denetleyici hariç)
 
-### USB üzerinde BlueCaster'ın kendi yığını {#bluecasters-own-stack-on-usb}
+### USB üzerinde KikuLink'ın kendi yığını {#kikulinks-own-stack-on-usb}
 
-BlueCaster'ın kendi yığını (`bt-stack-host`) aynı USB aktarımını kullanır. Windows dışındaki tek yığın budur. Windows'ta `BLUECASTER_STACK=rust` ortam değişkeni, geliştirme için bu yığını seçer.
+KikuLink'ın kendi yığını (`bt-stack-host`) aynı USB aktarımını kullanır. Windows dışındaki tek yığın budur. Windows'ta `KIKULINK_STACK=rust` ortam değişkeni, geliştirme için bu yığını seçer.
 
-- **Linux**: Aktarım, bağdaştırıcıyı usbfs üzerinden Linux çekirdeğinin Bluetooth sürücüsünden devralır ve kapanırken bağdaştırıcıyı bu sürücüye geri verir. Kulaklık seti mikrofonu izokron transferleri kullanır. BlueCaster ile gelen `nusb` kopyasına bu transferlerin desteği eklenmiştir.
+- **Linux**: Aktarım, bağdaştırıcıyı usbfs üzerinden Linux çekirdeğinin Bluetooth sürücüsünden devralır ve kapanırken bağdaştırıcıyı bu sürücüye geri verir. Kulaklık seti mikrofonu izokron transferleri kullanır. KikuLink ile gelen `nusb` kopyasına bu transferlerin desteği eklenmiştir.
 - **Üretici yazılımı**: `bt-stack`, denetleyiciyi kurmadan önce `bt-chips` içindeki yonga yükleyicilerini çalıştırır. `realtek_common` çoğu Realtek yongasını (RTL8761B ve diğerleri) kapsar. `bt-stack`, yükleyicisi olmayan Realtek yongalarını reddeder.
 - **Paket sırası**: Olaylar ve ACL verileri farklı USB uç noktalarından gelir, bu nedenle sırasız gelebilir. `bt-engine`, yeni bir bağlantının verilerini o bağlantıyı bildiren olay gelene kadar bekletir.
 - **LE Audio**: `bt-stack-host` ayrıca LE Audio, Auracast yayınları ve işitme cihazları (ASHA) üzerinden ses çalmayı destekler. Bu bölüm şimdiye kadar yalnızca emülatörle çalıştırıldı. `bt-engine`, bulk kanalından alınan ISO verilerini akış tanıtıcısından (handle) tanır.
 
-### Çekirdeğin Bluetooth sürücüsü üzerinde BlueCaster'ın kendi yığını (Linux) {#bluecasters-own-stack-over-the-kernels-bluetooth-driver-linux}
+### Çekirdeğin Bluetooth sürücüsü üzerinde KikuLink'ın kendi yığını (Linux) {#kikulinks-own-stack-over-the-kernels-bluetooth-driver-linux}
 
-Bu yolda bağdaştırıcı Linux çekirdeğinin Bluetooth sürücüsünde kalır ve üretici yazılımını bu sürücü yükler. BlueCaster, denetleyiciyle HCI paketlerini kullanıcı kanalı modundaki ham bir HCI yuvası üzerinden alıp verir. Bu mod, denetleyiciyi tek bir programın özel kullanımına verir.
+Bu yolda bağdaştırıcı Linux çekirdeğinin Bluetooth sürücüsünde kalır ve üretici yazılımını bu sürücü yükler. KikuLink, denetleyiciyle HCI paketlerini kullanıcı kanalı modundaki ham bir HCI yuvası üzerinden alıp verir. Bu mod, denetleyiciyi tek bir programın özel kullanımına verir.
 
-- **Yardımcı program**: Kanalı açmak için `CAP_NET_ADMIN` yetkisi gerekir. Bu yetki yalnızca `bluecaster-hci-open` programında vardır. BlueCaster çekirdeği, yardımcı programı bir yuva çiftinin bir ucunu standart girişi olarak vererek başlatır. Yardımcı program denetleyiciyi kapatır, kanalı açar, yetkiyi bırakır, yuvayı BlueCaster çekirdeğine aktarır ve çıkar. `hci-open-proto`, yardımcı programın bağımsız değişkenlerini ve BlueCaster çekirdeğine verdiği yanıtları tanımlar.
+- **Yardımcı program**: Kanalı açmak için `CAP_NET_ADMIN` yetkisi gerekir. Bu yetki yalnızca `bluecaster-hci-open` programında vardır. KikuLink çekirdeği, yardımcı programı bir yuva çiftinin bir ucunu standart girişi olarak vererek başlatır. Yardımcı program denetleyiciyi kapatır, kanalı açar, yetkiyi bırakır, yuvayı KikuLink çekirdeğine aktarır ve çıkar. `hci-open-proto`, yardımcı programın bağımsız değişkenlerini ve KikuLink çekirdeğine verdiği yanıtları tanımlar.
 - **Üretici yazılımı**: `bt-stack` yonga yükleyicilerini atlar, bu nedenle Realtek yongaları da çalışır.
 - **Paketler**: Her okuma ve her yazma tam bir paket taşır. Yuva, 1023 bayttan fazla veri içeren ACL paketlerini reddeder. Bu nedenle `bt-engine` paketleri bu sınırın içinde tutar.
 - **Desteklenmeyen**: Ses bağlantıları. Linux çekirdeği paketleri kabul eder ama bağdaştırıcıya göndermez.
-- **Geri verme**: Yuva kapandığında, çökmeden sonra bile, Linux çekirdeği denetleyiciyi kapalı durumda sisteme geri verir. Normal çıkışta BlueCaster önce denetleyiciyi sıfırlar. Çökmeden sonra bağlı kulaklıklar, denetleyici yeniden açılana kadar bağlı kalır.
+- **Geri verme**: Yuva kapandığında, çökmeden sonra bile, Linux çekirdeği denetleyiciyi kapalı durumda sisteme geri verir. Normal çıkışta KikuLink önce denetleyiciyi sıfırlar. Çökmeden sonra bağlı kulaklıklar, denetleyici yeniden açılana kadar bağlı kalır.
 
 `tools/emu/hci_socket_test.py`, bu yolu Linux çekirdeğindeki sanal bir USB bağdaştırıcısıyla test eder.
 
 ### İki yol arasında seçim (Linux) {#choosing-between-the-two-paths-linux}
 
-`bluecaster-core` içindeki `adapter_way`, her fiziksel bağdaştırıcıyı bir kez listeler ve nasıl açılacağına karar verir. Linux çekirdeğinin denetleyicisini USB cihazıyla örnek kimliğine göre eşleştirir. USB'ye bağlı olmayan yerleşik bir denetleyici yalnızca Linux çekirdeğinin sürücüsünü kullanabilir.
+`kikulink-core` içindeki `adapter_way`, her fiziksel bağdaştırıcıyı bir kez listeler ve nasıl açılacağına karar verir. Linux çekirdeğinin denetleyicisini USB cihazıyla örnek kimliğine göre eşleştirir. USB'ye bağlı olmayan yerleşik bir denetleyici yalnızca Linux çekirdeğinin sürücüsünü kullanabilir.
 
-- **Otomatik**: BlueCaster, USB cihazına erişebiliyor ve yongayı çalışır duruma getirebiliyorsa bağdaştırıcıyı doğrudan açar. Aksi durumda Linux çekirdeğinin sürücüsünü kullanır.
+- **Otomatik**: KikuLink, USB cihazına erişebiliyor ve yongayı çalışır duruma getirebiliyorsa bağdaştırıcıyı doğrudan açar. Aksi durumda Linux çekirdeğinin sürücüsünü kullanır.
 - **Zorunlu**: `adapter_way` ayarı (`direct` veya `system`) ya da `--adapter-way` seçeneği tek bir yolu seçer. `--hci-socket hci0` bu seçimi atlar ve belirtilen denetleyiciyi Linux çekirdeğinin sürücüsü üzerinden açar.
 - **İki yol da çalışmıyorsa**: Bağdaştırıcı listesi nedeni gösterir. Akış başlatma da aynı iletiyle başarısız olur.
-- **Yeniden takma**: BlueCaster, yığın her başladığında yolu yeniden seçer. Linux çekirdeği denetleyiciye farklı bir numara verebileceği için bağdaştırıcı, örnek kimliğiyle hatırlanır.
-- **Başarısız üretici yazılımı yüklemesi**: BlueCaster, yolu seçmeden önce üretici yazılımı dosyalarının bulunup bulunmadığını denetler. Dosyaların bağdaştırıcıya yüklenmesi daha sonra başarısız olursa BlueCaster diğer yola geçmez.
+- **Yeniden takma**: KikuLink, yığın her başladığında yolu yeniden seçer. Linux çekirdeği denetleyiciye farklı bir numara verebileceği için bağdaştırıcı, örnek kimliğiyle hatırlanır.
+- **Başarısız üretici yazılımı yüklemesi**: KikuLink, yolu seçmeden önce üretici yazılımı dosyalarının bulunup bulunmadığını denetler. Dosyaların bağdaştırıcıya yüklenmesi daha sonra başarısız olursa KikuLink diğer yola geçmez.
 
 ## Crate yapısı {#crate-structure}
 
@@ -178,7 +178,7 @@ Ses, katmanlardan şu sırayla geçer: audio → codecs → processing → profi
 - transport crate'leri yığına (`btstack-sys`, `bt-host`) bağlı değildir.
 - processing crate'leri de yığına bağlı değildir.
 - `vendor-control` da yığına bağlı değildir. Bağlı bir cihazla yalnızca `link-api` içindeki trait'ler üzerinden iletişim kurar. Bu trait'leri iki yığın da uygular.
-- `bluecaster-core` da çalışan yığını yalnızca `bt-api` üzerinden çağırır. Bir yığının başlatıldığı yapılandırma `bt-config` içindedir. Belirli bir yığının adı yalnızca `stack.rs` içinde geçer: Windows'ta `bt-host` veya BlueCaster'ın kendi `bt-stack-host` yığını. Anahtar dosyalarını `bt-store`, HCI yakalamayı `bt-hci` sağlar.
+- `kikulink-core` da çalışan yığını yalnızca `bt-api` üzerinden çağırır. Bir yığının başlatıldığı yapılandırma `bt-config` içindedir. Belirli bir yığının adı yalnızca `stack.rs` içinde geçer: Windows'ta `bt-host` veya KikuLink'ın kendi `bt-stack-host` yığını. Anahtar dosyalarını `bt-store`, HCI yakalamayı `bt-hci` sağlar.
 - Yığın, kodlayıcılara bağlı değildir ve hiçbir codec'i tanımaz. Yığın, akış uç noktalarını ve her yapılandırmayı `bt-api` üzerinden ham codec bilgisi olarak alır ve bir cihazın yeteneklerini de aynı biçimde yukarı iletir.
 - Yığın, işletim sistemini çağıran hiçbir crate'e dolaylı olarak bile bağlı değildir. Başlangıçta çekirdek, aktarımı `bt-hci` içindeki `TransportSource` trait'i olarak yığına verir.
 
@@ -186,10 +186,10 @@ Düz oklar, bir crate'ten kullandığı crate'lere doğru gider.
 
 ```mermaid
 flowchart LR
-    core["bluecaster-core"] --> api["bt-api / link-api<br>(trait'ler)"]
+    core["kikulink-core"] --> api["bt-api / link-api<br>(trait'ler)"]
     vendor["vendor-control"] --> api
     host["bt-host<br>(BTstack)"] -.->|"uygular"| api
-    own["bt-stack-host<br>(BlueCaster'ın yığını)"] -.->|"uygular"| api
+    own["bt-stack-host<br>(KikuLink'ın yığını)"] -.->|"uygular"| api
     own --> run["bt-stack"]
     run --> eng["bt-engine"] --> proto["bt-proto"]
     host --> mq["media-queue"]
@@ -211,16 +211,16 @@ Diğer bağımlılıklar bu sırayı henüz izlemez. Örneğin `auracast`, `stac
 - klavye ve fare girişini Windows'a ileten `input-helper`
 - `app/src` içindeki programlar ve pencere programının parçası olan `ui-host`
 
-Diğer crate'ler, işletim sisteminden gerekenleri bir hook veya trait aracılığıyla alır. Uygulamasını, sistemin o bölümünden sorumlu crate sağlar. Başlangıçta `bluecaster-core.exe`, çekirdeğe bir `os-api` uygulaması verir. Çekirdek de hook'ların çoğunu bununla ayarlar (`os_hooks`).
+Diğer crate'ler, işletim sisteminden gerekenleri bir hook veya trait aracılığıyla alır. Uygulamasını, sistemin o bölümünden sorumlu crate sağlar. Başlangıçta `kikulink-core.exe`, çekirdeğe bir `os-api` uygulaması verir. Çekirdek de hook'ların çoğunu bununla ayarlar (`os_hooks`).
 
 `python tools/check_layers.py` bu kuralları denetler ve CI'da da çalışır. Betik, her istisnayı gerekçesiyle birlikte listeler.
 
 | Klasör | Crate | Ne yapar |
 |:--|:--|:--|
-| `crates/audio` | `audio-capture` | WASAPI yakalama (`wasapi` crate'i): sistem geri döngüsü, sanal cihaz, tek uygulama (işlem geri döngüsü); Linux'ta PipeWire yakalama (`pipewire` crate'i): varsayılan çıkış cihazı, BlueCaster'ın kendi çıkış cihazı; uygulama listesi, test sesi, duran bir kaynağın yeniden açılması (`supervise`) |
+| `crates/audio` | `audio-capture` | WASAPI yakalama (`wasapi` crate'i): sistem geri döngüsü, sanal cihaz, tek uygulama (işlem geri döngüsü); Linux'ta PipeWire yakalama (`pipewire` crate'i): varsayılan çıkış cihazı, KikuLink'ın kendi çıkış cihazı; uygulama listesi, test sesi, duran bir kaynağın yeniden açılması (`supervise`) |
 | `crates/audio` | `audio-render` | Windows'ta çalma: kulaklık seti mikrofonunu ve A2DP alıcı aracının müziğini bir çıkış cihazında çalma (WASAPI), WAV dosyaları, ikinci bir çıkışta test sinyalleri |
 | `crates/audio` | `audio-devices` | Sistemin ses cihazları: cihaz listeleri, varsayılan cihaz, çıkış ses düzeyi, uygulama başına ses düzeyi (Ses karıştırıcısı, yalnızca Windows) |
-| `crates/audio` | `audio-driver-proto` | Uygulama ile BlueCaster'ın kendi sanal ses sürücüsü arasındaki iletiler |
+| `crates/audio` | `audio-driver-proto` | Uygulama ile KikuLink'ın kendi sanal ses sürücüsü arasındaki iletiler |
 | `crates/audio` | `pcm-link` | İki işlem arasında PCM: paylaşılan bellekte kilitsiz bir halka arabellek ve bir uyandırma olayı |
 | `crates/audio` | `resample` | Ses API'si örnekleme hızını dönüştürmeyen sistemlerde akış sesinin hızını dönüştürür. Bant sınırlıdır ve bir ses geri çağrısında güvenle çalışabilir |
 | `crates/audio` | `test-signal` | Ölçümler için test sinyalleri (ton, tarama, gürültü, tıklama) ve bunların WAV dosyaları |
@@ -229,7 +229,7 @@ Diğer crate'ler, işletim sisteminden gerekenleri bir hook veya trait aracılı
 | `crates/codecs` | `a2dp-caps` | Kodlayıcılar olmadan A2DP codec'lerinin kimlikleri ve anlaşmanın türleri: codec tablosu (`CodecKind`), SBC ve AAC Codec Information düzeni, `Negotiate` trait'i ve okuduğu `Offer`, yapılandırma türleri, geliştirici modunun geçersiz kılma ayarları |
 | `crates/codecs` | `codec-api` | Kodlayıcı sözleşmesi: yapılandırma ve hata türleriyle birlikte `Encoder` trait'i ve codec tanımlayıcısı trait'i `Codec`; tek bir codec'e özgü hiçbir şey içermez |
 | `crates/codecs` | `codec-sbc`, `codec-aac`, `codec-aptx`, `codec-aptx-adaptive`, `codec-ldac`, `codec-lhdcv5`, `codec-opus`, `codec-ssc`, `codec-lc3`, `codec-g722` | Her codec ailesi için, ailenin kodlayıcısını içeren bir crate. A2DP ailelerinin crate'leri ayrıca ailenin Codec Information'ını okuyan kodu (her zaman derlenir) ve codec'lerinin tanımlayıcılarını (`Codec`) içerir. SBC kodlayıcısı, Bluedroid kodlayıcısının Rust'a aktarımıdır ve SBC XQ ile FastStream için de kullanılır; G.722 Rust ile yazılmıştır; diğer kodlayıcılar güvenli sarmalayıcılardır |
-| `crates/codecs` | `codec` | Kayıt merkezi: her codec'in anlaşmasını ve tanımlayıcısını verir (`codec::negotiation`, `codec::descriptor`), kodlayıcısını oluşturur, bir cihazın sunduklarını tutar (`codec::caps::RemoteCaps`) ve codec'i seçer. Her codec ailesinin, kodlayıcısını derlemeye ekleyen bir feature'ı vardır. Feature kapalıyken BlueCaster codec'i cihazın sundukları arasında yine tanır ama hiçbir zaman kullanmaz |
+| `crates/codecs` | `codec` | Kayıt merkezi: her codec'in anlaşmasını ve tanımlayıcısını verir (`codec::negotiation`, `codec::descriptor`), kodlayıcısını oluşturur, bir cihazın sunduklarını tutar (`codec::caps::RemoteCaps`) ve codec'i seçer. Her codec ailesinin, kodlayıcısını derlemeye ekleyen bir feature'ı vardır. Feature kapalıyken KikuLink codec'i cihazın sundukları arasında yine tanır ama hiçbir zaman kullanmaz |
 | `crates/codecs` | `aptx-adaptive` | Rust ile yazılmış aptX Adaptive kodlayıcısı (AKS-Logic/aptx-adaptive-linux'tan alınmıştır, MIT) |
 | `crates/codecs` | `le-game-codec` | Oyun modu: LE Audio destekli oyun bağdaştırıcılarının (dongle) oyun codec'i, bir kodlayıcı ve bir kod çözücü |
 | `crates/codecs` | `a2dp-sink` | A2DP alıcı aracının alma tarafı: bir kaynağın gönderdiklerini paketlerden çıkarır ve çözer |
@@ -252,34 +252,34 @@ Diğer crate'ler, işletim sisteminden gerekenleri bir hook veya trait aracılı
 | `crates/stack` | `bt-config` | Yığını başlatmak için gerekenler, yığının kendisi olmadan: `HostConfig`, bağdaştırıcının adı, AFH kanal ilkesi, medya paketlerini atma zaman aşımı |
 | `crates/stack` | `bt-api` | Yığının üstündeki kodun kullandığı, yığından bağımsız API: her rol için bir trait (A2DP akışı, ses düzeyi ve düğmeler, ses bağlantısı, LE Audio, yayınlar, işitme cihazları, klavyeler ve fareler, eşleştirme, cihaz arama, RFCOMM, L2CAP, GATT, SDP), bunların veri türleri ve ham codec bilgisi olarak A2DP akış uç noktaları. Trait'leri `bt-host` (`BtHost`) ve `bt-stack-host` (`StackHost`) uygular |
 | `crates/stack` | `bt-store` | Eşleştirme dosyaları: bağlantı anahtarları, LE bağları, Windows'tan alınan LE anahtarları, koordineli kümeler, GATT önbelleği ve HID tanımlayıcıları. Bu dosyaları çalışan yığın kullanır; yığın durdurulmuşken ise çekirdek değiştirir |
-| `crates/stack` | `bt-stack-host` | `bt-api` arkasında BlueCaster'ın kendi yığını: bağlantı ilkesi, bağlantı anahtarları, olaylar ve günlük satırları. Klavye ve fareler henüz uygulanmadı (`src/missing`) |
+| `crates/stack` | `bt-stack-host` | `bt-api` arkasında KikuLink'ın kendi yığını: bağlantı ilkesi, bağlantı anahtarları, olaylar ve günlük satırları. Klavye ve fareler henüz uygulanmadı (`src/missing`) |
 | `crates/stack` | `bt-stack` | `bt-engine`'i aktarım, HCI yakalama, zamanlayıcılar ve medya kuyruğuyla birlikte kendi iş parçacığında çalıştırır. Önce `bt-chips` içindeki yonga yükleyicilerini çalıştırır |
-| `crates/stack` | `bt-engine` | BlueCaster'ın kendi yığınının G/Ç, iş parçacığı ve saat içermeyen durum makineleri: HCI, ACL bağlantıları, L2CAP, SDP, AVDTP kaynağı, AVRCP, RFCOMM, HFP ve GATT istemcisi, eşleştirme ve ISO akışlarını içeren LE |
+| `crates/stack` | `bt-engine` | KikuLink'ın kendi yığınının G/Ç, iş parçacığı ve saat içermeyen durum makineleri: HCI, ACL bağlantıları, L2CAP, SDP, AVDTP kaynağı, AVRCP, RFCOMM, HFP ve GATT istemcisi, eşleştirme ve ISO akışlarını içeren LE |
 | `crates/stack` | `bt-proto` | `bt-engine` için Bluetooth paketlerini oluşturur ve ayrıştırır: HCI, L2CAP, SDP, AVDTP, AVRCP, RFCOMM, HFP, ATT, SMP, RTP. Durum tutmaz |
 | `crates/transport` | `bt-hci` | Yığın ile HCI aktarımları arasındaki sözleşme: paketler, USB denetim istekleri, yığına dönüş yolu; HCI yakalama (`.pklg`) |
-| `crates/transport` | `hci-transport` | `nusb` ile (WinUSB, macOS'ta IOKit, Linux'ta usbfs) veya BlueCaster'ın kendi Windows sürücüsü üzerinden USB HCI ("H2"), sanal bir denetleyiciye (`tools/emu`) TCP üzerinden H4 ve Linux'ta `bluecaster-hci-open` programının açtığı ham yuva üzerinden HCI |
+| `crates/transport` | `hci-transport` | `nusb` ile (WinUSB, macOS'ta IOKit, Linux'ta usbfs) veya KikuLink'ın kendi Windows sürücüsü üzerinden USB HCI ("H2"), sanal bir denetleyiciye (`tools/emu`) TCP üzerinden H4 ve Linux'ta `bluecaster-hci-open` programının açtığı ham yuva üzerinden HCI |
 | `crates/transport` | `bt-chips` | HCI başlatmasından önce denetleyiciyi hazırlama: yonga yükleyicileri (`bringup`), üretici yazılımı arama, yonga yoklaması ve yonga betikleri, yonga algılama |
 | `crates/transport` | `hci-socket-sys` | Bir denetleyiciyi Linux çekirdeğinin Bluetooth sürücüsünden devralan Linux sistem çağrıları: yuvayı açma, denetleyiciyi kapatma, bağlama (bind). Yalnızca `bluecaster-hci-open` kullanır |
-| `crates/transport` | `hci-open-proto` | BlueCaster çekirdeğinin `bluecaster-hci-open` programına verdiği bağımsız değişkenler ve yardımcı programın yanıtları |
-| `crates/transport` | `driver-proto` | Uygulama ile BlueCaster'ın kendi USB sürücüsü arasındaki iletiler |
-| `crates/transport` | `driver-logic` | BlueCaster'ın kendi USB sürücüsünün Windows'u çağırmadan verdiği kararlar. Böylece bu kararlar sürücü geliştirme seti olmadan test edilebilir. Yalnızca sürücü kullanır |
+| `crates/transport` | `hci-open-proto` | KikuLink çekirdeğinin `bluecaster-hci-open` programına verdiği bağımsız değişkenler ve yardımcı programın yanıtları |
+| `crates/transport` | `driver-proto` | Uygulama ile KikuLink'ın kendi USB sürücüsü arasındaki iletiler |
+| `crates/transport` | `driver-logic` | KikuLink'ın kendi USB sürücüsünün Windows'u çağırmadan verdiği kararlar. Böylece bu kararlar sürücü geliştirme seti olmadan test edilebilir. Yalnızca sürücü kullanır |
 | `crates/transport` | `driver-info` | Windows'un bir USB bağdaştırıcısı ve sürücüsü hakkında bildikleri, düz veri olarak: kimlikleri ve durumuyla aygıt, sürücü paketlerinin INF dosyaları, Zadig gibi araçların oluşturduğu paketler, yüklü sürücü. `win-sys` bu verileri okur, `bt-chips` ve çekirdek kullanır |
 | `crates/platform` | `win-sys` | Rust kitaplığı olmayan Win32 API'leri: MMCSS, varsayılan ses cihazı (IPolicyConfig), WLAN API (AFH), güç bildirimleri, Run anahtarı, medya tuşları, kanalın DACL'si, yetki yükseltme, WinUSB sürücü ataması (SetupAPI) ve Windows'un kendi Bluetooth'u (radyoları, eşleştirilmiş cihazları ve bağlantı anahtarları) |
 | `crates/platform` | `mac-sys` | Güvenli bir Rust kitaplığı olmayan macOS API'leri: ses iş parçacıklarının zamanlanması, bir ses cihazının nasıl bağlı olduğu, ses düzeyi, varsayılan cihaz, cihazlar değiştiğinde gelen bildirimler, ortak saat, uyku ve uyanma, güç kaynağı, macOS sürümü, işlemin CPU süresi ve iş parçacıkları. Diğer sistemlerde boştur |
 | `crates/platform` | `os-api` | Çekirdeğin işletim sisteminden ihtiyaç duydukları: her rol için bir trait (şifreli dosyalar, USB bağdaştırıcıları, Windows'un kendi Bluetooth'u, Wi-Fi, güç, sistem bilgileri, işlem, giriş, adlar) ve veri türleri |
 | `crates/platform` | `os-host` | `os-api` trait'lerini uygular: Windows'ta `win-sys`, macOS'ta `mac-sys`, Linux'ta ise Linux çekirdeği ve D-Bus ile |
 | `crates/platform` | `ipc` | Çekirdek ve pencerenin paylaştığı protokol türleri (serde; TypeScript türleri `ts-rs` ile üretilir), iletilerin çerçevelenmesi ve Linux ile macOS için Unix etki alanı yuvası |
-| `crates/platform` | `service-trust` | BlueCaster hizmetinin durumunu Windows'a sorar ve bir kanalın gerçekten hizmete ait olduğunu doğrular |
+| `crates/platform` | `service-trust` | KikuLink hizmetinin durumunu Windows'a sorar ve bir kanalın gerçekten hizmete ait olduğunu doğrular |
 | `crates/platform` | `session-host` | Oturuma bağlı işleri (cihaz listeleri, yakalama, çalma) tek bir cephe olan `SessionHost` arkasında, ya çekirdeğin işleminde ya da adlandırılmış kanal üzerinden oturum aracısında (`--session-agent`) çalıştırır |
 | `crates/platform` | `extern-version` | Derleme sırasında `extern/` içindeki her kitaplığın `extern/versions.txt` dosyasındaki commit'te olduğunu denetler |
-| `crates/app` | `bluecaster-core` (`core` klasörü) | Durum makinesi, yeniden bağlanmalar, uyku / devam etme, profiller, ayarlar ve v1'den geçiş, ses düzeyi eşitleme, çıkışı sessize alma, güncelleştirme denetimi, Realtek üretici yazılımı indirme, alıcı test istemcisi, istatistikler |
+| `crates/app` | `kikulink-core` (`core` klasörü) | Durum makinesi, yeniden bağlanmalar, uyku / devam etme, profiller, ayarlar ve v1'den geçiş, ses düzeyi eşitleme, çıkışı sessize alma, güncelleştirme denetimi, Realtek üretici yazılımı indirme, alıcı test istemcisi, istatistikler |
 | `crates/app` | `ui-model` | Pencere olmadan pencerenin mantığı: çekirdeğin durumunun pencereden göründüğü hâli, çeviriler, biçimlendirme ve ekranların kuralları. Bunların tümünü düz `cargo test` kapsar |
 | `crates/app` | `ui-host` | Pencere işleminin arayüz dışı işleri: çekirdeğe bağlantı, uygulama içi güncelleştirmeler (imzalar `minisign-verify` ile denetlenir), hizmet eklentisi, tek örnek denetimi ve günlük. Windows dışında yalnızca bağlantı, tek örnek denetimi ve günlük çalışır |
-| `crates/vendored` | `nusb`, `gpui-pre-windows`, `accesskit-windows` | BlueCaster'ın değiştirdiği üçüncü taraf crate'ler; crates.io sürümlerinin yerine kullanılır |
-| `app/src` | `bluecaster-core-exe` (`app/src/core`) | `bluecaster-core.exe`: çekirdek, bildirim alanı (`tao` olay döngüsü üzerinde `tray-icon`), IPC sunucusu, `--cli` |
-| `app/src` | `bluecaster-ui` (`app/src/ui`) | `bluecaster.exe`: GPUI (`gpui-kit`) üzerine kurulu ekranlar, denetimler ve tema, ayrıca bildirim alanı açılır paneli. Pencere macOS'ta da derlenir, ancak açılır panel orada yoktur. Farklı olan kod `os/windows` ve `os/portable` içindedir |
-| `app/src` | `bluecaster-driver` (`app/src/driver`) | `bluecaster-driver.exe`: yönetici haklarıyla çalışan yardımcı program |
-| `app/src` | `bluecaster-hci-open` (`app/src/hci-open`) | BlueCaster çekirdeği için bir denetleyiciyi Linux çekirdeğinin Bluetooth sürücüsünden devralan Linux yardımcı programı |
+| `crates/vendored` | `nusb`, `gpui-pre-windows`, `accesskit-windows` | KikuLink'ın değiştirdiği üçüncü taraf crate'ler; crates.io sürümlerinin yerine kullanılır |
+| `app/src` | `kikulink-core-exe` (`app/src/core`) | `kikulink-core.exe`: çekirdek, bildirim alanı (`tao` olay döngüsü üzerinde `tray-icon`), IPC sunucusu, `--cli` |
+| `app/src` | `kikulink-ui` (`app/src/ui`) | `kikulink.exe`: GPUI (`gpui-kit`) üzerine kurulu ekranlar, denetimler ve tema, ayrıca bildirim alanı açılır paneli. Pencere macOS'ta da derlenir, ancak açılır panel orada yoktur. Farklı olan kod `os/windows` ve `os/portable` içindedir |
+| `app/src` | `kikulink-driver` (`app/src/driver`) | `kikulink-driver.exe`: yönetici haklarıyla çalışan yardımcı program |
+| `app/src` | `bluecaster-hci-open` (`app/src/hci-open`) | KikuLink çekirdeği için bir denetleyiciyi Linux çekirdeğinin Bluetooth sürücüsünden devralan Linux yardımcı programı |
 
 ## Ses yolu ve iş parçacıkları {#audio-path-and-threads}
 
@@ -354,7 +354,7 @@ stateDiagram-v2
 | Kopan bağlantı: kapatılıp yeniden bağlanan kulaklık | En fazla 3 |
 | Yığın yeniden başlatıldıktan sonra kopan bağlantı (uykudan veya bir bağdaştırıcı çalışmayı bıraktıktan sonra) | En fazla 10 |
 
-BlueCaster, kapatılan veya başka bir cihaza geçen kulaklığa bağlanmayı denemez, çünkü bu, kulaklığın telefonla bağlantısını kesebilir. Bunun yerine kulaklığın yeniden bağlanmasını bekler.
+KikuLink, kapatılan veya başka bir cihaza geçen kulaklığa bağlanmayı denemez, çünkü bu, kulaklığın telefonla bağlantısını kesebilir. Bunun yerine kulaklığın yeniden bağlanmasını bekler.
 
 Bilgisayar uyku moduna geçtiğinde çekirdek, kopan bağlantıyı hata saymadan BTstack'i durdurur. Bilgisayar uyandıktan sonra çekirdek yeniden bağlanır.
 
@@ -487,7 +487,7 @@ Windows'ta `audio-capture`, Windows Audio Session API'yi kullanır:
 - **Uygulama modu**: uygulamanın başlamasını bekler ve uygulama yeniden başlatıldıktan sonra yakalamaya devam eder
 - **Linux'ta** (`src/linux/`) sesi PipeWire üzerinden yakalar (`pipewire` crate'i). Tek bir uygulama için kaynak yoktur.
   - Sistem geri döngüsü varsayılan çıkış cihazını kaydeder ve varsayılan cihaz değişince yeni cihaza geçer.
-  - Sanal cihaz, BlueCaster'ın kendi sanal ses cihazıdır (yalnızca hoparlör). Cihaz, yakalama akışının kendisidir. Bu nedenle yalnızca yakalama sırasında vardır ve sürücü gerektirmez. Aynı amaçlı [Windows sürücüsü](../virtual-audio-driver-dev) geliştirme aşamasındadır.
+  - Sanal cihaz, KikuLink'ın kendi sanal ses cihazıdır (yalnızca hoparlör). Cihaz, yakalama akışının kendisidir. Bu nedenle yalnızca yakalama sırasında vardır ve sürücü gerektirmez. Aynı amaçlı [Windows sürücüsü](../virtual-audio-driver-dev) geliştirme aşamasındadır.
   - PipeWire sesi istenen örnekleme hızına dönüştürür ve float32 olarak kendi gerçek zamanlı iş parçacığında verir.
 - **Uygulama ses düzeyi** (`audio-devices`): Windows'un ses karıştırıcısı gibi, bir uygulamanın varsayılan çıkıştaki ses düzeyini ve sessize alma durumunu ayarlar.
   - Bir oturumun ses düzeyi geri döngü yakalamasına da uygulanır.
@@ -521,7 +521,7 @@ Bu modüller ve Huawei modülü yalnızca profilde seçilen bir codec için çal
 |:-------|:----------|:---------------------|
 | **Huawei / Honor** | Profil LDAC istediğinde ve kulaklık LDAC'ı listelemediğinde | Kulaklığın "önce ses kalitesi" modunu açar ve yeniden bağlanır. LDAC yine de görünmezse modül, mod önceden kapalıysa modu yeniden kapatır |
 | **OPPO** | LHDC V5 akışı yapılırken (elle seçilmiş veya Otomatik tarafından) | Kulaklıktan bir kez Hi-Res ister ve kulaklığın ardından listelediği codec'leri okumak için bir kez yeniden bağlanır. Sonuç, `device.forget_codecs` silene kadar cihazın codec'leriyle (`device_codecs.json`) birlikte saklanır. Hi-Res bir sonuç getirmezse modül, Hi-Res önceden kapalıysa yeniden kapatır |
-| **vivo / iQOO** | Bağdaştırıcı LE Audio akışı yapabiliyorsa [LE Audio denetiminden](#le-audio-check) önce. Device ID başka bir üreticiyi gösterse bile vivo'nun kendi hizmeti geçerlidir (TWS 5 Pro'nun Device ID'si yonga üreticisi Bestechnic'i gösterir) | Kulaklık LE Audio'yu yalnızca oyun modunda sunduğu için oyun modunu açar. Denetim LE Audio bulamazsa modül, oyun modu önceden kapalıysa yeniden kapatır. Kulaklık BlueCaster'da LE Audio kullanıyorsa modül oyun modunu açık tutar |
+| **vivo / iQOO** | Bağdaştırıcı LE Audio akışı yapabiliyorsa [LE Audio denetiminden](#le-audio-check) önce. Device ID başka bir üreticiyi gösterse bile vivo'nun kendi hizmeti geçerlidir (TWS 5 Pro'nun Device ID'si yonga üreticisi Bestechnic'i gösterir) | Kulaklık LE Audio'yu yalnızca oyun modunda sunduğu için oyun modunu açar. Denetim LE Audio bulamazsa modül, oyun modu önceden kapalıysa yeniden kapatır. Kulaklık KikuLink'da LE Audio kullanıyorsa modül oyun modunu açık tutar |
 | **Sony** | Profil LDAC istediğinde ve kulaklık LDAC'ı listelemediğinde | Bağlantı modunu ses kalitesi öncelikli olarak ayarlar ve yeniden bağlanır. Kulaklık bu değişiklik için yeniden başlayabileceğinden bağlanmayı 15 sn'ye kadar dener. LDAC yine de görünmezse modül önceki modu geri yükler |
 | **Nothing / CMF** | Profil LDAC veya LHDC V5 istediğinde ve kulaklık bu codec'i listelemediğinde | Hi-res codec ayarını istenen codec'e getirir ve yeniden bağlanır. Kulaklık bu değişiklik için yeniden başlayabileceğinden bağlanmayı 15 sn'ye kadar dener. Codec'i desteklemediği bilinen modellerde hiçbir şey değiştirmez. Codec yine de görünmezse modül önceki değeri geri yükler |
 | **Soundcore** | Profil LDAC istediğinde ve kulaklık LDAC'ı listelemediğinde | Kulaklığın LDAC ayarını açar ve Sony modülü gibi yeniden bağlanır. LDAC yine de görünmezse modül ayarı yeniden kapatır. Hizmet UUID'sinin son basamakları modele göre değişir. Bu nedenle modül yalnızca UUID'nin ön ekini karşılaştırır ve kulaklığın SDP kayıtlarında listelenen UUID'yi açar |
@@ -542,9 +542,9 @@ Yeni modüller, akışta kendilerine ait kod yerine tek bir genel adımı kullan
 
 #### Klasik cihazlar için LE Audio denetimi (`le_gatt_check`) {#le-audio-check}
 
-Bazı kulak içi kulaklıklar LE Audio'yu destekler ama duyurmaz. Klasik bir cihazın eşleştirmesi BlueCaster'a LE anahtarları da verdiyse BlueCaster ilk akış başlamadan önce LE Audio'yu arar:
+Bazı kulak içi kulaklıklar LE Audio'yu destekler ama duyurmaz. Klasik bir cihazın eşleştirmesi KikuLink'a LE anahtarları da verdiyse KikuLink ilk akış başlamadan önce LE Audio'yu arar:
 
-- BlueCaster, LE üzerinden bağlanır ve GATT hizmetlerini okur. PACS ve ASCS listeleyen bir cihaza LE Audio tarafı eklenir ve cihaz, klasik tarafıyla birlikte tek cihaz olarak kaydedilir.
+- KikuLink, LE üzerinden bağlanır ve GATT hizmetlerini okur. PACS ve ASCS listeleyen bir cihaza LE Audio tarafı eklenir ve cihaz, klasik tarafıyla birlikte tek cihaz olarak kaydedilir.
 - Sonuç `device_codecs.json` içine kaydedilir. Bu nedenle denetim, eşleştirme başına yalnızca bir kez yapılır. Başarısız olan denetim sonraki bağlantılarda, toplam en fazla 3 kez olmak üzere yinelenir.
 
 Bazı üreticilerin uygulamaları bir codec'i gizleyebilir (`vendor::APP_HINTS`). Seçilen codec yerine başka bir codec kullanılırsa ve Device ID veya üreticinin kendi hizmeti böyle bir üreticiyi gösterirse Giriş sayfası, o akış çalarken hangi uygulamanın denetlenmesi gerektiğini belirtir. Diğer sayfalarda codec'in uyarı işareti uygulamanın adını gösterir. Bu ipucu üretici protokolü gerektirmez ve tüm kullanıcılar için çalışır.

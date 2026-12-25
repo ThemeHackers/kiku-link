@@ -90,7 +90,7 @@ pub type Changed = Box<dyn Fn() + Send + Sync>;
 pub trait EndpointsHost {
     /// Calls `changed` for each change of the system's audio endpoints, on a
     /// thread of its own (it may block; changes meanwhile wait), until the
-    /// watch is dropped. One watch per process. Fails where BlueCaster is
+    /// watch is dropped. One watch per process. Fails where KikuLink is
     /// not told of such changes.
     fn watch_endpoints(&self, changed: Changed) -> Result<EndpointsWatch, String>;
     /// Apps with an audio session, one per executable, sorted by name

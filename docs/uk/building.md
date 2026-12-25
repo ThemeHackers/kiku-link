@@ -66,11 +66,11 @@ cargo build --release -p kikulink-core-exe -p kikulink-driver -p kikulink-ui
 
 ## Збирання в Linux {#linux}
 
-У Linux можна зібрати програму командного рядка `bluecaster-core` та її допоміжну програму `bluecaster-hci-open`. Версії з вікном для Linux немає. В Ubuntu 24.04 або Debian установіть потрібні пакети, потім запустіть збирання:
+У Linux можна зібрати програму командного рядка `kikulink-core` та її допоміжну програму `bluecaster-hci-open`. Версії з вікном для Linux немає. В Ubuntu 24.04 або Debian установіть потрібні пакети, потім запустіть збирання:
 
 ```bash
 sudo apt install build-essential cmake pkg-config libpipewire-0.3-dev libclang-dev
-cargo build --release -p bluecaster-core-exe -p bluecaster-hci-open
+cargo build --release -p kikulink-core-exe -p bluecaster-hci-open
 ```
 
 Тестам, які захоплюють звук, потрібні також пакети `pipewire`, `pipewire-bin` і `wireplumber`. Тести працюють у власному сеансі PipeWire, окремому від сеансу робочого столу:
@@ -79,7 +79,7 @@ cargo build --release -p bluecaster-core-exe -p bluecaster-hci-open
 python3 tools/emu/pipewire_session.py cargo test -p audio-capture --test pipewire -- --test-threads 1
 ```
 
-Програма запускається командою `target/release/bluecaster-core --cli`. Як налаштувати доступ до адаптера й вибрати звук для передавання, пояснено в [посібнику з налаштування](setup#linux).
+Програма запускається командою `target/release/kikulink-core --cli`. Як налаштувати доступ до адаптера й вибрати звук для передавання, пояснено в [посібнику з налаштування](setup#linux).
 
 ## Якщо ви вже клонували без `--recursive` {#if-you-already-cloned-without---recursive}
 
@@ -97,7 +97,7 @@ KikuLink/
 ├── app/
 │   ├── src/
 │   │   ├── core/           kikulink-core.exe: resident core, tray, IPC server, --cli
-│   │   ├── ui/             bluecaster.exe: the window and the tray flyout (GPUI)
+│   │   ├── ui/             kikulink.exe: the window and the tray flyout (GPUI)
 │   │   ├── driver/         kikulink-driver.exe: WinUSB assign / restore (elevated)
 │   │   └── hci-open/       bluecaster-hci-open: takes over a controller from the kernel (Linux)
 │   ├── lang/               Localization (en.json is the source; tools/check_lang.py checks the others)
@@ -111,11 +111,11 @@ KikuLink/
 │   ├── stack/              bt-api, bt-config, bt-store, bt-host, btstack-sys, bt-stack-host, bt-stack, bt-engine, bt-proto
 │   ├── transport/          bt-hci, bt-chips, hci-transport, driver-proto, driver-logic, driver-info, hci-open-proto, hci-socket-sys
 │   ├── platform/           win-sys, mac-sys, os-api, os-host, ipc, service-trust, session-host, extern-version
-│   ├── app/                core (bluecaster-core), ui-model and ui-host (the window's logic)
+│   ├── app/                core (kikulink-core), ui-model and ui-host (the window's logic)
 │   └── vendored/           nusb, gpui-pre-windows, accesskit-windows (patched third-party crates)
 ├── Cargo.toml              Cargo workspace
-├── drivers/                BlueCaster's own Windows drivers, in development, each a separate workspace
-│   ├── bluecaster-usb/     USB driver for the Bluetooth adapter
+├── drivers/                KikuLink's own Windows drivers, in development, each a separate workspace
+│   ├── kikulink-usb/     USB driver for the Bluetooth adapter
 │   └── bluecaster-audio/   Virtual audio cable
 ├── installer/              Release script, Inno Setup script, updater notes (installer/README.md)
 ├── packaging/              Linux: udev rule and scripts for adapter access
@@ -132,7 +132,7 @@ KikuLink/
 └── tools/
     ├── a2dp_decode/        kikulink_decode: checks / decodes the media stream in an HCI capture (.pklg)
     ├── emu/                End-to-end test against a virtual Bluetooth sink (Python)
-    ├── linux_sink/         bluecaster_sink: measuring A2DP receiver on Linux (Python, Bumble)
+    ├── linux_sink/         kikulink_sink: measuring A2DP receiver on Linux (Python, Bumble)
     ├── nrf5340-hci/        Firmware that turns an nRF5340 DK into an adapter for Auracast
     ├── sign-update/        Signs the installer for in-app updates
     ├── ui-shot/            Takes screenshots of the window's screens
@@ -203,8 +203,8 @@ flowchart LR
         c1["Віртуальний контролер 1"] <-->|"зв'язок усередині<br>процесу"| c2["Віртуальний контролер 2"]
         c2 <--> sink["Приймач A2DP"]
     end
-    core["bluecaster-core.exe<br>--cli"] <-->|"H4 over TCP<br>(127.0.0.1)"| c1
-    core -->|"bluecaster.pklg"| dec["bluecaster_decode"]
+    core["kikulink-core.exe<br>--cli"] <-->|"H4 over TCP<br>(127.0.0.1)"| c1
+    core -->|"kikulink.pklg"| dec["kikulink_decode"]
     sink -->|"sink.pklg"| dec
 ```
 
@@ -235,7 +235,7 @@ flowchart LR
 | `--le-audio [case ...]` | Натомість виконати випадки LE Audio (за замовчуванням: усі) |
 | `--auracast [case ...]` | Натомість виконати випадки Auracast (за замовчуванням: усі) |
 | `--scan [case ...]` | Натомість виконати випадки пошуку пристроїв (`eir`, `name-request`, `le-audio`) |
-| `--sink [case ...]` | Натомість виконати випадки інструмента приймача A2DP: імітований телефон відтворює для BlueCaster потік кожного кодека; також перевіряються гучність, одночасний потік на навушники й передавання з BlueCaster на BlueCaster |
+| `--sink [case ...]` | Натомість виконати випадки інструмента приймача A2DP: імітований телефон відтворює для KikuLink потік кожного кодека; також перевіряються гучність, одночасний потік на навушники й передавання з KikuLink на KikuLink |
 | `--link [case ...]` | Натомість виконати випадки з'єднання (відключення, повторні підключення, підключення з ініціативи пристрою; `-h` виводить їх список) |
 | `--voice [case ...]` | Натомість виконати випадки мікрофона гарнітури (HFP) |
 | `--le-pairing [case ...]` | Натомість виконати випадки, у яких один пристрій сполучається і через LE, і через Classic |

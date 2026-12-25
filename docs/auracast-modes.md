@@ -220,7 +220,7 @@ The Auracast tab's quality picks the preset:
 - The matrix modes can give the rear a rate of its own (Rear quality,
   `--auracast-rear-preset`). In the two-adapter 5.1 modes, each adapter's
   broadcast has its own quality.
-- The quality can change while the broadcast runs. BlueCaster then recreates the
+- The quality can change while the broadcast runs. KikuLink then recreates the
   BIG, and receivers on BIS 2 and 3 may stay silent (see
   [Known problems](#known-problems)).
 

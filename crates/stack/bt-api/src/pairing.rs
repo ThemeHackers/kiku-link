@@ -4,7 +4,7 @@
 
 use crate::le::LeKeys;
 
-/// Why BlueCaster has no LE keys of a classic device (issue #86: "not
+/// Why KikuLink has no LE keys of a classic device (issue #86: "not
 /// available" alone did not say)
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CtkdOutcome {
@@ -16,7 +16,7 @@ pub enum CtkdOutcome {
     Asking,
     /// The link is not encrypted with Secure Connections
     NotSecure,
-    /// The device opened the connection; only one BlueCaster opens asks
+    /// The device opened the connection; only one KikuLink opens asks
     DeviceLed,
     /// The device does not take SMP over BR/EDR (no CID 7)
     NoSupport,

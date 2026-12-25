@@ -175,10 +175,10 @@ async def main(args):
     else:
         link = LeLocalLink()
         transport = await open_transport(f'tcp-server:127.0.0.1:{args.port}')
-        bluecaster_controller = AcceptListController(
+        kikulink_controller = AcceptListController(
             'KikuLink', host_source=transport.source, host_sink=transport.sink, link=link,
             public_address=KIKULINK_ADDRESS)
-        bluecaster_controller.lmp_features = DUAL_MODE_FEATURES
+        kikulink_controller.lmp_features = DUAL_MODE_FEATURES
         device_controller = LeEmuController('HIDLE', link=link, public_address=args.address)
         host = Host(device_controller, AsyncPipeSink(device_controller))
     if args.capture:

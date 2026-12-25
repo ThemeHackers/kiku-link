@@ -34,7 +34,7 @@ pub fn run(stage: &Stage, checks: &[Check], exit: Exit, outcome: &mut Outcome) {
         match check {
             Check::Log(check) => outcome.failures.extend(log(out, check)),
             Check::Refused(pattern) => {
-                outcome.failures.extend(refused(&read_text(&out.join("bluecaster.log")), pattern));
+                outcome.failures.extend(refused(&read_text(&out.join("kikulink.log")), pattern));
                 outcome.detail = format!("exit {exit}");
             }
             Check::LeKeys => outcome.failures.extend(pairing::check_le_keys(out)),
@@ -48,10 +48,10 @@ pub fn run(stage: &Stage, checks: &[Check], exit: Exit, outcome: &mut Outcome) {
 fn refused(log: &str, pattern: &str) -> Vec<String> {
     let mut failures = Vec::new();
     if !regex(pattern).is_match(log) {
-        failures.push(format!("no line matching \"{pattern}\" in bluecaster.log"));
+        failures.push(format!("no line matching \"{pattern}\" in kikulink.log"));
     }
     if log.contains("[Streaming]") {
-        failures.push("BlueCaster streamed although the codec should have stopped it".to_string());
+        failures.push("KikuLink streamed although the codec should have stopped it".to_string());
     }
     failures
 }
@@ -98,7 +98,7 @@ fn judge(report: &Report, check: &StreamCheck) -> Vec<String> {
     }
     if !report.result_ok {
         match &report.problems[..] {
-            [] => failures.push("bluecaster_decode reported problems".to_string()),
+            [] => failures.push("kikulink_decode reported problems".to_string()),
             problems => failures.extend_from_slice(problems),
         }
     }
@@ -109,7 +109,7 @@ fn judge(report: &Report, check: &StreamCheck) -> Vec<String> {
 /// them, enough audio, and the test tone in it
 fn stream(stage: &Stage, check: &StreamCheck, outcome: &mut Outcome) {
     let failures = &mut outcome.failures;
-    let sent = side(stage, check, "sent", "bluecaster.pklg", failures);
+    let sent = side(stage, check, "sent", "kikulink.pklg", failures);
     let received = side(stage, check, "received", "sink.pklg", failures);
     let (Some(sent), Some(received)) = (sent, received) else { return };
     if (sent.packets, sent.frames) != (received.packets, received.frames) {
@@ -159,7 +159,7 @@ fn core_to_core(out: &Path, codec: &str, outcome: &mut Outcome) {
     let sender = read_text(&out.join("sender.log"));
     let receiver = read_text(&out.join("receiver.log"));
     if !sender.contains("[Streaming]") {
-        failures.push("the sending BlueCaster never streamed".to_string());
+        failures.push("the sending KikuLink never streamed".to_string());
     }
     let totals = regex(r"(?m)^sink: totals: codec (.*), (\d+) packets, (\d+) lost, (\d+) errors, (\d+) late$");
     let Some(totals) = totals.captures(&receiver) else {

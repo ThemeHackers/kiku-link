@@ -1,7 +1,7 @@
 //! How the files that hold keys are read and written: encrypted for the
 //! account the program runs as. Encryption is the operating system's, so the
 //! platform layer does it, and the program sets it once at start ([`set`];
-//! `bluecaster_core::os_hooks` for BlueCaster).
+//! `kikulink_core::os_hooks` for KikuLink).
 //!
 //! Without it every read and write fails. Keys are never written as plain
 //! text because a program forgot to set it. On a Linux system without a

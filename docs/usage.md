@@ -17,7 +17,7 @@ nav_order: 3
 
 ## The Window
 
-Start **BlueCaster** from the Start menu, or run `bluecaster.exe`.
+Start **KikuLink** from the Start menu, or run `kikulink.exe`.
 
 Developer mode adds more screens (see [Advanced and Developer Mode](advanced)).
 
@@ -209,8 +209,8 @@ config:
     rankSpacing: 30
 ---
 flowchart LR
-    apps["Apps"] --> hifi["Hi-Fi Cable"] --> bc1["BlueCaster"] --> hp["Headphones"]
-    mic["Headphones'<br>microphone"] --> bc2["BlueCaster"] --> vb["VB-CABLE"] --> rec["Apps that use<br>the microphone"]
+    apps["Apps"] --> hifi["Hi-Fi Cable"] --> bc1["KikuLink"] --> hp["Headphones"]
+    mic["Headphones'<br>microphone"] --> bc2["KikuLink"] --> vb["VB-CABLE"] --> rec["Apps that use<br>the microphone"]
 ```
 
 - When you install a cable later, KikuLink reconfigures the devices it set up automatically. An Output Source or microphone you chose yourself is left as it is.
@@ -610,7 +610,7 @@ flowchart TD
     apps["Apps"] --> own["Effects app's own<br>virtual device"]
     own --> fx["Effects app"]
     fx --> out["Effects app's<br>output device"]
-    own -.->|"Virtual Device:<br>before the effects"| bc["BlueCaster"]
+    own -.->|"Virtual Device:<br>before the effects"| bc["KikuLink"]
     fx -.->|"Application:<br>after the effects<br>(recommended)"| bc
     out -.->|"Virtual Device:<br>after the effects"| bc
     bc --> hp["Bluetooth headphones"]

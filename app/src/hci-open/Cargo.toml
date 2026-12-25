@@ -1,6 +1,6 @@
 [package]
 name = "bluecaster-hci-open"
-description = "bluecaster-hci-open: the helper that opens a Linux Bluetooth controller for BlueCaster (the only program with a privilege; Linux only)"
+description = "bluecaster-hci-open: the helper that opens a Linux Bluetooth controller for KikuLink (the only program with a privilege; Linux only)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

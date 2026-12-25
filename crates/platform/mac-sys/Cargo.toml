@@ -1,6 +1,6 @@
 [package]
 name = "mac-sys"
-description = "macOS APIs BlueCaster needs that no safe Rust library covers (unsafe allowed here; empty on other systems)"
+description = "macOS APIs KikuLink needs that no safe Rust library covers (unsafe allowed here; empty on other systems)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

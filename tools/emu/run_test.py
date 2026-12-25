@@ -4022,7 +4022,7 @@ def run_hid_case(args, case, port, out=None, config=None):
 
 
 HID_LE_ADDRESS = '00:A2:D0:00:00:05'
-BLUECASTER_ADDRESS = '00:A2:D0:00:00:01'     # its controller's, as in emu_sink.py
+KIKULINK_ADDRESS = '00:A2:D0:00:00:01'     # its controller's, as in emu_sink.py
 HID_LE_OTHER_ADDRESS = '00:A2:D0:00:00:0A'
 HID_LE_SECONDS = 16
 # case: (emu_hid_le.py options, kikulink-core options)
@@ -4115,7 +4115,7 @@ def run_core(args, out, port, mode, emu_args, seconds, settings=None):
     emu_args, passkey_file = with_passkey_file(emu_args, out)
     controllers = None
     if args.rust_controller:
-        controllers = RustControllers(args.rust_controller, [(port, BLUECASTER_ADDRESS, None, '--le'),
+        controllers = RustControllers(args.rust_controller, [(port, KIKULINK_ADDRESS, None, '--le'),
                                                              (0, HID_LE_ADDRESS, None, '--le')],
                                       os.path.join(out, 'controllers.log'))
         emu_args = emu_args + ['--rust-controller', str(controllers.ports[1])]

@@ -1,4 +1,4 @@
-//! Keys BlueCaster passes to Windows outside the input sinks (hid-types)
+//! Keys KikuLink passes to Windows outside the input sinks (hid-types)
 
 use std::io;
 use std::time::Duration;

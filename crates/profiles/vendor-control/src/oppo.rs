@@ -24,8 +24,8 @@ use link_api::VendorHost;
 use super::channel::{Channel, Place, Received};
 
 /// Log target: this module's path in the core, where it was before (the
-/// core's verbose logging covers bluecaster_core targets)
-const LOG_TARGET: &str = "bluecaster_core::vendor::oppo";
+/// core's verbose logging covers kikulink_core targets)
+const LOG_TARGET: &str = "kikulink_core::vendor::oppo";
 
 /// The service of the HeyMelody protocol
 pub const OWN_SERVICE: &str = "0000079a-d102-11e1-9b23-00025b00a5a5";

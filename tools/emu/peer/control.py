@@ -35,7 +35,7 @@ def check_listen(host, token):
     if token is not None and len(token) < MIN_TOKEN:
         return f'the token is too short: use {MIN_TOKEN} characters or more'
     if not loopback and token is None:
-        return f'listening on {host} needs a token (--token or BLUECASTER_PEER_TOKEN)'
+        return f'listening on {host} needs a token (--token or KIKULINK_PEER_TOKEN)'
     return None
 
 

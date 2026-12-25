@@ -1,6 +1,6 @@
 [package]
 name = "bt-stack-host"
-description = "BlueCaster's own Bluetooth stack (bt-stack) as the Host the core programs against (bt-api): connection policy, link keys, events, log lines"
+description = "KikuLink's own Bluetooth stack (bt-stack) as the Host the core programs against (bt-api): connection policy, link keys, events, log lines"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

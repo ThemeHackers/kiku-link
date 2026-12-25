@@ -198,7 +198,7 @@ const LOCAL_NAME_MAX: usize = 248;
 
 /// The adapter's Bluetooth name: the computer's, as Windows' own Bluetooth
 /// shows it, with the app's beside it so the two can be told apart
-/// (issue #86): "Taro-PC (BlueCaster)"; no computer name: "BlueCaster"
+/// (issue #86): "Taro-PC (KikuLink)"; no computer name: "KikuLink"
 pub fn local_name(computer: &str) -> String {
     let computer = computer.trim();
     if computer.is_empty() {

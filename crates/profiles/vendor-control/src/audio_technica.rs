@@ -67,8 +67,8 @@ use super::control::{Control, Out, Protocol};
 use super::{Asked, CodecSwitch};
 
 /// Log target: this module's path in the core, where it was before (the
-/// core's verbose logging covers bluecaster_core targets)
-const LOG_TARGET: &str = "bluecaster_core::vendor::audio_technica";
+/// core's verbose logging covers kikulink_core targets)
+const LOG_TARGET: &str = "kikulink_core::vendor::audio_technica";
 
 /// Realtek's control service
 const REALTEK_SERVICE: &str = "6a24eeab-4b65-4693-986b-3c26c352264f";

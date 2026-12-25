@@ -44,7 +44,7 @@ Kanalın adı şöyledir:
 - `KikuLink_INSTANCE=<name>` ile başlatılan geliştirme derlemeleri bunun yerine `\\.\pipe\KikuLink-<SID>-<name>` kanalını dinler. Böylece yüklü sürümle aynı anda çalışabilirler.
 
 {: .note }
-2.0.x sürümleri dahil olmak üzere önceki sürümlerde kanalın adı `\\.\pipe\a2dpwb-<user SID>` idi. BlueCaster 3.0.0 **her iki** adla da bağlantı kabul eder ve eski adı 3.0.0'dan sonra en az 6 ay daha korur. İstemciler önce `bluecaster-<user SID>` adını denemeli, başarısız olursa eski ada geçmelidir. Protokol sürümü 1 olarak kalır.
+2.0.x sürümleri dahil olmak üzere önceki sürümlerde kanalın adı `\\.\pipe\a2dpwb-<user SID>` idi. KikuLink 3.0.0 **her iki** adla da bağlantı kabul eder ve eski adı 3.0.0'dan sonra en az 6 ay daha korur. İstemciler önce `kikulink-<user SID>` adını denemeli, başarısız olursa eski ada geçmelidir. Protokol sürümü 1 olarak kalır.
 
 ### Linux ve macOS'taki yuva {#socket}
 
@@ -52,15 +52,15 @@ Linux ve macOS desteği deneyseldir ve henüz pencere veya bildirim alanı simge
 
 | Sistem | Yol |
 |:-------|:-----|
-| Linux | `$XDG_RUNTIME_DIR/bluecaster/core.sock` |
+| Linux | `$XDG_RUNTIME_DIR/kikulink/core.sock` |
 | `XDG_RUNTIME_DIR` ayarlanmamış Linux | `<settings folder>/run/core.sock` |
 | macOS | `<settings folder>/run/core.sock` |
 
-- `<settings folder>` ayarlar klasörüdür: Linux'ta `~/.config/bluecaster` (veya `$XDG_CONFIG_HOME/bluecaster`), macOS'ta `~/Library/Application Support/KikuLink`. `BLUECASTER_CONFIG_DIR` ikisini de geçersiz kılar.
+- `<settings folder>` ayarlar klasörüdür: Linux'ta `~/.config/kikulink` (veya `$XDG_CONFIG_HOME/kikulink`), macOS'ta `~/Library/Application Support/KikuLink`. `KIKULINK_CONFIG_DIR` ikisini de geçersiz kılar.
 - Çerçeveler, el sıkışma ve istekler Windows'takiyle aynıdır. Yalnızca Windows'ta bulunan özelliklere yönelik istekler hata döndürür.
 - Yalnızca aynı kullanıcı olarak çalışan programlar bağlanabilir. Klasörün izin modu `0700`, yuvanınki `0600`'dır. Çekirdek ayrıca her istemcinin kullanıcı kimliğini denetler.
 - Çekirdeğin çalışıp çalışmadığını anlamak için yuvaya bağlanın. Çöken bir çekirdek yuva dosyasını geride bırakabilir. Bu nedenle dosyanın var olması tek başına çekirdeğin çalıştığı anlamına gelmez.
-- `BLUECASTER_INSTANCE=<name>` ile başlatılan bir çekirdek, aynı klasördeki `core-<name>.sock` yuvasını dinler.
+- `KIKULINK_INSTANCE=<name>` ile başlatılan bir çekirdek, aynı klasördeki `core-<name>.sock` yuvasını dinler.
 
 ### Hizmet kanalı {#the-service-pipe}
 
@@ -176,7 +176,7 @@ sequenceDiagram
 
 ### Codec kataloğu {#codec-catalogue}
 
-`codec_catalogue`, çekirdeğin codec'lerini listeler. BlueCaster'daki her codec kartı için bir girdi vardır. Çekirdek çalışırken liste değişmez, bu yüzden bunun için bir olay yoktur. Eski çekirdekler bu alanı göndermez.
+`codec_catalogue`, çekirdeğin codec'lerini listeler. KikuLink'daki her codec kartı için bir girdi vardır. Çekirdek çalışırken liste değişmez, bu yüzden bunun için bir olay yoktur. Eski çekirdekler bu alanı göndermez.
 
 ```json
 {"id": "lhdcv5", "codec": "lhdcv5", "name": "LHDC V5", "built_in": true, "developer": false, "auto": true, "qualities": [{"id": "hq", "kbps": "1000", ...}, ...], "abr": true, "rates": [0, 44100, 48000, 96000, 192000], "depths": [0, 16, 24], "options": [{"key": "lhdcv5_low_latency", "kind": "bool"}], ...}
@@ -197,7 +197,7 @@ sequenceDiagram
 
 Çekirdek kapanırken `bye` olayını gönderir ve kanalı kapatır.
 
-`ui_close`, çekirdek hizmet olarak çalışmaya devam ederken BlueCaster penceresinin kapanmasını ister. Araçlar bu olayı yok sayabilir.
+`ui_close`, çekirdek hizmet olarak çalışmaya devam ederken KikuLink penceresinin kapanmasını ister. Araçlar bu olayı yok sayabilir.
 
 ## İstekler {#requests}
 
@@ -280,7 +280,7 @@ Parametreleri ve sonuçlarıyla birlikte tam liste, `protocol.rs` içindeki `Met
 ```mermaid
 sequenceDiagram
     participant C as İstemci
-    participant B as bluecaster-core
+    participant B as kikulink-core
     participant H as Kulaklık
     C->>B: rfcomm.open (address, uuid)
     B->>H: RFCOMM kanalını aç
@@ -334,15 +334,15 @@ RFCOMM kanalı, adlandırılmış kanal bağlantısı sona erdiğinde de kapanı
 
 ## GATT geçişi {#gatt-passthrough}
 
-`welcome.features` içinde `"gatt"` olduğunda kullanılabilir. RFCOMM geçişi Classic cihazlar için ne yapıyorsa GATT geçişi de LE cihazlar için aynısını yapar. Araçlar, BlueCaster'ın mevcut LE bağlantısı üzerinden kulaklığın kendi GATT hizmetlerine erişebilir (örneğin Qualcomm GAIA, `00001100-d102-11e1-9b23-00025b00a5a5`).
+`welcome.features` içinde `"gatt"` olduğunda kullanılabilir. RFCOMM geçişi Classic cihazlar için ne yapıyorsa GATT geçişi de LE cihazlar için aynısını yapar. Araçlar, KikuLink'ın mevcut LE bağlantısı üzerinden kulaklığın kendi GATT hizmetlerine erişebilir (örneğin Qualcomm GAIA, `00001100-d102-11e1-9b23-00025b00a5a5`).
 
-Yalnızca üretici hizmetlerine erişilebilir: 128 bit UUID'ler ve `FD00`-`FFFF` aralığındaki üye UUID'leri (örneğin Fast Pair, `FE2C`). Standart Bluetooth SIG hizmetleri (LE Audio, pil ve cihaz bilgisi gibi, `FD00` altındaki 16 bit UUID'ler) ve işitme cihazı hizmeti (`FDF0`) BlueCaster'a ayrılmıştır. `gatt.open` bu hizmetleri `gatt.service_reserved` hatasıyla reddeder. BlueCaster'ın kendi araçlarından birinin (örneğin Geliştirici > Araçlar > GAIA) o anda kullandığı bir üretici hizmeti de aynı şekilde reddedilir.
+Yalnızca üretici hizmetlerine erişilebilir: 128 bit UUID'ler ve `FD00`-`FFFF` aralığındaki üye UUID'leri (örneğin Fast Pair, `FE2C`). Standart Bluetooth SIG hizmetleri (LE Audio, pil ve cihaz bilgisi gibi, `FD00` altındaki 16 bit UUID'ler) ve işitme cihazı hizmeti (`FDF0`) KikuLink'a ayrılmıştır. `gatt.open` bu hizmetleri `gatt.service_reserved` hatasıyla reddeder. KikuLink'ın kendi araçlarından birinin (örneğin Geliştirici > Araçlar > GAIA) o anda kullandığı bir üretici hizmeti de aynı şekilde reddedilir.
 
 UUID'ler `rfcomm.open` ile aynı biçimlerde yazılır. Çekirdek, yanıtlarında küçük harfli tam 128 bit UUID kullanır.
 
 ### Cihazı ve hizmetlerini bulma {#finding-the-device-and-its-services}
 
-`gatt.devices` → `GattDevice[]`: BlueCaster'a bağlı LE cihazları, her biri `{address, name, services}` biçiminde. `services`, `gatt.open` ile açılabilen hizmetleri ve her hizmetin özelliklerini (characteristic) `{uuid, properties}` olarak listeler. `properties` şu değerleri içerebilir: `read`, `write`, `write_without_response`, `notify`, `indicate`.
+`gatt.devices` → `GattDevice[]`: KikuLink'a bağlı LE cihazları, her biri `{address, name, services}` biçiminde. `services`, `gatt.open` ile açılabilen hizmetleri ve her hizmetin özelliklerini (characteristic) `{uuid, properties}` olarak listeler. `properties` şu değerleri içerebilir: `read`, `write`, `write_without_response`, `notify`, `indicate`.
 
 LE Audio üzerinden bağlanan kulak içi kulaklıklar, her kulaklık için bir tane olmak üzere iki cihazdır. Bir üretici hizmeti bunlardan yalnızca birinde veya ikisinde de bulunabilir.
 
@@ -350,7 +350,7 @@ LE Audio üzerinden bağlanan kulak içi kulaklıklar, her kulaklık için bir t
 
 `gatt.open {address, service}` → `{session_id, characteristics}`
 
-- `address`, BlueCaster'a bağlı bir LE cihazı olmalıdır (`gatt.devices`). Çekirdek bunun için hiçbir zaman bağlanmaz veya eşleştirme yapmaz (`gatt.not_connected`).
+- `address`, KikuLink'a bağlı bir LE cihazı olmalıdır (`gatt.devices`). Çekirdek bunun için hiçbir zaman bağlanmaz veya eşleştirme yapmaz (`gatt.not_connected`).
 - Hatalar: `gatt.not_connected`, `gatt.service_not_found`, `gatt.service_reserved`.
 
 ### Okuma, yazma ve bildirimler {#reading-writing-and-notifications}
@@ -494,12 +494,12 @@ runtime = os.environ.get("XDG_RUNTIME_DIR", "")
 if sys.platform == "darwin":
     path = os.path.expanduser("~/Library/Application Support/KikuLink/run/core.sock")
 elif os.path.isabs(runtime):
-    path = os.path.join(runtime, "bluecaster", "core.sock")
+    path = os.path.join(runtime, "kikulink", "core.sock")
 else:
-    path = os.path.expanduser("~/.config/bluecaster/run/core.sock")
+    path = os.path.expanduser("~/.config/kikulink/run/core.sock")
 sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
 sock.connect(path)
 pipe = sock.makefile("rwb", buffering=0)
 ```
 
-Yüklü KikuLink'a dokunmadan bir aracı denemek için `BLUECASTER_INSTANCE` ve `BLUECASTER_CONFIG_DIR` ayarlanmış bir geliştirme derlemesi çalıştırın (bkz. [Derleme](building)) ve o derlemenin kanalına veya yuvasına bağlanın.
+Yüklü KikuLink'a dokunmadan bir aracı denemek için `KIKULINK_INSTANCE` ve `KIKULINK_CONFIG_DIR` ayarlanmış bir geliştirme derlemesi çalıştırın (bkz. [Derleme](building)) ve o derlemenin kanalına veya yuvasına bağlanın.

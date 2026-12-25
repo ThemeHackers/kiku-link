@@ -1,6 +1,6 @@
-# bluecaster_sink - measuring receiver on Linux
+# kikulink_sink - measuring receiver on Linux
 
-`bluecaster_sink.py` turns a Linux PC with an ordinary Bluetooth adapter (the
+`kikulink_sink.py` turns a Linux PC with an ordinary Bluetooth adapter (the
 built-in one is fine, no special driver) into an A2DP sink that KikuLink can
 stream to as it does to headphones. The tool plays nothing. It measures every
 media packet that arrives over the air and sends the statistics back to
@@ -9,7 +9,7 @@ side. KikuLink finds the receiver on the local network automatically.
 
 ```mermaid
 flowchart LR
-    pc1["PC 1: KikuLink<br>+ USB adapter (BTstack)"] -->|"A2DP"| pc2["PC 2: Linux,<br>bluecaster_sink.py (Bumble)"]
+    pc1["PC 1: KikuLink<br>+ USB adapter (BTstack)"] -->|"A2DP"| pc2["PC 2: Linux,<br>kikulink_sink.py (Bumble)"]
     pc1 <-->|"LAN, port 51201:<br>discovery (UDP),<br>statistics (TCP)"| pc2
 ```
 
@@ -62,11 +62,11 @@ libraries yourself; the script does the rest.
 sudo sh run.sh [options]
 ```
 
-`run.sh` passes the options to `.venv/bin/python bluecaster_sink.py`.
+`run.sh` passes the options to `.venv/bin/python kikulink_sink.py`.
 
 Root is needed for the HCI user channel. The tool is discoverable as
 "KikuLink Sink (&lt;host name&gt;)" and accepts pairing (Just Works); keys are kept
-in `bluecaster_sink_keys.json` next to the script.
+in `kikulink_sink_keys.json` next to the script.
 
 On the KikuLink PC (same network segment - the discovery is a broadcast):
 
@@ -101,7 +101,7 @@ stream ends. Stop it with Ctrl+C.
 | `--port <n>`, `--bind <addr>` | Statistics / discovery port and address (default `0.0.0.0:51201`) |
 | `--csv <file>` | Append one row of statistics per second |
 | `--wav <prefix>` | Write the decoded audio to `<prefix>_<stream>_<codec>.wav` |
-| `--capture <file.pklg>` | HCI capture of the whole run, for `bluecaster_decode --received` |
+| `--capture <file.pklg>` | HCI capture of the whole run, for `kikulink_decode --received` |
 | `--name <name>`, `--no-discoverable`, `--keys <file>` | Bluetooth name, visibility, pairing key file |
 | `--transport <spec>` | A Bumble transport instead of an adapter (testing) |
 | `--verbose` | Show Bumble's warnings and debug log |
@@ -155,7 +155,7 @@ apply from the next Bluetooth connection / stream and show up in the next
 
 `tools/emu/emu_vhci.py` (Linux, root, same virtual environment) creates a
 virtual adapter through `/dev/vhci`, linked to a virtual controller that
-KikuLink reaches over TCP; bluecaster_sink then takes that adapter like a real one:
+KikuLink reaches over TCP; kikulink_sink then takes that adapter like a real one:
 
 ```bash
 sudo .venv/bin/python ../emu/emu_vhci.py [--drop 2] [--stall 400/6]   # Linux, terminal 1

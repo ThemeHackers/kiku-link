@@ -1,7 +1,7 @@
 """End-to-end test of an adapter shared with Linux (docs/shared-radio-dev.md): the system's own Bluetooth
-stack gets a virtual controller and uses it, while BlueCaster streams through the same adapter.
+stack gets a virtual controller and uses it, while KikuLink streams through the same adapter.
 
-    sudo env BLUECASTER_EMU_VENV=... python tools/emu/share_linux_test.py [case ...]
+    sudo env KIKULINK_EMU_VENV=... python tools/emu/share_linux_test.py [case ...]
 
 The core shares an emulated adapter (emu_sink.py) and streams SBC to the emulated headset, as a user
 without rights and with the real helper. The system's Bluetooth service finds the debug peer's LE keyboard
@@ -14,7 +14,7 @@ itself. It needs:
   - the kernel modules hci_vhci, uhid and hid-generic, and for the case system btusb and vhci-hcd
     (Ubuntu: package linux-modules-extra-$(uname -r));
   - setcap, and a temporary folder that is not mounted nosuid (TMPDIR);
-  - debug builds of bluecaster-core and bluecaster-hci-open, and what run_test.py needs: the virtual
+  - debug builds of kikulink-core and bluecaster-hci-open, and what run_test.py needs: the virtual
     environment (setup_env.py) and the decoder tool.
 """
 
@@ -48,8 +48,8 @@ VIRTUAL = '/sys/devices/virtual/bluetooth/'
 CAPABILITIES = {'share': 'cap_net_admin,cap_dac_override+ep', 'plain': 'cap_net_admin+ep'}
 TEXT = {
     'node': 'Virtual Bluetooth controllers are not available',
-    'permission': 'BlueCaster is not allowed to share the adapter yet',
-    'helper': "Sharing needs BlueCaster's helper program",
+    'permission': 'KikuLink is not allowed to share the adapter yet',
+    'helper': "Sharing needs KikuLink's helper program",
     'service': 'Linux is not using the shared adapter',
 }
 
@@ -199,9 +199,9 @@ class Bench:
         self.out = os.path.join(args.out, case)
         shutil.rmtree(self.out, ignore_errors=True)
         os.makedirs(self.out)
-        self.temp = tempfile.mkdtemp(prefix='bluecaster-share-')
+        self.temp = tempfile.mkdtemp(prefix='kikulink-share-')
         os.chmod(self.temp, 0o755)
-        self.core_file = shutil.copy(args.bluecaster, self.temp)
+        self.core_file = shutil.copy(args.kikulink, self.temp)
         if helper:
             subprocess.run(['setcap', CAPABILITIES[helper], shutil.copy(args.helper, self.temp)], check=True)
         self.user_dir = os.path.join(self.temp, 'user')
@@ -228,7 +228,7 @@ class Bench:
         return ok
 
     def log(self):
-        return run_test.read_text(os.path.join(self.user_dir, 'bluecaster.log'))
+        return run_test.read_text(os.path.join(self.user_dir, 'kikulink.log'))
 
     def start(self, adapter=None, way=None):
         """The core, streaming and sharing. adapter: one of the system's (way: how to reach it); None: the emulator's"""
@@ -239,8 +239,8 @@ class Bench:
                        'shared_radio_adapter': adapter or '1209:0001',
                        'shared_radio_peers': [{'address': self.address, 'name': ''}]}, f)
         subprocess.run(['chown', '-R', f'{NOBODY}:{NOBODY}', config], check=True)
-        env = {'PATH': '/usr/bin:/bin', 'HOME': self.user_dir, 'LANG': 'C.UTF-8', 'BLUECASTER_CONFIG_DIR': config,
-               'BLUECASTER_LOG': 'debug'}
+        env = {'PATH': '/usr/bin:/bin', 'HOME': self.user_dir, 'LANG': 'C.UTF-8', 'KIKULINK_CONFIG_DIR': config,
+               'KIKULINK_LOG': 'debug'}
         command = [self.core_file, '--cli', '-d', HEADSET_ADDRESS, '-c', 'sbc', '--test-tone', '--duration',
                    str(SECONDS)]
         if way:
@@ -248,7 +248,7 @@ class Bench:
         if not adapter:
             command += ['--hci-tcp', f'127.0.0.1:{self.port}', '--shared-radio-emu', 'system',
                         '--shared-radio-trace', os.path.join(self.user_dir, 'broker.jsonl')]
-        with open(os.path.join(self.user_dir, 'bluecaster.log'), 'w', encoding='utf-8') as log:
+        with open(os.path.join(self.user_dir, 'kikulink.log'), 'w', encoding='utf-8') as log:
             self.core = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
                                          env=env, cwd=self.user_dir, user=NOBODY, group=NOBODY, extra_groups=[])
 
@@ -385,12 +385,12 @@ class Bench:
         for f in os.listdir(self.user_dir):
             if f.endswith(('.log', '.jsonl')):
                 shutil.copy(os.path.join(self.user_dir, f), self.out)
-        self.check('panicked at' not in self.log(), 'BlueCaster panicked')
+        self.check('panicked at' not in self.log(), 'KikuLink panicked')
         shutil.rmtree(self.temp, ignore_errors=True)
 
 
 def typing(b):
-    """The whole way: keyboard, BlueCaster's broker, the kernel, BlueZ, the kernel's input devices"""
+    """The whole way: keyboard, KikuLink's broker, the kernel, BlueZ, the kernel's input devices"""
     b.start()
     name = b.controller()
     if name and b.streaming():
@@ -480,7 +480,7 @@ def usb_node(name):
 
 
 def plugged_in(b, way):
-    """The adapter is one the system runs: it goes to BlueCaster, and the virtual one comes"""
+    """The adapter is one the system runs: it goes to KikuLink, and the virtual one comes"""
     b.adapter = UsbAdapter(b.port)
     time.sleep(3)
     b.notes.append(f'the adapter is {b.adapter.name}')
@@ -535,7 +535,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('cases', nargs='*', help=f'of: {", ".join(CASES)} (default: all)')
     target = os.environ.get('CARGO_TARGET_DIR') or os.path.join(run_test.HERE, '..', '..', 'target')
-    parser.add_argument('--bluecaster', default=os.path.join(target, 'debug', 'bluecaster-core'))
+    parser.add_argument('--kikulink', default=os.path.join(target, 'debug', 'kikulink-core'))
     parser.add_argument('--helper', default=os.path.join(target, 'debug', 'bluecaster-hci-open'))
     parser.add_argument('--build-dir', default=os.path.join(run_test.HERE, '..', '..', 'build'))
     parser.add_argument('--decoder', help='as run_test.py')
@@ -547,8 +547,8 @@ def main():
     unknown = [c for c in args.cases if c not in CASES]
     if unknown:
         sys.exit(f'no such case: {", ".join(unknown)}')
-    args.decoder = args.decoder or os.path.join(args.build_dir, 'a2dp_decode', 'bluecaster_decode')
-    for f in (args.bluecaster, args.helper, args.decoder):
+    args.decoder = args.decoder or os.path.join(args.build_dir, 'a2dp_decode', 'kikulink_decode')
+    for f in (args.kikulink, args.helper, args.decoder):
         if not os.path.isfile(f):
             sys.exit(f'{f} is missing')
     for module in ('hci_vhci', 'uhid', 'hid_generic', 'hidp', 'btusb', 'vhci_hcd'):

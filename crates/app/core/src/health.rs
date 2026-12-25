@@ -166,7 +166,7 @@ impl DriverReads {
     }
 }
 
-/// BlueCaster driver (protocol 1.2 and later): what the driver counted
+/// KikuLink driver (protocol 1.2 and later): what the driver counted
 /// itself (hci_transport's take_driver_stats). All 0 on WinUSB and older
 /// drivers.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]

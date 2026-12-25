@@ -577,7 +577,7 @@ impl Interface {
         })
     }
 
-    /// BlueCaster patch (see SOURCE.txt): open an isochronous endpoint of the
+    /// KikuLink patch (see SOURCE.txt): open an isochronous endpoint of the
     /// current alternate setting.
     #[cfg(any(target_os = "linux", target_os = "android"))]
     pub fn isoch_endpoint(&self, address: u8) -> Result<crate::isoch::IsochEndpoint, Error> {

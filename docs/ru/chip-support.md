@@ -24,16 +24,16 @@ KikuLink управляет адаптером Bluetooth напрямую (че�
 
 ### Чипы Realtek в Linux {#realtek-chips-on-linux}
 
-В Linux BlueCaster загружает прошивку Realtek другим загрузчиком (`realtek_common` в `bt-chips`). На настоящем адаптере этот загрузчик ещё не проверялся.
+В Linux KikuLink загружает прошивку Realtek другим загрузчиком (`realtek_common` в `bt-chips`). На настоящем адаптере этот загрузчик ещё не проверялся.
 
 | | Чипы Realtek |
 |:--|:--|
 | Загрузчик есть | RTL8723B, RTL8723D, RTL8761A, RTL8761B, RTL8821A, RTL8821C, RTL8822B, RTL8822C, RTL8851B, RTL8852A, RTL8852B, RTL8852BT, RTL8852C, RTL8922A |
 | Пока без загрузчика | RTL8723A, RTL8723F, RTL8725A, RTL8821D, RTL8822E, RTL8851A, RTL8922D |
 
-В большинстве дистрибутивов файлы прошивки уже лежат в `/lib/firmware/rtl_bt`. Если в вашем дистрибутиве их нет, скопируйте файлы из папки `rtl_bt/` пакета linux-firmware в `~/.config/bluecaster/firmware`. Адаптеру TP-Link UB500 нужны `rtl8761bu_fw.bin` и `rtl8761bu_config.bin`.
+В большинстве дистрибутивов файлы прошивки уже лежат в `/lib/firmware/rtl_bt`. Если в вашем дистрибутиве их нет, скопируйте файлы из папки `rtl_bt/` пакета linux-firmware в `~/.config/kikulink/firmware`. Адаптеру TP-Link UB500 нужны `rtl8761bu_fw.bin` и `rtl8761bu_config.bin`.
 
-Если имя файла заканчивается на `.zst` или `.xz`, распакуйте файл в `~/.config/bluecaster/firmware`.
+Если имя файла заканчивается на `.zst` или `.xz`, распакуйте файл в `~/.config/kikulink/firmware`.
 
 ### Добавление загрузчика {#adding-a-loader}
 
@@ -57,7 +57,7 @@ KikuLink управляет адаптером Bluetooth напрямую (че�
 - KikuLink 3.0 или новее (для шагов ниже достаточно приложения)
 - Чтобы написать загрузчик: среда сборки, как описано в разделе [Сборка](building), а также [USBPcap](https://desowin.org/usbpcap/) и [Wireshark](https://www.wireshark.org/), чтобы записать работу драйвера Windows
 
-## Шаг 1. Передайте адаптер KikuLink {#step-1-give-the-adapter-to-bluecaster}
+## Шаг 1. Передайте адаптер KikuLink {#step-1-give-the-adapter-to-kikulink}
 
 1. Включите **Параметры > Дополнительно > Режим разработчика**.
 2. На экране **Адаптеры** нажмите на карточке адаптера **Заменить на драйвер WinUSB** (Windows запросит права администратора). Для чипа, который KikuLink пока не поддерживает, эта кнопка доступна только в режиме разработчика.
@@ -69,7 +69,7 @@ KikuLink управляет адаптером Bluetooth напрямую (че�
 ## Шаг 2. Прочитайте, что сообщает чип (опрос чипа) {#step-2-read-what-the-chip-says-chip-probe}
 
 1. В разделе **Прошивка** на карточке адаптера нажмите **Прочитать сведения о чипе**. Пока идёт опрос, стек Bluetooth ненадолго останавливается.
-2. В проводнике откроется отчёт `probe-<date>_<time>.json` в папке `logs\probe\` внутри папки настроек (`%APPDATA%\BlueCaster`). Хранятся 10 последних отчётов.
+2. В проводнике откроется отчёт `probe-<date>_<time>.json` в папке `logs\probe\` внутри папки настроек (`%APPDATA%\KikuLink`). Хранятся 10 последних отчётов.
 
 ### Что читает опрос {#what-the-probe-reads}
 
@@ -342,7 +342,7 @@ cargo test -p bt-chips
 
 ## Шаг 6. Подключите его к приложению {#step-6-hook-it-into-the-app}
 
-Ниже перечислены файлы, которые нужно изменить, — и для новых чипов производителя, которого BlueCaster уже знает (MediaTek, Qualcomm), и для нового производителя.
+Ниже перечислены файлы, которые нужно изменить, — и для новых чипов производителя, которого KikuLink уже знает (MediaTek, Qualcomm), и для нового производителя.
 
 - Для нового производителя компилятор сам укажет на выражения `match`, которым нужен его вариант.
 - Всё остальное можно найти только по этому списку.
@@ -450,7 +450,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 python tools/check_lang.py
 ```
 
-`pwsh ./build.ps1 -Test` собирает BlueCaster и выполняет все эти проверки.
+`pwsh ./build.ps1 -Test` собирает KikuLink и выполняет все эти проверки.
 
 - Clippy проверяет и имена: вариант `State` с именем `PatchState` не проходит `enum_variant_names`; назовите его `Patch`.
 - `check_lang.py` может сообщать «long hints left» о подсказках, которые были длинными и до вашего изменения. Исправлять нужно только ошибки и отсутствующие ключи.

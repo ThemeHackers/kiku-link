@@ -280,9 +280,9 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "needs an unlocked keyring and BLUECASTER_TEST_SECRET_SERVICE=1"]
+    #[ignore = "needs an unlocked keyring and KIKULINK_TEST_SECRET_SERVICE=1"]
     fn a_real_keyring_keeps_the_key() {
-        if !asked_for("BLUECASTER_TEST_SECRET_SERVICE") {
+        if !asked_for("KIKULINK_TEST_SECRET_SERVICE") {
             return;
         }
         delete_keys();
@@ -309,9 +309,9 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "needs a keyring nobody unlocks and BLUECASTER_TEST_LOCKED_KEYRING=1"]
+    #[ignore = "needs a keyring nobody unlocks and KIKULINK_TEST_LOCKED_KEYRING=1"]
     fn a_locked_keyring_is_an_error() {
-        if !asked_for("BLUECASTER_TEST_LOCKED_KEYRING") {
+        if !asked_for("KIKULINK_TEST_LOCKED_KEYRING") {
             return;
         }
         let dir = Folder::new("locked-keyring");
@@ -326,9 +326,9 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "needs a system without a keyring and BLUECASTER_TEST_NO_KEYRING=1"]
+    #[ignore = "needs a system without a keyring and KIKULINK_TEST_NO_KEYRING=1"]
     fn without_a_keyring_the_file_is_plain() {
-        if !asked_for("BLUECASTER_TEST_NO_KEYRING") {
+        if !asked_for("KIKULINK_TEST_NO_KEYRING") {
             return;
         }
         let dir = Folder::new("no-keyring");

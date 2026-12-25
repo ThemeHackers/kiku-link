@@ -1,4 +1,4 @@
-//! The per-app volume where BlueCaster has none yet: no apps to set.
+//! The per-app volume where KikuLink has none yet: no apps to set.
 
 use crate::MixerApp;
 

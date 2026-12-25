@@ -20,7 +20,7 @@ bt-api.workspace = true
 bt-config.workspace = true
 # The HCI capture
 bt-hci.workspace = true
-# stack.rs: BlueCaster's own stack (bt-host below: BTstack, on Windows only)
+# stack.rs: KikuLink's own stack (bt-host below: BTstack, on Windows only)
 bt-stack-host.workspace = true
 # The key files, read and changed while no stack runs
 bt-store.workspace = true
@@ -76,7 +76,7 @@ vendor-control.workspace = true
 zeroize = "1"
 
 [target.'cfg(windows)'.dependencies]
-# stack.rs: BTstack, the stack that runs unless BLUECASTER_STACK says otherwise
+# stack.rs: BTstack, the stack that runs unless KIKULINK_STACK says otherwise
 bt-host.workspace = true
 
 [dev-dependencies]

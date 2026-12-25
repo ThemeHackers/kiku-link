@@ -66,11 +66,11 @@ cargo build --release -p kikulink-core-exe -p kikulink-driver -p kikulink-ui
 
 ## Compilar en Linux {#linux}
 
-En Linux puede compilar el programa de línea de comandos, `bluecaster-core`, y su programa auxiliar `bluecaster-hci-open`. No hay ventana. En Ubuntu 24.04 o Debian, instale los paquetes necesarios y después compile:
+En Linux puede compilar el programa de línea de comandos, `kikulink-core`, y su programa auxiliar `bluecaster-hci-open`. No hay ventana. En Ubuntu 24.04 o Debian, instale los paquetes necesarios y después compile:
 
 ```bash
 sudo apt install build-essential cmake pkg-config libpipewire-0.3-dev libclang-dev
-cargo build --release -p bluecaster-core-exe -p bluecaster-hci-open
+cargo build --release -p kikulink-core-exe -p bluecaster-hci-open
 ```
 
 Las pruebas que capturan sonido necesitan además los paquetes `pipewire`, `pipewire-bin` y `wireplumber`. Las pruebas se ejecutan en su propia sesión de PipeWire, separada de la del escritorio:
@@ -79,7 +79,7 @@ Las pruebas que capturan sonido necesitan además los paquetes `pipewire`, `pipe
 python3 tools/emu/pipewire_session.py cargo test -p audio-capture --test pipewire -- --test-threads 1
 ```
 
-Inicie el programa con `target/release/bluecaster-core --cli`. La [guía de instalación](setup#linux) explica cómo preparar el acceso al adaptador y elegir qué enviar.
+Inicie el programa con `target/release/kikulink-core --cli`. La [guía de instalación](setup#linux) explica cómo preparar el acceso al adaptador y elegir qué enviar.
 
 ## Si ya clonó sin `--recursive` {#if-you-already-cloned-without---recursive}
 
@@ -97,7 +97,7 @@ KikuLink/
 ├── app/
 │   ├── src/
 │   │   ├── core/           kikulink-core.exe: núcleo residente, bandeja, servidor IPC, --cli
-│   │   ├── ui/             bluecaster.exe: la ventana y el panel desplegable de la bandeja (GPUI)
+│   │   ├── ui/             kikulink.exe: la ventana y el panel desplegable de la bandeja (GPUI)
 │   │   ├── driver/         kikulink-driver.exe: asignar / restaurar WinUSB (elevado)
 │   │   └── hci-open/       bluecaster-hci-open: toma un controlador HCI del kernel (Linux)
 │   ├── lang/               Localización (en.json es el original; tools/check_lang.py comprueba los demás)
@@ -111,11 +111,11 @@ KikuLink/
 │   ├── stack/              bt-api, bt-config, bt-store, bt-host, btstack-sys, bt-stack-host, bt-stack, bt-engine, bt-proto
 │   ├── transport/          bt-hci, bt-chips, hci-transport, driver-proto, driver-logic, driver-info, hci-open-proto, hci-socket-sys
 │   ├── platform/           win-sys, mac-sys, os-api, os-host, ipc, service-trust, session-host, extern-version
-│   ├── app/                core (bluecaster-core), ui-model y ui-host (la lógica de la ventana)
+│   ├── app/                core (kikulink-core), ui-model y ui-host (la lógica de la ventana)
 │   └── vendored/           nusb, gpui-pre-windows, accesskit-windows (crates de terceros con cambios)
 ├── Cargo.toml              Workspace de Cargo
-├── drivers/                Controladores de Windows propios de BlueCaster, en desarrollo, cada uno en un workspace aparte
-│   ├── bluecaster-usb/     Controlador USB para el adaptador Bluetooth
+├── drivers/                Controladores de Windows propios de KikuLink, en desarrollo, cada uno en un workspace aparte
+│   ├── kikulink-usb/     Controlador USB para el adaptador Bluetooth
 │   └── bluecaster-audio/   Cable de audio virtual
 ├── installer/              Script de versión, script de Inno Setup, notas del actualizador (installer/README.md)
 ├── packaging/              Linux: regla de udev y scripts para el acceso al adaptador
@@ -132,7 +132,7 @@ KikuLink/
 └── tools/
     ├── a2dp_decode/        kikulink_decode: comprueba / decodifica el flujo multimedia de una captura HCI (.pklg)
     ├── emu/                Prueba de extremo a extremo frente a un receptor Bluetooth virtual (Python)
-    ├── linux_sink/         bluecaster_sink: receptor A2DP de medición en Linux (Python, Bumble)
+    ├── linux_sink/         kikulink_sink: receptor A2DP de medición en Linux (Python, Bumble)
     ├── nrf5340-hci/        Firmware que convierte un nRF5340 DK en un adaptador para Auracast
     ├── sign-update/        Firma el instalador para las actualizaciones desde la aplicación
     ├── ui-shot/            Hace capturas de las pantallas de la ventana
@@ -203,8 +203,8 @@ flowchart LR
         c1["Controlador virtual 1"] <-->|"enlace dentro<br>del proceso"| c2["Controlador virtual 2"]
         c2 <--> sink["Receptor A2DP"]
     end
-    core["bluecaster-core.exe<br>--cli"] <-->|"H4 over TCP<br>(127.0.0.1)"| c1
-    core -->|"bluecaster.pklg"| dec["bluecaster_decode"]
+    core["kikulink-core.exe<br>--cli"] <-->|"H4 over TCP<br>(127.0.0.1)"| c1
+    core -->|"kikulink.pklg"| dec["kikulink_decode"]
     sink -->|"sink.pklg"| dec
 ```
 
@@ -235,7 +235,7 @@ Un códec supera la prueba cuando se cumple todo esto:
 | `--le-audio [case ...]` | Ejecutar en su lugar los casos de LE Audio (predeterminado: todos) |
 | `--auracast [case ...]` | Ejecutar en su lugar los casos de Auracast (predeterminado: todos) |
 | `--scan [case ...]` | Ejecutar en su lugar los casos de búsqueda de dispositivos (`eir`, `name-request`, `le-audio`) |
-| `--sink [case ...]` | Ejecutar en su lugar los casos de la herramienta de receptor A2DP: un teléfono simulado envía a BlueCaster la transmisión de cada códec. También se prueban el volumen, una transmisión simultánea a unos auriculares y la transmisión de BlueCaster a BlueCaster |
+| `--sink [case ...]` | Ejecutar en su lugar los casos de la herramienta de receptor A2DP: un teléfono simulado envía a KikuLink la transmisión de cada códec. También se prueban el volumen, una transmisión simultánea a unos auriculares y la transmisión de KikuLink a KikuLink |
 | `--link [case ...]` | Ejecutar en su lugar los casos de enlace (desconexiones, reconexiones, conexiones que abre el dispositivo; `-h` los enumera) |
 | `--voice [case ...]` | Ejecutar en su lugar los casos del micrófono del auricular (HFP) |
 | `--le-pairing [case ...]` | Ejecutar en su lugar los casos que emparejan un mismo dispositivo por LE y por Classic |

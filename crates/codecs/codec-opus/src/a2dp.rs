@@ -34,7 +34,7 @@ const OPUS_CONFIG_DEFAULT: u8 = OPUS_FREQ_48000 | OPUS_FRAME_20MS | OPUS_CH_STER
 //   +2..+5 audio location (LE; Bluetooth audio location bits), +6 frame
 //   durations (0x01 2.5 ms, 0x02 5, 0x04 10, 0x08 20, 0x10 40), +7..+8
 //   bit rate (LE, units of 1024 bps; 0 = no limit)
-// BlueCaster offers and configures the main direction only: stereo (2
+// KikuLink offers and configures the main direction only: stereo (2
 // channels, 1 coupled stream, front left + right) or mono, 10 or 20 ms.
 const OPUS05_INFO_LEN: usize = 24;
 const OPUS05_MAIN: usize = 6;
@@ -222,7 +222,7 @@ pub fn params(kind: CodecKind, offer: &Offer, channels: u32) -> (u8, u8, u32) {
 pub(crate) fn configure(kind: CodecKind, offer: &Offer, setup: &Setup) -> Result<ConfigRequest, ConfigError> {
     if kind == CodecKind::Opus05 {
         // The rate is not in the configuration: 48 kHz is the one PipeWire
-        // lists first and the only one BlueCaster encodes
+        // lists first and the only one KikuLink encodes
         if setup.sample_rate != 48000 {
             return Err(ConfigError::SampleRate(kind, setup.sample_rate));
         }

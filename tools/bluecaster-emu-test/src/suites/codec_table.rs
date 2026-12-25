@@ -20,7 +20,7 @@ pub struct Row {
     pub sink: Args,
     /// The configuration that must come of it: a name of [`CONFIGS`]
     pub expected: &'static str,
-    /// Further options of `bluecaster-core`
+    /// Further options of `kikulink-core`
     pub core: Args,
     /// The settings it starts with
     pub settings: Option<&'static str>,
@@ -65,7 +65,7 @@ const fn row(name: &'static str, codec: &'static str, sink: Args, expected: &'st
     }
 }
 
-/// A chosen codec that cannot be had: BlueCaster stops with an error
+/// A chosen codec that cannot be had: KikuLink stops with an error
 const fn refused(name: &'static str, codec: &'static str, sink: Args, error: &'static str) -> Row {
     Row { error: Some(error), ..row(name, codec, sink, "", &[]) }
 }
@@ -202,7 +202,7 @@ const EARFUN_APTX: &str = "EarFun control: 000A/032E 01";
 const EARFUN_HINT: &str = "To use LDAC, turn it on in the EarFun app.";
 const SONY_HINT: &str = "To use LDAC, turn it on in the Sony app.";
 // Headphones that restart for a setting (emu_sink.py restart_headphones):
-// BlueCaster's pages failed meanwhile, all its own attempts of a connection
+// KikuLink's pages failed meanwhile, all its own attempts of a connection
 // included, and the codec switch's wait connected later (the case's codec
 // streamed); no error reached the UI meanwhile
 const RESTARTED: &[LogCheck] = &[
@@ -255,7 +255,7 @@ pub const CONFIGS: &[(&str, &str)] = &[
     // SBC XQ: dual channel up to bitpool 47 (44.1 kHz) / 43 (48 kHz)
     ("sbcxq", "SBC (44100 Hz, dual channel, .*bitpool 2-47|48000 Hz, dual channel, .*bitpool 2-43)$"),
     // Sinks with a low max bitpool: the configuration (and every frame,
-    // bluecaster_decode checks) stays within it
+    // kikulink_decode checks) stays within it
     ("sbc-bp35", r"SBC \d+ Hz, joint stereo, 16 blocks, 8 subbands, loudness, bitpool 2-35$"),
     ("sbcxq-bp45", "SBC 44100 Hz, dual channel, 16 blocks, 8 subbands, loudness, bitpool 2-45$"),
     ("sbcxq-bp39", r"SBC \d+ Hz, dual channel, 16 blocks, 8 subbands, loudness, bitpool 2-39$"),
@@ -381,7 +381,7 @@ pub const ROWS: &[Row] = &[
     // Max bitpool 35: SBC capped there
     row("sbc-bp35", "sbc", &[&["--codecs", "sbc", "--sbc-max-bitpool", "35"]], "sbc-bp35", &[]),
     // ... unless its card shows more than the sink lists (the profile's
-    // unlisted_options, issue #86): BlueCaster's own range
+    // unlisted_options, issue #86): KikuLink's own range
     row(
         "sbc-bp35-unlisted",
         "sbc",

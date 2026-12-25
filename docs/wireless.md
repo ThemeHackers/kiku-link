@@ -83,7 +83,7 @@ A Bluetooth link carries a little over 1 Mbps at best. LDAC 990 kbps, LHDC V5 90
 - If the dropouts stay with **SBC or AAC**, the bit rate is not the cause.
 - Pair the headphones with a phone and try the same codec and bit rate in the same spot. If they drop out there too, the limit is on the headphones' side.
 
-### 6. Update KikuLink {#6-update-bluecaster}
+### 6. Update KikuLink {#6-update-kikulink}
 
 Several stutters that sounded like radio problems were app bugs, fixed in the current release ([Updates](usage#updates)).
 

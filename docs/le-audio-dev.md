@@ -56,7 +56,7 @@ The emulator's checks parse the log lines, so do not reword them.
 | `crates/transport/hci-transport/src/usb.rs` | HCI ISO data on the ACL bulk endpoints, as in v1 and Linux btusb. OUT: the bulk ACL slot. IN: passed up as ACL; `hci.c` reclassifies by CIS handle |
 | `crates/stack/bt-host/src/le/` | The LE core: see [below](#the-le-core-in-bt-host) |
 | `crates/stack/bt-host/src/le/modules/` | The profiles: `csip.rs`, `vcp.rs`, `mcp.rs`, `ccp.rs`, `tmap_gmap.rs`, `bas.rs`. `mod.rs` registers them in v1's order: CSIP, VCP, MCP, CCP, TMAP / GMAP, then BAS |
-| `crates/stack/bt-stack-host/src/le_audio/` | The same core and profiles on BlueCaster's own stack, ported from `bt-host`'s `le/`. `core.rs` runs on one thread, `io.rs` is all it sees of the stack. A fix in one of the two copies usually belongs in the other |
+| `crates/stack/bt-stack-host/src/le_audio/` | The same core and profiles on KikuLink's own stack, ported from `bt-host`'s `le/`. `core.rs` runs on one thread, `io.rs` is all it sees of the stack. A fix in one of the two copies usually belongs in the other |
 | `crates/stack/bt-engine/src/iso.rs`, `le/coc.rs` | On that stack: CIG / CIS / BIG, data paths and SDUs; the LE credit based channels of hearing aids |
 | `crates/processing/pipeline/src/le.rs` | The LE encode thread: capture -> stereo downmix -> linear resampling to the LC3 rate -> LC3 per channel -> SDU set per frame into the `LeSduSink` |
 | `crates/processing/media-queue/` | The handover between the encode threads and the stack: the encode end of the SDU jitter buffer (`LeSduSink`), the received microphone SDUs and the link statistics |
@@ -69,7 +69,7 @@ The emulator's checks parse the log lines, so do not reword them.
 | `app/src/core/src/cli.rs` | `--le-audio`, `--le-device`, `--le-preset`, `--le-low-latency`, `--le-scan`, `--le-sim-volume`, `--mcp-dry-run`, `--ccp-sim`, `--ccp-console` (v1 `le_audio_cli.cpp`'s flow and lines); `--headset-mic`, `--mic-output` (the microphone) |
 | `app/src/core/src/state.rs`, `resident.rs` | The UI's state: LE settings, LE devices, `le_scanning`, `StreamInfo.le`, `LinkSample.iso`, `settings.set`'s `le_audio_deferred`. Diagnostics section `[LE Audio (experimental)]` (`crates/app/core/src/diag.rs`) |
 | `app/src/ui/src/`, `crates/app/ui-model/src/` | The LE parts of the window: see [below](#ui) |
-| `tools/a2dp_decode/le_audio_decode.cpp` | `bluecaster_decode --le-audio` |
+| `tools/a2dp_decode/le_audio_decode.cpp` | `kikulink_decode --le-audio` |
 | `tools/emu/emu_le_audio_sink.py`, `tools/emu/le_audio/` | Bumble LE Audio sink(s). `le_audio/<profile>.py` = the sink side of each profile; `le_audio/mic.py` + `mic_frames.py` = the headset microphone (`--mic`) |
 | `tools/emu/lea_probe.py` | Research probe on a real WinUSB adapter (not the emulator): poses as a real headset (its PACS records, Qualcomm vendor PACs included) and logs what a source configures (ASE Control Point writes decoded, CIS parameters, SDU sizes; the first SDUs of each CIS saved). For vendor codecs over LE (aptX Lite / Adaptive) |
 | `tools/emu/le_audio_tests/` | `run_test.py --le-audio` cases and checks, one file per profile (`core.py`, `privacy.py`, `csip.py`, `vcp.py`, `mcp.py`, `ccp.py`, `tmap_gmap.py`, `bas.py`, `mic.py`, `game_mode.py`, `gatt_cache.py`, `idle_watch.py`). `auracast.py` holds the `--auracast` cases |
@@ -258,7 +258,7 @@ Steps 5 and 6 on the wire:
 ```mermaid
 sequenceDiagram
     participant D as LE Audio device
-    participant B as BlueCaster
+    participant B as KikuLink
     participant C as Adapter
     B->>D: Config Codec
     B->>C: LE Set CIG Parameters
@@ -789,9 +789,9 @@ applied at every start while developer mode is on. Back at **Normal**, or with
 developer mode off, the core has its original class again.
 
 If the PC stops responding with **Realtime**, restart it in Safe Mode, where
-BlueCaster does not start. In the
+KikuLink does not start. In the
 [settings folder](architecture#settings-and-files)
-(`%ProgramData%\BlueCaster` for the service), open `settings.json`, set
+(`%ProgramData%\KikuLink` for the service), open `settings.json`, set
 `process_priority` under `dev_debug` to `"normal"`, then restart the PC
 normally.
 
@@ -1481,7 +1481,7 @@ Checked by hand on 2026-11-05:
   second virtual controller (`--assist-hci-tcp`) and give two receivers one
   BIS each. The case also checks which controller told each receiver, and
   that the source is taken off again at the end.
-- Not done yet: `bluecaster_decode` support for BIS (the decoder change in
+- Not done yet: `kikulink_decode` support for BIS (the decoder change in
   `tools/a2dp_decode` is unfinished), so the cases do not decode the audio.
 
 `--layout auracast-split` starts two sinks, one following "<name> L" and one
@@ -1855,7 +1855,7 @@ Collected from the v1 profile branches (2026-10-16) and the v2 port
   cable over hours (the drift control against a headset's clock); GMAP `_gs`
   values checked against the spec; CCP calls with the microphone (the
   conversational stream does not follow CCP's call state yet).
-- [ ] Broadcast: BIS in `bluecaster_decode`; TMAP BMS / GMAP BGS roles.
+- [ ] Broadcast: BIS in `kikulink_decode`; TMAP BMS / GMAP BGS roles.
 - [ ] CSIP: SIRK / size / rank change notifications, OOB-only SIRK. After a
   link loss, the CLI reconnects only the address it was given. The 10 s member
   search time is fixed.

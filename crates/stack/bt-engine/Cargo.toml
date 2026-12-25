@@ -1,6 +1,6 @@
 [package]
 name = "bt-engine"
-description = "The state machines of BlueCaster's own Bluetooth host stack (HCI, ACL, L2CAP, SDP, AVDTP source, LE with ATT and SMP), without I/O, threads or a clock"
+description = "The state machines of KikuLink's own Bluetooth host stack (HCI, ACL, L2CAP, SDP, AVDTP source, LE with ATT and SMP), without I/O, threads or a clock"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

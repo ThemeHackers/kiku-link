@@ -41,7 +41,7 @@ pub enum Side {
     Input,
 }
 
-/// How a device is connected, as far as BlueCaster tells it apart
+/// How a device is connected, as far as KikuLink tells it apart
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Transport {
     /// A driver without hardware

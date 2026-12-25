@@ -1,6 +1,6 @@
 //! `bluecaster-hci-open`: opens a Bluetooth controller of the system for
-//! BlueCaster, and hands the open socket over. It is the only program of
-//! BlueCaster on Linux with a privilege (the file capability CAP_NET_ADMIN,
+//! KikuLink, and hands the open socket over. It is the only program of
+//! KikuLink on Linux with a privilege (the file capability CAP_NET_ADMIN,
 //! packaging/linux), so that the core needs none. To share the adapter with
 //! the system (docs/shared-radio-dev.md) it also opens the kernel's node of
 //! virtual controllers. That takes a second capability, CAP_DAC_OVERRIDE,

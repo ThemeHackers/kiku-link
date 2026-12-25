@@ -23,7 +23,7 @@ enum Expected {
 }
 
 /// The environment variable that skips the C code ([`check_only`])
-pub const CHECK_ONLY_VAR: &str = "BLUECASTER_CHECK_ONLY";
+pub const CHECK_ONLY_VAR: &str = "KIKULINK_CHECK_ONLY";
 
 /// Whether a -sys crate's build script leaves its C library out, so that
 /// `cargo check` type-checks the Rust code for another system on a machine

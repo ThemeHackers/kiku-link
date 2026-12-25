@@ -35,7 +35,7 @@ pub struct Chip {
     /// The project ID its firmware file carries
     pub project: u8,
     /// Its firmware file's names, the first found and usable one is taken:
-    /// linux-firmware's first, then the one BlueCaster's download saves or
+    /// linux-firmware's first, then the one KikuLink's download saves or
     /// Realtek's Windows driver has
     pub firmware: &'static [&'static str],
     pub config: &'static [&'static str],

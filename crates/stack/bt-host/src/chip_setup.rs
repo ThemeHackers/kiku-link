@@ -122,7 +122,7 @@ mod tests {
 
     #[test]
     fn each_family_gets_its_loader() {
-        let none = std::env::temp_dir().join("bluecaster-no-such-firmware-folder");
+        let none = std::env::temp_dir().join("kikulink-no-such-firmware-folder");
         let loader = |change: &dyn Fn(&mut HostConfig)| {
             let mut c = HostConfig::new(crate::A2dpSetup::default());
             change(&mut c);
@@ -145,7 +145,7 @@ mod tests {
 
     #[test]
     fn a_hcd_of_the_firmware_folder_leaves_the_patch_to_hci_init() {
-        let dir = std::env::temp_dir().join(format!("bluecaster-hcd-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("kikulink-hcd-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("BCM20702A1-0b05-17cb.hcd"), [0]).unwrap();
         let mut c = HostConfig::new(crate::A2dpSetup::default());

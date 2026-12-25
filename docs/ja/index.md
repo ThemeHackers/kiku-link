@@ -120,7 +120,7 @@ flowchart TD
     s1["既定のデバイス"]
     s2["仮想デバイス"]
     s3["アプリ"]
-    s1 & s2 & s3 --> app["BlueCaster: 音声を取り込み、<br>LDAC / LHDC V5 / aptX などに変換"]
+    s1 & s2 & s3 --> app["KikuLink: 音声を取り込み、<br>LDAC / LHDC V5 / aptX などに変換"]
     app -->|WinUSB| ad["USB Bluetooth アダプター"]
     ad -. Bluetooth .-> hp["ヘッドホン"]
 ```

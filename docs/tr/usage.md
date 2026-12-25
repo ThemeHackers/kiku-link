@@ -18,7 +18,7 @@ nav_order: 2
 
 ## Pencere
 
-**BlueCaster**'ı Başlat menüsünden başlatın veya `bluecaster.exe` dosyasını çalıştırın.
+**KikuLink**'ı Başlat menüsünden başlatın veya `kikulink.exe` dosyasını çalıştırın.
 
 Geliştirici modu başka ekranlar da ekler (bkz. [Gelişmiş özellikler ve geliştirici modu](advanced)).
 
@@ -210,8 +210,8 @@ config:
     rankSpacing: 30
 ---
 flowchart LR
-    apps["Uygulamalar"] --> hifi["Hi-Fi Cable"] --> bc1["BlueCaster"] --> hp["Kulaklık"]
-    mic["Kulaklığın<br>mikrofonu"] --> bc2["BlueCaster"] --> vb["VB-CABLE"] --> rec["Mikrofonu kullanan<br>uygulamalar"]
+    apps["Uygulamalar"] --> hifi["Hi-Fi Cable"] --> bc1["KikuLink"] --> hp["Kulaklık"]
+    mic["Kulaklığın<br>mikrofonu"] --> bc2["KikuLink"] --> vb["VB-CABLE"] --> rec["Mikrofonu kullanan<br>uygulamalar"]
 ```
 
 - Daha sonra bir kablo yüklediğinizde KikuLink, otomatik olarak yapılandırdığı cihazları yeniden yapılandırır. Kendi seçtiğiniz çıkış kaynağı veya mikrofon olduğu gibi kalır.
@@ -611,7 +611,7 @@ flowchart TD
     apps["Uygulamalar"] --> own["Efekt uygulamasının<br>kendi sanal cihazı"]
     own --> fx["Efekt uygulaması"]
     fx --> out["Efekt uygulamasının<br>çıkış cihazı"]
-    own -.->|"Sanal cihaz:<br>efektlerden önce"| bc["BlueCaster"]
+    own -.->|"Sanal cihaz:<br>efektlerden önce"| bc["KikuLink"]
     fx -.->|"Uygulama:<br>efektlerden sonra<br>(önerilir)"| bc
     out -.->|"Sanal cihaz:<br>efektlerden sonra"| bc
     bc --> hp["Bluetooth kulaklık"]

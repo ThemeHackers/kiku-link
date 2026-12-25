@@ -18,7 +18,7 @@ nav_order: 2
 
 ## Das Fenster
 
-Starten Sie **BlueCaster** über das Startmenü oder mit `bluecaster.exe`.
+Starten Sie **KikuLink** über das Startmenü oder mit `kikulink.exe`.
 
 Der Entwicklermodus fügt weitere Seiten hinzu (siehe [Erweiterte Funktionen und Entwicklermodus](advanced)).
 
@@ -210,8 +210,8 @@ config:
     rankSpacing: 30
 ---
 flowchart LR
-    apps["Apps"] --> hifi["Hi-Fi Cable"] --> bc1["BlueCaster"] --> hp["Kopfhörer"]
-    mic["Mikrofon der<br>Kopfhörer"] --> bc2["BlueCaster"] --> vb["VB-CABLE"] --> rec["Apps, die das<br>Mikrofon nutzen"]
+    apps["Apps"] --> hifi["Hi-Fi Cable"] --> bc1["KikuLink"] --> hp["Kopfhörer"]
+    mic["Mikrofon der<br>Kopfhörer"] --> bc2["KikuLink"] --> vb["VB-CABLE"] --> rec["Apps, die das<br>Mikrofon nutzen"]
 ```
 
 - Installieren Sie später ein Kabel, richtet KikuLink die Geräte neu ein, die es automatisch eingerichtet hat. Eine selbst gewählte Ausgabequelle oder ein selbst gewähltes Mikrofon bleibt unverändert.
@@ -611,7 +611,7 @@ flowchart TD
     apps["Apps"] --> own["Eigenes virtuelles Gerät<br>der Effekt-App"]
     own --> fx["Effekt-App"]
     fx --> out["Ausgabegerät<br>der Effekt-App"]
-    own -.->|"Virtuelles Gerät:<br>vor den Effekten"| bc["BlueCaster"]
+    own -.->|"Virtuelles Gerät:<br>vor den Effekten"| bc["KikuLink"]
     fx -.->|"Anwendung:<br>nach den Effekten<br>(empfohlen)"| bc
     out -.->|"Virtuelles Gerät:<br>nach den Effekten"| bc
     bc --> hp["Bluetooth-Kopfhörer"]

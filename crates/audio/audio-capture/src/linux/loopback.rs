@@ -1,5 +1,5 @@
 //! PipeWire capture: what an output device plays (the default one or a chosen
-//! one), what plays to BlueCaster's own output device, or an input device as
+//! one), what plays to KikuLink's own output device, or an input device as
 //! it is.
 //!
 //! [`Opened::open`] settles the format. Nothing is opened until
@@ -13,14 +13,14 @@
 //!   which differs from Windows.
 //! - A chosen device: the stream stays with it, and the capture ends with
 //!   [`EndReason::DeviceInvalidated`] when the device goes away.
-//! - BlueCaster's own device ([`OWN_DEVICE`]): the stream is the device. Apps
+//! - KikuLink's own device ([`OWN_DEVICE`]): the stream is the device. Apps
 //!   play to it, nothing is heard, and it goes away with the stream, also
-//!   when BlueCaster crashes.
+//!   when KikuLink crashes.
 //!
 //! PipeWire converts to the rate and channels asked for. The samples are
 //! always 32-bit float. An output device is recorded before its volume and
 //! mute, so muted speakers do not silence the capture. The volume of
-//! BlueCaster's own device is in its audio.
+//! KikuLink's own device is in its audio.
 //!
 //! `raw` changes nothing: PipeWire has no processing of its own on an input.
 
@@ -90,7 +90,7 @@ enum Kind {
     DefaultOutput,
     Output(String),
     Input(String),
-    /// Is BlueCaster's own output device
+    /// Is KikuLink's own output device
     OwnDevice,
 }
 
@@ -133,7 +133,7 @@ impl Opened {
                 Kind::DefaultOutput => "the default output device",
                 Kind::Output(_) => "a chosen output device",
                 Kind::Input(_) => "an input device",
-                Kind::OwnDevice => "BlueCaster's own output device",
+                Kind::OwnDevice => "KikuLink's own output device",
             },
             format.sample_rate,
             format.channels,
@@ -245,7 +245,7 @@ impl Opened {
             })
             .register();
 
-        let stream = StreamBox::new(&core, "BlueCaster", self.properties()).map_err(|e| error("the stream", &e))?;
+        let stream = StreamBox::new(&core, "KikuLink", self.properties()).map_err(|e| error("the stream", &e))?;
         // Two listeners: the packets come on another thread than the states,
         // and a listener's callbacks share their data
         let (data_link, data_shared) = (link.clone(), shared.clone());
@@ -340,8 +340,8 @@ impl Opened {
         p.insert("media.type", "Audio");
         p.insert("media.category", "Capture");
         p.insert("media.role", "Music");
-        p.insert("node.name", "bluecaster-capture");
-        p.insert("node.description", "BlueCaster capture");
+        p.insert("node.name", "kikulink-capture");
+        p.insert("node.description", "KikuLink capture");
         // Neither a device nor a volume remembered from another time
         p.insert("state.restore-target", "false");
         p.insert("state.restore-props", "false");

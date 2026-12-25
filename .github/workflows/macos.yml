@@ -1,4 +1,4 @@
-# BlueCaster on macOS: started by hand (Actions, "macos", Run workflow, or
+# KikuLink on macOS: started by hand (Actions, "macos", Run workflow, or
 # `gh workflow run macos --ref <branch>`), not by pull requests or pushes.
 # GitHub often has no Apple silicon runner free, and the job is then cancelled
 # without having run; the Intel runners are slow enough to make the real-time
@@ -39,7 +39,7 @@ jobs:
       CARGO_PROFILE_DEV_DEBUG: line-tables-only
       NOT_ON_MACOS: >-
         --exclude win-sys --exclude btstack-sys --exclude bt-host
-        --exclude bluecaster-driver --exclude bluecaster-ui
+        --exclude kikulink-driver --exclude kikulink-ui
         --exclude ui-host --exclude sign-update
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -75,19 +75,19 @@ jobs:
       - name: Bumble environment
         if: ${{ !cancelled() }}
         run: python tools/emu/setup_env.py
-      - name: bluecaster_decode (decoder tool)
+      - name: kikulink_decode (decoder tool)
         if: ${{ !cancelled() }}
         run: |
           cmake -S tools/a2dp_decode -B build/a2dp_decode -DCMAKE_BUILD_TYPE=Release
           cmake --build build/a2dp_decode --parallel
-      - name: bluecaster-core
+      - name: kikulink-core
         if: ${{ !cancelled() }}
-        run: cargo build --release --locked -p bluecaster-core-exe
+        run: cargo build --release --locked -p kikulink-core-exe
       - name: run_test.py --codecs sbc
         if: ${{ !cancelled() }}
         run: >
           tools/emu/.venv/bin/python tools/emu/run_test.py --codecs sbc
-          --bluecaster target/release/bluecaster-core
+          --kikulink target/release/kikulink-core
           --out emu-out
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
@@ -121,21 +121,21 @@ jobs:
       - name: Tags of extern/opus
         run: git -C extern/opus fetch --depth 1 --tags origin
       - name: Clippy
-        run: cargo clippy -p ui-host -p ui-model -p bluecaster-ui --all-targets --locked -- -D warnings
+        run: cargo clippy -p ui-host -p ui-model -p kikulink-ui --all-targets --locked -- -D warnings
       - uses: taiki-e/install-action@8ec25d6ca4de8cb6c8261af8377a9b9bab4fa112 # v2.91.5
         with:
           tool: cargo-nextest
       - name: Unit tests
         timeout-minutes: 30
-        run: cargo nextest run -p ui-host -p ui-model -p bluecaster-ui --locked --profile ci
-      - name: bluecaster
+        run: cargo nextest run -p ui-host -p ui-model -p kikulink-ui --locked --profile ci
+      - name: kikulink
         if: ${{ !cancelled() }}
-        run: cargo build --locked -p bluecaster-ui
-      - name: bluecaster-core, and a window that can draw a picture
+        run: cargo build --locked -p kikulink-ui
+      - name: kikulink-core, and a window that can draw a picture
         if: ${{ !cancelled() }}
         run: |
-          cargo build --locked -p bluecaster-core-exe
-          cargo build --locked -p bluecaster-ui --features ui-shot --target-dir target/shot
+          cargo build --locked -p kikulink-core-exe
+          cargo build --locked -p kikulink-ui --features ui-shot --target-dir target/shot
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         if: ${{ !cancelled() }}
         with:
@@ -147,8 +147,8 @@ jobs:
         if: ${{ !cancelled() }}
         run: >
           tools/emu/.venv/bin/python tools/emu/ui_smoke.py --shot
-          --bluecaster target/debug/bluecaster-core
-          --window target/shot/debug/bluecaster
+          --kikulink target/debug/kikulink-core
+          --window target/shot/debug/kikulink
           --out ui-smoke-out
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
@@ -156,7 +156,7 @@ jobs:
           name: ui-smoke-macos-${{ matrix.arch }}
           path: ui-smoke-out
 
-  # BlueCaster.app in a .dmg (packaging/macos/build-bundle.sh), with an ad-hoc
+  # KikuLink.app in a .dmg (packaging/macos/build-bundle.sh), with an ad-hoc
   # signature. The checks run on the app inside the finished .dmg
   bundle:
     name: App bundle (macOS ${{ matrix.arch }})
@@ -185,27 +185,27 @@ jobs:
       - uses: taiki-e/install-action@8ec25d6ca4de8cb6c8261af8377a9b9bab4fa112 # v2.91.5
         with:
           tool: cargo-about@0.8.2
-      - name: bluecaster and bluecaster-core
-        run: cargo build --release --locked -p bluecaster-core-exe -p bluecaster-ui
+      - name: kikulink and kikulink-core
+        run: cargo build --release --locked -p kikulink-core-exe -p kikulink-ui
       - name: build-bundle.sh
         run: sh packaging/macos/build-bundle.sh --out dmg
       - name: Open the .dmg
         run: |
           mkdir "$RUNNER_TEMP/mnt"
           hdiutil attach dmg/*.dmg -readonly -nobrowse -mountpoint "$RUNNER_TEMP/mnt"
-          echo "APP=$RUNNER_TEMP/mnt/BlueCaster.app" >> "$GITHUB_ENV"
+          echo "APP=$RUNNER_TEMP/mnt/KikuLink.app" >> "$GITHUB_ENV"
       - name: Info.plist and the signature
         run: |
           plutil -lint "$APP/Contents/Info.plist"
           plutil -p "$APP/Contents/Info.plist"
           codesign --verify --deep --strict --verbose=2 "$APP"
           codesign --display --verbose=2 "$APP"
-          codesign --display --verbose=2 "$APP/Contents/MacOS/bluecaster-core"
+          codesign --display --verbose=2 "$APP/Contents/MacOS/kikulink-core"
       - name: Files, libraries and size
         run: |
           find "$APP" -exec ls -ld {} +
           test -f "$APP/Contents/MacOS/licenses/README.txt"
-          for name in bluecaster bluecaster-core; do
+          for name in kikulink kikulink-core; do
             otool -L "$APP/Contents/MacOS/$name"
             vtool -show-build "$APP/Contents/MacOS/$name"
           done
@@ -213,22 +213,22 @@ jobs:
       - name: The core starts
         run: |
           version=$(sed -n '/^\[workspace\.package\]/,/^\[/s/^version = "\(.*\)"$/\1/p' Cargo.toml)
-          test "$("$APP/Contents/MacOS/bluecaster-core" --version)" = "bluecaster-core $version"
-          "$APP/Contents/MacOS/bluecaster-core" --help > help.txt
+          test "$("$APP/Contents/MacOS/kikulink-core" --version)" = "kikulink-core $version"
+          "$APP/Contents/MacOS/kikulink-core" --help > help.txt
           test -s help.txt
       - name: The window starts and stays open
         env:
-          BLUECASTER_INSTANCE: bundle
+          KIKULINK_INSTANCE: bundle
         run: |
-          export BLUECASTER_CONFIG_DIR="$RUNNER_TEMP/config"
-          "$APP/Contents/MacOS/bluecaster" &
+          export KIKULINK_CONFIG_DIR="$RUNNER_TEMP/config"
+          "$APP/Contents/MacOS/kikulink" &
           sleep 15
           # The window starts the core that is beside it in the app
-          pgrep -f "$APP/Contents/MacOS/bluecaster-core"
+          pgrep -f "$APP/Contents/MacOS/kikulink-core"
           kill $!
-          "$APP/Contents/MacOS/bluecaster-core" --quit || true
+          "$APP/Contents/MacOS/kikulink-core" --quit || true
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: BlueCaster-macos-${{ matrix.arch }}
+          name: KikuLink-macos-${{ matrix.arch }}
           path: dmg/*.dmg
           if-no-files-found: error

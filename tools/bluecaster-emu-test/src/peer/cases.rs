@@ -17,7 +17,7 @@ use crate::{SINK_ADDRESS, read_text, regex};
 pub const PEER_ADDRESS: &str = "00:A2:D0:00:00:20";
 /// The peer's random static address in some of the scenarios
 const STATIC_ADDRESS: &str = "F0:A2:D0:00:00:21";
-/// Keyboard lights BlueCaster is told to show: Num Lock and Scroll Lock
+/// Keyboard lights KikuLink is told to show: Num Lock and Scroll Lock
 const LIGHTS: &str = "5";
 /// Longer than any scenario: the core is stopped once the scenario ended
 const SHARE_SECONDS: &str = "180";
@@ -39,20 +39,20 @@ pub enum PeerCase {
     Unit,
     /// Two peers, files from one to the other. Needs no core
     Push,
-    /// The peer types, and BlueCaster counts or records its input
+    /// The peer types, and KikuLink counts or records its input
     Input {
         scenario: &'static str,
         seconds: u32,
-        /// The option that names the peer to BlueCaster
+        /// The option that names the peer to KikuLink
         device: &'static str,
-        /// BlueCaster's input helper records what it would pass to Windows
-        /// (debug builds); otherwise BlueCaster sets the keyboard lights
+        /// KikuLink's input helper records what it would pass to Windows
+        /// (debug builds); otherwise KikuLink sets the keyboard lights
         recorded: bool,
     },
     /// A core whose settings turn keyboards and mice on must only count the
     /// input of an emulated one
     DryRun,
-    /// Share with Windows: device, BlueCaster's broker, stand-in for Windows
+    /// Share with Windows: device, KikuLink's broker, stand-in for Windows
     Share {
         scenario: &'static str,
         /// Beside a stream to a headset
@@ -173,18 +173,18 @@ fn dry_run(stage: &Stage, port: u16) -> Result<Outcome, String> {
     write(&config.join("devices").join("hid_devices.txt"), &format!("{PEER_ADDRESS}|Debug peer\n"))?;
     let (mut peer, _) = start(stage, "peer", port, &[])?;
     let args = ["--cli", "--hci-tcp", &format!("127.0.0.1:{port}"), "--scan", "3"].map(String::from);
-    let mut core = stage.core("bluecaster", &config, &args, &[("BLUECASTER_LOG", "debug")])?;
+    let mut core = stage.core("kikulink", &config, &args, &[("KIKULINK_LOG", "debug")])?;
     let exit = core.finish(Duration::from_secs(60));
     peer.stop();
     let mut outcome = Outcome { detail: "no HID host".to_string(), ..Outcome::default() };
     if !exit.ok() {
         outcome.failures.push(exited(exit));
     }
-    let text = read_text(&stage.out.join("bluecaster.log"));
+    let text = read_text(&stage.out.join("kikulink.log"));
     match regex(r"HID host is on .*their input (.*)").captures(&text) {
         None => outcome
             .failures
-            .push("keyboards and mice were not turned on by the settings (see bluecaster.log)".to_string()),
+            .push("keyboards and mice were not turned on by the settings (see kikulink.log)".to_string()),
         Some(found) => {
             let input = found[1].trim();
             outcome.detail = format!("input {input}");
@@ -199,13 +199,13 @@ fn dry_run(stage: &Stage, port: u16) -> Result<Outcome, String> {
 /// A release build lacks the option. That fails a case asked for by name, and
 /// skips it when all run
 fn release_build(stage: &Stage, option: &str) -> Outcome {
-    let failure = format!("{option} needs a debug build of bluecaster-core (--bluecaster)");
-    let skipped = (!stage.options.by_name).then_some("needs a debug build of bluecaster-core");
+    let failure = format!("{option} needs a debug build of kikulink-core (--kikulink)");
+    let skipped = (!stage.options.by_name).then_some("needs a debug build of kikulink-core");
     Outcome { failures: vec![failure], detail: "release build".to_string(), skipped }
 }
 
 fn exited(exit: Exit) -> String {
-    format!("BlueCaster exited with {exit} (see bluecaster.log)")
+    format!("KikuLink exited with {exit} (see kikulink.log)")
 }
 
 fn input(
@@ -221,14 +221,14 @@ fn input(
     let path = |path: &Path| path.to_string_lossy().into_owned();
     let mut args = ["--cli", "--hci-capture-keep", "audio", "--hid-test"].map(String::from).to_vec();
     args.extend([seconds.to_string(), "--hci-tcp".into(), format!("127.0.0.1:{port}")]);
-    args.extend(["--hci-capture".into(), path(&stage.out.join("bluecaster.pklg"))]);
+    args.extend(["--hci-capture".into(), path(&stage.out.join("kikulink.pklg"))]);
     args.extend([device.to_string(), PEER_ADDRESS.to_string()]);
     if recorded {
         args.extend(["--hid-helper-record".into(), "--hid-helper-record-file".into(), path(&record)]);
     } else {
         args.extend(["--hid-leds".to_string(), LIGHTS.to_string()]);
     }
-    let mut core = stage.core("bluecaster", &stage.out.join("config"), &args, &[("BLUECASTER_LOG", "debug")])?;
+    let mut core = stage.core("kikulink", &stage.out.join("config"), &args, &[("KIKULINK_LOG", "debug")])?;
     let (exit, sent) = std::thread::scope(|scope| {
         let watcher = scope.spawn(|| {
             let exit = core.finish(Duration::from_secs(u64::from(seconds) + 60));
@@ -242,10 +242,10 @@ fn input(
             .and_then(|()| reports(&client, json!({"dir": "sent", "kind": "input_report"})));
         (watcher.join(), sent)
     });
-    let exit = exit.map_err(|_| "the wait for BlueCaster failed")?;
+    let exit = exit.map_err(|_| "the wait for KikuLink failed")?;
     client.close();
     peer.stop();
-    let text = read_text(&stage.out.join("bluecaster.log"));
+    let text = read_text(&stage.out.join("kikulink.log"));
     if text.contains(NO_RECORD) {
         return Ok(release_build(stage, "--hid-helper-record"));
     }
@@ -262,10 +262,10 @@ fn input(
     judge_input(&text, sent, record.as_deref())
 }
 
-/// Compares what BlueCaster made of the reports with the reports
+/// Compares what KikuLink made of the reports with the reports
 fn judge_input(log: &str, sent: Vec<String>, record: Option<&str>) -> Result<Outcome, String> {
     let Some(line) = log.lines().find(|l| l.starts_with("hid final:")) else {
-        let failures = vec!["no \"hid final:\" line (see bluecaster.log)".to_string()];
+        let failures = vec!["no \"hid final:\" line (see kikulink.log)".to_string()];
         return Ok(Outcome { failures, detail: "no counts".to_string(), skipped: None });
     };
     let counts: BTreeMap<_, _> =
@@ -325,7 +325,7 @@ fn share(stage: &Stage, port: u16, scenario: &str, audio: bool) -> Result<Outcom
         "shared_radio_peers": [{"address": address, "name": ""}, {"address": STATIC_ADDRESS, "name": ""}],
     });
     write(&config.join("settings.json"), &settings.to_string())?;
-    let mut core = stage.core("bluecaster", &config, &args, &[("BLUECASTER_LOG", "debug")])?;
+    let mut core = stage.core("kikulink", &config, &args, &[("KIKULINK_LOG", "debug")])?;
 
     let mut outcome = Outcome { detail: "no reports".to_string(), ..Outcome::default() };
     let link = format!("usbip:127.0.0.1:{tap}");
@@ -342,12 +342,12 @@ fn share(stage: &Stage, port: u16, scenario: &str, audio: bool) -> Result<Outcom
     // Not asked to end: that would log more states after the stream's
     core.kill();
     programs.iter_mut().for_each(Running::stop);
-    let text = read_text(&stage.out.join("bluecaster.log"));
+    let text = read_text(&stage.out.join("kikulink.log"));
     if text.contains(NO_SHARE) {
         return Ok(release_build(stage, "--shared-radio-emu"));
     }
     if text.contains("panicked at") {
-        outcome.failures.push("BlueCaster panicked (see bluecaster.log)".to_string());
+        outcome.failures.push("KikuLink panicked (see kikulink.log)".to_string());
     }
     if audio {
         outcome.failures.extend(stream_ran_through(&text));
@@ -401,7 +401,7 @@ fn share_input(
         outcome.failures.push(format!("report {at} on: {got:?}, sent {sent:?}"));
     }
     if audio {
-        let trace = count(json!({"since": started, "source": "bluecaster"}))?;
+        let trace = count(json!({"since": started, "source": "kikulink"}))?;
         let (detail, failures) = judge_audio(&trace);
         outcome.detail += &format!(", {detail}");
         outcome.failures.extend(failures);
@@ -429,7 +429,7 @@ mod tests {
             judged(&right, "key 0x1e down\n"),
             ["the record differs from input 2 on: [], expected [\"key 0x1e up\"]"]
         );
-        assert_eq!(judged("", ""), ["no \"hid final:\" line (see bluecaster.log)"]);
+        assert_eq!(judged("", ""), ["no \"hid final:\" line (see kikulink.log)"]);
     }
 
     #[test]

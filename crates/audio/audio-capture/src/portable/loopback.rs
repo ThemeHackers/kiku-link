@@ -1,4 +1,4 @@
-//! Capture from a device or an app where BlueCaster has no backend yet. The
+//! Capture from a device or an app where KikuLink has no backend yet. The
 //! functions are the ones [`crate::Capture`] calls on every system: a new
 //! backend is a module with the same ones.
 

@@ -18,7 +18,7 @@ nav_order: 2
 
 ## 창
 
-시작 메뉴에서 **BlueCaster**를 실행하거나 `bluecaster.exe`를 직접 실행하세요.
+시작 메뉴에서 **KikuLink**를 실행하거나 `kikulink.exe`를 직접 실행하세요.
 
 개발자 모드에서는 화면이 더 추가됩니다([고급 기능과 개발자 모드](advanced) 참조).
 
@@ -210,8 +210,8 @@ config:
     rankSpacing: 30
 ---
 flowchart LR
-    apps["앱"] --> hifi["Hi-Fi Cable"] --> bc1["BlueCaster"] --> hp["헤드폰"]
-    mic["헤드폰<br>마이크"] --> bc2["BlueCaster"] --> vb["VB-CABLE"] --> rec["마이크를<br>쓰는 앱"]
+    apps["앱"] --> hifi["Hi-Fi Cable"] --> bc1["KikuLink"] --> hp["헤드폰"]
+    mic["헤드폰<br>마이크"] --> bc2["KikuLink"] --> vb["VB-CABLE"] --> rec["마이크를<br>쓰는 앱"]
 ```
 
 - 나중에 케이블을 설치하면 KikuLink가 자동으로 설정한 장치를 다시 설정합니다. 직접 고른 출력 소스나 마이크는 그대로 둡니다.
@@ -611,7 +611,7 @@ flowchart TD
     apps["앱"] --> own["효과 앱 자체의<br>가상 장치"]
     own --> fx["효과 앱"]
     fx --> out["효과 앱의<br>출력 장치"]
-    own -.->|"가상 장치:<br>효과 적용 전"| bc["BlueCaster"]
+    own -.->|"가상 장치:<br>효과 적용 전"| bc["KikuLink"]
     fx -.->|"응용 프로그램:<br>효과 적용 후<br>(권장)"| bc
     out -.->|"가상 장치:<br>효과 적용 후"| bc
     bc --> hp["Bluetooth 헤드폰"]

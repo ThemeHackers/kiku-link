@@ -120,7 +120,7 @@ flowchart TD
     s1["Dispositivo padrão"]
     s2["Dispositivo virtual"]
     s3["Aplicativo"]
-    s1 & s2 & s3 --> app["BlueCaster: captura o som e<br>o codifica (LDAC, LHDC V5, aptX, ...)"]
+    s1 & s2 & s3 --> app["KikuLink: captura o som e<br>o codifica (LDAC, LHDC V5, aptX, ...)"]
     app -->|WinUSB| ad["Adaptador Bluetooth USB"]
     ad -. Bluetooth .-> hp["Fones de ouvido"]
 ```

@@ -68,7 +68,7 @@ flowchart TB
 - **核心不是 Windows 服務。**
   - 核心是已登入使用者的一般處理程序，因為 WASAPI 回送擷取的是該使用者工作階段的音訊。
   - 每個工作階段的 mutex 確保只有一個執行個體。再次啟動核心會開啟視窗。
-  - 唯一的例外是 [BlueCaster 服務](integration#the-service-pipe)，這是開發人員模式中的原型功能，讓使用者可以在登入畫面上使用藍牙鍵盤和滑鼠。此時核心由服務執行，音訊的擷取與播放則由使用者工作階段中的工作階段代理程式負責。
+  - 唯一的例外是 [KikuLink 服務](integration#the-service-pipe)，這是開發人員模式中的原型功能，讓使用者可以在登入畫面上使用藍牙鍵盤和滑鼠。此時核心由服務執行，音訊的擷取與播放則由使用者工作階段中的工作階段代理程式負責。
 - **系統匣屬於核心。**
   - 系統匣圖示的右鍵選單（開啟、前 10 個裝置、中斷連線、結束）會立即開啟，不需要啟動視窗。
   - 按一下左鍵會依設定開啟系統匣視窗或主視窗。
@@ -133,36 +133,36 @@ USB 傳輸層保留了 v1 時實際介面卡所需的復原步驟，讓下一個
 - HCI 命令設有逾時
 - 關閉介面卡時傳送 HCI Reset（仍在 bootloader 中的控制器除外）
 
-### 在 USB 上執行 BlueCaster 自有的協定堆疊 {#bluecasters-own-stack-on-usb}
+### 在 USB 上執行 KikuLink 自有的協定堆疊 {#kikulinks-own-stack-on-usb}
 
-BlueCaster 自有的協定堆疊（`bt-stack-host`）使用同一個 USB 傳輸層。在 Windows 以外的系統上，這是唯一的協定堆疊。在 Windows 上，開發時可以用環境變數 `BLUECASTER_STACK=rust` 選用這個協定堆疊。
+KikuLink 自有的協定堆疊（`bt-stack-host`）使用同一個 USB 傳輸層。在 Windows 以外的系統上，這是唯一的協定堆疊。在 Windows 上，開發時可以用環境變數 `KIKULINK_STACK=rust` 選用這個協定堆疊。
 
-- **Linux**：傳輸層透過 usbfs 從 Linux 核心的藍牙驅動程式接手介面卡，關閉時再把介面卡交還給該驅動程式。耳機麥克風使用等時傳輸，BlueCaster 內附的 `nusb` 副本加入了對它的支援。
+- **Linux**：傳輸層透過 usbfs 從 Linux 核心的藍牙驅動程式接手介面卡，關閉時再把介面卡交還給該驅動程式。耳機麥克風使用等時傳輸，KikuLink 內附的 `nusb` 副本加入了對它的支援。
 - **韌體**：`bt-stack` 會在設定控制器之前執行 `bt-chips` 的晶片載入程式。`realtek_common` 涵蓋大多數 Realtek 晶片（RTL8761B 等）。`bt-stack` 會拒絕沒有載入程式的 Realtek 晶片。
 - **封包順序**：事件與 ACL 資料經由不同的 USB 端點送達，因此送達的順序可能顛倒。`bt-engine` 會先保留新連結的資料，等到宣告該連結的事件送達為止。
 - **LE Audio**：`bt-stack-host` 也支援播放 LE Audio、Auracast 廣播與助聽器（ASHA）音訊。這個部分目前只在模擬器上執行過。`bt-engine` 會依串流控制代碼辨識從 bulk 管道收到的 ISO 資料。
 
-### 透過 Linux 核心的藍牙驅動程式執行 BlueCaster 自有的協定堆疊（Linux） {#bluecasters-own-stack-over-the-kernels-bluetooth-driver-linux}
+### 透過 Linux 核心的藍牙驅動程式執行 KikuLink 自有的協定堆疊（Linux） {#kikulinks-own-stack-over-the-kernels-bluetooth-driver-linux}
 
-採用這條路徑時，介面卡仍由 Linux 核心的藍牙驅動程式管理，韌體也由該驅動程式載入。BlueCaster 透過使用者通道模式的原始 HCI socket 與控制器交換 HCI 封包。在這個模式下，控制器由單一程式獨佔使用。
+採用這條路徑時，介面卡仍由 Linux 核心的藍牙驅動程式管理，韌體也由該驅動程式載入。KikuLink 透過使用者通道模式的原始 HCI socket 與控制器交換 HCI 封包。在這個模式下，控制器由單一程式獨佔使用。
 
-- **輔助程式**：開啟通道需要 `CAP_NET_ADMIN`。只有 `bluecaster-hci-open` 具備這項 capability。BlueCaster 的核心啟動輔助程式時，會把一對 socket 的其中一端當作輔助程式的標準輸入。輔助程式會關閉控制器、開啟通道、放棄 capability、把 socket 交給 BlueCaster 的核心，然後結束。`hci-open-proto` 定義輔助程式的引數，以及輔助程式給 BlueCaster 核心的回覆。
+- **輔助程式**：開啟通道需要 `CAP_NET_ADMIN`。只有 `bluecaster-hci-open` 具備這項 capability。KikuLink 的核心啟動輔助程式時，會把一對 socket 的其中一端當作輔助程式的標準輸入。輔助程式會關閉控制器、開啟通道、放棄 capability、把 socket 交給 KikuLink 的核心，然後結束。`hci-open-proto` 定義輔助程式的引數，以及輔助程式給 KikuLink 核心的回覆。
 - **韌體**：`bt-stack` 會略過晶片載入程式，因此 Realtek 晶片也能使用。
 - **封包**：每次讀取與寫入都傳送一個完整的封包。socket 會拒絕資料超過 1023 位元組的 ACL 封包，因此 `bt-engine` 會把封包控制在這個上限以內。
 - **不支援**：語音連結。Linux 核心會接受封包，但不會把封包傳送給介面卡。
-- **交還**：socket 關閉後，Linux 核心會把處於關閉狀態的控制器交還給系統，當機後也一樣。正常結束時，BlueCaster 會先重設控制器。當機後，已連線的耳機會維持連線，直到控制器再次開啟。
+- **交還**：socket 關閉後，Linux 核心會把處於關閉狀態的控制器交還給系統，當機後也一樣。正常結束時，KikuLink 會先重設控制器。當機後，已連線的耳機會維持連線，直到控制器再次開啟。
 
 `tools/emu/hci_socket_test.py` 會以 Linux 核心中的虛擬 USB 介面卡測試這條路徑。
 
 ### 在兩條路徑之間選擇（Linux） {#choosing-between-the-two-paths-linux}
 
-`bluecaster-core` 中的 `adapter_way` 會將每張實體介面卡列出一次，並決定開啟的方式。它以執行個體 ID 判斷 Linux 核心的控制器對應到哪個 USB 裝置。不是接在 USB 上的內建控制器，只能透過 Linux 核心的驅動程式使用。
+`kikulink-core` 中的 `adapter_way` 會將每張實體介面卡列出一次，並決定開啟的方式。它以執行個體 ID 判斷 Linux 核心的控制器對應到哪個 USB 裝置。不是接在 USB 上的內建控制器，只能透過 Linux 核心的驅動程式使用。
 
-- **自動**：如果 BlueCaster 有權存取該 USB 裝置，而且能讓晶片開始運作，就會直接開啟介面卡。否則會使用 Linux 核心的驅動程式。
+- **自動**：如果 KikuLink 有權存取該 USB 裝置，而且能讓晶片開始運作，就會直接開啟介面卡。否則會使用 Linux 核心的驅動程式。
 - **指定**：設定 `adapter_way`（`direct` 或 `system`）或選項 `--adapter-way` 可以指定其中一條路徑。`--hci-socket hci0` 會略過這項選擇，透過 Linux 核心的驅動程式開啟該控制器。
 - **兩條路徑都不可用**：介面卡清單會顯示原因。開始串流時也會失敗，並顯示相同的訊息。
-- **重新插拔**：每次啟動協定堆疊時，BlueCaster 都會重新選擇。BlueCaster 以執行個體 ID 記住介面卡，因為 Linux 核心可能會給控制器不同的編號。
-- **韌體下載失敗**：BlueCaster 在選擇路徑之前，會先檢查韌體檔案是否存在。如果之後把韌體下載到晶片時失敗，BlueCaster 不會改用另一條路徑。
+- **重新插拔**：每次啟動協定堆疊時，KikuLink 都會重新選擇。KikuLink 以執行個體 ID 記住介面卡，因為 Linux 核心可能會給控制器不同的編號。
+- **韌體下載失敗**：KikuLink 在選擇路徑之前，會先檢查韌體檔案是否存在。如果之後把韌體下載到晶片時失敗，KikuLink 不會改用另一條路徑。
 
 ## Crate 結構 {#crate-structure}
 
@@ -277,7 +277,7 @@ flowchart LR
 | `crates/app` | `ui-host` | 視窗處理程序中與 UI 無關的工作：與核心的連線、應用程式內更新（以 `minisign-verify` 驗證簽章）、服務附加元件、單一執行個體處理與記錄。在 Windows 以外的系統上，只有與核心的連線、單一執行個體處理與記錄可以運作 |
 | `crates/vendored` | `nusb`、`gpui-pre-windows`、`accesskit-windows` | 經 KikuLink 修改的第三方 crate，用來取代其 crates.io 版本 |
 | `app/src` | `kikulink-core-exe`（`app/src/core`） | `kikulink-core.exe`：核心、系統匣（在 `tao` 事件迴圈上使用 `tray-icon`）、IPC 伺服器、`--cli` |
-| `app/src` | `bluecaster-ui`（`app/src/ui`） | `bluecaster.exe`：以 GPUI（`gpui-kit`）建構的畫面、控制項與佈景主題，以及系統匣視窗。視窗也能在 macOS 上建置，但沒有系統匣視窗；`os/windows` 與 `os/portable` 包含各系統不同的程式碼 |
+| `app/src` | `kikulink-ui`（`app/src/ui`） | `kikulink.exe`：以 GPUI（`gpui-kit`）建構的畫面、控制項與佈景主題，以及系統匣視窗。視窗也能在 macOS 上建置，但沒有系統匣視窗；`os/windows` 與 `os/portable` 包含各系統不同的程式碼 |
 | `app/src` | `kikulink-driver`（`app/src/driver`） | `kikulink-driver.exe`：提高權限的輔助程式 |
 | `app/src` | `bluecaster-hci-open`（`app/src/hci-open`） | Linux 上的輔助程式，替 KikuLink 的核心從 Linux 核心的藍牙驅動程式接手控制器 |
 
@@ -354,7 +354,7 @@ stateDiagram-v2
 | 連結中斷：耳機關閉後又重新連線 | 最多 3 次 |
 | 藍牙堆疊重新啟動後的連結中斷（睡眠後，或介面卡停止運作後） | 最多 10 次 |
 
-如果耳機已關閉或切換到其他裝置，BlueCaster 不會嘗試連線，因為這樣可能會把耳機從手機搶過來。BlueCaster 會等待耳機自行重新連線。
+如果耳機已關閉或切換到其他裝置，KikuLink 不會嘗試連線，因為這樣可能會把耳機從手機搶過來。KikuLink 會等待耳機自行重新連線。
 
 電腦進入睡眠時，核心會停止 BTstack，不把中斷的連結計為失敗。電腦恢復後，核心會重新連線。
 
@@ -487,7 +487,7 @@ flowchart TD
 - **應用程式模式**：等待應用程式啟動，並在應用程式重新啟動後繼續擷取
 - **在 Linux 上**（`src/linux/`）：透過 PipeWire（`pipewire` crate）擷取，沒有單一應用程式的音源。
   - 系統回送會錄製預設輸出裝置，預設裝置變更時也會跟著切換。
-  - 虛擬裝置是 BlueCaster 自有的虛擬音訊裝置（僅喇叭）。這個裝置就是擷取串流本身，因此只在擷取期間存在，也不需要驅動程式。用途相同的 [Windows 驅動程式](../virtual-audio-driver-dev) 正在開發中。
+  - 虛擬裝置是 KikuLink 自有的虛擬音訊裝置（僅喇叭）。這個裝置就是擷取串流本身，因此只在擷取期間存在，也不需要驅動程式。用途相同的 [Windows 驅動程式](../virtual-audio-driver-dev) 正在開發中。
   - PipeWire 會把聲音轉換成要求的取樣率，並在自己的即時執行緒上以 float32 提供。
 - **應用程式音量**（`audio-devices`）：與 Windows 的音量混音程式一樣，設定預設輸出上各應用程式的音量與靜音。
   - 工作階段的音量會套用到回送擷取。
@@ -521,7 +521,7 @@ flowchart TD
 |:-------|:----------|:---------------------|
 | **華為 / 榮耀** | 設定檔要求 LDAC，但耳機沒有列出 LDAC 時 | 開啟耳機的「音質優先」模式並重新連線。如果仍然沒有出現 LDAC，而且耳機原本關閉此模式，模組會再將其關閉 |
 | **OPPO** | LHDC V5 串流時（手動選擇或由「自動」選擇） | 向耳機要求一次 Hi-Res，並重新連線一次，讀取耳機之後列出的內容。結果會與裝置的編解碼器一起記錄（`device_codecs.json`），直到 `device.forget_codecs` 將其清除。如果 Hi-Res 沒有帶來任何改變，而且耳機原本關閉 Hi-Res，模組會再將其關閉 |
-| **vivo / iQOO** | 介面卡可以串流 LE Audio 時，在 [LE Audio 檢查](#le-audio-check) 之前執行。即使 Device ID 寫的是其他製造商，也以 vivo 本身的服務為準（TWS 5 Pro 的 Device ID 是其晶片製造商 Bestechnic） | 開啟遊戲模式，因為耳機只有在此模式下才提供 LE Audio。如果檢查後沒有發現 LE Audio，而且耳機原本關閉遊戲模式，模組會再將其關閉。如果耳機在 BlueCaster 中使用 LE Audio，模組會讓遊戲模式保持開啟 |
+| **vivo / iQOO** | 介面卡可以串流 LE Audio 時，在 [LE Audio 檢查](#le-audio-check) 之前執行。即使 Device ID 寫的是其他製造商，也以 vivo 本身的服務為準（TWS 5 Pro 的 Device ID 是其晶片製造商 Bestechnic） | 開啟遊戲模式，因為耳機只有在此模式下才提供 LE Audio。如果檢查後沒有發現 LE Audio，而且耳機原本關閉遊戲模式，模組會再將其關閉。如果耳機在 KikuLink 中使用 LE Audio，模組會讓遊戲模式保持開啟 |
 | **Sony** | 設定檔要求 LDAC，但耳機沒有列出 LDAC 時 | 將連線模式設為音質優先，然後重新連線。耳機可能會因為這項變更而重新啟動，因此最多嘗試 15 秒。如果仍然沒有出現 LDAC，模組會還原先前的模式 |
 | **Nothing / CMF** | 設定檔要求 LDAC 或 LHDC V5，但耳機沒有列出該編解碼器時 | 將高解析度編解碼器設定切換為該編解碼器，然後重新連線。耳機可能會因為這項變更而重新啟動，因此最多嘗試 15 秒。已知沒有該編解碼器的型號不會變更。如果仍然沒有出現該編解碼器，模組會還原先前的值 |
 | **Soundcore** | 設定檔要求 LDAC，但耳機沒有列出 LDAC 時 | 開啟耳機的 LDAC 設定並重新連線，做法與 Sony 模組相同。如果仍然沒有出現 LDAC，模組會再將此設定關閉。服務 UUID 的最後幾位數因型號而異，因此模組只比對 UUID 的前綴，並開啟耳機 SDP 記錄中列出的 UUID |
@@ -542,9 +542,9 @@ flowchart TD
 
 #### 傳統藍牙裝置的 LE Audio 檢查 (`le_gatt_check`) {#le-audio-check}
 
-有些耳機支援 LE Audio，卻不會在廣播中表明。如果 BlueCaster 在與傳統藍牙裝置配對時也取得了 LE 金鑰，就會在第一次開始串流之前檢查裝置是否支援 LE Audio：
+有些耳機支援 LE Audio，卻不會在廣播中表明。如果 KikuLink 在與傳統藍牙裝置配對時也取得了 LE 金鑰，就會在第一次開始串流之前檢查裝置是否支援 LE Audio：
 
-- BlueCaster 透過 LE 連線並讀取 GATT 服務。如果裝置列出 PACS 與 ASCS，BlueCaster 會為裝置加入 LE Audio 的部分，並與傳統藍牙的部分儲存為同一個裝置。
+- KikuLink 透過 LE 連線並讀取 GATT 服務。如果裝置列出 PACS 與 ASCS，KikuLink 會為裝置加入 LE Audio 的部分，並與傳統藍牙的部分儲存為同一個裝置。
 - 結果會記錄在 `device_codecs.json` 中，因此每次配對只會檢查一次。檢查失敗時，會在之後連線時重試，總共最多 3 次。
 
 如果所選的編解碼器無法使用而改用其他編解碼器，而且 Device ID 或製造商本身的服務指出，該製造商的 App 可能會隱藏該編解碼器（`vendor::APP_HINTS`），**首頁** 會在該串流播放期間顯示應檢查哪個 App。在其他頁面上，編解碼器的警告標記會指出該 App。這項提示不需要廠商協定，對所有使用者都有效。

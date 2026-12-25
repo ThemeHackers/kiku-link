@@ -233,10 +233,10 @@ class BrokerSummaryTest(unittest.TestCase):
             {'from': 'windows', 'kind': 'command', 'opcode': '0x0405', 'out': [{'to': 'windows', **event}]},
             {'from': 'windows', 'kind': 'command', 'opcode': '0x2017', 'out': [], 'virtual_controller': 'no answer'},
             {'from': 'controller', 'kind': 'event', 'event': '0x04',
-             'out': [{'to': 'bluecaster', 'kind': 'event', 'event': '0x04'}]}])
+             'out': [{'to': 'kikulink', 'kind': 'event', 'event': '0x04'}]}])
         self.assertEqual(result, {
-            'packets': 3, 'ways': {'windows -> windows': 1, 'controller -> bluecaster': 1},
-            'events': {'0x04': {'bluecaster': 1}}, 'unanswered': {'command 0x2017': 1},
+            'packets': 3, 'ways': {'windows -> windows': 1, 'controller -> kikulink': 1},
+            'events': {'0x04': {'kikulink': 1}}, 'unanswered': {'command 0x2017': 1},
             'unanswered_count': 1,
             'refused': {'0x0405 status 0x0c': 1}})
 

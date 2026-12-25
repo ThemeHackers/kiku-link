@@ -1,6 +1,6 @@
 [package]
 name = "audio-devices"
-description = "Audio devices for BlueCaster: the device lists, the default device, the endpoint volume, the microphone's recorders and the per-app volume (Volume Mixer)"
+description = "Audio devices for KikuLink: the device lists, the default device, the endpoint volume, the microphone's recorders and the per-app volume (Volume Mixer)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

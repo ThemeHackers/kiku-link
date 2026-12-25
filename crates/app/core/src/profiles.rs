@@ -2917,7 +2917,7 @@ mod release_file {
     /// A file of the release format loads and saves back byte for byte
     #[test]
     fn a_release_profiles_file_saves_back_byte_identically() {
-        // BlueCaster writes LF; a checkout that converts line endings (Git on
+        // KikuLink writes LF; a checkout that converts line endings (Git on
         // Windows, as the CI runners) gives the fixture CRLF
         let release = RELEASE.replace("\r\n", "\n");
         let dir = std::env::temp_dir().join(format!("bc-profiles-release-{}", std::process::id()));

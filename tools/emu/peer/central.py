@@ -260,11 +260,11 @@ class Central:
         return {'event': f'0x{answer.event_code:02x}', 'hex': bytes(answer)[1:].hex(' ')}
 
     async def cmd_broker(self, since=0, source=None, opcode=None, limit=None, count_only=False):
-        """What BlueCaster's broker did with each packet (needs --broker-trace)"""
+        """What KikuLink's broker did with each packet (needs --broker-trace)"""
         if self.trace is None:
             raise CommandError('start the peer with --broker-trace')
         if not os.path.exists(self.trace):
-            raise CommandError('BlueCaster has written no trace yet')
+            raise CommandError('KikuLink has written no trace yet')
         entries = []
         with open(self.trace, encoding='utf-8') as f:
             for number, line in enumerate(f, 1):

@@ -1,6 +1,6 @@
 //! Plays a test tone as SBC to the virtual headphones of tools/emu, through
 //! `Arc<dyn Host>` alone and in the order the core makes its calls
-//! (stream.rs), and writes the HCI capture bluecaster_decode checks:
+//! (stream.rs), and writes the HCI capture kikulink_decode checks:
 //!
 //! `cargo run -p bt-stack-host --example host_smoke -- 127.0.0.1:PORT
 //! 00:A2:D0:00:00:02 OUT.pklg [SECONDS] [ROUNDS]`
@@ -49,7 +49,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let sbc = EndpointDef { tag: TAG, label: "SBC", codec_type: 0, caps: SBC_ALL.to_vec(), config: SBC.to_vec() };
     let a2dp = A2dpSetup { source: vec![sbc], sink: Vec::new(), observer: Arc::new(NoObserver) };
     let config =
-        HostConfig { local_name: "BlueCaster smoke test".into(), capture: capture.clone(), ..HostConfig::new(a2dp) };
+        HostConfig { local_name: "KikuLink smoke test".into(), capture: capture.clone(), ..HostConfig::new(a2dp) };
     let transport =
         Transport { config: TransportConfig::Tcp(port.clone()), on_shared_radio: None, audio_devices: None };
     let host: Arc<dyn Host> = Arc::new(

@@ -1,4 +1,4 @@
-//! BlueCaster's own Bluetooth host stack, as state machines without I/O:
+//! KikuLink's own Bluetooth host stack, as state machines without I/O:
 //! packets, commands and the time go in, packets and events come out. No
 //! threads and no clock, so every sequence can be tested. The runtime
 //! (bt-stack) drives it; the PDUs are bt-proto's.

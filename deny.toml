@@ -4,7 +4,7 @@
 # dependencies; their terms are in THIRD_PARTY_LICENSES.md.
 
 [graph]
-# What BlueCaster is built for. The driver workspaces are checked with this
+# What KikuLink is built for. The driver workspaces are checked with this
 # file too, and are Windows only.
 targets = [
     "x86_64-pc-windows-msvc",

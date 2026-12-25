@@ -20,7 +20,7 @@ use driver_info::version::DriverVer;
 use driver_info::{DriverInfo, DriverKind};
 use ipc::{AdapterDriverPackages, FilterDriver, GeneratedPackage, Msg, RestoreOutlook};
 
-/// The version of BlueCaster's own driver this installation ships (the
+/// The version of KikuLink's own driver this installation ships (the
 /// package beside this program and its driver helper); None without a
 /// package, or with one whose INF has no valid `DriverVer`
 pub fn shipped_own_driver() -> Option<DriverVer> {

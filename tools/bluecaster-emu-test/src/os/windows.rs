@@ -194,7 +194,7 @@ pub fn read_secret(path: &Path) -> Result<Vec<u8>, String> {
         return Ok(data);
     }
     data.drain(..magic.len());
-    let mut entropy = b"BlueCaster pairing keys".to_vec();
+    let mut entropy = b"KikuLink pairing keys".to_vec();
     let source = Blob { size: data.len() as u32, data: data.as_mut_ptr() };
     let entropy = Blob { size: entropy.len() as u32, data: entropy.as_mut_ptr() };
     let mut out = Blob { size: 0, data: std::ptr::null_mut() };

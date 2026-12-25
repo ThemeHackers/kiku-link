@@ -30,8 +30,8 @@ use super::channel::{Channel, Place, Received};
 use super::control::{Control, Out, Protocol};
 
 /// Log target: this module's path in the core, where it was before (the
-/// core's verbose logging covers bluecaster_core targets)
-const LOG_TARGET: &str = "bluecaster_core::vendor::vivo";
+/// core's verbose logging covers kikulink_core targets)
+const LOG_TARGET: &str = "kikulink_core::vendor::vivo";
 
 /// The service of vivo's protocol, named after vivo's company id
 pub const OWN_SERVICE: &str = "00000837-d102-11e1-9b23-00025b00a5a5";

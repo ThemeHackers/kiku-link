@@ -3,7 +3,7 @@ a file transfer counterpart and the PC's side of an LE keyboard (central.py)
 on one Bumble device, run by commands.
 
 Only open_virtual() and open_adapter() differ between the virtual link, a
-real adapter and BlueCaster's virtual controller; everything after them is
+real adapter and KikuLink's virtual controller; everything after them is
 the same code.
 """
 
@@ -44,7 +44,7 @@ from bumble.transport.common import AsyncPipeSink
 
 from emu_hid import HID_CLASS_OF_DEVICE, HID_RECORD_HANDLE, add_hid_service, hid_sdp_records
 from emu_hid_le import REPORT_IDS, AcceptListController, advertising_data, hid_service
-from emu_sink import BLUECASTER_ADDRESS, DUAL_MODE_FEATURES
+from emu_sink import KIKULINK_ADDRESS, DUAL_MODE_FEATURES
 from le_audio.controller import LeEmuController, LeLocalLink, PacketLoggerSnooper
 
 from . import usbip
@@ -54,7 +54,7 @@ from .keys import InputState
 from .obex import DEFAULT_MAX_PACKET, MIN_PACKET, Inbox, ObexClient, ObexError, ObexServer
 
 PEER_ADDRESS = '00:A2:D0:00:00:20'
-PEER_NAME = 'BlueCaster Debug Peer'
+PEER_NAME = 'KikuLink Debug Peer'
 OPP_RECORD_HANDLE = 0x00010003
 OBJECT_TRANSFER = 0x100000      # service class bit of the class of device
 SUPPORTED_FORMATS = 0x0303
@@ -73,17 +73,17 @@ class Adapter:
     pc_address: str | None = None
     # Waits until that PC takes connections
     wait_for_pc: object = None
-    # BlueCaster's virtual controller: the peer stands in for Windows
+    # KikuLink's virtual controller: the peer stands in for Windows
     stand_in: bool = False
 
 
 async def open_virtual(port, address=PEER_ADDRESS):
     """A virtual link: the peer's own controller, and one for the PC under
-    test, served as H4 over TCP (bluecaster-core --hci-tcp)"""
+    test, served as H4 over TCP (kikulink-core --hci-tcp)"""
     link = LeLocalLink()
     transport = await open_transport(f'tcp-server:127.0.0.1:{port}')
-    pc = AcceptListController('BlueCaster', host_source=transport.source, host_sink=transport.sink, link=link,
-                              public_address=BLUECASTER_ADDRESS)
+    pc = AcceptListController('KikuLink', host_source=transport.source, host_sink=transport.sink, link=link,
+                              public_address=KIKULINK_ADDRESS)
     peer = LeEmuController('PEER', link=link, public_address=address)
     pc.lmp_features = peer.lmp_features = DUAL_MODE_FEATURES
 
@@ -94,13 +94,13 @@ async def open_virtual(port, address=PEER_ADDRESS):
             if asyncio.get_running_loop().time() > deadline:
                 raise CommandError(f'the PC took no connections in {timeout} s')
             await asyncio.sleep(0.05)
-    return Adapter(Host(peer, AsyncPipeSink(peer)), BLUECASTER_ADDRESS, wait_for_pc)
+    return Adapter(Host(peer, AsyncPipeSink(peer)), KIKULINK_ADDRESS, wait_for_pc)
 
 
 async def open_adapter(spec):
     """A controller behind any Bumble transport: "usb:0", or
     "tcp-client:127.0.0.1:<port>" for the other end of a virtual peer's link.
-    "usbip:127.0.0.1:<port>" is the virtual controller BlueCaster shares its
+    "usbip:127.0.0.1:<port>" is the virtual controller KikuLink shares its
     adapter through: this peer then stands in for Windows"""
     if spec.startswith('usbip:'):
         host, _, port = spec[len('usbip:'):].rpartition(':')
@@ -125,7 +125,7 @@ def opp_sdp_records(channel):
                          DataElement.sequence([DataElement.uuid(SDP_PUBLIC_BROWSE_ROOT)])),
         ServiceAttribute(SDP_BLUETOOTH_PROFILE_DESCRIPTOR_LIST_ATTRIBUTE_ID, DataElement.sequence([
             DataElement.sequence([DataElement.uuid(BT_OBEX_OBJECT_PUSH_SERVICE), u16(0x0100)])])),
-        ServiceAttribute(0x0100, DataElement.text_string(b'BlueCaster Debug Object Push')),
+        ServiceAttribute(0x0100, DataElement.text_string(b'KikuLink Debug Object Push')),
         # Any type of object
         ServiceAttribute(SUPPORTED_FORMATS, DataElement.sequence([DataElement.unsigned_integer_8(0xFF)])),
     ]

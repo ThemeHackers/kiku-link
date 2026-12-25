@@ -1,18 +1,18 @@
 ---
-title: BlueCaster virtual audio device (developer note)
+title: KikuLink virtual audio device (developer note)
 layout: default
 nav_exclude: true
 english_only: true
 ---
 
-# BlueCaster virtual audio device (developer note)
+# KikuLink virtual audio device (developer note)
 
-BlueCaster is getting its own virtual audio cable. Any app can play to the
+KikuLink is getting its own virtual audio cable. Any app can play to the
 cable's speaker, and any other app can record the same audio from its
 microphone. The samples stay unchanged, and you can have as many cables as you
 want.
 
-The cable works without BlueCaster. BlueCaster will use it too, in place of the
+The cable works without KikuLink. KikuLink will use it too, in place of the
 bundled virtual audio cables, and will read the audio directly from the driver.
 
 Status:
@@ -49,7 +49,7 @@ Status:
 | Device | One persistent root-enumerated device per cable | Stays selected as the default device across restarts; a change to one cable leaves the others alone |
 | Speaker to microphone | Inside the driver, on one clock, without resampling | Unchanged samples, and the two ends never drift apart |
 | Number of cables | No limit | Each one only costs a little memory |
-| Management | One library for every program | The command-line tool, a standalone app and BlueCaster follow the same rules |
+| Management | One library for every program | The command-line tool, a standalone app and KikuLink follow the same rules |
 
 ```mermaid
 flowchart LR
@@ -57,7 +57,7 @@ flowchart LR
     engine -->|"shared buffer,<br>one packet per period"| speaker["Cable:<br>speaker"]
     speaker -->|"copied as it plays"| mic["Cable:<br>microphone"]
     mic --> engine2["Windows audio engine<br>(or exclusive mode)"] --> recorders["Recording apps"]
-    speaker -->|"pending read completes<br>when a packet is written"| core["BlueCaster"]
+    speaker -->|"pending read completes<br>when a packet is written"| core["KikuLink"]
     core --> phones["Bluetooth<br>headphones"]
     core -.->|"later: small<br>rate correction"| speaker
 ```
@@ -203,16 +203,16 @@ driver cannot see such a loss.
 
 `audio-cable status` shows how long a cable has waited.
 
-### A microphone that BlueCaster feeds (design only)
+### A microphone that KikuLink feeds (design only)
 
-For the headset microphone, BlueCaster would write into a cable instead of
+For the headset microphone, KikuLink would write into a cable instead of
 playing to its speaker. The private device would get a `WRITE` request beside
 `READ`. The driver would put the samples into the same buffer whenever no
 stream plays.
 
 The clocks differ here: the headset sets the pace of the writes, and the PC
 that of the recording. The driver would report how full the buffer is, and
-BlueCaster would adjust the rate slightly. Until then, BlueCaster can play to
+KikuLink would adjust the rate slightly. Until then, KikuLink can play to
 the speaker of a second cable, which needs no new code in the driver.
 
 ## Several cables
@@ -253,11 +253,11 @@ Windows 11 24H2 adds a **stable ID** for this purpose. It is the property
 `PKEY_AudioEndpoint_StableId`, `{1da5d803-d492-4edd-8c23-e0c0ffee7f0e},12`.
 Programs can open an endpoint with the stable ID, just as with the normal ID. **In
 the VM, the stable ID survived** three driver updates in a row and `rate`, with four
-cables. Each cable also kept its own volume. BlueCaster should store the stable ID
+cables. Each cable also kept its own volume. KikuLink should store the stable ID
 where Windows has one.
 
-**Each cable has its own reference strings**, such as `BlueCasterSpeaker0003` and
-`BlueCasterMicrophone0003`. When Windows copies the settings, it finds the old
+**Each cable has its own reference strings**, such as `KikuLinkSpeaker0003` and
+`KikuLinkMicrophone0003`. When Windows copies the settings, it finds the old
 endpoint by the hardware ID and the interface's reference string. Microsoft says
 that the copy does not work correctly if several devices share both. The driver
 therefore registers its interfaces itself (`src/interface.rs`), with names made
@@ -283,7 +283,7 @@ rename changes existing endpoints too.
 ## Managing cables
 
 The crate `drivers/bluecaster-audio/cables` holds the rules. The command-line
-tool `audio-cable` uses it today. A standalone settings app and BlueCaster
+tool `audio-cable` uses it today. A standalone settings app and KikuLink
 would call the same functions.
 
 | Operation | Administrator | Effect on audio |
@@ -303,15 +303,15 @@ late, and frames a recording lost.
 - **The command-line tool** runs in an elevated prompt.
 - **A standalone settings app** would show the list without elevation, and
   start itself elevated for a change.
-- **BlueCaster** would send changes through its elevated helper
-  `bluecaster-driver.exe`. Where its SYSTEM service runs, that could also
+- **KikuLink** would send changes through its elevated helper
+  `kikulink-driver.exe`. Where its SYSTEM service runs, that could also
   answer `status` without a prompt.
 
 **Status without elevation** matters for a settings page that updates all the
 time. The driver could offer a second private interface that only answers
 `GET_STATUS`. We have not built it.
 
-### The page in BlueCaster (sketch)
+### The page in KikuLink (sketch)
 
 - A list of cables: name, number, rate, and what plays and records right now.
 - Buttons to add, rename and remove a cable, and a choice of the rate.
@@ -324,7 +324,7 @@ from the driver.
 ## Two ways to install, one package
 
 The cable will be offered in two ways: by a standalone installer, and as an
-optional part of BlueCaster. Both install the same signed package, with the
+optional part of KikuLink. Both install the same signed package, with the
 same hardware ID. There is never a second set of cables.
 
 **Who removes it.** Each product writes its name under one registry key, such as
@@ -336,7 +336,7 @@ same hardware ID. There is never a second set of cables.
    driver and all cables stay.
 3. The last product removes all cables, their leftover records and the package.
 
-Cables belong to the user, not to a product. BlueCaster never removes a cable on
+Cables belong to the user, not to a product. KikuLink never removes a cable on
 its own.
 
 **Which version wins.** The newer one:
@@ -344,7 +344,7 @@ its own.
 - An installer updates the package only if its `DriverVer` is higher. It never
   goes back to an older one.
 - Programs ask the driver for its protocol version. A higher minor number only
-  adds functions, which the driver lists as capabilities. An older BlueCaster
+  adds functions, which the driver lists as capabilities. An older KikuLink
   therefore works with a newer driver.
 - A higher major number breaks older programs, so both products must support it
   before either ships it.
@@ -352,9 +352,9 @@ its own.
   Windows may ask for a restart. Updates should therefore be rare, and the
   installer should say that apps may need the cable chosen again.
 
-**The private device without BlueCaster** is still there, but only SYSTEM and
+**The private device without KikuLink** is still there, but only SYSTEM and
 administrators can open it, and nobody needs it for the cable to work. If we
-widen the rule for BlueCaster, it also changes for everyone who installs the
+widen the rule for KikuLink, it also changes for everyone who installs the
 standalone cable. That is a reason to let a SYSTEM service read the audio.
 
 **A standalone installer** has to:
@@ -370,15 +370,15 @@ The library and `vm.ps1 remove` therefore remove them themselves.
 
 ### Names
 
-The code and the devices use the current names: "BlueCaster Cable 1",
+The code and the devices use the current names: "KikuLink Cable 1",
 `BlueCasterAudio`. Before the first signed release, a public name has to be
 chosen, because hardware IDs and services are hard to rename afterwards.
 
 | Option | For | Against |
 |---|---|---|
-| BlueCaster Cable | Known name, clear origin | Sounds as if it needed BlueCaster |
+| KikuLink Cable | Known name, clear origin | Sounds as if it needed KikuLink |
 | A name of its own | Clearly standalone | Has to be found, checked for trademarks and made known |
-| BlueCaster Cable as product, neutral names inside | The product can be renamed later | Two names in the code |
+| KikuLink Cable as product, neutral names inside | The product can be renamed later | Two names in the code |
 
 ### A repository of its own?
 
@@ -386,8 +386,8 @@ Everything stays in this repository for now.
 
 | | This repository | Its own repository |
 |---|---|---|
-| Contract with BlueCaster | Changes with both sides in one pull request | Has to be released first, then used |
-| Finding it | Hidden among BlueCaster's files | Own README, issues and releases |
+| Contract with KikuLink | Changes with both sides in one pull request | Has to be released first, then used |
+| Finding it | Hidden among KikuLink's files | Own README, issues and releases |
 | Tools and test VM | Shared with the USB driver | Copied, or a third repository |
 
 Moving makes sense once the cable has releases and issues of its own. The
@@ -476,7 +476,7 @@ period, decides most of the delay.
   be set before Windows enables the audio interface.
 - **An app has to ask for a short period** through `IAudioClient3`. As soon as
   one app does, all apps on that endpoint and mode use the short period.
-  BlueCaster could request it by keeping a silent stream open. Whether that
+  KikuLink could request it by keeping a silent stream open. Whether that
   works well has to be tested.
 - **Exclusive mode** can use short periods too, and bypasses the engine.
 - **Event-driven streams** use two packets: Windows writes one while the
@@ -485,10 +485,10 @@ period, decides most of the delay.
   timer can fire about 1 ms late. For comparison, Windows' own HD Audio
   driver supports 128 samples (2.66 ms at 48 kHz).
 
-Shorter periods bring nothing while BlueCaster encodes in rounds of about
+Shorter periods bring nothing while KikuLink encodes in rounds of about
 10 ms. That stage of the app has to change at the same time.
 
-## From the driver to BlueCaster
+## From the driver to KikuLink
 
 | Way | Delay after Windows writes a packet | Risk |
 |---|---|---|
@@ -573,7 +573,7 @@ The INF:
 - uses the class `MEDIA` and starts at Windows 10 build 19041
 - does not list the speaker's and the microphone's interfaces. The driver registers
   them, because each cable needs [its own names](#several-cables)
-- names the device "BlueCaster"
+- names the device "KikuLink"
 - needs no coinstaller, because KMDF and ACX are part of Windows
 
 One registration for [signing](#signing-and-what-free-means) covers this driver
@@ -581,7 +581,7 @@ and the USB driver.
 
 ## Stages
 
-The cable and BlueCaster can move ahead separately. Everything in BlueCaster
+The cable and KikuLink can move ahead separately. Everything in KikuLink
 stays in developer mode until the release.
 
 1. **Skeleton** (done). Proves that an ACX driver can be written in Rust
@@ -597,18 +597,18 @@ stays in developer mode until the release.
 4. **The cable** (done in the VM for exclusive mode). Adds the microphone, any
    number of cables, the library and the command-line tool. The
    [VM checklist](#vm-checklist) lists what is open.
-5. **BlueCaster as a reader.** Adds a developer-mode audio source beside loopback
+5. **KikuLink as a reader.** Adds a developer-mode audio source beside loopback
    and the bundled cables, and measures the delay of all three.
-6. **Two installers.** The standalone one, and the optional part of BlueCaster,
+6. **Two installers.** The standalone one, and the optional part of KikuLink,
    with the [rules above](#two-ways-to-install-one-package).
-7. **The page in BlueCaster**, and the same functions in a standalone app. Needs
+7. **The page in KikuLink**, and the same functions in a standalone app. Needs
    the status without elevation.
 8. **More formats** (done) **and a volume element** (open). Proves bit-perfect
    playback up to 96 kHz.
 9. **Short periods and rate correction**, together with shorter encoding
    rounds in the app. Proves the lower delay and hours of playback without
    drift.
-10. **A microphone that BlueCaster feeds.**
+10. **A microphone that KikuLink feeds.**
 11. **More than two channels.**
 12. **Release**, once signing exists. The bundled cables stay until the new
     device has proven itself.
@@ -691,7 +691,7 @@ cable at all.
    attestation is still enough. No stage before the release depends on it.
 3. **Name:** which public name does the cable get? It has to be fixed before the
    first signed release.
-4. **Who may read the audio directly?** BlueCaster's core runs as the signed-in
+4. **Who may read the audio directly?** KikuLink's core runs as the signed-in
    user, but only SYSTEM and administrators can open the private device. We
    suggest a service in between, and the microphone end where no service runs.
    A wider rule would be simpler, but would apply to everyone who installs the
@@ -699,9 +699,9 @@ cable at all.
 5. **Default format:** 48 kHz with 24-bit samples, as now? We suggest keeping it,
    as most apps use 48 kHz. Each cable can be limited to another rate.
 6. **Volume:** should the Windows volume of the speaker change the samples in the
-   cable? Today Windows does that. For BlueCaster, it could control the
+   cable? Today Windows does that. For KikuLink, it could control the
    headphones instead.
-7. **ASIO:** should BlueCaster get an [ASIO driver](asio-dev.md), under which
+7. **ASIO:** should KikuLink get an [ASIO driver](asio-dev.md), under which
    licence?
 
 ## Sources

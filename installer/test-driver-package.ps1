@@ -6,7 +6,7 @@ administrator rights:
     pwsh installer/test-driver-package.ps1
 
 .DESCRIPTION
-No signed BlueCasterUsb package exists yet, so the tests take a driver that is
+No signed KikuLinkUsb package exists yet, so the tests take a driver that is
 in Windows' driver store and was signed by the same Microsoft publisher. They
 copy it to a temporary folder, then break one thing at a time. A PC without
 such a driver runs only the tests that need no signature, and says so
@@ -19,7 +19,7 @@ $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 . (Join-Path $PSScriptRoot 'driver-package.ps1')
 
-$root = Join-Path ([IO.Path]::GetTempPath()) "bc-driver-package-$PID"
+$root = Join-Path ([IO.Path]::GetTempPath()) "kl-driver-package-$PID"
 $failed = 0
 
 function Test-Case([string]$What, [string]$Expect, [scriptblock]$Do) {
@@ -40,9 +40,9 @@ function New-Pe([string]$Path, [uint16]$Machine) {
 function New-Unsigned([string]$Tag, [string]$Inf, [uint16]$Machine = 0x8664) {
     $d = Join-Path $root $Tag
     New-Item -ItemType Directory -Force $d | Out-Null
-    New-Pe (Join-Path $d 'bluecasterusb.sys') $Machine
-    Set-Content (Join-Path $d 'bluecasterusb.inf') $Inf
-    Set-Content (Join-Path $d 'bluecasterusb.cat') 'not a catalog'
+    New-Pe (Join-Path $d 'kikulinkusb.sys') $Machine
+    Set-Content (Join-Path $d 'kikulinkusb.inf') $Inf
+    Set-Content (Join-Path $d 'kikulinkusb.cat') 'not a catalog'
     $d
 }
 
@@ -67,9 +67,9 @@ function Find-SignedPackage {
 
 $good = @'
 [Version]
-CatalogFile = bluecasterusb.cat
+CatalogFile = kikulinkusb.cat
 DriverVer = 12/24/2026,1.2.3.4 ; comment
-[BlueCaster.NTamd64.10.0...19041]
+[KikuLink.NTamd64.10.0...19041]
 '@
 
 try {
@@ -80,11 +80,11 @@ try {
     Test-Case 'an INF without models for the architecture is refused' 'no models for arm64' { Get-CheckedDriverPackage $d arm64 }
     $d = New-Unsigned 'ver' ($good -replace '(?m)^DriverVer.*$', '; DriverVer = 12/24/2026,1.2.3.4')
     Test-Case 'an INF without DriverVer is refused' 'no DriverVer' { Get-CheckedDriverPackage $d x64 }
-    $d = New-Unsigned 'cat' ($good -replace 'bluecasterusb\.cat', 'other.cat')
-    Test-Case 'an INF with another catalog is refused' 'does not name bluecasterusb\.cat' { Get-CheckedDriverPackage $d x64 }
+    $d = New-Unsigned 'cat' ($good -replace 'kikulinkusb\.cat', 'other.cat')
+    Test-Case 'an INF with another catalog is refused' 'does not name kikulinkusb\.cat' { Get-CheckedDriverPackage $d x64 }
     foreach ($ext in 'inf', 'sys', 'cat') {
         $d = New-Unsigned "no-$ext" $good
-        Remove-Item (Join-Path $d "bluecasterusb.$ext")
+        Remove-Item (Join-Path $d "kikulinkusb.$ext")
         Test-Case "a package without its .$ext is refused" "no .*\.$ext" { Get-CheckedDriverPackage $d x64 }
     }
 

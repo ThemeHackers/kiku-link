@@ -1,6 +1,6 @@
 //! The contract between a Bluetooth host stack and its HCI transports.
 //!
-//! A transport ([`HciBackend`]: USB through WinUSB or BlueCaster's own
+//! A transport ([`HciBackend`]: USB through WinUSB or KikuLink's own
 //! driver, a controller of the system's driver on Linux, H4 over TCP to the
 //! emulator) moves HCI packets between the
 //! controller and the host stack. The stack calls open, close and send on

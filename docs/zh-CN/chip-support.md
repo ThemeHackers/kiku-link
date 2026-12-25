@@ -24,16 +24,16 @@ CSR、Barrot 和 Actions 芯片从 ROM 运行，因此不需要加载程序。Ma
 
 ### Linux 上的 Realtek 芯片 {#realtek-chips-on-linux}
 
-在 Linux 上，BlueCaster 使用另一个加载程序（`bt-chips` 中的 `realtek_common`）加载 Realtek 固件。这个加载程序尚未在真实的适配器上测试过。
+在 Linux 上，KikuLink 使用另一个加载程序（`bt-chips` 中的 `realtek_common`）加载 Realtek 固件。这个加载程序尚未在真实的适配器上测试过。
 
 | | Realtek 芯片 |
 |:--|:--|
 | 已有加载程序 | RTL8723B、RTL8723D、RTL8761A、RTL8761B、RTL8821A、RTL8821C、RTL8822B、RTL8822C、RTL8851B、RTL8852A、RTL8852B、RTL8852BT、RTL8852C、RTL8922A |
 | 尚无加载程序 | RTL8723A、RTL8723F、RTL8725A、RTL8821D、RTL8822E、RTL8851A、RTL8922D |
 
-大多数发行版已在 `/lib/firmware/rtl_bt` 中附带固件文件。如果你的发行版没有，请把 linux-firmware 的 `rtl_bt/` 文件夹中的文件复制到 `~/.config/bluecaster/firmware`。TP-Link UB500 需要 `rtl8761bu_fw.bin` 和 `rtl8761bu_config.bin`。
+大多数发行版已在 `/lib/firmware/rtl_bt` 中附带固件文件。如果你的发行版没有，请把 linux-firmware 的 `rtl_bt/` 文件夹中的文件复制到 `~/.config/kikulink/firmware`。TP-Link UB500 需要 `rtl8761bu_fw.bin` 和 `rtl8761bu_config.bin`。
 
-如果文件名以 `.zst` 或 `.xz` 结尾，请把文件解压到 `~/.config/bluecaster/firmware`。
+如果文件名以 `.zst` 或 `.xz` 结尾，请把文件解压到 `~/.config/kikulink/firmware`。
 
 ### 添加加载程序 {#adding-a-loader}
 
@@ -57,7 +57,7 @@ CSR、Barrot 和 Actions 芯片从 ROM 运行，因此不需要加载程序。Ma
 - KikuLink 3.0 或更高版本（下面的步骤只需要应用本身）
 - 编写加载程序时：按[构建](building)准备好构建环境，并安装 [USBPcap](https://desowin.org/usbpcap/) 和 [Wireshark](https://www.wireshark.org/)，用来记录 Windows 自带驱动程序的操作
 
-## 第 1 步：把适配器交给 KikuLink {#step-1-give-the-adapter-to-bluecaster}
+## 第 1 步：把适配器交给 KikuLink {#step-1-give-the-adapter-to-kikulink}
 
 1. **设置 > 高级 > 开发者模式**：开启
 2. **适配器**：在该适配器的卡片上单击**替换为 WinUSB 驱动程序**（Windows 会请求管理员权限）。对于 KikuLink 尚不能使用的芯片，此按钮只在开发者模式下可用。
@@ -69,7 +69,7 @@ CSR、Barrot 和 Actions 芯片从 ROM 运行，因此不需要加载程序。Ma
 ## 第 2 步：读取芯片信息（芯片探测） {#step-2-read-what-the-chip-says-chip-probe}
 
 1. 在适配器卡片的**固件**部分单击**读取芯片信息**。探测运行期间，蓝牙协议栈会短暂停止。
-2. 资源管理器会打开报告，即设置文件夹（`%APPDATA%\BlueCaster`）中 `logs\probe\` 下的 `probe-<date>_<time>.json`。只保留最新的 10 份。
+2. 资源管理器会打开报告，即设置文件夹（`%APPDATA%\KikuLink`）中 `logs\probe\` 下的 `probe-<date>_<time>.json`。只保留最新的 10 份。
 
 ### 探测读取的内容 {#what-the-probe-reads}
 
@@ -342,7 +342,7 @@ cargo test -p bt-chips
 
 ## 第 6 步：接入应用 {#step-6-hook-it-into-the-app}
 
-无论是为 BlueCaster 已经识别的厂商（MediaTek、Qualcomm）添加更多芯片，还是添加新厂商，需要修改的都是以下文件。
+无论是为 KikuLink 已经识别的厂商（MediaTek、Qualcomm）添加更多芯片，还是添加新厂商，需要修改的都是以下文件。
 
 - 对于新厂商，编译器会指出哪些 `match` 需要加上它的变体。
 - 其余所有修改只能靠这份清单。
@@ -450,7 +450,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 python tools/check_lang.py
 ```
 
-`pwsh ./build.ps1 -Test` 会构建 BlueCaster 并运行以上全部检查。
+`pwsh ./build.ps1 -Test` 会构建 KikuLink 并运行以上全部检查。
 
 - Clippy 也会检查命名：名为 `PatchState` 的 `State` 变体会触发 `enum_variant_names` 而失败，请命名为 `Patch`。
 - `check_lang.py` 可能会报告你修改之前就已存在的“long hints left”。你只需修复错误和缺失的键。

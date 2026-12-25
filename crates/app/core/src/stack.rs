@@ -4,8 +4,8 @@
 //! goes with it, as bt-hci's `TransportSource`.
 //!
 //! There are two stacks. BTstack (bt-host) exists on Windows only and is the
-//! one that runs there. BlueCaster's own (bt-stack-host) is the only one on
-//! other systems; on Windows the environment variable BLUECASTER_STACK=rust
+//! one that runs there. KikuLink's own (bt-stack-host) is the only one on
+//! other systems; on Windows the environment variable KIKULINK_STACK=rust
 //! chooses it, for development and the emulator.
 //!
 //! The functions below the start are calls only BTstack has. They go to
@@ -29,9 +29,9 @@ use bt_stack_host::{BondFiles, ChannelChoice, ChannelChooser, ChipFirmware, Firm
 use hci_transport::{Transport, TransportConfig};
 use media_queue::LinkStats;
 
-/// "rust": BlueCaster's own stack instead of BTstack
+/// "rust": KikuLink's own stack instead of BTstack
 #[cfg(windows)]
-const STACK_VARIABLE: &str = "BLUECASTER_STACK";
+const STACK_VARIABLE: &str = "KIKULINK_STACK";
 
 /// A stack to start and the transport it runs on
 pub struct StackConfig {
@@ -39,7 +39,7 @@ pub struct StackConfig {
     pub transport: Transport,
 }
 
-/// Whether BlueCaster's own stack runs: the only place that decides it
+/// Whether KikuLink's own stack runs: the only place that decides it
 #[cfg(windows)]
 pub(crate) fn own_stack() -> bool {
     static OWN: OnceLock<bool> = OnceLock::new();
@@ -61,7 +61,7 @@ pub(crate) fn own_stack() -> bool {
 /// Starts the stack and waits until HCI works
 pub fn start(config: StackConfig, stats: Arc<LinkStats>) -> Result<Arc<dyn Host>, InitFailure> {
     if own_stack() {
-        tracing::info!("Bluetooth stack: BlueCaster's own");
+        tracing::info!("Bluetooth stack: KikuLink's own");
         return start_own(config, stats);
     }
     start_btstack(config, stats)
@@ -78,7 +78,7 @@ fn start_btstack(_config: StackConfig, _stats: Arc<LinkStats>) -> Result<Arc<dyn
     Err(InitFailure::NotSupported)
 }
 
-/// What BlueCaster's own stack lacks for this adapter; None: it can start
+/// What KikuLink's own stack lacks for this adapter; None: it can start
 fn missing_for(config: &StackConfig) -> Option<&'static str> {
     if let TransportConfig::SharedRadio { adapter, .. } = &config.transport.config {
         return unshareable(adapter);
@@ -95,7 +95,7 @@ fn missing_for(config: &StackConfig) -> Option<&'static str> {
     })
 }
 
-/// Why BlueCaster's own stack cannot share this adapter; None: it can. It
+/// Why KikuLink's own stack cannot share this adapter; None: it can. It
 /// loads no firmware into a shared one.
 fn unshareable(adapter: &str) -> Option<&'static str> {
     if cfg!(windows) {
@@ -115,7 +115,7 @@ fn unshareable(adapter: &str) -> Option<&'static str> {
         .then_some("it can share an adapter that needs firmware only through the system's driver")
 }
 
-/// Whether BlueCaster loads firmware into this chip when it opens the
+/// Whether KikuLink loads firmware into this chip when it opens the
 /// adapter itself. One its USB ID does not tell is taken for a chip that
 /// needs none, as in a start without sharing.
 pub(crate) fn needs_firmware(vendor: ChipVendor, vid: u16, pid: u16) -> bool {
@@ -128,7 +128,7 @@ pub(crate) fn needs_firmware(vendor: ChipVendor, vid: u16, pid: u16) -> bool {
     }
 }
 
-/// Whether BlueCaster's own stack can bring up this chip when it opens the
+/// Whether KikuLink's own stack can bring up this chip when it opens the
 /// adapter itself
 pub(crate) fn runs_chip(vendor: ChipVendor, vid: u16, pid: u16) -> bool {
     chips::chip_supported(vendor, vid, pid) && realtek_common::table::not_served(vid, pid).is_none()
@@ -218,7 +218,7 @@ fn le_setup(host: &mut HostConfig) -> Option<LeSetup> {
 
 fn start_own(config: StackConfig, stats: Arc<LinkStats>) -> Result<Arc<dyn Host>, InitFailure> {
     if let Some(why) = missing_for(&config) {
-        tracing::error!("this Bluetooth adapter is not supported by BlueCaster's own stack yet: {why}");
+        tracing::error!("this Bluetooth adapter is not supported by KikuLink's own stack yet: {why}");
         return Err(InitFailure::NotSupported);
     }
     let StackConfig { mut host, transport } = config;
@@ -299,7 +299,7 @@ fn raise_priority(thread: &'static str) -> Box<dyn Any> {
 }
 
 /// `hook` runs when a check in BTstack's C code fails, before the process
-/// ends. BlueCaster's own stack has no such check: a bug there is a Rust
+/// ends. KikuLink's own stack has no such check: a bug there is a Rust
 /// panic, which the program's panic hook reports.
 pub fn set_check_failed_hook(hook: fn(&str)) {
     #[cfg(windows)]
@@ -309,7 +309,7 @@ pub fn set_check_failed_hook(hook: fn(&str)) {
 }
 
 /// Why the last firmware loader failed. For a chip it has no loader for,
-/// BlueCaster's own stack says [`InitFailure::NotSupported`] instead.
+/// KikuLink's own stack says [`InitFailure::NotSupported`] instead.
 pub fn firmware_failure() -> Option<FirmwareFailure> {
     #[cfg(windows)]
     if !own_stack() {
@@ -319,7 +319,7 @@ pub fn firmware_failure() -> Option<FirmwareFailure> {
 }
 
 /// The adapter may go away now (the PC is going to sleep): BTstack then logs
-/// the loss as information. BlueCaster's own stack logs it as an error; the
+/// the loss as information. KikuLink's own stack logs it as an error; the
 /// session waits for the resume either way.
 pub fn expect_transport_loss(expected: bool) {
     #[cfg(windows)]
@@ -328,7 +328,7 @@ pub fn expect_transport_loss(expected: bool) {
     let _ = expected;
 }
 
-/// For BlueCaster's own stack, read when it starts
+/// For KikuLink's own stack, read when it starts
 static CTKD: AtomicBool = AtomicBool::new(false);
 
 /// Asks classic devices for their LE keys

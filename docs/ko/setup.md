@@ -23,7 +23,7 @@ nav_order: 1
 
 KikuLink가 WinUSB 드라이버를 직접 할당하므로 [Zadig](#zadig)는 필요하지 않습니다.
 
-## KikuLink 설치 {#installing-bluecaster}
+## KikuLink 설치 {#installing-kikulink}
 
 각 [릴리스](https://github.com/ThemeHackers/kiku-link/releases)는 같은 파일을 두 가지 형식으로 제공합니다.
 
@@ -75,7 +75,7 @@ Windows에서 이 어댑터로 페어링한 장치(키보드, 마우스 등)는 
 
 #### 가상 케이블 {#virtual-cables}
 
-새 장치의 출력 소스와 마이크용 케이블은 설치된 케이블에 따라 BlueCaster가 고릅니다([자세히](usage#microphone-cables)).
+새 장치의 출력 소스와 마이크용 케이블은 설치된 케이블에 따라 KikuLink가 고릅니다([자세히](usage#microphone-cables)).
 
 | 케이블 | 권장 용도 | 설정 마법사에서 |
 |:--|:--|:--|
@@ -104,7 +104,7 @@ config:
     rankSpacing: 60
 ---
 flowchart LR
-    win["Windows 드라이버<br>Windows에서 어댑터 사용 가능"] -->|"이 어댑터 설정"| usb["WinUSB<br>BlueCaster에서 어댑터 사용 가능"]
+    win["Windows 드라이버<br>Windows에서 어댑터 사용 가능"] -->|"이 어댑터 설정"| usb["WinUSB<br>KikuLink에서 어댑터 사용 가능"]
     usb -->|"원래 드라이버 복원"| win
 ```
 
@@ -286,9 +286,9 @@ KikuLink는 WinUSB가 설치된 어댑터 중 처음 찾은 어댑터를 사용�
 
 ## Linux (실험적) {#linux}
 
-Linux용 릴리스는 아직 없습니다. BlueCaster의 명령줄 프로그램인 `bluecaster-core`는 [소스에서 빌드](building#linux)할 수 있습니다. Linux에서는 아직 실제 USB 어댑터로 BlueCaster를 테스트하지 않았습니다.
+Linux용 릴리스는 아직 없습니다. KikuLink의 명령줄 프로그램인 `kikulink-core`는 [소스에서 빌드](building#linux)할 수 있습니다. Linux에서는 아직 실제 USB 어댑터로 KikuLink를 테스트하지 않았습니다.
 
-Linux에서는 드라이버를 설치할 필요가 없습니다. BlueCaster는 두 가지 방법으로 어댑터를 사용할 수 있으며, 그중 하나를 자동으로 고릅니다.
+Linux에서는 드라이버를 설치할 필요가 없습니다. KikuLink는 두 가지 방법으로 어댑터를 사용할 수 있으며, 그중 하나를 자동으로 고릅니다.
 
 | | 시스템 드라이버를 통해 | 직접 |
 |:--|:--|:--|
@@ -297,19 +297,19 @@ Linux에서는 드라이버를 설치할 필요가 없습니다. BlueCaster는 �
 | 설정 | 작은 도우미 프로그램 설치 | udev 규칙 설치 |
 | 항상 이 방법을 쓰는 옵션 | `--adapter-way system` | `--adapter-way direct` |
 
-먼저 가장 많은 어댑터에서 작동하는 시스템 드라이버를 사용하세요. 두 방법을 모두 준비하면 BlueCaster는 가능할 때 어댑터를 직접 사용하고, 그렇지 않으면 시스템 드라이버를 사용합니다.
+먼저 가장 많은 어댑터에서 작동하는 시스템 드라이버를 사용하세요. 두 방법을 모두 준비하면 KikuLink는 가능할 때 어댑터를 직접 사용하고, 그렇지 않으면 시스템 드라이버를 사용합니다.
 
 두 방법 모두 아직 LE Audio를 지원하지 않습니다.
 
 {: .warning }
-BlueCaster가 어댑터를 사용하는 동안에는 시스템의 Bluetooth가 그 어댑터를 쓸 수 없습니다. 그 어댑터로 연결된 키보드, 마우스 등의 장치는 연결이 끊어집니다.
+KikuLink가 어댑터를 사용하는 동안에는 시스템의 Bluetooth가 그 어댑터를 쓸 수 없습니다. 그 어댑터로 연결된 키보드, 마우스 등의 장치는 연결이 끊어집니다.
 
 ### 시스템 드라이버 사용 {#linux-system-driver}
 
-1. BlueCaster와 도우미를 빌드합니다.
+1. KikuLink와 도우미를 빌드합니다.
 
    ```bash
-   cargo build --release -p bluecaster-core-exe -p bluecaster-hci-open
+   cargo build --release -p kikulink-core-exe -p bluecaster-hci-open
    ```
 
 2. 도우미를 설치합니다. 스크립트에는 `setcap`이 필요합니다(Debian과 Ubuntu에서는 `libcap2-bin` 패키지, Fedora에서는 `libcap`).
@@ -318,18 +318,18 @@ BlueCaster가 어댑터를 사용하는 동안에는 시스템의 Bluetooth가 �
    sudo sh packaging/linux/install-helper.sh
    ```
 
-3. 헤드폰의 Bluetooth 주소를 지정해 BlueCaster를 시작합니다.
+3. 헤드폰의 Bluetooth 주소를 지정해 KikuLink를 시작합니다.
 
    ```bash
-   target/release/bluecaster-core --cli -d XX:XX:XX:XX:XX:XX
+   target/release/kikulink-core --cli -d XX:XX:XX:XX:XX:XX
    ```
 
    udev 규칙도 설치했다면 `--adapter-way system`을 추가하세요.
 
-- **권한:** 도우미가 BlueCaster 대신 어댑터를 열어 주므로 `sudo` 없이 BlueCaster를 실행할 수 있습니다. 이 컴퓨터의 모든 사용자가 도우미를 쓸 수 있습니다.
-- **업데이트:** BlueCaster를 업데이트한 뒤에는 설치 스크립트를 다시 실행하세요.
-- **어댑터가 사용 중일 때:** BlueCaster가 어댑터가 사용 중이라고 알리면 시스템 설정에서 Bluetooth를 끄고 다시 시도하세요.
-- **어댑터를 시스템에 돌려주기:** BlueCaster를 종료하세요. Bluetooth가 꺼진 채로 있으면 시스템 설정에서 Bluetooth를 켜세요.
+- **권한:** 도우미가 KikuLink 대신 어댑터를 열어 주므로 `sudo` 없이 KikuLink를 실행할 수 있습니다. 이 컴퓨터의 모든 사용자가 도우미를 쓸 수 있습니다.
+- **업데이트:** KikuLink를 업데이트한 뒤에는 설치 스크립트를 다시 실행하세요.
+- **어댑터가 사용 중일 때:** KikuLink가 어댑터가 사용 중이라고 알리면 시스템 설정에서 Bluetooth를 끄고 다시 시도하세요.
+- **어댑터를 시스템에 돌려주기:** KikuLink를 종료하세요. Bluetooth가 꺼진 채로 있으면 시스템 설정에서 Bluetooth를 켜세요.
 
 ### 어댑터 직접 사용 {#linux-direct}
 
@@ -342,13 +342,13 @@ BlueCaster가 어댑터를 사용하는 동안에는 시스템의 Bluetooth가 �
 
 2. 어댑터를 뽑았다가 다시 꽂습니다.
 
-- **어댑터를 시스템에 돌려주기:** BlueCaster를 종료하세요. 그래도 시스템의 Bluetooth가 어댑터를 쓰지 못하면 어댑터를 뽑았다가 다시 꽂으세요.
-- **펌웨어:** BlueCaster는 자체 펌웨어 폴더를 먼저 찾고, 그다음 `/lib/firmware`를 찾습니다. BlueCaster는 압축된 파일(`.zst`, `.xz`)을 읽지 못합니다. 이런 파일은 BlueCaster의 펌웨어 폴더에 압축을 풀어 넣으세요.
+- **어댑터를 시스템에 돌려주기:** KikuLink를 종료하세요. 그래도 시스템의 Bluetooth가 어댑터를 쓰지 못하면 어댑터를 뽑았다가 다시 꽂으세요.
+- **펌웨어:** KikuLink는 자체 펌웨어 폴더를 먼저 찾고, 그다음 `/lib/firmware`를 찾습니다. KikuLink는 압축된 파일(`.zst`, `.xz`)을 읽지 못합니다. 이런 파일은 KikuLink의 펌웨어 폴더에 압축을 풀어 넣으세요.
 - **Realtek 어댑터:** TP-Link UB500 같은 어댑터용 펌웨어 로더는 새로 만든 것이며, 아직 실제 하드웨어에서 테스트하지 않았습니다. [Linux의 Realtek 칩](chip-support#realtek-chips-on-linux)을 참고하세요.
 
 ### 어댑터 선택 {#linux-choose-adapter}
 
-컴퓨터에 어댑터가 여러 개 있으면 `-u`로 하나를 고르세요. BlueCaster가 어댑터를 사용하는 방법을 고르려면 `--adapter-way`를 추가하세요. 두 옵션 모두 `--cli`와 함께 쓸 때도, BlueCaster를 [백그라운드에서 실행](integration#socket)할 때도 작동합니다.
+컴퓨터에 어댑터가 여러 개 있으면 `-u`로 하나를 고르세요. KikuLink가 어댑터를 사용하는 방법을 고르려면 `--adapter-way`를 추가하세요. 두 옵션 모두 `--cli`와 함께 쓸 때도, KikuLink를 [백그라운드에서 실행](integration#socket)할 때도 작동합니다.
 
 | 옵션 | 동작 |
 |:--|:--|
@@ -358,19 +358,19 @@ BlueCaster가 어댑터를 사용하는 동안에는 시스템의 Bluetooth가 �
 | `--adapter-way direct` | 항상 어댑터를 직접 사용 |
 | `--adapter-way system` | 항상 시스템 드라이버를 사용 |
 
-어댑터를 뽑았다면 같은 USB 포트에 다시 꽂으세요. 그러면 `hci` 이름이 바뀌었어도 BlueCaster가 어댑터를 다시 찾습니다.
+어댑터를 뽑았다면 같은 USB 포트에 다시 꽂으세요. 그러면 `hci` 이름이 바뀌었어도 KikuLink가 어댑터를 다시 찾습니다.
 
 ### 보낼 소리 선택 {#linux-sound}
 
-BlueCaster가 소리를 캡처하려면 WirePlumber 세션 관리자를 쓰는 [PipeWire](https://pipewire.org)가 필요합니다. Ubuntu, Fedora, Debian(GNOME)의 최신 데스크톱 에디션은 기본적으로 PipeWire를 사용합니다. PulseAudio를 쓰는 시스템에서는 먼저 PipeWire로 전환하세요.
+KikuLink가 소리를 캡처하려면 WirePlumber 세션 관리자를 쓰는 [PipeWire](https://pipewire.org)가 필요합니다. Ubuntu, Fedora, Debian(GNOME)의 최신 데스크톱 에디션은 기본적으로 PipeWire를 사용합니다. PulseAudio를 쓰는 시스템에서는 먼저 PipeWire로 전환하세요.
 
 | 옵션 | 보내는 소리 | 스피커 |
 |:-----|:------------|:-------|
 | 없음 | 기본 출력 장치의 소리 | 계속 재생됨 |
-| `-m virtual` | 앱이 **BlueCaster** 출력 장치로 재생하는 모든 소리 | 소리 없음 |
+| `-m virtual` | 앱이 **KikuLink** 출력 장치로 재생하는 모든 소리 | 소리 없음 |
 | `-m virtual --audio-device <name>` | PipeWire 노드 이름이 `<name>`인 출력 장치의 소리 | 소리 없음. 스피커 자체의 장치를 선택한 경우는 예외 |
 
-- **소리를 헤드폰으로만 들으려면** `-m virtual`을 사용하세요. BlueCaster가 **BlueCaster**라는 출력 장치를 추가하고, 스트리밍하는 동안 기본 장치로 설정합니다. 스트리밍이 끝나면 BlueCaster가 이전 기본 출력 장치를 복원합니다.
+- **소리를 헤드폰으로만 들으려면** `-m virtual`을 사용하세요. KikuLink가 **KikuLink**라는 출력 장치를 추가하고, 스트리밍하는 동안 기본 장치로 설정합니다. 스트리밍이 끝나면 KikuLink가 이전 기본 출력 장치를 복원합니다.
 - **옵션이 없으면** 스피커에서도 소리가 계속 납니다. 스피커를 음소거해도 헤드폰에서는 소리가 계속 납니다.
-- 스트리밍 중에 기본 출력 장치를 바꾸면 BlueCaster가 새 장치로 전환합니다.
+- 스트리밍 중에 기본 출력 장치를 바꾸면 KikuLink가 새 장치로 전환합니다.
 - Linux에서는 아직 앱 하나만 골라 캡처할 수 없습니다.

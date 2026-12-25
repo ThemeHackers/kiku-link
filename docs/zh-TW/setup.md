@@ -23,7 +23,7 @@ nav_order: 1
 
 KikuLink 會自動為介面卡指派 WinUSB 驅動程式，因此不需要 [Zadig](#zadig)。
 
-## 安裝 KikuLink {#installing-bluecaster}
+## 安裝 KikuLink {#installing-kikulink}
 
 每個 [發行版本](https://github.com/ThemeHackers/kiku-link/releases) 都提供兩種形式，內含的檔案相同。
 
@@ -75,7 +75,7 @@ KikuLink 使用這張介面卡期間，Windows 透過這張介面卡配對的裝
 
 #### 虛擬音訊線 {#virtual-cables}
 
-BlueCaster 會依已安裝的音訊線，為新裝置選擇輸出來源與麥克風用的音訊線（[詳細資訊](usage#microphone-cables)）。
+KikuLink 會依已安裝的音訊線，為新裝置選擇輸出來源與麥克風用的音訊線（[詳細資訊](usage#microphone-cables)）。
 
 | 音訊線 | 建議用途 | 在設定精靈中 |
 |:--|:--|:--|
@@ -104,7 +104,7 @@ config:
     rankSpacing: 60
 ---
 flowchart LR
-    win["Windows 驅動程式<br>介面卡供 Windows 使用"] -->|"準備此介面卡"| usb["WinUSB<br>介面卡供 BlueCaster 使用"]
+    win["Windows 驅動程式<br>介面卡供 Windows 使用"] -->|"準備此介面卡"| usb["WinUSB<br>介面卡供 KikuLink 使用"]
     usb -->|"還原原始驅動程式"| win
 ```
 
@@ -286,9 +286,9 @@ KikuLink 會使用找到的第一張使用 WinUSB 的介面卡。若要使用另
 
 ## Linux（實驗性） {#linux}
 
-目前還沒有 Linux 版的發行檔。您可以 [從原始碼建置](building#linux) BlueCaster 的命令列程式 `bluecaster-core`。BlueCaster 尚未在 Linux 上以實際的 USB 介面卡測試過。
+目前還沒有 Linux 版的發行檔。您可以 [從原始碼建置](building#linux) KikuLink 的命令列程式 `kikulink-core`。KikuLink 尚未在 Linux 上以實際的 USB 介面卡測試過。
 
-在 Linux 上不需要安裝驅動程式。BlueCaster 可以用兩種方式使用介面卡，並會自動選擇其中一種：
+在 Linux 上不需要安裝驅動程式。KikuLink 可以用兩種方式使用介面卡，並會自動選擇其中一種：
 
 | | 透過系統的驅動程式 | 直接使用 |
 |:--|:--|:--|
@@ -297,19 +297,19 @@ KikuLink 會使用找到的第一張使用 WinUSB 的介面卡。若要使用另
 | 準備工作 | 安裝一個小型輔助程式 | 安裝一條 udev 規則 |
 | 一律使用此方式的選項 | `--adapter-way system` | `--adapter-way direct` |
 
-請先使用系統的驅動程式，它支援的介面卡最多。如果兩種方式都已準備好，BlueCaster 會盡可能直接使用介面卡，否則使用系統的驅動程式。
+請先使用系統的驅動程式，它支援的介面卡最多。如果兩種方式都已準備好，KikuLink 會盡可能直接使用介面卡，否則使用系統的驅動程式。
 
 兩種方式目前都不支援 LE Audio。
 
 {: .warning }
-BlueCaster 使用介面卡期間，系統本身的藍牙無法使用這張介面卡。透過這張介面卡連線的鍵盤、滑鼠與其他裝置都會中斷連線。
+KikuLink 使用介面卡期間，系統本身的藍牙無法使用這張介面卡。透過這張介面卡連線的鍵盤、滑鼠與其他裝置都會中斷連線。
 
 ### 透過系統的驅動程式使用 {#linux-system-driver}
 
-1. 建置 BlueCaster 與輔助程式：
+1. 建置 KikuLink 與輔助程式：
 
    ```bash
-   cargo build --release -p bluecaster-core-exe -p bluecaster-hci-open
+   cargo build --release -p kikulink-core-exe -p bluecaster-hci-open
    ```
 
 2. 安裝輔助程式。指令碼需要 `setcap`（在 Debian 與 Ubuntu 上是 `libcap2-bin` 套件，在 Fedora 上是 `libcap`）。
@@ -318,18 +318,18 @@ BlueCaster 使用介面卡期間，系統本身的藍牙無法使用這張介面
    sudo sh packaging/linux/install-helper.sh
    ```
 
-3. 以耳機的藍牙位址啟動 BlueCaster：
+3. 以耳機的藍牙位址啟動 KikuLink：
 
    ```bash
-   target/release/bluecaster-core --cli -d XX:XX:XX:XX:XX:XX
+   target/release/kikulink-core --cli -d XX:XX:XX:XX:XX:XX
    ```
 
    如果您也安裝了 udev 規則，請加上 `--adapter-way system`。
 
-- **權限**：輔助程式會替 BlueCaster 開啟介面卡，因此執行 BlueCaster 時不需要 `sudo`。這部電腦的所有使用者都能使用輔助程式。
-- **更新**：更新 BlueCaster 之後，請再執行一次安裝指令碼。
-- **介面卡使用中**：如果 BlueCaster 回報介面卡正在使用中，請在系統設定中關閉藍牙，然後再試一次。
-- **把介面卡交還給系統**：結束 BlueCaster。如果藍牙仍然關閉，請在系統設定中開啟藍牙。
+- **權限**：輔助程式會替 KikuLink 開啟介面卡，因此執行 KikuLink 時不需要 `sudo`。這部電腦的所有使用者都能使用輔助程式。
+- **更新**：更新 KikuLink 之後，請再執行一次安裝指令碼。
+- **介面卡使用中**：如果 KikuLink 回報介面卡正在使用中，請在系統設定中關閉藍牙，然後再試一次。
+- **把介面卡交還給系統**：結束 KikuLink。如果藍牙仍然關閉，請在系統設定中開啟藍牙。
 
 ### 直接使用介面卡 {#linux-direct}
 
@@ -342,13 +342,13 @@ BlueCaster 使用介面卡期間，系統本身的藍牙無法使用這張介面
 
 2. 拔下介面卡再重新插入。
 
-- **把介面卡交還給系統**：結束 BlueCaster。如果系統的藍牙仍然無法使用介面卡，請拔下介面卡再重新插入。
-- **韌體**：BlueCaster 會先搜尋自己的韌體資料夾，再搜尋 `/lib/firmware`。BlueCaster 無法讀取壓縮檔（`.zst`、`.xz`）。請把這些檔案解壓縮到 BlueCaster 的韌體資料夾。
+- **把介面卡交還給系統**：結束 KikuLink。如果系統的藍牙仍然無法使用介面卡，請拔下介面卡再重新插入。
+- **韌體**：KikuLink 會先搜尋自己的韌體資料夾，再搜尋 `/lib/firmware`。KikuLink 無法讀取壓縮檔（`.zst`、`.xz`）。請把這些檔案解壓縮到 KikuLink 的韌體資料夾。
 - **Realtek 介面卡**：適用於 TP-Link UB500 這類介面卡的韌體載入程式是新寫的，尚未在實際硬體上測試。請參閱 [Linux 上的 Realtek 晶片](chip-support#realtek-chips-on-linux)。
 
 ### 選擇介面卡 {#linux-choose-adapter}
 
-如果電腦有多張介面卡，請用 `-u` 選擇其中一張。若要選擇 BlueCaster 使用介面卡的方式，請加上 `--adapter-way`。這兩個選項可搭配 `--cli` 使用，也可在 BlueCaster [於背景執行](integration#socket) 時使用。
+如果電腦有多張介面卡，請用 `-u` 選擇其中一張。若要選擇 KikuLink 使用介面卡的方式，請加上 `--adapter-way`。這兩個選項可搭配 `--cli` 使用，也可在 KikuLink [於背景執行](integration#socket) 時使用。
 
 | 選項 | 作用 |
 |:--|:--|
@@ -358,19 +358,19 @@ BlueCaster 使用介面卡期間，系統本身的藍牙無法使用這張介面
 | `--adapter-way direct` | 一律直接使用介面卡 |
 | `--adapter-way system` | 一律使用系統的驅動程式 |
 
-如果拔下了介面卡，請插回同一個 USB 連接埠。這樣即使介面卡的 `hci` 名稱變了，BlueCaster 也能再次找到它。
+如果拔下了介面卡，請插回同一個 USB 連接埠。這樣即使介面卡的 `hci` 名稱變了，KikuLink 也能再次找到它。
 
 ### 選擇要傳送的聲音 {#linux-sound}
 
-BlueCaster 需要 [PipeWire](https://pipewire.org) 搭配 WirePlumber 工作階段管理員才能擷取聲音。Ubuntu、Fedora 與 Debian（搭配 GNOME）目前的桌面版預設使用 PipeWire。如果系統使用 PulseAudio，請先切換到 PipeWire。
+KikuLink 需要 [PipeWire](https://pipewire.org) 搭配 WirePlumber 工作階段管理員才能擷取聲音。Ubuntu、Fedora 與 Debian（搭配 GNOME）目前的桌面版預設使用 PipeWire。如果系統使用 PulseAudio，請先切換到 PipeWire。
 
 | 選項 | 傳送的聲音 | 喇叭 |
 |:-------|:------|:--------------|
 | 無 | 預設輸出裝置的聲音 | 繼續播放 |
-| `-m virtual` | 應用程式播放到 **BlueCaster** 輸出裝置的所有聲音 | 沒有聲音 |
+| `-m virtual` | 應用程式播放到 **KikuLink** 輸出裝置的所有聲音 | 沒有聲音 |
 | `-m virtual --audio-device <name>` | PipeWire 節點名稱為 `<name>` 的輸出裝置的聲音 | 沒有聲音，除非您選擇的是喇叭本身的裝置 |
 
-- **如果只想從耳機聽到聲音**，請使用 `-m virtual`。BlueCaster 會新增一個名為 **BlueCaster** 的輸出裝置，並在串流期間將這個裝置設為預設裝置。串流結束後，BlueCaster 會還原先前的預設輸出裝置。
+- **如果只想從耳機聽到聲音**，請使用 `-m virtual`。KikuLink 會新增一個名為 **KikuLink** 的輸出裝置，並在串流期間將這個裝置設為預設裝置。串流結束後，KikuLink 會還原先前的預設輸出裝置。
 - **不加選項時**，喇叭也會繼續播放。即使將喇叭靜音，耳機仍會繼續播放。
-- 如果在串流期間變更預設輸出裝置，BlueCaster 會切換到新的裝置。
-- 在 Linux 上，BlueCaster 目前還無法只擷取單一應用程式。
+- 如果在串流期間變更預設輸出裝置，KikuLink 會切換到新的裝置。
+- 在 Linux 上，KikuLink 目前還無法只擷取單一應用程式。

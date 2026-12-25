@@ -5,7 +5,7 @@
 
 use std::cmp::Ordering;
 
-/// Whether this process is a test instance (BLUECASTER_INSTANCE): it talks
+/// Whether this process is a test instance (KIKULINK_INSTANCE): it talks
 /// to a core of its own, never to the real service
 pub fn test_instance() -> bool {
     !crate::instance_suffix().is_empty()
@@ -20,7 +20,7 @@ pub const SERVICE_NEEDS_UPDATE: &str = "ipc.service_needs_update";
 /// an update (or the service a matching version)
 pub const APP_OLDER_THAN_SERVICE: &str = "ipc.app_older_than_service";
 
-/// The version in a hello name ("bluecaster-ui/3.0.3" -> "3.0.3")
+/// The version in a hello name ("kikulink-ui/3.0.3" -> "3.0.3")
 pub fn client_version(client: &str) -> Option<&str> {
     client.split_once('/').map(|(_, v)| v).filter(|v| !v.is_empty())
 }
@@ -130,8 +130,8 @@ mod tests {
         assert_eq!(version_reject_code(SERVICE_NEEDS_UPDATE), Some(SERVICE_NEEDS_UPDATE));
         assert_eq!(version_reject_code(APP_OLDER_THAN_SERVICE), Some(APP_OLDER_THAN_SERVICE));
         assert_eq!(version_reject_code("expected hello"), None);
-        assert_eq!(client_version("bluecaster-ui/3.0.3"), Some("3.0.3"));
-        assert_eq!(client_version("bluecaster-ui/"), None);
+        assert_eq!(client_version("kikulink-ui/3.0.3"), Some("3.0.3"));
+        assert_eq!(client_version("kikulink-ui/"), None);
         assert_eq!(client_version("encodeck"), None);
     }
 }

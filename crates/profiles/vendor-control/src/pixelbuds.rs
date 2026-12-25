@@ -51,8 +51,8 @@ use super::channel::Place;
 use super::control::{Control, Out, Protocol};
 
 /// Log target: this module's path in the core, where it was before (the
-/// core's verbose logging covers bluecaster_core targets)
-const LOG_TARGET: &str = "bluecaster_core::vendor::pixelbuds";
+/// core's verbose logging covers kikulink_core targets)
+const LOG_TARGET: &str = "kikulink_core::vendor::pixelbuds";
 
 /// The earbuds' own control service
 pub const SERVICE: &str = "25e97ff7-24ce-4c4c-8951-f764a708f7b5";

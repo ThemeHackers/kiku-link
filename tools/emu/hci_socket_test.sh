@@ -13,7 +13,7 @@
 #     A distribution's kernel usually has 9p as a module: run
 #     hci_socket_test.py itself there, as root;
 #   - what hci_socket_test.py needs. Its folders come from the environment:
-#     CARGO_TARGET_DIR, BLUECASTER_EMU_VENV, BUILD_DIR (the decoder's), OUT.
+#     CARGO_TARGET_DIR, KIKULINK_EMU_VENV, BUILD_DIR (the decoder's), OUT.
 #
 # The machine sees this one's files read-only, has no network, and writes
 # to OUT alone. The helper is installed with packaging/linux/install-helper.sh
@@ -22,7 +22,7 @@ set -eu
 repo=$(cd "$(dirname "$0")/../.." && pwd)
 kernel=${KERNEL:-/mnt/c/Program Files/WSL/tools/kernel}
 target=${CARGO_TARGET_DIR:-$repo/target}
-venv=${BLUECASTER_EMU_VENV:-$repo/tools/emu/.venv}
+venv=${KIKULINK_EMU_VENV:-$repo/tools/emu/.venv}
 build=${BUILD_DIR:-$repo/build}
 out=${OUT:-$repo/tools/emu/out/hci-socket}
 port=${BASE_PORT:-9101}
@@ -37,7 +37,7 @@ cp "$kernel" "$work/kernel"
 cat > "$work/init" <<INIT
 #!/bin/bash
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin HOME=/root PYTHONPYCACHEPREFIX=/run/pyc
-export BLUECASTER_EMU_VENV='$venv' CARGO_TARGET_DIR='$target' TMPDIR=/run/t
+export KIKULINK_EMU_VENV='$venv' CARGO_TARGET_DIR='$target' TMPDIR=/run/t
 mount -t proc proc /proc
 mount -t sysfs sys /sys
 mount -t devtmpfs dev /dev 2>/dev/null
@@ -46,7 +46,7 @@ mkdir /run/t /run/out
 mount -t 9p -o trans=virtio,version=9p2000.L out9p /run/out
 ip link set lo up
 run() {
-    "\$BLUECASTER_EMU_VENV/bin/python" '$repo/tools/emu/$script' --build-dir '$build' \\
+    "\$KIKULINK_EMU_VENV/bin/python" '$repo/tools/emu/$script' --build-dir '$build' \\
         --out /run/out --base-port $port "\$@" 2>&1 || echo failed >> /run/out/failed
 }
 run $*

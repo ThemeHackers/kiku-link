@@ -75,7 +75,7 @@ Dispositivos que o Windows pareou por meio deste adaptador, como um teclado ou m
 
 #### Cabos virtuais {#virtual-cables}
 
-O BlueCaster escolhe a fonte de saída e o cabo do microfone de um dispositivo novo de acordo com os cabos instalados ([detalhes](usage#microphone-cables)).
+O KikuLink escolhe a fonte de saída e o cabo do microfone de um dispositivo novo de acordo com os cabos instalados ([detalhes](usage#microphone-cables)).
 
 | Cabo | Recomendado para | No assistente |
 |:--|:--|:--|
@@ -104,7 +104,7 @@ config:
     rankSpacing: 60
 ---
 flowchart LR
-    win["Driver do Windows<br>O adaptador funciona no Windows"] -->|"Configurar este adaptador"| usb["WinUSB<br>O adaptador funciona no BlueCaster"]
+    win["Driver do Windows<br>O adaptador funciona no Windows"] -->|"Configurar este adaptador"| usb["WinUSB<br>O adaptador funciona no KikuLink"]
     usb -->|"Restaurar driver original"| win
 ```
 
@@ -286,9 +286,9 @@ O KikuLink usa o primeiro adaptador com WinUSB que encontra. Para usar outro, cl
 
 ## Linux (experimental) {#linux}
 
-Ainda não há uma versão para Linux. Você pode compilar o `bluecaster-core`, o programa de linha de comando do BlueCaster, [a partir do código-fonte](building#linux). O BlueCaster ainda não foi testado no Linux com adaptadores USB reais.
+Ainda não há uma versão para Linux. Você pode compilar o `kikulink-core`, o programa de linha de comando do KikuLink, [a partir do código-fonte](building#linux). O KikuLink ainda não foi testado no Linux com adaptadores USB reais.
 
-No Linux, você não precisa instalar nenhum driver. O BlueCaster pode usar um adaptador de duas maneiras e escolhe uma delas automaticamente:
+No Linux, você não precisa instalar nenhum driver. O KikuLink pode usar um adaptador de duas maneiras e escolhe uma delas automaticamente:
 
 | | Pelo driver do sistema | Diretamente |
 |:--|:--|:--|
@@ -297,19 +297,19 @@ No Linux, você não precisa instalar nenhum driver. O BlueCaster pode usar um a
 | Preparação | Instalar um pequeno programa auxiliar | Instalar uma regra do udev |
 | Opção para sempre usar esta maneira | `--adapter-way system` | `--adapter-way direct` |
 
-Comece pelo driver do sistema, que funciona com a maioria dos adaptadores. Se você preparar as duas maneiras, o BlueCaster usa o adaptador diretamente quando possível. Caso contrário, ele usa o driver do sistema.
+Comece pelo driver do sistema, que funciona com a maioria dos adaptadores. Se você preparar as duas maneiras, o KikuLink usa o adaptador diretamente quando possível. Caso contrário, ele usa o driver do sistema.
 
 Nenhuma das duas maneiras oferece suporte ao LE Audio por enquanto.
 
 {: .warning }
-Enquanto o BlueCaster usa um adaptador, o Bluetooth do próprio sistema não pode usar esse adaptador. Teclados, mouses e outros dispositivos conectados por esse adaptador são desconectados.
+Enquanto o KikuLink usa um adaptador, o Bluetooth do próprio sistema não pode usar esse adaptador. Teclados, mouses e outros dispositivos conectados por esse adaptador são desconectados.
 
 ### Usar o driver do sistema {#linux-system-driver}
 
-1. Compile o BlueCaster e o programa auxiliar:
+1. Compile o KikuLink e o programa auxiliar:
 
    ```bash
-   cargo build --release -p bluecaster-core-exe -p bluecaster-hci-open
+   cargo build --release -p kikulink-core-exe -p bluecaster-hci-open
    ```
 
 2. Instale o programa auxiliar. O script precisa do `setcap` (pacote `libcap2-bin` no Debian e no Ubuntu, `libcap` no Fedora).
@@ -318,18 +318,18 @@ Enquanto o BlueCaster usa um adaptador, o Bluetooth do próprio sistema não pod
    sudo sh packaging/linux/install-helper.sh
    ```
 
-3. Inicie o BlueCaster com o endereço Bluetooth dos seus fones de ouvido:
+3. Inicie o KikuLink com o endereço Bluetooth dos seus fones de ouvido:
 
    ```bash
-   target/release/bluecaster-core --cli -d XX:XX:XX:XX:XX:XX
+   target/release/kikulink-core --cli -d XX:XX:XX:XX:XX:XX
    ```
 
    Se você também instalou a regra do udev, adicione `--adapter-way system`.
 
-- **Permissão:** O programa auxiliar abre o adaptador para o BlueCaster, então você pode executar o BlueCaster sem `sudo`. Todos os usuários deste computador podem usar o programa auxiliar.
-- **Atualizações:** Execute o script de instalação novamente depois de atualizar o BlueCaster.
-- **Adaptador em uso:** Se o BlueCaster informar que o adaptador está em uso, desative o Bluetooth nas configurações do sistema e tente novamente.
-- **Devolver o adaptador ao sistema:** Feche o BlueCaster. Se o Bluetooth continuar desativado, ative o Bluetooth nas configurações do sistema.
+- **Permissão:** O programa auxiliar abre o adaptador para o KikuLink, então você pode executar o KikuLink sem `sudo`. Todos os usuários deste computador podem usar o programa auxiliar.
+- **Atualizações:** Execute o script de instalação novamente depois de atualizar o KikuLink.
+- **Adaptador em uso:** Se o KikuLink informar que o adaptador está em uso, desative o Bluetooth nas configurações do sistema e tente novamente.
+- **Devolver o adaptador ao sistema:** Feche o KikuLink. Se o Bluetooth continuar desativado, ative o Bluetooth nas configurações do sistema.
 
 ### Usar o adaptador diretamente {#linux-direct}
 
@@ -342,13 +342,13 @@ Enquanto o BlueCaster usa um adaptador, o Bluetooth do próprio sistema não pod
 
 2. Desconecte o adaptador e conecte-o novamente.
 
-- **Devolver o adaptador ao sistema:** Feche o BlueCaster. Se o Bluetooth do sistema ainda não conseguir usar o adaptador, desconecte o adaptador e conecte-o novamente.
-- **Firmware:** O BlueCaster procura primeiro na própria pasta de firmware e depois em `/lib/firmware`. O BlueCaster não consegue ler arquivos compactados (`.zst`, `.xz`). Descompacte esses arquivos na pasta de firmware do BlueCaster.
+- **Devolver o adaptador ao sistema:** Feche o KikuLink. Se o Bluetooth do sistema ainda não conseguir usar o adaptador, desconecte o adaptador e conecte-o novamente.
+- **Firmware:** O KikuLink procura primeiro na própria pasta de firmware e depois em `/lib/firmware`. O KikuLink não consegue ler arquivos compactados (`.zst`, `.xz`). Descompacte esses arquivos na pasta de firmware do KikuLink.
 - **Adaptadores Realtek:** O carregador de firmware para adaptadores como o TP-Link UB500 é novo e ainda não foi testado em hardware real. Consulte [Chips Realtek no Linux](chip-support#realtek-chips-on-linux).
 
 ### Escolher o adaptador {#linux-choose-adapter}
 
-Se o seu computador tiver vários adaptadores, escolha um com `-u`. Para escolher como o BlueCaster usa o adaptador, adicione `--adapter-way`. As duas opções funcionam com `--cli` e quando o BlueCaster [é executado em segundo plano](integration#socket).
+Se o seu computador tiver vários adaptadores, escolha um com `-u`. Para escolher como o KikuLink usa o adaptador, adicione `--adapter-way`. As duas opções funcionam com `--cli` e quando o KikuLink [é executado em segundo plano](integration#socket).
 
 | Opção | Efeito |
 |:--|:--|
@@ -358,19 +358,19 @@ Se o seu computador tiver vários adaptadores, escolha um com `-u`. Para escolhe
 | `--adapter-way direct` | Sempre usa o adaptador diretamente |
 | `--adapter-way system` | Sempre usa o driver do sistema |
 
-Se você desconectar o adaptador, conecte-o novamente à mesma porta USB. O BlueCaster encontra o adaptador de novo, mesmo que o nome `hci` dele tenha mudado.
+Se você desconectar o adaptador, conecte-o novamente à mesma porta USB. O KikuLink encontra o adaptador de novo, mesmo que o nome `hci` dele tenha mudado.
 
 ### Escolher o que enviar {#linux-sound}
 
-Para capturar o som, o BlueCaster precisa do [PipeWire](https://pipewire.org) com o gerenciador de sessão WirePlumber. As edições atuais para desktop do Ubuntu, do Fedora e do Debian (com GNOME) usam o PipeWire por padrão. Em um sistema que usa o PulseAudio, mude primeiro para o PipeWire.
+Para capturar o som, o KikuLink precisa do [PipeWire](https://pipewire.org) com o gerenciador de sessão WirePlumber. As edições atuais para desktop do Ubuntu, do Fedora e do Debian (com GNOME) usam o PipeWire por padrão. Em um sistema que usa o PulseAudio, mude primeiro para o PipeWire.
 
 | Opção | Envia | Seus alto-falantes |
 |:-------|:------|:--------------|
 | Nenhuma | O som do dispositivo de saída padrão | Continuam tocando |
-| `-m virtual` | Tudo o que os aplicativos reproduzem no dispositivo de saída **BlueCaster** | Sem som |
+| `-m virtual` | Tudo o que os aplicativos reproduzem no dispositivo de saída **KikuLink** | Sem som |
 | `-m virtual --audio-device <name>` | O som do dispositivo de saída cujo nó do PipeWire tem esse nome | Sem som, a menos que você escolha o dispositivo dos próprios alto-falantes |
 
-- **Para ouvir o som apenas nos fones de ouvido**, use `-m virtual`. O BlueCaster adiciona um dispositivo de saída chamado **BlueCaster** e o define como padrão durante a transmissão. Quando a transmissão termina, o BlueCaster restaura o dispositivo de saída padrão anterior.
+- **Para ouvir o som apenas nos fones de ouvido**, use `-m virtual`. O KikuLink adiciona um dispositivo de saída chamado **KikuLink** e o define como padrão durante a transmissão. Quando a transmissão termina, o KikuLink restaura o dispositivo de saída padrão anterior.
 - **Sem nenhuma opção**, os alto-falantes também continuam tocando. Se você silenciar os alto-falantes, os fones de ouvido continuam tocando.
-- Se você mudar o dispositivo de saída padrão durante a transmissão, o BlueCaster passa a usar o novo dispositivo.
-- No Linux, o BlueCaster ainda não consegue capturar um único aplicativo.
+- Se você mudar o dispositivo de saída padrão durante a transmissão, o KikuLink passa a usar o novo dispositivo.
+- No Linux, o KikuLink ainda não consegue capturar um único aplicativo.

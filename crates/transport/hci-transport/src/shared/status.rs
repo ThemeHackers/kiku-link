@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 /// The USB IDs of the virtual controller Windows is given over USB/IP: not
-/// an adapter of BlueCaster's own
+/// an adapter of KikuLink's own
 pub const VIRTUAL_CONTROLLER_USB_ID: (u16, u16) = (0x1209, 0xBC03);
 
 /// Where the shared radio is

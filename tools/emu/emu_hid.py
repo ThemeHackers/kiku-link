@@ -181,13 +181,13 @@ def add_hid_service(device, on_output):
 async def main(args):
     link = LocalLink()
     transport = await open_transport(f'tcp-server:127.0.0.1:{args.port}')
-    bluecaster_controller = EmuController(
+    kikulink_controller = EmuController(
         'KikuLink', host_source=transport.source, host_sink=transport.sink, link=link,
         public_address=KIKULINK_ADDRESS)
     hid_controller = EmuController('HID', link=link, public_address=args.address)
     # BR/EDR controllers: with Bumble's default (LE only) BTstack skips its
     # classic setup and never turns page scan on
-    bluecaster_controller.lmp_features = hid_controller.lmp_features = DUAL_MODE_FEATURES
+    kikulink_controller.lmp_features = hid_controller.lmp_features = DUAL_MODE_FEATURES
     host = Host(hid_controller, AsyncPipeSink(hid_controller))
     if args.capture:
         host.snooper = PacketLoggerSnooper(args.capture)
@@ -237,10 +237,10 @@ async def main(args):
     async def initiate():
         # KikuLink's stack is up once it enables page scan
         loop = asyncio.get_running_loop()
-        deadline = loop.time() + args.wait_bluecaster
-        while not bluecaster_controller.classic_scan_enable & 0x02 and loop.time() < deadline:
+        deadline = loop.time() + args.wait_kikulink
+        while not kikulink_controller.classic_scan_enable & 0x02 and loop.time() < deadline:
             await asyncio.sleep(0.1)
-        if not bluecaster_controller.classic_scan_enable & 0x02:
+        if not kikulink_controller.classic_scan_enable & 0x02:
             print('hid: KikuLink is not connectable, paging it anyway', flush=True)
         await asyncio.sleep(args.initiate_delay)
         await device.connect(KIKULINK_ADDRESS, transport=BT_BR_EDR_TRANSPORT)
@@ -276,7 +276,7 @@ if __name__ == '__main__':
                         help='page KikuLink and open the HID channels, as a mouse that wakes up')
     parser.add_argument('--initiate-delay', type=float, default=1.0, metavar='S',
                         help='with --initiate, seconds after KikuLink turned page scan on')
-    parser.add_argument('--wait-bluecaster', type=float, default=30.0, metavar='S',
+    parser.add_argument('--wait-kikulink', type=float, default=30.0, metavar='S',
                         help='with --initiate, how long to wait for KikuLink at most')
     parser.add_argument('--reports', metavar='FILE',
                         help='input reports to send, one per line in hex with the report ID first '

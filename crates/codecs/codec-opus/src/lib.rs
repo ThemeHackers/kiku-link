@@ -11,7 +11,7 @@
 //!
 //! Encoder setup as AOSP a2dp_vendor_opus_encoder.cc, with libopus' default
 //! constrained VBR (Android never changes it), except for the application:
-//! Android asks for OPUS_APPLICATION_AUDIO, BlueCaster for
+//! Android asks for OPUS_APPLICATION_AUDIO, KikuLink for
 //! OPUS_APPLICATION_RESTRICTED_LOWDELAY. At these bit rates both encode
 //! music with CELT alone, so the stream is the same kind and any decoder
 //! plays it; the low-delay application only leaves out the 4 ms the encoder
@@ -34,7 +34,7 @@
 //! OPUS_APPLICATION_AUDIO and libopus' default constrained VBR too, from 96
 //! to 320 kbps; here the quality levels are Android Opus' and the target
 //! is also capped at the bit rate configured (the sink's limit, units of
-//! 1024 bps). PipeWire adapts the bit rate to the send queue; BlueCaster does
+//! 1024 bps). PipeWire adapts the bit rate to the send queue; KikuLink does
 //! not (no ABR).
 //!
 //! This crate is the Opus and Opus 05 encoders and their negotiation, on top of

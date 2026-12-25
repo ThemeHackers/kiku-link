@@ -22,7 +22,7 @@ pub type Key = [u8; 16];
 
 pub const FILE_NAME: &str = "le_audio_csip.txt";
 const FILE_HEADER: &str =
-    "# BlueCaster LE Audio: SIRK of bonded coordinated set members (identity address, type, SIRK, size, rank)\n";
+    "# KikuLink LE Audio: SIRK of bonded coordinated set members (identity address, type, SIRK, size, rank)\n";
 
 /// 32 lowercase hex digits, most significant octet first
 fn key_hex(k: &Key) -> String {
@@ -152,7 +152,7 @@ mod tests {
         let text = format_stored(std::slice::from_ref(&s));
         assert_eq!(
             text,
-            "# BlueCaster LE Audio: SIRK of bonded coordinated set members (identity address, type, SIRK, size, rank)\n\
+            "# KikuLink LE Audio: SIRK of bonded coordinated set members (identity address, type, SIRK, size, rank)\n\
              C0:01:02:03:04:05 1 457d7d0921a1fd22cecd8c86dd72cccd 2 1\n"
         );
         let back: Vec<Stored> = text.lines().filter_map(parse_stored_line).collect();
@@ -189,7 +189,7 @@ mod tests {
 
     #[test]
     fn a_forgotten_member_leaves_the_sirk_file() {
-        let dir = std::env::temp_dir().join(format!("bluecaster-csip-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("kikulink-csip-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let line = |a: u8| Stored {

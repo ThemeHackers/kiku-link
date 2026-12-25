@@ -120,7 +120,7 @@ flowchart TD
     s1["기본 장치"]
     s2["가상 장치"]
     s3["응용 프로그램"]
-    s1 & s2 & s3 --> app["BlueCaster: 소리를 캡처해<br>LDAC, LHDC V5, aptX 등으로 인코딩"]
+    s1 & s2 & s3 --> app["KikuLink: 소리를 캡처해<br>LDAC, LHDC V5, aptX 등으로 인코딩"]
     app -->|WinUSB| ad["USB Bluetooth 어댑터"]
     ad -. Bluetooth .-> hp["헤드폰"]
 ```

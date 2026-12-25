@@ -1,6 +1,6 @@
 """End-to-end test of the headset microphone over a USB adapter that the core opens itself (Linux).
 
-    sudo env BLUECASTER_EMU_VENV=... python tools/emu/usb_voice_test.py [case ...]
+    sudo env KIKULINK_EMU_VENV=... python tools/emu/usb_voice_test.py [case ...]
 
 The kernel gets a virtual USB Bluetooth adapter with a voice interface (emu_usbip.py), with emu_sink.py's
 controller and headset behind it. The core takes the adapter through usbfs, from the system's own driver
@@ -69,7 +69,7 @@ def main():
     release = os.path.join(os.environ.get('CARGO_TARGET_DIR', os.path.join(run_test.REPO, 'target')), 'release')
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('cases', nargs='*', metavar='case', help=f'default: all of {", ".join(CASES)}')
-    parser.add_argument('--bluecaster', default=os.path.join(release, 'bluecaster-core'))
+    parser.add_argument('--kikulink', default=os.path.join(release, 'kikulink-core'))
     parser.add_argument('--build-dir', default=os.path.join(run_test.REPO, 'build'))
     parser.add_argument('--out', default=os.path.join(run_test.HERE, 'out', 'usb-voice'))
     parser.add_argument('--duration', type=int, default=6)

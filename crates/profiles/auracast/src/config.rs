@@ -2,9 +2,9 @@
 
 use le_audio::broadcast::{self, BroadcastConfig, BroadcastLatency, BroadcastLayout};
 
-/// The log target this code had in bluecaster-core's le_stream.rs, which
+/// The log target this code had in kikulink-core's le_stream.rs, which
 /// log filters match on
-const LOG_TARGET: &str = "bluecaster_core::le_stream";
+const LOG_TARGET: &str = "kikulink_core::le_stream";
 
 /// What a broadcast was asked for (`stream.start_broadcast`, `--auracast`)
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -79,7 +79,7 @@ pub fn broadcast_config(preset: Option<&str>, b: &LeBroadcast) -> Result<Broadca
 /// receivers and phone assistants that know it find it again after a
 /// restart; another PC broadcasting the same name gets another
 pub fn broadcast_id_of(computer: &str, name: &str, code: &str, layout: broadcast::BroadcastLayout) -> u32 {
-    broadcast::stable_broadcast_id(&format!("BlueCaster\0{computer}\0{name}\0{code}\0{}", layout.as_str()))
+    broadcast::stable_broadcast_id(&format!("KikuLink\0{computer}\0{name}\0{code}\0{}", layout.as_str()))
 }
 
 #[cfg(test)]

@@ -1,8 +1,8 @@
-//! Application capture helpers where BlueCaster cannot capture an app yet.
+//! Application capture helpers where KikuLink cannot capture an app yet.
 
 use crate::audio_app::AudioApp;
 
-/// Whether BlueCaster can capture a single application here
+/// Whether KikuLink can capture a single application here
 pub fn app_capture_supported() -> bool {
     false
 }

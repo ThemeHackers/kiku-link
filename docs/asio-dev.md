@@ -1,14 +1,14 @@
 ---
-title: BlueCaster and ASIO (developer note)
+title: KikuLink and ASIO (developer note)
 layout: default
 nav_exclude: true
 english_only: true
 ---
 
-# BlueCaster and ASIO (developer note)
+# KikuLink and ASIO (developer note)
 
 ASIO is an audio interface that music programs use instead of Windows' own. This
-note looks at whether BlueCaster should offer an ASIO driver.
+note looks at whether KikuLink should offer an ASIO driver.
 
 Status: **an investigation. There is no ASIO code**, and we did not read
 Steinberg's headers or samples for it, only the licence, the README and the
@@ -16,7 +16,7 @@ usage guidelines.
 
 ## Recommendation
 
-**Build an ASIO driver that hands the audio straight to BlueCaster**, without
+**Build an ASIO driver that hands the audio straight to KikuLink**, without
 the kernel driver (design A below). It needs no signature from Microsoft, so
 it can reach users first. It is also the shortest path to the headphones.
 
@@ -71,11 +71,11 @@ This is not legal advice.
 
 **Our reading:**
 
-- BlueCaster is under MIT or Apache-2.0. SDK code cannot go into it on these
+- KikuLink is under MIT or Apache-2.0. SDK code cannot go into it on these
   terms.
 - **A separate DLL under GPLv3 looks like the cleanest way.** It would have its
-  own source folder and licence file, and talk to BlueCaster through shared
-  memory only. BlueCaster itself would keep its licence. Whether shared memory
+  own source folder and licence file, and talk to KikuLink through shared
+  memory only. KikuLink itself would keep its licence. Whether shared memory
   is enough separation is a legal question.
 - Steinberg's own licence would also work, but somebody has to sign it. Other
   people could then not build the DLL without signing it themselves.
@@ -88,17 +88,17 @@ This is not legal advice.
 ```mermaid
 flowchart LR
     host["Music program"] --> dll["ASIO driver<br>(DLL in the program)"]
-    dll -->|"A: shared memory<br>and events"| core["BlueCaster"]
+    dll -->|"A: shared memory<br>and events"| core["KikuLink"]
     dll -->|"B: private device"| cable["Cable<br>(kernel driver)"]
     cable --> core
     core --> phones["Bluetooth<br>headphones"]
 ```
 
-| | A: straight to BlueCaster | B: on top of the cable |
+| | A: straight to KikuLink | B: on top of the cable |
 |---|---|---|
 | Needs Microsoft's signature | No | Yes, for the cable |
-| Works without BlueCaster | No | Yes, as an ASIO end of a cable |
-| Clock | BlueCaster, at the pace of the headphones | The cable's |
+| Works without KikuLink | No | Yes, as an ASIO end of a cable |
+| Clock | KikuLink, at the pace of the headphones | The cable's |
 | Resampling | None | None, once the cable's rate can be corrected |
 | Extra delay | One thread wake-up | A few packet copies more |
 | Other programs hear it | No | Yes, through the cable's microphone |
@@ -108,13 +108,13 @@ later for people who want to connect a music program with OBS.
 
 ### How A would work
 
-- BlueCaster creates the shared memory and two events: "buffer wanted" and
+- KikuLink creates the shared memory and two events: "buffer wanted" and
   "buffer ready". The DLL opens them, checks a version number and tells
-  BlueCaster its format.
-- BlueCaster asks for the next buffer when the encoder needs it, so the music
+  KikuLink its format.
+- KikuLink asks for the next buffer when the encoder needs it, so the music
   program runs exactly as fast as the headphones.
-- **If BlueCaster closes or hangs**, the DLL continues on a timer, so that the
-  music program does not freeze. When BlueCaster returns, it sets the pace again.
+- **If KikuLink closes or hangs**, the DLL continues on a timer, so that the
+  music program does not freeze. When KikuLink returns, it sets the pace again.
 - **Access:** the memory belongs to the signed-in user. Programs in a sandbox or
   started as administrator need extra checks.
 
@@ -128,7 +128,7 @@ instrument live over Bluetooth will still feel late.
 
 ### Several programs, 32-bit and ARM64
 
-- **Several programs:** each one loads the DLL into its own process. BlueCaster would
+- **Several programs:** each one loads the DLL into its own process. KikuLink would
   accept one at first and tell the others that the device is busy. Mixing can
   follow.
 - **32-bit programs** need a 32-bit DLL with its own registry entry. Both can use
@@ -140,9 +140,9 @@ instrument live over Bluetooth will still feel late.
 ## Stages
 
 1. **Decide the licence** (question 1 below). No code before that.
-2. **The shared memory** between BlueCaster and a test program, without ASIO.
+2. **The shared memory** between KikuLink and a test program, without ASIO.
    Proves the clock, the delay and what happens when either side disappears.
-   This part is BlueCaster's own code and licence.
+   This part is KikuLink's own code and licence.
 3. **The DLL for x64**, one program, stereo, in developer mode. Test it with at
    least two music programs.
 4. **ARM64 and 32-bit**, more programs at once, and the headset microphone as an

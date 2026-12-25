@@ -54,7 +54,7 @@ fn blocked(switches: &Path, id: &str) -> bool {
 }
 
 /// Whether a program made the controller, through the kernel's virtual HCI
-/// device: it belongs to no device of this computer. BlueCaster makes one for
+/// device: it belongs to no device of this computer. KikuLink makes one for
 /// the system while it shares its adapter, and must never take it.
 fn is_virtual(root: &Path, id: &str) -> bool {
     fs::canonicalize(root.join(id)).is_ok_and(|p| p.ends_with(Path::new("devices/virtual/bluetooth").join(id)))
@@ -110,7 +110,7 @@ mod tests {
 
     #[test]
     fn controllers_name_their_usb_adapter_and_their_switch() {
-        let sys = Sys(std::env::temp_dir().join(format!("bluecaster-hci-{}", std::process::id())));
+        let sys = Sys(std::env::temp_dir().join(format!("kikulink-hci-{}", std::process::id())));
         let _ = fs::remove_dir_all(&sys.0);
         assert!(sys.found().is_empty());
         sys.files("devices/usb1/1-4/1-4.2", &[("idVendor", "0bda"), ("idProduct", "8771"), ("serial", "SECRET42")]);
@@ -119,7 +119,7 @@ mod tests {
         sys.controller("hci10", "usb1/1-4/1-4.2/1-4.2:1.0");
         sys.controller("hci2", "serial0/serial0-0");
         sys.files("class/hci3", &[]);
-        // One that a program made, BlueCaster for one
+        // One that a program made, KikuLink for one
         sys.files("devices/virtual/bluetooth/hci4", &[]);
         symlink(sys.0.join("devices/virtual/bluetooth/hci4"), sys.0.join("class/hci4")).unwrap();
         // A connection of hci10's

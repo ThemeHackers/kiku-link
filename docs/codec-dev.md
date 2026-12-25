@@ -52,15 +52,15 @@ encoder = ["dep:<name>-sys"]
 ```
 
 The negotiation is always built. The encoder is built only with the feature.
-Without the encoder, BlueCaster still recognizes the codec in a device's offer.
+Without the encoder, KikuLink still recognizes the codec in a device's offer.
 
 ### Negotiation: `a2dp.rs`
 
 This file reads and writes the codec's Codec Information. It contains:
 
-- the endpoint BlueCaster registers (`local_endpoint`)
+- the endpoint KikuLink registers (`local_endpoint`)
 - what an offer lists: sample rates, bit depths and the maximum bit rate (`listed`)
-- whether BlueCaster can use an offer (`accept`)
+- whether KikuLink can use an offer (`accept`)
 - the sample rate for a stream (`pick_rate`)
 - the configuration to send (`configure`)
 
@@ -223,8 +223,8 @@ First add an offer of the new codec to `negotiation_golden.rs`, and the codec's 
 ```powershell
 $env:UPDATE_GOLDEN = 1
 cargo test -p codec --test negotiation_golden
-cargo test -p bluecaster-core golden
-cargo test -p bluecaster-core the_uis_copy_is_the_same
+cargo test -p kikulink-core golden
+cargo test -p kikulink-core the_uis_copy_is_the_same
 Remove-Item Env:UPDATE_GOLDEN
 ```
 

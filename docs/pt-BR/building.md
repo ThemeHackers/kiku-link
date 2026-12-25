@@ -66,11 +66,11 @@ cargo build --release -p kikulink-core-exe -p kikulink-driver -p kikulink-ui
 
 ## Compilar no Linux {#linux}
 
-No Linux, você pode compilar o programa de linha de comando, `bluecaster-core`, e o programa auxiliar dele, `bluecaster-hci-open`. Não há janela. No Ubuntu 24.04 ou no Debian, instale os pacotes necessários e depois compile:
+No Linux, você pode compilar o programa de linha de comando, `kikulink-core`, e o programa auxiliar dele, `bluecaster-hci-open`. Não há janela. No Ubuntu 24.04 ou no Debian, instale os pacotes necessários e depois compile:
 
 ```bash
 sudo apt install build-essential cmake pkg-config libpipewire-0.3-dev libclang-dev
-cargo build --release -p bluecaster-core-exe -p bluecaster-hci-open
+cargo build --release -p kikulink-core-exe -p bluecaster-hci-open
 ```
 
 Os testes que capturam som também precisam dos pacotes `pipewire`, `pipewire-bin` e `wireplumber`. Os testes são executados em uma sessão própria do PipeWire, separada da sessão da sua área de trabalho:
@@ -79,7 +79,7 @@ Os testes que capturam som também precisam dos pacotes `pipewire`, `pipewire-bi
 python3 tools/emu/pipewire_session.py cargo test -p audio-capture --test pipewire -- --test-threads 1
 ```
 
-Inicie o programa com `target/release/bluecaster-core --cli`. O [guia de instalação](setup#linux) explica como configurar o acesso ao adaptador e escolher o que enviar.
+Inicie o programa com `target/release/kikulink-core --cli`. O [guia de instalação](setup#linux) explica como configurar o acesso ao adaptador e escolher o que enviar.
 
 ## Se você já clonou sem `--recursive` {#if-you-already-cloned-without---recursive}
 
@@ -97,7 +97,7 @@ KikuLink/
 ├── app/
 │   ├── src/
 │   │   ├── core/           kikulink-core.exe: núcleo residente, área de notificação, servidor IPC, --cli
-│   │   ├── ui/             bluecaster.exe: a janela principal e a janela da área de notificação (GPUI)
+│   │   ├── ui/             kikulink.exe: a janela principal e a janela da área de notificação (GPUI)
 │   │   ├── driver/         kikulink-driver.exe: atribuir / restaurar o WinUSB (privilégios elevados)
 │   │   └── hci-open/       bluecaster-hci-open: assume um controlador Bluetooth do kernel (Linux)
 │   ├── lang/               Localização (en.json é o original; tools/check_lang.py verifica os demais)
@@ -111,11 +111,11 @@ KikuLink/
 │   ├── stack/              bt-api, bt-config, bt-store, bt-host, btstack-sys, bt-stack-host, bt-stack, bt-engine, bt-proto
 │   ├── transport/          bt-hci, bt-chips, hci-transport, driver-proto, driver-logic, driver-info, hci-open-proto, hci-socket-sys
 │   ├── platform/           win-sys, mac-sys, os-api, os-host, ipc, service-trust, session-host, extern-version
-│   ├── app/                core (bluecaster-core), ui-model e ui-host (a lógica da janela)
+│   ├── app/                core (kikulink-core), ui-model e ui-host (a lógica da janela)
 │   └── vendored/           nusb, gpui-pre-windows, accesskit-windows (crates de terceiros com alterações)
 ├── Cargo.toml              Workspace do Cargo
-├── drivers/                Drivers para Windows próprios do BlueCaster, em desenvolvimento, cada um em um workspace separado
-│   ├── bluecaster-usb/     Driver USB para o adaptador Bluetooth
+├── drivers/                Drivers para Windows próprios do KikuLink, em desenvolvimento, cada um em um workspace separado
+│   ├── kikulink-usb/     Driver USB para o adaptador Bluetooth
 │   └── bluecaster-audio/   Cabo de áudio virtual
 ├── installer/              Script de lançamento, script do Inno Setup, notas do atualizador (installer/README.md)
 ├── packaging/              Linux: regra do udev e scripts para o acesso ao adaptador
@@ -132,7 +132,7 @@ KikuLink/
 └── tools/
     ├── a2dp_decode/        kikulink_decode: verifica / decodifica o fluxo de mídia de uma captura HCI (.pklg)
     ├── emu/                Teste de ponta a ponta com um receptor Bluetooth virtual (Python)
-    ├── linux_sink/         bluecaster_sink: receptor A2DP de medição no Linux (Python, Bumble)
+    ├── linux_sink/         kikulink_sink: receptor A2DP de medição no Linux (Python, Bumble)
     ├── nrf5340-hci/        Firmware que transforma um nRF5340 DK em um adaptador para Auracast
     ├── sign-update/        Assina o instalador para as atualizações no aplicativo
     ├── ui-shot/            Faz capturas das telas da janela
@@ -203,8 +203,8 @@ flowchart LR
         c1["Controlador virtual 1"] <-->|"conexão no<br>mesmo processo"| c2["Controlador virtual 2"]
         c2 <--> sink["Receptor A2DP"]
     end
-    core["bluecaster-core.exe<br>--cli"] <-->|"H4 over TCP<br>(127.0.0.1)"| c1
-    core -->|"bluecaster.pklg"| dec["bluecaster_decode"]
+    core["kikulink-core.exe<br>--cli"] <-->|"H4 over TCP<br>(127.0.0.1)"| c1
+    core -->|"kikulink.pklg"| dec["kikulink_decode"]
     sink -->|"sink.pklg"| dec
 ```
 
@@ -235,7 +235,7 @@ Um codec é aprovado quando todas estas condições são atendidas:
 | `--le-audio [case ...]` | Executar os casos de LE Audio em vez dos codecs (padrão: todos) |
 | `--auracast [case ...]` | Executar os casos de Auracast em vez dos codecs (padrão: todos) |
 | `--scan [case ...]` | Executar os casos de busca de dispositivos em vez dos codecs (`eir`, `name-request`, `le-audio`) |
-| `--sink [case ...]` | Executar os casos da ferramenta de receptor A2DP em vez dos codecs: um celular simulado reproduz a transmissão de cada codec para o BlueCaster. Há também casos de volume, de transmissão simultânea para fones e de BlueCaster para BlueCaster |
+| `--sink [case ...]` | Executar os casos da ferramenta de receptor A2DP em vez dos codecs: um celular simulado reproduz a transmissão de cada codec para o KikuLink. Há também casos de volume, de transmissão simultânea para fones e de KikuLink para KikuLink |
 | `--link [case ...]` | Executar os casos de conexão em vez dos codecs (desconexões, reconexões, conexões abertas pelo dispositivo; `-h` lista todos) |
 | `--voice [case ...]` | Executar os casos do microfone do headset em vez dos codecs (HFP) |
 | `--le-pairing [case ...]` | Executar os casos que pareiam um mesmo dispositivo via LE e Classic em vez dos codecs |

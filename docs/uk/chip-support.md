@@ -24,16 +24,16 @@ KikuLink керує Bluetooth-адаптером напряму (WinUSB). Том
 
 ### Мікросхеми Realtek у Linux {#realtek-chips-on-linux}
 
-У Linux BlueCaster завантажує мікропрограму Realtek іншим завантажувачем (`realtek_common` у `bt-chips`). На справжньому адаптері цей завантажувач ще не перевіряли.
+У Linux KikuLink завантажує мікропрограму Realtek іншим завантажувачем (`realtek_common` у `bt-chips`). На справжньому адаптері цей завантажувач ще не перевіряли.
 
 | | Мікросхеми Realtek |
 |:--|:--|
 | Завантажувач є | RTL8723B, RTL8723D, RTL8761A, RTL8761B, RTL8821A, RTL8821C, RTL8822B, RTL8822C, RTL8851B, RTL8852A, RTL8852B, RTL8852BT, RTL8852C, RTL8922A |
 | Ще без завантажувача | RTL8723A, RTL8723F, RTL8725A, RTL8821D, RTL8822E, RTL8851A, RTL8922D |
 
-Більшість дистрибутивів містить файли мікропрограми в `/lib/firmware/rtl_bt`. Якщо у вашому дистрибутиві їх немає, скопіюйте файли з папки `rtl_bt/` пакета linux-firmware до `~/.config/bluecaster/firmware`. Адаптеру TP-Link UB500 потрібні `rtl8761bu_fw.bin` і `rtl8761bu_config.bin`.
+Більшість дистрибутивів містить файли мікропрограми в `/lib/firmware/rtl_bt`. Якщо у вашому дистрибутиві їх немає, скопіюйте файли з папки `rtl_bt/` пакета linux-firmware до `~/.config/kikulink/firmware`. Адаптеру TP-Link UB500 потрібні `rtl8761bu_fw.bin` і `rtl8761bu_config.bin`.
 
-Якщо назва файлу закінчується на `.zst` або `.xz`, розпакуйте файл у `~/.config/bluecaster/firmware`.
+Якщо назва файлу закінчується на `.zst` або `.xz`, розпакуйте файл у `~/.config/kikulink/firmware`.
 
 ### Додавання завантажувача {#adding-a-loader}
 
@@ -57,7 +57,7 @@ KikuLink керує Bluetooth-адаптером напряму (WinUSB). Том
 - KikuLink 3.0 або новіший (для кроків нижче достатньо самої програми)
 - Щоб написати завантажувач: середовище збирання, як описано в розділі [Збирання](building), а також [USBPcap](https://desowin.org/usbpcap/) з [Wireshark](https://www.wireshark.org/), щоб записати, що робить власний драйвер Windows
 
-## Крок 1: Передайте адаптер KikuLink {#step-1-give-the-adapter-to-bluecaster}
+## Крок 1: Передайте адаптер KikuLink {#step-1-give-the-adapter-to-kikulink}
 
 1. **Параметри > Додатково > Режим розробника**: увімкнено
 2. **Адаптери**: на картці адаптера натисніть **Замінити драйвером WinUSB** (Windows попросить дозвіл адміністратора). Для мікросхеми, яку KikuLink ще не може використовувати, ця кнопка доступна лише в режимі розробника.
@@ -69,7 +69,7 @@ KikuLink керує Bluetooth-адаптером напряму (WinUSB). Том
 ## Крок 2: Зчитайте, що повідомляє мікросхема (опитування мікросхеми) {#step-2-read-what-the-chip-says-chip-probe}
 
 1. У розділі **Мікропрограма** на картці адаптера натисніть **Зчитати дані мікросхеми**. Поки триває опитування, стек Bluetooth ненадовго зупиняється.
-2. Провідник відкриває звіт: `probe-<date>_<time>.json` у `logs\probe\` у папці параметрів (`%APPDATA%\BlueCaster`). Зберігаються 10 найновіших звітів.
+2. Провідник відкриває звіт: `probe-<date>_<time>.json` у `logs\probe\` у папці параметрів (`%APPDATA%\KikuLink`). Зберігаються 10 найновіших звітів.
 
 ### Що зчитує опитування {#what-the-probe-reads}
 
@@ -342,7 +342,7 @@ cargo test -p bt-chips
 
 ## Крок 6: Підключіть його до програми {#step-6-hook-it-into-the-app}
 
-Нижче наведено файли, які треба змінити, щоб додати інші мікросхеми виробника, якого BlueCaster уже знає (MediaTek, Qualcomm), або нового виробника.
+Нижче наведено файли, які треба змінити, щоб додати інші мікросхеми виробника, якого KikuLink уже знає (MediaTek, Qualcomm), або нового виробника.
 
 - Для нового виробника компілятор сам укаже на вирази `match`, яким потрібен його варіант.
 - Усе інше допоможе знайти лише цей список.
@@ -450,7 +450,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 python tools/check_lang.py
 ```
 
-`pwsh ./build.ps1 -Test` збирає BlueCaster і запускає всі ці перевірки.
+`pwsh ./build.ps1 -Test` збирає KikuLink і запускає всі ці перевірки.
 
 - Clippy перевіряє й назви: варіант `State` з назвою `PatchState` не проходить `enum_variant_names`; назвіть його `Patch`.
 - `check_lang.py` може повідомити «long hints left», які були ще до вашої зміни. Виправляти потрібно лише помилки й відсутні ключі.

@@ -15,7 +15,7 @@ available: boolean,
  */
 folder: boolean, 
 /**
- * That folder is the system's own, not BlueCaster's (Linux)
+ * That folder is the system's own, not KikuLink's (Linux)
  */
 system: boolean, 
 /**

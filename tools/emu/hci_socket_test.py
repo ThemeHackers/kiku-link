@@ -1,7 +1,7 @@
-"""End-to-end test of an adapter used through the system's driver (Linux): with `bluecaster-core --cli
+"""End-to-end test of an adapter used through the system's driver (Linux): with `kikulink-core --cli
 --hci-socket`, and by the core that keeps running, which finds the adapter and the way to it by itself.
 
-    sudo env BLUECASTER_EMU_VENV=... python tools/emu/hci_socket_test.py [case ...]
+    sudo env KIKULINK_EMU_VENV=... python tools/emu/hci_socket_test.py [case ...]
 
 The kernel gets a virtual USB Bluetooth adapter (emu_usbip.py) with emu_sink.py's controller behind it.
 The real core opens it with the real helper, as a user without rights, and streams the test tone to the
@@ -11,7 +11,7 @@ It needs:
   - Linux and root (to plug in the adapter, set the helper's capability and turn the controller on);
   - the kernel modules bluetooth, btusb and vhci-hcd (Ubuntu: package linux-modules-extra-$(uname -r));
   - setcap (package libcap2-bin) and a temporary folder that is not mounted nosuid (TMPDIR);
-  - release builds of bluecaster-core and bluecaster-hci-open, and what run_test.py needs: the virtual
+  - release builds of kikulink-core and bluecaster-hci-open, and what run_test.py needs: the virtual
     environment (setup_env.py) and the decoder tool.
 hci_socket_test.sh runs it in a virtual machine, for a system without these modules' devices (WSL) or
 to leave the computer's own Bluetooth alone.
@@ -37,7 +37,7 @@ import run_test
 from emu_usbip import CLASS_DIR, UsbAdapter
 
 HELPER = 'bluecaster-hci-open'
-INSTALLED = ['/usr/libexec/bluecaster', '/usr/local/libexec/bluecaster']
+INSTALLED = ['/usr/libexec/kikulink', '/usr/local/libexec/kikulink']
 NOBODY = 65534
 INSTANCE = 'hci-test'
 # The calls Bluetooth tools turn a controller on with, and take it with
@@ -45,10 +45,10 @@ HCI_DEVICE_UP, HCI_DEVICE_DOWN = 0x400448C9, 0x400448CA
 AF_BLUETOOTH, HCI, USER_CHANNEL = 31, 1, 1
 
 TEXT = {
-    'permission': 'BlueCaster needs permission to use the Bluetooth adapter.',
+    'permission': 'KikuLink needs permission to use the Bluetooth adapter.',
     'busy': 'The Bluetooth adapter is in use. Turn off Bluetooth in your system settings',
     'blocked': 'Bluetooth is turned off. Turn off airplane mode or turn on Bluetooth',
-    'helper': "BlueCaster's helper program is missing or out of date.",
+    'helper': "KikuLink's helper program is missing or out of date.",
     'none': 'No Bluetooth adapter found.',
 }
 
@@ -89,9 +89,9 @@ class Bench:
         shutil.rmtree(self.out, ignore_errors=True)
         os.makedirs(self.out)
         # The core's user must reach it, and write its files
-        self.temp = tempfile.mkdtemp(prefix='bluecaster-hci-')
+        self.temp = tempfile.mkdtemp(prefix='kikulink-hci-')
         os.chmod(self.temp, 0o755)
-        self.core = shutil.copy(args.bluecaster, self.temp)
+        self.core = shutil.copy(args.kikulink, self.temp)
         if helper:
             copy = shutil.copy(args.helper, self.temp)
             if helper == 'capability':
@@ -133,11 +133,11 @@ class Bench:
         if not ok:
             self.failures.append(text)
 
-    def start(self, run='bluecaster', name=None, duration=None):
+    def start(self, run='kikulink', name=None, duration=None):
         """The core, as a user without rights; its output is <run>.log"""
         self.log_path = os.path.join(self.user_dir, f'{run}.log')
         env = {'PATH': '/usr/bin:/bin', 'HOME': self.user_dir, 'LANG': 'C.UTF-8',
-               'BLUECASTER_CONFIG_DIR': os.path.join(self.user_dir, 'config')}
+               'KIKULINK_CONFIG_DIR': os.path.join(self.user_dir, 'config')}
         command = [self.core, '--cli', '--hci-socket', name or self.name, '-d', run_test.SINK_ADDRESS, '-c', 'sbc',
                    '--test-tone', '--duration', str(duration or self.args.duration), '--hci-capture-keep', 'audio',
                    '--hci-capture', os.path.join(self.user_dir, f'{run}.pklg')]
@@ -159,8 +159,8 @@ class Bench:
 
     def as_user(self):
         config = os.path.join(self.user_dir, 'config')
-        env = {'PATH': '/usr/bin:/bin', 'HOME': self.user_dir, 'LANG': 'C.UTF-8', 'BLUECASTER_CONFIG_DIR': config,
-               'BLUECASTER_INSTANCE': INSTANCE}
+        env = {'PATH': '/usr/bin:/bin', 'HOME': self.user_dir, 'LANG': 'C.UTF-8', 'KIKULINK_CONFIG_DIR': config,
+               'KIKULINK_INSTANCE': INSTANCE}
         self.log_path = os.path.join(self.user_dir, 'resident.log')
         return {'env': env, 'cwd': self.user_dir, 'user': NOBODY, 'group': NOBODY, 'extra_groups': []}
 
@@ -250,10 +250,10 @@ class Bench:
         shown = next((line.strip() for line in log.splitlines() if TEXT[text] in line), None)
         self.notes.append(f'exit {rc} after {time.time() - began:.1f} s: {shown}')
 
-    def streams(self, run='bluecaster'):
+    def streams(self, run='kikulink'):
         """A core that must stream to its end"""
         rc = self.end(self.start(run), self.args.duration + 60)
-        self.check(rc == 0, f'BlueCaster exited with {rc} (see {run}.log)')
+        self.check(rc == 0, f'KikuLink exited with {rc} (see {run}.log)')
         self.check("opened through the system's driver" in self.log(), 'not opened through the driver')
 
     def comes_back(self):
@@ -283,7 +283,7 @@ class Bench:
         """Both captures, as run_test.py's sbc case"""
         self.close()
         reports = {}
-        for side, capture, extra in (('sent', 'bluecaster.pklg', []), ('received', 'sink.pklg', ['--received'])):
+        for side, capture, extra in (('sent', 'kikulink.pklg', []), ('received', 'sink.pklg', ['--received'])):
             text = subprocess.run([self.args.decoder, os.path.join(self.out, capture), '-o',
                                    os.path.join(self.out, side)] + extra, capture_output=True, text=True,
                                   encoding='utf-8', errors='replace').stdout
@@ -592,7 +592,7 @@ def main():
     release = os.path.join(os.environ.get('CARGO_TARGET_DIR', os.path.join(run_test.REPO, 'target')), 'release')
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('cases', nargs='*', metavar='case', help=f'default: all of {", ".join(CASES)}')
-    parser.add_argument('--bluecaster', default=os.path.join(release, 'bluecaster-core'))
+    parser.add_argument('--kikulink', default=os.path.join(release, 'kikulink-core'))
     parser.add_argument('--helper', default=os.path.join(release, HELPER))
     parser.add_argument('--build-dir', default=os.path.join(run_test.REPO, 'build'))
     parser.add_argument('--decoder', help='default: the one of --build-dir')
@@ -610,7 +610,7 @@ def main():
         subprocess.run(['modprobe', module], check=False)
     if not os.path.exists('/sys/devices/platform/vhci_hcd.0/attach'):
         sys.exit('The kernel has no virtual USB port (module vhci-hcd)')
-    for path in (args.bluecaster, args.helper, args.decoder):
+    for path in (args.kikulink, args.helper, args.decoder):
         if not os.path.exists(path):
             sys.exit(f'{path} is missing')
 

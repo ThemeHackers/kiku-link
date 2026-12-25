@@ -581,7 +581,7 @@ mod tests {
         let r = replies.clone();
         m.reply_later = Arc::new(move |con, op, result| r.lock().unwrap().push((con, op, result)));
         let mut server = GattServer::default();
-        server.build_base("BlueCaster");
+        server.build_base("KikuLink");
         m.add_gatt_services(&mut server.builder(2));
         server.start();
         m.backend.start(Box::new(|| {}));

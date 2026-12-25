@@ -1695,7 +1695,7 @@ impl Inner {
             crate::adapter_way::resolve(&mut named);
             usb.instance_id = named.instance_id.clone();
         }
-        // An adapter another part of BlueCaster has, as adapter::configure
+        // An adapter another part of KikuLink has, as adapter::configure
         // leaves it out
         let mut asked = usb.clone();
         asked.excluded.extend(registry().of_others(Role::MainStack).into_iter().map(|(_, id)| id));
@@ -1786,7 +1786,7 @@ impl Inner {
         // away: opening it resets its USB pipes, which can be enough
         let attempts = 2;
         let mut last = InitFailure::Failed;
-        // After those, an adapter on BlueCaster's own driver is started once
+        // After those, an adapter on KikuLink's own driver is started once
         // more when a reset of its USB port brought it back
         let mut port_reset = false;
         let le_on = self.le_wanted();
@@ -3009,7 +3009,7 @@ enum NextAttempt {
     /// The adapter is opened once more as it is
     OpenAgain,
     /// Once more if a reset of its USB port brings it back
-    /// (crate::port_cycle decides: only on BlueCaster's own driver)
+    /// (crate::port_cycle decides: only on KikuLink's own driver)
     AfterPortReset,
     None,
 }

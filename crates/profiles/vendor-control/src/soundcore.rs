@@ -107,8 +107,8 @@ use super::control::{Control, Out, Protocol};
 use super::{Asked, CodecSwitch};
 
 /// Log target: this module's path in the core, where it was before (the
-/// core's verbose logging covers bluecaster_core targets)
-const LOG_TARGET: &str = "bluecaster_core::vendor::soundcore";
+/// core's verbose logging covers kikulink_core targets)
+const LOG_TARGET: &str = "kikulink_core::vendor::soundcore";
 
 /// The service, its last five digits left out ([`super::Vendor::services`])
 pub const SERVICES: &str = "0cf12d31-fac3-4553-bd80-d6832e7*";

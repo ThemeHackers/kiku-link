@@ -18,7 +18,7 @@ nav_order: 2
 
 ## 視窗
 
-請從「開始」功能表啟動 **BlueCaster**，或執行 `bluecaster.exe`。
+請從「開始」功能表啟動 **KikuLink**，或執行 `kikulink.exe`。
 
 開發人員模式會加入更多畫面（請參閱 [進階與開發人員模式](advanced)）。
 
@@ -210,8 +210,8 @@ config:
     rankSpacing: 30
 ---
 flowchart LR
-    apps["應用程式"] --> hifi["Hi-Fi Cable"] --> bc1["BlueCaster"] --> hp["耳機"]
-    mic["耳機<br>麥克風"] --> bc2["BlueCaster"] --> vb["VB-CABLE"] --> rec["使用麥克風<br>的應用程式"]
+    apps["應用程式"] --> hifi["Hi-Fi Cable"] --> bc1["KikuLink"] --> hp["耳機"]
+    mic["耳機<br>麥克風"] --> bc2["KikuLink"] --> vb["VB-CABLE"] --> rec["使用麥克風<br>的應用程式"]
 ```
 
 - 之後安裝線材時，KikuLink 會重新設定自動設定過的裝置。您自行選擇的輸出來源或麥克風會維持不變。
@@ -611,7 +611,7 @@ flowchart TD
     apps["應用程式"] --> own["音效應用程式本身的<br>虛擬裝置"]
     own --> fx["音效應用程式"]
     fx --> out["音效應用程式的<br>輸出裝置"]
-    own -.->|"虛擬裝置：<br>套用音效之前"| bc["BlueCaster"]
+    own -.->|"虛擬裝置：<br>套用音效之前"| bc["KikuLink"]
     fx -.->|"應用程式：<br>套用音效之後<br>（建議）"| bc
     out -.->|"虛擬裝置：<br>套用音效之後"| bc
     bc --> hp["藍牙耳機"]

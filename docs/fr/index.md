@@ -120,7 +120,7 @@ flowchart TD
     s1["Périphérique par défaut"]
     s2["Périphérique virtuel"]
     s3["Application"]
-    s1 & s2 & s3 --> app["BlueCaster : capture le son et<br>l'encode (LDAC, LHDC V5, aptX, ...)"]
+    s1 & s2 & s3 --> app["KikuLink : capture le son et<br>l'encode (LDAC, LHDC V5, aptX, ...)"]
     app -->|WinUSB| ad["Adaptateur Bluetooth USB"]
     ad -. Bluetooth .-> hp["Casque"]
 ```

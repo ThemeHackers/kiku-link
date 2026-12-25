@@ -332,7 +332,7 @@ realtek_custom_firmware: boolean,
  */
 adapter_id: string, 
 /**
- * How BlueCaster reaches adapters on a system with two ways (Linux):
+ * How KikuLink reaches adapters on a system with two ways (Linux):
  * "auto", "direct" or "system" (through the system's driver). A change
  * restarts Bluetooth, as one of `adapter_id` does.
  */

@@ -68,7 +68,7 @@ flowchart TB
 - **코어는 Windows 서비스가 아닙니다.**
   - WASAPI 루프백은 로그인한 사용자 세션의 오디오를 캡처하므로, 코어는 그 사용자의 일반 프로세스로 실행됩니다.
   - 세션별 뮤텍스로 인스턴스를 하나만 허용합니다. 코어를 다시 시작하면 창이 열립니다.
-  - 예외는 로그인 화면에서 Bluetooth 키보드와 마우스를 쓰기 위한 개발자 모드 프로토타입인 [BlueCaster 서비스](integration#the-service-pipe)입니다. 이때는 서비스가 코어를 실행하고, 사용자 세션의 세션 에이전트가 오디오를 캡처하고 재생합니다.
+  - 예외는 로그인 화면에서 Bluetooth 키보드와 마우스를 쓰기 위한 개발자 모드 프로토타입인 [KikuLink 서비스](integration#the-service-pipe)입니다. 이때는 서비스가 코어를 실행하고, 사용자 세션의 세션 에이전트가 오디오를 캡처하고 재생합니다.
 - **트레이는 코어에 속합니다.**
   - 트레이 아이콘의 오른쪽 클릭 메뉴(열기, 처음 10개 장치, 연결 끊기, 종료)는 창을 띄우지 않고 바로 열립니다.
   - 왼쪽 클릭하면 설정에 따라 플라이아웃이나 기본 창이 열립니다.
@@ -133,36 +133,36 @@ USB 전송 계층에는 v1에서 실제 어댑터 때문에 필요했던 복구 
 - HCI 명령에 시간 제한을 둠
 - 어댑터를 닫을 때 HCI Reset을 보냄(아직 부트로더 상태인 컨트롤러는 제외)
 
-### USB에서 동작하는 BlueCaster 자체 스택 {#bluecasters-own-stack-on-usb}
+### USB에서 동작하는 KikuLink 자체 스택 {#kikulinks-own-stack-on-usb}
 
-BlueCaster 자체 스택(`bt-stack-host`)도 같은 USB 전송 계층을 사용합니다. Windows 밖에서는 이 스택만 사용할 수 있습니다. Windows에서는 개발용으로 환경 변수 `BLUECASTER_STACK=rust`를 지정하면 이 스택이 선택됩니다.
+KikuLink 자체 스택(`bt-stack-host`)도 같은 USB 전송 계층을 사용합니다. Windows 밖에서는 이 스택만 사용할 수 있습니다. Windows에서는 개발용으로 환경 변수 `KIKULINK_STACK=rust`를 지정하면 이 스택이 선택됩니다.
 
-- **Linux**: 전송 계층이 usbfs를 통해 커널의 Bluetooth 드라이버에서 어댑터를 넘겨받고, 닫을 때 어댑터를 그 드라이버에 돌려줍니다. 헤드셋 마이크는 등시성 전송을 사용합니다. BlueCaster에 포함된 `nusb` 사본에 등시성 전송 지원이 추가되어 있습니다.
+- **Linux**: 전송 계층이 usbfs를 통해 커널의 Bluetooth 드라이버에서 어댑터를 넘겨받고, 닫을 때 어댑터를 그 드라이버에 돌려줍니다. 헤드셋 마이크는 등시성 전송을 사용합니다. KikuLink에 포함된 `nusb` 사본에 등시성 전송 지원이 추가되어 있습니다.
 - **펌웨어**: `bt-stack`은 컨트롤러를 설정하기 전에 `bt-chips`의 칩 로더를 실행합니다. `realtek_common`이 대부분의 Realtek 칩(RTL8761B 등)을 담당합니다. 로더가 없는 Realtek 칩은 `bt-stack`이 거부합니다.
 - **패킷 순서**: 이벤트와 ACL 데이터는 서로 다른 USB 엔드포인트로 들어오므로 순서가 바뀌어 도착할 수 있습니다. `bt-engine`은 새 링크를 알리는 이벤트가 도착할 때까지 그 링크의 데이터를 보류합니다.
 - **LE Audio**: `bt-stack-host`는 LE Audio, Auracast 브로드캐스트, 보청기(ASHA) 재생도 지원합니다. 이 부분은 아직 에뮬레이터에서만 실행해 보았습니다. `bt-engine`은 벌크 파이프로 수신한 ISO 데이터를 스트림 핸들로 구분합니다.
 
-### 커널의 Bluetooth 드라이버를 통해 동작하는 BlueCaster 자체 스택 (Linux) {#bluecasters-own-stack-over-the-kernels-bluetooth-driver-linux}
+### 커널의 Bluetooth 드라이버를 통해 동작하는 KikuLink 자체 스택 (Linux) {#kikulinks-own-stack-over-the-kernels-bluetooth-driver-linux}
 
-이 경로에서는 커널의 Bluetooth 드라이버가 어댑터를 계속 맡고 펌웨어도 로드합니다. BlueCaster는 사용자 채널 모드의 원시 HCI 소켓으로 컨트롤러와 HCI 패킷을 주고받습니다. 사용자 채널 모드에서는 한 프로그램이 컨트롤러를 단독으로 사용합니다.
+이 경로에서는 커널의 Bluetooth 드라이버가 어댑터를 계속 맡고 펌웨어도 로드합니다. KikuLink는 사용자 채널 모드의 원시 HCI 소켓으로 컨트롤러와 HCI 패킷을 주고받습니다. 사용자 채널 모드에서는 한 프로그램이 컨트롤러를 단독으로 사용합니다.
 
 - **도우미**: 채널을 열려면 `CAP_NET_ADMIN`이 필요합니다. 이 권한은 `bluecaster-hci-open`에만 있습니다. 코어는 소켓 쌍의 한쪽 끝을 표준 입력으로 넘겨 도우미를 시작합니다. 도우미는 컨트롤러를 끄고, 채널을 열고, 권한을 내려놓고, 소켓을 코어에 넘긴 다음 종료합니다. 도우미의 인수와 코어에 보내는 응답은 `hci-open-proto`가 정의합니다.
 - **펌웨어**: `bt-stack`이 칩 로더를 건너뛰므로 Realtek 칩도 작동합니다.
 - **패킷**: 읽기와 쓰기 한 번에 패킷 하나가 통째로 오갑니다. 소켓은 데이터가 1023바이트를 넘는 ACL 패킷을 거부하므로, `bt-engine`이 패킷을 이 한도 안으로 유지합니다.
 - **지원되지 않음**: 음성 링크. 커널이 패킷을 받기는 하지만 어댑터로 보내지 않습니다.
-- **반환**: 소켓이 닫히면, 충돌 뒤라도 커널이 컨트롤러를 꺼진 상태로 시스템에 돌려줍니다. 정상 종료할 때는 BlueCaster가 먼저 컨트롤러를 재설정합니다. 충돌 뒤에는 컨트롤러를 다시 켤 때까지 연결된 헤드폰이 연결된 채로 남습니다.
+- **반환**: 소켓이 닫히면, 충돌 뒤라도 커널이 컨트롤러를 꺼진 상태로 시스템에 돌려줍니다. 정상 종료할 때는 KikuLink가 먼저 컨트롤러를 재설정합니다. 충돌 뒤에는 컨트롤러를 다시 켤 때까지 연결된 헤드폰이 연결된 채로 남습니다.
 
 `tools/emu/hci_socket_test.py`가 커널의 가상 USB 어댑터로 이 경로를 테스트합니다.
 
 ### 두 경로 중 선택하기 (Linux) {#choosing-between-the-two-paths-linux}
 
-`bluecaster-core`의 `adapter_way`는 물리적 어댑터를 하나씩만 목록에 넣고, 각 어댑터를 어떻게 열지 정합니다. 커널 컨트롤러와 USB 장치는 인스턴스 ID로 짝짓습니다. USB로 연결되지 않은 내장 컨트롤러는 커널의 드라이버로만 사용할 수 있습니다.
+`kikulink-core`의 `adapter_way`는 물리적 어댑터를 하나씩만 목록에 넣고, 각 어댑터를 어떻게 열지 정합니다. 커널 컨트롤러와 USB 장치는 인스턴스 ID로 짝짓습니다. USB로 연결되지 않은 내장 컨트롤러는 커널의 드라이버로만 사용할 수 있습니다.
 
-- **자동**: USB 장치에 접근할 수 있고 칩을 준비할 수 있으면 BlueCaster가 어댑터를 직접 엽니다. 그렇지 않으면 커널의 드라이버를 사용합니다.
+- **자동**: USB 장치에 접근할 수 있고 칩을 준비할 수 있으면 KikuLink가 어댑터를 직접 엽니다. 그렇지 않으면 커널의 드라이버를 사용합니다.
 - **직접 지정**: 설정 `adapter_way`(`direct` 또는 `system`)나 옵션 `--adapter-way`로 한쪽 경로를 고릅니다. `--hci-socket hci0`은 이 선택 과정을 건너뛰고 해당 컨트롤러를 커널의 드라이버로 엽니다.
 - **두 경로 모두 사용할 수 없을 때**: 어댑터 목록에 이유가 표시되고, 스트림을 시작하면 같은 메시지와 함께 실패합니다.
-- **다시 꽂기**: BlueCaster는 스택이 시작될 때마다 경로를 다시 선택합니다. 커널이 컨트롤러에 다른 번호를 붙일 수 있으므로 어댑터는 인스턴스 ID로 기억합니다.
-- **펌웨어 다운로드 실패**: BlueCaster는 경로를 선택하기 전에 펌웨어 파일이 있는지 확인합니다. 그 뒤에 칩으로의 다운로드가 실패해도 다른 경로로 바꾸지 않습니다.
+- **다시 꽂기**: KikuLink는 스택이 시작될 때마다 경로를 다시 선택합니다. 커널이 컨트롤러에 다른 번호를 붙일 수 있으므로 어댑터는 인스턴스 ID로 기억합니다.
+- **펌웨어 다운로드 실패**: KikuLink는 경로를 선택하기 전에 펌웨어 파일이 있는지 확인합니다. 그 뒤에 칩으로의 다운로드가 실패해도 다른 경로로 바꾸지 않습니다.
 
 ## 크레이트 구조 {#crate-structure}
 
@@ -178,7 +178,7 @@ BlueCaster 자체 스택(`bt-stack-host`)도 같은 USB 전송 계층을 사용�
 - transport의 크레이트는 스택(`btstack-sys`, `bt-host`)에 의존하지 않습니다.
 - processing의 크레이트도 스택에 의존하지 않습니다.
 - `vendor-control`도 스택에 의존하지 않습니다. 연결된 장치와는 `link-api`의 트레이트를 통해서만 통신하며, 두 스택이 모두 이 트레이트를 구현합니다.
-- `bluecaster-core`도 실행 중인 스택을 `bt-api`를 통해서만 호출합니다. 스택이 시작할 때 쓰는 구성은 `bt-config`에 있습니다. 스택의 이름을 직접 쓰는 곳은 `stack.rs`뿐입니다. Windows의 `bt-host` 또는 BlueCaster 자체 스택 `bt-stack-host`입니다. 키 파일은 `bt-store`에, HCI 캡처는 `bt-hci`에 있습니다.
+- `kikulink-core`도 실행 중인 스택을 `bt-api`를 통해서만 호출합니다. 스택이 시작할 때 쓰는 구성은 `bt-config`에 있습니다. 스택의 이름을 직접 쓰는 곳은 `stack.rs`뿐입니다. Windows의 `bt-host` 또는 KikuLink 자체 스택 `bt-stack-host`입니다. 키 파일은 `bt-store`에, HCI 캡처는 `bt-hci`에 있습니다.
 - 스택은 인코더에 의존하지 않으며 코덱도 알지 못합니다. 스택은 스트림 엔드포인트와 각 구성을 `bt-api`를 통해 원시 코덱 정보로 받고, 장치의 기능도 같은 방식으로 위로 전달합니다.
 - 스택은 운영 체제를 호출하는 크레이트에 직접적으로도 간접적으로도 의존하지 않습니다. 시작할 때 코어가 `bt-hci`의 `TransportSource` 트레이트로 스택에 전송 계층을 전달합니다.
 
@@ -186,7 +186,7 @@ BlueCaster 자체 스택(`bt-stack-host`)도 같은 USB 전송 계층을 사용�
 
 ```mermaid
 flowchart LR
-    core["bluecaster-core"] --> api["bt-api / link-api<br>(트레이트)"]
+    core["kikulink-core"] --> api["bt-api / link-api<br>(트레이트)"]
     vendor["vendor-control"] --> api
     host["bt-host<br>(BTstack)"] -.->|"구현"| api
     own["bt-stack-host<br>(자체 스택)"] -.->|"구현"| api
@@ -211,16 +211,16 @@ flowchart LR
 - 키보드와 마우스 입력을 Windows에 전달하는 `input-helper`
 - `app/src`의 프로그램과, 창 프로그램의 일부인 `ui-host`
 
-그 밖의 크레이트는 운영 체제의 기능이 필요하면 훅이나 트레이트를 통해 받습니다. 구현은 해당 기능을 담당하는 크레이트가 제공합니다. 시작할 때 `bluecaster-core.exe`가 `os-api`의 구현을 코어에 전달하고, 코어는 이를 사용해 대부분의 훅을 설정합니다(`os_hooks`).
+그 밖의 크레이트는 운영 체제의 기능이 필요하면 훅이나 트레이트를 통해 받습니다. 구현은 해당 기능을 담당하는 크레이트가 제공합니다. 시작할 때 `kikulink-core.exe`가 `os-api`의 구현을 코어에 전달하고, 코어는 이를 사용해 대부분의 훅을 설정합니다(`os_hooks`).
 
 `python tools/check_layers.py`가 이 규칙을 검사하며, CI에서도 실행됩니다. 모든 예외와 그 이유는 이 스크립트에 적혀 있습니다.
 
 | 폴더 | 크레이트 | 역할 |
 |:--|:--|:--|
-| `crates/audio` | `audio-capture` | WASAPI 캡처(`wasapi` 크레이트): 시스템 루프백, 가상 장치, 한 응용 프로그램(프로세스 루프백). Linux에서는 PipeWire 캡처(`pipewire` 크레이트): 기본 출력 장치, BlueCaster 자체 출력 장치. 앱 목록, 테스트 톤, 멈춘 소스 다시 열기(`supervise`) |
+| `crates/audio` | `audio-capture` | WASAPI 캡처(`wasapi` 크레이트): 시스템 루프백, 가상 장치, 한 응용 프로그램(프로세스 루프백). Linux에서는 PipeWire 캡처(`pipewire` 크레이트): 기본 출력 장치, KikuLink 자체 출력 장치. 앱 목록, 테스트 톤, 멈춘 소스 다시 열기(`supervise`) |
 | `crates/audio` | `audio-render` | Windows에서의 재생: 헤드셋 마이크와 A2DP 싱크 도구의 음악을 출력 장치에서 재생(WASAPI), WAV 파일, 두 번째 출력의 테스트 신호 |
 | `crates/audio` | `audio-devices` | 시스템의 오디오 장치: 장치 목록, 기본 장치, 출력 볼륨, 앱별 볼륨(볼륨 믹서, Windows 전용) |
-| `crates/audio` | `audio-driver-proto` | 앱과 BlueCaster 자체 가상 오디오 드라이버 사이의 메시지 |
+| `crates/audio` | `audio-driver-proto` | 앱과 KikuLink 자체 가상 오디오 드라이버 사이의 메시지 |
 | `crates/audio` | `pcm-link` | 두 프로세스 사이의 PCM: 공유 메모리의 lock-free 링 버퍼와 깨우기 이벤트 |
 | `crates/audio` | `resample` | 오디오 API가 샘플링 속도를 변환해 주지 않는 시스템에서 스트리밍 오디오의 샘플링 속도를 변환. 대역 제한 방식이며 오디오 콜백 안에서도 안전하게 실행할 수 있음 |
 | `crates/audio` | `test-signal` | 측정용 테스트 신호(톤, 스윕, 노이즈, 클릭)와 그 WAV 파일 |
@@ -229,7 +229,7 @@ flowchart LR
 | `crates/codecs` | `a2dp-caps` | A2DP 코덱의 식별 정보와 협상에 쓰는 타입(인코더 제외): 코덱 표(`CodecKind`), SBC와 AAC의 Codec Information 구조, `Negotiate` 트레이트와 이것이 읽는 `Offer`, 구성 타입, 개발자용 재정의 |
 | `crates/codecs` | `codec-api` | 인코더 공통 규약: `Encoder` 트레이트와 그 구성·오류 타입, 코덱 디스크립터 트레이트 `Codec`. 특정 코덱 전용 내용은 없음 |
 | `crates/codecs` | `codec-sbc`, `codec-aac`, `codec-aptx`, `codec-aptx-adaptive`, `codec-ldac`, `codec-lhdcv5`, `codec-opus`, `codec-ssc`, `codec-lc3`, `codec-g722` | 코덱 계열마다 하나씩인 크레이트: 해당 인코더. A2DP 계열은 자신의 Codec Information을 읽는 코드(항상 포함)와 코덱 디스크립터(`Codec`)도 가짐. SBC 인코더는 Bluedroid 인코더의 Rust 포팅(SBC XQ와 FastStream에도 사용), G.722는 Rust로 작성, 나머지 인코더는 안전한 래퍼 |
-| `crates/codecs` | `codec` | 레지스트리: 각 코덱의 협상과 디스크립터를 제공하고(`codec::negotiation`, `codec::descriptor`), 인코더를 만들고, 장치가 제시하는 내용을 보관하고(`codec::caps::RemoteCaps`), 코덱을 선택함. 코덱 계열마다 있는 feature가 그 계열의 인코더를 빌드에 넣음. feature를 꺼도 BlueCaster는 장치가 제시한 내용에서 해당 코덱을 인식하지만 사용하지는 않음 |
+| `crates/codecs` | `codec` | 레지스트리: 각 코덱의 협상과 디스크립터를 제공하고(`codec::negotiation`, `codec::descriptor`), 인코더를 만들고, 장치가 제시하는 내용을 보관하고(`codec::caps::RemoteCaps`), 코덱을 선택함. 코덱 계열마다 있는 feature가 그 계열의 인코더를 빌드에 넣음. feature를 꺼도 KikuLink는 장치가 제시한 내용에서 해당 코덱을 인식하지만 사용하지는 않음 |
 | `crates/codecs` | `aptx-adaptive` | Rust로 작성된 aptX Adaptive 인코더 (AKS-Logic/aptx-adaptive-linux에서 가져옴, MIT) |
 | `crates/codecs` | `le-game-codec` | 게임 모드: LE Audio 게이밍 동글의 게임용 코덱. 인코더와 디코더 |
 | `crates/codecs` | `a2dp-sink` | A2DP 싱크 도구의 수신 쪽: 소스가 보낸 데이터의 패킷을 풀고 디코딩 |
@@ -252,33 +252,33 @@ flowchart LR
 | `crates/stack` | `bt-config` | 스택 자체는 포함하지 않는, 스택의 시작 구성: `HostConfig`, 어댑터 이름, AFH 채널 정책, 미디어 플러시 시간 제한 |
 | `crates/stack` | `bt-api` | 스택 위의 코드가 사용하는, 스택에 의존하지 않는 API. 역할별 호출(A2DP 스트림, 볼륨과 버튼, 음성 링크, LE Audio, 브로드캐스트, 보청기, 키보드와 마우스, 페어링, 장치 검색, RFCOMM, L2CAP, GATT, SDP)의 트레이트와 그 데이터 타입. 원시 코덱 정보로 된 A2DP 스트림 엔드포인트. `bt-host`(`BtHost`)와 `bt-stack-host`(`StackHost`)가 이 트레이트를 구현함 |
 | `crates/stack` | `bt-store` | 페어링 파일: 링크 키, LE 본드, Windows에서 가져온 LE 키, 조정 세트, GATT 캐시, HID 디스크립터. 스택이 실행 중일 때는 스택이 사용하고, 중지되어 있을 때는 코어가 변경함 |
-| `crates/stack` | `bt-stack-host` | `bt-api`를 구현하는 BlueCaster 자체 스택: 연결 정책, 링크 키, 이벤트, 로그. 키보드와 마우스는 아직 구현되지 않음(`src/missing`) |
+| `crates/stack` | `bt-stack-host` | `bt-api`를 구현하는 KikuLink 자체 스택: 연결 정책, 링크 키, 이벤트, 로그. 키보드와 마우스는 아직 구현되지 않음(`src/missing`) |
 | `crates/stack` | `bt-stack` | `bt-engine`을 전용 스레드에서 실행하며 전송 계층, HCI 캡처, 타이머, 미디어 큐를 연결. 그 전에 `bt-chips`의 칩 로더를 먼저 실행 |
-| `crates/stack` | `bt-engine` | BlueCaster 자체 스택의 상태 머신. I/O, 스레드, 시계 없이 동작: HCI, ACL 링크, L2CAP, SDP, AVDTP 소스, AVRCP, RFCOMM, HFP, 그리고 GATT 클라이언트, 페어링, ISO 스트림을 포함한 LE |
+| `crates/stack` | `bt-engine` | KikuLink 자체 스택의 상태 머신. I/O, 스레드, 시계 없이 동작: HCI, ACL 링크, L2CAP, SDP, AVDTP 소스, AVRCP, RFCOMM, HFP, 그리고 GATT 클라이언트, 페어링, ISO 스트림을 포함한 LE |
 | `crates/stack` | `bt-proto` | `bt-engine`이 쓰는 Bluetooth 패킷의 인코딩과 해석: HCI, L2CAP, SDP, AVDTP, AVRCP, RFCOMM, HFP, ATT, SMP, RTP. 상태를 갖지 않음 |
 | `crates/transport` | `bt-hci` | 스택과 HCI 전송 계층 사이의 약속: 패킷, USB 제어 요청, 스택으로 돌아가는 경로, HCI 캡처(`.pklg`) |
-| `crates/transport` | `hci-transport` | USB를 통한 HCI("H2"): `nusb`(WinUSB, macOS의 IOKit, Linux의 usbfs) 또는 BlueCaster 자체 Windows 드라이버 사용. 가상 컨트롤러(`tools/emu`)로의 TCP를 통한 H4. Linux에서는 `bluecaster-hci-open`이 여는 원시 소켓을 통한 HCI |
+| `crates/transport` | `hci-transport` | USB를 통한 HCI("H2"): `nusb`(WinUSB, macOS의 IOKit, Linux의 usbfs) 또는 KikuLink 자체 Windows 드라이버 사용. 가상 컨트롤러(`tools/emu`)로의 TCP를 통한 H4. Linux에서는 `bluecaster-hci-open`이 여는 원시 소켓을 통한 HCI |
 | `crates/transport` | `bt-chips` | HCI 초기화 전 컨트롤러 준비: 칩 로더(`bringup`), 펌웨어 찾기, 칩 프로브와 칩 스크립트, 칩 감지 |
 | `crates/transport` | `hci-socket-sys` | 커널의 Bluetooth 드라이버에서 컨트롤러를 넘겨받는 Linux 시스템 호출: 소켓 열기, 컨트롤러 끄기, 바인드. `bluecaster-hci-open`만 사용 |
 | `crates/transport` | `hci-open-proto` | 코어가 `bluecaster-hci-open`에 넘기는 인수와 도우미의 응답 |
-| `crates/transport` | `driver-proto` | 앱과 BlueCaster 자체 USB 드라이버가 주고받는 메시지 |
-| `crates/transport` | `driver-logic` | BlueCaster 자체 USB 드라이버가 Windows를 호출하지 않고 내리는 판단. 드라이버 키트 없이 테스트할 수 있음. 드라이버만 사용 |
+| `crates/transport` | `driver-proto` | 앱과 KikuLink 자체 USB 드라이버가 주고받는 메시지 |
+| `crates/transport` | `driver-logic` | KikuLink 자체 USB 드라이버가 Windows를 호출하지 않고 내리는 판단. 드라이버 키트 없이 테스트할 수 있음. 드라이버만 사용 |
 | `crates/transport` | `driver-info` | USB 어댑터와 드라이버에 대해 Windows가 가진 정보를 담은 데이터: 장치의 ID와 상태, 드라이버 패키지의 INF, Zadig 같은 도구가 생성한 패키지, 설치된 드라이버. `win-sys`가 읽고 `bt-chips`와 코어가 사용 |
 | `crates/platform` | `win-sys` | Rust 라이브러리가 없는 Win32 API: MMCSS, 기본 오디오 장치(IPolicyConfig), WLAN API(AFH), 전원 알림, Run 키, 미디어 키, 파이프의 DACL, 권한 상승, WinUSB 드라이버 할당(SetupAPI), 그리고 Windows 자체 Bluetooth(무선 장치, 페어링된 장치, 링크 키) |
 | `crates/platform` | `mac-sys` | 안전한 Rust 라이브러리가 없는 macOS API: 오디오 스레드의 스케줄링, 오디오 장치의 연결 방식과 볼륨, 기본 장치, 장치 변경 알림, 공유 클록, 잠자기와 깨우기, 전원 공급원, macOS 버전, 프로세스의 CPU 시간과 스레드. 다른 시스템에서는 비어 있음 |
 | `crates/platform` | `os-api` | 코어가 운영 체제에서 필요로 하는 기능: 역할별 트레이트(암호화된 파일, USB 어댑터, Windows 자체 Bluetooth, Wi-Fi, 전원, 시스템 정보, 프로세스, 입력, 이름)와 그 데이터 타입 |
 | `crates/platform` | `os-host` | `os-api`의 트레이트를 구현: Windows에서는 `win-sys`, macOS에서는 `mac-sys`, Linux에서는 커널과 D-Bus 사용 |
 | `crates/platform` | `ipc` | 코어와 창이 공유하는 프로토콜 타입(serde, `ts-rs`로 TypeScript 타입 생성), 메시지 프레이밍, Linux와 macOS용 Unix 도메인 소켓 |
-| `crates/platform` | `service-trust` | BlueCaster 서비스의 상태를 Windows에 조회하고, 파이프가 실제로 서비스의 것인지 확인 |
+| `crates/platform` | `service-trust` | KikuLink 서비스의 상태를 Windows에 조회하고, 파이프가 실제로 서비스의 것인지 확인 |
 | `crates/platform` | `session-host` | 세션에 묶인 작업(장치 목록, 캡처, 재생)을 하나의 파사드 `SessionHost` 뒤에서 실행. 코어 프로세스 안에서 실행하거나, named pipe를 통해 세션 에이전트(`--session-agent`)에서 실행 |
 | `crates/platform` | `extern-version` | `extern/`의 각 라이브러리가 `extern/versions.txt`에 적힌 커밋인지 빌드할 때 확인 |
-| `crates/app` | `bluecaster-core` (디렉터리 `core`) | 상태 머신, 다시 연결, 절전 / 복귀, 프로필, 설정과 v1 마이그레이션, 볼륨 동기화, 출력 음소거, 업데이트 확인, Realtek 펌웨어 다운로드, 수신기 테스트 클라이언트, 통계 |
+| `crates/app` | `kikulink-core` (디렉터리 `core`) | 상태 머신, 다시 연결, 절전 / 복귀, 프로필, 설정과 v1 마이그레이션, 볼륨 동기화, 출력 음소거, 업데이트 확인, Realtek 펌웨어 다운로드, 수신기 테스트 클라이언트, 통계 |
 | `crates/app` | `ui-model` | 창 없이 동작하는 창의 로직: 창이 보는 코어 상태, 번역, 서식, 각 화면의 규칙. 모두 일반 `cargo test`로 테스트됨 |
 | `crates/app` | `ui-host` | 창 프로세스의 UI 외 작업: 코어 연결, 앱 내 업데이트(`minisign-verify`로 서명 확인), 서비스 추가 기능, 단일 인스턴스 처리, 로그. Windows가 아닌 시스템에서는 코어 연결, 단일 인스턴스 처리, 로그만 동작 |
-| `crates/vendored` | `nusb`, `gpui-pre-windows`, `accesskit-windows` | BlueCaster가 변경한 서드파티 크레이트. crates.io 버전 대신 사용 |
-| `app/src` | `bluecaster-core-exe` (`app/src/core`) | `bluecaster-core.exe`: 코어, 트레이(`tao` 이벤트 루프 위의 `tray-icon`), IPC 서버, `--cli` |
-| `app/src` | `bluecaster-ui` (`app/src/ui`) | `bluecaster.exe`: GPUI(`gpui-kit`)로 만든 화면, 컨트롤, 테마와 트레이 플라이아웃 창. 창은 macOS에서도 빌드되지만 플라이아웃은 없음. 시스템별로 다른 코드는 `os/windows`와 `os/portable`에 있음 |
-| `app/src` | `bluecaster-driver` (`app/src/driver`) | `bluecaster-driver.exe`: 관리자 권한으로 실행되는 도우미 |
+| `crates/vendored` | `nusb`, `gpui-pre-windows`, `accesskit-windows` | KikuLink가 변경한 서드파티 크레이트. crates.io 버전 대신 사용 |
+| `app/src` | `kikulink-core-exe` (`app/src/core`) | `kikulink-core.exe`: 코어, 트레이(`tao` 이벤트 루프 위의 `tray-icon`), IPC 서버, `--cli` |
+| `app/src` | `kikulink-ui` (`app/src/ui`) | `kikulink.exe`: GPUI(`gpui-kit`)로 만든 화면, 컨트롤, 테마와 트레이 플라이아웃 창. 창은 macOS에서도 빌드되지만 플라이아웃은 없음. 시스템별로 다른 코드는 `os/windows`와 `os/portable`에 있음 |
+| `app/src` | `kikulink-driver` (`app/src/driver`) | `kikulink-driver.exe`: 관리자 권한으로 실행되는 도우미 |
 | `app/src` | `bluecaster-hci-open` (`app/src/hci-open`) | 코어를 위해 커널의 Bluetooth 드라이버에서 컨트롤러를 넘겨받는 Linux용 도우미 |
 
 ## 오디오 경로와 스레드 {#audio-path-and-threads}
@@ -354,7 +354,7 @@ stateDiagram-v2
 | 연결 끊김: 헤드폰을 껐다가 다시 연결함 | 최대 3회 |
 | 스택을 다시 시작한 뒤의 연결 끊김(절전 후, 또는 어댑터가 작동을 멈춘 뒤) | 최대 10회 |
 
-사용자가 헤드폰을 껐거나 다른 장치로 전환했으면 BlueCaster는 연결을 시도하지 않습니다. 휴대폰에 연결된 헤드폰을 빼앗을 수 있기 때문입니다. 대신 헤드폰이 다시 연결해 오기를 기다립니다.
+사용자가 헤드폰을 껐거나 다른 장치로 전환했으면 KikuLink는 연결을 시도하지 않습니다. 휴대폰에 연결된 헤드폰을 빼앗을 수 있기 때문입니다. 대신 헤드폰이 다시 연결해 오기를 기다립니다.
 
 PC가 절전 모드로 전환되면 코어는 끊어진 연결을 실패로 세지 않고 BTstack을 중지합니다. PC가 깨어나면 코어가 다시 연결합니다.
 
@@ -487,7 +487,7 @@ Windows에서는 `audio-capture`가 Windows Audio Session API를 사용합니다
 - **응용 프로그램 모드**: 응용 프로그램이 시작되기를 기다리고, 다시 시작되면 캡처를 재개합니다.
 - **Linux**(`src/linux/`): PipeWire(`pipewire` 크레이트)로 캡처합니다. 응용 프로그램 하나만 캡처하는 소스는 없습니다.
   - 시스템 루프백은 기본 출력 장치를 녹음하고, 기본 장치가 바뀌면 새 장치를 따라갑니다.
-  - 가상 장치는 BlueCaster 자체 가상 오디오 장치(스피커만)입니다. 이 장치는 캡처 스트림 자체이므로 캡처하는 동안에만 존재하고 드라이버가 필요 없습니다. 같은 용도의 [Windows 드라이버](../virtual-audio-driver-dev)는 개발 중입니다.
+  - 가상 장치는 KikuLink 자체 가상 오디오 장치(스피커만)입니다. 이 장치는 캡처 스트림 자체이므로 캡처하는 동안에만 존재하고 드라이버가 필요 없습니다. 같은 용도의 [Windows 드라이버](../virtual-audio-driver-dev)는 개발 중입니다.
   - PipeWire가 소리를 요청된 샘플링 속도로 변환하고, 자체 실시간 스레드에서 float32로 넘깁니다.
 - **앱 볼륨**(`audio-devices`): Windows 볼륨 믹서처럼 기본 출력에서 앱의 볼륨과 음소거를 설정합니다.
   - 세션 볼륨은 루프백 캡처에도 반영됩니다.
@@ -521,7 +521,7 @@ Windows에서는 `audio-capture`가 Windows Audio Session API를 사용합니다
 |:-------|:----------|:---------------|
 | **Huawei / Honor** | 프로필이 LDAC을 요청했는데 이어폰이 LDAC을 알리지 않을 때 | 이어폰의 "음질 우선" 모드를 켜고 다시 연결합니다. 그래도 LDAC이 나오지 않으면, 원래 이 모드가 꺼져 있던 이어폰에서는 다시 끕니다 |
 | **OPPO** | LHDC V5로 스트리밍할 때(직접 선택했든 자동이든) | 이어폰에 Hi-Res를 한 번 요청하고, 이어폰이 새로 알리는 내용을 읽기 위해 한 번 다시 연결합니다. 이 결과는 `device.forget_codecs`로 지울 때까지 장치의 코덱 정보(`device_codecs.json`)와 함께 보관됩니다. Hi-Res로 달라지는 것이 없으면, 원래 꺼져 있던 이어폰에서는 다시 끕니다 |
-| **vivo / iQOO** | 어댑터가 LE Audio로 스트리밍할 수 있을 때 [LE Audio 확인](#le-audio-check) 전에. Device ID에 다른 제조사가 적혀 있어도 vivo 자체 서비스가 있으면 vivo로 봅니다(TWS 5 Pro의 Device ID에는 칩 제조사 Bestechnic이 적혀 있음) | 게임 모드를 켭니다. 이 이어폰은 게임 모드에서만 LE Audio를 제공하기 때문입니다. 확인에서 LE Audio를 찾지 못하면, 원래 게임 모드가 꺼져 있던 이어폰에서는 다시 끕니다. 이어폰이 BlueCaster에서 LE Audio를 사용하면 게임 모드를 켜 둡니다 |
+| **vivo / iQOO** | 어댑터가 LE Audio로 스트리밍할 수 있을 때 [LE Audio 확인](#le-audio-check) 전에. Device ID에 다른 제조사가 적혀 있어도 vivo 자체 서비스가 있으면 vivo로 봅니다(TWS 5 Pro의 Device ID에는 칩 제조사 Bestechnic이 적혀 있음) | 게임 모드를 켭니다. 이 이어폰은 게임 모드에서만 LE Audio를 제공하기 때문입니다. 확인에서 LE Audio를 찾지 못하면, 원래 게임 모드가 꺼져 있던 이어폰에서는 다시 끕니다. 이어폰이 KikuLink에서 LE Audio를 사용하면 게임 모드를 켜 둡니다 |
 | **Sony** | 프로필이 LDAC을 요청했는데 헤드폰이 LDAC을 알리지 않을 때 | 연결 모드를 음질 우선으로 바꾸고 다시 연결합니다. 헤드폰이 변경을 적용하느라 다시 시작할 수 있으므로 최대 15초 동안 시도합니다. 그래도 LDAC이 나오지 않으면 이전 모드로 되돌립니다 |
 | **Nothing / CMF** | 프로필이 LDAC이나 LHDC V5를 요청했는데 이어폰이 그 코덱을 알리지 않을 때 | 고해상도 코덱 설정을 그 코덱으로 바꾸고 다시 연결합니다. 이어폰이 변경을 적용하느라 다시 시작할 수 있으므로 최대 15초 동안 시도합니다. 그 코덱이 없다고 알려진 모델은 건드리지 않습니다. 그래도 코덱이 나오지 않으면 이전 값으로 되돌립니다 |
 | **Soundcore** | 프로필이 LDAC을 요청했는데 이어폰이 LDAC을 알리지 않을 때 | Sony 모듈처럼 이어폰의 LDAC 설정을 켜고 다시 연결합니다. 그래도 LDAC이 나오지 않으면 설정을 다시 끕니다. 서비스 UUID의 마지막 자리는 모델마다 다릅니다. 그래서 UUID의 앞부분만 비교하고, 이어폰의 SDP 레코드에 있는 UUID로 엽니다 |
@@ -542,9 +542,9 @@ Windows에서는 `audio-capture`가 Windows Audio Session API를 사용합니다
 
 #### 클래식 장치의 LE Audio 확인 (`le_gatt_check`) {#le-audio-check}
 
-일부 이어폰은 LE Audio를 지원하면서도 이를 알리지 않습니다. 클래식 장치를 페어링할 때 BlueCaster가 LE 키도 받았다면, 첫 스트림을 시작하기 전에 LE Audio 지원 여부를 확인합니다.
+일부 이어폰은 LE Audio를 지원하면서도 이를 알리지 않습니다. 클래식 장치를 페어링할 때 KikuLink가 LE 키도 받았다면, 첫 스트림을 시작하기 전에 LE Audio 지원 여부를 확인합니다.
 
-- BlueCaster가 LE로 연결해 GATT 서비스를 읽습니다. PACS와 ASCS가 있는 장치에는 LE Audio 항목을 추가하고, 클래식 항목과 함께 하나의 장치로 저장합니다.
+- KikuLink가 LE로 연결해 GATT 서비스를 읽습니다. PACS와 ASCS가 있는 장치에는 LE Audio 항목을 추가하고, 클래식 항목과 함께 하나의 장치로 저장합니다.
 - 결과는 `device_codecs.json`에 기록되므로 확인은 페어링당 한 번만 합니다. 확인에 실패하면 다음 연결에서 다시 시도하며, 모두 합해 최대 3회입니다.
 
 선택한 코덱을 쓸 수 없어 다른 코덱으로 대체될 때, 제조사 앱의 설정 때문에 그 코덱이 숨겨져 있을 수 있습니다. Device ID나 제조사 자체 서비스로 그런 제조사(`vendor::APP_HINTS`)임을 알아내면, 해당 스트림이 재생되는 동안 홈 화면에 확인할 앱이 표시됩니다. 다른 페이지에서는 코덱의 경고 표시에 앱 이름이 나옵니다. 이 안내는 제조사 프로토콜이 필요 없으며 모든 사용자에게 표시됩니다.

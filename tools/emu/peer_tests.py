@@ -1,33 +1,33 @@
-"""run_test.py --peer: the debug peer (docs/debug-peer.md) against BlueCaster, and
+"""run_test.py --peer: the debug peer (docs/debug-peer.md) against KikuLink, and
 two debug peers against each other.
 
   - peer-unit: its parts that need no Bluetooth (peer/unit_tests.py)
   - peer-push: two debug peers on one virtual link: one sends files with
     Object Push, the other receives them, with the same size and SHA-256; a
     name twice, a name with a path, a file over the size limit and an aborted
-    one (peer/scenarios/push.json). Needs no bluecaster-core
+    one (peer/scenarios/push.json). Needs no kikulink-core
   - peer-typing: the classic keyboard and mouse types, clicks, moves, scrolls
-    and is switched off with a key held (typing.json). BlueCaster's input
+    and is switched off with a key held (typing.json). KikuLink's input
     helper records what it would pass to Windows, and the record has to be
     exactly what the reports the peer sent stand for. Debug builds only
   - peer-typing-le: the same over Bluetooth LE (typing-le.json)
-  - peer-lights: the keyboard lights arrive, and BlueCaster counts every
+  - peer-lights: the keyboard lights arrive, and KikuLink counts every
     report and event of the input after them (lights.json); any build
   - peer-dry-run: a core whose settings turn keyboards and mice on (not
     --hid-test) only counts their input when its adapter is the emulator.
     Sends no input, so a failure cannot type into the PC
   - share-typing: "Share with Windows". An LE keyboard and mouse reaches a
-    stand-in for Windows through BlueCaster's broker and virtual controller,
+    stand-in for Windows through KikuLink's broker and virtual controller,
     with every report as it was sent (share-typing.json)
   - share-reconnect: a mouse with a random static address is switched off,
     and connects again through the accept list with the keys of its pairing
-  - share-audio: share-typing while BlueCaster streams to a headset
+  - share-audio: share-typing while KikuLink streams to a headset
   - share-classic-keyboard: the stand-in finds the classic keyboard and mouse
     with an inquiry, pairs and connects; every report arrives as it was sent
   - share-classic-push: the stand-in sends files to a classic device. They
     arrive whole and in reasonable time, and Windows never has more packets
     in the adapter than its share of the buffers
-  - share-classic-audio: a file and the classic keyboard while BlueCaster
+  - share-classic-audio: a file and the classic keyboard while KikuLink
     streams to a headset. Windows' connection to the headset is refused
   - share-gaps: what the broker does not pass yet. Passes while that is so.
     Also checks that the virtual controller answers every command
@@ -50,7 +50,7 @@ from rust_controllers import RustControllers
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCENARIOS = os.path.join(HERE, 'peer', 'scenarios')
 PEER_ADDRESS = '00:A2:D0:00:00:20'
-BLUECASTER_ADDRESS = '00:A2:D0:00:00:01'
+KIKULINK_ADDRESS = '00:A2:D0:00:00:01'
 HID_LEDS = 5
 RECORD_FILE = '<record-file>'
 # case: (scenario, seconds the core runs, its options); None: no core
@@ -110,15 +110,15 @@ def start_peer(rt, out, name, port, *extra):
 
 
 def start_controllers(args, out, port, *others):
-    """bluecaster-emu with the controller for BlueCaster on `port` and one for
+    """bluecaster-emu with the controller for KikuLink on `port` and one for
     the debug peer, then the others"""
-    return RustControllers(args.rust_controller, [(port, BLUECASTER_ADDRESS, None, '--le'),
+    return RustControllers(args.rust_controller, [(port, KIKULINK_ADDRESS, None, '--le'),
                                                   (0, PEER_ADDRESS, None, '--le'), *others],
                            os.path.join(out, 'controllers.log'))
 
 
 def start_device(rt, args, out, name, port):
-    """A debug peer, and the controller for BlueCaster on `port`: the process,
+    """A debug peer, and the controller for KikuLink on `port`: the process,
     its client and the Rust controllers, if they are used"""
     if not args.rust_controller:
         return *start_peer(rt, out, name, port), None
@@ -179,17 +179,17 @@ def run_dry_run(rt, args, out, port):
     proc, client = start_peer(rt, out, 'peer', port)
     try:
         client.close()
-        rc, text = rt.run_cli([args.bluecaster, '--cli', '--hci-tcp', f'127.0.0.1:{port}', '--scan', '3'],
-                              dict(os.environ, BLUECASTER_CONFIG_DIR=config, BLUECASTER_LOG='debug'), 60)
+        rc, text = rt.run_cli([args.kikulink, '--cli', '--hci-tcp', f'127.0.0.1:{port}', '--scan', '3'],
+                              dict(os.environ, KIKULINK_CONFIG_DIR=config, KIKULINK_LOG='debug'), 60)
     finally:
         proc.terminate()
         proc.wait(10)
-    with open(os.path.join(out, 'bluecaster.log'), 'w', encoding='utf-8') as f:
+    with open(os.path.join(out, 'kikulink.log'), 'w', encoding='utf-8') as f:
         f.write(text)
     line = re.search(r'HID host is on .*their input (.*)', text)
-    failures = [] if rc == 0 else [f'BlueCaster exited with {rc} (see bluecaster.log)']
+    failures = [] if rc == 0 else [f'KikuLink exited with {rc} (see kikulink.log)']
     if line is None:
-        failures.append('keyboards and mice were not turned on by the settings (see bluecaster.log)')
+        failures.append('keyboards and mice were not turned on by the settings (see kikulink.log)')
     elif line.group(1).strip() != 'is only counted':
         failures.append(f"the emulated device's input {line.group(1).strip()}")
     return failures, f'input {line.group(1).strip()}' if line else 'no HID host'
@@ -210,7 +210,7 @@ def most_at_adapter(entries):
                 at_adapter[handle] -= count
         if e.get('event') == '0x05':
             at_adapter.pop(e.get('handle'), None)
-        if e['from'] == 'bluecaster':
+        if e['from'] == 'kikulink':
             continue
         for out in e['out']:
             if out['to'] == 'controller' and out['kind'] == 'acl':
@@ -220,12 +220,12 @@ def most_at_adapter(entries):
 
 
 def run_share(rt, args, case, out, port):
-    """device <-> emulated controller <-> bluecaster-core <-> virtual controller <-> stand-in for Windows"""
+    """device <-> emulated controller <-> kikulink-core <-> virtual controller <-> stand-in for Windows"""
     name, audio = SHARE_CASES[case]
     config, trace = os.path.join(out, 'config'), os.path.join(out, 'broker.jsonl')
-    env = dict(os.environ, BLUECASTER_CONFIG_DIR=config, BLUECASTER_LOG='debug')
+    env = dict(os.environ, KIKULINK_CONFIG_DIR=config, KIKULINK_LOG='debug')
     tap = rt.free_port(port + 40)
-    log_path = os.path.join(out, 'bluecaster.log')
+    log_path = os.path.join(out, 'kikulink.log')
     procs, clients, failures, detail, core, controllers = [], {}, [], 'no reports', None, None
     try:
         if audio:
@@ -253,7 +253,7 @@ def run_share(rt, args, case, out, port):
 
         with open(log_path, 'w', encoding='utf-8') as log:
             core = subprocess.Popen(
-                [args.bluecaster, '--cli', '--hci-tcp', f'127.0.0.1:{port}', '--shared-radio-emu', str(tap),
+                [args.kikulink, '--cli', '--hci-tcp', f'127.0.0.1:{port}', '--shared-radio-emu', str(tap),
                  '--shared-radio-trace', trace] + job, stdout=log, stderr=subprocess.STDOUT, env=env)
         try:
             proc, clients['windows'] = start_peer(rt, out, 'windows', port, '--transport', f'usbip:127.0.0.1:{tap}',
@@ -279,7 +279,7 @@ def run_share(rt, args, case, out, port):
                 if not 1 <= most <= WINDOWS_SHARE:
                     failures.append(f'{most} data packets of Windows in the adapter, its share is {WINDOWS_SHARE}')
             if audio:
-                entries = clients['windows'].do('broker', since=started, source='bluecaster')['entries']
+                entries = clients['windows'].do('broker', since=started, source='kikulink')['entries']
                 media = [e['ms'] for e in entries if e['kind'] == 'acl' and e['length'] > 300]
                 gap = max((b - a for a, b in zip(media, media[1:])), default=0)
                 detail += f', {len(media)} audio packets meanwhile, at most {gap} ms apart'
@@ -290,7 +290,7 @@ def run_share(rt, args, case, out, port):
         except (scenario.ScenarioError, PeerError, RuntimeError, OSError) as e:
             failures.append(str(e))
         if core.poll() is not None:
-            failures.append(f'BlueCaster exited with {core.returncode} (see bluecaster.log)')
+            failures.append(f'KikuLink exited with {core.returncode} (see kikulink.log)')
     finally:
         for client in clients.values():
             client.close()
@@ -304,9 +304,9 @@ def run_share(rt, args, case, out, port):
             controllers.stop()
     text = rt.read_text(log_path) if core else ''
     if NO_SHARE in text:
-        return ['needs a debug build of bluecaster-core (--bluecaster)'], 'release build'
+        return ['needs a debug build of kikulink-core (--kikulink)'], 'release build'
     if 'panicked at' in text:
-        failures.append('BlueCaster panicked (see bluecaster.log)')
+        failures.append('KikuLink panicked (see kikulink.log)')
     if audio:
         states = re.findall(r'^\[(\w+)\]', text, re.M)
         if states.count('Streaming') != 1 or states[-1] != 'Streaming':
@@ -315,11 +315,11 @@ def run_share(rt, args, case, out, port):
 
 
 def check_input(rt, text, sent, record_file):
-    """Compares what BlueCaster made of the reports with the reports"""
+    """Compares what KikuLink made of the reports with the reports"""
     failures = []
     final = next((rt.parse_hid_line(line) for line in text.splitlines() if line.startswith('hid final:')), None)
     if final is None:
-        return ['no "hid final:" line (see bluecaster.log)'], 'no counts'
+        return ['no "hid final:" line (see kikulink.log)'], 'no counts'
     released = record_file is not None      # those scenarios end with a key held and the link dropped
     expected = keys.expected_record(sent + (RELEASED if released else []))
     for key, value in (('reports', len(sent)), ('events', len(expected)), ('undecoded', 0), ('blocked', 0)):
@@ -343,9 +343,9 @@ def run_core_case(rt, args, case, out, port):
 
     def core():
         result['rc'], result['text'] = rt.run_cli(
-            [args.bluecaster, '--cli', '--hci-tcp', f'127.0.0.1:{port}', '--hci-capture-keep', 'audio',
-             '--hci-capture', os.path.join(out, 'bluecaster.pklg'), '--hid-test', str(seconds)] + options,
-            dict(os.environ, BLUECASTER_CONFIG_DIR=os.path.join(out, 'config'), BLUECASTER_LOG='debug'), seconds + 60)
+            [args.kikulink, '--cli', '--hci-tcp', f'127.0.0.1:{port}', '--hci-capture-keep', 'audio',
+             '--hci-capture', os.path.join(out, 'kikulink.pklg'), '--hid-test', str(seconds)] + options,
+            dict(os.environ, KIKULINK_CONFIG_DIR=os.path.join(out, 'config'), KIKULINK_LOG='debug'), seconds + 60)
         if result['rc'] != 0:
             client.close()    # nothing more will come: the scenario need not wait for it
 
@@ -368,12 +368,12 @@ def run_core_case(rt, args, case, out, port):
         if controllers:
             controllers.stop()
     text = result['text']
-    with open(os.path.join(out, 'bluecaster.log'), 'w', encoding='utf-8') as f:
+    with open(os.path.join(out, 'kikulink.log'), 'w', encoding='utf-8') as f:
         f.write(text)
     if NO_RECORD in text:
-        return ['--hid-helper-record needs a debug build of bluecaster-core (--bluecaster)'], 'release build'
+        return ['--hid-helper-record needs a debug build of kikulink-core (--kikulink)'], 'release build'
     if result['rc'] != 0:
-        failures.append(f'BlueCaster exited with {result["rc"]} (see bluecaster.log)')
+        failures.append(f'KikuLink exited with {result["rc"]} (see kikulink.log)')
     if failures:
         return failures, f'{len(sent)} reports sent'
     return check_input(rt, text, sent, record_file)
@@ -387,10 +387,10 @@ def main(rt, args):
 
     def one(index, case):
         print(f'--- {case} ...', flush=True)
-        if CASES[case] is not None and not os.path.exists(args.bluecaster):
+        if CASES[case] is not None and not os.path.exists(args.kikulink):
             if args.peer:
-                return report(case, [f'no bluecaster-core at {args.bluecaster} (--bluecaster)'], 'not run')
-            print('    SKIP  needs bluecaster-core (--bluecaster)')
+                return report(case, [f'no kikulink-core at {args.kikulink} (--kikulink)'], 'not run')
+            print('    SKIP  needs kikulink-core (--kikulink)')
             return None
         out = os.path.join(args.out, case)
         shutil.rmtree(out, ignore_errors=True)
@@ -404,7 +404,7 @@ def main(rt, args):
             failures, detail = start(rt, args, case, out, port)
         # As the *-helper cases of --hid: a release build has no record
         if detail == 'release build' and not args.peer:
-            print('    SKIP  needs a debug build of bluecaster-core')
+            print('    SKIP  needs a debug build of kikulink-core')
             return None
         return report(case, failures, detail)
 

@@ -79,8 +79,8 @@ use super::control::{Control, Out, Protocol};
 use super::{Asked, CodecSwitch};
 
 /// Log target: this module's path in the core, where it was before (the
-/// core's verbose logging covers bluecaster_core targets)
-const LOG_TARGET: &str = "bluecaster_core::vendor::nothing";
+/// core's verbose logging covers kikulink_core targets)
+const LOG_TARGET: &str = "kikulink_core::vendor::nothing";
 
 /// The control service (RFCOMM)
 pub const SERVICE: &str = "aeac4a03-dff5-498f-843a-34487cf133eb";

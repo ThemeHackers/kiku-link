@@ -22,7 +22,7 @@ use crate::messages::Msg;
 
 /// Log target: where the priority hooks were before (verbose logging and
 /// the reports match on the module's path)
-const LOG_TARGET: &str = "bluecaster_core::service";
+const LOG_TARGET: &str = "kikulink_core::service";
 
 static OS: OnceLock<Arc<dyn Os>> = OnceLock::new();
 
@@ -50,7 +50,7 @@ pub(crate) fn os() -> &'static dyn Os {
     // This crate's unit tests run on the stand-in
     #[cfg(test)]
     install(Arc::new(os_api::fake::FakeOs::default()));
-    &**OS.get().expect("the program did not call bluecaster_core::os_hooks::install at start")
+    &**OS.get().expect("the program did not call kikulink_core::os_hooks::install at start")
 }
 
 /// How the last [`unlock_secrets`] of each settings folder ended
@@ -90,7 +90,7 @@ pub(crate) fn secrets_unlocked(config: &Path) -> Option<bool> {
 pub(crate) const PAIRINGS_LOCKED: &str = "error.pairings_locked";
 
 /// The error to show for `msg`: a device that turned down a connection
-/// without its saved pairing is not at fault when BlueCaster could not read
+/// without its saved pairing is not at fault when KikuLink could not read
 /// that pairing
 pub(crate) fn true_cause(msg: Msg, config: &Path) -> Msg {
     match without_pairings(&msg, secrets_unlocked(config)) {
@@ -187,7 +187,7 @@ mod tests {
     #[test]
     fn the_pairing_files_use_what_was_handed_in() {
         os();
-        let dir = std::env::temp_dir().join(format!("bluecaster-os-hooks-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("kikulink-os-hooks-{}", std::process::id()));
         let file = crate::paths::link_keys_file(&dir);
         bt_store::link_keys::store(&file, &[1, 2, 3, 4, 5, 6], &[7; 16], 4);
         assert!(os_api::secrets::is_encrypted(&std::fs::read(&file).unwrap()));

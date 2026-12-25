@@ -1,11 +1,11 @@
 #!/bin/sh
-# Puts BlueCaster.app together from release builds and packs it into a .dmg.
+# Puts KikuLink.app together from release builds and packs it into a .dmg.
 # Runs on a Mac. installer/README.md, "macOS", says how to build the programs
 # first.
 #
 #   sh packaging/macos/build-bundle.sh [options]
 #
-#   --bin-dir <dir>    folder with bluecaster and bluecaster-core (default
+#   --bin-dir <dir>    folder with kikulink and kikulink-core (default
 #                      target/release); given twice, once per architecture,
 #                      it makes a universal app
 #   --out <dir>        where the .dmg goes (default target/dist)
@@ -70,17 +70,17 @@ bundle_version=$(printf '%s\n' "$version" | awk '
 stage=$repo/target/macos-bundle
 rm -rf "$stage"
 root=$stage/root
-app=$root/BlueCaster.app
+app=$root/KikuLink.app
 resources=$app/Contents/Resources
 licenses=$resources/licenses
-mkdir -p "$app/Contents/MacOS" "$licenses/bluecaster" "$licenses/third-party" "$out"
+mkdir -p "$app/Contents/MacOS" "$licenses/kikulink" "$licenses/third-party" "$out"
 
 sed -e "s/@SHORT_VERSION@/$short_version/" -e "s/@BUNDLE_VERSION@/$bundle_version/" \
     "$here/Info.plist.in" > "$app/Contents/Info.plist"
 minimum=$(plutil -extract LSMinimumSystemVersion raw -o - "$app/Contents/Info.plist")
 
 # --- The programs ---
-for name in bluecaster bluecaster-core; do
+for name in kikulink kikulink-core; do
     program=$app/Contents/MacOS/$name
     [ -f "$bin1/$name" ] || die "no $bin1/$name: build it first"
     if [ -n "$bin2" ]; then
@@ -111,8 +111,8 @@ for name in bluecaster bluecaster-core; do
     done
 done
 
-archs=$(lipo -archs "$app/Contents/MacOS/bluecaster")
-[ "$archs" = "$(lipo -archs "$app/Contents/MacOS/bluecaster-core")" ] || die "the programs differ in architecture"
+archs=$(lipo -archs "$app/Contents/MacOS/kikulink")
+[ "$archs" = "$(lipo -archs "$app/Contents/MacOS/kikulink-core")" ] || die "the programs differ in architecture"
 case $archs in
     arm64) arch=arm64 targets="--target aarch64-apple-darwin" ;;
     x86_64) arch=x64 targets="--target x86_64-apple-darwin" ;;
@@ -142,7 +142,7 @@ lucide=$(cargo metadata --format-version 1 --locked --manifest-path "$repo/Cargo
     grep -o '"manifest_path":"[^"]*/gpui-kit-assets-[^"/]*/Cargo\.toml"' | sort -u |
     sed -e 's/^"manifest_path":"//' -e 's/Cargo\.toml"$/LICENSE-LUCIDE/')
 [ -f "$lucide" ] || die "the Lucide icons' licence was not found in gpui-kit-assets"
-cp "$repo/LICENSE" "$repo/LICENSE-APACHE" "$repo/LICENSE-MIT" "$licenses/bluecaster/"
+cp "$repo/LICENSE" "$repo/LICENSE-APACHE" "$repo/LICENSE-MIT" "$licenses/kikulink/"
 third=$licenses/third-party
 cp "$repo/THIRD_PARTY_LICENSES.md" "$third/"
 # The Bluetooth stack here is not BTstack, but the voice codecs use three of
@@ -178,16 +178,16 @@ modifications on top of the commit above.
 "
 fi
 cat > "$licenses/README.txt" <<EOF
-BlueCaster $version (macOS, $arch)
+KikuLink $version (macOS, $arch)
 
 Licences
 --------
-BlueCaster is licensed under the Apache License 2.0 or the MIT License, at
+KikuLink is licensed under the Apache License 2.0 or the MIT License, at
 your option. This folder holds:
 
-    bluecaster/     BlueCaster's own licence: LICENSE, LICENSE-APACHE,
+    kikulink/     KikuLink's own licence: LICENSE, LICENSE-APACHE,
                     LICENSE-MIT
-    third-party/    the components BlueCaster contains: their overview,
+    third-party/    the components KikuLink contains: their overview,
                     THIRD_PARTY_LICENSES.md, the licence text of each one,
                     and rust-crates.txt, the licences of the Rust crates
 
@@ -210,10 +210,10 @@ a modified version of libopenaptx):
     git checkout $commit
     git submodule update --init --recursive
     export MACOSX_DEPLOYMENT_TARGET=$minimum
-    cargo build --release --locked -p bluecaster-core-exe -p bluecaster-ui
+    cargo build --release --locked -p kikulink-core-exe -p kikulink-ui
     sh packaging/macos/build-bundle.sh
 
-See bluecaster/LICENSE and third-party/THIRD_PARTY_LICENSES.md for the
+See kikulink/LICENSE and third-party/THIRD_PARTY_LICENSES.md for the
 terms of each component; third-party/rust-crates.txt lists the Rust crates.
 EOF
 # The window opens the licenses folder beside its program (ui-host, shell.rs).
@@ -230,16 +230,16 @@ sign() {
             --entitlements "$here/entitlements.plist" "$@"
     fi
 }
-sign --identifier io.github.seiyafunaokajp.bluecaster.core "$app/Contents/MacOS/bluecaster-core"
+sign --identifier io.github.themehackers.kikulink.core "$app/Contents/MacOS/kikulink-core"
 sign "$app"
 codesign --verify --deep --strict "$app"
 
 # --- The disk image ---
 ln -s /Applications "$root/Applications"
-dmg=$out/BlueCaster-$version-macos-$arch.dmg
+dmg=$out/KikuLink-$version-macos-$arch.dmg
 try=1
 # hdiutil fails now and then with "Resource busy"
-until hdiutil create -volname BlueCaster -srcfolder "$root" -fs HFS+ -format UDZO -ov "$dmg"; do
+until hdiutil create -volname KikuLink -srcfolder "$root" -fs HFS+ -format UDZO -ov "$dmg"; do
     [ $try -lt 3 ] || die "hdiutil could not write $dmg"
     try=$((try + 1))
     sleep 5

@@ -1,4 +1,4 @@
-//! A system that BlueCaster cannot pass input to yet: the names of
+//! A system that KikuLink cannot pass input to yet: the names of
 //! `src/windows/`, each answering "not supported" the way its caller
 //! already handles a refusal
 

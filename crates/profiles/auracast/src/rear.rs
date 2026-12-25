@@ -9,9 +9,9 @@ use std::time::{Duration, Instant};
 use le_audio::broadcast::{self, BroadcastConfig, BroadcastLayout};
 use serde::{Deserialize, Serialize};
 
-/// The log target this code had in bluecaster-core's surround_rear.rs,
+/// The log target this code had in kikulink-core's surround_rear.rs,
 /// which log filters match on
-const LOG_TARGET: &str = "bluecaster_core::surround_rear";
+const LOG_TARGET: &str = "kikulink_core::surround_rear";
 
 /// How long the core waits for the rear before it sends the front: the
 /// second adapter's stack comes first (a firmware download, then up to

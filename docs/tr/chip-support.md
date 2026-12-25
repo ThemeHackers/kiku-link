@@ -24,16 +24,16 @@ Başka bir MediaTek yongası için `crates/transport/bt-chips/src/mediatek.rs` d
 
 ### Linux'ta Realtek yongaları {#realtek-chips-on-linux}
 
-Linux'ta BlueCaster, Realtek üretici yazılımını farklı bir yükleyiciyle (`bt-chips` içindeki `realtek_common`) yükler. Bu yükleyici henüz gerçek bir bağdaştırıcıda test edilmedi.
+Linux'ta KikuLink, Realtek üretici yazılımını farklı bir yükleyiciyle (`bt-chips` içindeki `realtek_common`) yükler. Bu yükleyici henüz gerçek bir bağdaştırıcıda test edilmedi.
 
 | | Realtek yongaları |
 |:--|:--|
 | Yükleyicisi var | RTL8723B, RTL8723D, RTL8761A, RTL8761B, RTL8821A, RTL8821C, RTL8822B, RTL8822C, RTL8851B, RTL8852A, RTL8852B, RTL8852BT, RTL8852C, RTL8922A |
 | Henüz yükleyici yok | RTL8723A, RTL8723F, RTL8725A, RTL8821D, RTL8822E, RTL8851A, RTL8922D |
 
-Çoğu dağıtım, üretici yazılımı dosyalarını `/lib/firmware/rtl_bt` klasöründe bulundurur. Dağıtımınızda bu dosyalar yoksa linux-firmware'in `rtl_bt/` klasöründeki dosyaları `~/.config/bluecaster/firmware` klasörüne kopyalayın. TP-Link UB500 için `rtl8761bu_fw.bin` ve `rtl8761bu_config.bin` gerekir.
+Çoğu dağıtım, üretici yazılımı dosyalarını `/lib/firmware/rtl_bt` klasöründe bulundurur. Dağıtımınızda bu dosyalar yoksa linux-firmware'in `rtl_bt/` klasöründeki dosyaları `~/.config/kikulink/firmware` klasörüne kopyalayın. TP-Link UB500 için `rtl8761bu_fw.bin` ve `rtl8761bu_config.bin` gerekir.
 
-Bir dosyanın adı `.zst` veya `.xz` ile bitiyorsa dosyanın sıkıştırmasını `~/.config/bluecaster/firmware` klasörüne açın.
+Bir dosyanın adı `.zst` veya `.xz` ile bitiyorsa dosyanın sıkıştırmasını `~/.config/kikulink/firmware` klasörüne açın.
 
 ### Yükleyici ekleme {#adding-a-loader}
 
@@ -57,7 +57,7 @@ Bu yapının ardındaki tasarım ve açık konular [geliştirici notunda](../chi
 - KikuLink 2.0.2 veya sonrası (aşağıdaki adımlar için yalnızca uygulama yeterlidir)
 - Yükleyiciyi yazmak için: [Derleme](building) sayfasında anlatılan derleme ortamı ve Windows'un kendi sürücüsünün yaptıklarını kaydetmek için [USBPcap](https://desowin.org/usbpcap/) ile [Wireshark](https://www.wireshark.org/)
 
-## Adım 1: Bağdaştırıcıyı KikuLink'a verin {#step-1-give-the-adapter-to-bluecaster}
+## Adım 1: Bağdaştırıcıyı KikuLink'a verin {#step-1-give-the-adapter-to-kikulink}
 
 1. **Ayarlar > Gelişmiş > Geliştirici modu** seçeneğini açın.
 2. **Bağdaştırıcılar** ekranında bağdaştırıcının kartındaki **WinUSB sürücüsüyle değiştir** düğmesine tıklayın (Windows yönetici izni ister). KikuLink'ın henüz kullanamadığı bir yongada bu düğme yalnızca geliştirici modunda etkindir.
@@ -69,7 +69,7 @@ Bağdaştırıcı WinUSB kullandığı sürece Windows'un kendi Bluetooth'u bu b
 ## Adım 2: Yonganın bildirdiklerini okuyun (yonga yoklaması) {#step-2-read-what-the-chip-says-chip-probe}
 
 1. Bağdaştırıcı kartının **Üretici yazılımı** bölümünde **Yonga bilgilerini oku** düğmesine tıklayın. Yoklama çalışırken Bluetooth yığını kısa bir süre durur.
-2. Dosya Gezgini raporu açar: ayarlar klasöründeki (`%APPDATA%\BlueCaster`) `logs\probe\` içinde `probe-<date>_<time>.json`. En yeni 10 rapor saklanır.
+2. Dosya Gezgini raporu açar: ayarlar klasöründeki (`%APPDATA%\KikuLink`) `logs\probe\` içinde `probe-<date>_<time>.json`. En yeni 10 rapor saklanır.
 
 ### Yoklamanın okudukları {#what-the-probe-reads}
 
@@ -342,7 +342,7 @@ cargo test -p bt-chips
 
 ## Adım 6: Uygulamaya bağlayın {#step-6-hook-it-into-the-app}
 
-BlueCaster'ın zaten tanıdığı bir üreticinin (MediaTek, Qualcomm) başka yongaları veya yeni bir üretici için değiştirilecek dosyalar aşağıdadır.
+KikuLink'ın zaten tanıdığı bir üreticinin (MediaTek, Qualcomm) başka yongaları veya yeni bir üretici için değiştirilecek dosyalar aşağıdadır.
 
 - Yeni bir üretici için derleyici, üreticinin varyantını gerektiren `match` ifadelerini gösterir.
 - Diğer her şey için yalnızca bu liste yol gösterir.
@@ -450,7 +450,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 python tools/check_lang.py
 ```
 
-`pwsh ./build.ps1 -Test`, BlueCaster'ı derler ve bunların hepsini çalıştırır.
+`pwsh ./build.ps1 -Test`, KikuLink'ı derler ve bunların hepsini çalıştırır.
 
 - Clippy adları da denetler: `PatchState` adlı bir `State` varyantı `enum_variant_names` denetiminden geçemez; varyantı `Patch` olarak adlandırın.
 - `check_lang.py`, değişikliğinizden önce de var olan "long hints left" uyarılarını bildirebilir. Yalnızca hataları ve eksik anahtarları düzeltmeniz gerekir.

@@ -65,7 +65,7 @@ pub(crate) struct Cost {
 }
 
 /// The unit of the CPU times in `/proc/<pid>/stat`: 1/100 s on every
-/// processor BlueCaster is built for (`getconf CLK_TCK`)
+/// processor KikuLink is built for (`getconf CLK_TCK`)
 pub(crate) const TICKS_PER_SECOND: u64 = 100;
 
 pub(crate) fn cost(stat: &str) -> Option<Cost> {

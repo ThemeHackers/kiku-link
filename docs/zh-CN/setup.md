@@ -23,7 +23,7 @@ nav_order: 1
 
 KikuLink 会自动为适配器分配 WinUSB 驱动程序，因此不需要 [Zadig](#zadig)。
 
-## 安装 KikuLink {#installing-bluecaster}
+## 安装 KikuLink {#installing-kikulink}
 
 每个[发布版本](https://github.com/ThemeHackers/kiku-link/releases)提供两种形式，内含文件相同。
 
@@ -75,7 +75,7 @@ KikuLink 使用该适配器期间，Windows 通过它配对的设备（例如键
 
 #### 虚拟音频线 {#virtual-cables}
 
-BlueCaster 会根据已安装的音频线，为新设备选择输出源和麦克风所用的音频线（[详情](usage#microphone-cables)）。
+KikuLink 会根据已安装的音频线，为新设备选择输出源和麦克风所用的音频线（[详情](usage#microphone-cables)）。
 
 | 音频线 | 推荐用于 | 在设置向导中 |
 |:--|:--|:--|
@@ -104,7 +104,7 @@ config:
     rankSpacing: 60
 ---
 flowchart LR
-    win["Windows 驱动程序<br>适配器供 Windows 使用"] -->|"准备此适配器"| usb["WinUSB<br>适配器供 BlueCaster 使用"]
+    win["Windows 驱动程序<br>适配器供 Windows 使用"] -->|"准备此适配器"| usb["WinUSB<br>适配器供 KikuLink 使用"]
     usb -->|"恢复原始驱动程序"| win
 ```
 
@@ -286,9 +286,9 @@ KikuLink 会使用找到的第一个使用 WinUSB 的适配器。要使用另一
 
 ## Linux（实验性） {#linux}
 
-目前还没有发布 Linux 版本。你可以[从源代码构建](building#linux) BlueCaster 的命令行程序 `bluecaster-core`。BlueCaster 尚未在 Linux 上用真实的 USB 适配器测试过。
+目前还没有发布 Linux 版本。你可以[从源代码构建](building#linux) KikuLink 的命令行程序 `kikulink-core`。KikuLink 尚未在 Linux 上用真实的 USB 适配器测试过。
 
-在 Linux 上无需安装驱动程序。BlueCaster 可以通过两种方式使用适配器，并会自动选择其中一种：
+在 Linux 上无需安装驱动程序。KikuLink 可以通过两种方式使用适配器，并会自动选择其中一种：
 
 | | 通过系统的驱动程序 | 直接使用 |
 |:--|:--|:--|
@@ -297,19 +297,19 @@ KikuLink 会使用找到的第一个使用 WinUSB 的适配器。要使用另一
 | 准备工作 | 安装一个小型辅助程序 | 安装一条 udev 规则 |
 | 始终使用此方式的选项 | `--adapter-way system` | `--adapter-way direct` |
 
-请先使用系统的驱动程序，它支持的适配器最多。如果两种方式都已准备好，BlueCaster 会尽可能直接使用适配器，否则使用系统的驱动程序。
+请先使用系统的驱动程序，它支持的适配器最多。如果两种方式都已准备好，KikuLink 会尽可能直接使用适配器，否则使用系统的驱动程序。
 
 两种方式目前都不支持 LE Audio。
 
 {: .warning }
-BlueCaster 使用适配器期间，系统自带的蓝牙无法使用该适配器。通过该适配器连接的键盘、鼠标和其他设备会断开连接。
+KikuLink 使用适配器期间，系统自带的蓝牙无法使用该适配器。通过该适配器连接的键盘、鼠标和其他设备会断开连接。
 
 ### 通过系统的驱动程序使用 {#linux-system-driver}
 
-1. 构建 BlueCaster 及其辅助程序：
+1. 构建 KikuLink 及其辅助程序：
 
    ```bash
-   cargo build --release -p bluecaster-core-exe -p bluecaster-hci-open
+   cargo build --release -p kikulink-core-exe -p bluecaster-hci-open
    ```
 
 2. 安装辅助程序。脚本需要 `setcap`（在 Debian 和 Ubuntu 上是 `libcap2-bin` 软件包，在 Fedora 上是 `libcap`）。
@@ -318,18 +318,18 @@ BlueCaster 使用适配器期间，系统自带的蓝牙无法使用该适配器
    sudo sh packaging/linux/install-helper.sh
    ```
 
-3. 用耳机的蓝牙地址启动 BlueCaster：
+3. 用耳机的蓝牙地址启动 KikuLink：
 
    ```bash
-   target/release/bluecaster-core --cli -d XX:XX:XX:XX:XX:XX
+   target/release/kikulink-core --cli -d XX:XX:XX:XX:XX:XX
    ```
 
    如果你还安装了 udev 规则，请加上 `--adapter-way system`。
 
-- **权限**：辅助程序替 BlueCaster 打开适配器，因此运行 BlueCaster 时无需 `sudo`。这台计算机上的所有用户都可以使用辅助程序。
-- **更新**：更新 BlueCaster 后，请重新运行安装脚本。
-- **适配器正在使用中**：如果 BlueCaster 提示适配器正在使用中，请在系统设置中关闭蓝牙，然后重试。
-- **把适配器交还给系统**：退出 BlueCaster。如果蓝牙仍处于关闭状态，请在系统设置中打开蓝牙。
+- **权限**：辅助程序替 KikuLink 打开适配器，因此运行 KikuLink 时无需 `sudo`。这台计算机上的所有用户都可以使用辅助程序。
+- **更新**：更新 KikuLink 后，请重新运行安装脚本。
+- **适配器正在使用中**：如果 KikuLink 提示适配器正在使用中，请在系统设置中关闭蓝牙，然后重试。
+- **把适配器交还给系统**：退出 KikuLink。如果蓝牙仍处于关闭状态，请在系统设置中打开蓝牙。
 
 ### 直接使用适配器 {#linux-direct}
 
@@ -342,13 +342,13 @@ BlueCaster 使用适配器期间，系统自带的蓝牙无法使用该适配器
 
 2. 拔下适配器后重新插入。
 
-- **把适配器交还给系统**：退出 BlueCaster。如果系统的蓝牙仍然无法使用适配器，请拔下适配器后重新插入。
-- **固件**：BlueCaster 先在自己的固件文件夹中查找，然后在 `/lib/firmware` 中查找。BlueCaster 无法读取压缩文件（`.zst`、`.xz`）。请把这些文件解压到 BlueCaster 的固件文件夹中。
+- **把适配器交还给系统**：退出 KikuLink。如果系统的蓝牙仍然无法使用适配器，请拔下适配器后重新插入。
+- **固件**：KikuLink 先在自己的固件文件夹中查找，然后在 `/lib/firmware` 中查找。KikuLink 无法读取压缩文件（`.zst`、`.xz`）。请把这些文件解压到 KikuLink 的固件文件夹中。
 - **Realtek 适配器**：用于 TP-Link UB500 等适配器的固件加载程序是新编写的，尚未在实际硬件上测试。请参阅 [Linux 上的 Realtek 芯片](chip-support#realtek-chips-on-linux)。
 
 ### 选择适配器 {#linux-choose-adapter}
 
-如果计算机有多个适配器，请用 `-u` 选择一个。要选择 BlueCaster 使用适配器的方式，请加上 `--adapter-way`。这两个选项既可与 `--cli` 一起使用，也可在 BlueCaster [在后台运行](integration#socket)时使用。
+如果计算机有多个适配器，请用 `-u` 选择一个。要选择 KikuLink 使用适配器的方式，请加上 `--adapter-way`。这两个选项既可与 `--cli` 一起使用，也可在 KikuLink [在后台运行](integration#socket)时使用。
 
 | 选项 | 作用 |
 |:--|:--|
@@ -358,19 +358,19 @@ BlueCaster 使用适配器期间，系统自带的蓝牙无法使用该适配器
 | `--adapter-way direct` | 始终直接使用适配器 |
 | `--adapter-way system` | 始终使用系统的驱动程序 |
 
-如果拔下了适配器，请将它插回同一个 USB 端口。这样即使适配器的 `hci` 名称变了，BlueCaster 也能重新找到它。
+如果拔下了适配器，请将它插回同一个 USB 端口。这样即使适配器的 `hci` 名称变了，KikuLink 也能重新找到它。
 
 ### 选择要发送的声音 {#linux-sound}
 
-BlueCaster 需要 [PipeWire](https://pipewire.org) 和 WirePlumber 会话管理器才能捕获声音。Ubuntu、Fedora 和 Debian（使用 GNOME）当前的桌面版默认使用 PipeWire。如果系统使用 PulseAudio，请先切换到 PipeWire。
+KikuLink 需要 [PipeWire](https://pipewire.org) 和 WirePlumber 会话管理器才能捕获声音。Ubuntu、Fedora 和 Debian（使用 GNOME）当前的桌面版默认使用 PipeWire。如果系统使用 PulseAudio，请先切换到 PipeWire。
 
 | 选项 | 发送的声音 | 扬声器 |
 |:-------|:------|:--------------|
 | 无 | 默认输出设备的声音 | 继续播放 |
-| `-m virtual` | 应用向 **BlueCaster** 输出设备播放的所有声音 | 无声 |
+| `-m virtual` | 应用向 **KikuLink** 输出设备播放的所有声音 | 无声 |
 | `-m virtual --audio-device <name>` | PipeWire 节点名称为 `<name>` 的输出设备的声音 | 无声，除非选择的是扬声器自身的设备 |
 
-- **如果只想在耳机中听到声音**，请使用 `-m virtual`。BlueCaster 会添加一个名为 **BlueCaster** 的输出设备，并在串流期间把它设为默认设备。串流结束后，BlueCaster 会恢复之前的默认输出设备。
+- **如果只想在耳机中听到声音**，请使用 `-m virtual`。KikuLink 会添加一个名为 **KikuLink** 的输出设备，并在串流期间把它设为默认设备。串流结束后，KikuLink 会恢复之前的默认输出设备。
 - **不带选项时**，扬声器也会继续播放。即使把扬声器静音，耳机仍会继续播放。
-- 如果在串流期间更改默认输出设备，BlueCaster 会切换到新设备。
-- 在 Linux 上，BlueCaster 目前还不能只捕获单个应用。
+- 如果在串流期间更改默认输出设备，KikuLink 会切换到新设备。
+- 在 Linux 上，KikuLink 目前还不能只捕获单个应用。

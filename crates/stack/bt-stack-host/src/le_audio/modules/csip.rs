@@ -170,7 +170,7 @@ fn sort_by_rank(members: &mut [Snap]) {
 
 /// The RSI cache keeps the last RSI_CACHE_MAX advertised RSIs: every device
 /// around advertises its own and they rotate (RPA-like, about every 15
-/// min), so an unbounded cache would grow for as long as BlueCaster scans
+/// min), so an unbounded cache would grow for as long as KikuLink scans
 #[derive(Default)]
 struct RsiCache {
     /// RSI -> set index, None: no known set
@@ -244,7 +244,7 @@ struct Member {
     lock: u8,
     /// Set Member Lock value handle, 0: none
     lock_handle: u16,
-    /// BlueCaster holds this member's lock
+    /// KikuLink holds this member's lock
     we_locked: bool,
     /// Index into State::sets
     set: Option<usize>,
@@ -472,7 +472,7 @@ fn read_done(ctx: &mut LeCtx<'_>, st: &mut State, id: LeDeviceId) {
 
 // ---- Lock (CSIP 4.6 / 4.7), LE Audio thread ----
 
-/// Release every lock BlueCaster holds, highest rank first
+/// Release every lock KikuLink holds, highest rank first
 fn release_locks(ctx: &mut LeCtx<'_>, rc: &Rc<RefCell<State>>, done: Option<LeDone>) {
     let order: Vec<(LeDeviceId, u16)> = {
         let mut st = rc.borrow_mut();
@@ -709,7 +709,7 @@ impl LeModule for CsipModule {
 
         if let Some(lock) = lock.filter(|l| l.properties & PROPERTY_NOTIFY != 0) {
             // The member tells when its lock changes: e.g. released by its
-            // lock timeout while BlueCaster thought it held it
+            // lock timeout while KikuLink thought it held it
             let rc = self.st.clone();
             ctx.gatt().listen(
                 con,
@@ -728,7 +728,7 @@ impl LeModule for CsipModule {
                         released
                     };
                     if released {
-                        tracing::info!("CSIP: device {} released the lock BlueCaster held (lock timeout)", dev);
+                        tracing::info!("CSIP: device {} released the lock KikuLink held (lock timeout)", dev);
                     }
                 }),
             );

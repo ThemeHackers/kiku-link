@@ -58,7 +58,7 @@ cable's capture side:
 
 ```mermaid
 flowchart LR
-    hs["Headphones"] -->|"microphone"| core["BlueCaster"]
+    hs["Headphones"] -->|"microphone"| core["KikuLink"]
     pc["PC audio"] --> core
     core -->|"playback"| hs
     core -->|"microphone"| cin["CABLE Input"]
@@ -208,7 +208,7 @@ Profile fields, both `#[serde(default)]` and written only when set:
 | Field | Meaning |
 |---|---|
 | `voice_codec` | Classic devices: `"cvsd"`, `"msbc"`, `"lc3_swb"`; `""` = none chosen (Auto). The best call codec the voice link may use. |
-| `mic_rate` | LE Audio: the sampling rate in Hz that older versions let the user choose. BlueCaster still reads the value from old profiles, but no longer uses it (#739). The microphone preset (`le_mic_preset`) sets the rate now. |
+| `mic_rate` | LE Audio: the sampling rate in Hz that older versions let the user choose. KikuLink still reads the value from old profiles, but no longer uses it (#739). The microphone preset (`le_mic_preset`) sets the rate now. |
 
 ### HFP
 
@@ -603,7 +603,7 @@ USB link without isochronous transfers (macOS).
   negotiation bit (7) instead of the AG's (9). shim.c adds bit 7 only to the
   features it passes to the record builder.
 
-### BlueCaster's own stack (`bt-stack/src/sco.rs`)
+### KikuLink's own stack (`bt-stack/src/sco.rs`)
 
 `bt-stack` uses the same `HciBackend` contract. `bt-engine` is told one of
 three paths (`ScoPath`):

@@ -1,4 +1,4 @@
-//! The macOS system calls BlueCaster needs and no safe Rust library covers,
+//! The macOS system calls KikuLink needs and no safe Rust library covers,
 //! as small safe functions. Like win-sys on Windows, this is the one crate
 //! with unsafe code for macOS: it takes no decision and writes no log line.
 //!

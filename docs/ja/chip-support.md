@@ -24,16 +24,16 @@ CSR、Barrot、Actions のチップは ROM から動作するため、ローダ�
 
 ### Linux での Realtek チップ {#realtek-chips-on-linux}
 
-Linux では、BlueCaster は別のローダー（`bt-chips` の `realtek_common`）で Realtek のファームウェアを読み込ませます。このローダーは、実際のアダプターではまだ試していません。
+Linux では、KikuLink は別のローダー（`bt-chips` の `realtek_common`）で Realtek のファームウェアを読み込ませます。このローダーは、実際のアダプターではまだ試していません。
 
 | | Realtek チップ |
 |:--|:--|
 | ローダーがあるもの | RTL8723B、RTL8723D、RTL8761A、RTL8761B、RTL8821A、RTL8821C、RTL8822B、RTL8822C、RTL8851B、RTL8852A、RTL8852B、RTL8852BT、RTL8852C、RTL8922A |
 | ローダーがまだないもの | RTL8723A、RTL8723F、RTL8725A、RTL8821D、RTL8822E、RTL8851A、RTL8922D |
 
-ほとんどのディストリビューションでは、ファームウェアのファイルが `/lib/firmware/rtl_bt` に入っています。入っていない場合は、linux-firmware の `rtl_bt/` フォルダーにあるファイルを `~/.config/bluecaster/firmware` にコピーしてください。TP-Link UB500 には `rtl8761bu_fw.bin` と `rtl8761bu_config.bin` が必要です。
+ほとんどのディストリビューションでは、ファームウェアのファイルが `/lib/firmware/rtl_bt` に入っています。入っていない場合は、linux-firmware の `rtl_bt/` フォルダーにあるファイルを `~/.config/kikulink/firmware` にコピーしてください。TP-Link UB500 には `rtl8761bu_fw.bin` と `rtl8761bu_config.bin` が必要です。
 
-ファイル名が `.zst` または `.xz` で終わるファイルは、`~/.config/bluecaster/firmware` に展開してください。
+ファイル名が `.zst` または `.xz` で終わるファイルは、`~/.config/kikulink/firmware` に展開してください。
 
 ### ローダーを追加する {#adding-a-loader}
 
@@ -57,7 +57,7 @@ Linux では、BlueCaster は別のローダー（`bt-chips` の `realtek_common
 - KikuLink 3.0 以降（以下の手順はアプリだけで行えます）
 - ローダーを書く場合: [ビルド](building)で説明しているビルド環境と、Windows 自身のドライバーの動作を記録するための [USBPcap](https://desowin.org/usbpcap/) と [Wireshark](https://www.wireshark.org/)
 
-## 手順 1: アダプターを KikuLink に渡す {#step-1-give-the-adapter-to-bluecaster}
+## 手順 1: アダプターを KikuLink に渡す {#step-1-give-the-adapter-to-kikulink}
 
 1. **設定 > 詳細設定 > 開発者モード**: オン
 2. **アダプター**: そのアダプターのカードで **WinUSB ドライバーに置き換える** をクリックします（Windows が管理者の許可を求めます）。KikuLink がまだ対応していないチップでは、このボタンは開発者モードのときだけ押せます。
@@ -69,7 +69,7 @@ Linux では、BlueCaster は別のローダー（`bt-chips` の `realtek_common
 ## 手順 2: チップの応答を読む（チッププローブ） {#step-2-read-what-the-chip-says-chip-probe}
 
 1. アダプターのカードの **ファームウェア** 欄で **チップ情報を読む** をクリックします。プローブの実行中は、Bluetooth スタックが少しの間停止します。
-2. エクスプローラーでレポートが開きます。レポートは設定フォルダー（`%APPDATA%\BlueCaster`）の `logs\probe\` にある `probe-<date>_<time>.json` で、最新の 10 個が保存されます。
+2. エクスプローラーでレポートが開きます。レポートは設定フォルダー（`%APPDATA%\KikuLink`）の `logs\probe\` にある `probe-<date>_<time>.json` で、最新の 10 個が保存されます。
 
 ### プローブが読み取るもの {#what-the-probe-reads}
 
@@ -342,7 +342,7 @@ cargo test -p bt-chips
 
 ## 手順 6: アプリに組み込む {#step-6-hook-it-into-the-app}
 
-ここでは、変更するファイルを挙げます。BlueCaster がすでに知っているベンダー（MediaTek、Qualcomm）のチップを増やす場合も、新しいベンダーを追加する場合も同じです。
+ここでは、変更するファイルを挙げます。KikuLink がすでに知っているベンダー（MediaTek、Qualcomm）のチップを増やす場合も、新しいベンダーを追加する場合も同じです。
 
 - 新しいベンダーの場合、バリアントが必要な `match` はコンパイラーが教えてくれます。
 - それ以外の箇所は、この一覧で確認するしかありません。
@@ -450,7 +450,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 python tools/check_lang.py
 ```
 
-`pwsh ./build.ps1 -Test` を使うと、BlueCaster をビルドし、上のチェックをすべて実行できます。
+`pwsh ./build.ps1 -Test` を使うと、KikuLink をビルドし、上のチェックをすべて実行できます。
 
 - Clippy は名前もチェックします。`State` のバリアントを `PatchState` にすると `enum_variant_names` で失敗するので、`Patch` にしてください。
 - `check_lang.py` は、変更前からある "long hints left" を報告することがあります。直す必要があるのは、エラーと不足しているキーだけです。

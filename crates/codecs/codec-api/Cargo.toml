@@ -1,6 +1,6 @@
 [package]
 name = "codec-api"
-description = "The encoder contract of BlueCaster's codecs: the Encoder trait, its configuration, PCM and error types, and the ABR stall memory more than one codec uses; no encoder"
+description = "The encoder contract of KikuLink's codecs: the Encoder trait, its configuration, PCM and error types, and the ABR stall memory more than one codec uses; no encoder"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

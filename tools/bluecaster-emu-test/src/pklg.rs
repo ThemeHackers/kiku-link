@@ -1,4 +1,4 @@
-//! Reads HCI captures in the PacketLogger format (`.pklg`), as BlueCaster
+//! Reads HCI captures in the PacketLogger format (`.pklg`), as KikuLink
 //! and the emulated devices write them. The format is simple enough to read
 //! here: 4 bytes length, 8 bytes time, 1 byte type, then the packet, all
 //! numbers with the highest byte first.

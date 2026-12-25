@@ -23,7 +23,7 @@ nav_order: 1
 
 KikuLink が WinUSB ドライバーを割り当てるので、[Zadig](#zadig) は必要ありません。
 
-## KikuLink のインストール {#installing-bluecaster}
+## KikuLink のインストール {#installing-kikulink}
 
 [リリース](https://github.com/ThemeHackers/kiku-link/releases)はそれぞれ 2 つの形式で配布しています。中のファイルはどちらも同じです。
 
@@ -75,7 +75,7 @@ USB Bluetooth アダプターを挿して KikuLink を起動してください�
 
 #### 仮想ケーブル {#virtual-cables}
 
-新しいデバイスの出力ソースとマイク用のケーブルは、インストールされているケーブルに応じて BlueCaster が選びます（[詳細](usage#microphone-cables)）。
+新しいデバイスの出力ソースとマイク用のケーブルは、インストールされているケーブルに応じて KikuLink が選びます（[詳細](usage#microphone-cables)）。
 
 | ケーブル | おすすめの用途 | セットアップでの操作 |
 |:--|:--|:--|
@@ -104,7 +104,7 @@ config:
     rankSpacing: 60
 ---
 flowchart LR
-    win["Windows のドライバー<br>アダプターは Windows で使える"] -->|"このアダプターを準備"| usb["WinUSB<br>アダプターは BlueCaster で使える"]
+    win["Windows のドライバー<br>アダプターは Windows で使える"] -->|"このアダプターを準備"| usb["WinUSB<br>アダプターは KikuLink で使える"]
     usb -->|"元のドライバーに戻す"| win
 ```
 
@@ -286,9 +286,9 @@ KikuLink は、WinUSB を割り当てたアダプターのうち最初に見つ�
 
 ## Linux（実験的） {#linux}
 
-Linux 版のリリースはまだありません。BlueCaster のコマンドラインプログラム `bluecaster-core` は、[ソースからビルド](building#linux)できます。Linux では、実機の USB アダプターでの動作をまだ確認していません。
+Linux 版のリリースはまだありません。KikuLink のコマンドラインプログラム `kikulink-core` は、[ソースからビルド](building#linux)できます。Linux では、実機の USB アダプターでの動作をまだ確認していません。
 
-Linux では、ドライバーをインストールする必要はありません。BlueCaster がアダプターを使う方法は 2 つあり、どちらを使うかは自動で選ばれます。
+Linux では、ドライバーをインストールする必要はありません。KikuLink がアダプターを使う方法は 2 つあり、どちらを使うかは自動で選ばれます。
 
 | | システムのドライバーを使う | 直接使う |
 |:--|:--|:--|
@@ -297,19 +297,19 @@ Linux では、ドライバーをインストールする必要はありませ�
 | 準備 | 小さなヘルパープログラムをインストール | udev ルールをインストール |
 | 常にこの方法を使うオプション | `--adapter-way system` | `--adapter-way direct` |
 
-まずは、最も多くのアダプターで動作する、システムのドライバーを使う方法を試してください。両方を準備した場合、BlueCaster は可能ならアダプターを直接使い、できなければシステムのドライバーを使います。
+まずは、最も多くのアダプターで動作する、システムのドライバーを使う方法を試してください。両方を準備した場合、KikuLink は可能ならアダプターを直接使い、できなければシステムのドライバーを使います。
 
 どちらの方法も、LE Audio にはまだ対応していません。
 
 {: .warning }
-BlueCaster がアダプターを使っている間、システムの Bluetooth はそのアダプターを使えません。そのアダプターで接続しているキーボードやマウスなどのデバイスは切断されます。
+KikuLink がアダプターを使っている間、システムの Bluetooth はそのアダプターを使えません。そのアダプターで接続しているキーボードやマウスなどのデバイスは切断されます。
 
 ### システムのドライバーを使う {#linux-system-driver}
 
-1. BlueCaster とヘルパーをビルドします。
+1. KikuLink とヘルパーをビルドします。
 
    ```bash
-   cargo build --release -p bluecaster-core-exe -p bluecaster-hci-open
+   cargo build --release -p kikulink-core-exe -p bluecaster-hci-open
    ```
 
 2. ヘルパーをインストールします。スクリプトには `setcap` が必要です（パッケージは Debian と Ubuntu では `libcap2-bin`、Fedora では `libcap`）。
@@ -318,18 +318,18 @@ BlueCaster がアダプターを使っている間、システムの Bluetooth �
    sudo sh packaging/linux/install-helper.sh
    ```
 
-3. ヘッドホンの Bluetooth アドレスを指定して、BlueCaster を起動します。
+3. ヘッドホンの Bluetooth アドレスを指定して、KikuLink を起動します。
 
    ```bash
-   target/release/bluecaster-core --cli -d XX:XX:XX:XX:XX:XX
+   target/release/kikulink-core --cli -d XX:XX:XX:XX:XX:XX
    ```
 
    udev ルールもインストールした場合は、`--adapter-way system` を付けてください。
 
-- **権限:** ヘルパーが BlueCaster の代わりにアダプターを開くので、BlueCaster は `sudo` なしで実行できます。ヘルパーは、このコンピューターのすべてのユーザーが使えます。
-- **更新:** BlueCaster を更新したら、インストールスクリプトをもう一度実行してください。
-- **アダプターが使用中:** アダプターが使用中だと BlueCaster が表示したときは、システムの設定で Bluetooth をオフにして、もう一度試してください。
-- **アダプターをシステムに戻す:** BlueCaster を終了します。Bluetooth がオフのままなら、システムの設定で Bluetooth をオンにしてください。
+- **権限:** ヘルパーが KikuLink の代わりにアダプターを開くので、KikuLink は `sudo` なしで実行できます。ヘルパーは、このコンピューターのすべてのユーザーが使えます。
+- **更新:** KikuLink を更新したら、インストールスクリプトをもう一度実行してください。
+- **アダプターが使用中:** アダプターが使用中だと KikuLink が表示したときは、システムの設定で Bluetooth をオフにして、もう一度試してください。
+- **アダプターをシステムに戻す:** KikuLink を終了します。Bluetooth がオフのままなら、システムの設定で Bluetooth をオンにしてください。
 
 ### アダプターを直接使う {#linux-direct}
 
@@ -342,13 +342,13 @@ BlueCaster がアダプターを使っている間、システムの Bluetooth �
 
 2. アダプターを抜いて、挿し直します。
 
-- **アダプターをシステムに戻す:** BlueCaster を終了します。それでもシステムの Bluetooth がアダプターを使えないときは、アダプターを抜いて挿し直してください。
-- **ファームウェア:** BlueCaster は、まず自身のファームウェアフォルダーを探し、次に `/lib/firmware` を探します。圧縮されたファイル（`.zst`、`.xz`）は読み込めません。圧縮されたファイルは、BlueCaster のファームウェアフォルダーに展開してください。
+- **アダプターをシステムに戻す:** KikuLink を終了します。それでもシステムの Bluetooth がアダプターを使えないときは、アダプターを抜いて挿し直してください。
+- **ファームウェア:** KikuLink は、まず自身のファームウェアフォルダーを探し、次に `/lib/firmware` を探します。圧縮されたファイル（`.zst`、`.xz`）は読み込めません。圧縮されたファイルは、KikuLink のファームウェアフォルダーに展開してください。
 - **Realtek アダプター:** TP-Link UB500 などのアダプター向けのファームウェアローダーは新しく、実機ではまだ検証していません。[Linux での Realtek チップ](chip-support#realtek-chips-on-linux)を参照してください。
 
 ### アダプターを選ぶ {#linux-choose-adapter}
 
-コンピューターに複数のアダプターがある場合は、`-u` で選びます。アダプターの使い方を選ぶには、`--adapter-way` を付けます。どちらのオプションも、`--cli` のときと、BlueCaster を[バックグラウンドで動かす](integration#socket)ときに使えます。
+コンピューターに複数のアダプターがある場合は、`-u` で選びます。アダプターの使い方を選ぶには、`--adapter-way` を付けます。どちらのオプションも、`--cli` のときと、KikuLink を[バックグラウンドで動かす](integration#socket)ときに使えます。
 
 | オプション | 動作 |
 |:--|:--|
@@ -358,7 +358,7 @@ BlueCaster がアダプターを使っている間、システムの Bluetooth �
 | `--adapter-way direct` | 常にアダプターを直接使う |
 | `--adapter-way system` | 常にシステムのドライバーを使う |
 
-アダプターを抜いたときは、同じ USB ポートに挿し直してください。`hci` の名前が変わっていても、BlueCaster はそのアダプターを見つけます。
+アダプターを抜いたときは、同じ USB ポートに挿し直してください。`hci` の名前が変わっていても、KikuLink はそのアダプターを見つけます。
 
 ### 送る音声を選ぶ {#linux-sound}
 
@@ -367,10 +367,10 @@ BlueCaster がアダプターを使っている間、システムの Bluetooth �
 | オプション | 送る音声 | スピーカー |
 |:-----------|:---------|:-----------|
 | なし | 既定の出力デバイスの音声 | 鳴り続ける |
-| `-m virtual` | アプリが出力デバイス **BlueCaster** で再生するすべての音声 | 鳴らない |
+| `-m virtual` | アプリが出力デバイス **KikuLink** で再生するすべての音声 | 鳴らない |
 | `-m virtual --audio-device <name>` | 指定した PipeWire ノード名の出力デバイスの音声 | 鳴らない（スピーカー自身のデバイスを選んだ場合を除く） |
 
-- **音声をヘッドホンだけで聞くには**、`-m virtual` を使います。BlueCaster は **BlueCaster** という名前の出力デバイスを追加し、配信中はそのデバイスを既定にします。配信が終わると、元の既定の出力デバイスに戻します。
+- **音声をヘッドホンだけで聞くには**、`-m virtual` を使います。KikuLink は **KikuLink** という名前の出力デバイスを追加し、配信中はそのデバイスを既定にします。配信が終わると、元の既定の出力デバイスに戻します。
 - **オプションなし**の場合は、スピーカーも鳴り続けます。スピーカーをミュートしても、ヘッドホンは鳴り続けます。
-- 配信中に既定の出力デバイスを変更すると、BlueCaster は新しいデバイスに切り替えます。
+- 配信中に既定の出力デバイスを変更すると、KikuLink は新しいデバイスに切り替えます。
 - Linux では、アプリ単位の取り込みにはまだ対応していません。

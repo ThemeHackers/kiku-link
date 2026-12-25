@@ -48,19 +48,19 @@ nav_order: 2.7
 
 ### Сокет у Linux і macOS {#socket}
 
-Підтримка Linux і macOS експериментальна, а вікна й значка в області сповіщень поки немає. Запускайте ядро командою `bluecaster-core`, а зупиняйте командою `bluecaster-core --quit`. Ядро очікує підключень на потоковому доменному сокеті Unix:
+Підтримка Linux і macOS експериментальна, а вікна й значка в області сповіщень поки немає. Запускайте ядро командою `kikulink-core`, а зупиняйте командою `kikulink-core --quit`. Ядро очікує підключень на потоковому доменному сокеті Unix:
 
 | Система | Шлях |
 |:--------|:-----|
-| Linux | `$XDG_RUNTIME_DIR/bluecaster/core.sock` |
+| Linux | `$XDG_RUNTIME_DIR/kikulink/core.sock` |
 | Linux без `XDG_RUNTIME_DIR` | `<settings folder>/run/core.sock` |
 | macOS | `<settings folder>/run/core.sock` |
 
-- Папка параметрів (`<settings folder>`) у Linux — `~/.config/bluecaster` (або `$XDG_CONFIG_HOME/bluecaster`), а в macOS — `~/Library/Application Support/BlueCaster`. `BLUECASTER_CONFIG_DIR` має перевагу над обома.
+- Папка параметрів (`<settings folder>`) у Linux — `~/.config/kikulink` (або `$XDG_CONFIG_HOME/kikulink`), а в macOS — `~/Library/Application Support/KikuLink`. `KIKULINK_CONFIG_DIR` має перевагу над обома.
 - Кадри, рукостискання й запити такі самі, як у Windows. Запити до функцій, які є лише у Windows, повертають помилку.
 - Підключитися можуть лише програми, запущені від імені того самого користувача. Папка має права доступу `0700`, а сокет — `0600`. Ядро також перевіряє ідентифікатор користувача кожного клієнта.
 - Щоб перевірити, чи працює ядро, підключіться до сокета. Після аварійного завершення ядра файл сокета може залишитися, тому сама наявність файлу ще не означає, що ядро працює.
-- Ядро, запущене з `BLUECASTER_INSTANCE=<name>`, очікує підключень на `core-<name>.sock` у тій самій папці.
+- Ядро, запущене з `KIKULINK_INSTANCE=<name>`, очікує підключень на `core-<name>.sock` у тій самій папці.
 
 ### Канал служби {#the-service-pipe}
 
@@ -176,7 +176,7 @@ sequenceDiagram
 
 ### Каталог кодеків {#codec-catalogue}
 
-`codec_catalogue` — список кодеків ядра: по одному запису на кожну картку кодека в BlueCaster. Поки ядро працює, список не змінюється, тому події для нього немає. Старіші версії ядра не надсилають це поле.
+`codec_catalogue` — список кодеків ядра: по одному запису на кожну картку кодека в KikuLink. Поки ядро працює, список не змінюється, тому події для нього немає. Старіші версії ядра не надсилають це поле.
 
 ```json
 {"id": "lhdcv5", "codec": "lhdcv5", "name": "LHDC V5", "built_in": true, "developer": false, "auto": true, "qualities": [{"id": "hq", "kbps": "1000", ...}, ...], "abr": true, "rates": [0, 44100, 48000, 96000, 192000], "depths": [0, 16, 24], "options": [{"key": "lhdcv5_low_latency", "kind": "bool"}], ...}
@@ -197,7 +197,7 @@ sequenceDiagram
 
 Під час завершення роботи ядро надсилає подію `bye` і закриває канал.
 
-Подія `ui_close` просить вікно BlueCaster закритися, тоді як ядро продовжує працювати як служба. Інструменти можуть ігнорувати цю подію.
+Подія `ui_close` просить вікно KikuLink закритися, тоді як ядро продовжує працювати як служба. Інструменти можуть ігнорувати цю подію.
 
 ## Запити {#requests}
 
@@ -280,7 +280,7 @@ sequenceDiagram
 ```mermaid
 sequenceDiagram
     participant C as Клієнт
-    participant B as bluecaster-core
+    participant B as kikulink-core
     participant H as Навушники
     C->>B: rfcomm.open (address, uuid)
     B->>H: Відкрити канал RFCOMM
@@ -334,15 +334,15 @@ sequenceDiagram
 
 ## Наскрізний доступ до GATT {#gatt-passthrough}
 
-Доступний, якщо `welcome.features` містить `"gatt"`. Наскрізний доступ до GATT дає для пристроїв LE те саме, що наскрізний канал RFCOMM — для пристроїв Classic. Інструмент звертається до власних служб GATT навушників (наприклад, Qualcomm GAIA, `00001100-d102-11e1-9b23-00025b00a5a5`) через уже наявне LE-з'єднання BlueCaster.
+Доступний, якщо `welcome.features` містить `"gatt"`. Наскрізний доступ до GATT дає для пристроїв LE те саме, що наскрізний канал RFCOMM — для пристроїв Classic. Інструмент звертається до власних служб GATT навушників (наприклад, Qualcomm GAIA, `00001100-d102-11e1-9b23-00025b00a5a5`) через уже наявне LE-з'єднання KikuLink.
 
-Доступні лише служби виробників: зі 128-бітними UUID і з UUID учасників Bluetooth SIG `FD00`-`FFFF` (наприклад, Fast Pair, `FE2C`). Стандартні служби Bluetooth SIG (16-бітні UUID, менші за `FD00`, як-от LE Audio, заряд акумулятора й відомості про пристрій) і служба слухових апаратів (`FDF0`) зарезервовані для BlueCaster. Для них `gatt.open` повертає помилку `gatt.service_reserved`. Та сама помилка повертається для служби виробника, яку в цей момент використовує один із власних інструментів BlueCaster, наприклад «Розробник > Інструменти > GAIA».
+Доступні лише служби виробників: зі 128-бітними UUID і з UUID учасників Bluetooth SIG `FD00`-`FFFF` (наприклад, Fast Pair, `FE2C`). Стандартні служби Bluetooth SIG (16-бітні UUID, менші за `FD00`, як-от LE Audio, заряд акумулятора й відомості про пристрій) і служба слухових апаратів (`FDF0`) зарезервовані для KikuLink. Для них `gatt.open` повертає помилку `gatt.service_reserved`. Та сама помилка повертається для служби виробника, яку в цей момент використовує один із власних інструментів KikuLink, наприклад «Розробник > Інструменти > GAIA».
 
 UUID можна вказувати в тих самих формах, що й для `rfcomm.open`. У відповідях ядра UUID завжди повні, 128-бітні, у нижньому регістрі.
 
 ### Пошук пристрою та його служб {#finding-the-device-and-its-services}
 
-`gatt.devices` → `GattDevice[]`: пристрої LE, підключені до BlueCaster, кожен у вигляді `{address, name, services}`. `services` перелічує служби, які приймає `gatt.open`, і характеристики кожної з них `{uuid, properties}`. `properties` може містити `read`, `write`, `write_without_response`, `notify` та `indicate`.
+`gatt.devices` → `GattDevice[]`: пристрої LE, підключені до KikuLink, кожен у вигляді `{address, name, services}`. `services` перелічує служби, які приймає `gatt.open`, і характеристики кожної з них `{uuid, properties}`. `properties` може містити `read`, `write`, `write_without_response`, `notify` та `indicate`.
 
 Навушники-вкладиші, підключені через LE Audio, — це два пристрої, по одному на кожен вкладиш. Служба виробника може бути на одному з них або на обох.
 
@@ -350,7 +350,7 @@ UUID можна вказувати в тих самих формах, що й д
 
 `gatt.open {address, service}` → `{session_id, characteristics}`
 
-- `address` має бути пристроєм LE, підключеним до BlueCaster (`gatt.devices`). Заради цього ядро ніколи не підключається й не виконує сполучення (`gatt.not_connected`).
+- `address` має бути пристроєм LE, підключеним до KikuLink (`gatt.devices`). Заради цього ядро ніколи не підключається й не виконує сполучення (`gatt.not_connected`).
 - Помилки: `gatt.not_connected`, `gatt.service_not_found`, `gatt.service_reserved`.
 
 ### Читання, запис і сповіщення {#reading-writing-and-notifications}
@@ -494,12 +494,12 @@ runtime = os.environ.get("XDG_RUNTIME_DIR", "")
 if sys.platform == "darwin":
     path = os.path.expanduser("~/Library/Application Support/KikuLink/run/core.sock")
 elif os.path.isabs(runtime):
-    path = os.path.join(runtime, "bluecaster", "core.sock")
+    path = os.path.join(runtime, "kikulink", "core.sock")
 else:
-    path = os.path.expanduser("~/.config/bluecaster/run/core.sock")
+    path = os.path.expanduser("~/.config/kikulink/run/core.sock")
 sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
 sock.connect(path)
 pipe = sock.makefile("rwb", buffering=0)
 ```
 
-Щоб випробувати інструмент, не зачіпаючи встановленого KikuLink, запустіть збірку для розробки із заданими `BLUECASTER_INSTANCE` і `BLUECASTER_CONFIG_DIR` (див. [Збирання](building)) і підключіться до її каналу або сокета.
+Щоб випробувати інструмент, не зачіпаючи встановленого KikuLink, запустіть збірку для розробки із заданими `KIKULINK_INSTANCE` і `KIKULINK_CONFIG_DIR` (див. [Збирання](building)) і підключіться до її каналу або сокета.

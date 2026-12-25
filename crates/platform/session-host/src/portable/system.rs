@@ -1,4 +1,4 @@
-//! What [`crate::LocalHost`] asks of the system itself, where BlueCaster has
+//! What [`crate::LocalHost`] asks of the system itself, where KikuLink has
 //! no code for it or where only Windows has such a thing. Nothing here
 //! pretends: what would change something fails, what would be read is not
 //! there.
@@ -151,7 +151,7 @@ pub(crate) fn watch_endpoints(_changed: Changed) -> Result<EndpointsWatch, Strin
 
 /// The UI's program, next to this one
 pub(crate) fn ui_program() -> Option<PathBuf> {
-    Some(std::env::current_exe().ok()?.with_file_name("bluecaster"))
+    Some(std::env::current_exe().ok()?.with_file_name("kikulink"))
 }
 
 #[cfg(test)]
@@ -162,9 +162,9 @@ mod tests {
 
     #[test]
     fn what_only_windows_has_is_refused_or_absent() {
-        assert_eq!(LocalHost.autostart_get("BlueCaster"), Ok(None));
-        assert!(LocalHost.autostart_set("BlueCaster", "x").is_err());
-        assert_eq!(LocalHost.autostart_remove("BlueCaster"), Ok(false));
+        assert_eq!(LocalHost.autostart_get("KikuLink"), Ok(None));
+        assert!(LocalHost.autostart_set("KikuLink", "x").is_err());
+        assert_eq!(LocalHost.autostart_remove("KikuLink"), Ok(false));
         assert!(matches!(LocalHost.run_setup(Path::new("x"), &[]), Err(ElevatedError::Failed(_))));
         #[cfg(not(any(target_os = "macos", target_os = "linux")))]
         assert!(LocalHost.watch_endpoints(Box::new(|| {})).is_err());

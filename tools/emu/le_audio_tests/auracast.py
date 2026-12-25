@@ -3,7 +3,7 @@
 emu_le_audio_sink.py see it (le_audio/broadcast_sink.py; one sink per
 broadcast, each following its name suffix).
 
-Checked from the logs (bluecaster_decode does not read BIS yet, so the audio
+Checked from the logs (kikulink_decode does not read BIS yet, so the audio
 is not decoded): each broadcast's name and Broadcast_ID, its Public
 Broadcast Announcement quality, its BASE (subgroups, LC3 configuration, BIS
 and their locations, Program_Info labels), the BIG the controller was asked
@@ -46,7 +46,7 @@ class AuracastCase:
     rtn: int                  # of every BIG (LE Create BIG)
     kikulink_args: list = dataclasses.field(default_factory=list)
     code: str = None          # Broadcast_Code, given to KikuLink and the sinks
-    log: tuple = ()           # texts bluecaster.log must have
+    log: tuple = ()           # texts kikulink.log must have
     assisted: tuple = ()      # per receiver told by an assistant: its BIS (of the first broadcast)
     duration: int = 5         # seconds of streaming, at least
     digest_seq: int = 300     # the SDU compared across the BIS
@@ -273,7 +273,7 @@ def check_receiver(number, bis, octets, sink_log, digests):
     return [f'{tag}: {f}' for f in fail], sum(int(n) for _, n, _, _ in counts)
 
 
-def check_assisted(case, sink_log, bluecaster_log):
+def check_assisted(case, sink_log, kikulink_log):
     """Failures of the receivers told by the assistants, and a summary"""
     b = case.broadcasts[0]
     digests = {int(i): d for i, d in re.findall(r'BIS (\d+): SDU \d+: ([0-9a-f]+)', lines_of(sink_tag(b), sink_log))}
@@ -282,12 +282,12 @@ def check_assisted(case, sink_log, bluecaster_log):
         more, n = check_receiver(number, bis, b.octets, sink_log, digests)
         fail += more
         played.append(f'BIS {bis}: {n} SDUs')
-    if not CHILD_ENDED.search(bluecaster_log):
+    if not CHILD_ENDED.search(kikulink_log):
         fail.append("the assistants' process did not end by itself with exit code 0")
     return fail, f'receivers told on adapter 2: {", ".join(played)}'
 
 
-def check(case, sink_log, bluecaster_log, duration):
+def check(case, sink_log, kikulink_log, duration):
     """Failure texts and a one-line summary"""
     fail = []
     ids, delays, digests = [], set(), {}
@@ -334,16 +334,16 @@ def check(case, sink_log, bluecaster_log, duration):
     if 'late SDU' in sink_log:
         fail.append('SDUs reached the emulated controller too late for a real one (sink.log: "late SDU")')
     for text in ('Auracast: stopped',) + tuple(case.log):
-        if text not in bluecaster_log:
-            fail.append(f'bluecaster.log: no "{text}"')
-    m = re.search(r'LE Audio: stopped sending: (\d+) SDU sets .*?(\d+) silence, (\d+) underruns', bluecaster_log)
+        if text not in kikulink_log:
+            fail.append(f'kikulink.log: no "{text}"')
+    m = re.search(r'LE Audio: stopped sending: (\d+) SDU sets .*?(\d+) silence, (\d+) underruns', kikulink_log)
     detail = f'{len(case.broadcasts)} broadcast(s), {sum(len(b.bis) for b in case.broadcasts)} BIS'
     if not m:
-        fail.append('no "LE Audio: stopped sending" statistics in bluecaster.log')
+        fail.append('no "LE Audio: stopped sending" statistics in kikulink.log')
     else:
         detail += f', {m.group(1)} SDU sets ({m.group(2)} silence, {m.group(3)} underruns)'
     if case.assisted:
-        more, receivers = check_assisted(case, sink_log, bluecaster_log)
+        more, receivers = check_assisted(case, sink_log, kikulink_log)
         fail += more
         detail += f', {receivers}'
     return fail, detail

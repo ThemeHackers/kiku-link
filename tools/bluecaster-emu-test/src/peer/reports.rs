@@ -1,5 +1,5 @@
 //! What the peer's input reports stand for. Written from the layout of the
-//! reports and the scan code tables, not from BlueCaster's decoder, so that
+//! reports and the scan code tables, not from KikuLink's decoder, so that
 //! it can judge that decoder.
 //!
 //! Report 1 is a keyboard (modifiers, a reserved byte, six keys), report 2 a
@@ -55,7 +55,7 @@ fn new_bits(now: u8, before: u8, names: &[String]) -> impl Iterator<Item = &Stri
     names.iter().enumerate().filter(move |(i, _)| (now & !before) >> i & 1 == 1).map(|(_, name)| name)
 }
 
-/// The lines BlueCaster's recording input helper (`--hid-helper-record`)
+/// The lines KikuLink's recording input helper (`--hid-helper-record`)
 /// writes for these input reports, given in hex
 pub fn expected_record(reports: &[String]) -> Result<Vec<String>, String> {
     let buttons = BUTTONS.map(|b| format!("button {b}"));
@@ -102,7 +102,7 @@ pub fn expected_record(reports: &[String]) -> Result<Vec<String>, String> {
 }
 
 /// The lines with moves that follow each other added up, and wheel turns
-/// too: BlueCaster may join them while its input helper is busy
+/// too: KikuLink may join them while its input helper is busy
 pub fn merge_moves(lines: &[String]) -> Vec<String> {
     let parts = |line: &str| -> Option<(String, Vec<i64>)> {
         let (kind @ ("move" | "wheel"), values) = line.split_once(' ')? else { return None };

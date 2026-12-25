@@ -908,7 +908,7 @@ mod tests {
                 packets += 1;
             }
         }
-        let path = std::env::temp_dir().join(format!("bluecaster-rec3-{}.pklg", std::process::id()));
+        let path = std::env::temp_dir().join(format!("kikulink-rec3-{}.pklg", std::process::id()));
         let written = cap.write_recent(&path, "test").unwrap();
         let data = std::fs::read(&path).unwrap();
         let _ = std::fs::remove_file(&path);

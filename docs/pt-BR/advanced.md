@@ -73,10 +73,10 @@ Na guia **Transmissão**, em **Configurações de codecs**:
   - Acima de 400 kbps, o LHDC V5 desce um nível por vez quando a conexão piora.
   - O LDAC aumenta a qualidade um nível por segundo, em vez de a cada 2 a 6 segundos.
   - Em uma conexão fraca, espere mais cortes.
-- **Pausar A2DP após silêncio** (segundos; vazio ou 0 = desativado): quando o Windows informa silêncio por esse tempo, o BlueCaster para de enviar áudio aos fones, mas continua capturando. O envio é retomado assim que algum áudio volta a tocar.
+- **Pausar A2DP após silêncio** (segundos; vazio ou 0 = desativado): quando o Windows informa silêncio por esse tempo, o KikuLink para de enviar áudio aos fones, mas continua capturando. O envio é retomado assim que algum áudio volta a tocar.
   - Só funciona com uma fonte de loopback do Windows, e não enquanto houver fones adicionados em **Mais fones de ouvido**.
   - Uma chamada reinicia a contagem.
-  - Se os fones se recusarem a retomar, por exemplo porque um celular está tocando áudio neles, o BlueCaster tenta mais duas vezes. Depois disso, a transmissão continua pausada e, se houver áudio tocando, o BlueCaster tenta de novo após 5 segundos.
+  - Se os fones se recusarem a retomar, por exemplo porque um celular está tocando áudio neles, o KikuLink tenta mais duas vezes. Depois disso, a transmissão continua pausada e, se houver áudio tocando, o KikuLink tenta de novo após 5 segundos.
   - Se a retomada demorar, parte do áudio pode se perder, porque o buffer de captura é limitado.
 - **Limite da fila de envio** (consulte [Limite da fila de envio](#send-queue-limit)).
 - **Codificar no momento do envio**: enquanto a conexão está travada, o áudio espera sem codificação, e não como pacotes já codificados.
@@ -99,7 +99,7 @@ Todas essas opções vêm desativadas por padrão e entram em vigor quando a pr�
 Na guia **Transmissão**, em **Fabricantes**, você define se o KikuLink usa os protocolos próprios dos fones: Huawei para LDAC e baixa latência, OPPO para Hi-Res, vivo para LE Audio, e AirPods e muitos outros fones para bateria, controle de ruído, equalizador e multiponto (consulte [Codecs](usage#codecs)).
 
 - Cada fabricante tem **Protocolo do fabricante**:
-  - **Automático** (o padrão): fones que o BlueCaster reconhece como desse fabricante, pelo fabricante que informam ou pelo serviço Bluetooth próprio da marca. O nome não importa
+  - **Automático** (o padrão): fones que o KikuLink reconhece como desse fabricante, pelo fabricante que informam ou pelo serviço Bluetooth próprio da marca. O nome não importa
   - **Sempre**: qualquer dispositivo
   - **Nunca**
 - A OPPO também tem **Solicitar Hi-Res a cada conexão (reconecta a cada vez)**.
@@ -290,9 +290,9 @@ Com **Desenvolvedor > Recursos > Crossfeed** ativado, cada dispositivo em **Disp
 
 No modo de desenvolvedor, os fones LE Audio têm a configuração **Microfone** em **Dispositivos de áudio**, na seção **Ajustes do microfone**: **Automático**, **Esquerdo** ou **Direito**.
 
-- **Esquerdo** ou **Direito** usa o microfone desse fone. Se esse fone não tiver microfone ou não estiver conectado, o BlueCaster usa o outro.
+- **Esquerdo** ou **Direito** usa o microfone desse fone. Se esse fone não tiver microfone ou não estiver conectado, o KikuLink usa o outro.
 - Mudar essa configuração faz a transmissão ser configurada de novo.
-- Isso ainda não foi testado com fones reais. Fora do modo de desenvolvedor, o BlueCaster sempre usa **Automático**.
+- Isso ainda não foi testado com fones reais. Fora do modo de desenvolvedor, o KikuLink sempre usa **Automático**.
 
 ### Dispositivos padrão do Windows {#developer-default-devices}
 
@@ -382,8 +382,8 @@ flowchart TD
 ```
 
 - Apenas o áudio é descartado: mensagens de controle, AVRCP e chamadas sempre chegam. Um adaptador que não consegue descartar pacotes atrasados mantém todos eles.
-- A variável de ambiente `BLUECASTER_MEDIA_FLUSH_MS` define outro limite para o adaptador, de até 1279 ms. `0` desativa o descarte, e o limite da fila de envio volta a ser 350 ms (100 ms com a baixa latência do LHDC V5).
-- A transmissão reinicia automaticamente no máximo uma vez a cada 30 s. `BLUECASTER_RESYNC_LOSS_PCT` define outro limite, e `0` desativa o reinício.
+- A variável de ambiente `KIKULINK_MEDIA_FLUSH_MS` define outro limite para o adaptador, de até 1279 ms. `0` desativa o descarte, e o limite da fila de envio volta a ser 350 ms (100 ms com a baixa latência do LHDC V5).
+- A transmissão reinicia automaticamente no máximo uma vez a cada 30 s. `KIKULINK_RESYNC_LOSS_PCT` define outro limite, e `0` desativa o reinício.
 - **Pacotes descartados**, em **Diagnóstico > Qualidade da conexão**, inclui os pacotes descartados pelo adaptador.
 
 ## Verificar a transmissão de mídia (kikulink_decode) {#verify-stream}
@@ -527,21 +527,21 @@ Observações:
 
 ## Receptor A2DP {#a2dp-sink}
 
-Um celular ou outro PC transmite para o BlueCaster, e o áudio toca em uma saída do Windows.
+Um celular ou outro PC transmite para o KikuLink, e o áudio toca em uma saída do Windows.
 
 - Abra **Ferramentas > Escolher ferramentas** e ative **Receptor A2DP**. Depois, ative **Receber áudio** em **Ferramentas > Receptor A2DP**.
 - Por 3 minutos, outros dispositivos encontram o PC como receptor de áudio. Emparelhe e conecte pelo celular. Um dispositivo já emparelhado pode se conectar mais tarde, enquanto a ferramenta estiver ativada.
 - Escolha a saída na ferramenta. Sem uma escolha, é usada a saída padrão.
 - O volume do celular define o volume da reprodução (volume absoluto do AVRCP).
-- Os codecs compatíveis são SBC (incluindo SBC XQ), AAC, aptX, aptX HD, aptX LL, FastStream, Opus, Opus 05 e SSC. O BlueCaster não tem decodificador para LDAC, LHDC V5 nem aptX Adaptive e, por isso, não os oferece.
+- Os codecs compatíveis são SBC (incluindo SBC XQ), AAC, aptX, aptX HD, aptX LL, FastStream, Opus, Opus 05 e SSC. O KikuLink não tem decodificador para LDAC, LHDC V5 nem aptX Adaptive e, por isso, não os oferece.
 - Em **Codecs permitidos**, você define quais codecs o celular pode escolher. Só é possível mudá-los enquanto **Receber áudio** está desativado. O SBC é sempre permitido. O Opus do Google vem desativado: um Pixel alternava entre Opus e aptX HD sempre que a reprodução começava, e nenhum som tocava.
 - A transmissão para os fones continua enquanto a ferramenta recebe. As duas dividem o tempo de rádio de um só adaptador: com codecs de taxa de bits alta em ambas, qualquer uma pode falhar. Reduzir a qualidade dos fones ou usar um [segundo adaptador](#a2dp-sink-second-adapter) ajuda.
-- Desativar a ferramenta desconecta o dispositivo e deixa o PC invisível de novo. Reiniciar o BlueCaster ou o Bluetooth também desativa a ferramenta.
-- O relógio do celular nunca é idêntico ao do PC. O BlueCaster toca um pouco mais rápido ou mais devagar para manter o buffer estável, sem descartar nem repetir amostras. **Correção de clock** mostra a diferença em ppm.
+- Desativar a ferramenta desconecta o dispositivo e deixa o PC invisível de novo. Reiniciar o KikuLink ou o Bluetooth também desativa a ferramenta.
+- O relógio do celular nunca é idêntico ao do PC. O KikuLink toca um pouco mais rápido ou mais devagar para manter o buffer estável, sem descartar nem repetir amostras. **Correção de clock** mostra a diferença em ppm.
 - Enquanto a ferramenta está ativada, **Diagnóstico > Recepção** mostra gráficos do último minuto, para você ver estalos e desvios de clock na hora em que acontecem. A página também mostra a conexão com o celular: sinal (RSSI), salto de canais (AFH) e quanto tempo de rádio a transmissão recebida usa. O tempo de rádio é estimado pelos pacotes que chegam e, portanto, não inclui os reenviados.
 - **Diagnóstico > Rádio** também mostra a conexão com o celular, em um cartão **Recepção** próprio. Quando a ferramenta usa o adaptador dos fones, **Total incluindo recepção** soma o tempo de rádio das duas transmissões. Acima de cerca de 80%, qualquer uma pode falhar.
 
-Na linha de comando: `bluecaster-core.exe --cli --a2dp-sink`, opcionalmente com `--sink-output <arquivo>.wav` ou junto com uma transmissão (`-d <endereço>`). `--sink-codecs sbc,aac,aptxhd,opus` define os codecs permitidos.
+Na linha de comando: `kikulink-core.exe --cli --a2dp-sink`, opcionalmente com `--sink-output <arquivo>.wav` ou junto com uma transmissão (`-d <endereço>`). `--sink-codecs sbc,aac,aptxhd,opus` define os codecs permitidos.
 
 {: .warning }
 Enquanto a ferramenta está ativada, qualquer dispositivo próximo pode se emparelhar com o PC sem confirmação. Desative-a quando terminar.
@@ -558,7 +558,7 @@ config:
     rankSpacing: 30
 ---
 flowchart LR
-    phone["Celular ou<br>outro PC"] -->|"Bluetooth"| bc["BlueCaster:<br>decodifica, armazena cerca de 80 ms<br>e codifica de novo"]
+    phone["Celular ou<br>outro PC"] -->|"Bluetooth"| bc["KikuLink:<br>decodifica, armazena cerca de 80 ms<br>e codifica de novo"]
     bc -->|"Bluetooth"| hp["Fones de ouvido"]
     bc -->|"Auracast"| au["Ouvintes do<br>Auracast"]
 ```
@@ -566,7 +566,7 @@ flowchart LR
 - Em **Dispositivos de áudio**, escolha **Recebido por Bluetooth** como fonte do dispositivo. Para o Auracast, escolha essa fonte na guia **Auracast**.
 - O áudio vai direto para a transmissão, sem passar por um dispositivo do Windows. Enquanto uma transmissão o usa, ele não toca na saída do PC.
 - Quando nada é recebido, a transmissão envia silêncio e continua ativa.
-- Se a taxa de amostragem do celular for diferente da taxa da transmissão, o BlueCaster faz a conversão. O BlueCaster também acompanha o relógio do celular, e o buffer se mantém em cerca de 80 ms.
+- Se a taxa de amostragem do celular for diferente da taxa da transmissão, o KikuLink faz a conversão. O KikuLink também acompanha o relógio do celular, e o buffer se mantém em cerca de 80 ms.
 - Os atrasos se somam: a conexão com o celular, o buffer e o atraso próprio dos fones ou do Auracast.
 - Fora do modo de desenvolvedor, um dispositivo com essa fonte recebe o que o Windows está tocando.
 - Isso também funciona com a ferramenta em um [segundo adaptador](#a2dp-sink-second-adapter). Nesse caso, a recepção e o envio têm cada um o seu rádio.
@@ -578,9 +578,9 @@ Na linha de comando: adicione `-m bluetooth` a `--a2dp-sink -d <endereço>` ou a
 Com um segundo adaptador USB para receber, a recepção e a transmissão para os fones usam cada uma o próprio rádio. O segundo adaptador precisa usar o WinUSB.
 
 - Escolha o adaptador em **Adaptador de recepção**. O padrão é **O mesmo usado pelos fones de ouvido**. A lista não pode ser alterada enquanto só um adaptador usar o WinUSB.
-- O segundo adaptador funciona em um processo próprio enquanto a ferramenta está ativada. O Bluetooth principal do BlueCaster não usa esse adaptador até a ferramenta ser desativada.
+- O segundo adaptador funciona em um processo próprio enquanto a ferramenta está ativada. O Bluetooth principal do KikuLink não usa esse adaptador até a ferramenta ser desativada.
 - O celular é emparelhado separadamente com o segundo adaptador. Esses emparelhamentos ficam em `sink-adapter\pairing\`, separados dos emparelhamentos dos seus fones.
-- Desativar a ferramenta ou sair do BlueCaster encerra esse processo. Se ele parar inesperadamente, a ferramenta é desativada e os fones continuam tocando.
+- Desativar a ferramenta ou sair do KikuLink encerra esse processo. Se ele parar inesperadamente, a ferramenta é desativada e os fones continuam tocando.
 - **Diagnóstico > Recepção** mostra a conexão e o tempo de rádio do segundo adaptador. Esse tempo não conta para o adaptador dos fones.
 - Dois adaptadores lado a lado ainda dividem a banda de 2,4 GHz. Um cabo de extensão USB ajuda a afastá-los.
 - Isso ainda não foi testado com dois adaptadores reais.
@@ -594,14 +594,14 @@ O áudio do Windows toca ao mesmo tempo em até 3 fones adicionais, além dos fo
 - Abra **Ferramentas > Escolher ferramentas** e ative **Mais fones de ouvido**. Depois, em **Ferramentas > Mais fones de ouvido**, escolha **Adicionar** ao lado dos fones salvos que você quer usar.
 - Os fones adicionados se conectam sempre que há uma transmissão em andamento. Eles se reconectam automaticamente depois de serem desligados ou saírem do alcance. **Remover** os desconecta.
 - **Codec.** Cada um dos fones adicionados usa o próprio codec. Mudar o codec reconecta esses fones.
-  - Em **Automático**, o BlueCaster escolhe um codec com taxa de bits moderada, para que todas as transmissões caibam em um adaptador. É o codec da transmissão, se for AAC, aptX Adaptive, aptX ou SBC e os fones o aceitarem. Caso contrário, é o primeiro dessa lista que os fones aceitam.
+  - Em **Automático**, o KikuLink escolhe um codec com taxa de bits moderada, para que todas as transmissões caibam em um adaptador. É o codec da transmissão, se for AAC, aptX Adaptive, aptX ou SBC e os fones o aceitarem. Caso contrário, é o primeiro dessa lista que os fones aceitam.
   - No modo automático, o AAC funciona a 192 kbps e o SBC com bitpool 35. O aptX Adaptive começa na taxa intermediária, com ABR. Os codecs aptX HD, LDAC, LHDC V5, SBC XQ e Opus nunca são escolhidos automaticamente para os fones adicionados.
-  - Você pode escolher qualquer codec que os fones aceitem, e o BlueCaster o usa sem alterações.
-- Se fones no modo automático continuarem perdendo áudio (pelo menos 2% dos pacotes por 15 segundos), o BlueCaster os reconecta uma vez com uma taxa menor: AAC a 128 kbps ou SBC com bitpool 29. Eles mantêm essa taxa até a transmissão terminar ou você escolher outro codec.
-- Os fones adicionados usam a taxa de amostragem da transmissão se o codec deles a aceitar, até 48 kHz no modo automático. Caso contrário, o BlueCaster reamostra o áudio.
+  - Você pode escolher qualquer codec que os fones aceitem, e o KikuLink o usa sem alterações.
+- Se fones no modo automático continuarem perdendo áudio (pelo menos 2% dos pacotes por 15 segundos), o KikuLink os reconecta uma vez com uma taxa menor: AAC a 128 kbps ou SBC com bitpool 29. Eles mantêm essa taxa até a transmissão terminar ou você escolher outro codec.
+- Os fones adicionados usam a taxa de amostragem da transmissão se o codec deles a aceitar, até 48 kHz no modo automático. Caso contrário, o KikuLink reamostra o áudio.
 - Cada um dos fones adicionados tem a própria fila de envio, o próprio ABR e o próprio descarte de áudio obsoleto (consulte [Áudio obsoleto](#stale-audio)). Exceto em um par TWS, as configurações da transmissão (equalizador, crossfeed, troca E/D, sincronização de volume) valem apenas para os fones da transmissão. Os fones adicionados mantêm o próprio volume.
-- **Alinhamento.** Os fones tocam cada pacote um pouco depois de recebê-lo, e muitos informam esse atraso (**Atraso do dispositivo (informado)** em Diagnóstico). O BlueCaster envia o áudio mais tarde aos fones com atraso menor, e todos tocam juntos se os valores informados estiverem certos. A ferramenta mostra esse atraso extra como **Atraso de sincronização**. Se alguns fones informarem o atraso errado, use **Deslocamento** para que toquem antes ou depois.
-- Se os fones adicionados tiverem um atraso maior que os da transmissão, o BlueCaster atrasa os fones da transmissão para igualar. O áudio deles é interrompido uma vez.
+- **Alinhamento.** Os fones tocam cada pacote um pouco depois de recebê-lo, e muitos informam esse atraso (**Atraso do dispositivo (informado)** em Diagnóstico). O KikuLink envia o áudio mais tarde aos fones com atraso menor, e todos tocam juntos se os valores informados estiverem certos. A ferramenta mostra esse atraso extra como **Atraso de sincronização**. Se alguns fones informarem o atraso errado, use **Deslocamento** para que toquem antes ou depois.
+- Se os fones adicionados tiverem um atraso maior que os da transmissão, o KikuLink atrasa os fones da transmissão para igualar. O áudio deles é interrompido uma vez.
 - **Tempo de rádio.** Um só adaptador leva todas as transmissões. O Bluetooth clássico transporta cerca de 1 a 1,4 Mbit/s de áudio em uma boa conexão, e menos com interferência.
   - Três ou quatro transmissões de 200 a 380 kbps devem caber. Codecs de taxa de bits alta (LDAC, LHDC V5, aptX HD) em dois ou mais fones podem não caber.
   - Uma transmissão que não dá conta descarta o áudio antigo. Se o codec aceitar ABR, o ABR reduz a taxa de bits. Nos fones adicionados, o ABR está sempre ativado.
@@ -612,10 +612,10 @@ O áudio do Windows toca ao mesmo tempo em até 3 fones adicionais, além dos fo
   - **Defasagem do par** corrige um atraso entre os dois lados. Com **Volume em conjunto** ativado, os dois volumes mudam juntos.
   - O modo headset não é iniciado enquanto houver um par adicionado.
 - Fones com codecs diferentes ainda podem tocar um pouco fora de sincronia, mesmo informando o atraso certo. Usar o mesmo codec em todos costuma dar a melhor sincronia.
-- A ferramenta Receptor A2DP pode funcionar ao mesmo tempo: um celular que se conecta ao PC vai para ela, e os fones que o BlueCaster conecta vão para as transmissões.
+- A ferramenta Receptor A2DP pode funcionar ao mesmo tempo: um celular que se conecta ao PC vai para ela, e os fones que o KikuLink conecta vão para as transmissões.
 - Não funciona com transmissões LE Audio. O modo headset (o link de voz) pausa os fones adicionados junto com a transmissão.
 
-Na linha de comando: `bluecaster-core.exe --cli -d <endereço> --also <endereço>[,<endereço>]`, com `--also-at`, `--also-for`, `--also-offset`, `--also-codec` e `--also-codec-at` (consulte `--help`).
+Na linha de comando: `kikulink-core.exe --cli -d <endereço> --also <endereço>[,<endereço>]`, com `--also-at`, `--also-for`, `--also-offset`, `--also-codec` e `--also-codec-at` (consulte `--help`).
 
 ## Conexão de áudio entre PCs {#pc-audio-link}
 
@@ -638,7 +638,7 @@ flowchart LR
 Emparelhe os PCs uma única vez com um código, como um dispositivo Bluetooth:
 
 1. Em cada PC, ative **Configurações > Avançado > Modo de desenvolvedor**. Depois, abra **Ferramentas > Escolher ferramentas** e ative **Conexão de áudio entre PCs**.
-2. No PC com os fones, escolha **Reproduzir o áudio de outros PCs** em **Ferramentas > Conexão de áudio entre PCs**. Quando o Windows perguntar, permita o BlueCaster no Firewall do Windows.
+2. No PC com os fones, escolha **Reproduzir o áudio de outros PCs** em **Ferramentas > Conexão de áudio entre PCs**. Quando o Windows perguntar, permita o KikuLink no Firewall do Windows.
 3. Nesse PC, selecione **Permitir um novo PC** em **PCs emparelhados**. Aparece um código de 6 dígitos, válido por 2 minutos.
 4. No PC de envio, escolha **Enviar o áudio deste PC** e selecione **Procurar** em **PCs receptores na rede**.
 5. Selecione **Emparelhar** ao lado do PC receptor, digite o código e selecione **Emparelhar** de novo. A ferramenta mostra **Conectado ao PC receptor** quando o áudio começa a chegar.
@@ -691,7 +691,7 @@ O que muda em cada codec:
 
 Cada etapa muda apenas o codificador. A conexão é mantida e o som continua, com uma breve interrupção a cada mudança. O ABR fica desativado durante o teste. Quando o teste termina ou é interrompido, ou quando a transmissão acaba, as configurações da transmissão são restauradas. O teste não salva nada.
 
-As perdas são os contadores do próprio BlueCaster: pacotes descartados da fila de envio, pacotes que o adaptador descartou sem entregar e erros de envio. Elas não medem o que chegou aos seus ouvidos. **Copiar resultados** copia a tabela como texto para um relato de problema. O log tem a mesma tabela.
+As perdas são os contadores do próprio KikuLink: pacotes descartados da fila de envio, pacotes que o adaptador descartou sem entregar e erros de envio. Elas não medem o que chegou aos seus ouvidos. **Copiar resultados** copia a tabela como texto para um relato de problema. O log tem a mesma tabela.
 
 Na linha de comando, `--rate-test <etapa>[:<longo>[:<etapas>]]` inicia o teste 2 segundos após o começo da transmissão, por exemplo `--rate-test 20:180:400,530,540`.
 
@@ -759,7 +759,7 @@ Qualquer pessoa com essas chaves pode se passar pelo dispositivo. Não compartil
 | **KikuLink** (janela, área de notificação) | ✅ (ainda não testado em hardware real) | ✅ | ❌ |
 | `kikulink-core --cli` (linha de comando) | ✅ (ainda não testado em hardware real) | ✅ | Experimental, ainda sem versão lançada (consulte [Linux](setup#linux)) |
 | [Compilação a partir do código-fonte](building) | ✅ (Rust, Visual Studio 2022+) | ✅ (Rust, Visual Studio 2022+) | Somente a linha de comando (consulte [Compilar no Linux](building#linux)) |
-| `bluecaster_decode` (verificador da transmissão) | ✅ | ✅ | ❌ |
+| `kikulink_decode` (verificador da transmissão) | ✅ | ✅ | ❌ |
 | Teste de ponta a ponta `tools/emu/run_test.py` | ✅ | ✅ | ❌ |
 | Adaptador virtual `tools/emu/emu_vhci.py` | ❌ | ❌ | ✅ |
 | [Receptor de medição](#receiver) `tools/linux_sink` | ❌ | ❌ | ✅ |

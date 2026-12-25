@@ -49,5 +49,5 @@ fn it_runs_only_on_a_socket() {
     let out = Command::new(PROGRAM).args(["1", "hci999"]).stdin(Stdio::null()).output().unwrap();
     assert_eq!(out.status.code(), Some(1));
     assert!(out.stdout.is_empty());
-    assert!(String::from_utf8_lossy(&out.stderr).contains("started by BlueCaster"));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("started by KikuLink"));
 }

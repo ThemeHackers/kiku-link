@@ -24,7 +24,7 @@
 //! allocate.
 //!
 //! The log lines keep the target they had in the core
-//! (`bluecaster_core::multi_out`).
+//! (`kikulink_core::multi_out`).
 
 #![forbid(unsafe_code)]
 
@@ -40,6 +40,6 @@ pub use budget::{Budget, DropWatch, auto_codec};
 pub use fanout::{FanOut, Output};
 pub use pair::{MAX_SHIFT_US, Pair};
 
-/// The log target this code had in bluecaster-core's multi_out.rs, which log
+/// The log target this code had in kikulink-core's multi_out.rs, which log
 /// filters match on
-const LOG_TARGET: &str = "bluecaster_core::multi_out";
+const LOG_TARGET: &str = "kikulink_core::multi_out";

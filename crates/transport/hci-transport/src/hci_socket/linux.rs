@@ -21,7 +21,7 @@ use rustix::net::{RecvAncillaryBuffer, RecvAncillaryMessage, RecvFlags, recv, re
 use super::{HciSocket, Helper, OpenFailure, Opener, SEND_TIMEOUT};
 
 /// Where packages and the install script put the helper
-const INSTALLED: [&str; 2] = ["/usr/libexec/bluecaster", "/usr/local/libexec/bluecaster"];
+const INSTALLED: [&str; 2] = ["/usr/libexec/kikulink", "/usr/local/libexec/kikulink"];
 /// The helper tries for about a second. Turning a controller off can take
 /// the system longer.
 const ANSWER_TIMEOUT: Duration = Duration::from_secs(10);
@@ -72,7 +72,7 @@ fn privileged(helper: &Path) -> bool {
 }
 
 /// Where the helper may be, in the order asked. Never PATH or the current
-/// folder: what is found there need not be BlueCaster's.
+/// folder: what is found there need not be KikuLink's.
 fn helpers(beside: Option<PathBuf>) -> Vec<PathBuf> {
     beside.into_iter().chain(INSTALLED.map(PathBuf::from)).map(|dir| dir.join(PROGRAM)).collect()
 }
@@ -264,7 +264,7 @@ mod tests {
     #[test]
     fn the_helper_is_looked_for_in_three_places() {
         let found = helpers(Some("/opt/bc".into()));
-        let places = ["/opt/bc", "/usr/libexec/bluecaster", "/usr/local/libexec/bluecaster"];
+        let places = ["/opt/bc", "/usr/libexec/kikulink", "/usr/local/libexec/kikulink"];
         assert_eq!(found, places.map(|p| Path::new(p).join("bluecaster-hci-open")));
         assert!(found.iter().all(|p| p.is_absolute()));
         assert_eq!(opened(&["/nonexistent/x".into()]), Some(OpenFailure::HelperMissing));

@@ -5,7 +5,7 @@
 //! or another app took it in exclusive mode, when a virtual cable's
 //! recording side stands in).
 //!
-//! The A2DP session (bluecaster-core's stream.rs) is the only user today; it
+//! The A2DP session (kikulink-core's stream.rs) is the only user today; it
 //! decides when to call these (its loop's ticks), restarts its pipeline on a
 //! new format and gives the sink each capture writes into. What a session
 //! knows and this crate does not (the running processes as the session
@@ -13,13 +13,13 @@
 //! capture options) comes in through [`AppHost`].
 //!
 //! The log lines keep the target they had in the core
-//! (`bluecaster_core::stream`).
+//! (`kikulink_core::stream`).
 
 use crate::{Capture, CaptureError, CaptureOptions, Running, Sink, Source};
 
-/// The log target this code had in bluecaster-core's stream.rs, which log
+/// The log target this code had in kikulink-core's stream.rs, which log
 /// filters match on
-const LOG_TARGET: &str = "bluecaster_core::stream";
+const LOG_TARGET: &str = "kikulink_core::stream";
 
 /// What an [`AppSource`] asks the session around it
 pub trait AppHost {

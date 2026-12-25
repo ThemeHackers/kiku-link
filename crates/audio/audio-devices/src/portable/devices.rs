@@ -1,4 +1,4 @@
-//! The device functions where BlueCaster cannot reach the devices yet: the
+//! The device functions where KikuLink cannot reach the devices yet: the
 //! lists are empty, there is no default device, and what would change or
 //! read a device returns [`CaptureError::Unsupported`].
 

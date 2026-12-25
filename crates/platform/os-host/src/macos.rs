@@ -77,7 +77,7 @@ impl os_api::Adapters for MacOs {
 }
 
 impl os_api::Input for MacOs {
-    /// BlueCaster sends no volume key here
+    /// KikuLink sends no volume key here
     fn volume_keys_in_flight(&self) -> bool {
         false
     }

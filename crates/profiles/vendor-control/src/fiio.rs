@@ -53,8 +53,8 @@ use super::channel::{Channel, Place, Received};
 use super::{Asked, CodecSwitch};
 
 /// Log target: this module's path in the core, where it was before (the
-/// core's verbose logging covers bluecaster_core targets)
-const LOG_TARGET: &str = "bluecaster_core::vendor::fiio";
+/// core's verbose logging covers kikulink_core targets)
+const LOG_TARGET: &str = "kikulink_core::vendor::fiio";
 
 /// GAIA's own service over RFCOMM (shared with other makers' devices)
 const GAIA_SERVICE: &str = "00001107-d102-11e1-9b23-00025b00a5a5";

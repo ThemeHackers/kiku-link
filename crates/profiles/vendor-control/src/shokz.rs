@@ -51,8 +51,8 @@ use super::channel::Place;
 use super::control::{self, Control, Out};
 
 /// Log target: this module's path in the core, where it was before (the
-/// core's verbose logging covers bluecaster_core targets)
-const LOG_TARGET: &str = "bluecaster_core::vendor::shokz";
+/// core's verbose logging covers kikulink_core targets)
+const LOG_TARGET: &str = "kikulink_core::vendor::shokz";
 
 /// The control service
 pub const SERVICE: &str = "0000fef0-0000-1000-8000-00805f9b34fb";

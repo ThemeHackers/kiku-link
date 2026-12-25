@@ -109,7 +109,7 @@ pub fn scan(probe_winusb: bool, filter: bool) -> (Vec<Adapter>, usize) {
         .into_iter()
         .filter_map(|mut d| {
             // No driver to assign outside Windows: an adapter the tables know
-            // by its ID alone (vendor class) is open to BlueCaster, too
+            // by its ID alone (vendor class) is open to KikuLink, too
             let realtek_pid = chips::resolve_realtek_pid(d.vid, d.pid, ids);
             if cfg!(not(windows)) && (realtek_pid.is_some() || known_adapter_id(d.vid, d.pid)) {
                 d.driver_kind = DriverKind::WinUsb;
@@ -645,7 +645,7 @@ pub fn configure(config: &mut HostConfig, transport: &mut TransportConfig, setti
                 ""
             }
         );
-        // BlueCaster's own stack asks the chip itself
+        // KikuLink's own stack asks the chip itself
         if chip_name.is_none() && settings.bt_chip_fw_stem.is_empty() && !crate::stack::own_stack() {
             tracing::warn!(
                 "chip 0x{pid:04X} is not in KikuLink's chip table: choose its firmware on the Adapter screen (Firmware), else no firmware file is checked or prepared for it"
@@ -1235,7 +1235,7 @@ fn answers_from_rom(a: &Adapter, company: Option<u16>) -> bool {
         && matches!(vendor, ChipVendor::Unknown | ChipVendor::Csr | ChipVendor::Barrot | ChipVendor::Actions)
 }
 
-/// The address of an adapter on BlueCaster's own driver, asked through it
+/// The address of an adapter on KikuLink's own driver, asked through it
 #[cfg(windows)]
 fn own_driver_address(instance_id: &str) -> Result<[u8; 6], String> {
     hci_transport::usb_link::probe::read_bd_addr_own_driver(instance_id, ADDRESS_ANSWER)

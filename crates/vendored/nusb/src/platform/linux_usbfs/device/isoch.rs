@@ -1,4 +1,4 @@
-//! BlueCaster patch (see SOURCE.txt): isochronous transfers on the queue,
+//! KikuLink patch (see SOURCE.txt): isochronous transfers on the queue,
 //! the reaping and the notification the other transfers use.
 
 use std::{

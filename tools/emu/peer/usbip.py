@@ -1,8 +1,8 @@
-"""The virtual controller BlueCaster gives Windows, used from here instead: a
+"""The virtual controller KikuLink gives Windows, used from here instead: a
 USB/IP client that attaches it as Windows' driver does and carries HCI over
 its USB endpoints, as a Bumble transport.
 
-Only a debug build of bluecaster-core with --shared-radio-emu takes this
+Only a debug build of kikulink-core with --shared-radio-emu takes this
 client; the device of a real adapter goes to Windows' driver alone.
 """
 
@@ -57,7 +57,7 @@ class UsbIpController(BaseSource):
         version, code, status = struct.unpack('>HHI', await self.reader.readexactly(8))
         if (version, code) != (VERSION, REP_IMPORT) or status:
             raise UsbIpError('the virtual controller was refused (another client has it, or this is not '
-                             'bluecaster-core --shared-radio-emu)')
+                             'kikulink-core --shared-radio-emu)')
         await self.reader.readexactly(DEVICE_RECORD_LENGTH)
         self.task = asyncio.ensure_future(self._receive())
         # As Windows enumerates it
@@ -115,7 +115,7 @@ class UsbIpController(BaseSource):
                     self._read(endpoint)
                     self._arrived(endpoint, data)
         except (asyncio.IncompleteReadError, OSError, UsbIpError) as e:
-            self.failed = str(e) if isinstance(e, UsbIpError) else 'BlueCaster unplugged the virtual controller'
+            self.failed = str(e) if isinstance(e, UsbIpError) else 'KikuLink unplugged the virtual controller'
             for answer in self.answers.values():
                 if not answer.done():
                     answer.set_exception(UsbIpError(self.failed))
@@ -156,7 +156,7 @@ class UsbIpController(BaseSource):
 
 
 async def attach(host, port, timeout=60):
-    """Attaches the virtual controller, once BlueCaster serves it"""
+    """Attaches the virtual controller, once KikuLink serves it"""
     deadline = asyncio.get_running_loop().time() + timeout
     while True:
         try:

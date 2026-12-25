@@ -11,7 +11,7 @@
 //! The files are saved under BTstack's names; a chip without a config file
 //! gets an empty one, which BTstack takes as "use the efuse settings" (as it
 //! does a missing one, but the firmware check wants the file there).
-//! BlueCaster's own stack does not start the RTL8723D without a config file:
+//! KikuLink's own stack does not start the RTL8723D without a config file:
 //! it gets the RTL8821C's, which fits both.
 //!
 //! Blocking (ureq with rustls; the system proxy, as update.rs): call from a
@@ -118,7 +118,7 @@ pub enum DownloadError {
 const RTL8723DU: u16 = 0xD723;
 const RTL8821CU: u16 = 0xC821;
 
-/// The config file to fetch for a chip (`own_stack`: BlueCaster's runs)
+/// The config file to fetch for a chip (`own_stack`: KikuLink's runs)
 fn config_source(s: &ChipSource, own_stack: bool) -> Option<Source> {
     if own_stack && s.pid == RTL8723DU {
         return SOURCES.iter().find(|o| o.pid == RTL8821CU)?.config;

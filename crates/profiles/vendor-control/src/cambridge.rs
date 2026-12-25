@@ -60,8 +60,8 @@ use super::channel::{Channel, Place, Received};
 use super::{Asked, CodecSwitch};
 
 /// Log target: this module's path in the core, where it was before (the
-/// core's verbose logging covers bluecaster_core targets)
-const LOG_TARGET: &str = "bluecaster_core::vendor::cambridge";
+/// core's verbose logging covers kikulink_core targets)
+const LOG_TARGET: &str = "kikulink_core::vendor::cambridge";
 
 /// The serial port service, where the earbuds have GAIA
 const SERIAL_PORT: &str = "00001101-0000-1000-8000-00805f9b34fb";

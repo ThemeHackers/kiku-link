@@ -1174,16 +1174,16 @@ impl Unicast {
         };
         // Game Mode: the CIS's flush timeout set (LE Set CIG Parameters
         // Test), NSE as the controller's default unless a developer test
-        // asks (BLUECASTER_CIG_NSE)
+        // asks (KIKULINK_CIG_NSE)
         if plan.preset.vendor.is_some() {
             params.test_ft = game_flush_timeout();
             params.test_nse =
-                std::env::var("BLUECASTER_CIG_NSE").ok().and_then(|v| v.trim().parse::<u8>().ok()).unwrap_or(0);
+                std::env::var("KIKULINK_CIG_NSE").ok().and_then(|v| v.trim().parse::<u8>().ok()).unwrap_or(0);
             tracing::info!(
                 "LE Audio: Game Mode CIG: flush timeout {} interval(s){}",
                 params.test_ft,
                 if params.test_nse > 0 {
-                    format!(", NSE {} (BLUECASTER_CIG_NSE)", params.test_nse)
+                    format!(", NSE {} (KIKULINK_CIG_NSE)", params.test_nse)
                 } else {
                     String::new()
                 }

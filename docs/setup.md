@@ -22,7 +22,7 @@ nav_order: 2
 
 KikuLink assigns the WinUSB driver itself, so you don't need [Zadig](#zadig).
 
-## Installing KikuLink {#installing-bluecaster}
+## Installing KikuLink {#installing-kikulink}
 
 Each [release](https://github.com/ThemeHackers/kiku-link/releases) comes in two forms with the same files.
 
@@ -39,16 +39,16 @@ Each [release](https://github.com/ThemeHackers/kiku-link/releases) comes in two 
 - Both keep settings, profiles, link keys and firmware in `%APPDATA%\KikuLink`, so you can switch between them.
 
 {: .note }
-If KikuLink updates an existing BlueCaster 3.0.x installation, it keeps that installation's folder,
-`%LOCALAPPDATA%\BlueCaster\`. The files inside are KikuLink. See
-[Upgrading from BlueCaster 3.0.x](upgrading#from-3x).
+If KikuLink updates an existing KikuLink 3.0.x installation, it keeps that installation's folder,
+`%LOCALAPPDATA%\KikuLink\`. The files inside are KikuLink. See
+[Upgrading from KikuLink 3.0.x](upgrading#from-3x).
 
 {: .warning }
 Uninstalling deletes `%APPDATA%\KikuLink` unless you turn **Delete user data** off.
 
 Upgrading from v1 or 2.0.x (A2DP Windows Bridge)? Run the installer over the old version. Your settings and pairings carry over ([details](upgrading#from-v1)).
 
-Upgrading from BlueCaster 3.0.x? The installer updates it in place, keeps `%LOCALAPPDATA%\BlueCaster`, and does not import BlueCaster 3.0.x settings ([details](upgrading#from-3x)).
+Upgrading from KikuLink 3.0.x? The installer updates it in place, keeps `%LOCALAPPDATA%\KikuLink`, and does not import KikuLink 3.0.x settings ([details](upgrading#from-3x)).
 
 ## Step 1: First-Run Setup {#first-run}
 
@@ -81,7 +81,7 @@ Devices that Windows paired through this adapter, such as a keyboard or mouse, s
 
 #### Virtual cables {#virtual-cables}
 
-BlueCaster chooses a new device's Output Source and microphone cable based on the cables you have installed ([details](usage#microphone-cables)).
+KikuLink chooses a new device's Output Source and microphone cable based on the cables you have installed ([details](usage#microphone-cables)).
 
 | Cable | Recommended for | In the wizard |
 |:--|:--|:--|
@@ -110,7 +110,7 @@ config:
     rankSpacing: 60
 ---
 flowchart LR
-    win["Windows driver<br>The adapter works in Windows"] -->|"Set up this adapter"| usb["WinUSB<br>The adapter works in BlueCaster"]
+    win["Windows driver<br>The adapter works in Windows"] -->|"Set up this adapter"| usb["WinUSB<br>The adapter works in KikuLink"]
     usb -->|"Restore original driver"| win
 ```
 
@@ -292,9 +292,9 @@ KikuLink uses the first adapter with WinUSB it finds. To use another one, press 
 
 ## Linux (Experimental) {#linux}
 
-There is no Linux release yet. You can build `bluecaster-core`, BlueCaster's command-line program, [from source](building#linux). BlueCaster has not been tested with real USB adapters on Linux yet.
+There is no Linux release yet. You can build `kikulink-core`, KikuLink's command-line program, [from source](building#linux). KikuLink has not been tested with real USB adapters on Linux yet.
 
-You do not need to install a driver on Linux. BlueCaster can use an adapter in two ways and chooses one automatically:
+You do not need to install a driver on Linux. KikuLink can use an adapter in two ways and chooses one automatically:
 
 | | Through the system's driver | Directly |
 |:--|:--|:--|
@@ -303,19 +303,19 @@ You do not need to install a driver on Linux. BlueCaster can use an adapter in t
 | Setup | Install a small helper program | Install a udev rule |
 | Option to always use it | `--adapter-way system` | `--adapter-way direct` |
 
-Start with the system's driver, which works with the most adapters. If you set up both, BlueCaster uses the adapter directly when possible. Otherwise, BlueCaster uses the system's driver.
+Start with the system's driver, which works with the most adapters. If you set up both, KikuLink uses the adapter directly when possible. Otherwise, KikuLink uses the system's driver.
 
 Neither way supports LE Audio yet.
 
 {: .warning }
-While BlueCaster is using an adapter, the system's own Bluetooth cannot use that adapter. Keyboards, mice and other devices connected through that adapter are disconnected.
+While KikuLink is using an adapter, the system's own Bluetooth cannot use that adapter. Keyboards, mice and other devices connected through that adapter are disconnected.
 
 ### Using the system's driver {#linux-system-driver}
 
-1. Build BlueCaster and its helper:
+1. Build KikuLink and its helper:
 
    ```bash
-   cargo build --release -p bluecaster-core-exe -p bluecaster-hci-open
+   cargo build --release -p kikulink-core-exe -p bluecaster-hci-open
    ```
 
 2. Install the helper. The script needs `setcap` (package `libcap2-bin` on Debian and Ubuntu, `libcap` on Fedora).
@@ -324,18 +324,18 @@ While BlueCaster is using an adapter, the system's own Bluetooth cannot use that
    sudo sh packaging/linux/install-helper.sh
    ```
 
-3. Start BlueCaster with the Bluetooth address of your headphones:
+3. Start KikuLink with the Bluetooth address of your headphones:
 
    ```bash
-   target/release/bluecaster-core --cli -d XX:XX:XX:XX:XX:XX
+   target/release/kikulink-core --cli -d XX:XX:XX:XX:XX:XX
    ```
 
    If you also installed the udev rule, add `--adapter-way system`.
 
-- **Permission:** The helper opens the adapter for BlueCaster, so you can run BlueCaster without `sudo`. Every user of this computer can use the helper.
-- **Updates:** Run the install script again after you update BlueCaster.
-- **Adapter in use:** If BlueCaster reports that the adapter is in use, turn off Bluetooth in your system settings and try again.
-- **Returning the adapter to the system:** Quit BlueCaster. If Bluetooth stays off, turn on Bluetooth in your system settings.
+- **Permission:** The helper opens the adapter for KikuLink, so you can run KikuLink without `sudo`. Every user of this computer can use the helper.
+- **Updates:** Run the install script again after you update KikuLink.
+- **Adapter in use:** If KikuLink reports that the adapter is in use, turn off Bluetooth in your system settings and try again.
+- **Returning the adapter to the system:** Quit KikuLink. If Bluetooth stays off, turn on Bluetooth in your system settings.
 
 ### Using the adapter directly {#linux-direct}
 
@@ -348,13 +348,13 @@ While BlueCaster is using an adapter, the system's own Bluetooth cannot use that
 
 2. Unplug the adapter and plug it back in.
 
-- **Returning the adapter to the system:** Quit BlueCaster. If the system's Bluetooth still cannot use the adapter, unplug the adapter and plug it back in.
-- **Firmware:** BlueCaster looks in its own firmware folder first, then in `/lib/firmware`. BlueCaster cannot read compressed files (`.zst`, `.xz`). Decompress these files into BlueCaster's firmware folder.
+- **Returning the adapter to the system:** Quit KikuLink. If the system's Bluetooth still cannot use the adapter, unplug the adapter and plug it back in.
+- **Firmware:** KikuLink looks in its own firmware folder first, then in `/lib/firmware`. KikuLink cannot read compressed files (`.zst`, `.xz`). Decompress these files into KikuLink's firmware folder.
 - **Realtek adapters:** The firmware loader for adapters such as the TP-Link UB500 is new and not yet tested on real hardware. See [Realtek chips on Linux](chip-support#realtek-chips-on-linux).
 
 ### Choosing the adapter {#linux-choose-adapter}
 
-If your computer has several adapters, choose one with `-u`. To choose how BlueCaster uses the adapter, add `--adapter-way`. Both options work with `--cli` and when BlueCaster [runs in the background](integration#socket).
+If your computer has several adapters, choose one with `-u`. To choose how KikuLink uses the adapter, add `--adapter-way`. Both options work with `--cli` and when KikuLink [runs in the background](integration#socket).
 
 | Option | Effect |
 |:-------|:-------|
@@ -364,19 +364,19 @@ If your computer has several adapters, choose one with `-u`. To choose how BlueC
 | `--adapter-way direct` | Always uses the adapter directly |
 | `--adapter-way system` | Always uses the system's driver |
 
-If you unplug the adapter, plug it back into the same USB port. BlueCaster then finds the adapter again, even if its `hci` name has changed.
+If you unplug the adapter, plug it back into the same USB port. KikuLink then finds the adapter again, even if its `hci` name has changed.
 
 ### Choosing what to send {#linux-sound}
 
-BlueCaster needs [PipeWire](https://pipewire.org) with the WirePlumber session manager to capture sound. Current desktop editions of Ubuntu, Fedora and Debian (with GNOME) use PipeWire by default. On a system that uses PulseAudio, switch to PipeWire first.
+KikuLink needs [PipeWire](https://pipewire.org) with the WirePlumber session manager to capture sound. Current desktop editions of Ubuntu, Fedora and Debian (with GNOME) use PipeWire by default. On a system that uses PulseAudio, switch to PipeWire first.
 
 | Option | Sends | Your speakers |
 |:-------|:------|:--------------|
 | None | The sound of the default output device | Keep playing |
-| `-m virtual` | Everything apps play to the **BlueCaster** output device | Silent |
+| `-m virtual` | Everything apps play to the **KikuLink** output device | Silent |
 | `-m virtual --audio-device <name>` | The sound of the output device with that PipeWire node name | Silent, unless you choose the speakers' own device |
 
-- **To hear the sound only in your headphones**, use `-m virtual`. BlueCaster adds an output device named **BlueCaster** and makes it the default while streaming. When streaming ends, BlueCaster restores your previous default output device.
+- **To hear the sound only in your headphones**, use `-m virtual`. KikuLink adds an output device named **KikuLink** and makes it the default while streaming. When streaming ends, KikuLink restores your previous default output device.
 - **Without an option**, your speakers keep playing too. If you mute the speakers, the headphones keep playing.
-- If you change the default output device while streaming, BlueCaster switches to the new device.
-- BlueCaster cannot capture a single app on Linux yet.
+- If you change the default output device while streaming, KikuLink switches to the new device.
+- KikuLink cannot capture a single app on Linux yet.

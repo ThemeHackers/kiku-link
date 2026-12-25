@@ -1,5 +1,5 @@
 //! What the core takes from the operating system (os-api's roles),
-//! implemented for each system BlueCaster runs on. The program makes one
+//! implemented for each system KikuLink runs on. The program makes one
 //! [`HostOs`] at start and hands it to the core; nothing else names this
 //! crate.
 //!

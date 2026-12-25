@@ -1,6 +1,6 @@
 [package]
 name = "bt-proto"
-description = "Bluetooth PDUs as BlueCaster's own host stack writes and reads them (HCI, L2CAP, SDP, AVDTP, RTP): encoding and parsing only, no state"
+description = "Bluetooth PDUs as KikuLink's own host stack writes and reads them (HCI, L2CAP, SDP, AVDTP, RTP): encoding and parsing only, no state"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

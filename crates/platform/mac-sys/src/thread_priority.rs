@@ -25,7 +25,7 @@ use mach2::thread_policy::{
 
 use crate::Error;
 
-/// How often an audio thread has work: BlueCaster's sources and encoders go
+/// How often an audio thread has work: KikuLink's sources and encoders go
 /// in blocks of about 10 ms
 const PERIOD: Duration = Duration::from_millis(10);
 /// The CPU time the work of one block takes at most. More than any thread

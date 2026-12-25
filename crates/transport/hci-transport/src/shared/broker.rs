@@ -826,7 +826,7 @@ impl Broker {
                 None => match self.classic.owner(u16_at(packet, 1)) {
                     Some(Owner::Windows) => io.guest(packet),
                     Some(Owner::Nobody) => {}
-                    Some(Owner::BlueCaster) | None => io.primary(packet),
+                    Some(Owner::KikuLink) | None => io.primary(packet),
                 },
             }
             return;

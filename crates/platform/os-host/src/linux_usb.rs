@@ -1,7 +1,7 @@
 //! The USB devices as sysfs describes them (/sys/bus/usb/devices): read from
 //! its files alone, so no device is opened or woken.
 //!
-//! A Bluetooth adapter counts as on WinUSB (`DriverKind::WinUsb`: BlueCaster
+//! A Bluetooth adapter counts as on WinUSB (`DriverKind::WinUsb`: KikuLink
 //! can open it) whichever driver the kernel has on it: there is no driver to
 //! assign on Linux, the transport takes the interface when it opens the
 //! adapter. Whether the user may open it shows only then.
@@ -225,7 +225,7 @@ mod tests {
 
     impl Sys {
         fn new(name: &str) -> Sys {
-            let dir = std::env::temp_dir().join(format!("bluecaster-usb-{name}-{}", std::process::id()));
+            let dir = std::env::temp_dir().join(format!("kikulink-usb-{name}-{}", std::process::id()));
             let _ = fs::remove_dir_all(&dir);
             fs::create_dir_all(&dir).unwrap();
             Sys(dir)

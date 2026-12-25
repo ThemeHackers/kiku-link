@@ -70,8 +70,8 @@ use super::control::{Control, Out, Protocol};
 use super::{Asked, CodecSwitch};
 
 /// Log target: this module's path in the core, where it was before (the
-/// core's verbose logging covers bluecaster_core targets)
-const LOG_TARGET: &str = "bluecaster_core::vendor::technics";
+/// core's verbose logging covers kikulink_core targets)
+const LOG_TARGET: &str = "kikulink_core::vendor::technics";
 
 /// The control service (shared with other earbuds of the same chip maker)
 pub const SERVICE: &str = "00000000-0000-0000-0099-aabbccddeeff";

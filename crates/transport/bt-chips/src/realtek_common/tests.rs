@@ -460,12 +460,12 @@ fn the_check_before_the_start_finds_what_the_loader_takes() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// Real firmware files on this PC: `BLUECASTER_RTK_FILES` lists them, `;`
+/// Real firmware files on this PC: `KIKULINK_RTK_FILES` lists them, `;`
 /// between, each as project:path
 #[test]
 #[ignore = "reads files of this PC"]
 fn real_files() {
-    for entry in std::env::var("BLUECASTER_RTK_FILES").unwrap().split(';') {
+    for entry in std::env::var("KIKULINK_RTK_FILES").unwrap().split(';') {
         let (project, path) = entry.split_once(':').unwrap();
         let (project, data) = (project.parse().unwrap(), std::fs::read(path).unwrap());
         println!("{} {:?}", file_name(Path::new(path)), check_file(&file_name(Path::new(path)), &data));

@@ -7,8 +7,8 @@ use std::time::Instant;
 use link_api::{RefusalReason, RfcommError, RfcommEvent, RfcommOpened, RfcommSink, VendorHost};
 
 /// Log target: this module's path in the core, where it was before (the
-/// core's verbose logging covers bluecaster_core targets)
-const LOG_TARGET: &str = "bluecaster_core::vendor::channel";
+/// core's verbose logging covers kikulink_core targets)
+const LOG_TARGET: &str = "kikulink_core::vendor::channel";
 
 /// Where a control service is looked for, tried in order
 #[derive(Debug, Clone, Copy)]

@@ -26,7 +26,7 @@ fn start(more: &[&str]) -> Emulator {
         .args(["--controller", "0", "00:A2:D0:00:00:02"])
         .args(["--control", "0"])
         .args(more)
-        .env_remove("BLUECASTER_EMU_TOKEN")
+        .env_remove("KIKULINK_EMU_TOKEN")
         .stdout(Stdio::piped())
         .spawn()
         .unwrap();

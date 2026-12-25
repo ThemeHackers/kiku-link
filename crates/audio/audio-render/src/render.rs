@@ -54,7 +54,7 @@ pub enum RenderError {
     Thread(String),
     #[error("the render thread stopped unexpectedly")]
     ThreadGone,
-    /// This system can do it, but BlueCaster has no code for it there yet
+    /// This system can do it, but KikuLink has no code for it there yet
     #[error("{0}: not supported on this system yet")]
     Unsupported(&'static str),
 }

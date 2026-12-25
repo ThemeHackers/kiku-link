@@ -1,4 +1,4 @@
-//! What BlueCaster keeps of a device after pairing with it and after a look
+//! What KikuLink keeps of a device after pairing with it and after a look
 //! at its Bluetooth LE side.
 
 use std::collections::BTreeMap;
@@ -16,7 +16,7 @@ pub enum Look {
     Tried,
 }
 
-/// The tags of BlueCaster's file of LE keys and their values. The last entry
+/// The tags of KikuLink's file of LE keys and their values. The last entry
 /// of a tag counts; an empty one deletes it
 fn tags(data: &[u8]) -> BTreeMap<u32, Vec<u8>> {
     let mut tags = BTreeMap::new();
@@ -46,7 +46,7 @@ fn address(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02X}")).collect::<Vec<_>>().join(":")
 }
 
-/// The LE keys BlueCaster keeps of the headphones are the ones they have: LTK
+/// The LE keys KikuLink keeps of the headphones are the ones they have: LTK
 /// and IRK (kept with the highest byte first, given in the order of the air)
 /// and the identity address. Also, no classic link key was kept for that
 /// identity address
@@ -115,7 +115,7 @@ fn json(path: &Path) -> Value {
 }
 
 /// After the look at the headphones' LE side: whether that side is saved with
-/// the classic address (then BlueCaster still connects over classic first),
+/// the classic address (then KikuLink still connects over classic first),
 /// and the record of the look
 pub fn check_le_side(out: &Path, saved: bool, look: Look) -> Vec<String> {
     let mut failures = Vec::new();

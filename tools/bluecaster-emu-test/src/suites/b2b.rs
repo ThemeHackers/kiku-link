@@ -1,4 +1,4 @@
-//! BlueCaster to BlueCaster: one core streams the test tone to a second one,
+//! KikuLink to KikuLink: one core streams the test tone to a second one,
 //! which receives it with the A2DP sink tool. Needs no Python: the two
 //! adapters are those of `bluecaster-emu`.
 
@@ -44,7 +44,7 @@ fn case(options: &Options, name: &'static str, codec: &str, said: &'static str, 
     sends.extend(["-d", RECEIVER, "-c", codec].map(String::from));
     let receiver = Core {
         name: "receiver",
-        title: "the receiving BlueCaster",
+        title: "the receiving KikuLink",
         args: receives,
         config: "config-receiver",
         own_instance: true,
@@ -54,7 +54,7 @@ fn case(options: &Options, name: &'static str, codec: &str, said: &'static str, 
     };
     let sender = Core {
         name: "sender",
-        title: "the sending BlueCaster",
+        title: "the sending KikuLink",
         args: sends,
         config: "config-sender",
         until: Until::Ends(Duration::from_secs(u64::from(options.duration) + 90)),

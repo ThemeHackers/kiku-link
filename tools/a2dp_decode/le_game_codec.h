@@ -1,7 +1,7 @@
 /*
  * Game Mode (vendor codec, experimental): a decoder of the joint-stereo game
  * codec of LE Audio gaming dongles (Codec ID FF 0A00 0200), for
- * bluecaster_decode built with -DKIKULINK_LE_GAME_CODEC=ON. A port of
+ * kikulink_decode built with -DKIKULINK_LE_GAME_CODEC=ON. A port of
  * crates/codecs/le-game-codec/src/decoder.rs (the same allocation and
  * synthesis table); see that crate's LEGAL.md for how the format was worked
  * out. 205-octet frames of five 41-byte blocks, 48 samples per channel each.

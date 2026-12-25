@@ -79,7 +79,7 @@ pub struct HostConfig {
 impl HostConfig {
     pub fn new(a2dp: A2dpSetup) -> HostConfig {
         HostConfig {
-            local_name: "BlueCaster".into(),
+            local_name: "KikuLink".into(),
             link_key_file: None,
             media_payload_limit: media_queue::media::MEDIA_PAYLOAD_LIMIT_DEFAULT,
             capture: HciCapture::new(),

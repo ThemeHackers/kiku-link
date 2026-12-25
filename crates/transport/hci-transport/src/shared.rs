@@ -2,7 +2,7 @@
 //! audio and Windows' BLE peripherals.
 //!
 //! This backend opens the adapter itself ([`usb_backend`], through the link
-//! the adapter is bound to: WinUSB or BlueCaster's own driver) and puts a
+//! the adapter is bound to: WinUSB or KikuLink's own driver) and puts a
 //! [`broker::Broker`] between it, BTstack and Windows: this host's packets
 //! go straight to the adapter (on BTstack's thread), and Windows' come from a
 //! virtual controller this process serves over USB/IP ([`usbip`]), which
@@ -200,7 +200,7 @@ impl Io for Wires {
     }
 
     fn primary(&mut self, p: &[u8]) {
-        self.trace.out("bluecaster", p);
+        self.trace.out("kikulink", p);
         if let Some(u) = &self.upstream {
             u.deliver(p[0], &p[1..]);
         }

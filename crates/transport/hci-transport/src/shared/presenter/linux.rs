@@ -56,9 +56,9 @@ const OP_WRITE_LOCAL_NAME: [u8; 2] = [0x13, 0x0C];
 const NO_NODE: &str = "Virtual Bluetooth controllers are not available on this system (/dev/vhci is missing). Run \
                        \"sudo modprobe hci_vhci\". If the module is not found, install your distribution's extra \
                        kernel modules (Ubuntu: linux-modules-extra).";
-const NO_HELPER: &str = "Sharing needs BlueCaster's helper program. In the BlueCaster folder, run \"sudo sh \
+const NO_HELPER: &str = "Sharing needs KikuLink's helper program. In the KikuLink folder, run \"sudo sh \
                          packaging/linux/install-helper.sh --share\".";
-const NOT_ALLOWED: &str = "BlueCaster is not allowed to share the adapter yet. In the BlueCaster folder, run \"sudo sh \
+const NOT_ALLOWED: &str = "KikuLink is not allowed to share the adapter yet. In the KikuLink folder, run \"sudo sh \
                            packaging/linux/install-helper.sh --share\".";
 const NO_SERVICE: &str = "Linux is not using the shared adapter. Check that the Bluetooth service is running \
                           (\"systemctl status bluetooth\") and that Bluetooth is turned on.";

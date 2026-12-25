@@ -6,7 +6,7 @@ use bt_store::link_keys::FileLinkKeyStore;
 
 #[test]
 fn keys_are_not_written_as_plain_text() {
-    let dir = std::env::temp_dir().join(format!("bluecaster-no-secret-files-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("kikulink-no-secret-files-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let file = dir.join("link_keys.txt");

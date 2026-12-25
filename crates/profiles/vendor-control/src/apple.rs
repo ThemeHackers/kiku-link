@@ -29,8 +29,8 @@ use link_api::{L2capCloseReason, L2capError, L2capEvent, VendorHost};
 use super::control::{BudsReport, Earbuds, next_noise_mode, toggled_noise_mode};
 
 /// Log target: this module's path in the core, where it was before (the
-/// core's verbose logging covers bluecaster_core targets)
-const LOG_TARGET: &str = "bluecaster_core::vendor::apple";
+/// core's verbose logging covers kikulink_core targets)
+const LOG_TARGET: &str = "kikulink_core::vendor::apple";
 
 /// The control protocol's PSM
 pub const PSM: u16 = 0x1001;

@@ -48,7 +48,7 @@ pub enum Accept {
     /// A SEP the codec can stream to (kept unless one is held already,
     /// [`Negotiate::prefer`])
     Taken,
-    /// The codec, in a form BlueCaster does not stream (English, for the
+    /// The codec, in a form KikuLink does not stream (English, for the
     /// log): the SEP to ask when the codec is forced
     Ignored(&'static str),
     /// The codec, whose encoder is not built in and whose offer is not read
@@ -150,9 +150,9 @@ pub enum Retry {
 /// endpoint ([`Negotiate::sink_format`])
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SinkFormat {
-    /// 0: none BlueCaster knows
+    /// 0: none KikuLink knows
     pub rate: u32,
-    /// Channels the source sends; 0: none BlueCaster knows
+    /// Channels the source sends; 0: none KikuLink knows
     pub channels: u8,
     /// What the tool shows after the codec and rate (", stereo", ", 24-bit")
     pub detail: String,
@@ -233,7 +233,7 @@ pub trait Negotiate: Sync {
         true
     }
 
-    /// The offer with every setting BlueCaster has for the codec, as if
+    /// The offer with every setting KikuLink has for the codec, as if
     /// the sink listed them (its codec card's "Show only supported
     /// options" off, issue #86); nothing by default
     fn widen(&self, _offer: &mut Offer) {}

@@ -1,4 +1,4 @@
-//! The device volume where BlueCaster has no code for it: it cannot be opened.
+//! The device volume where KikuLink has no code for it: it cannot be opened.
 
 use std::convert::Infallible;
 

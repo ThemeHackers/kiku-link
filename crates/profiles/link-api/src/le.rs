@@ -210,7 +210,7 @@ pub struct LeGattService {
 /// answer (not an ATT error)
 pub const LE_NO_ANSWER: u8 = 0xFF;
 
-/// The LE keys BlueCaster has of a classic device
+/// The LE keys KikuLink has of a classic device
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LeKeys {
     /// The identity address the device gave (public 0 / random 1, as

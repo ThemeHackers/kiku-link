@@ -84,7 +84,7 @@ AFH 设为“自动”时，KikuLink 会让适配器避开这台 PC 的 2.4 GHz 
 - 如果换用 **SBC 或 AAC** 后仍然断音，原因就不在比特率。
 - 把耳机与手机配对，在同一位置试用相同的编解码器和比特率。如果手机上也断音，限制就在耳机一侧。
 
-### 6. 更新 KikuLink {#6-update-bluecaster}
+### 6. 更新 KikuLink {#6-update-kikulink}
 
 有几例听起来像无线问题的卡顿，其实是应用的错误，已在当前版本中修复（[更新](usage#updates)）。
 

@@ -7,16 +7,16 @@ english_only: true
 
 # Debug peer (developer note)
 
-The debug peer lets you test **Share with Windows** and BlueCaster's own
+The debug peer lets you test **Share with Windows** and KikuLink's own
 keyboard and mouse support without any Bluetooth hardware. You control both
 ends with commands:
 
 - The **device** acts as a keyboard, a mouse or a file transfer partner.
 - The **stand-in for Windows** replaces Windows' Bluetooth stack. It finds the
-  device, pairs with it and uses it through BlueCaster.
+  device, pairs with it and uses it through KikuLink.
 
-Both ends log every message with a timestamp. BlueCaster's broker shares the
-adapter between BlueCaster and Windows, and logs where each packet went. If
+Both ends log every message with a timestamp. KikuLink's broker shares the
+adapter between KikuLink and Windows, and logs where each packet went. If
 input gets lost, the three logs show where.
 
 {: .warning }
@@ -28,16 +28,16 @@ on a real adapter or a second PC yet.
 ```mermaid
 flowchart LR
     dev["Device<br>(debug peer)"] <--> ad["Emulated<br>adapter"]
-    ad <--> core["BlueCaster<br>(broker)"]
+    ad <--> core["KikuLink<br>(broker)"]
     core <--> vc["Virtual<br>controller"]
     vc <--> win["Stand-in for Windows<br>(debug peer)"]
 ```
 
 Set up the Python environment once with `python tools/emu/setup_env.py`. You
-also need a debug build of `bluecaster-core`. Then run the tests:
+also need a debug build of `kikulink-core`. Then run the tests:
 
 ```
-python tools/emu/run_test.py --peer share-typing share-classic-keyboard share-classic-push share-classic-audio share-gaps --bluecaster <debug bluecaster-core.exe>
+python tools/emu/run_test.py --peer share-typing share-classic-keyboard share-classic-push share-classic-audio share-gaps --kikulink <debug kikulink-core.exe>
 ```
 
 To try things by hand:
@@ -49,7 +49,7 @@ To try things by hand:
    ```
 
 2. Create a folder with this `settings.json`. The adapter ID can be any value,
-   because BlueCaster never opens that adapter in this setup.
+   because KikuLink never opens that adapter in this setup.
 
    ```json
    {"debug_mode": true, "dev_features": {"peripherals": true}, "shared_radio_enabled": true,
@@ -57,10 +57,10 @@ To try things by hand:
     "shared_radio_peers": [{"address": "00:A2:D0:00:00:20", "name": ""}]}
    ```
 
-3. Set `BLUECASTER_CONFIG_DIR` to that folder and start BlueCaster:
+3. Set `KIKULINK_CONFIG_DIR` to that folder and start KikuLink:
 
    ```
-   bluecaster-core --cli --hci-tcp 127.0.0.1:9001 --shared-radio-emu 9002 --shared-radio-trace broker.jsonl --scan 600
+   kikulink-core --cli --hci-tcp 127.0.0.1:9001 --shared-radio-emu 9002 --shared-radio-trace broker.jsonl --scan 600
    ```
 
 4. Start the stand-in for Windows from the same environment:
@@ -75,7 +75,7 @@ To try things by hand:
    python tools/emu/peer_scenario.py --connect device=127.0.0.1:9021 --connect windows=127.0.0.1:9022 tools/emu/peer/scenarios/share-typing.json
    ```
 
-This setup does not affect Windows on your PC. BlueCaster offers the virtual
+This setup does not affect Windows on your PC. KikuLink offers the virtual
 controller only to the stand-in and never attaches it to Windows.
 `--shared-radio-emu` works only in debug builds and requires `--hci-tcp`. On Linux,
 `--shared-radio-emu system` gives the virtual controller to the system itself
@@ -92,7 +92,7 @@ python tools/emu/peer_scenario.py --connect 127.0.0.1:9022 --command '{"cmd": "b
 
 | Field | Meaning |
 | --- | --- |
-| `from` | Who sent the packet: `windows`, `bluecaster` or `controller`. `broker` means the broker acted on its own. |
+| `from` | Who sent the packet: `windows`, `kikulink` or `controller`. `broker` means the broker acted on its own. |
 | `out` | What the broker sent in response, and to whom |
 | `virtual_controller` | The packet stopped at the virtual controller, which `answered` or gave `no answer` |
 
@@ -120,9 +120,9 @@ status codes and lengths, but never addresses, keys or packet contents.
   drops.
 - The stand-in sends files of up to 400 kB to a classic device, and they arrive
   unchanged. The stand-in never uses more than its share of the adapter's buffers.
-- LE input, classic input and file transfers also work while BlueCaster streams
+- LE input, classic input and file transfers also work while KikuLink streams
   SBC to a headset. The stream does not restart.
-- The stand-in cannot connect to the headset that BlueCaster uses. It gets status
+- The stand-in cannot connect to the headset that KikuLink uses. It gets status
   0x0F, and the stream continues.
 
 The basic path through the broker therefore works. If a device fails
@@ -136,14 +136,14 @@ and fails once one of them is fixed.
 
 1. **Incoming classic connections.** Windows can connect to a classic device,
    but the device cannot connect to Windows. When a classic device connects,
-   the connection goes to BlueCaster. BlueCaster accepts the link and then
+   the connection goes to KikuLink. KikuLink accepts the link and then
    refuses the keyboard's channel. Windows is never notified. The
    [developer note](shared-radio-dev.md#classic-devices) lists what is missing.
 2. **LE devices with a changing private address.** The broker recognizes devices
    by address, so it drops advertisements from these devices. To recognize them,
    the broker needs the identity key from their pairing. Only Windows has that
    key.
-3. **New LE devices.** Windows sees only the LE devices on BlueCaster's list, so
+3. **New LE devices.** Windows sees only the LE devices on KikuLink's list, so
    it cannot find new ones. Classic devices don't need to be on the list.
 4. **Voice.** The broker carries no voice links (SCO).
 
@@ -155,32 +155,32 @@ Inquiry caused #983. The virtual controller therefore answers every command, and
 Completed Packets (0x0C35), which the Bluetooth specification leaves unanswered.
 
 - Commands the controller does not support get the error Unknown HCI Command
-  (0x01). BlueCaster's log then says `is not supported`.
+  (0x01). KikuLink's log then says `is not supported`.
 - The list of supported commands no longer includes 0x0420, 0x2014, 0x201D,
   0x201E, 0x201F, 0x2033 and 0x2034. They used to be listed, but were never
   answered.
 
 We don't know whether Windows sends any unsupported commands.
 
-## Testing BlueCaster's own keyboard and mouse support
+## Testing KikuLink's own keyboard and mouse support
 
-In this setup, BlueCaster acts as the PC that uses the keyboard. Start the peer:
+In this setup, KikuLink acts as the PC that uses the keyboard. Start the peer:
 
 ```
 tools/emu/.venv/Scripts/python.exe tools/emu/debug_peer.py
 ```
 
 The peer prints `READY` and waits. Run a scenario in a second terminal. The
-scenario waits up to 30 seconds for BlueCaster:
+scenario waits up to 30 seconds for KikuLink:
 
 ```
 python tools/emu/peer_scenario.py tools/emu/peer/scenarios/typing.json
 ```
 
-Start BlueCaster in a third terminal:
+Start KikuLink in a third terminal:
 
 ```
-bluecaster-core --cli --hci-tcp 127.0.0.1:9001 --hid-test 20 --hid-device 00:A2:D0:00:00:20
+kikulink-core --cli --hci-tcp 127.0.0.1:9001 --hid-test 20 --hid-device 00:A2:D0:00:00:20
 ```
 
 You can also send a single command:
@@ -190,7 +190,7 @@ python tools/emu/peer_scenario.py --command '{"cmd": "state"}'
 ```
 
 On the virtual link, the peer never types on your PC. With `--hci-tcp`,
-BlueCaster only decodes and counts the input, even if keyboards and mice are
+KikuLink only decodes and counts the input, even if keyboards and mice are
 turned on in the settings.
 
 ### `debug_peer.py` options
@@ -198,15 +198,15 @@ turned on in the settings.
 | Option | Meaning |
 | --- | --- |
 | `--transport SPEC` | `virtual` (default), `usbip:HOST:PORT` for the stand-in for Windows, or a Bumble transport such as `usb:0` |
-| `--port` | Port for BlueCaster on the virtual link (default 9001) |
+| `--port` | Port for KikuLink on the virtual link (default 9001) |
 | `--address` | Bluetooth address of the peer on the virtual link (default `00:A2:D0:00:00:20`) |
 | `--control-port` | Port for commands (default 9021, `0` picks a free port) |
 | `--listen` | Address for commands (default `127.0.0.1`). Any other address needs a token. |
-| `--token` | The token clients must send. The variable `BLUECASTER_PEER_TOKEN` does the same. |
+| `--token` | The token clients must send. The variable `KIKULINK_PEER_TOKEN` does the same. |
 | `--files DIR` | The only folder the peer reads files from and saves files to (default `tools/emu/out/debug-peer`) |
 | `--keys FILE` | Keeps the pairing keys in a file, so the peer stays paired after a restart |
 | `--capture FILE` | Records the peer's Bluetooth traffic |
-| `--broker-trace FILE` | The file BlueCaster writes with `--shared-radio-trace`, for the `broker` command |
+| `--broker-trace FILE` | The file KikuLink writes with `--shared-radio-trace`, for the `broker` command |
 
 ## Commands
 
@@ -264,7 +264,7 @@ Notes on the arguments:
 - The peer types like a US keyboard. If Windows uses another layout, some
   characters come out differently.
 - Every input command returns the exact reports sent, so a test can compare
-  them with what BlueCaster passed on.
+  them with what KikuLink passed on.
 - The other file options are `max_packet`, `encrypt`, `channel` and
   `connect_timeout`.
 
@@ -282,7 +282,7 @@ Notes on the arguments:
 | `file_sent`, `file_not_sent` | A `push` ended |
 
 {: .note }
-When the peer opens the connection, BlueCaster reads the peer's description
+When the peer opens the connection, KikuLink reads the peer's description
 after `ready`. Wait two seconds before sending input, or the input is lost.
 
 ### Received files
@@ -341,8 +341,8 @@ with PeerClient('127.0.0.1', 9021) as peer:
 
 ## File transfer between two peers
 
-BlueCaster cannot transfer files yet. For now, two peers can test each other.
-The second peer takes BlueCaster's place on the virtual link. Run these commands
+KikuLink cannot transfer files yet. For now, two peers can test each other.
+The second peer takes KikuLink's place on the virtual link. Run these commands
 in `tools/emu` with the Python of the environment:
 
 ```
@@ -364,7 +364,7 @@ These steps are untested.
 2. Choose a random token of at least 12 characters and set it on both PCs:
 
    ```
-   $env:BLUECASTER_PEER_TOKEN = '<token>'
+   $env:KIKULINK_PEER_TOKEN = '<token>'
    ```
 
 3. Start the peer on the second PC, using that PC's IP address:
@@ -384,7 +384,7 @@ In this setup, set `address` in `connect` and `push` to the Bluetooth address of
 the PC you are testing.
 
 {: .warning }
-On a real adapter, BlueCaster passes the peer's input to Windows. The peer then
+On a real adapter, KikuLink passes the peer's input to Windows. The peer then
 really types and clicks on the PC you are testing.
 
 The token stops other people on the network from sending commands. The
@@ -400,16 +400,16 @@ python tools/emu/run_test.py --peer
 | --- | --- | --- |
 | `peer-unit` | Keys, file transfer packets, file names, the token | the Python environment |
 | `peer-push` | Files between two peers arrive unchanged | the Python environment |
-| `peer-typing`, `peer-typing-le` | BlueCaster passes on exactly the input the peer sent | a debug build |
-| `peer-lights` | The keyboard lights arrive (test values from `--hid-leds`) | BlueCaster |
+| `peer-typing`, `peer-typing-le` | KikuLink passes on exactly the input the peer sent | a debug build |
+| `peer-lights` | The keyboard lights arrive (test values from `--hid-leds`) | KikuLink |
 | `share-typing` | A keyboard and mouse reach the stand-in for Windows, report by report | a debug build |
 | `share-reconnect` | A device is switched off and reconnects | a debug build |
-| `share-audio` | `share-typing` while BlueCaster streams to a headset | a debug build |
+| `share-audio` | `share-typing` while KikuLink streams to a headset | a debug build |
 | `share-classic-keyboard` | The stand-in finds, pairs and uses a classic keyboard and mouse, report by report | a debug build |
 | `share-classic-push` | Files from the stand-in arrive unchanged, in reasonable time and within Windows' share of the buffers | a debug build |
-| `share-classic-audio` | Both classic tests while BlueCaster streams to a headset. The stand-in cannot connect to the headset. | a debug build |
+| `share-classic-audio` | Both classic tests while KikuLink streams to a headset. The stand-in cannot connect to the headset. | a debug build |
 | `share-gaps` | The known gaps in Share with Windows, and whether commands get an answer | a debug build |
-| `peer-dry-run` | With `--hci-tcp`, the settings cannot send input to Windows | BlueCaster |
+| `peer-dry-run` | With `--hci-tcp`, the settings cannot send input to Windows | KikuLink |
 
 For the exact comparison, `--hid-helper-record-file` writes the input to a file
 instead of passing it to Windows. The option works only in debug builds and only

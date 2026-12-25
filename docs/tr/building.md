@@ -66,11 +66,11 @@ cargo build --release -p kikulink-core-exe -p kikulink-driver -p kikulink-ui
 
 ## Linux'ta derleme {#linux}
 
-Linux'ta komut satırı programı `bluecaster-core`'u ve yardımcı programı `bluecaster-hci-open`'ı derleyebilirsiniz. Pencere yoktur. Ubuntu 24.04 veya Debian'da gerekli paketleri yükleyin, ardından derleyin:
+Linux'ta komut satırı programı `kikulink-core`'u ve yardımcı programı `bluecaster-hci-open`'ı derleyebilirsiniz. Pencere yoktur. Ubuntu 24.04 veya Debian'da gerekli paketleri yükleyin, ardından derleyin:
 
 ```bash
 sudo apt install build-essential cmake pkg-config libpipewire-0.3-dev libclang-dev
-cargo build --release -p bluecaster-core-exe -p bluecaster-hci-open
+cargo build --release -p kikulink-core-exe -p bluecaster-hci-open
 ```
 
 Ses yakalayan testler için `pipewire`, `pipewire-bin` ve `wireplumber` paketleri de gerekir. Testler, masaüstünüzün oturumundan ayrı, kendi PipeWire oturumlarında çalışır:
@@ -79,7 +79,7 @@ Ses yakalayan testler için `pipewire`, `pipewire-bin` ve `wireplumber` paketler
 python3 tools/emu/pipewire_session.py cargo test -p audio-capture --test pipewire -- --test-threads 1
 ```
 
-Programı `target/release/bluecaster-core --cli` komutuyla başlatın. Bağdaştırıcı erişiminin nasıl ayarlanacağı ve gönderilecek sesin nasıl seçileceği [kurulum kılavuzunda](setup#linux) açıklanır.
+Programı `target/release/kikulink-core --cli` komutuyla başlatın. Bağdaştırıcı erişiminin nasıl ayarlanacağı ve gönderilecek sesin nasıl seçileceği [kurulum kılavuzunda](setup#linux) açıklanır.
 
 ## Depoyu `--recursive` olmadan kopyaladıysanız {#if-you-already-cloned-without---recursive}
 
@@ -97,7 +97,7 @@ KikuLink/
 ├── app/
 │   ├── src/
 │   │   ├── core/           kikulink-core.exe: resident core, tray, IPC server, --cli
-│   │   ├── ui/             bluecaster.exe: the window and the tray flyout (GPUI)
+│   │   ├── ui/             kikulink.exe: the window and the tray flyout (GPUI)
 │   │   ├── driver/         kikulink-driver.exe: WinUSB assign / restore (elevated)
 │   │   └── hci-open/       bluecaster-hci-open: takes over a controller from the kernel (Linux)
 │   ├── lang/               Localization (en.json is the source; tools/check_lang.py checks the others)
@@ -111,11 +111,11 @@ KikuLink/
 │   ├── stack/              bt-api, bt-config, bt-store, bt-host, btstack-sys, bt-stack-host, bt-stack, bt-engine, bt-proto
 │   ├── transport/          bt-hci, bt-chips, hci-transport, driver-proto, driver-logic, driver-info, hci-open-proto, hci-socket-sys
 │   ├── platform/           win-sys, mac-sys, os-api, os-host, ipc, service-trust, session-host, extern-version
-│   ├── app/                core (bluecaster-core), ui-model and ui-host (the window's logic)
+│   ├── app/                core (kikulink-core), ui-model and ui-host (the window's logic)
 │   └── vendored/           nusb, gpui-pre-windows, accesskit-windows (patched third-party crates)
 ├── Cargo.toml              Cargo workspace
-├── drivers/                BlueCaster's own Windows drivers, in development, each a separate workspace
-│   ├── bluecaster-usb/     USB driver for the Bluetooth adapter
+├── drivers/                KikuLink's own Windows drivers, in development, each a separate workspace
+│   ├── kikulink-usb/     USB driver for the Bluetooth adapter
 │   └── bluecaster-audio/   Virtual audio cable
 ├── installer/              Release script, Inno Setup script, updater notes (installer/README.md)
 ├── packaging/              Linux: udev rule and scripts for adapter access
@@ -132,7 +132,7 @@ KikuLink/
 └── tools/
     ├── a2dp_decode/        kikulink_decode: checks / decodes the media stream in an HCI capture (.pklg)
     ├── emu/                End-to-end test against a virtual Bluetooth sink (Python)
-    ├── linux_sink/         bluecaster_sink: measuring A2DP receiver on Linux (Python, Bumble)
+    ├── linux_sink/         kikulink_sink: measuring A2DP receiver on Linux (Python, Bumble)
     ├── nrf5340-hci/        Firmware that turns an nRF5340 DK into an adapter for Auracast
     ├── sign-update/        Signs the installer for in-app updates
     ├── ui-shot/            Takes screenshots of the window's screens
@@ -203,8 +203,8 @@ flowchart LR
         c1["Sanal denetleyici 1"] <-->|"işlem içi<br>bağlantı"| c2["Sanal denetleyici 2"]
         c2 <--> sink["A2DP alıcısı"]
     end
-    core["bluecaster-core.exe<br>--cli"] <-->|"TCP üzerinden H4<br>(127.0.0.1)"| c1
-    core -->|"bluecaster.pklg"| dec["bluecaster_decode"]
+    core["kikulink-core.exe<br>--cli"] <-->|"TCP üzerinden H4<br>(127.0.0.1)"| c1
+    core -->|"kikulink.pklg"| dec["kikulink_decode"]
     sink -->|"sink.pklg"| dec
 ```
 
@@ -235,7 +235,7 @@ Aşağıdaki koşulların tümü sağlandığında codec testi geçer:
 | `--le-audio [case ...]` | Bunun yerine LE Audio senaryolarını çalıştırır (varsayılan: tümü) |
 | `--auracast [case ...]` | Bunun yerine Auracast senaryolarını çalıştırır (varsayılan: tümü) |
 | `--scan [case ...]` | Bunun yerine cihaz tarama senaryolarını çalıştırır (`eir`, `name-request`, `le-audio`) |
-| `--sink [case ...]` | Bunun yerine A2DP alıcı aracının senaryolarını çalıştırır: benzetimli bir telefon her codec'in akışını BlueCaster'a yeniden gönderir. Ses düzeyi, aynı anda kulaklığa akış ve BlueCaster'dan BlueCaster'a akış da test edilir |
+| `--sink [case ...]` | Bunun yerine A2DP alıcı aracının senaryolarını çalıştırır: benzetimli bir telefon her codec'in akışını KikuLink'a yeniden gönderir. Ses düzeyi, aynı anda kulaklığa akış ve KikuLink'dan KikuLink'a akış da test edilir |
 | `--link [case ...]` | Bunun yerine bağlantı senaryolarını çalıştırır (bağlantı kesilmeleri, yeniden bağlanmalar, cihazın açtığı bağlantılar; `-h` bunları listeler) |
 | `--voice [case ...]` | Bunun yerine kulaklık seti mikrofonu senaryolarını çalıştırır (HFP) |
 | `--le-pairing [case ...]` | Bunun yerine tek bir cihazı hem LE hem Classic üzerinden eşleştiren senaryoları çalıştırır |

@@ -1,5 +1,5 @@
 {
-  "description": "Share with Windows, beside a stream to a headset: the headset stays BlueCaster's, and a file and a classic keyboard get through",
+  "description": "Share with Windows, beside a stream to a headset: the headset stays KikuLink's, and a file and a classic keyboard get through",
   "peers": ["device", "windows"],
   "steps": [
     {"peer": "windows", "do": "push", "address": "00:A2:D0:00:00:02", "text": "a file", "expect_error": "UNACCEPTABLE_BD_ADDR"},

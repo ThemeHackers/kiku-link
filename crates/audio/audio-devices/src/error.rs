@@ -45,7 +45,7 @@ pub enum CaptureError {
     /// An error the capture agent's source reported, as its text
     #[error("{message}")]
     Remote { hresult: Option<u32>, message: String },
-    /// This system can do it, but BlueCaster has no code for it there yet
+    /// This system can do it, but KikuLink has no code for it there yet
     #[error("{0}: not supported on this system yet")]
     Unsupported(&'static str),
 }

@@ -108,7 +108,7 @@ impl From<KeystoreError> for io::Error {
     }
 }
 
-/// A system whose keystore BlueCaster does not use yet
+/// A system whose keystore KikuLink does not use yet
 #[cfg_attr(not(test), allow(dead_code, reason = "a system with a keystore needs it no more"))]
 pub(crate) struct NoKeystore;
 
@@ -138,9 +138,9 @@ pub(crate) struct ItemName {
 impl ItemName {
     /// `instance` as [`ipc::instance_suffix`] has it: empty, or `-<name>`
     pub(crate) fn new(instance: &str, scope: Scope) -> ItemName {
-        let label = "BlueCaster pairing data key";
+        let label = "KikuLink pairing data key";
         ItemName {
-            application: format!("io.github.seiyafunaokajp.bluecaster{instance}"),
+            application: format!("io.github.themehackers.kikulink{instance}"),
             scope: match scope {
                 Scope::User => "user",
                 Scope::Service => "service",
@@ -363,7 +363,7 @@ impl SecretStore {
     }
 
     /// os-api's `write_secret`. A folder that is there already keeps its
-    /// permissions: it may hold more than BlueCaster's files.
+    /// permissions: it may hold more than KikuLink's files.
     pub(crate) fn write_secret(&self, path: &Path, data: &[u8]) -> io::Result<()> {
         if lock(&self.unread).contains(path) {
             return Err(io::Error::new(
@@ -703,7 +703,7 @@ pub(crate) mod tests {
 
     impl Folder {
         pub(crate) fn new(name: &str) -> Folder {
-            let dir = std::env::temp_dir().join(format!("bluecaster-secrets-{name}-{}", std::process::id()));
+            let dir = std::env::temp_dir().join(format!("kikulink-secrets-{name}-{}", std::process::id()));
             let _ = fs::remove_dir_all(&dir);
             Folder(dir)
         }
@@ -806,11 +806,11 @@ pub(crate) mod tests {
     #[test]
     fn the_names_in_the_keystore() {
         let app = ItemName::new("", Scope::User);
-        assert_eq!(app.application, "io.github.seiyafunaokajp.bluecaster");
-        assert_eq!((app.scope, app.label.as_str()), ("user", "BlueCaster pairing data key"));
+        assert_eq!(app.application, "io.github.themehackers.kikulink");
+        assert_eq!((app.scope, app.label.as_str()), ("user", "KikuLink pairing data key"));
         let test = ItemName::new("-try", Scope::Service);
-        assert_eq!(test.application, "io.github.seiyafunaokajp.bluecaster-try");
-        assert_eq!((test.scope, test.label.as_str()), ("service", "BlueCaster pairing data key (try)"));
+        assert_eq!(test.application, "io.github.themehackers.kikulink-try");
+        assert_eq!((test.scope, test.label.as_str()), ("service", "KikuLink pairing data key (try)"));
     }
 
     // ---- With a keystore

@@ -311,7 +311,7 @@ Four more cases test the check of a device being added, with a countdown of
 
 To script your own test, use the [debug peer](debug-peer.md). The debug peer is a
 keyboard and mouse that you control with commands. It also checks that
-BlueCaster passes on exactly the input it was sent.
+KikuLink passes on exactly the input it was sent.
 
 Other tests:
 
@@ -554,15 +554,15 @@ service control manager starts it.
 ```mermaid
 flowchart LR
     subgraph s0["Session 0"]
-        svc["bluecaster-core.exe<br>--service<br>(LocalSystem)"]
+        svc["kikulink-core.exe<br>--service<br>(LocalSystem)"]
     end
     subgraph con["Console session"]
-        ui["bluecaster.exe<br>(the window)"]
+        ui["kikulink.exe<br>(the window)"]
         agent["Agent<br>(as the user)"]
         helper["Input helper<br>(as SYSTEM)"]
     end
-    svc <-->|"bluecaster-service"| ui
-    svc <-->|"bluecaster-service-agent"| agent
+    svc <-->|"kikulink-service"| ui
+    svc <-->|"kikulink-service-agent"| agent
     svc <-->|"pipe with a<br>random name"| helper
 ```
 
@@ -893,7 +893,7 @@ For the real service, every check requires the service folder's core, never
 
 #### Finding the window
 
-The agent finds the user's `bluecaster.exe` through the folder that Setup's
+The agent finds the user's `kikulink.exe` through the folder that Setup's
 uninstall entry names (`service_trust::UNINSTALL_KEY`, `InstallLocation`,
 `session-host/src/host/shell.rs`).
 

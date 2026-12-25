@@ -5,7 +5,7 @@ use crate::usb::UsbClass;
 use crate::{DriverInfo, DriverKind};
 
 /// Device Manager's problem codes (CM_PROB_*, as Microsoft documents them)
-/// that BlueCaster tells apart
+/// that KikuLink tells apart
 pub mod problem {
     /// "This device is not configured correctly"
     pub const NOT_CONFIGURED: u32 = 1;

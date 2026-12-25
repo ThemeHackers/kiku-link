@@ -131,7 +131,7 @@ health?: AdapterHealth | null,
  */
 driver_packages?: AdapterDriverPackages | null, 
 /**
- * How BlueCaster reaches the adapter on a system with two ways (Linux);
+ * How KikuLink reaches the adapter on a system with two ways (Linux);
  * None on other systems, or when neither way works (`health` tells why)
  */
 way?: AdapterWay | null, };

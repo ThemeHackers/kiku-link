@@ -143,7 +143,7 @@ impl TransportSource for Radio {
 /// An empty firmware folder: the machine's own files play no part
 fn config() -> HostConfig {
     let mut c = HostConfig::new(A2dpSetup::default());
-    c.firmware_dir = Some(std::env::temp_dir().join("bluecaster-no-such-firmware-folder"));
+    c.firmware_dir = Some(std::env::temp_dir().join("kikulink-no-such-firmware-folder"));
     c
 }
 

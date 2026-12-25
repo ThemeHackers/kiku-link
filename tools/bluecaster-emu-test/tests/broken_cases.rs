@@ -1,9 +1,9 @@
 //! Cases that must fail, and why. The programs are played by
-//! examples/stand-in.rs, so this needs neither BlueCaster nor Python.
+//! examples/stand-in.rs, so this needs neither KikuLink nor Python.
 //! `with_the_real_programs` breaks real cases:
 //!
 //! ```text
-//! BLUECASTER_EMU_TEST_ARGS="--bluecaster ... --decoder ..." cargo test -p bluecaster-emu-test -- --ignored
+//! KIKULINK_EMU_TEST_ARGS="--kikulink ... --decoder ..." cargo test -p bluecaster-emu-test -- --ignored
 //! ```
 
 use std::path::PathBuf;
@@ -48,7 +48,7 @@ fn stand_in() -> PathBuf {
 fn options(folder: &Folder) -> Options {
     let program = stand_in();
     Options {
-        bluecaster: program.clone(),
+        kikulink: program.clone(),
         controllers: program.clone(),
         decoder: program.clone(),
         python: program,
@@ -124,8 +124,8 @@ fn a_core_that_ends_early_fails_without_a_long_wait() {
     assert_eq!(
         failures,
         [
-            "the sending BlueCaster exited with 1 (see sender.log)",
-            "the sending BlueCaster never streamed",
+            "the sending KikuLink exited with 1 (see sender.log)",
+            "the sending KikuLink never streamed",
             "no \"sink: totals\" line in receiver.log",
         ]
     );
@@ -142,7 +142,7 @@ fn a_core_that_hangs_is_killed() {
     plan.cores[1].args = words(&["say", "[Streaming]", "sleep", "60"]);
     plan.cores[1].until = Until::Ends(Duration::from_secs(1));
     let failures = stage::run(&options, &case, &Console::buffered()).failures;
-    assert_eq!(failures, ["the sending BlueCaster exited with timeout (see sender.log)"]);
+    assert_eq!(failures, ["the sending KikuLink exited with timeout (see sender.log)"]);
 }
 
 /// Everything else is right: only what was left fails the case, and it is
@@ -194,7 +194,7 @@ fn stream(sent: [&str; 2], received: [&str; 2], more: impl Fn(&mut Plan)) -> Vec
     let sink = folder.0.join("sbc").join("sink.pklg").to_string_lossy().into_owned();
     plan.counterpart =
         bluecaster_emu_test::case::Counterpart::PythonSink(words(&["capture", &sink, received[0], received[1]]));
-    plan.cores[0].args = words(&["capture", "{out}/bluecaster.pklg", sent[0], sent[1]]);
+    plan.cores[0].args = words(&["capture", "{out}/kikulink.pklg", sent[0], sent[1]]);
     more(plan);
     stage::run(&options, &case, &Console::buffered()).failures
 }
@@ -236,7 +236,7 @@ fn a_stream_that_loses_packets_is_short_or_differs_fails() {
 #[test]
 fn a_core_that_streams_nothing_fails() {
     let failures = stream(["0", "0"], ["0", "0"], |plan| plan.cores[0].args = words(&["exit", "1"]));
-    assert_eq!(failures[0], "BlueCaster exited with 1 (see bluecaster.log)");
+    assert_eq!(failures[0], "KikuLink exited with 1 (see kikulink.log)");
     assert!(failures.contains(&"sent: no capture".to_string()), "{failures:?}");
 }
 
@@ -260,13 +260,13 @@ fn failed_cases_run_again_only_beside_others() {
     assert_eq!(run(2), (vec!["b2b-sbc", "b2b-opus"], vec!["b2b-aptxhd"], vec!["b2b-opus"]));
 }
 
-/// The same mistakes with BlueCaster, the decoder and the emulated devices
+/// The same mistakes with KikuLink, the decoder and the emulated devices
 #[test]
-#[ignore = "needs the built programs, in BLUECASTER_EMU_TEST_ARGS"]
+#[ignore = "needs the built programs, in KIKULINK_EMU_TEST_ARGS"]
 fn with_the_real_programs() {
-    let given = std::env::var("BLUECASTER_EMU_TEST_ARGS").unwrap_or_default();
+    let given = std::env::var("KIKULINK_EMU_TEST_ARGS").unwrap_or_default();
     let Ok(Request::Run(options, _)) = args::parse(given.split_whitespace().map(String::from)) else {
-        panic!("BLUECASTER_EMU_TEST_ARGS: {given}");
+        panic!("KIKULINK_EMU_TEST_ARGS: {given}");
     };
     let folder = Folder::new();
     let options = Options { out: folder.0.clone(), base_port: 24101, duration: 3, ..*options };
@@ -312,6 +312,6 @@ fn with_the_real_programs() {
     plan(&mut early).cores[1].args.push("--no-such-option".to_string());
     let failures = run(&early);
     println!("an early end: {failures:#?}");
-    assert!(failures[0].starts_with("the sending BlueCaster exited with "), "{failures:?}");
-    assert!(failures.contains(&"the sending BlueCaster never streamed".to_string()), "{failures:?}");
+    assert!(failures[0].starts_with("the sending KikuLink exited with "), "{failures:?}");
+    assert!(failures.contains(&"the sending KikuLink never streamed".to_string()), "{failures:?}");
 }

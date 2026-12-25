@@ -1,4 +1,4 @@
-//! What BlueCaster's own USB driver tells of the adapter the core's stack
+//! What KikuLink's own USB driver tells of the adapter the core's stack
 //! has open, for the Diagnostics page (LinkSample::driver) and the
 //! diagnostics text. Numbers only. Read from what the transport keeps: the
 //! driver is not asked (hci_transport's driver_facts).

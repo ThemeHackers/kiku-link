@@ -709,7 +709,7 @@ mod tests {
     /// GAP, GATT and a service with a value at 14, one that notifies at 16
     fn server() -> Values {
         let mut s = GattServer::default();
-        s.build_base("BlueCaster");
+        s.build_base("KikuLink");
         assert_eq!(s.service_changed, 8);
         let mut b = s.builder(3);
         assert_eq!(b.begin_service(AttUuid::Uuid16(0x1849), true), 12);
@@ -746,7 +746,7 @@ mod tests {
     #[test]
     fn values_are_read_and_written() {
         let v = &mut server();
-        assert_eq!(ask(v, &[0x0A, 3, 0]), Some(b"\x0BBlueCaster".to_vec()));
+        assert_eq!(ask(v, &[0x0A, 3, 0]), Some(b"\x0BKikuLink".to_vec()));
         let first = ask(v, &[0x0A, 14, 0]).unwrap();
         assert_eq!((first.len(), first[1], first[22]), (23, 0, 21));
         assert_eq!(ask(v, &[0x0C, 14, 0, 22, 0]).unwrap()[1..], (22..40).collect::<Vec<u8>>());

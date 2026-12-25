@@ -48,19 +48,19 @@ Até a versão 2.0.x, o pipe se chamava `\\.\pipe\a2dpwb-<user SID>`. O KikuLink
 
 ### O socket no Linux e no macOS {#socket}
 
-O suporte ao Linux e ao macOS é experimental, e ainda não há janela nem ícone na área de notificação. Inicie o núcleo com `bluecaster-core` e encerre-o com `bluecaster-core --quit`. O núcleo escuta em um socket de domínio Unix do tipo stream:
+O suporte ao Linux e ao macOS é experimental, e ainda não há janela nem ícone na área de notificação. Inicie o núcleo com `kikulink-core` e encerre-o com `kikulink-core --quit`. O núcleo escuta em um socket de domínio Unix do tipo stream:
 
 | Sistema | Caminho |
 |:-------|:-----|
-| Linux | `$XDG_RUNTIME_DIR/bluecaster/core.sock` |
+| Linux | `$XDG_RUNTIME_DIR/kikulink/core.sock` |
 | Linux sem `XDG_RUNTIME_DIR` | `<settings folder>/run/core.sock` |
 | macOS | `<settings folder>/run/core.sock` |
 
-- A pasta de configurações (`<settings folder>`) é `~/.config/bluecaster` no Linux (ou `$XDG_CONFIG_HOME/bluecaster`) e `~/Library/Application Support/BlueCaster` no macOS. `BLUECASTER_CONFIG_DIR` tem prioridade sobre os dois caminhos.
+- A pasta de configurações (`<settings folder>`) é `~/.config/kikulink` no Linux (ou `$XDG_CONFIG_HOME/kikulink`) e `~/Library/Application Support/KikuLink` no macOS. `KIKULINK_CONFIG_DIR` tem prioridade sobre os dois caminhos.
 - Os quadros, o handshake e as solicitações são iguais aos do Windows. As solicitações de recursos exclusivos do Windows retornam um erro.
 - Só programas executados pelo mesmo usuário podem se conectar. A pasta tem o modo `0700`, e o socket, o modo `0600`. O núcleo também verifica o ID de usuário de cada cliente.
 - Para saber se o núcleo está em execução, conecte-se ao socket. Um núcleo que falhou pode deixar o arquivo do socket para trás, por isso a existência do arquivo não significa que o núcleo está em execução.
-- Um núcleo iniciado com `BLUECASTER_INSTANCE=<name>` escuta em `core-<name>.sock` na mesma pasta.
+- Um núcleo iniciado com `KIKULINK_INSTANCE=<name>` escuta em `core-<name>.sock` na mesma pasta.
 
 ### O pipe do serviço {#the-service-pipe}
 
@@ -176,7 +176,7 @@ O cliente não precisa manter um estado próprio. Basta guardar o último snapsh
 
 ### O catálogo de codecs {#codec-catalogue}
 
-`codec_catalogue` lista os codecs do núcleo, com uma entrada para cada cartão de codec do BlueCaster. A lista não muda enquanto o núcleo está em execução, por isso não há evento para ela. Núcleos mais antigos não enviam esse campo.
+`codec_catalogue` lista os codecs do núcleo, com uma entrada para cada cartão de codec do KikuLink. A lista não muda enquanto o núcleo está em execução, por isso não há evento para ela. Núcleos mais antigos não enviam esse campo.
 
 ```json
 {"id": "lhdcv5", "codec": "lhdcv5", "name": "LHDC V5", "built_in": true, "developer": false, "auto": true, "qualities": [{"id": "hq", "kbps": "1000", ...}, ...], "abr": true, "rates": [0, 44100, 48000, 96000, 192000], "depths": [0, 16, 24], "options": [{"key": "lhdcv5_low_latency", "kind": "bool"}], ...}
@@ -197,7 +197,7 @@ O cliente não precisa manter um estado próprio. Basta guardar o último snapsh
 
 Ao ser encerrado, o núcleo envia o evento `bye` e fecha o pipe.
 
-`ui_close` pede que a janela do BlueCaster seja fechada enquanto o núcleo continua em execução como serviço. As ferramentas podem ignorar esse evento.
+`ui_close` pede que a janela do KikuLink seja fechada enquanto o núcleo continua em execução como serviço. As ferramentas podem ignorar esse evento.
 
 ## Solicitações {#requests}
 
@@ -280,7 +280,7 @@ Disponível quando `welcome.features` contém `"rfcomm"` (2.0.2-beta.10 e poster
 ```mermaid
 sequenceDiagram
     participant C as Cliente
-    participant B as bluecaster-core
+    participant B as kikulink-core
     participant H as Fones de ouvido
     C->>B: rfcomm.open (address, uuid)
     B->>H: Abrir o canal RFCOMM
@@ -334,15 +334,15 @@ Um canal também é fechado quando a conexão com o pipe termina ou quando chega
 
 ## Passagem direta GATT {#gatt-passthrough}
 
-Disponível quando `welcome.features` contém `"gatt"`. A passagem direta GATT faz para dispositivos LE o que a passagem direta RFCOMM faz para dispositivos Classic. Uma ferramenta acessa os serviços GATT próprios dos fones (por exemplo, o Qualcomm GAIA, `00001100-d102-11e1-9b23-00025b00a5a5`) pela conexão LE que o BlueCaster já mantém.
+Disponível quando `welcome.features` contém `"gatt"`. A passagem direta GATT faz para dispositivos LE o que a passagem direta RFCOMM faz para dispositivos Classic. Uma ferramenta acessa os serviços GATT próprios dos fones (por exemplo, o Qualcomm GAIA, `00001100-d102-11e1-9b23-00025b00a5a5`) pela conexão LE que o KikuLink já mantém.
 
-Só os serviços de fabricante ficam acessíveis: UUIDs de 128 bits e os UUIDs de membros, de `FD00` a `FFFF` (por exemplo, o Fast Pair, `FE2C`). Os serviços padrão do Bluetooth SIG (UUIDs de 16 bits abaixo de `FD00`, como LE Audio, bateria e informações do dispositivo) e o serviço de aparelhos auditivos (`FDF0`) são reservados para o BlueCaster. O `gatt.open` recusa esses serviços com `gatt.service_reserved`. O `gatt.open` também recusa um serviço de fabricante que uma ferramenta do próprio BlueCaster esteja usando naquele momento, como Desenvolvedor > Ferramentas > GAIA.
+Só os serviços de fabricante ficam acessíveis: UUIDs de 128 bits e os UUIDs de membros, de `FD00` a `FFFF` (por exemplo, o Fast Pair, `FE2C`). Os serviços padrão do Bluetooth SIG (UUIDs de 16 bits abaixo de `FD00`, como LE Audio, bateria e informações do dispositivo) e o serviço de aparelhos auditivos (`FDF0`) são reservados para o KikuLink. O `gatt.open` recusa esses serviços com `gatt.service_reserved`. O `gatt.open` também recusa um serviço de fabricante que uma ferramenta do próprio KikuLink esteja usando naquele momento, como Desenvolvedor > Ferramentas > GAIA.
 
 Os UUIDs podem ter as mesmas formas que em `rfcomm.open`. O núcleo responde com UUIDs completos de 128 bits em letras minúsculas.
 
 ### Localizar o dispositivo e seus serviços {#finding-the-device-and-its-services}
 
-`gatt.devices` → `GattDevice[]`: os dispositivos LE conectados ao BlueCaster, cada um como `{address, name, services}`. `services` lista os serviços que o `gatt.open` aceita, cada um com suas características `{uuid, properties}`. `properties` contém um ou mais destes valores: `read`, `write`, `write_without_response`, `notify`, `indicate`.
+`gatt.devices` → `GattDevice[]`: os dispositivos LE conectados ao KikuLink, cada um como `{address, name, services}`. `services` lista os serviços que o `gatt.open` aceita, cada um com suas características `{uuid, properties}`. `properties` contém um ou mais destes valores: `read`, `write`, `write_without_response`, `notify`, `indicate`.
 
 Fones intra-auriculares conectados via LE Audio são dois dispositivos, um para cada fone. Um serviço de fabricante pode estar em um deles ou nos dois.
 
@@ -350,7 +350,7 @@ Fones intra-auriculares conectados via LE Audio são dois dispositivos, um para 
 
 `gatt.open {address, service}` → `{session_id, characteristics}`
 
-- `address` precisa ser um dispositivo LE conectado ao BlueCaster (`gatt.devices`). O núcleo nunca se conecta nem faz pareamento para isso (`gatt.not_connected`).
+- `address` precisa ser um dispositivo LE conectado ao KikuLink (`gatt.devices`). O núcleo nunca se conecta nem faz pareamento para isso (`gatt.not_connected`).
 - Erros: `gatt.not_connected`, `gatt.service_not_found`, `gatt.service_reserved`.
 
 ### Leitura, gravação e notificações {#reading-writing-and-notifications}
@@ -494,12 +494,12 @@ runtime = os.environ.get("XDG_RUNTIME_DIR", "")
 if sys.platform == "darwin":
     path = os.path.expanduser("~/Library/Application Support/KikuLink/run/core.sock")
 elif os.path.isabs(runtime):
-    path = os.path.join(runtime, "bluecaster", "core.sock")
+    path = os.path.join(runtime, "kikulink", "core.sock")
 else:
-    path = os.path.expanduser("~/.config/bluecaster/run/core.sock")
+    path = os.path.expanduser("~/.config/kikulink/run/core.sock")
 sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
 sock.connect(path)
 pipe = sock.makefile("rwb", buffering=0)
 ```
 
-Para testar uma ferramenta sem mexer no KikuLink instalado, execute um build de desenvolvimento com as variáveis `BLUECASTER_INSTANCE` e `BLUECASTER_CONFIG_DIR` definidas (consulte [Compilação](building)) e conecte-se ao pipe ou ao socket desse build.
+Para testar uma ferramenta sem mexer no KikuLink instalado, execute um build de desenvolvimento com as variáveis `KIKULINK_INSTANCE` e `KIKULINK_CONFIG_DIR` definidas (consulte [Compilação](building)) e conecte-se ao pipe ou ao socket desse build.

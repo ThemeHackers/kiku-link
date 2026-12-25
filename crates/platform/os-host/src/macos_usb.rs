@@ -2,7 +2,7 @@
 //! no device is opened or woken. What is made of that list is plain values,
 //! and its tests run on every system.
 //!
-//! A Bluetooth adapter counts as on WinUSB (`DriverKind::WinUsb`: BlueCaster
+//! A Bluetooth adapter counts as on WinUSB (`DriverKind::WinUsb`: KikuLink
 //! can open it), as on Linux: there is no driver to assign. Whether macOS'
 //! own Bluetooth has it shows only when the transport opens it
 //! (hci-transport's `usb_link::iokit`).

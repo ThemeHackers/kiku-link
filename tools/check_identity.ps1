@@ -247,7 +247,16 @@ $legacyBlueCasterPaths = @(
     'app/resources/version_rc.rs',
     'crates/app/ui-model/src/links.rs'
 )
-Assert-NoBlueCasterName -Roots @('app/src', 'app/resources') -AllowedPaths $legacyBlueCasterPaths -AllowedPrefixes @('app/src/hci-open/')
+Assert-NoBlueCasterName -Roots @('app/src', 'app/resources', 'crates/app') -AllowedPaths $legacyBlueCasterPaths -AllowedPrefixes @('app/src/hci-open/')
+Assert-NoPattern 'installer/about-driver.hbs' '(?i)bluecaster' 'the BlueCaster name in installer/about-driver.hbs'
+Assert-NoPattern 'installer/test-driver-package.ps1' '(?i)bluecaster' 'the BlueCaster name in installer/test-driver-package.ps1'
+Assert-Pattern 'crates/app/core/src/stack_child.rs' '"KIKULINK_INSTANCE"' 'stack_child.rs passes KIKULINK_INSTANCE to child processes'
+Assert-NoPattern 'crates/app/core/src/stack_child.rs' 'BLUECASTER_INSTANCE' 'stale BLUECASTER_INSTANCE in stack_child.rs'
+Assert-NoPattern 'crates/app/ui-host/src/logging.rs' '\bbluecaster=' 'stale bluecaster= tracing directive in ui-host logging.rs'
+Assert-Pattern 'tools/check_layers.py' '"kikulink-core-exe"' 'kikulink-core-exe in tools/check_layers.py'
+Assert-Pattern 'tools/check_layers.py' '"kikulink-ui"' 'kikulink-ui in tools/check_layers.py'
+Assert-Pattern 'tools/check_layers.py' '"kikulink-driver"' 'kikulink-driver in tools/check_layers.py'
+Assert-NoBlueCasterName -Roots @('crates') -Include @('*.rs', '*.toml') -AllowedPaths $legacyBlueCasterPaths -AllowedPrefixes @('crates/audio/audio-driver-proto/', 'crates/transport/hci-open-proto/', 'crates/transport/hci-socket-sys/') -AllowLinePattern 'bluecaster-audio|bluecasteraudio|bluecaster-hci-open|bluecaster_hci_open|SeiyaFunaokaJP/BlueCaster|BlueCaster by Seiya Funaoka'
 
 # The strings the window shows are where the name leaked last time (the Help
 # page's fork notice), so every translation file gets the same sweep.

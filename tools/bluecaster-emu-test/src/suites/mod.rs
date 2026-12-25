@@ -8,7 +8,7 @@ pub mod peer;
 use crate::args::Options;
 use crate::case::Case;
 
-/// The programs a suite needs beside `bluecaster-core`
+/// The programs a suite needs beside `kikulink-core`
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Needs {
     pub controllers: bool,
@@ -66,7 +66,7 @@ fn matches(pattern: &str, name: &str) -> bool {
     }
 }
 
-/// Why a case with these `bluecaster-core` arguments cannot run on this
+/// Why a case with these `kikulink-core` arguments cannot run on this
 /// system, or None
 pub(crate) fn needs_windows<'a>(mut args: impl Iterator<Item = &'a str>) -> Option<&'static str> {
     if cfg!(windows) {

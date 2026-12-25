@@ -58,7 +58,7 @@ pub trait AdapterWatch: Send + Sync {}
 pub struct AdapterEvent {
     /// It arrived; false: it left
     pub arrived: bool,
-    /// Sent for a driver BlueCaster bound an adapter to (WinUSB or its own):
+    /// Sent for a driver KikuLink bound an adapter to (WinUSB or its own):
     /// the device is an adapter. Otherwise it is any USB device.
     pub bound: bool,
     /// It arrived with the system's driver: one of

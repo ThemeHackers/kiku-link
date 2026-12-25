@@ -60,8 +60,8 @@ use super::channel::Place;
 use super::control::{Control, Out, Protocol};
 
 /// Log target: this module's path in the core, where it was before (the
-/// core's verbose logging covers bluecaster_core targets)
-const LOG_TARGET: &str = "bluecaster_core::vendor::samsung";
+/// core's verbose logging covers kikulink_core targets)
+const LOG_TARGET: &str = "kikulink_core::vendor::samsung";
 
 /// Samsung's control service of the Buds2 and later
 pub const SERVICE: &str = "2e73a4ad-332d-41fc-90e2-16bef06523f2";

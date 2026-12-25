@@ -166,7 +166,7 @@ impl ChildKind {
         config.join(self.folder)
     }
 
-    /// BLUECASTER_INSTANCE of the child: the core's own with "-<tag>" (its
+    /// KIKULINK_INSTANCE of the child: the core's own with "-<tag>" (its
     /// named objects never meet the core's)
     fn instance(&self, core_suffix: &str) -> String {
         let core = core_suffix.trim_start_matches('-');
@@ -204,7 +204,7 @@ impl ChildKind {
         let service_scope = crate::os_hooks::os().secret_scope() == os_api::secrets::Scope::Service;
         let mut cmd = Command::new(exe);
         cmd.args(self.arguments(spec, own, service_scope))
-            .env("BLUECASTER_INSTANCE", self.instance(&ipc::instance_suffix()))
+            .env("KIKULINK_INSTANCE", self.instance(&ipc::instance_suffix()))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
@@ -279,7 +279,7 @@ impl ChildKind {
 /// One start of a child's stack
 struct Attempt {
     stack: Result<Arc<dyn Host>, InitFailure>,
-    /// It went through BlueCaster's own driver
+    /// It went through KikuLink's own driver
     own_driver: bool,
 }
 
@@ -380,7 +380,7 @@ impl ChildKind {
 
     /// The child's stack on the adapter named. `adjust` changes its
     /// configuration last; it gets the child's own folder. An adapter on
-    /// BlueCaster's own driver that hangs is started once more after a reset
+    /// KikuLink's own driver that hangs is started once more after a reset
     /// of its USB port ([`crate::port_cycle`]): this process had it open, so
     /// this process resets it.
     pub fn start_stack(&self, args: &ChildArgs, adjust: impl Fn(&mut HostConfig, &Path)) -> Result<Arc<dyn Host>, Msg> {
@@ -405,7 +405,7 @@ impl ChildKind {
             ChildTransport::Tcp(addr) => TransportConfig::Tcp(addr.clone()),
             ChildTransport::Usb(id) => {
                 // The main settings' own-driver switch: an adapter on
-                // BlueCaster's own driver is this child's only while it is on
+                // KikuLink's own driver is this child's only while it is on
                 let saved = crate::settings::Settings::load(&args.config);
                 settings.debug_mode = saved.debug_mode;
                 settings.own_driver = saved.own_driver;
@@ -446,7 +446,7 @@ impl ChildKind {
     }
 }
 
-/// The adapter is there, on WinUSB (or BlueCaster's own driver while
+/// The adapter is there, on WinUSB (or KikuLink's own driver while
 /// `own_driver` is on), and no other program has it. Its instance ID is not
 /// logged (it holds the serial number or address). The controller to open
 /// where its way is the system's driver (Linux).

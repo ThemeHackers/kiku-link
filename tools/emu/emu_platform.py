@@ -7,7 +7,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 WINDOWS = os.name == 'nt'
 
-# bluecaster-core options whose cases run on Windows only so far -> why. Cases that
+# kikulink-core options whose cases run on Windows only so far -> why. Cases that
 # use one are skipped elsewhere.
 WINDOWS_ONLY_OPTIONS = {
     '--session-agent': 'the session agent talks to the core over a named pipe',
@@ -17,8 +17,8 @@ WINDOWS_ONLY_OPTIONS = {
 
 
 def venv_dir():
-    """The virtual environment: BLUECASTER_EMU_VENV, or tools/emu/.venv"""
-    return os.path.abspath(os.environ.get('BLUECASTER_EMU_VENV') or os.path.join(HERE, '.venv'))
+    """The virtual environment: KIKULINK_EMU_VENV, or tools/emu/.venv"""
+    return os.path.abspath(os.environ.get('KIKULINK_EMU_VENV') or os.path.join(HERE, '.venv'))
 
 
 def venv_python():
@@ -31,17 +31,17 @@ def exe(name):
 
 
 def decoder_path(build_dir, config):
-    """Where CMake puts bluecaster_decode: Visual Studio builds have a folder
+    """Where CMake puts kikulink_decode: Visual Studio builds have a folder
     per configuration, Makefile and Ninja builds do not"""
     folder = os.path.join(build_dir, 'a2dp_decode')
-    return os.path.join(folder, config, exe('bluecaster_decode')) if WINDOWS else os.path.join(folder, 'bluecaster_decode')
+    return os.path.join(folder, config, exe('kikulink_decode')) if WINDOWS else os.path.join(folder, 'kikulink_decode')
 
 
 def socket_path(config_dir, instance):
     """Where the core of a test instance listens on Linux and macOS
     (crates/platform/ipc/src/socket.rs)"""
     runtime = '' if sys.platform == 'darwin' else os.environ.get('XDG_RUNTIME_DIR', '')
-    folder = os.path.join(runtime, 'bluecaster') if os.path.isabs(runtime) else os.path.join(config_dir, 'run')
+    folder = os.path.join(runtime, 'kikulink') if os.path.isabs(runtime) else os.path.join(config_dir, 'run')
     return os.path.join(folder, f'core-{instance}.sock')
 
 
@@ -71,7 +71,7 @@ def remove_config_link(config):
 
 
 def needs_windows(kikulink_args):
-    """Why a case with these bluecaster-core arguments cannot run on this
+    """Why a case with these kikulink-core arguments cannot run on this
     system, or None"""
     if WINDOWS:
         return None

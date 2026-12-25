@@ -57,7 +57,7 @@ mod tests {
 
     #[test]
     fn a_classic_device_with_bass_only_is_a_candidate() {
-        let dir = std::env::temp_dir().join(format!("bluecaster-bass-sink-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("kikulink-bass-sink-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         crate::devices::save(&dir, "00:11:22:33:44:01", "Speaker").unwrap();

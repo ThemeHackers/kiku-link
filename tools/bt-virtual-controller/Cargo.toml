@@ -1,6 +1,6 @@
 [package]
 name = "bt-virtual-controller"
-description = "Virtual Bluetooth controllers on one virtual link, for BlueCaster's tests without hardware: HCI commands in, events out"
+description = "Virtual Bluetooth controllers on one virtual link, for KikuLink's tests without hardware: HCI commands in, events out"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

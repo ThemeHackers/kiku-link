@@ -14,7 +14,7 @@ and [classic devices](#classic-devices) through it. Sharing is for classic audio
 ```mermaid
 flowchart LR
     win["Windows'<br>Bluetooth stack"] <-->|"USB/IP<br>(usbip-win2)"| vc
-    subgraph core["bluecaster-core.exe"]
+    subgraph core["kikulink-core.exe"]
         vc["Virtual<br>controller"] <--> broker["Broker"]
         stack["Classic<br>audio stack"] <--> broker
     end
@@ -25,7 +25,7 @@ flowchart LR
 
 ## Turning sharing on
 
-The section is on **Tools > Peripherals**, beside BlueCaster's own keyboards and
+The section is on **Tools > Peripherals**, beside KikuLink's own keyboards and
 mice. It appears once **Peripherals** is turned on under **Tools > Choose tools**
 and confirmed. Without a usable adapter, the section says so instead.
 
@@ -53,21 +53,21 @@ broker matches peripherals by address.
 ### Effect on other features
 
 - **LE Audio and hearing aids** stay off while sharing is set up (developer mode,
-  sharing on, peripherals listed). BlueCaster then runs a classic-only stack.
+  sharing on, peripherals listed). KikuLink then runs a classic-only stack.
   `Settings::le_audio` and `Settings::hearing_aids` both check
   `Settings::shared_radio`.
-- **Connect Bluetooth keyboards and mice through BlueCaster** gives the stack sole
+- **Connect Bluetooth keyboards and mice through KikuLink** gives the stack sole
   use of the adapter, so sharing pauses while that switch is on.
 
 ## Requirements
 
-- **Adapter**: any adapter that BlueCaster can play audio through. BlueCaster checks
+- **Adapter**: any adapter that KikuLink can play audio through. KikuLink checks
   whether the adapter can share each time the adapter starts (see
   [Which adapters can share](#which-adapters-can-share)).
-- **Driver**: WinUSB, or BlueCaster's own driver while **Developer > Adapters >
-  BlueCaster driver** is on (see [the driver method note](driver-method-dev.md)).
+- **Driver**: WinUSB, or KikuLink's own driver while **Developer > Adapters >
+  KikuLink driver** is on (see [the driver method note](driver-method-dev.md)).
 - **usbip-win2**: the signed virtual host controller and its client, in the default
-  USBip installation directory. Installing BlueCaster does not change the Windows
+  USBip installation directory. Installing KikuLink does not change the Windows
   kernel driver configuration.
 
 ## How it works
@@ -76,7 +76,7 @@ No other process or runtime takes part, apart from usbip-win2.
 
 - **Opening the adapter.** The chip is set up first, as for ordinary audio (see
   [Chip setup](#chip-setup)). The setup and the shared transport use the link the
-  adapter is bound to (`usb_backend`: WinUSB or BlueCaster's own driver).
+  adapter is bound to (`usb_backend`: WinUSB or KikuLink's own driver).
 - **Broker** (`hci-transport/src/shared/broker.rs`). The broker sits between the
   adapter, the classic audio stack and Windows. Classic audio goes from the stack
   to the adapter on the stack's own thread.
@@ -126,16 +126,16 @@ chart of the 99th percentile.
 
 ## Which adapters can share
 
-This does not depend on a list of vendors. BlueCaster runs the same chip setup as for ordinary audio, then checks what the adapter reports.
+This does not depend on a list of vendors. KikuLink runs the same chip setup as for ordinary audio, then checks what the adapter reports.
 
 ### Chip setup
 
-`service.rs` in the core fills in the chip settings for the shared adapter as if BlueCaster had that adapter to itself. `bt-host/src/chip_setup.rs` then picks the firmware loader. There are two cases:
+`service.rs` in the core fills in the chip settings for the shared adapter as if KikuLink had that adapter to itself. `bt-host/src/chip_setup.rs` then picks the firmware loader. There are two cases:
 
-- **A loader runs before HCI starts.** The loader opens the adapter directly, on the same link (WinUSB or BlueCaster's driver). When the loader is done, the adapter is closed and the shared transport opens it. If the loader fails, sharing does not start, and the error is the same as for ordinary audio.
+- **A loader runs before HCI starts.** The loader opens the adapter directly, on the same link (WinUSB or KikuLink's driver). When the loader is done, the adapter is closed and the shared transport opens it. If the loader fails, sharing does not start, and the error is the same as for ordinary audio.
 - **The setup is part of HCI initialization.** The shared transport opens the adapter at once, and the setup commands go through the broker.
 
-An adapter that has just restarted with new firmware may be missing from USB for a moment. The shared transport keeps looking for the adapter for up to two seconds, but only if BlueCaster had it open before.
+An adapter that has just restarted with new firmware may be missing from USB for a moment. The shared transport keeps looking for the adapter for up to two seconds, but only if KikuLink had it open before.
 
 | Adapter family | What runs before sharing | Tested on hardware? |
 |:--|:--|:--|
@@ -159,7 +159,7 @@ Workarounds for single chips also apply while sharing:
 | No HCI Reset on close while a chip is in its bootloader | `usb.rs` |
 | MediaTek: the ISO setup command after HCI initialization | `on_working` in `bt-host/src/app.rs` |
 | Realtek: the check that the firmware is actually running | `on_working` in `bt-host/src/app.rs` |
-| CSR8510 and ATS2851: commands that they list but do not support | `btstack-sys/src/transport.rs`. This file hides the commands from BlueCaster's stack only. The virtual controller tells Windows its own fixed list of commands |
+| CSR8510 and ATS2851: commands that they list but do not support | `btstack-sys/src/transport.rs`. This file hides the commands from KikuLink's stack only. The virtual controller tells Windows its own fixed list of commands |
 | Channel map (AFH) and link policy | `bt-host`, above the transport |
 
 ### What the adapter must be able to do
@@ -192,13 +192,13 @@ Also check these:
 - **Qualcomm, AR30xx, Broadcom and Realtek driver files**: whether the adapter disconnects from USB after its loader runs, and whether the shared transport finds the adapter again.
 - **Realtek RTL8761B and similar**: a cold start, because the whole firmware goes through the broker.
 - **CSR and older Broadcom**: which message appears on an adapter without LE. For adapters with LE, note the buffer counts in the log (`shared_radio`, "the adapter can be shared").
-- **BlueCaster's own driver**: the same steps again, once a signed driver exists.
+- **KikuLink's own driver**: the same steps again, once a signed driver exists.
 
 ## Classic devices
 
 Windows can search for classic devices, connect to them, pair with them and exchange data. The code is in `shared/broker/classic.rs`. So far only the emulator tests it, with a keyboard and mouse and with file transfers. Nobody has tried it with Windows and a real adapter yet.
 
-**Who owns a device.** The adapter and a classic device have only one link and one link key between them, so each device belongs to either BlueCaster or Windows, with all its profiles. BlueCaster owns every device it is connected or connecting to, and every audio device saved in BlueCaster. Windows can have any other device. If BlueCaster connects to a device that Windows is using, the broker first ends Windows' link to it.
+**Who owns a device.** The adapter and a classic device have only one link and one link key between them, so each device belongs to either KikuLink or Windows, with all its profiles. KikuLink owns every device it is connected or connecting to, and every audio device saved in KikuLink. Windows can have any other device. If KikuLink connects to a device that Windows is using, the broker first ends Windows' link to it.
 
 The broker sends each event to the owner of its handle. Pairing events have no handle, so the broker goes by the address. Commands for a device that the other side owns get Unknown Connection Identifier (0x02).
 
@@ -206,29 +206,29 @@ When the broker refuses Windows' Create Connection, the status gives the reason:
 
 | Status | Reason |
 | --- | --- |
-| 0x0F, Unacceptable BD_ADDR | BlueCaster owns the device. This status applies only to that device. 0x0C would suggest trying again, and 0x0B would mean that Windows already has a link. |
+| 0x0F, Unacceptable BD_ADDR | KikuLink owns the device. This status applies only to that device. 0x0C would suggest trying again, and 0x0B would mean that Windows already has a link. |
 | 0x0B, Connection Already Exists | Windows already has a link to the device, or is connecting to it |
 | 0x09, Connection Limit Exceeded | Windows already has three connections |
 | 0x0D, Limited Resources | The adapter has only one data buffer |
-| 0x0C, Command Disallowed | BlueCaster is still starting the adapter |
+| 0x0C, Command Disallowed | KikuLink is still starting the adapter |
 
 **When Windows gets the radio.** Searches, connection attempts and name requests take airtime from audio. The broker accepts them at once and runs them one at a time:
 
-- None starts while BlueCaster connects or starts its stream. This wait ends once audio has flowed for a second, and after 8 seconds at most. When a stream stops, the broker waits up to 3 seconds in case it restarts.
-- When BlueCaster connects to a device, the broker ends a Windows search early, or cancels a connection attempt or name request and repeats it later. BlueCaster waits up to 4 seconds for the attempt or request to stop.
+- None starts while KikuLink connects or starts its stream. This wait ends once audio has flowed for a second, and after 8 seconds at most. When a stream stops, the broker waits up to 3 seconds in case it restarts.
+- When KikuLink connects to a device, the broker ends a Windows search early, or cancels a connection attempt or name request and repeats it later. KikuLink waits up to 4 seconds for the attempt or request to stop.
 - While audio plays, a search takes at most 2.56 seconds, and the next one starts at least 20 seconds later.
-- A connection attempt lasts at most 5.12 seconds. BlueCaster's own page timeout is much longer, and the adapter has only one setting for both.
+- A connection attempt lasts at most 5.12 seconds. KikuLink's own page timeout is much longer, and the adapter has only one setting for both.
 - Anything that cannot start within 10 seconds fails. A search then ends with nothing found, so Windows always gets an answer (#983).
 
-If BlueCaster is searching too, Windows gets the results of that search.
+If KikuLink is searching too, Windows gets the results of that search.
 
 **Settings that both sides write.** The virtual controller keeps Windows' settings to itself: name, device class, scan settings, event mask and event filter. Three things reach further:
 
 - The adapter's event mask also includes the events that Windows' links need.
 - The adapter's inquiry mode follows the side that is searching.
-- Pairing uses the Secure Simple Pairing and Secure Connections settings that BlueCaster gave the adapter. Until Windows turns on Secure Connections, the broker reports keys and encryption as they would be without it.
+- Pairing uses the Secure Simple Pairing and Secure Connections settings that KikuLink gave the adapter. Until Windows turns on Secure Connections, the broker reports keys and encryption as they would be without it.
 
-**Still missing: incoming connections.** When a classic device starts the connection, as a paired keyboard does when a key is pressed, the connection still goes to BlueCaster, not Windows. To change that, the broker has to:
+**Still missing: incoming connections.** When a classic device starts the connection, as a paired keyboard does when a key is pressed, the connection still goes to KikuLink, not Windows. To change that, the broker has to:
 
 - choose an owner for each Connection Request, for example by remembering which devices Windows paired
 - combine both sides' page scan and inquiry scan settings, and their scan intervals
@@ -241,7 +241,7 @@ Voice links need an owner too. The broker refuses voice links from devices that 
 
 The adapter has a fixed number of buffers for outgoing data (ACL). `shared/broker/credits.rs` splits them so that Windows' data cannot hold up audio:
 
-- Windows' share is a quarter of the buffers, at least one and at most three. BlueCaster is told that the adapter has only the rest. With 8 buffers, Windows gets 2 and BlueCaster 6.
+- Windows' share is a quarter of the buffers, at least one and at most three. KikuLink is told that the adapter has only the rest. With 8 buffers, Windows gets 2 and KikuLink 6.
 - An adapter with one buffer leaves none for Windows, so Windows cannot connect.
 - A separate pool for LE (MediaTek) is split too: Windows gets one buffer of it.
 - Windows never has more packets in the adapter than its share. The rest wait in the broker until the adapter reports a packet as sent, or the link ends.
@@ -253,7 +253,7 @@ Windows is told of four classic buffers of the adapter's own size, up to 1021 by
 - The headset microphone does not work while sharing: the shared transport carries no voice (SCO) audio.
 - Classic devices cannot start a connection to Windows. Windows has to connect to them.
 - Sharing starts only when at least one LE peripheral is listed, even if only classic devices are used.
-- Any program on this PC can connect to the USB/IP port and see that a virtual controller is there. Only the usbip-win2 driver can attach the controller. BlueCaster refuses all other programs.
+- Any program on this PC can connect to the USB/IP port and see that a virtual controller is there. Only the usbip-win2 driver can attach the controller. KikuLink refuses all other programs.
 - The virtual controller is attached to Windows once per stack start. After Windows detaches it (`usbip detach`), sharing resumes only at the next stack start.
 - BTstack repeats its first HCI Reset if the adapter does not answer. While sharing, the repeat waits in the broker behind the first one and never reaches the adapter. An adapter that misses the first command still starts for ordinary audio, but not for sharing.
 - The virtual controller's list of LE features and commands is fixed. An older adapter may refuse a request that Windows makes because of that list. Windows then gets the adapter's error.
@@ -261,7 +261,7 @@ Windows is told of four classic buffers of the adapter's own size, up to 1021 by
 
 ## Linux
 
-On Linux, BlueCaster shares its adapter with the system's own Bluetooth (BlueZ). The system gets a virtual Bluetooth controller, and BlueCaster keeps the real adapter. Your keyboard, mouse or gamepad then stays connected to the system while BlueCaster streams. The rules are the same as on Windows, including those for [classic devices](#classic-devices) and the [known limits](#known-limits).
+On Linux, KikuLink shares its adapter with the system's own Bluetooth (BlueZ). The system gets a virtual Bluetooth controller, and KikuLink keeps the real adapter. Your keyboard, mouse or gamepad then stays connected to the system while KikuLink streams. The rules are the same as on Windows, including those for [classic devices](#classic-devices) and the [known limits](#known-limits).
 
 ### How it works
 
@@ -269,9 +269,9 @@ The broker and the virtual controller are the same code as on Windows. Only the 
 
 - `shared/presenter/linux.rs` opens `/dev/vhci`, the kernel's virtual HCI device. There is no USB/IP on Linux.
 - The kernel creates a controller such as `hci1` and sets it up. The system's Bluetooth service then uses it like any other adapter.
-- BlueCaster opens the device only after it knows the real adapter's address. If nothing is written to an open `/dev/vhci`, the kernel creates a controller after about a second.
-- The virtual controller disappears when BlueCaster closes the device. This also happens if BlueCaster crashes.
-- `linux_hci.rs` leaves virtual controllers out of the adapter list, so BlueCaster never opens its own.
+- KikuLink opens the device only after it knows the real adapter's address. If nothing is written to an open `/dev/vhci`, the kernel creates a controller after about a second.
+- The virtual controller disappears when KikuLink closes the device. This also happens if KikuLink crashes.
+- `linux_hci.rs` leaves virtual controllers out of the adapter list, so KikuLink never opens its own.
 
 During setup, Linux asks for the number of inquiry access codes, and stops if the controller does not know the command. The virtual controller therefore supports three more commands on Linux (`LINUX_COMMANDS` in `vhci.rs`). Windows still gets the same answers as before.
 
@@ -280,8 +280,8 @@ In the code, logs and traces of the broker, "Windows" means the operating system
 ### Requirements
 
 - **Kernel modules:** `hci_vhci` for the virtual controller, and `uhid` for LE keyboards and mice. On Ubuntu, both are in the package `linux-modules-extra`. If `/dev/vhci` is missing, run `sudo modprobe hci_vhci`.
-- **Bluetooth service:** BlueZ must be running, and Bluetooth must be turned on. If the service does not use the virtual controller within 15 seconds, BlueCaster shows a message. The audio keeps playing.
-- **Permission:** Only root can open `/dev/vhci`. Install BlueCaster's helper with the option `--share`:
+- **Bluetooth service:** BlueZ must be running, and Bluetooth must be turned on. If the service does not use the virtual controller within 15 seconds, KikuLink shows a message. The audio keeps playing.
+- **Permission:** Only root can open `/dev/vhci`. Install KikuLink's helper with the option `--share`:
 
   ```bash
   sudo sh packaging/linux/install-helper.sh --share
@@ -292,18 +292,18 @@ With `--share`, every user of the computer can use the helper to create virtual 
 
 ### Supported adapters
 
-| How BlueCaster reaches the adapter | Adapters that can be shared |
+| How KikuLink reaches the adapter | Adapters that can be shared |
 | --- | --- |
 | Through the system's driver | Every adapter that the system can use. The driver has already loaded the firmware |
-| Directly over USB | Only adapters that need no firmware from BlueCaster, such as CSR adapters |
+| Directly over USB | Only adapters that need no firmware from KikuLink, such as CSR adapters |
 
-BlueCaster tries the system's driver first. It opens the adapter directly only if that driver is not available, or if you start BlueCaster with `--adapter-way direct`. If the adapter needs firmware and the system's driver is not available, sharing does not start, and BlueCaster shows the reason.
+KikuLink tries the system's driver first. It opens the adapter directly only if that driver is not available, or if you start KikuLink with `--adapter-way direct`. If the adapter needs firmware and the system's driver is not available, sharing does not start, and KikuLink shows the reason.
 
 So far, only emulated adapters have been tested.
 
 ### Turning on sharing
 
-The BlueCaster window is not available on Linux yet. Add these lines to `settings.json`, then start BlueCaster:
+The KikuLink window is not available on Linux yet. Add these lines to `settings.json`, then start KikuLink:
 
 ```json
 "debug_mode": true,
@@ -313,16 +313,16 @@ The BlueCaster window is not available on Linux yet. Add these lines to `setting
 "shared_radio_peers": [{ "address": "XX:XX:XX:XX:XX:XX", "name": "Keyboard" }]
 ```
 
-`shared_radio_adapter` is the adapter's USB ID or the name of its controller, such as `hci0`. After BlueCaster connects to the headphones, pair the peripherals in the system's Bluetooth settings.
+`shared_radio_adapter` is the adapter's USB ID or the name of its controller, such as `hci0`. After KikuLink connects to the headphones, pair the peripherals in the system's Bluetooth settings.
 
 ### End-to-end test
 
-`tools/emu/share_linux_test.py` tests sharing with the real kernel and BlueZ. BlueCaster streams SBC to an emulated headset. Meanwhile, BlueZ pairs an emulated LE keyboard through the virtual controller. The test then compares the kernel's input events with the reports that the keyboard sent. Other cases cover a classic keyboard, a keyboard that reconnects, both ways to reach an adapter, a crash, and each missing requirement.
+`tools/emu/share_linux_test.py` tests sharing with the real kernel and BlueZ. KikuLink streams SBC to an emulated headset. Meanwhile, BlueZ pairs an emulated LE keyboard through the virtual controller. The test then compares the kernel's input events with the reports that the keyboard sent. Other cases cover a classic keyboard, a keyboard that reconnects, both ways to reach an adapter, a crash, and each missing requirement.
 
-Run the test in a virtual machine with `share_linux_test.sh`, because it starts its own Bluetooth service. This also works in WSL, even though the WSL kernel has no `hci_vhci` or `uhid`. You need root, `/dev/kvm`, QEMU and debug builds of `bluecaster-core` and `bluecaster-hci-open`:
+Run the test in a virtual machine with `share_linux_test.sh`, because it starts its own Bluetooth service. This also works in WSL, even though the WSL kernel has no `hci_vhci` or `uhid`. You need root, `/dev/kvm`, QEMU and debug builds of `kikulink-core` and `bluecaster-hci-open`:
 
 ```bash
-cargo build -p bluecaster-core-exe -p bluecaster-hci-open
+cargo build -p kikulink-core-exe -p bluecaster-hci-open
 sudo env ROOT=/path/to/system BUILD_DIR=/path/to/decoder tools/emu/share_linux_test.sh
 ```
 
@@ -332,7 +332,7 @@ Several cases also list which commands Linux sent to the virtual controller and 
 
 ## Other operating systems
 
-On macOS, the shared radio refuses to open with a real adapter, because BlueCaster cannot present the virtual controller to macOS yet. The emulated setup of the [debug peer](debug-peer.md) works on every system. To support another system, add a `Presenter` in `shared/presenter.rs`.
+On macOS, the shared radio refuses to open with a real adapter, because KikuLink cannot present the virtual controller to macOS yet. The emulated setup of the [debug peer](debug-peer.md) works on every system. To support another system, add a `Presenter` in `shared/presenter.rs`.
 
 ## Build and test
 

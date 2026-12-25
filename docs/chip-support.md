@@ -23,16 +23,16 @@ For another MediaTek chip, start from the MT79xx loader in `crates/transport/bt-
 
 ### Realtek chips on Linux
 
-On Linux, BlueCaster loads Realtek firmware with a different loader (`realtek_common` in `bt-chips`). This loader has not been tested on a real adapter yet.
+On Linux, KikuLink loads Realtek firmware with a different loader (`realtek_common` in `bt-chips`). This loader has not been tested on a real adapter yet.
 
 | | Realtek chips |
 |:--|:--|
 | Has a loader | RTL8723B, RTL8723D, RTL8761A, RTL8761B, RTL8821A, RTL8821C, RTL8822B, RTL8822C, RTL8851B, RTL8852A, RTL8852B, RTL8852BT, RTL8852C, RTL8922A |
 | No loader yet | RTL8723A, RTL8723F, RTL8725A, RTL8821D, RTL8822E, RTL8851A, RTL8922D |
 
-Most distributions include the firmware files in `/lib/firmware/rtl_bt`. If yours does not, copy the files from the `rtl_bt/` folder of linux-firmware to `~/.config/bluecaster/firmware`. The TP-Link UB500 needs `rtl8761bu_fw.bin` and `rtl8761bu_config.bin`.
+Most distributions include the firmware files in `/lib/firmware/rtl_bt`. If yours does not, copy the files from the `rtl_bt/` folder of linux-firmware to `~/.config/kikulink/firmware`. The TP-Link UB500 needs `rtl8761bu_fw.bin` and `rtl8761bu_config.bin`.
 
-If a file ends in `.zst` or `.xz`, decompress it into `~/.config/bluecaster/firmware`.
+If a file ends in `.zst` or `.xz`, decompress it into `~/.config/kikulink/firmware`.
 
 ### Adding a loader
 
@@ -341,7 +341,7 @@ cargo test -p bt-chips
 
 ## Step 6: Hook it into the app
 
-These are the files to change, for more chips of a vendor BlueCaster already knows (MediaTek, Qualcomm) or for a new vendor.
+These are the files to change, for more chips of a vendor KikuLink already knows (MediaTek, Qualcomm) or for a new vendor.
 
 - For a new vendor, the compiler points to the `match`es that need its variant.
 - For everything else, only this list helps.
@@ -449,7 +449,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 python tools/check_lang.py
 ```
 
-`pwsh ./build.ps1 -Test` builds BlueCaster and runs all of these.
+`pwsh ./build.ps1 -Test` builds KikuLink and runs all of these.
 
 - Clippy also checks names: a `State` variant called `PatchState` fails `enum_variant_names`; call it `Patch`.
 - `check_lang.py` may report "long hints left" that were there before your change. Only errors and missing keys are yours to fix.

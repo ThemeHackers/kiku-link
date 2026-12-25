@@ -48,19 +48,19 @@ Bis 2.0.x hieß die Pipe `\\.\pipe\a2dpwb-<user SID>`. KikuLink bedient **beide*
 
 ### Der Socket unter Linux und macOS {#socket}
 
-Die Unterstützung für Linux und macOS ist experimentell. Ein Fenster und ein Symbol im Infobereich gibt es dort noch nicht. Starten Sie den Kern mit `bluecaster-core` und beenden Sie ihn mit `bluecaster-core --quit`. Der Kern wartet auf einem Unix-Domain-Stream-Socket:
+Die Unterstützung für Linux und macOS ist experimentell. Ein Fenster und ein Symbol im Infobereich gibt es dort noch nicht. Starten Sie den Kern mit `kikulink-core` und beenden Sie ihn mit `kikulink-core --quit`. Der Kern wartet auf einem Unix-Domain-Stream-Socket:
 
 | System | Pfad |
 |:-------|:-----|
-| Linux | `$XDG_RUNTIME_DIR/bluecaster/core.sock` |
+| Linux | `$XDG_RUNTIME_DIR/kikulink/core.sock` |
 | Linux ohne `XDG_RUNTIME_DIR` | `<settings folder>/run/core.sock` |
 | macOS | `<settings folder>/run/core.sock` |
 
-- Der Einstellungsordner (`<settings folder>`) ist unter Linux `~/.config/bluecaster` (oder `$XDG_CONFIG_HOME/bluecaster`) und unter macOS `~/Library/Application Support/BlueCaster`. `BLUECASTER_CONFIG_DIR` hat Vorrang vor beiden.
+- Der Einstellungsordner (`<settings folder>`) ist unter Linux `~/.config/kikulink` (oder `$XDG_CONFIG_HOME/kikulink`) und unter macOS `~/Library/Application Support/KikuLink`. `KIKULINK_CONFIG_DIR` hat Vorrang vor beiden.
 - Frames, Handshake und Anfragen sind dieselben wie unter Windows. Anfragen für Funktionen, die es nur unter Windows gibt, liefern einen Fehler.
 - Nur Programme desselben Benutzers können sich verbinden. Der Ordner hat den Modus `0700`, der Socket den Modus `0600`. Zusätzlich prüft der Kern die Benutzer-ID jedes Clients.
 - Ob der Kern läuft, prüfen Sie, indem Sie sich mit dem Socket verbinden. Nach einem Absturz des Kerns kann die Socket-Datei zurückbleiben. Die Datei allein bedeutet also nicht, dass der Kern läuft.
-- Ein mit `BLUECASTER_INSTANCE=<name>` gestarteter Kern wartet im selben Ordner auf `core-<name>.sock`.
+- Ein mit `KIKULINK_INSTANCE=<name>` gestarteter Kern wartet im selben Ordner auf `core-<name>.sock`.
 
 ### Die Dienst-Pipe {#the-service-pipe}
 
@@ -176,7 +176,7 @@ Ein Client braucht keinen eigenen Zustand. Der Client behält den letzten Snapsh
 
 ### Der Codec-Katalog {#codec-catalogue}
 
-`codec_catalogue` listet die Codecs des Kerns auf, mit einem Eintrag für jede Codec-Karte in BlueCaster. Die Liste bleibt gleich, solange der Kern läuft, daher gibt es dafür kein Event. Ältere Kerne senden dieses Feld nicht.
+`codec_catalogue` listet die Codecs des Kerns auf, mit einem Eintrag für jede Codec-Karte in KikuLink. Die Liste bleibt gleich, solange der Kern läuft, daher gibt es dafür kein Event. Ältere Kerne senden dieses Feld nicht.
 
 ```json
 {"id": "lhdcv5", "codec": "lhdcv5", "name": "LHDC V5", "built_in": true, "developer": false, "auto": true, "qualities": [{"id": "hq", "kbps": "1000", ...}, ...], "abr": true, "rates": [0, 44100, 48000, 96000, 192000], "depths": [0, 16, 24], "options": [{"key": "lhdcv5_low_latency", "kind": "bool"}], ...}
@@ -197,7 +197,7 @@ Ein Client braucht keinen eigenen Zustand. Der Client behält den letzten Snapsh
 
 Wenn der Kern beendet wird, sendet er das Event `bye` und schließt die Pipe.
 
-`ui_close` fordert das BlueCaster-Fenster auf, sich zu schließen, während der Kern als Dienst weiterläuft. Werkzeuge können dieses Event ignorieren.
+`ui_close` fordert das KikuLink-Fenster auf, sich zu schließen, während der Kern als Dienst weiterläuft. Werkzeuge können dieses Event ignorieren.
 
 ## Anfragen {#requests}
 
@@ -280,7 +280,7 @@ Verfügbar, wenn `welcome.features` `"rfcomm"` enthält (2.0.2-beta.10 und neuer
 ```mermaid
 sequenceDiagram
     participant C as Client
-    participant B as bluecaster-core
+    participant B as kikulink-core
     participant H as Kopfhörer
     C->>B: rfcomm.open (address, uuid)
     B->>H: RFCOMM-Kanal öffnen
@@ -334,15 +334,15 @@ Ein Kanal wird auch geschlossen, wenn die Pipe-Verbindung endet, oder mit einem 
 
 ## GATT-Passthrough {#gatt-passthrough}
 
-Verfügbar, wenn `welcome.features` `"gatt"` enthält. Der GATT-Passthrough leistet für LE-Geräte, was der RFCOMM-Passthrough für klassische Geräte leistet. Ein Werkzeug erreicht die GATT-Dienste der Kopfhörer (zum Beispiel Qualcomm GAIA, `00001100-d102-11e1-9b23-00025b00a5a5`) über die bestehende LE-Verbindung von BlueCaster.
+Verfügbar, wenn `welcome.features` `"gatt"` enthält. Der GATT-Passthrough leistet für LE-Geräte, was der RFCOMM-Passthrough für klassische Geräte leistet. Ein Werkzeug erreicht die GATT-Dienste der Kopfhörer (zum Beispiel Qualcomm GAIA, `00001100-d102-11e1-9b23-00025b00a5a5`) über die bestehende LE-Verbindung von KikuLink.
 
-Zugänglich sind nur Herstellerdienste: 128-Bit-UUIDs und die Mitglieder-UUIDs `FD00`-`FFFF` (zum Beispiel Fast Pair, `FE2C`). Standarddienste der Bluetooth SIG (16-Bit-UUIDs unter `FD00`, etwa LE Audio, Akku und Geräteinformationen) und der Hörgerätedienst (`FDF0`) sind BlueCaster vorbehalten. `gatt.open` lehnt sie mit `gatt.service_reserved` ab. Dasselbe gilt für einen Herstellerdienst, den gerade ein Werkzeug von BlueCaster selbst verwendet, etwa Entwickler > Tools > GAIA.
+Zugänglich sind nur Herstellerdienste: 128-Bit-UUIDs und die Mitglieder-UUIDs `FD00`-`FFFF` (zum Beispiel Fast Pair, `FE2C`). Standarddienste der Bluetooth SIG (16-Bit-UUIDs unter `FD00`, etwa LE Audio, Akku und Geräteinformationen) und der Hörgerätedienst (`FDF0`) sind KikuLink vorbehalten. `gatt.open` lehnt sie mit `gatt.service_reserved` ab. Dasselbe gilt für einen Herstellerdienst, den gerade ein Werkzeug von KikuLink selbst verwendet, etwa Entwickler > Tools > GAIA.
 
 Für UUIDs gelten dieselben Formen wie bei `rfcomm.open`. Der Kern antwortet mit vollständigen 128-Bit-UUIDs in Kleinbuchstaben.
 
 ### Das Gerät und seine Dienste finden {#finding-the-device-and-its-services}
 
-`gatt.devices` → `GattDevice[]`: die mit BlueCaster verbundenen LE-Geräte, jeweils als `{address, name, services}`. `services` führt die Dienste auf, die `gatt.open` annimmt, jeweils mit ihren Characteristics `{uuid, properties}`. `properties` enthält einen oder mehrere der Werte `read`, `write`, `write_without_response`, `notify`, `indicate`.
+`gatt.devices` → `GattDevice[]`: die mit KikuLink verbundenen LE-Geräte, jeweils als `{address, name, services}`. `services` führt die Dienste auf, die `gatt.open` annimmt, jeweils mit ihren Characteristics `{uuid, properties}`. `properties` enthält einen oder mehrere der Werte `read`, `write`, `write_without_response`, `notify`, `indicate`.
 
 Über LE Audio verbundene Ohrhörer sind zwei Geräte, eines pro Ohrhörer. Ein Herstellerdienst kann auf einem der beiden oder auf beiden vorhanden sein.
 
@@ -350,7 +350,7 @@ Für UUIDs gelten dieselben Formen wie bei `rfcomm.open`. Der Kern antwortet mit
 
 `gatt.open {address, service}` → `{session_id, characteristics}`
 
-- `address` muss ein mit BlueCaster verbundenes LE-Gerät sein (`gatt.devices`). Der Kern baut dafür nie selbst eine Verbindung oder Kopplung auf (`gatt.not_connected`).
+- `address` muss ein mit KikuLink verbundenes LE-Gerät sein (`gatt.devices`). Der Kern baut dafür nie selbst eine Verbindung oder Kopplung auf (`gatt.not_connected`).
 - Fehler: `gatt.not_connected`, `gatt.service_not_found`, `gatt.service_reserved`.
 
 ### Lesen, Schreiben und Benachrichtigungen {#reading-writing-and-notifications}
@@ -494,12 +494,12 @@ runtime = os.environ.get("XDG_RUNTIME_DIR", "")
 if sys.platform == "darwin":
     path = os.path.expanduser("~/Library/Application Support/KikuLink/run/core.sock")
 elif os.path.isabs(runtime):
-    path = os.path.join(runtime, "bluecaster", "core.sock")
+    path = os.path.join(runtime, "kikulink", "core.sock")
 else:
-    path = os.path.expanduser("~/.config/bluecaster/run/core.sock")
+    path = os.path.expanduser("~/.config/kikulink/run/core.sock")
 sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
 sock.connect(path)
 pipe = sock.makefile("rwb", buffering=0)
 ```
 
-Um ein Werkzeug auszuprobieren, ohne das installierte KikuLink zu beeinflussen, starten Sie einen Entwicklungsbuild mit gesetztem `BLUECASTER_INSTANCE` und `BLUECASTER_CONFIG_DIR` (siehe [Bauen](building)) und verbinden Sie sich mit dessen Pipe oder Socket.
+Um ein Werkzeug auszuprobieren, ohne das installierte KikuLink zu beeinflussen, starten Sie einen Entwicklungsbuild mit gesetztem `KIKULINK_INSTANCE` und `KIKULINK_CONFIG_DIR` (siehe [Bauen](building)) und verbinden Sie sich mit dessen Pipe oder Socket.

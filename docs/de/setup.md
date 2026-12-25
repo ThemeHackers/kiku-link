@@ -23,7 +23,7 @@ nav_order: 1
 
 KikuLink weist dem Adapter den WinUSB-Treiber selbst zu, Sie brauchen also kein [Zadig](#zadig).
 
-## KikuLink installieren {#installing-bluecaster}
+## KikuLink installieren {#installing-kikulink}
 
 Jedes [Release](https://github.com/ThemeHackers/kiku-link/releases) gibt es in zwei Varianten mit denselben Dateien.
 
@@ -75,7 +75,7 @@ Geräte, die Windows über diesen Adapter gekoppelt hat, etwa eine Tastatur oder
 
 #### Virtuelle Kabel {#virtual-cables}
 
-BlueCaster wählt für ein neues Gerät die Ausgabequelle und das Kabel für das Mikrofon anhand der installierten Kabel ([Details](usage#microphone-cables)).
+KikuLink wählt für ein neues Gerät die Ausgabequelle und das Kabel für das Mikrofon anhand der installierten Kabel ([Details](usage#microphone-cables)).
 
 | Kabel | Empfohlen für | In der Einrichtung |
 |:--|:--|:--|
@@ -104,7 +104,7 @@ config:
     rankSpacing: 60
 ---
 flowchart LR
-    win["Windows-Treiber<br>Der Adapter funktioniert in Windows"] -->|"Diesen Adapter einrichten"| usb["WinUSB<br>Der Adapter funktioniert in BlueCaster"]
+    win["Windows-Treiber<br>Der Adapter funktioniert in Windows"] -->|"Diesen Adapter einrichten"| usb["WinUSB<br>Der Adapter funktioniert in KikuLink"]
     usb -->|"Originaltreiber wiederherstellen"| win
 ```
 
@@ -286,9 +286,9 @@ KikuLink verwendet den ersten Adapter mit WinUSB, den es findet. Um einen andere
 
 ## Linux (experimentell) {#linux}
 
-Für Linux gibt es noch kein Release. Sie können `bluecaster-core`, das Befehlszeilenprogramm von BlueCaster, [aus dem Quellcode bauen](building#linux). BlueCaster wurde unter Linux noch nicht mit echten USB-Adaptern getestet.
+Für Linux gibt es noch kein Release. Sie können `kikulink-core`, das Befehlszeilenprogramm von KikuLink, [aus dem Quellcode bauen](building#linux). KikuLink wurde unter Linux noch nicht mit echten USB-Adaptern getestet.
 
-Unter Linux müssen Sie keinen Treiber installieren. BlueCaster kann einen Adapter auf zwei Arten verwenden und wählt automatisch eine davon:
+Unter Linux müssen Sie keinen Treiber installieren. KikuLink kann einen Adapter auf zwei Arten verwenden und wählt automatisch eine davon:
 
 | | Über den Treiber des Systems | Direkt |
 |:--|:--|:--|
@@ -297,19 +297,19 @@ Unter Linux müssen Sie keinen Treiber installieren. BlueCaster kann einen Adapt
 | Einrichtung | Ein kleines Hilfsprogramm installieren | Eine udev-Regel installieren |
 | Option, um diese Art immer zu verwenden | `--adapter-way system` | `--adapter-way direct` |
 
-Beginnen Sie mit dem Treiber des Systems, denn er funktioniert mit den meisten Adaptern. Haben Sie beides eingerichtet, verwendet BlueCaster den Adapter nach Möglichkeit direkt und sonst über den Treiber des Systems.
+Beginnen Sie mit dem Treiber des Systems, denn er funktioniert mit den meisten Adaptern. Haben Sie beides eingerichtet, verwendet KikuLink den Adapter nach Möglichkeit direkt und sonst über den Treiber des Systems.
 
 Keine der beiden Arten unterstützt bisher LE Audio.
 
 {: .warning }
-Solange BlueCaster einen Adapter verwendet, kann das Bluetooth des Systems diesen Adapter nicht nutzen. Tastaturen, Mäuse und andere Geräte, die über diesen Adapter verbunden sind, werden getrennt.
+Solange KikuLink einen Adapter verwendet, kann das Bluetooth des Systems diesen Adapter nicht nutzen. Tastaturen, Mäuse und andere Geräte, die über diesen Adapter verbunden sind, werden getrennt.
 
 ### Den Treiber des Systems verwenden {#linux-system-driver}
 
-1. Bauen Sie BlueCaster und das Hilfsprogramm:
+1. Bauen Sie KikuLink und das Hilfsprogramm:
 
    ```bash
-   cargo build --release -p bluecaster-core-exe -p bluecaster-hci-open
+   cargo build --release -p kikulink-core-exe -p bluecaster-hci-open
    ```
 
 2. Installieren Sie das Hilfsprogramm. Das Skript braucht `setcap` (Paket `libcap2-bin` unter Debian und Ubuntu, `libcap` unter Fedora).
@@ -318,18 +318,18 @@ Solange BlueCaster einen Adapter verwendet, kann das Bluetooth des Systems diese
    sudo sh packaging/linux/install-helper.sh
    ```
 
-3. Starten Sie BlueCaster mit der Bluetooth-Adresse Ihrer Kopfhörer:
+3. Starten Sie KikuLink mit der Bluetooth-Adresse Ihrer Kopfhörer:
 
    ```bash
-   target/release/bluecaster-core --cli -d XX:XX:XX:XX:XX:XX
+   target/release/kikulink-core --cli -d XX:XX:XX:XX:XX:XX
    ```
 
    Haben Sie auch die udev-Regel installiert, fügen Sie `--adapter-way system` hinzu.
 
-- **Berechtigung:** Das Hilfsprogramm öffnet den Adapter für BlueCaster. Sie können BlueCaster daher ohne `sudo` ausführen. Jeder Benutzer dieses Computers kann das Hilfsprogramm verwenden.
-- **Updates:** Führen Sie das Installationsskript erneut aus, nachdem Sie BlueCaster aktualisiert haben.
-- **Adapter in Verwendung:** Meldet BlueCaster, dass der Adapter verwendet wird, schalten Sie Bluetooth in den Systemeinstellungen aus und versuchen Sie es erneut.
-- **Den Adapter an das System zurückgeben:** Beenden Sie BlueCaster. Bleibt Bluetooth ausgeschaltet, schalten Sie Bluetooth in den Systemeinstellungen ein.
+- **Berechtigung:** Das Hilfsprogramm öffnet den Adapter für KikuLink. Sie können KikuLink daher ohne `sudo` ausführen. Jeder Benutzer dieses Computers kann das Hilfsprogramm verwenden.
+- **Updates:** Führen Sie das Installationsskript erneut aus, nachdem Sie KikuLink aktualisiert haben.
+- **Adapter in Verwendung:** Meldet KikuLink, dass der Adapter verwendet wird, schalten Sie Bluetooth in den Systemeinstellungen aus und versuchen Sie es erneut.
+- **Den Adapter an das System zurückgeben:** Beenden Sie KikuLink. Bleibt Bluetooth ausgeschaltet, schalten Sie Bluetooth in den Systemeinstellungen ein.
 
 ### Den Adapter direkt verwenden {#linux-direct}
 
@@ -342,13 +342,13 @@ Solange BlueCaster einen Adapter verwendet, kann das Bluetooth des Systems diese
 
 2. Ziehen Sie den Adapter ab und stecken Sie ihn wieder ein.
 
-- **Den Adapter an das System zurückgeben:** Beenden Sie BlueCaster. Kann das Bluetooth des Systems den Adapter danach immer noch nicht verwenden, ziehen Sie den Adapter ab und stecken Sie ihn wieder ein.
-- **Firmware:** BlueCaster sucht zuerst im eigenen Firmware-Ordner, dann in `/lib/firmware`. Komprimierte Dateien (`.zst`, `.xz`) kann BlueCaster nicht lesen. Entpacken Sie diese Dateien in den Firmware-Ordner von BlueCaster.
+- **Den Adapter an das System zurückgeben:** Beenden Sie KikuLink. Kann das Bluetooth des Systems den Adapter danach immer noch nicht verwenden, ziehen Sie den Adapter ab und stecken Sie ihn wieder ein.
+- **Firmware:** KikuLink sucht zuerst im eigenen Firmware-Ordner, dann in `/lib/firmware`. Komprimierte Dateien (`.zst`, `.xz`) kann KikuLink nicht lesen. Entpacken Sie diese Dateien in den Firmware-Ordner von KikuLink.
 - **Realtek-Adapter:** Der Firmware-Loader für Adapter wie den TP-Link UB500 ist neu und noch nicht auf echter Hardware getestet. Siehe [Realtek-Chips unter Linux](chip-support#realtek-chips-on-linux).
 
 ### Den Adapter auswählen {#linux-choose-adapter}
 
-Hat Ihr Computer mehrere Adapter, wählen Sie mit `-u` einen aus. Mit `--adapter-way` legen Sie fest, wie BlueCaster den Adapter verwendet. Beide Optionen funktionieren mit `--cli` und auch, wenn BlueCaster [im Hintergrund läuft](integration#socket).
+Hat Ihr Computer mehrere Adapter, wählen Sie mit `-u` einen aus. Mit `--adapter-way` legen Sie fest, wie KikuLink den Adapter verwendet. Beide Optionen funktionieren mit `--cli` und auch, wenn KikuLink [im Hintergrund läuft](integration#socket).
 
 | Option | Wirkung |
 |:--|:--|
@@ -358,19 +358,19 @@ Hat Ihr Computer mehrere Adapter, wählen Sie mit `-u` einen aus. Mit `--adapter
 | `--adapter-way direct` | Verwendet den Adapter immer direkt |
 | `--adapter-way system` | Verwendet immer den Treiber des Systems |
 
-Wenn Sie den Adapter abziehen, stecken Sie ihn wieder in denselben USB-Anschluss. BlueCaster findet den Adapter dann wieder, auch wenn sich sein `hci`-Name geändert hat.
+Wenn Sie den Adapter abziehen, stecken Sie ihn wieder in denselben USB-Anschluss. KikuLink findet den Adapter dann wieder, auch wenn sich sein `hci`-Name geändert hat.
 
 ### Auswählen, was gesendet wird {#linux-sound}
 
-Um Ton aufzunehmen, braucht BlueCaster [PipeWire](https://pipewire.org) mit dem Sitzungsmanager WirePlumber. Die aktuellen Desktop-Ausgaben von Ubuntu, Fedora und Debian (mit GNOME) verwenden PipeWire standardmäßig. Auf einem System mit PulseAudio wechseln Sie zuerst zu PipeWire.
+Um Ton aufzunehmen, braucht KikuLink [PipeWire](https://pipewire.org) mit dem Sitzungsmanager WirePlumber. Die aktuellen Desktop-Ausgaben von Ubuntu, Fedora und Debian (mit GNOME) verwenden PipeWire standardmäßig. Auf einem System mit PulseAudio wechseln Sie zuerst zu PipeWire.
 
 | Option | Sendet | Ihre Lautsprecher |
 |:-------|:-------|:------------------|
 | Keine | Den Ton des Standardausgabegeräts | Spielen weiter |
-| `-m virtual` | Alles, was Apps auf dem Ausgabegerät **BlueCaster** wiedergeben | Stumm |
+| `-m virtual` | Alles, was Apps auf dem Ausgabegerät **KikuLink** wiedergeben | Stumm |
 | `-m virtual --audio-device <name>` | Den Ton des Ausgabegeräts mit diesem PipeWire-Knotennamen | Stumm, außer Sie wählen das eigene Gerät der Lautsprecher |
 
-- **Um den Ton nur über die Kopfhörer zu hören**, verwenden Sie `-m virtual`. BlueCaster fügt ein Ausgabegerät namens **BlueCaster** hinzu und macht dieses Gerät während des Streamens zum Standard. Endet das Streamen, stellt BlueCaster Ihr vorheriges Standardausgabegerät wieder her.
+- **Um den Ton nur über die Kopfhörer zu hören**, verwenden Sie `-m virtual`. KikuLink fügt ein Ausgabegerät namens **KikuLink** hinzu und macht dieses Gerät während des Streamens zum Standard. Endet das Streamen, stellt KikuLink Ihr vorheriges Standardausgabegerät wieder her.
 - **Ohne Option** spielen auch Ihre Lautsprecher weiter. Wenn Sie die Lautsprecher stummschalten, spielen die Kopfhörer weiter.
-- Wenn Sie während des Streamens das Standardausgabegerät ändern, wechselt BlueCaster zum neuen Gerät.
-- Eine einzelne App kann BlueCaster unter Linux noch nicht aufnehmen.
+- Wenn Sie während des Streamens das Standardausgabegerät ändern, wechselt KikuLink zum neuen Gerät.
+- Eine einzelne App kann KikuLink unter Linux noch nicht aufnehmen.

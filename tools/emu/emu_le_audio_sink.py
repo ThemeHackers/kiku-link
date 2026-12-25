@@ -10,7 +10,7 @@ for A2DP):
 
 The controllers carry HCI ISO data between each other (le_audio/
 controller.py). Each sink's HCI traffic, ISO data included, is written to a
-PacketLogger capture so bluecaster_decode --le-audio --received can check what
+PacketLogger capture so kikulink_decode --le-audio --received can check what
 arrived.
 
 Layouts (--layout):
@@ -93,8 +93,8 @@ def capture_path(base, index):
 async def start_phone(link, args):
     """--phone: a phone streaming to KikuLink's A2DP sink tool"""
     import emu_phone
-    from emu_sink import BLUECASTER2_ADDRESS, EmuController, PacketLoggerSnooper
-    target = BLUECASTER2_ADDRESS if args.phone_to_second else KIKULINK_ADDRESS
+    from emu_sink import KIKULINK2_ADDRESS, EmuController, PacketLoggerSnooper
+    target = KIKULINK2_ADDRESS if args.phone_to_second else KIKULINK_ADDRESS
     await emu_phone.start_phone(link, EmuController, args.phone, target, args.phone_delay,
                                 args.phone_capture, PacketLoggerSnooper)
 
@@ -102,18 +102,18 @@ async def start_phone(link, args):
 async def start_second(link, args):
     """--second-port: a second KikuLink controller (the A2DP sink tool's
     or the Auracast assistants' own adapter), BR/EDR as a real adapter"""
-    from emu_sink import BLUECASTER2_ADDRESS, DUAL_MODE_FEATURES, EmuController
+    from emu_sink import KIKULINK2_ADDRESS, DUAL_MODE_FEATURES, EmuController
     transport2 = await open_transport(f'tcp-server:127.0.0.1:{args.second_port}')
     controller = BroadcastController if args.assisted else EmuController
     second = controller('KikuLink2', host_source=transport2.source, host_sink=transport2.sink,
-                        link=link, public_address=BLUECASTER2_ADDRESS)
+                        link=link, public_address=KIKULINK2_ADDRESS)
     second.lmp_features = DUAL_MODE_FEATURES
 
 
 async def main(args):
     link = LeLocalLink()
     transport = await open_transport(f'tcp-server:127.0.0.1:{args.port}')
-    bluecaster = (BroadcastController if args.layout.startswith('auracast') else LeEmuController)(
+    kikulink = (BroadcastController if args.layout.startswith('auracast') else LeEmuController)(
         'KikuLink',
         host_source=transport.source,
         host_sink=transport.sink,
@@ -129,7 +129,7 @@ async def main(args):
             # BTstack makes the PC discoverable only on a controller that
             # lists BR/EDR, as a real adapter
             from emu_sink import DUAL_MODE_FEATURES
-            bluecaster.lmp_features = DUAL_MODE_FEATURES
+            kikulink.lmp_features = DUAL_MODE_FEATURES
         await start_phone(link, args)
     follow = [' L', ' R'] if args.layout == 'auracast-split' else args.follow
     if args.layout.startswith('auracast'):

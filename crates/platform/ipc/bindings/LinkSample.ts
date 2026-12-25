@@ -153,7 +153,7 @@ mic?: MicSample | null,
  */
 sink?: SinkSample | null, 
 /**
- * BlueCaster driver under the adapter, with or without a stream. None
+ * KikuLink driver under the adapter, with or without a stream. None
  * on WinUSB, without an open adapter and from an older core
  */
 driver?: DriverFacts | null, };

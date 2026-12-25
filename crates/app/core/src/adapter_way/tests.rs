@@ -205,7 +205,7 @@ fn a_stack_opens_the_adapter_asked_for() {
     assert_eq!(pick(&list, &named("gone"), SECOND), None);
     let by_ids = UsbSelector { vid_pid: Some((0x0A12, 0x0001)), ..Default::default() };
     assert_eq!(pick(&list, &by_ids, SECOND), system_pick("hci0", FIRST));
-    // One another part of BlueCaster has
+    // One another part of KikuLink has
     let excluded = UsbSelector { excluded: vec![SECOND.into()], ..Default::default() };
     assert_eq!(pick(&list, &excluded, ""), system_pick("hci0", FIRST));
 }

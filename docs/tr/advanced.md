@@ -73,10 +73,10 @@ Sekmede ayrıca **Crossfeed** (bkz. [Crossfeed](#crossfeed)) ve **Bildirim alan�
   - 400 kbps'nin üzerinde bağlantı zorlandığında LHDC V5 bit hızını her seferinde bir düzey düşürür.
   - LDAC kaliteyi 2 ila 6 saniyede bir yerine her saniye bir düzey yükseltir.
   - Zayıf bir bağlantıda daha fazla ses kesintisi bekleyin.
-- **Sessizlikten sonra A2DP’yi duraklat** (saniye; boş veya 0 = kapalı): Windows bu süre boyunca sessizlik bildirirse BlueCaster kulaklığa göndermeyi duraklatır, ancak yakalamayı sürdürür. Yeniden ses çalmaya başlayınca gönderim hemen devam eder.
+- **Sessizlikten sonra A2DP’yi duraklat** (saniye; boş veya 0 = kapalı): Windows bu süre boyunca sessizlik bildirirse KikuLink kulaklığa göndermeyi duraklatır, ancak yakalamayı sürdürür. Yeniden ses çalmaya başlayınca gönderim hemen devam eder.
   - Yalnızca Windows geri döngü kaynağıyla çalışır. **Ek kulaklıklar** aracında ekli kulaklık varken çalışmaz.
   - Bir arama olduğunda süre baştan başlar.
-  - Kulaklık devam etmeyi reddederse (örneğin o sırada bir telefonun sesini çalıyorsa) BlueCaster iki kez daha dener. Ardından akış duraklatılmış kalır ve ses çalıyorsa BlueCaster 5 saniye sonra yeniden dener.
+  - Kulaklık devam etmeyi reddederse (örneğin o sırada bir telefonun sesini çalıyorsa) KikuLink iki kez daha dener. Ardından akış duraklatılmış kalır ve ses çalıyorsa KikuLink 5 saniye sonra yeniden dener.
   - Yakalama arabelleği sınırlı olduğundan, yavaş bir devam etme sırasında ses kaybı olabilir.
 - **Gönderim kuyruğu sınırı** (bkz. [Gönderim kuyruğu sınırı](#send-queue-limit)).
 - **Gönderme anında kodla**: Bağlantı takıldığında ses, kodlanmış paketler olarak değil, kodlanmamış hâlde bekler.
@@ -99,7 +99,7 @@ Bu ayarların tümü varsayılan olarak kapalıdır ve bir sonraki akış başla
 **Akış** sekmesindeki **Üreticiler** bölümü, KikuLink'ın kulak içi kulaklıkların kendi protokollerini kullanıp kullanmayacağını belirler: LDAC ve düşük gecikme için Huawei, Hi-Res için OPPO, LE Audio için vivo, pil, gürültü denetimi, ekolayzer ve çoklu bağlantı için AirPods ve diğer birçok kulak içi kulaklık (bkz. [Codec'ler](usage#codecs)).
 
 - Her üreticinin bir **Üretici protokolü** ayarı vardır:
-  - **Otomatik** (varsayılan): BlueCaster'ın, bildirdikleri üreticiden veya üreticinin kendi Bluetooth hizmetinden bu üreticiye ait olduğunu anladığı kulak içi kulaklıklar. Kulaklığın adı önemli değildir
+  - **Otomatik** (varsayılan): KikuLink'ın, bildirdikleri üreticiden veya üreticinin kendi Bluetooth hizmetinden bu üreticiye ait olduğunu anladığı kulak içi kulaklıklar. Kulaklığın adı önemli değildir
   - **Her zaman**: Tüm cihazlar
   - **Hiçbir zaman**
 - OPPO'da ayrıca **Her bağlantıda Hi-Res iste (her seferinde yeniden bağlanır)** ayarı bulunur.
@@ -290,9 +290,9 @@ LHDC V5 ayarlarındaki **Hi-Res'i yeniden iste**, cihazın bildirdiklerini ve Ki
 
 Geliştirici modunda LE Audio kulaklıklar için **Ses cihazları** ekranındaki **Mikrofon ayarlamaları** bölümünde **Mikrofon** ayarı bulunur: **Otomatik**, **Sol** veya **Sağ**.
 
-- **Sol** veya **Sağ**, o taraftaki kulaklığın mikrofonunu kullanır. Kulaklığın mikrofonu yoksa veya kulaklık bağlı değilse BlueCaster diğerini kullanır.
+- **Sol** veya **Sağ**, o taraftaki kulaklığın mikrofonunu kullanır. Kulaklığın mikrofonu yoksa veya kulaklık bağlı değilse KikuLink diğerini kullanır.
 - Bu ayar değiştirildiğinde akış yeniden kurulur.
-- Bu ayar gerçek kulaklıklarla henüz denenmedi. Geliştirici modu dışında BlueCaster her zaman **Otomatik** seçeneğini kullanır.
+- Bu ayar gerçek kulaklıklarla henüz denenmedi. Geliştirici modu dışında KikuLink her zaman **Otomatik** seçeneğini kullanır.
 
 ### Windows varsayılan cihazları {#developer-default-devices}
 
@@ -382,8 +382,8 @@ flowchart TD
 ```
 
 - Yalnızca ses atılır: Denetim iletileri, AVRCP ve aramalar her zaman ulaşır. Geciken paketleri atamayan bir bağdaştırıcı tüm paketleri tutar.
-- `BLUECASTER_MEDIA_FLUSH_MS` ortam değişkeni, bağdaştırıcı için 1279 ms'ye kadar farklı bir sınır belirler. `0` atmayı kapatır ve gönderim kuyruğu sınırı 350 ms'ye döner (LHDC V5 düşük gecikmede 100 ms).
-- Akış en fazla 30 saniyede bir otomatik olarak yeniden başlar. `BLUECASTER_RESYNC_LOSS_PCT` farklı bir eşik belirler, `0` ise yeniden başlatmayı kapatır.
+- `KIKULINK_MEDIA_FLUSH_MS` ortam değişkeni, bağdaştırıcı için 1279 ms'ye kadar farklı bir sınır belirler. `0` atmayı kapatır ve gönderim kuyruğu sınırı 350 ms'ye döner (LHDC V5 düşük gecikmede 100 ms).
+- Akış en fazla 30 saniyede bir otomatik olarak yeniden başlar. `KIKULINK_RESYNC_LOSS_PCT` farklı bir eşik belirler, `0` ise yeniden başlatmayı kapatır.
 - **Tanılama > Bağlantı kalitesi** ekranındaki **Atılan paketler**, bağdaştırıcının attığı paketleri de içerir.
 
 ## Medya akışını doğrulama (kikulink_decode) {#verify-stream}
@@ -527,21 +527,21 @@ Notlar:
 
 ## A2DP alıcısı {#a2dp-sink}
 
-Bir telefon veya başka bir bilgisayar BlueCaster'a ses gönderir, ses de bir Windows çıkışında çalar.
+Bir telefon veya başka bir bilgisayar KikuLink'a ses gönderir, ses de bir Windows çıkışında çalar.
 
 - **Araçlar > Araçları seçin** bölümünde **A2DP alıcısı** aracını açın. Ardından **Araçlar > A2DP alıcısı** içinde **Ses al** ayarını açın.
 - Diğer cihazlar 3 dakika boyunca bu bilgisayarı ses alıcısı olarak bulabilir. Telefondan eşleştirip bağlanın. Önceden eşleştirilmiş bir cihaz, araç açık olduğu sürece daha sonra da bağlanabilir.
 - Çıkışı araçta seçin. Seçim yapmazsanız varsayılan çıkış kullanılır.
 - Çalma düzeyini telefonun ses düzeyi belirler (AVRCP mutlak ses düzeyi).
-- Desteklenen codec'ler: SBC (SBC XQ dahil), AAC, aptX, aptX HD, aptX LL, FastStream, Opus, Opus 05 ve SSC. BlueCaster'da LDAC, LHDC V5 ve aptX Adaptive için kod çözücü bulunmadığından bunlar sunulmaz.
+- Desteklenen codec'ler: SBC (SBC XQ dahil), AAC, aptX, aptX HD, aptX LL, FastStream, Opus, Opus 05 ve SSC. KikuLink'da LDAC, LHDC V5 ve aptX Adaptive için kod çözücü bulunmadığından bunlar sunulmaz.
 - **İzin verilen codec'ler**, telefonun hangi codec'leri seçebileceğini belirler. Bunlar yalnızca **Ses al** kapalıyken değiştirilebilir. SBC'ye her zaman izin verilir. Google'ın Opus codec'i varsayılan olarak kapalıdır: Bir Pixel, çalma her başladığında Opus ile aptX HD arasında geçiş yapıyor ve ses çıkmıyordu.
 - Araç ses alırken kulaklığa giden akış sürer. İkisi tek bir bağdaştırıcının yayın süresini paylaşır. Her ikisinde de yüksek bit hızlı codec varsa akışlardan biri takılabilir. Kulaklığın kalitesini düşürmek veya [ikinci bir bağdaştırıcı](#a2dp-sink-second-adapter) kullanmak yardımcı olur.
-- Aracı kapatmak cihazın bağlantısını keser ve bilgisayarı yeniden görünmez yapar. BlueCaster'ı veya Bluetooth'u yeniden başlatmak da aracı kapatır.
-- Telefonun saati bilgisayarınkiyle hiçbir zaman tam olarak aynı hızda çalışmaz. BlueCaster, örnek atmadan veya yinelemeden arabelleği sabit tutmak için sesi biraz daha hızlı veya yavaş çalar. **Saat düzeltmesi** bu farkı ppm olarak gösterir.
+- Aracı kapatmak cihazın bağlantısını keser ve bilgisayarı yeniden görünmez yapar. KikuLink'ı veya Bluetooth'u yeniden başlatmak da aracı kapatır.
+- Telefonun saati bilgisayarınkiyle hiçbir zaman tam olarak aynı hızda çalışmaz. KikuLink, örnek atmadan veya yinelemeden arabelleği sabit tutmak için sesi biraz daha hızlı veya yavaş çalar. **Saat düzeltmesi** bu farkı ppm olarak gösterir.
 - Araç açıkken **Tanılama > Ses alma** son bir dakikanın grafiklerini gösterir. Böylece cızırtıları ve saat kaymasını oluştukları anda görebilirsiniz. Sayfada telefonla olan bağlantı da yer alır: sinyal (RSSI), kanal atlama (AFH) ve alınan akışın kullandığı yayın süresi. Yayın süresi gelen paketlerden tahmin edildiği için yeniden gönderilen paketleri içermez.
 - **Tanılama > Radyo** da telefonla olan bağlantıyı ayrı bir **Ses alma** kartında gösterir. Araç kulaklığın bağdaştırıcısını kullanıyorsa **Ses alma dahil toplam**, iki akışın yayın sürelerini toplar. Yaklaşık %80'in üzerinde akışlardan biri takılabilir.
 
-Komut satırında: `bluecaster-core.exe --cli --a2dp-sink`. İsterseniz `--sink-output <dosya>.wav` ekleyebilir veya bir akışla (`-d <adres>`) birlikte kullanabilirsiniz. `--sink-codecs sbc,aac,aptxhd,opus` izin verilen codec'leri belirler.
+Komut satırında: `kikulink-core.exe --cli --a2dp-sink`. İsterseniz `--sink-output <dosya>.wav` ekleyebilir veya bir akışla (`-d <adres>`) birlikte kullanabilirsiniz. `--sink-codecs sbc,aac,aptxhd,opus` izin verilen codec'leri belirler.
 
 {: .warning }
 Araç açıkken yakındaki herhangi bir cihaz onay gerekmeden bilgisayarla eşleşebilir. İşiniz bitince aracı kapatın.
@@ -558,7 +558,7 @@ config:
     rankSpacing: 30
 ---
 flowchart LR
-    phone["Telefon veya<br>başka bilgisayar"] -->|"Bluetooth"| bc["BlueCaster:<br>kodu çözer, yaklaşık 80 ms<br>arabelleğe alır, yeniden kodlar"]
+    phone["Telefon veya<br>başka bilgisayar"] -->|"Bluetooth"| bc["KikuLink:<br>kodu çözer, yaklaşık 80 ms<br>arabelleğe alır, yeniden kodlar"]
     bc -->|"Bluetooth"| hp["Kulaklık"]
     bc -->|"Auracast"| au["Yayın<br>dinleyicileri"]
 ```
@@ -566,7 +566,7 @@ flowchart LR
 - **Ses cihazları** ekranında cihazın kaynağı olarak **Bluetooth ile alınan ses** seçeneğini belirleyin. Yayın için bu kaynağı **Auracast** sekmesinde seçin.
 - Ses, bir Windows cihazından geçmeden doğrudan akışa gider. Bir akış bu sesi kullanırken ses bilgisayarın çıkışında çalmaz.
 - Ses alınmadığında akış sessizlik gönderir ve sürer.
-- Telefonun örnekleme hızı akışınkinden farklıysa BlueCaster dönüştürür. BlueCaster telefonun saatini de izlediği için arabellek yaklaşık 80 ms'de kalır.
+- Telefonun örnekleme hızı akışınkinden farklıysa KikuLink dönüştürür. KikuLink telefonun saatini de izlediği için arabellek yaklaşık 80 ms'de kalır.
 - Gecikmeler toplanır: telefonla olan bağlantı, arabellek ve kulaklığın veya yayının kendi gecikmesi.
 - Geliştirici modu dışında, bu kaynağı kullanan bir cihaza bunun yerine Windows'un çaldığı ses gönderilir.
 - Araç [ikinci bir bağdaştırıcıda](#a2dp-sink-second-adapter) çalışırken de kullanılabilir. Bu durumda alma ve gönderme ayrı bağdaştırıcılardan yapılır.
@@ -578,9 +578,9 @@ Komut satırında: `--a2dp-sink -d <adres>` veya `--a2dp-sink --auracast <ad>` k
 Sesi ikinci bir USB bağdaştırıcısıyla aldığınızda, ses alma ve kulaklık akışı için ayrı birer bağdaştırıcı kullanılır. İkinci bağdaştırıcı WinUSB kullanmalıdır.
 
 - Bağdaştırıcıyı **Ses alma bağdaştırıcısı** listesinden seçin. Varsayılan seçenek **Kulaklıkla aynı** şeklindedir. WinUSB kullanan tek bir bağdaştırıcı varken liste değiştirilemez.
-- Araç açıkken ikinci bağdaştırıcı ayrı bir işlemde çalışır. Araç kapatılana kadar BlueCaster'ın ana Bluetooth'u bu bağdaştırıcıyı kullanmaz.
+- Araç açıkken ikinci bağdaştırıcı ayrı bir işlemde çalışır. Araç kapatılana kadar KikuLink'ın ana Bluetooth'u bu bağdaştırıcıyı kullanmaz.
 - Telefon ikinci bağdaştırıcıyla ayrıca eşleştirilir. Bu eşleştirmeler, kulaklıklarınızınkinden ayrı olarak `sink-adapter\pairing\` klasöründe tutulur.
-- Aracı kapattığınızda veya BlueCaster'dan çıktığınızda bu işlem sona erer. İşlem beklenmedik şekilde durursa araç kapanır, kulaklık çalmayı sürdürür.
+- Aracı kapattığınızda veya KikuLink'dan çıktığınızda bu işlem sona erer. İşlem beklenmedik şekilde durursa araç kapanır, kulaklık çalmayı sürdürür.
 - **Tanılama > Ses alma** ikinci bağdaştırıcının bağlantısını ve yayın süresini gösterir. Bu süre kulaklığın bağdaştırıcısına eklenmez.
 - Yan yana duran iki bağdaştırıcı yine de 2,4 GHz bandını paylaşır. Bir USB uzatma kablosu onları birbirinden uzaklaştırmaya yardımcı olur.
 - Bu özellik iki gerçek bağdaştırıcıyla henüz denenmedi.
@@ -594,14 +594,14 @@ Windows sesi, akışın kendi kulaklığına ek olarak aynı anda en fazla 3 kul
 - **Araçlar > Araçları seçin** bölümünde **Ek kulaklıklar** aracını açın. Ardından **Araçlar > Ek kulaklıklar** içinde istediğiniz kayıtlı kulaklığın yanındaki **Ekle** düğmesini seçin.
 - Eklenen kulaklıklar, bir akış çalışırken bağlanır. Kapatıldıktan veya kapsama alanından çıktıktan sonra otomatik olarak yeniden bağlanırlar. **Kaldır** bağlantılarını keser.
 - **Codec.** Eklenen her kulaklık kendi codec'ini kullanır. Codec değiştirildiğinde kulaklık yeniden bağlanır.
-  - **Otomatik** ayarında BlueCaster, tüm akışların tek bağdaştırıcıya sığması için orta bit hızlı bir codec seçer. Akışın codec'i AAC, aptX Adaptive, aptX veya SBC ise ve kulaklık bunu destekliyorsa aynı codec kullanılır. Aksi halde bu listede kulaklığın desteklediği ilk codec kullanılır.
+  - **Otomatik** ayarında KikuLink, tüm akışların tek bağdaştırıcıya sığması için orta bit hızlı bir codec seçer. Akışın codec'i AAC, aptX Adaptive, aptX veya SBC ise ve kulaklık bunu destekliyorsa aynı codec kullanılır. Aksi halde bu listede kulaklığın desteklediği ilk codec kullanılır.
   - Otomatik seçimde AAC 192 kbps, SBC ise 35 bitpool ile çalışır. aptX Adaptive, ABR ile orta bit hızından başlar. aptX HD, LDAC, LHDC V5, SBC XQ ve Opus, eklenen kulaklıklar için hiçbir zaman otomatik seçilmez.
-  - Kulaklığın desteklediği herhangi bir codec'i seçebilirsiniz. BlueCaster bunu değiştirmeden kullanır.
-- Otomatik ayardaki bir kulaklık ses kaybetmeyi sürdürürse (15 saniye boyunca paketlerin en az %2'si) BlueCaster kulaklığı yalnızca bir kez, daha düşük bir bit hızıyla yeniden bağlar: AAC 128 kbps veya SBC 29 bitpool. Kulaklık, akış bitene veya siz başka bir codec seçene kadar bu hızda kalır.
-- Eklenen kulaklıklar, codec'leri destekliyorsa akışın örnekleme hızını kullanır (otomatik ayarda en fazla 48 kHz). Desteklemiyorsa BlueCaster sesi yeniden örnekler.
+  - Kulaklığın desteklediği herhangi bir codec'i seçebilirsiniz. KikuLink bunu değiştirmeden kullanır.
+- Otomatik ayardaki bir kulaklık ses kaybetmeyi sürdürürse (15 saniye boyunca paketlerin en az %2'si) KikuLink kulaklığı yalnızca bir kez, daha düşük bir bit hızıyla yeniden bağlar: AAC 128 kbps veya SBC 29 bitpool. Kulaklık, akış bitene veya siz başka bir codec seçene kadar bu hızda kalır.
+- Eklenen kulaklıklar, codec'leri destekliyorsa akışın örnekleme hızını kullanır (otomatik ayarda en fazla 48 kHz). Desteklemiyorsa KikuLink sesi yeniden örnekler.
 - Eklenen her kulaklığın gönderim kuyruğu, ABR'si ve eskimiş ses atma işlemi ayrıdır (bkz. [Eskimiş ses](#stale-audio)). TWS çifti dışında akışın ayarları (ekolayzer, crossfeed, sol/sağ değiştirme, ses düzeyi eşitleme) yalnızca akışın kulaklığına uygulanır. Eklenen kulaklıklar kendi ses düzeyini korur.
-- **Hizalama.** Kulaklıklar her paketi geldikten kısa bir süre sonra çalar ve birçoğu bu gecikmeyi bildirir (Tanılama'daki **Cihaz gecikmesi (bildirilen)**). BlueCaster, gecikmesi daha kısa olan kulaklıklara sesi daha geç gönderir. Bildirilen değerler doğruysa hepsi birlikte çalar. Araç bu ek gecikmeyi **Eşitleme gecikmesi** olarak gösterir. Bir kulaklık yanlış gecikme bildiriyorsa **Düzeltme** ile daha erken veya geç çalmasını sağlayın.
-- Eklenen kulaklığın gecikmesi akışın kulaklığınınkinden uzunsa BlueCaster, eşitlemek için akışın kulaklığını geciktirir. Bu sırada akışın kulaklığında ses bir kez kesilir.
+- **Hizalama.** Kulaklıklar her paketi geldikten kısa bir süre sonra çalar ve birçoğu bu gecikmeyi bildirir (Tanılama'daki **Cihaz gecikmesi (bildirilen)**). KikuLink, gecikmesi daha kısa olan kulaklıklara sesi daha geç gönderir. Bildirilen değerler doğruysa hepsi birlikte çalar. Araç bu ek gecikmeyi **Eşitleme gecikmesi** olarak gösterir. Bir kulaklık yanlış gecikme bildiriyorsa **Düzeltme** ile daha erken veya geç çalmasını sağlayın.
+- Eklenen kulaklığın gecikmesi akışın kulaklığınınkinden uzunsa KikuLink, eşitlemek için akışın kulaklığını geciktirir. Bu sırada akışın kulaklığında ses bir kez kesilir.
 - **Yayın süresi.** Tüm akışları tek bir bağdaştırıcı taşır. Klasik Bluetooth, iyi bir bağlantıda yaklaşık 1–1,4 Mbit/s ses taşır. Parazit varsa bu değer düşer.
   - 200–380 kbps'lik üç veya dört akışın sığması beklenir. İki veya daha fazla kulaklıkta yüksek bit hızlı codec'ler (LDAC, LHDC V5, aptX HD) sığmayabilir.
   - Yetişemeyen bir akış eski sesi atar. Codec'i ABR destekliyorsa ABR bit hızını düşürür. Eklenen kulaklıklarda ABR her zaman açıktır.
@@ -612,10 +612,10 @@ Windows sesi, akışın kendi kulaklığına ek olarak aynı anda en fazla 3 kul
   - **Çift kayması** iki taraf arasındaki gecikmeyi düzeltir. **Ses birlikte** açıkken iki tarafın ses düzeyi birlikte değişir.
   - Bir çift ekliyken mikrofonlu kulaklık modu başlamaz.
 - Farklı codec kullanan kulaklıklar, gecikmeyi doğru bildirseler bile biraz farklı zamanda çalabilir. Hepsinde aynı codec'i kullanmak genellikle en iyi eşitlemeyi sağlar.
-- A2DP alıcısı aracı aynı anda çalışabilir. Bilgisayara bağlanan telefonu bu araç, BlueCaster'ın bağladığı kulaklıkları ise akışlar kullanır.
+- A2DP alıcısı aracı aynı anda çalışabilir. Bilgisayara bağlanan telefonu bu araç, KikuLink'ın bağladığı kulaklıkları ise akışlar kullanır.
 - LE Audio akışlarıyla çalışmaz. Mikrofonlu kulaklık modu (ses bağlantısı), akışla birlikte eklenen kulaklıkları da duraklatır.
 
-Komut satırında: `bluecaster-core.exe --cli -d <adres> --also <adres>[,<adres>]`. `--also-at`, `--also-for`, `--also-offset`, `--also-codec` ve `--also-codec-at` seçenekleri de kullanılabilir (bkz. `--help`).
+Komut satırında: `kikulink-core.exe --cli -d <adres> --also <adres>[,<adres>]`. `--also-at`, `--also-for`, `--also-offset`, `--also-codec` ve `--also-codec-at` seçenekleri de kullanılabilir (bkz. `--help`).
 
 ## Bilgisayarlar arası ses bağlantısı {#pc-audio-link}
 
@@ -638,7 +638,7 @@ flowchart LR
 Bilgisayarları, bir Bluetooth cihazı gibi, bir kodla yalnızca bir kez eşleştirin:
 
 1. Her bilgisayarda **Ayarlar > Gelişmiş > Geliştirici modu** ayarını açın. Ardından **Araçlar > Araçları seçin** bölümünde **Bilgisayarlar arası ses bağlantısı** aracını açın.
-2. Kulaklığın bağlı olduğu bilgisayarda **Araçlar > Bilgisayarlar arası ses bağlantısı** içinde **Diğer bilgisayarların sesini çal** seçeneğini belirleyin. Windows sorduğunda Windows Güvenlik Duvarı'nda BlueCaster'a izin verin.
+2. Kulaklığın bağlı olduğu bilgisayarda **Araçlar > Bilgisayarlar arası ses bağlantısı** içinde **Diğer bilgisayarların sesini çal** seçeneğini belirleyin. Windows sorduğunda Windows Güvenlik Duvarı'nda KikuLink'a izin verin.
 3. Aynı bilgisayarda **Eşleştirilmiş bilgisayarlar** altında **Yeni bilgisayara izin ver** düğmesini seçin. 2 dakika geçerli olan 6 haneli bir kod görünür.
 4. Gönderen bilgisayarda **Bu bilgisayarın sesini gönder** seçeneğini belirleyin, ardından **Ağdaki alıcı bilgisayarlar** altında **Ara** düğmesini seçin.
 5. Alıcı bilgisayarın yanındaki **Eşleştir** düğmesini seçin, kodu girin ve yeniden **Eşleştir** düğmesini seçin. Ses gelmeye başlayınca araçta **Alıcı bilgisayara bağlı** yazısı görünür.
@@ -691,7 +691,7 @@ Her codec'te değişen değer:
 
 Her adım yalnızca kodlayıcıyı değiştirir. Bağlantı korunur ve ses, her değişiklikte kısa bir kesintiyle sürer. Test sırasında ABR kapalıdır. Test bittiğinde, durdurulduğunda veya akış sona erdiğinde akışın kendi ayarları geri gelir. Test hiçbir şey kaydetmez.
 
-Kayıplar BlueCaster'ın kendi sayaçlarıdır: gönderim kuyruğundan atılan paketler, bağdaştırıcının iletemeden attığı paketler ve gönderim hataları. Kulağınıza ulaşan sesi ölçmezler. **Sonuçları kopyala**, tabloyu bir sorun bildiriminde kullanabilmeniz için metin olarak kopyalar. Günlükte de aynı tablo bulunur.
+Kayıplar KikuLink'ın kendi sayaçlarıdır: gönderim kuyruğundan atılan paketler, bağdaştırıcının iletemeden attığı paketler ve gönderim hataları. Kulağınıza ulaşan sesi ölçmezler. **Sonuçları kopyala**, tabloyu bir sorun bildiriminde kullanabilmeniz için metin olarak kopyalar. Günlükte de aynı tablo bulunur.
 
 Komut satırında `--rate-test <adım>[:<uzun>[:<adımlar>]]`, testi akış başladıktan 2 saniye sonra çalıştırır. Örneğin: `--rate-test 20:180:400,530,540`.
 
@@ -759,7 +759,7 @@ Bu anahtarlara sahip olan herkes cihazın kimliğine bürünebilir. Anahtarları
 | **KikuLink** (pencere, bildirim alanı) | ✅ (gerçek donanımda henüz denenmedi) | ✅ | ❌ |
 | `kikulink-core --cli` (komut satırı) | ✅ (gerçek donanımda henüz denenmedi) | ✅ | Deneysel, henüz sürüm yok (bkz. [Linux](setup#linux)) |
 | [Kaynaktan derleme](building) | ✅ (Rust, Visual Studio 2022+) | ✅ (Rust, Visual Studio 2022+) | Yalnızca komut satırı (bkz. [Linux'ta derleme](building#linux)) |
-| `bluecaster_decode` (akış denetleyicisi) | ✅ | ✅ | ❌ |
+| `kikulink_decode` (akış denetleyicisi) | ✅ | ✅ | ❌ |
 | Uçtan uca test `tools/emu/run_test.py` | ✅ | ✅ | ❌ |
 | Sanal bağdaştırıcı `tools/emu/emu_vhci.py` | ❌ | ❌ | ✅ |
 | [Ölçüm alıcısı](#receiver) `tools/linux_sink` | ❌ | ❌ | ✅ |

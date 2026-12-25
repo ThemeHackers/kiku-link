@@ -14,7 +14,7 @@
 #     It is only read;
 #   - KERNEL, that system's kernel. The default is the newest of ROOT/boot;
 #   - what share_linux_test.py needs. Its folders come from the environment:
-#     CARGO_TARGET_DIR, BLUECASTER_EMU_VENV, BUILD_DIR (the decoder's), OUT.
+#     CARGO_TARGET_DIR, KIKULINK_EMU_VENV, BUILD_DIR (the decoder's), OUT.
 #
 # The machine has no network, and writes to OUT and its own memory alone.
 set -eu
@@ -22,7 +22,7 @@ repo=$(cd "$(dirname "$0")/../.." && pwd)
 root=$(cd "${ROOT:-/}" && pwd)
 kernel=${KERNEL:-$(ls -v "$root"/boot/vmlinuz-* | tail -1)}
 target=${CARGO_TARGET_DIR:-$repo/target}
-venv=${BLUECASTER_EMU_VENV:-$repo/tools/emu/.venv}
+venv=${KIKULINK_EMU_VENV:-$repo/tools/emu/.venv}
 build=${BUILD_DIR:-$repo/build}
 out=${OUT:-$repo/tools/emu/out/share-linux}
 [ "$(id -u)" = 0 ] || { echo "share_linux_test.sh needs root" >&2; exit 1; }
@@ -61,7 +61,7 @@ mount -t 9p -o $options,ro,cache=loose host9p /host
 mount -t tmpfs memory /memory
 mkdir /memory/up /memory/work
 mount -t overlay -o lowerdir=/lower,upperdir=/memory/up,workdir=/memory/work system /new
-mkdir -p /new/run/bluecaster
+mkdir -p /new/run/kikulink
 mount -t 9p -o $options out9p /new/srv
 mount --bind /host /new/media
 mount --move -n /dev /new/dev
@@ -73,7 +73,7 @@ chmod +x "$work/first/init"
 # The system itself
 cat > "$out/.start.sh" <<START
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin HOME=/root PYTHONPYCACHEPREFIX=/run/pyc LANG=C.UTF-8
-export BLUECASTER_EMU_VENV='$venv' CARGO_TARGET_DIR='$target' TMPDIR=/run/t
+export KIKULINK_EMU_VENV='$venv' CARGO_TARGET_DIR='$target' TMPDIR=/run/t
 mount -t proc proc /proc
 mount -t sysfs sys /sys
 mount -t tmpfs run /run
@@ -87,7 +87,7 @@ for folder in '$repo' '$target' '$venv' '$build'; do
     mkdir -p "\$folder" && mount --bind "/media\$folder" "\$folder"
 done
 [ -s /etc/machine-id ] || echo 0123456789abcdef0123456789abcdef > /etc/machine-id
-"\$BLUECASTER_EMU_VENV/bin/python" '$repo/tools/emu/${SCRIPT:-share_linux_test.py}' --build-dir '$build' --out /srv $* 2>&1 \\
+"\$KIKULINK_EMU_VENV/bin/python" '$repo/tools/emu/${SCRIPT:-share_linux_test.py}' --build-dir '$build' --out /srv $* 2>&1 \\
     || echo failed >> /srv/failed
 dmesg > /srv/dmesg.txt
 echo done > /srv/done

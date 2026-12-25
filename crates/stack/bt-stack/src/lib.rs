@@ -1,4 +1,4 @@
-//! BlueCaster's own Bluetooth host stack, running: one thread owns the
+//! KikuLink's own Bluetooth host stack, running: one thread owns the
 //! engine (bt-engine) and the transport, and every call comes to it as a
 //! message.
 //!

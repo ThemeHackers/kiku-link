@@ -24,16 +24,16 @@ Für einen weiteren MediaTek-Chip können Sie auf dem MT79xx-Loader in `crates/t
 
 ### Realtek-Chips unter Linux {#realtek-chips-on-linux}
 
-Unter Linux lädt BlueCaster die Realtek-Firmware mit einem anderen Loader (`realtek_common` in `bt-chips`). Dieser Loader wurde noch nicht an einem echten Adapter getestet.
+Unter Linux lädt KikuLink die Realtek-Firmware mit einem anderen Loader (`realtek_common` in `bt-chips`). Dieser Loader wurde noch nicht an einem echten Adapter getestet.
 
 | | Realtek-Chips |
 |:--|:--|
 | Mit Loader | RTL8723B, RTL8723D, RTL8761A, RTL8761B, RTL8821A, RTL8821C, RTL8822B, RTL8822C, RTL8851B, RTL8852A, RTL8852B, RTL8852BT, RTL8852C, RTL8922A |
 | Noch kein Loader | RTL8723A, RTL8723F, RTL8725A, RTL8821D, RTL8822E, RTL8851A, RTL8922D |
 
-Die meisten Distributionen liefern die Firmware-Dateien in `/lib/firmware/rtl_bt` mit. Fehlen die Dateien bei Ihrer Distribution, kopieren Sie sie aus dem Ordner `rtl_bt/` von linux-firmware nach `~/.config/bluecaster/firmware`. Der TP-Link UB500 braucht `rtl8761bu_fw.bin` und `rtl8761bu_config.bin`.
+Die meisten Distributionen liefern die Firmware-Dateien in `/lib/firmware/rtl_bt` mit. Fehlen die Dateien bei Ihrer Distribution, kopieren Sie sie aus dem Ordner `rtl_bt/` von linux-firmware nach `~/.config/kikulink/firmware`. Der TP-Link UB500 braucht `rtl8761bu_fw.bin` und `rtl8761bu_config.bin`.
 
-Endet ein Dateiname auf `.zst` oder `.xz`, entpacken Sie die Datei nach `~/.config/bluecaster/firmware`.
+Endet ein Dateiname auf `.zst` oder `.xz`, entpacken Sie die Datei nach `~/.config/kikulink/firmware`.
 
 ### Einen Loader hinzufügen {#adding-a-loader}
 
@@ -57,7 +57,7 @@ Das Konzept dahinter und die offenen Punkte stehen in der [Entwicklernotiz](../c
 - KikuLink 3.0 oder neuer (für die folgenden Schritte genügt die App)
 - Um den Loader zu schreiben: eine Build-Umgebung wie unter [Bauen](building) beschrieben sowie [USBPcap](https://desowin.org/usbpcap/) mit [Wireshark](https://www.wireshark.org/), um mitzuschneiden, was der Windows-Treiber tut
 
-## Schritt 1: Den Adapter an KikuLink übergeben {#step-1-give-the-adapter-to-bluecaster}
+## Schritt 1: Den Adapter an KikuLink übergeben {#step-1-give-the-adapter-to-kikulink}
 
 1. **Einstellungen > Erweitert > Entwicklermodus**: einschalten
 2. **Adapter**: Klicken Sie auf der Karte des Adapters auf **Durch WinUSB-Treiber ersetzen** (Windows fragt nach Administratorrechten). Bei einem Chip, den KikuLink noch nicht verwenden kann, ist diese Schaltfläche nur im Entwicklermodus aktiv.
@@ -69,7 +69,7 @@ Solange der Adapter WinUSB verwendet, kann das Windows-Bluetooth den Adapter nic
 ## Schritt 2: Auslesen, was der Chip meldet (Chip-Abfrage) {#step-2-read-what-the-chip-says-chip-probe}
 
 1. Klicken Sie auf der Karte des Adapters im Bereich **Firmware** auf **Chip-Infos lesen**. Während die Abfrage läuft, hält der Bluetooth-Stack kurz an.
-2. Der Explorer zeigt den Bericht: `probe-<date>_<time>.json` in `logs\probe\` im Einstellungsordner (`%APPDATA%\BlueCaster`). Die 10 neuesten Berichte werden aufbewahrt.
+2. Der Explorer zeigt den Bericht: `probe-<date>_<time>.json` in `logs\probe\` im Einstellungsordner (`%APPDATA%\KikuLink`). Die 10 neuesten Berichte werden aufbewahrt.
 
 ### Was die Abfrage liest {#what-the-probe-reads}
 
@@ -450,7 +450,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 python tools/check_lang.py
 ```
 
-`pwsh ./build.ps1 -Test` baut BlueCaster und führt alle diese Prüfungen aus.
+`pwsh ./build.ps1 -Test` baut KikuLink und führt alle diese Prüfungen aus.
 
 - Clippy prüft auch Namen: Eine `State`-Variante namens `PatchState` scheitert an `enum_variant_names`. Nennen Sie sie `Patch`.
 - `check_lang.py` meldet eventuell „long hints left“, die schon vor Ihrer Änderung da waren. Beheben müssen Sie nur Fehler und fehlende Schlüssel.

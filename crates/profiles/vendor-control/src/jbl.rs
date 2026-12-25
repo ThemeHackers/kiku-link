@@ -69,8 +69,8 @@ use super::control::{Control, Out, Protocol};
 use super::gatt::{GattPlace, GattUuids, GattWrite};
 
 /// Log target: this module's path in the core, where it was before (the
-/// core's verbose logging covers bluecaster_core targets)
-const LOG_TARGET: &str = "bluecaster_core::vendor::jbl";
+/// core's verbose logging covers kikulink_core targets)
+const LOG_TARGET: &str = "kikulink_core::vendor::jbl";
 
 /// What the generic noise control uses ([`super::Vendor::control`])
 pub const CONTROL: Control = Control { places, protocol: |_| Box::new(Jbl::new()) };

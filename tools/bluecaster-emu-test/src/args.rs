@@ -7,18 +7,18 @@ use crate::exe;
 pub const USAGE: &str = "\
 bluecaster-emu-test [OPTIONS] [CASE ...]
 
-Runs BlueCaster against emulated Bluetooth devices and checks what was sent
+Runs KikuLink against emulated Bluetooth devices and checks what was sent
 and played. Without a CASE, all cases run. CASE is a case name; * matches
 any text (\"huawei-*\"). SUITE/CASE selects from one suite only (\"b2b/*\").
 
   --list               list the cases by suite and exit
-  --bluecaster FILE    the bluecaster-core to test (default: this program's folder, then target/release)
+  --kikulink FILE    the kikulink-core to test (default: this program's folder, then target/release)
   --controllers FILE   bluecaster-emu, the virtual adapters (default: this program's folder, then target/release)
-  --decoder FILE       bluecaster_decode (default: build/a2dp_decode, as CMake builds it)
+  --decoder FILE       kikulink_decode (default: build/a2dp_decode, as CMake builds it)
   --python FILE        Python with Bumble, for the devices still written in Python
-                       (default: tools/emu/.venv, or the environment in BLUECASTER_EMU_VENV)
+                       (default: tools/emu/.venv, or the environment in KIKULINK_EMU_VENV)
   --duration SECONDS   how long each case streams (default: 5)
-  --max-packet BYTES   passed to bluecaster-core
+  --max-packet BYTES   passed to kikulink-core
   --jobs N, -j N       cases to run at a time (default: 1). Above 1, a failed case is retried once on its own
   --out FOLDER         folder for the logs, captures and audio of each case (default: tools/emu/out)
   --base-port PORT     the first TCP port of the Python devices (default: 9101)
@@ -27,7 +27,7 @@ Exit codes: 0 if no case failed, 1 if any case failed, 2 if the run could not st
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Options {
-    pub bluecaster: PathBuf,
+    pub kikulink: PathBuf,
     pub controllers: PathBuf,
     pub decoder: PathBuf,
     pub python: PathBuf,
@@ -67,11 +67,11 @@ fn decoder(repository: &Path) -> PathBuf {
     let folder = repository.join("build").join("a2dp_decode");
     // Visual Studio builds have a folder per configuration
     let folder = if cfg!(windows) { folder.join("Release") } else { folder };
-    folder.join(exe("bluecaster_decode"))
+    folder.join(exe("kikulink_decode"))
 }
 
 fn python(emu: &Path) -> PathBuf {
-    let environment = std::env::var_os("BLUECASTER_EMU_VENV").filter(|v| !v.is_empty());
+    let environment = std::env::var_os("KIKULINK_EMU_VENV").filter(|v| !v.is_empty());
     // Absolute, as `path` below
     let environment = environment.map(|v| std::path::absolute(&v).unwrap_or(v.into()));
     let environment = environment.unwrap_or_else(|| emu.join(".venv"));
@@ -83,7 +83,7 @@ impl Default for Options {
         let repository = repository();
         let emu = repository.join("tools").join("emu");
         Options {
-            bluecaster: workspace_program(&repository, "bluecaster-core"),
+            kikulink: workspace_program(&repository, "kikulink-core"),
             controllers: workspace_program(&repository, "bluecaster-emu"),
             decoder: decoder(&repository),
             python: python(&emu),
@@ -112,7 +112,7 @@ pub fn parse(args: impl Iterator<Item = String>) -> Result<Request, String> {
         match name.as_str() {
             "--help" | "-h" => return Ok(Request::Help),
             "--list" => return Ok(Request::List),
-            "--bluecaster" => options.bluecaster = path(&value()?)?,
+            "--kikulink" => options.kikulink = path(&value()?)?,
             "--controllers" => options.controllers = path(&value()?)?,
             "--decoder" => options.decoder = path(&value()?)?,
             "--python" => options.python = path(&value()?)?,

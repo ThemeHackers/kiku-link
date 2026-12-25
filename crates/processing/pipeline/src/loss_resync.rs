@@ -15,7 +15,7 @@ use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
 /// The log target this code had in kikulink-core, which log filters match on
-const LOG_TARGET: &str = "bluecaster_core::loss_resync";
+const LOG_TARGET: &str = "kikulink_core::loss_resync";
 
 /// The share of the audio lost over [`WINDOW`] that calls for a restart (%)
 pub const DEFAULT_LOSS_PCT: u32 = 40;

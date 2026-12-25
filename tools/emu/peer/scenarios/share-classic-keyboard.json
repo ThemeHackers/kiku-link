@@ -3,8 +3,8 @@
   "peers": ["device", "windows"],
   "steps": [
     {"peer": "device", "do": "start_role", "role": "hid", "save": "device"},
-    {"peer": "windows", "do": "inquire", "seconds": 5, "expect": {"devices": [{"address": "${device.address}", "name": "BlueCaster Debug Peer"}]}},
-    {"peer": "windows", "do": "open_classic_hid", "address": "${device.address}", "expect": {"encrypted": true, "name": "BlueCaster Debug Peer"}},
+    {"peer": "windows", "do": "inquire", "seconds": 5, "expect": {"devices": [{"address": "${device.address}", "name": "KikuLink Debug Peer"}]}},
+    {"peer": "windows", "do": "open_classic_hid", "address": "${device.address}", "expect": {"encrypted": true, "name": "KikuLink Debug Peer"}},
     {"peer": "device", "wait": "paired"},
     {"peer": "device", "wait": "ready"},
     {"peer": "device", "do": "type", "text": "Hello, classic radio! 123\n"},

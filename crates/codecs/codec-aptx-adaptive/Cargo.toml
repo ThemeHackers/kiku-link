@@ -1,6 +1,6 @@
 [package]
 name = "codec-aptx-adaptive"
-description = "The aptX Adaptive encoder: BlueCaster's wrapper around the vendored pure-Rust crate aptx-adaptive"
+description = "The aptX Adaptive encoder: KikuLink's wrapper around the vendored pure-Rust crate aptx-adaptive"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

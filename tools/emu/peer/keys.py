@@ -1,5 +1,5 @@
 """Text, key names and mouse actions as input reports of hid_reports.py, and what
-BlueCaster makes of such reports (standard library only).
+KikuLink makes of such reports (standard library only).
 
 Characters are placed as on a US keyboard. A keyboard sends key positions, so
 the layout set in Windows decides which character appears.
@@ -203,9 +203,9 @@ def _key_line(usage, down):
 
 
 def expected_record(reports):
-    """The lines BlueCaster's recording input helper (--hid-helper-record)
+    """The lines KikuLink's recording input helper (--hid-helper-record)
     writes for these input reports, given as bytes or hex. Written from the
-    report layout and the scan code tables, not from BlueCaster's decoder."""
+    report layout and the scan code tables, not from KikuLink's decoder."""
     lines, last = [], {}
     for r in reports:
         r = bytes.fromhex(r) if isinstance(r, str) else r
@@ -234,7 +234,7 @@ def expected_record(reports):
 
 def merge_moves(lines):
     """`lines` with moves that follow each other added up, wheel turns too:
-    BlueCaster may join them while its input helper is busy"""
+    KikuLink may join them while its input helper is busy"""
     merged = []
     for line in lines:
         kind, *values = line.split()

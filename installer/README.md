@@ -74,8 +74,8 @@ to `-KeepVersions` (default `5`).
 
 ## macOS
 
-`packaging/macos/build-bundle.sh` assembles `BlueCaster.app` and packs it into
-`target/dist/BlueCaster-<ver>-macos-<arch>.dmg`. The script runs only on a Mac. It needs Xcode's
+`packaging/macos/build-bundle.sh` assembles `KikuLink.app` and packs it into
+`target/dist/KikuLink-<ver>-macos-<arch>.dmg`. The script runs only on a Mac. It needs Xcode's
 command line tools, Rust, the submodules and cargo-about.
 
 Node.js, pnpm and WebView2 are no longer needed. The window (`kikulink.exe`, package
@@ -87,15 +87,15 @@ To build one app for both Apple silicon and Intel, build for both targets and pa
 ```bash
 rustup target add aarch64-apple-darwin x86_64-apple-darwin
 for t in aarch64-apple-darwin x86_64-apple-darwin; do
-  cargo build --release --locked --target $t -p bluecaster-core-exe -p bluecaster-ui
+  cargo build --release --locked --target $t -p kikulink-core-exe -p kikulink-ui
 done
 sh packaging/macos/build-bundle.sh --bin-dir target/aarch64-apple-darwin/release --bin-dir target/x86_64-apple-darwin/release
 ```
 
 The `macos` workflow (**Actions > macos > Run workflow**) also builds a `.dmg` for each
-architecture and attaches them to the run as `BlueCaster-macos-arm64` and `BlueCaster-macos-x64`.
+architecture and attaches them to the run as `KikuLink-macos-arm64` and `KikuLink-macos-x64`.
 
-- **macOS version**: the app requires macOS 14.6, the first version that lets BlueCaster capture the
+- **macOS version**: the app requires macOS 14.6, the first version that lets KikuLink capture the
   Mac's sound. `LSMinimumSystemVersion` in `packaging/macos/Info.plist.in` sets this. Use the same
   number for `MACOSX_DEPLOYMENT_TARGET`.
 - **Version numbers**: macOS accepts only numbers. Version `3.2.0-beta.1.alpha.2` appears as `3.2.0`
@@ -110,7 +110,7 @@ By default, the script signs the app without an Apple certificate (an ad-hoc sig
 - **First start**: macOS blocks a downloaded copy. The user opens the app once and closes the
   message, then goes to **System Settings > Privacy & Security** and clicks **Open Anyway**. On
   macOS 14, the user can also Control-click the app and choose **Open**.
-- **After an update**: macOS treats each build as a different app. macOS asks again whether BlueCaster
+- **After an update**: macOS treats each build as a different app. macOS asks again whether KikuLink
   may use its Keychain key for pairing data; **Always Allow** lasts until the next update. macOS may
   also ask again for permission to record system audio and use the microphone.
 
@@ -118,13 +118,13 @@ By default, the script signs the app without an Apple certificate (an ad-hoc sig
 
 A Developer ID certificate (paid Apple Developer Program) and Apple's notarization remove both
 problems. The app opens after the usual "downloaded from the Internet" question, and permissions
-carry over to new versions. These steps have not been tested with BlueCaster yet:
+carry over to new versions. These steps have not been tested with KikuLink yet:
 
 ```bash
 sh packaging/macos/build-bundle.sh --identity "Developer ID Application: <name> (<team ID>)"
 xcrun notarytool store-credentials <profile>   # once: saves the notarization login
-xcrun notarytool submit target/dist/BlueCaster-<ver>-macos-<arch>.dmg --keychain-profile <profile> --wait
-xcrun stapler staple target/dist/BlueCaster-<ver>-macos-<arch>.dmg
+xcrun notarytool submit target/dist/KikuLink-<ver>-macos-<arch>.dmg --keychain-profile <profile> --wait
+xcrun stapler staple target/dist/KikuLink-<ver>-macos-<arch>.dmg
 ```
 
 With `--identity`, the script turns on the hardened runtime, which notarization requires, and adds
@@ -140,7 +140,7 @@ signed, and the app rejects a signature made for a version other than the one in
 
 `tools/sign-update` signs the installer. It writes the same files as `tauri signer sign
 --app-version <ver>` did: the same key format, the same signature and the same `.sig` file. So
-the existing key keeps working, and BlueCaster copies that still have the Tauri window (3.0.4
+the existing key keeps working, and KikuLink copies that still have the Tauri window (3.0.4
 and earlier) accept the new installers. The tool reads the same environment variables as the
 Tauri CLI.
 
@@ -242,7 +242,7 @@ The set-up tool copies these files from the per-user folder:
 | `kikulink-core.exe` | The service, the session agent, the input helper and the elevated helper |
 | `kikulink-driver.exe` | The driver helper (WinUSB assignment, VB-CABLE setup) |
 | `licenses\` | The licence files; data, so compared but not signed |
-| `driver\` | BlueCaster driver's package, if the release has one; compared here, and Windows checks its signature when it installs the driver |
+| `driver\` | KikuLink driver's package, if the release has one; compared here, and Windows checks its signature when it installs the driver |
 
 `kikulink.exe` (the window) stays in the per-user folder only. The list is
 `SERVICE_PROGRAMS` and `SERVICE_DIRS` in `app/src/core/src/service_setup.rs`; a new program the
@@ -544,8 +544,8 @@ target\release\kikulink-core.exe --quit
 ## 3.0.0, the rename release: runbook (historical)
 
 > Historical background from the upstream 3.0.0 rename. KikuLink now builds, signs, publishes
-> and verifies releases through `pwsh ./release.ps1` and Supabase Storage (see the sections
-> above); the old GitHub and Web UI steps below are kept only as background.
+> and verifies releases through `pwsh ./release.ps1` and Cloudflare R2 (`kikulink-releases`; see
+> the sections above); the old GitHub and Web UI steps below are kept only as background.
 
 Done, and kept as a record: 3.0.0-beta.1 came out on 2026-11-07, and the stable release followed as
 3.0.1 on 2026-11-17. There is no stable 3.0.0. The paths and versions below date from

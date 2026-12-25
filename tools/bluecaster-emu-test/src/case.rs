@@ -33,7 +33,7 @@ pub enum Counterpart {
     /// `bluecaster-emu` with an adapter for each address
     Controllers(&'static [&'static str]),
     /// `tools/emu/emu_sink.py`: emulated headphones, with their own adapter
-    /// and the one for BlueCaster. Log `sink.log`, capture `sink.pklg`
+    /// and the one for KikuLink. Log `sink.log`, capture `sink.pklg`
     PythonSink(Vec<String>),
 }
 
@@ -65,7 +65,7 @@ pub enum ExitCheck {
     Failure,
 }
 
-/// A `bluecaster-core` of the case. Its log is `<name>.log`
+/// A `kikulink-core` of the case. Its log is `<name>.log`
 #[derive(Debug, Clone)]
 pub struct Core {
     pub name: &'static str,
@@ -90,7 +90,7 @@ pub struct AgentKill {
     pub core: Option<&'static str>,
 }
 
-/// The checks of a stream that the headphones and BlueCaster both captured
+/// The checks of a stream that the headphones and KikuLink both captured
 #[derive(Debug, Clone)]
 pub struct StreamCheck {
     /// The pattern of the decoder's "Configuration" line
@@ -108,7 +108,7 @@ pub enum Check {
     Log(LogCheck),
     /// The core stopped with an error of this pattern and never streamed
     Refused(&'static str),
-    /// The LE keys BlueCaster keeps are the headphones'
+    /// The LE keys KikuLink keeps are the headphones'
     LeKeys,
     /// What is saved after the look at the LE side
     LeSide {

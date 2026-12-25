@@ -48,19 +48,19 @@ nav_order: 2.7
 
 ### Linux와 macOS의 소켓 {#socket}
 
-Linux와 macOS 지원은 실험적이며, 아직 창과 트레이 아이콘이 없습니다. 코어는 `bluecaster-core`로 시작하고 `bluecaster-core --quit`으로 종료합니다. 코어는 다음 경로의 Unix 도메인 스트림 소켓에서 연결을 기다립니다.
+Linux와 macOS 지원은 실험적이며, 아직 창과 트레이 아이콘이 없습니다. 코어는 `kikulink-core`로 시작하고 `kikulink-core --quit`으로 종료합니다. 코어는 다음 경로의 Unix 도메인 스트림 소켓에서 연결을 기다립니다.
 
 | 시스템 | 경로 |
 |:-------|:-----|
-| Linux | `$XDG_RUNTIME_DIR/bluecaster/core.sock` |
+| Linux | `$XDG_RUNTIME_DIR/kikulink/core.sock` |
 | `XDG_RUNTIME_DIR`이 없는 Linux | `<settings folder>/run/core.sock` |
 | macOS | `<settings folder>/run/core.sock` |
 
-- 설정 폴더(`<settings folder>`)는 Linux에서는 `~/.config/bluecaster`(또는 `$XDG_CONFIG_HOME/bluecaster`), macOS에서는 `~/Library/Application Support/BlueCaster`입니다. `BLUECASTER_CONFIG_DIR`을 지정하면 두 시스템 모두 그 폴더를 사용합니다.
+- 설정 폴더(`<settings folder>`)는 Linux에서는 `~/.config/kikulink`(또는 `$XDG_CONFIG_HOME/kikulink`), macOS에서는 `~/Library/Application Support/KikuLink`입니다. `KIKULINK_CONFIG_DIR`을 지정하면 두 시스템 모두 그 폴더를 사용합니다.
 - 프레임, 핸드셰이크, 요청은 Windows와 같습니다. Windows 전용 기능에 대한 요청에는 오류가 반환됩니다.
 - 같은 사용자로 실행 중인 프로그램만 연결할 수 있습니다. 폴더의 모드는 `0700`, 소켓의 모드는 `0600`입니다. 코어는 각 클라이언트의 사용자 ID도 확인합니다.
 - 코어가 실행 중인지 확인하려면 소켓에 연결해 보세요. 코어가 비정상 종료되면 소켓 파일이 남을 수 있으므로, 파일이 있다고 해서 코어가 실행 중인 것은 아닙니다.
-- `BLUECASTER_INSTANCE=<name>`으로 시작한 코어는 같은 폴더의 `core-<name>.sock`에서 연결을 기다립니다.
+- `KIKULINK_INSTANCE=<name>`으로 시작한 코어는 같은 폴더의 `core-<name>.sock`에서 연결을 기다립니다.
 
 ### 서비스 파이프 {#the-service-pipe}
 
@@ -176,7 +176,7 @@ sequenceDiagram
 
 ### 코덱 목록 {#codec-catalogue}
 
-`codec_catalogue`는 코어가 가진 코덱의 목록이며, BlueCaster의 코덱 카드마다 항목이 하나씩 있습니다. 코어가 실행되는 동안에는 바뀌지 않으므로 이벤트가 없습니다. 이전 버전의 코어는 이 필드를 보내지 않습니다.
+`codec_catalogue`는 코어가 가진 코덱의 목록이며, KikuLink의 코덱 카드마다 항목이 하나씩 있습니다. 코어가 실행되는 동안에는 바뀌지 않으므로 이벤트가 없습니다. 이전 버전의 코어는 이 필드를 보내지 않습니다.
 
 ```json
 {"id": "lhdcv5", "codec": "lhdcv5", "name": "LHDC V5", "built_in": true, "developer": false, "auto": true, "qualities": [{"id": "hq", "kbps": "1000", ...}, ...], "abr": true, "rates": [0, 44100, 48000, 96000, 192000], "depths": [0, 16, 24], "options": [{"key": "lhdcv5_low_latency", "kind": "bool"}], ...}
@@ -197,7 +197,7 @@ sequenceDiagram
 
 코어는 종료할 때 `bye` 이벤트를 보내고 파이프를 닫습니다.
 
-`ui_close`는 코어가 서비스로 계속 실행되는 동안 BlueCaster 창만 닫도록 요청하는 이벤트입니다. 도구는 이 이벤트를 무시해도 됩니다.
+`ui_close`는 코어가 서비스로 계속 실행되는 동안 KikuLink 창만 닫도록 요청하는 이벤트입니다. 도구는 이 이벤트를 무시해도 됩니다.
 
 ## 요청 {#requests}
 
@@ -280,7 +280,7 @@ KikuLink 창이 쓰는 다음 메서드는 도구에서 주의해서 써야 합�
 ```mermaid
 sequenceDiagram
     participant C as 클라이언트
-    participant B as bluecaster-core
+    participant B as kikulink-core
     participant H as 헤드폰
     C->>B: rfcomm.open (address, uuid)
     B->>H: RFCOMM 채널 열기
@@ -334,15 +334,15 @@ sequenceDiagram
 
 ## GATT 패스스루 {#gatt-passthrough}
 
-`welcome.features`에 `"gatt"`가 있을 때 사용할 수 있습니다. RFCOMM 패스스루가 Classic 장치에 하는 역할을 GATT 패스스루는 LE 장치에 합니다. 도구는 BlueCaster의 기존 LE 링크를 통해 헤드폰 자체의 GATT 서비스(예: Qualcomm GAIA, `00001100-d102-11e1-9b23-00025b00a5a5`)에 접근할 수 있습니다.
+`welcome.features`에 `"gatt"`가 있을 때 사용할 수 있습니다. RFCOMM 패스스루가 Classic 장치에 하는 역할을 GATT 패스스루는 LE 장치에 합니다. 도구는 KikuLink의 기존 LE 링크를 통해 헤드폰 자체의 GATT 서비스(예: Qualcomm GAIA, `00001100-d102-11e1-9b23-00025b00a5a5`)에 접근할 수 있습니다.
 
-제조사 서비스에만 접근할 수 있습니다. 128비트 UUID와 회원사에 할당된 UUID `FD00`-`FFFF`(예: Fast Pair, `FE2C`)가 여기에 해당합니다. 표준 Bluetooth SIG 서비스(LE Audio, 배터리, 장치 정보 등 `FD00`보다 작은 16비트 UUID)와 보청기 서비스(`FDF0`)는 BlueCaster 전용입니다. `gatt.open`은 이런 서비스를 `gatt.service_reserved`로 거부합니다. **개발자 > 도구 > GAIA**처럼 BlueCaster 자체 도구가 그 시점에 사용 중인 제조사 서비스도 거부합니다.
+제조사 서비스에만 접근할 수 있습니다. 128비트 UUID와 회원사에 할당된 UUID `FD00`-`FFFF`(예: Fast Pair, `FE2C`)가 여기에 해당합니다. 표준 Bluetooth SIG 서비스(LE Audio, 배터리, 장치 정보 등 `FD00`보다 작은 16비트 UUID)와 보청기 서비스(`FDF0`)는 KikuLink 전용입니다. `gatt.open`은 이런 서비스를 `gatt.service_reserved`로 거부합니다. **개발자 > 도구 > GAIA**처럼 KikuLink 자체 도구가 그 시점에 사용 중인 제조사 서비스도 거부합니다.
 
 UUID는 `rfcomm.open`과 같은 형식으로 지정합니다. 코어는 소문자로 된 128비트 전체 UUID로 응답합니다.
 
 ### 장치와 서비스 찾기 {#finding-the-device-and-its-services}
 
-`gatt.devices` → `GattDevice[]`: BlueCaster에 연결된 LE 장치의 목록이며, 각 항목은 `{address, name, services}`입니다. `services`에는 `gatt.open`에 지정할 수 있는 서비스와 각 서비스의 특성 `{uuid, properties}`가 들어 있습니다. `properties`에는 `read`, `write`, `write_without_response`, `notify`, `indicate` 중 해당하는 값이 들어 있습니다.
+`gatt.devices` → `GattDevice[]`: KikuLink에 연결된 LE 장치의 목록이며, 각 항목은 `{address, name, services}`입니다. `services`에는 `gatt.open`에 지정할 수 있는 서비스와 각 서비스의 특성 `{uuid, properties}`가 들어 있습니다. `properties`에는 `read`, `write`, `write_without_response`, `notify`, `indicate` 중 해당하는 값이 들어 있습니다.
 
 LE Audio로 연결된 이어폰은 좌우가 각각 하나씩, 두 장치로 나옵니다. 제조사 서비스는 한쪽에만 있을 수도 있고 양쪽에 모두 있을 수도 있습니다.
 
@@ -350,7 +350,7 @@ LE Audio로 연결된 이어폰은 좌우가 각각 하나씩, 두 장치로 나
 
 `gatt.open {address, service}` → `{session_id, characteristics}`
 
-- `address`는 BlueCaster에 연결된 LE 장치(`gatt.devices`)여야 합니다. 코어는 이 요청 때문에 새로 연결하거나 페어링하지 않습니다(`gatt.not_connected`).
+- `address`는 KikuLink에 연결된 LE 장치(`gatt.devices`)여야 합니다. 코어는 이 요청 때문에 새로 연결하거나 페어링하지 않습니다(`gatt.not_connected`).
 - 오류: `gatt.not_connected`, `gatt.service_not_found`, `gatt.service_reserved`.
 
 ### 읽기, 쓰기, 알림 {#reading-writing-and-notifications}
@@ -494,12 +494,12 @@ runtime = os.environ.get("XDG_RUNTIME_DIR", "")
 if sys.platform == "darwin":
     path = os.path.expanduser("~/Library/Application Support/KikuLink/run/core.sock")
 elif os.path.isabs(runtime):
-    path = os.path.join(runtime, "bluecaster", "core.sock")
+    path = os.path.join(runtime, "kikulink", "core.sock")
 else:
-    path = os.path.expanduser("~/.config/bluecaster/run/core.sock")
+    path = os.path.expanduser("~/.config/kikulink/run/core.sock")
 sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
 sock.connect(path)
 pipe = sock.makefile("rwb", buffering=0)
 ```
 
-설치된 KikuLink에 영향을 주지 않고 도구를 시험하려면, `BLUECASTER_INSTANCE`와 `BLUECASTER_CONFIG_DIR`을 설정해 개발 빌드를 실행하고([빌드](building) 참고) 그 파이프나 소켓에 연결하세요.
+설치된 KikuLink에 영향을 주지 않고 도구를 시험하려면, `KIKULINK_INSTANCE`와 `KIKULINK_CONFIG_DIR`을 설정해 개발 빌드를 실행하고([빌드](building) 참고) 그 파이프나 소켓에 연결하세요.

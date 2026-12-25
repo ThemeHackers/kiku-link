@@ -4,7 +4,7 @@
 //!
 //! The encoder covers the R1 and R2 bitstreams of a host (software) source:
 //! high quality (HQ) and low latency (LL), with the reference's per-packet
-//! loop, mode tables and bit rate levels (`aptx_adaptive::Stream`). BlueCaster
+//! loop, mode tables and bit rate levels (`aptx_adaptive::Stream`). KikuLink
 //! streams 48 kHz stereo, the rate every aptX Adaptive sink takes and the only
 //! one an R1 sink is ever streamed at, or 96 kHz in HQ to an R2 sink that
 //! lists it when the profile asks for 96 kHz (as upstream's plugin: config 3,

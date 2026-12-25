@@ -1,6 +1,6 @@
 [package]
 name = "bt-stack"
-description = "Runs BlueCaster's own Bluetooth host stack (bt-engine) on a thread of its own: the transport, the capture, the timers and the media queue"
+description = "Runs KikuLink's own Bluetooth host stack (bt-engine) on a thread of its own: the transport, the capture, the timers and the media queue"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

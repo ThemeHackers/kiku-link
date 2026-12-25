@@ -1,4 +1,4 @@
-"""BlueCaster's own Bluetooth stack against the virtual sink - no Bluetooth hardware.
+"""KikuLink's own Bluetooth stack against the virtual sink - no Bluetooth hardware.
 
     cargo build -p bt-stack-host --example host_smoke
     python tools/emu/stack_smoke.py --decoder PATH [--example PATH] [case ...]
@@ -6,7 +6,7 @@
 For each case: starts emu_sink.py (Bumble virtual link + A2DP sink) with the
 case's options, runs the example host_smoke, which streams a test tone as SBC
 through bt_api::Host the way the core does, and checks both HCI captures with
-bluecaster_decode:
+kikulink_decode:
   - as many SBC streams as rounds on either side, and no problem found
   - the sink received every packet and frame that was sent, and most of the
     duration
@@ -73,7 +73,7 @@ def read(path):
 
 
 def decode(args, out, side, capture, extra):
-    """bluecaster_decode's report on one capture"""
+    """kikulink_decode's report on one capture"""
     text = subprocess.run([args.decoder, capture, '-o', os.path.join(out, side)] + extra, capture_output=True,
                           encoding='utf-8', errors='replace').stdout
     with open(os.path.join(out, f'{side}_report.txt'), 'w', encoding='utf-8', newline='\n') as f:
@@ -121,7 +121,7 @@ def run_case(args, name, port):
     options, rounds = CASES[name]
     out = os.path.join(args.out, f'stack-{name}')
     os.makedirs(out, exist_ok=True)
-    captures = {'sent': os.path.join(out, 'bluecaster.pklg'), 'received': os.path.join(out, 'sink.pklg')}
+    captures = {'sent': os.path.join(out, 'kikulink.pklg'), 'received': os.path.join(out, 'sink.pklg')}
     for path in captures.values():
         if os.path.exists(path):
             os.remove(path)
@@ -164,7 +164,7 @@ def run_case(args, name, port):
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument('cases', nargs='*', metavar='case', help=f"of {', '.join(CASES)} (default: all)")
-    parser.add_argument('--decoder', required=True, help='bluecaster_decode')
+    parser.add_argument('--decoder', required=True, help='kikulink_decode')
     target = os.environ.get('CARGO_TARGET_DIR', os.path.join(REPO, 'target'))
     parser.add_argument('--example', default=os.path.join(target, 'debug', 'examples', exe('host_smoke')))
     parser.add_argument('--python', default=venv_python(os.path.join(HERE, '.venv')), help='runs the sink')

@@ -47,19 +47,19 @@ Through 2.0.x the pipe was named `\\.\pipe\a2dpwb-<user SID>`. KikuLink serves *
 
 ### The socket on Linux and macOS {#socket}
 
-Support for Linux and macOS is experimental, and there is no window or tray icon yet. Start the core with `bluecaster-core` and stop it with `bluecaster-core --quit`. The core listens on a Unix domain stream socket:
+Support for Linux and macOS is experimental, and there is no window or tray icon yet. Start the core with `kikulink-core` and stop it with `kikulink-core --quit`. The core listens on a Unix domain stream socket:
 
 | System | Path |
 |:-------|:-----|
-| Linux | `$XDG_RUNTIME_DIR/bluecaster/core.sock` |
+| Linux | `$XDG_RUNTIME_DIR/kikulink/core.sock` |
 | Linux without `XDG_RUNTIME_DIR` | `<settings folder>/run/core.sock` |
 | macOS | `<settings folder>/run/core.sock` |
 
-- The settings folder is `~/.config/bluecaster` on Linux (or `$XDG_CONFIG_HOME/bluecaster`) and `~/Library/Application Support/BlueCaster` on macOS. `BLUECASTER_CONFIG_DIR` overrides both.
+- The settings folder is `~/.config/kikulink` on Linux (or `$XDG_CONFIG_HOME/kikulink`) and `~/Library/Application Support/KikuLink` on macOS. `KIKULINK_CONFIG_DIR` overrides both.
 - Frames, the handshake and requests are the same as on Windows. Requests for Windows-only features return an error.
 - Only programs running as the same user can connect. The folder has mode `0700` and the socket has mode `0600`. The core also checks the user ID of each client.
 - To check whether the core is running, connect to the socket. A crashed core can leave the socket file behind, so the file alone does not mean that the core is running.
-- A core started with `BLUECASTER_INSTANCE=<name>` listens on `core-<name>.sock` in the same folder.
+- A core started with `KIKULINK_INSTANCE=<name>` listens on `core-<name>.sock` in the same folder.
 
 ### The service pipe
 
@@ -175,7 +175,7 @@ A client needs no state of its own. The client keeps the last snapshot and appli
 
 ### The codec catalogue {#codec-catalogue}
 
-`codec_catalogue` lists the codecs of the core, with one entry per codec card in BlueCaster. The list stays the same while the core runs, so there is no event for it. Older cores do not send this field.
+`codec_catalogue` lists the codecs of the core, with one entry per codec card in KikuLink. The list stays the same while the core runs, so there is no event for it. Older cores do not send this field.
 
 ```json
 {"id": "lhdcv5", "codec": "lhdcv5", "name": "LHDC V5", "built_in": true, "developer": false, "auto": true, "qualities": [{"id": "hq", "kbps": "1000", ...}, ...], "abr": true, "rates": [0, 44100, 48000, 96000, 192000], "depths": [0, 16, 24], "options": [{"key": "lhdcv5_low_latency", "kind": "bool"}], ...}
@@ -196,7 +196,7 @@ A client needs no state of its own. The client keeps the last snapshot and appli
 
 When the core shuts down, it sends the event `bye` and closes the pipe.
 
-`ui_close` asks the BlueCaster window to close while the core keeps running as a service. Tools can ignore this event.
+`ui_close` asks the KikuLink window to close while the core keeps running as a service. Tools can ignore this event.
 
 ## Requests
 
@@ -279,7 +279,7 @@ Available when `welcome.features` contains `"rfcomm"` (2.0.2-beta.10 and later).
 ```mermaid
 sequenceDiagram
     participant C as Client
-    participant B as bluecaster-core
+    participant B as kikulink-core
     participant H as Headphones
     C->>B: rfcomm.open (address, uuid)
     B->>H: Open the RFCOMM channel
@@ -493,12 +493,12 @@ runtime = os.environ.get("XDG_RUNTIME_DIR", "")
 if sys.platform == "darwin":
     path = os.path.expanduser("~/Library/Application Support/KikuLink/run/core.sock")
 elif os.path.isabs(runtime):
-    path = os.path.join(runtime, "bluecaster", "core.sock")
+    path = os.path.join(runtime, "kikulink", "core.sock")
 else:
-    path = os.path.expanduser("~/.config/bluecaster/run/core.sock")
+    path = os.path.expanduser("~/.config/kikulink/run/core.sock")
 sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
 sock.connect(path)
 pipe = sock.makefile("rwb", buffering=0)
 ```
 
-To try a tool without touching the installed KikuLink, run a development build with `BLUECASTER_INSTANCE` and `BLUECASTER_CONFIG_DIR` set (see [Building](building)) and connect to its pipe or socket.
+To try a tool without touching the installed KikuLink, run a development build with `KIKULINK_INSTANCE` and `KIKULINK_CONFIG_DIR` set (see [Building](building)) and connect to its pipe or socket.

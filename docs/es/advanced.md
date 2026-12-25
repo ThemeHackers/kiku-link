@@ -73,10 +73,10 @@ En la pestaña **Transmisión**, en **Ajustes de códec**:
   - Por encima de 400 kbps, LHDC V5 baja de nivel en nivel cuando la conexión tiene problemas.
   - LDAC sube la calidad un nivel por segundo en lugar de cada 2 a 6 segundos.
   - Con una conexión débil, habrá más cortes.
-- **Pausar A2DP tras un período de silencio** (segundos; vacío o 0 = desactivado): cuando Windows indica silencio durante ese tiempo, BlueCaster deja de enviar a los auriculares, pero sigue capturando. El envío se reanuda en cuanto vuelve a sonar audio.
+- **Pausar A2DP tras un período de silencio** (segundos; vacío o 0 = desactivado): cuando Windows indica silencio durante ese tiempo, KikuLink deja de enviar a los auriculares, pero sigue capturando. El envío se reanuda en cuanto vuelve a sonar audio.
   - Solo funciona con una fuente de bucle invertido de Windows, y no mientras haya auriculares añadidos en **Más auriculares**.
   - Una llamada reinicia la cuenta.
-  - Si los auriculares se niegan a reanudar, por ejemplo porque un teléfono está reproduciendo audio en ellos, BlueCaster lo intenta dos veces más. Después, la transmisión sigue en pausa y, si hay audio, BlueCaster vuelve a intentarlo a los 5 segundos.
+  - Si los auriculares se niegan a reanudar, por ejemplo porque un teléfono está reproduciendo audio en ellos, KikuLink lo intenta dos veces más. Después, la transmisión sigue en pausa y, si hay audio, KikuLink vuelve a intentarlo a los 5 segundos.
   - Si la reanudación tarda, puede perderse audio, porque el búfer de captura es limitado.
 - **Límite de la cola de envío** (consulte [Límite de la cola de envío](#send-queue-limit)).
 - **Codificar al enviar**: mientras el enlace está atascado, el audio espera sin codificar en lugar de como paquetes ya codificados.
@@ -99,7 +99,7 @@ Todos estos ajustes están desactivados de forma predeterminada y se aplican al 
 En la pestaña **Transmisión**, **Fabricantes** define si KikuLink usa los protocolos propios de los auriculares: Huawei para LDAC y baja latencia, OPPO para Hi-Res, vivo para LE Audio, y AirPods y muchos otros auriculares para la batería, el control de ruido, el ecualizador y la conexión multipunto (consulte [Códecs](usage#codecs)).
 
 - Cada fabricante tiene **Protocolo del fabricante**:
-  - **Automático** (el valor predeterminado): auriculares que BlueCaster reconoce como de ese fabricante, por el fabricante que indican o por el servicio Bluetooth propio de la marca. El nombre no importa
+  - **Automático** (el valor predeterminado): auriculares que KikuLink reconoce como de ese fabricante, por el fabricante que indican o por el servicio Bluetooth propio de la marca. El nombre no importa
   - **Siempre**: cualquier dispositivo
   - **Nunca**
 - OPPO tiene además **Pedir Hi-Res en cada conexión (se reconecta cada vez)**.
@@ -290,9 +290,9 @@ Con **Desarrollador > Funciones > Crossfeed** activado, cada dispositivo de **Di
 
 En el modo de desarrollador, los auriculares LE Audio tienen un ajuste **Micrófono** en **Dispositivos de audio**, dentro de **Ajustes del micrófono**: **Auto**, **Izquierdo** o **Derecho**.
 
-- **Izquierdo** o **Derecho** usa el micrófono de ese auricular. Si ese auricular no tiene micrófono o no está conectado, BlueCaster usa el otro.
+- **Izquierdo** o **Derecho** usa el micrófono de ese auricular. Si ese auricular no tiene micrófono o no está conectado, KikuLink usa el otro.
 - Al cambiar este ajuste, la transmisión se configura de nuevo.
-- Aún no se ha probado con auriculares reales. Fuera del modo de desarrollador, BlueCaster siempre usa **Auto**.
+- Aún no se ha probado con auriculares reales. Fuera del modo de desarrollador, KikuLink siempre usa **Auto**.
 
 ### Dispositivos predeterminados de Windows {#developer-default-devices}
 
@@ -382,8 +382,8 @@ flowchart TD
 ```
 
 - Solo se descarta el audio: los mensajes de control, AVRCP y las llamadas siempre llegan. Un adaptador que no puede descartar paquetes atrasados los conserva todos.
-- La variable de entorno `BLUECASTER_MEDIA_FLUSH_MS` define otro límite para el adaptador, de hasta 1279 ms. `0` desactiva el descarte, y el límite de la cola de envío vuelve a 350 ms (100 ms con baja latencia de LHDC V5).
-- El flujo se reinicia automáticamente como máximo una vez cada 30 s. `BLUECASTER_RESYNC_LOSS_PCT` define otro umbral, y `0` desactiva el reinicio.
+- La variable de entorno `KIKULINK_MEDIA_FLUSH_MS` define otro límite para el adaptador, de hasta 1279 ms. `0` desactiva el descarte, y el límite de la cola de envío vuelve a 350 ms (100 ms con baja latencia de LHDC V5).
+- El flujo se reinicia automáticamente como máximo una vez cada 30 s. `KIKULINK_RESYNC_LOSS_PCT` define otro umbral, y `0` desactiva el reinicio.
 - **Paquetes descartados** en **Diagnóstico > Calidad del enlace** incluye los paquetes que descartó el adaptador.
 
 ## Verificar el flujo multimedia (kikulink_decode) {#verify-stream}
@@ -527,21 +527,21 @@ Notas:
 
 ## Receptor A2DP {#a2dp-sink}
 
-Un teléfono u otro PC transmite a BlueCaster, y el audio suena en una salida de Windows.
+Un teléfono u otro PC transmite a KikuLink, y el audio suena en una salida de Windows.
 
 - Abra **Herramientas > Elegir herramientas** y active **Receptor A2DP**. Después, active **Recibir audio** en **Herramientas > Receptor A2DP**.
 - Durante 3 minutos, otros dispositivos encuentran el PC como receptor de audio. Empareje y conecte desde el teléfono. Un dispositivo ya emparejado puede conectarse más tarde, mientras la herramienta esté activada.
 - Elija la salida en la herramienta. Si no elige ninguna, se usa la predeterminada.
 - El volumen del teléfono determina el volumen de reproducción (volumen absoluto de AVRCP).
-- Los códecs admitidos son SBC (también SBC XQ), AAC, aptX, aptX HD, aptX LL, FastStream, Opus, Opus 05 y SSC. BlueCaster no tiene decodificador para LDAC, LHDC V5 ni aptX Adaptive, así que no los ofrece.
+- Los códecs admitidos son SBC (también SBC XQ), AAC, aptX, aptX HD, aptX LL, FastStream, Opus, Opus 05 y SSC. KikuLink no tiene decodificador para LDAC, LHDC V5 ni aptX Adaptive, así que no los ofrece.
 - En **Códecs permitidos** se define qué códecs puede elegir el teléfono. Solo se pueden cambiar mientras **Recibir audio** está desactivado. SBC siempre está permitido. El Opus de Google está desactivado de forma predeterminada: un Pixel alternaba entre Opus y aptX HD cada vez que empezaba la reproducción, y no sonaba nada.
 - La transmisión a los auriculares continúa mientras la herramienta recibe. Ambas comparten el tiempo de radio de un adaptador: con códecs de alta tasa de bits en las dos, cualquiera puede entrecortarse. Ayuda bajar la calidad de los auriculares o usar un [segundo adaptador](#a2dp-sink-second-adapter).
-- Al desactivar la herramienta, el dispositivo se desconecta y el PC deja de ser visible. La herramienta también se desactiva al reiniciar BlueCaster o Bluetooth.
-- El reloj del teléfono nunca coincide exactamente con el del PC. BlueCaster reproduce un poco más rápido o más despacio para mantener estable el búfer, sin descartar ni repetir muestras. **Corrección de reloj** muestra la diferencia en ppm.
+- Al desactivar la herramienta, el dispositivo se desconecta y el PC deja de ser visible. La herramienta también se desactiva al reiniciar KikuLink o Bluetooth.
+- El reloj del teléfono nunca coincide exactamente con el del PC. KikuLink reproduce un poco más rápido o más despacio para mantener estable el búfer, sin descartar ni repetir muestras. **Corrección de reloj** muestra la diferencia en ppm.
 - Mientras la herramienta está activada, **Diagnóstico > Recepción** muestra gráficos del último minuto, para ver los chasquidos y la deriva en el momento en que ocurren. La página también muestra la conexión con el teléfono: señal (RSSI), salto de canales (AFH) y el tiempo de radio que usa la transmisión recibida. El tiempo de radio se calcula a partir de los paquetes que llegan, por lo que no incluye los reenviados.
 - **Diagnóstico > Radio** también muestra la conexión con el teléfono, en su propia tarjeta **Recepción**. Cuando la herramienta usa el adaptador de los auriculares, **Total con recepción** suma el tiempo de radio de ambas transmisiones. Por encima del 80 % aproximadamente, cualquiera de las dos puede entrecortarse.
 
-Desde la línea de comandos: `bluecaster-core.exe --cli --a2dp-sink`, con `--sink-output <archivo>.wav` si lo desea, o junto a una transmisión (`-d <dirección>`). `--sink-codecs sbc,aac,aptxhd,opus` define los códecs permitidos.
+Desde la línea de comandos: `kikulink-core.exe --cli --a2dp-sink`, con `--sink-output <archivo>.wav` si lo desea, o junto a una transmisión (`-d <dirección>`). `--sink-codecs sbc,aac,aptxhd,opus` define los códecs permitidos.
 
 {: .warning }
 Mientras la herramienta está activada, cualquier dispositivo cercano puede emparejarse con el PC sin confirmación. Desactívela cuando termine.
@@ -558,7 +558,7 @@ config:
     rankSpacing: 30
 ---
 flowchart LR
-    phone["Teléfono u<br>otro PC"] -->|"Bluetooth"| bc["BlueCaster:<br>decodifica, almacena unos 80 ms<br>y vuelve a codificar"]
+    phone["Teléfono u<br>otro PC"] -->|"Bluetooth"| bc["KikuLink:<br>decodifica, almacena unos 80 ms<br>y vuelve a codificar"]
     bc -->|"Bluetooth"| hp["Auriculares"]
     bc -->|"Auracast"| au["Oyentes de<br>la emisión"]
 ```
@@ -566,7 +566,7 @@ flowchart LR
 - En **Dispositivos de audio**, elija **Recibido por Bluetooth** como origen del dispositivo. Para una emisión, elíjalo como origen en la pestaña **Auracast**.
 - El audio va directamente a la transmisión, sin pasar por un dispositivo de Windows. Mientras una transmisión lo usa, no suena en la salida del PC.
 - Si no se recibe nada, la transmisión envía silencio y continúa.
-- Si la frecuencia de muestreo del teléfono es distinta de la de la transmisión, BlueCaster la convierte. BlueCaster también sigue el reloj del teléfono, de modo que el búfer se mantiene en unos 80 ms.
+- Si la frecuencia de muestreo del teléfono es distinta de la de la transmisión, KikuLink la convierte. KikuLink también sigue el reloj del teléfono, de modo que el búfer se mantiene en unos 80 ms.
 - Los retardos se suman: la conexión con el teléfono, el búfer y el retardo propio de los auriculares o de la emisión.
 - Fuera del modo de desarrollador, un dispositivo con este origen recibe lo que reproduce Windows.
 - También funciona con la herramienta en un [segundo adaptador](#a2dp-sink-second-adapter). En ese caso, la recepción y el envío tienen cada uno su propia radio.
@@ -578,9 +578,9 @@ Desde la línea de comandos: añada `-m bluetooth` a `--a2dp-sink -d <dirección
 Con un segundo adaptador USB para recibir, la recepción y la transmisión a los auriculares tienen cada una su propia radio. El segundo adaptador debe usar WinUSB.
 
 - Elija el adaptador en **Adaptador de recepción**. El valor predeterminado es **El mismo que usan los auriculares**. La lista no se puede cambiar mientras solo haya un adaptador con WinUSB.
-- El segundo adaptador funciona en un proceso propio mientras la herramienta está activada. El Bluetooth principal de BlueCaster no usa ese adaptador hasta que se desactiva la herramienta.
+- El segundo adaptador funciona en un proceso propio mientras la herramienta está activada. El Bluetooth principal de KikuLink no usa ese adaptador hasta que se desactiva la herramienta.
 - El teléfono se empareja con el segundo adaptador por separado. Estos emparejamientos se guardan en `sink-adapter\pairing\`, aparte de los de sus auriculares.
-- Ese proceso termina al desactivar la herramienta o salir de BlueCaster. Si se detiene de forma inesperada, la herramienta se desactiva y los auriculares siguen sonando.
+- Ese proceso termina al desactivar la herramienta o salir de KikuLink. Si se detiene de forma inesperada, la herramienta se desactiva y los auriculares siguen sonando.
 - **Diagnóstico > Recepción** muestra la conexión y el tiempo de radio del segundo adaptador. Ese tiempo no cuenta para el adaptador de los auriculares.
 - Dos adaptadores juntos siguen compartiendo la banda de 2,4 GHz. Un cable alargador USB ayuda a separarlos.
 - Aún no se ha probado con dos adaptadores reales.
@@ -594,14 +594,14 @@ El audio de Windows suena en hasta 3 auriculares más a la vez, además de los a
 - Abra **Herramientas > Elegir herramientas** y active **Más auriculares**. Después, en **Herramientas > Más auriculares**, elija **Añadir** junto a los auriculares guardados que quiera.
 - Los auriculares añadidos se conectan siempre que hay una transmisión en curso. Si se apagan o quedan fuera de alcance, se reconectan automáticamente. **Quitar** los desconecta.
 - **Códec.** Cada uno de los auriculares añadidos usa su propio códec. Al cambiar el códec, esos auriculares se reconectan.
-  - En **Automático**, BlueCaster elige un códec de tasa de bits moderada para que todas las transmisiones quepan en un adaptador. Usa el códec de la transmisión si es AAC, aptX Adaptive, aptX o SBC y los auriculares lo admiten. Si no, usa el primero de esa lista que admitan.
+  - En **Automático**, KikuLink elige un códec de tasa de bits moderada para que todas las transmisiones quepan en un adaptador. Usa el códec de la transmisión si es AAC, aptX Adaptive, aptX o SBC y los auriculares lo admiten. Si no, usa el primero de esa lista que admitan.
   - En modo automático, AAC funciona a 192 kbps y SBC con bitpool 35. aptX Adaptive empieza en su tasa intermedia, con ABR. Los códecs aptX HD, LDAC, LHDC V5, SBC XQ y Opus nunca se eligen automáticamente para los auriculares añadidos.
-  - Puede elegir cualquier códec que admitan los auriculares, y BlueCaster lo usa sin cambios.
-- Si unos auriculares en modo automático siguen perdiendo audio (al menos el 2 % de los paquetes durante 15 segundos), BlueCaster los reconecta una vez con una tasa de bits menor: AAC a 128 kbps o SBC con bitpool 29. La mantienen hasta que termina la transmisión o se elige otro códec.
-- Los auriculares añadidos usan la frecuencia de muestreo de la transmisión si su códec la admite, hasta 48 kHz en modo automático. Si no, BlueCaster remuestrea el audio.
+  - Puede elegir cualquier códec que admitan los auriculares, y KikuLink lo usa sin cambios.
+- Si unos auriculares en modo automático siguen perdiendo audio (al menos el 2 % de los paquetes durante 15 segundos), KikuLink los reconecta una vez con una tasa de bits menor: AAC a 128 kbps o SBC con bitpool 29. La mantienen hasta que termina la transmisión o se elige otro códec.
+- Los auriculares añadidos usan la frecuencia de muestreo de la transmisión si su códec la admite, hasta 48 kHz en modo automático. Si no, KikuLink remuestrea el audio.
 - Cada uno de los auriculares añadidos tiene su propia cola de envío, su ABR y su descarte de audio obsoleto (consulte [Audio obsoleto](#stale-audio)). Salvo en una pareja TWS, los ajustes de la transmisión (ecualizador, crossfeed, intercambio I/D, sincronización de volumen) solo se aplican a los auriculares de la transmisión. Los auriculares añadidos conservan su propio volumen.
-- **Sincronización.** Los auriculares reproducen cada paquete un poco después de recibirlo, y muchos informan de ese retardo (**Retardo del dispositivo (informado)** en Diagnóstico). BlueCaster envía el audio más tarde a los auriculares con menos retardo, de modo que todos suenan a la vez si sus datos son correctos. La herramienta muestra este retardo añadido como **Retraso de sincronización**. Si unos auriculares informan de un retardo incorrecto, use **Desfase** para que suenen antes o después.
-- Si los auriculares añadidos tienen más retardo que los de la transmisión, BlueCaster retrasa estos últimos para igualarlos, y su audio se interrumpe una vez.
+- **Sincronización.** Los auriculares reproducen cada paquete un poco después de recibirlo, y muchos informan de ese retardo (**Retardo del dispositivo (informado)** en Diagnóstico). KikuLink envía el audio más tarde a los auriculares con menos retardo, de modo que todos suenan a la vez si sus datos son correctos. La herramienta muestra este retardo añadido como **Retraso de sincronización**. Si unos auriculares informan de un retardo incorrecto, use **Desfase** para que suenen antes o después.
+- Si los auriculares añadidos tienen más retardo que los de la transmisión, KikuLink retrasa estos últimos para igualarlos, y su audio se interrumpe una vez.
 - **Tiempo de radio.** Un solo adaptador lleva todas las transmisiones. El Bluetooth clásico transporta aproximadamente entre 1 y 1,4 Mbit/s de audio con buena conexión, y menos si hay interferencias.
   - Deberían caber tres o cuatro transmisiones de 200 a 380 kbps. Los códecs de alta tasa de bits (LDAC, LHDC V5, aptX HD) en dos o más auriculares pueden no caber.
   - Una transmisión que no da abasto descarta el audio antiguo. Si su códec admite ABR, este baja la tasa de bits. En los auriculares añadidos, ABR siempre está activado.
@@ -612,10 +612,10 @@ El audio de Windows suena en hasta 3 auriculares más a la vez, además de los a
   - **Desfase de la pareja** corrige un retardo entre los dos lados. Con **Volumen conjunto** activado, ambos volúmenes cambian a la vez.
   - El modo de auriculares con micrófono no se inicia mientras haya una pareja añadida.
 - Los auriculares con códecs distintos pueden sonar ligeramente desacompasados aunque informen bien de su retardo. Usar el mismo códec en todos suele dar la mejor sincronización.
-- La herramienta Receptor A2DP puede funcionar al mismo tiempo: un teléfono que se conecta al PC va a esa herramienta, y los auriculares que conecta BlueCaster van a las transmisiones.
+- La herramienta Receptor A2DP puede funcionar al mismo tiempo: un teléfono que se conecta al PC va a esa herramienta, y los auriculares que conecta KikuLink van a las transmisiones.
 - No funciona con transmisiones LE Audio. El modo de auriculares con micrófono (el enlace de voz) pone en pausa los auriculares añadidos junto con la transmisión.
 
-Desde la línea de comandos: `bluecaster-core.exe --cli -d <dirección> --also <dirección>[,<dirección>]`, con `--also-at`, `--also-for`, `--also-offset`, `--also-codec` y `--also-codec-at` (consulte `--help`).
+Desde la línea de comandos: `kikulink-core.exe --cli -d <dirección> --also <dirección>[,<dirección>]`, con `--also-at`, `--also-for`, `--also-offset`, `--also-codec` y `--also-codec-at` (consulte `--help`).
 
 ## Enlace de audio entre PC {#pc-audio-link}
 
@@ -638,7 +638,7 @@ flowchart LR
 Empareje los PC una sola vez con un código, como un dispositivo Bluetooth:
 
 1. En cada PC, active **Configuración > Avanzado > Modo de desarrollador**. Después, abra **Herramientas > Elegir herramientas** y active **Enlace de audio entre PC**.
-2. En el PC con los auriculares, elija **Reproducir el audio de otros PC** en **Herramientas > Enlace de audio entre PC**. Cuando Windows lo pregunte, permita BlueCaster en el Firewall de Windows.
+2. En el PC con los auriculares, elija **Reproducir el audio de otros PC** en **Herramientas > Enlace de audio entre PC**. Cuando Windows lo pregunte, permita KikuLink en el Firewall de Windows.
 3. En ese PC, seleccione **Permitir un PC nuevo** en **PC emparejados**. Aparece un código de 6 dígitos, válido durante 2 minutos.
 4. En el PC emisor, elija **Enviar el audio de este PC** y seleccione **Buscar** en **PC receptores en la red**.
 5. Seleccione **Emparejar** junto al PC receptor, escriba el código y vuelva a seleccionar **Emparejar**. La herramienta muestra **Conectado al PC receptor** cuando empieza a llegar el audio.
@@ -691,7 +691,7 @@ Qué cambia en cada códec:
 
 Cada paso solo cambia el codificador. La conexión se mantiene y el sonido continúa, con un breve corte en cada cambio. ABR está desactivado durante la prueba. Cuando la prueba termina o se detiene, o cuando acaba la transmisión, vuelven los ajustes de la transmisión. La prueba no guarda nada.
 
-Las pérdidas son los contadores del propio BlueCaster: paquetes descartados de la cola de envío, paquetes que el adaptador descartó sin entregar y errores de envío. No miden lo que llegó a sus oídos. **Copiar resultados** copia la tabla como texto para un informe de problemas. El registro contiene la misma tabla.
+Las pérdidas son los contadores del propio KikuLink: paquetes descartados de la cola de envío, paquetes que el adaptador descartó sin entregar y errores de envío. No miden lo que llegó a sus oídos. **Copiar resultados** copia la tabla como texto para un informe de problemas. El registro contiene la misma tabla.
 
 Desde la línea de comandos, `--rate-test <paso>[:<larga>[:<pasos>]]` inicia la prueba a los 2 segundos de transmisión, por ejemplo `--rate-test 20:180:400,530,540`.
 
@@ -759,7 +759,7 @@ Cualquiera que tenga estas claves puede hacerse pasar por el dispositivo. No las
 | **KikuLink** (ventana, bandeja) | ✅ (aún no probado en hardware real) | ✅ | ❌ |
 | `kikulink-core --cli` (línea de comandos) | ✅ (aún no probado en hardware real) | ✅ | Experimental, aún sin versión publicada (consulte [Linux](setup#linux)) |
 | [Compilación desde el código fuente](building) | ✅ (Rust, Visual Studio 2022+) | ✅ (Rust, Visual Studio 2022+) | Solo la línea de comandos (consulte [Compilar en Linux](building#linux)) |
-| `bluecaster_decode` (comprobador del flujo) | ✅ | ✅ | ❌ |
+| `kikulink_decode` (comprobador del flujo) | ✅ | ✅ | ❌ |
 | Prueba de extremo a extremo `tools/emu/run_test.py` | ✅ | ✅ | ❌ |
 | Adaptador virtual `tools/emu/emu_vhci.py` | ❌ | ❌ | ✅ |
 | [Receptor de medición](#receiver) `tools/linux_sink` | ❌ | ❌ | ✅ |

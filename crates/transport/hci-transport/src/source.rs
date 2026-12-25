@@ -11,7 +11,7 @@ use crate::{HciSocketTransport, LinkMethod, TcpH4, UsbSelector, usb_backend};
 #[derive(Debug, Clone)]
 pub enum TransportConfig {
     /// A USB adapter; the selector's `link` says how it is reached (WinUSB
-    /// or BlueCaster's driver)
+    /// or KikuLink's driver)
     Usb(UsbSelector),
     /// H4 over TCP, "host:port" (tools/emu)
     Tcp(String),
@@ -29,7 +29,7 @@ pub enum TransportConfig {
         adapter: String,
         /// The peripherals Windows may connect to, "XX:XX:XX:XX:XX:XX"
         peers: Vec<String>,
-        /// How the adapter is reached: WinUSB or BlueCaster's driver, as
+        /// How the adapter is reached: WinUSB or KikuLink's driver, as
         /// the core picked for it (its firmware loader takes the same link)
         link: LinkMethod,
     },
@@ -50,7 +50,7 @@ impl TransportConfig {
     }
 }
 
-/// The emulator's shared radio (debug builds, bluecaster-core
+/// The emulator's shared radio (debug builds, kikulink-core
 /// --shared-radio-emu): the same broker and virtual controller, without
 /// hardware and without Windows
 #[cfg(debug_assertions)]

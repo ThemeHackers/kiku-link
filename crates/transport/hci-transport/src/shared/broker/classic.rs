@@ -3,7 +3,7 @@
 //! A classic device has one link to the adapter's address and one link key
 //! for it, so a device belongs to this host or to Windows as a whole. This
 //! host's are those it is connected or connecting to, and the audio devices
-//! saved in BlueCaster ([`Classic::devices`]): Windows cannot connect to
+//! saved in KikuLink ([`Classic::devices`]): Windows cannot connect to
 //! them. Windows gets any other device. A device this host pages is this
 //! host's from then on: Windows loses its link to it.
 //!
@@ -122,7 +122,7 @@ fn address(p: &[u8], at: usize) -> Option<Address> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Owner {
     /// This host
-    BlueCaster,
+    KikuLink,
     Windows,
     /// Windows' controller was reset or detached: the link is being ended,
     /// and nobody hears of it
@@ -227,7 +227,7 @@ pub(super) struct Classic {
     links: Vec<Link>,
     /// What Windows waits for; at most one is at the adapter
     air: Vec<Air>,
-    /// BlueCaster's audio devices: never Windows'
+    /// KikuLink's audio devices: never Windows'
     devices: Vec<Address>,
     /// This host pages, accepts or asks the name of this device
     page: Option<Address>,
@@ -279,7 +279,7 @@ impl Classic {
         self.page == Some(addr)
             || self.accept == Some(addr)
             || self.devices.contains(&addr)
-            || self.link_to(addr, Owner::BlueCaster).is_some()
+            || self.link_to(addr, Owner::KikuLink).is_some()
     }
 
     /// Events about this device are Windows'
@@ -375,7 +375,7 @@ impl Broker {
                 Some(addr) => match self.classic_refusal(addr) {
                     Some(status) => {
                         if status == NOT_YOURS {
-                            io.decided("windows page refused: BlueCaster's device");
+                            io.decided("windows page refused: KikuLink's device");
                         }
                         tracing::info!(target: "shared_radio", "Windows classic connection refused with 0x{status:02x}");
                         io.guest(&status_event(op, status));
@@ -579,7 +579,7 @@ impl Broker {
                     // One inquiry at a time. Windows' goes on as this host's
                     self.queue(io, Origin::Internal, cmd(OP_INQUIRY_CANCEL, &[]));
                     self.classic.air[i].sent = None;
-                    io.decided("windows inquiry joins BlueCaster's");
+                    io.decided("windows inquiry joins KikuLink's");
                 }
                 self.inquiry_mode(io, MODE_HOST);
             }
@@ -613,7 +613,7 @@ impl Broker {
         }
         let mut wait = false;
         if let Some(handle) = self.classic.link_to(addr, Owner::Windows) {
-            io.decided("windows link ended: BlueCaster pages the device");
+            io.decided("windows link ended: KikuLink pages the device");
             self.end_link(io, handle);
             wait = true;
         }
@@ -626,7 +626,7 @@ impl Broker {
                 if air.addr == addr && air.op == OP_CREATE_CONNECTION {
                     self.stop(io, i, Stop::Fail(NOT_YOURS));
                 } else if !air.gave_way && air.stop.is_none() {
-                    io.decided("windows operation gives way to BlueCaster's page");
+                    io.decided("windows operation gives way to KikuLink's page");
                     self.stop(io, i, Stop::Again);
                 }
             }
@@ -908,8 +908,8 @@ impl Broker {
         if ended {
             self.classic.links.retain(|l| l.handle != handle);
         }
-        if owner == Owner::BlueCaster {
-            if ended && !self.classic.links.iter().any(|l| l.owner == Owner::BlueCaster) {
+        if owner == Owner::KikuLink {
+            if ended && !self.classic.links.iter().any(|l| l.owner == Owner::KikuLink) {
                 self.classic.stream = Stream::default();
             }
             return false;
@@ -956,7 +956,7 @@ impl Broker {
                 }
             }
             if status == 0 {
-                c.links.push(Link { handle, addr, owner: Owner::BlueCaster });
+                c.links.push(Link { handle, addr, owner: Owner::KikuLink });
                 c.stream = Stream { setup_until: Some((self.clock)() + SETUP), ..Stream::default() };
             }
             return false;

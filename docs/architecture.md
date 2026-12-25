@@ -67,7 +67,7 @@ flowchart TB
 - **The core is not a Windows service.**
   - The core runs as an ordinary process of the signed-in user, because WASAPI loopback captures that user's session audio.
   - A per-session mutex allows only one instance. Starting the core again opens the window.
-  - The exception is the [BlueCaster service](integration#the-service-pipe), a developer-mode prototype for Bluetooth keyboards and mice on the sign-in screen. The service runs the core, and a session agent in the user's session captures and plays the audio.
+  - The exception is the [KikuLink service](integration#the-service-pipe), a developer-mode prototype for Bluetooth keyboards and mice on the sign-in screen. The service runs the core, and a session agent in the user's session captures and plays the audio.
 - **The tray belongs to the core.**
   - The tray icon's right-click menu (open, the first 10 devices, disconnect, exit) opens instantly, without starting the window.
   - A left click opens the flyout or the main window, depending on Settings.
@@ -132,36 +132,36 @@ The USB transport keeps the recovery steps that real adapters needed in v1, so t
 - Times out HCI commands
 - Sends HCI Reset when it closes the adapter, except to a controller still in its bootloader
 
-### BlueCaster's own stack on USB
+### KikuLink's own stack on USB
 
-BlueCaster's own stack (`bt-stack-host`) uses the same USB transport. It is the only stack outside Windows. On Windows, the environment variable `BLUECASTER_STACK=rust` selects this stack for development.
+KikuLink's own stack (`bt-stack-host`) uses the same USB transport. It is the only stack outside Windows. On Windows, the environment variable `KIKULINK_STACK=rust` selects this stack for development.
 
-- **Linux**: The transport takes the adapter over from the kernel's Bluetooth driver through usbfs, and returns the adapter to that driver on close. The headset microphone uses isochronous transfers. BlueCaster's copy of `nusb` adds support for them.
+- **Linux**: The transport takes the adapter over from the kernel's Bluetooth driver through usbfs, and returns the adapter to that driver on close. The headset microphone uses isochronous transfers. KikuLink's copy of `nusb` adds support for them.
 - **Firmware**: `bt-stack` runs the chip loaders of `bt-chips` before it sets up the controller. `realtek_common` covers most Realtek chips (RTL8761B and others). `bt-stack` refuses Realtek chips that have no loader.
 - **Packet order**: Events and ACL data arrive on different USB endpoints, so they can arrive out of order. `bt-engine` holds data for a new link until the event that announces the link arrives.
 - **LE Audio**: `bt-stack-host` also plays LE Audio, Auracast broadcasts and hearing aids (ASHA). This part has run only against the emulator so far. `bt-engine` recognizes received ISO data on the bulk pipe by its stream handle.
 
-### BlueCaster's own stack over the kernel's Bluetooth driver (Linux)
+### KikuLink's own stack over the kernel's Bluetooth driver (Linux)
 
-On this path, the kernel's Bluetooth driver keeps the adapter and loads its firmware. BlueCaster exchanges HCI packets with the controller over a raw HCI socket in user-channel mode, which gives one program exclusive use of the controller.
+On this path, the kernel's Bluetooth driver keeps the adapter and loads its firmware. KikuLink exchanges HCI packets with the controller over a raw HCI socket in user-channel mode, which gives one program exclusive use of the controller.
 
 - **Helper**: Opening the channel requires `CAP_NET_ADMIN`. Only `bluecaster-hci-open` has this capability. The core starts the helper with one end of a socket pair as its standard input. The helper turns the controller off, opens the channel, drops the capability, passes the socket to the core and exits. `hci-open-proto` defines the helper's arguments and its replies to the core.
 - **Firmware**: `bt-stack` skips the chip loaders, so Realtek chips work too.
 - **Packets**: Each read and write carries one whole packet. The socket refuses ACL packets with more than 1023 bytes of data, so `bt-engine` keeps packets within that limit.
 - **Not supported**: Voice links. The kernel accepts the packets but does not send them to the adapter.
-- **Return**: When the socket closes, even after a crash, the kernel gives the controller back to the system, turned off. On a normal exit, BlueCaster resets the controller first. After a crash, connected headphones stay connected until the controller is turned on again.
+- **Return**: When the socket closes, even after a crash, the kernel gives the controller back to the system, turned off. On a normal exit, KikuLink resets the controller first. After a crash, connected headphones stay connected until the controller is turned on again.
 
 `tools/emu/hci_socket_test.py` tests this path with a virtual USB adapter in the kernel. `tools/emu/usb_voice_test.py` uses the same virtual adapter to test voice links over usbfs.
 
 ### Choosing between the two paths (Linux)
 
-`adapter_way` in `bluecaster-core` lists each physical adapter once and decides how to open it. It matches a kernel controller to its USB device by instance ID. A built-in controller that is not on USB can only use the kernel's driver.
+`adapter_way` in `kikulink-core` lists each physical adapter once and decides how to open it. It matches a kernel controller to its USB device by instance ID. A built-in controller that is not on USB can only use the kernel's driver.
 
-- **Automatic**: BlueCaster opens the adapter directly if it has access to the USB device and can bring up the chip. Otherwise, it uses the kernel's driver.
+- **Automatic**: KikuLink opens the adapter directly if it has access to the USB device and can bring up the chip. Otherwise, it uses the kernel's driver.
 - **Forced**: The setting `adapter_way` (`direct` or `system`) or the option `--adapter-way` selects one path. `--hci-socket hci0` skips this choice and opens that controller through the kernel's driver.
 - **Neither path works**: The adapter list shows the reason, and starting a stream fails with the same message.
-- **Replug**: BlueCaster chooses again whenever the stack starts. It remembers the adapter by instance ID, because the kernel may give the controller a different number.
-- **Failed firmware download**: BlueCaster checks for the firmware files before it chooses a path. If the download then fails, BlueCaster does not switch to the other path.
+- **Replug**: KikuLink chooses again whenever the stack starts. It remembers the adapter by instance ID, because the kernel may give the controller a different number.
+- **Failed firmware download**: KikuLink checks for the firmware files before it chooses a path. If the download then fails, KikuLink does not switch to the other path.
 
 ## Crate Structure
 
@@ -276,7 +276,7 @@ Every other crate takes what it needs from the operating system through a hook o
 | `crates/app` | `ui-host` | The window process's non-UI work: the connection to the core, in-app updates (signatures checked with `minisign-verify`), the service add-on, single-instance handling and the log. Off Windows, only the connection, single-instance handling and the log work |
 | `crates/vendored` | `nusb`, `gpui-pre-windows`, `accesskit-windows` | Third-party crates with KikuLink's changes, used in place of their crates.io versions |
 | `app/src` | `kikulink-core-exe` (`app/src/core`) | `kikulink-core.exe`: core, tray (`tray-icon` on a `tao` event loop), IPC server, `--cli` |
-| `app/src` | `bluecaster-ui` (`app/src/ui`) | `bluecaster.exe`: the screens, controls and theme, built on GPUI (`gpui-kit`), and the tray flyout window. The window also builds on macOS, without the flyout; `os/windows` and `os/portable` hold the code that differs |
+| `app/src` | `kikulink-ui` (`app/src/ui`) | `kikulink.exe`: the screens, controls and theme, built on GPUI (`gpui-kit`), and the tray flyout window. The window also builds on macOS, without the flyout; `os/windows` and `os/portable` hold the code that differs |
 | `app/src` | `kikulink-driver` (`app/src/driver`) | `kikulink-driver.exe`: the elevated helper |
 | `app/src` | `bluecaster-hci-open` (`app/src/hci-open`) | The Linux helper that takes over a controller from the kernel's Bluetooth driver for the core |
 
@@ -353,7 +353,7 @@ stateDiagram-v2
 | Lost link: headphones that were turned off and connected again | Up to 3 |
 | Lost link after a stack restart (after sleep, or after an adapter stopped working) | Up to 10 |
 
-BlueCaster does not try to reach headphones that were turned off or switched to another device, because that could take the headphones away from a phone. Instead, BlueCaster waits for the headphones to reconnect.
+KikuLink does not try to reach headphones that were turned off or switched to another device, because that could take the headphones away from a phone. Instead, KikuLink waits for the headphones to reconnect.
 
 When the PC goes to sleep, the core stops BTstack without counting the lost link as a failure. The core reconnects after the PC resumes.
 
@@ -486,7 +486,7 @@ On Windows, `audio-capture` uses the Windows Audio Session API:
 - **Application mode**: waits for the application to start, and resumes capturing it after a restart
 - **On Linux** (`src/linux/`), captures through PipeWire (`pipewire` crate), without a single-application source.
   - System loopback records the default output device and follows when the default changes.
-  - The virtual device is BlueCaster's own virtual audio device (speaker only). The device is the capture stream itself, so it exists only during a capture and needs no driver. The [Windows driver](virtual-audio-driver-dev) for the same purpose is in development.
+  - The virtual device is KikuLink's own virtual audio device (speaker only). The device is the capture stream itself, so it exists only during a capture and needs no driver. The [Windows driver](virtual-audio-driver-dev) for the same purpose is in development.
   - PipeWire converts the sound to the requested rate, and delivers float32 on its real-time thread.
 - **App volume** (`audio-devices`): sets an app's volume and mute on the default output, as Windows' volume mixer does.
   - A session's volume applies to loopback capture.
@@ -520,7 +520,7 @@ These modules and Huawei's run only for a codec chosen in the profile, never for
 |:-------|:----------|:---------------------|
 | **Huawei / Honor** | A profile asks for LDAC and the earbuds do not list it | Turns on the earbuds' "sound quality first" mode and connects again. If LDAC still does not appear, the module turns the mode off again on earbuds that had it off |
 | **OPPO** | LHDC V5 streams (chosen or by Auto) | Asks the earbuds for Hi-Res once and reconnects once to read what they then list. The result is recorded with the device's codecs (`device_codecs.json`) until `device.forget_codecs` clears it. If Hi-Res brings nothing, the module turns it off again on earbuds that had it off |
-| **vivo / iQOO** | Before the [LE Audio check](#le-audio-check), when the adapter can stream LE Audio. vivo's own service counts even when the Device ID names another maker (the TWS 5 Pro's names its chip maker, Bestechnic) | Turns on game mode, because the earbuds offer LE Audio only with it. If the check finds no LE Audio, the module turns game mode off again on earbuds that had it off. If the earbuds use LE Audio in BlueCaster, the module keeps game mode on |
+| **vivo / iQOO** | Before the [LE Audio check](#le-audio-check), when the adapter can stream LE Audio. vivo's own service counts even when the Device ID names another maker (the TWS 5 Pro's names its chip maker, Bestechnic) | Turns on game mode, because the earbuds offer LE Audio only with it. If the check finds no LE Audio, the module turns game mode off again on earbuds that had it off. If the earbuds use LE Audio in KikuLink, the module keeps game mode on |
 | **Sony** | A profile asks for LDAC and the headphones do not list it | Sets the connection mode to sound quality priority and connects again, for up to 15 s, as headphones may restart for the change. If LDAC still does not appear, the module sets the earlier mode back |
 | **Nothing / CMF** | A profile asks for LDAC or LHDC V5 and the earbuds do not list it | Sets the hi-res codec setting to that codec and connects again, for up to 15 s, as the earbuds may restart for the change. Models known to lack the codec are left alone. If the codec still does not appear, the module sets the earlier value back |
 | **Soundcore** | A profile asks for LDAC and the earbuds do not list it | Turns on the earbuds' LDAC setting and reconnects, like the Sony module. If LDAC still does not appear, the module turns the setting off again. The last digits of the service UUID differ per model, so the module matches only the UUID prefix and opens the UUID listed in the earbuds' SDP records |
@@ -541,9 +541,9 @@ Newer modules plug into one generic step instead of code of their own in the str
 
 #### LE Audio check for classic devices (`le_gatt_check`) {#le-audio-check}
 
-Some earbuds support LE Audio but do not advertise it. If a classic device's pairing also gave BlueCaster LE keys, BlueCaster looks for LE Audio before the first stream starts:
+Some earbuds support LE Audio but do not advertise it. If a classic device's pairing also gave KikuLink LE keys, KikuLink looks for LE Audio before the first stream starts:
 
-- BlueCaster connects over LE and reads the GATT services. A device that lists PACS and ASCS gets an LE Audio side, saved with the classic one as one device.
+- KikuLink connects over LE and reads the GATT services. A device that lists PACS and ASCS gets an LE Audio side, saved with the classic one as one device.
 - The result is recorded in `device_codecs.json`, so the check runs only once per pairing. A failed check is repeated on later connections, up to 3 times in all.
 
 When the chosen codec falls back and the Device ID or the maker's own service names a maker whose app may hide that codec (`vendor::APP_HINTS`), Home shows which app to check while that stream plays. On other pages, the codec's warning mark names the app. The hint needs no vendor protocol and works for every user.

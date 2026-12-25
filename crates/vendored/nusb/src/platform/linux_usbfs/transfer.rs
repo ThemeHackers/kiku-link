@@ -32,7 +32,7 @@ use super::{
 /// `iso_packet_desc` array.
 pub struct TransferData {
     urb: *mut Urb,
-    /// BlueCaster patch: how many `IsoPacketDesc` were allocated after the
+    /// KikuLink patch: how many `IsoPacketDesc` were allocated after the
     /// URB
     iso_capacity: usize,
     capacity: u32,

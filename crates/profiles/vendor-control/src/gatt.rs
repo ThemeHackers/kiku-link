@@ -32,8 +32,8 @@ use link_api::{
 };
 
 /// Log target: this module's path in the core, where it was before (the
-/// core's verbose logging covers bluecaster_core targets)
-const LOG_TARGET: &str = "bluecaster_core::vendor::gatt";
+/// core's verbose logging covers kikulink_core targets)
+const LOG_TARGET: &str = "kikulink_core::vendor::gatt";
 
 /// A maker's GATT control service: its 16-bit UUID and those of its command
 /// and answer characteristics. A device whose firmware gives them in a

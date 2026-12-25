@@ -3,7 +3,7 @@ import type { DriverCounts } from "./DriverCounts";
 import type { DriverReads } from "./DriverReads";
 
 /**
- * What BlueCaster driver tells of itself and its work since the adapter was
+ * What KikuLink driver tells of itself and its work since the adapter was
  * opened (LinkSample.driver, developer mode)
  */
 export type DriverFacts = { 

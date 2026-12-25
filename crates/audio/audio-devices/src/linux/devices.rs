@@ -1,6 +1,6 @@
 //! The device functions on Linux, through PipeWire ([`crate::watch`]).
 //!
-//! The output list also has BlueCaster's own device ([`OWN_DEVICE`]). It only
+//! The output list also has KikuLink's own device ([`OWN_DEVICE`]). It only
 //! exists while a capture of it runs (audio-capture creates it), but it can be
 //! chosen, and made the default device, at any time.
 //!
@@ -12,13 +12,13 @@ pub use crate::volume::EndpointVolume;
 use crate::watch::{self, Devices, Entry, Side};
 use crate::{CaptureError, DeviceInfo, EndpointRole, MixFormat};
 
-/// The ID of BlueCaster's own output device: what plays to it is captured
+/// The ID of KikuLink's own output device: what plays to it is captured
 /// and not heard
-pub const OWN_DEVICE: &str = "bluecaster";
+pub const OWN_DEVICE: &str = "kikulink";
 /// The name the system shows for it
-pub const OWN_DEVICE_NAME: &str = "BlueCaster";
+pub const OWN_DEVICE_NAME: &str = "KikuLink";
 
-/// What BlueCaster replaced when it made [`OWN_DEVICE`] the default device
+/// What KikuLink replaced when it made [`OWN_DEVICE`] the default device
 struct Replaced {
     /// The default device before
     was: Option<String>,
@@ -68,7 +68,7 @@ fn node(e: &Entry, devices: &Devices) -> CaptureNode {
     CaptureNode { channels: e.channels, mask: e.mask, least_quantum: devices.least_quantum() }
 }
 
-/// Output devices, BlueCaster's own last
+/// Output devices, KikuLink's own last
 pub fn render_devices() -> Result<Vec<DeviceInfo>, CaptureError> {
     let devices = watch::devices()?;
     let mut out = listed(&devices, Side::Output);
@@ -88,7 +88,7 @@ pub fn default_render_device() -> Option<String> {
     watch::devices().ok()?.default_of(Side::Output).map(str::to_owned)
 }
 
-/// Make `id` the default output device. BlueCaster's own takes over once it
+/// Make `id` the default output device. KikuLink's own takes over once it
 /// exists.
 pub fn set_default_render_device(id: &str) -> Result<(), CaptureError> {
     let devices = watch::devices()?;
@@ -157,7 +157,7 @@ pub fn mix_rate(device_id: Option<&str>) -> Option<u32> {
 
 /// [`MixFormat`] of an output device (None = the default one); None if it
 /// cannot be read. PipeWire mixes every device at one rate, in 32-bit float.
-/// BlueCaster's own device takes the rate of its capture, so it has none.
+/// KikuLink's own device takes the rate of its capture, so it has none.
 pub fn mix_format(device_id: Option<&str>) -> Option<MixFormat> {
     let devices = watch::devices().ok()?;
     let entry = devices.find(Side::Output, device_id.or_else(|| devices.default_of(Side::Output))?)?;

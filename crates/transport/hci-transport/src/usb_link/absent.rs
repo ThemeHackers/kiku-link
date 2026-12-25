@@ -53,10 +53,10 @@ macro_rules! absent_link {
 }
 
 absent_link!(
-    /// BlueCaster's own driver, which exists on Windows only
+    /// KikuLink's own driver, which exists on Windows only
     NoDriverLink,
     LinkMethod::Driver,
-    "BlueCaster driver"
+    "KikuLink driver"
 );
 
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]

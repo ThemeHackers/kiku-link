@@ -27,7 +27,7 @@ use tracing_subscriber::util::SubscriberInitExt;
 
 use crate::system;
 
-/// The settings folder's layout, shared with the core (bluecaster_core::paths,
+/// The settings folder's layout, shared with the core (kikulink_core::paths,
 /// compiled here as well: this process does not link the core's crate)
 #[path = "../../core/src/paths.rs"]
 #[allow(dead_code)]
@@ -142,10 +142,10 @@ pub fn init() -> Option<WorkerGuard> {
 }
 
 /// The filter: `base`, KikuLink's own modules at `verbose` when set (the
-/// window's crates, bluecaster*, this one and the screens' rules)
+/// window's crates, kikulink*, this one and the screens' rules)
 fn filter_for(base: &str, verbose: Option<&str>) -> tracing_subscriber::EnvFilter {
     let directives = match verbose {
-        Some(l) => format!("{base},bluecaster={l},ui_host={l},ui_model={l},win_sys={l}"),
+        Some(l) => format!("{base},kikulink={l},ui_host={l},ui_model={l},win_sys={l}"),
         None => base.to_string(),
     };
     tracing_subscriber::EnvFilter::try_new(directives).unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info"))
@@ -328,7 +328,7 @@ mod tests {
     fn verbose_turns_up_the_windows_own_modules() {
         // Parses (an invalid directive would fall back to plain "info")
         let f = filter_for("warn", Some("debug")).to_string();
-        assert!(f.contains("ui_host=debug") && f.contains("bluecaster=debug"), "{f}");
+        assert!(f.contains("ui_host=debug") && f.contains("kikulink=debug"), "{f}");
         assert_eq!(filter_for("warn", None).to_string(), "warn");
     }
 }

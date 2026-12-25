@@ -120,7 +120,7 @@ flowchart TD
     s1["默认设备"]
     s2["虚拟设备"]
     s3["应用程序"]
-    s1 & s2 & s3 --> app["BlueCaster：捕获声音并编码<br>（LDAC、LHDC V5、aptX 等）"]
+    s1 & s2 & s3 --> app["KikuLink：捕获声音并编码<br>（LDAC、LHDC V5、aptX 等）"]
     app -->|WinUSB| ad["USB 蓝牙适配器"]
     ad -. Bluetooth .-> hp["耳机"]
 ```

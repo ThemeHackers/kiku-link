@@ -271,7 +271,7 @@ pub(crate) fn sbc_configure(kind: CodecKind, offer: &Offer, setup: &Setup) -> Re
 // FastStream (PipeWire a2dp-codec-caps.h, a2dp_faststream_t): 8 bytes, byte
 // 6 direction (0x01 sink = music to the headset, 0x02 source = voice back),
 // byte 7 low nibble the sink rates (0x02 44.1k, 0x01 48k), high nibble the
-// source rate (0x2 16k). BlueCaster offers and configures the sink direction
+// source rate (0x2 16k). KikuLink offers and configures the sink direction
 // only.
 const FASTSTREAM_INFO_LEN: usize = 8;
 const FASTSTREAM_DIRECTION_SINK: u8 = 0x01;

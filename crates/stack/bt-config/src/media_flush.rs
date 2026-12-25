@@ -12,12 +12,12 @@ use std::sync::atomic::{AtomicU16, Ordering};
 pub const MEDIA_FLUSH_MS: u16 = 100;
 
 /// [`MEDIA_FLUSH_MS`], or the environment variable
-/// BLUECASTER_MEDIA_FLUSH_MS (ms, up to 1279; 0 turns media flush off, read
+/// KIKULINK_MEDIA_FLUSH_MS (ms, up to 1279; 0 turns media flush off, read
 /// once)
 pub fn chosen_media_flush_ms() -> u16 {
     static MS: OnceLock<u16> = OnceLock::new();
     *MS.get_or_init(|| {
-        std::env::var("BLUECASTER_MEDIA_FLUSH_MS")
+        std::env::var("KIKULINK_MEDIA_FLUSH_MS")
             .ok()
             .and_then(|v| v.trim().parse::<u16>().ok())
             .map_or(MEDIA_FLUSH_MS, |ms| ms.min(1279))

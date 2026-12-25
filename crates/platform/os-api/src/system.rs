@@ -12,7 +12,7 @@ pub trait System: Send + Sync {
     fn reg_key_exists(&self, hive: Hive, key: &str) -> bool;
     /// Whether a text value is there (never its content)
     fn reg_string(&self, hive: Hive, key: &str, name: &str) -> RegValue<()>;
-    /// The program names ("bluecaster.exe") of the running processes; empty
+    /// The program names ("kikulink.exe") of the running processes; empty
     /// if Windows would not list them
     fn running_programs(&self) -> Vec<String>;
     /// The products registered with Windows Security (antivirus, firewall,

@@ -1,5 +1,5 @@
-//! The debug peer against BlueCaster, and two debug peers against each other
-//! (docs/debug-peer.md). Most cases need a debug build of `bluecaster-core`.
+//! The debug peer against KikuLink, and two debug peers against each other
+//! (docs/debug-peer.md). Most cases need a debug build of `kikulink-core`.
 
 use super::{Needs, Suite, needs_windows};
 use crate::case::{Case, Steps};

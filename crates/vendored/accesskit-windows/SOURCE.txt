@@ -1,4 +1,4 @@
-accesskit_windows 0.34.0, vendored for BlueCaster
+accesskit_windows 0.34.0, vendored for KikuLink
 =================================================
 
 Source: the crates.io package accesskit_windows 0.34.0
@@ -19,7 +19,7 @@ Copied: src/, examples/, Cargo.toml (the normalized one of the package),
 Cargo.toml.orig, README.md. Left out: CHANGELOG.md, Cargo.lock,
 .cargo_vcs_info.json, .cargo-ok.
 
-Changed (the only change, marked "BlueCaster, #954"):
+Changed (the only change, marked "KikuLink, #954"):
 - src/util.rs: catch_panic() runs a closure and turns a panic in it into
   E_FAIL; is_catching_panic() tells a panic hook that the panic is caught.
   The providers' COM methods are extern "system" functions, which cannot

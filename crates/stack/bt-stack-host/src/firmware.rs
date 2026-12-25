@@ -121,7 +121,7 @@ mod tests {
             let f = LoadFailure { vendor: "Realtek", error, missing, step };
             (failed(&f, None), firmware_failure())
         };
-        let unknown = LoadError::Unsupported("a Realtek chip BlueCaster does not know");
+        let unknown = LoadError::Unsupported("a Realtek chip KikuLink does not know");
         assert_eq!(failure(unknown, &[], "version"), (InitFailure::NotSupported, None));
         let files = ["rtl8822b_fw.bin", "rtl8822b_config.bin"];
         let (init, why) = failure(LoadError::MissingFile(files[0].into()), &files, "version");

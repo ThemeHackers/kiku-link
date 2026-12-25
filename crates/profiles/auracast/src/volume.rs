@@ -9,9 +9,9 @@ use std::sync::atomic::{AtomicU8, Ordering};
 
 use pipeline::gain::GainHandle;
 
-/// The log target this code had in bluecaster-core's broadcast_volume.rs,
+/// The log target this code had in kikulink-core's broadcast_volume.rs,
 /// which log filters match on
-const LOG_TARGET: &str = "bluecaster_core::broadcast_volume";
+const LOG_TARGET: &str = "kikulink_core::broadcast_volume";
 
 /// Full volume
 pub const MAX_LEVEL: u8 = 127;

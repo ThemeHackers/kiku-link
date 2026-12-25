@@ -84,7 +84,7 @@ Bir Bluetooth bağlantısı en iyi durumda 1 Mbps'nin biraz üzerinde veri taş�
 - Ses kesintileri **SBC veya AAC** ile de sürüyorsa neden bit hızı değildir.
 - Kulaklığı bir telefonla eşleştirin ve aynı yerde aynı codec'i ve bit hızını deneyin. Ses orada da kesiliyorsa sınır kulaklık tarafındadır.
 
-### 6. KikuLink'ı güncelleştirin {#6-update-bluecaster}
+### 6. KikuLink'ı güncelleştirin {#6-update-kikulink}
 
 Radyo sorunu gibi görünen birkaç takılma aslında uygulama hatasıydı ve geçerli sürümde düzeltildi ([Güncelleştirmeler](usage#updates)).
 

@@ -18,7 +18,7 @@ nav_order: 2
 
 ## 窗口
 
-从“开始”菜单启动 **BlueCaster**，或运行 `bluecaster.exe`。
+从“开始”菜单启动 **KikuLink**，或运行 `kikulink.exe`。
 
 开发者模式下还有更多页面（请参阅[高级功能与开发者模式](advanced)）。
 
@@ -210,8 +210,8 @@ config:
     rankSpacing: 30
 ---
 flowchart LR
-    apps["应用"] --> hifi["Hi-Fi Cable"] --> bc1["BlueCaster"] --> hp["耳机"]
-    mic["耳机<br>麦克风"] --> bc2["BlueCaster"] --> vb["VB-CABLE"] --> rec["使用麦克风<br>的应用"]
+    apps["应用"] --> hifi["Hi-Fi Cable"] --> bc1["KikuLink"] --> hp["耳机"]
+    mic["耳机<br>麦克风"] --> bc2["KikuLink"] --> vb["VB-CABLE"] --> rec["使用麦克风<br>的应用"]
 ```
 
 - 之后安装线缆时，KikuLink 会重新设置它自动配置过的设备。你自己选择的输出源或麦克风保持不变。
@@ -611,7 +611,7 @@ flowchart TD
     apps["应用"] --> own["音效应用自身的<br>虚拟设备"]
     own --> fx["音效应用"]
     fx --> out["音效应用的<br>输出设备"]
-    own -.->|"虚拟设备：<br>音效处理之前"| bc["BlueCaster"]
+    own -.->|"虚拟设备：<br>音效处理之前"| bc["KikuLink"]
     fx -.->|"应用程序：<br>音效处理之后<br>（推荐）"| bc
     out -.->|"虚拟设备：<br>音效处理之后"| bc
     bc --> hp["蓝牙耳机"]

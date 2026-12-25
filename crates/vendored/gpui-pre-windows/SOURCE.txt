@@ -1,4 +1,4 @@
-gpui-pre-windows 0.3.14, vendored for BlueCaster
+gpui-pre-windows 0.3.14, vendored for KikuLink
 ================================================
 
 Source: the crates.io package gpui-pre-windows 0.3.14
@@ -14,7 +14,7 @@ Copied: src/, build.rs, Cargo.toml (the normalized one of the package),
 LICENSE-APACHE. Left out: Cargo.toml.orig (ignored by .gitignore), Cargo.lock,
 .cargo-ok.
 
-Changed (the only change, marked "Changed for BlueCaster" in the source):
+Changed (the only change, marked "Changed for KikuLink" in the source):
 - src/events.rs, handle_size_msg: also resizes the renderer on the WM_SIZE that
   restores a minimized window. The package skipped that resize and assumed the
   size was unchanged. But a display or DPI change while the window is

@@ -386,7 +386,7 @@ fn repair_sbc_checksum(p: &mut [u8], head: usize) {
 /// AddressSanitizer sees a read past its end.
 #[test]
 fn damaged_packets_do_not_harm_the_decoders() {
-    let rounds = std::env::var("BLUECASTER_DAMAGE_ROUNDS").ok().and_then(|v| v.parse().ok()).unwrap_or(150);
+    let rounds = std::env::var("KIKULINK_DAMAGE_ROUNDS").ok().and_then(|v| v.parse().ok()).unwrap_or(150);
     let mut noise = Noise(0x9E37_79B9_7F4A_7C15);
     for (format, good) in good_streams() {
         let (clean, stats) = decode_all(&format, &good);

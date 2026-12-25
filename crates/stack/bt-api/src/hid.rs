@@ -47,7 +47,7 @@ impl Passkey {
         Passkey(value % 1_000_000)
     }
 
-    /// A fresh one (legacy pairing's PIN, which BlueCaster chooses)
+    /// A fresh one (legacy pairing's PIN, which KikuLink chooses)
     pub fn random() -> Passkey {
         use std::hash::{BuildHasher, Hasher};
         let mut h = std::collections::hash_map::RandomState::new().build_hasher();

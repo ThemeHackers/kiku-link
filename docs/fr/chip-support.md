@@ -24,16 +24,16 @@ Pour une autre puce MediaTek, partez du chargeur des MT79xx dans `crates/transpo
 
 ### Puces Realtek sous Linux {#realtek-chips-on-linux}
 
-Sous Linux, BlueCaster charge le firmware Realtek avec un autre chargeur (`realtek_common` dans `bt-chips`). Ce chargeur n'a pas encore été testé sur un vrai adaptateur.
+Sous Linux, KikuLink charge le firmware Realtek avec un autre chargeur (`realtek_common` dans `bt-chips`). Ce chargeur n'a pas encore été testé sur un vrai adaptateur.
 
 | | Puces Realtek |
 |:--|:--|
 | Avec chargeur | RTL8723B, RTL8723D, RTL8761A, RTL8761B, RTL8821A, RTL8821C, RTL8822B, RTL8822C, RTL8851B, RTL8852A, RTL8852B, RTL8852BT, RTL8852C, RTL8922A |
 | Pas encore de chargeur | RTL8723A, RTL8723F, RTL8725A, RTL8821D, RTL8822E, RTL8851A, RTL8922D |
 
-La plupart des distributions fournissent les fichiers de firmware dans `/lib/firmware/rtl_bt`. Si ce n'est pas le cas de la vôtre, copiez les fichiers du dossier `rtl_bt/` de linux-firmware dans `~/.config/bluecaster/firmware`. Le TP-Link UB500 a besoin de `rtl8761bu_fw.bin` et de `rtl8761bu_config.bin`.
+La plupart des distributions fournissent les fichiers de firmware dans `/lib/firmware/rtl_bt`. Si ce n'est pas le cas de la vôtre, copiez les fichiers du dossier `rtl_bt/` de linux-firmware dans `~/.config/kikulink/firmware`. Le TP-Link UB500 a besoin de `rtl8761bu_fw.bin` et de `rtl8761bu_config.bin`.
 
-Si le nom d'un fichier se termine par `.zst` ou `.xz`, décompressez ce fichier dans `~/.config/bluecaster/firmware`.
+Si le nom d'un fichier se termine par `.zst` ou `.xz`, décompressez ce fichier dans `~/.config/kikulink/firmware`.
 
 ### Ajouter un chargeur {#adding-a-loader}
 
@@ -57,7 +57,7 @@ La [note pour les développeurs](../chip-bringup-dev) décrit la conception qui 
 - KikuLink 3.0 ou ultérieur (les étapes ci-dessous ne demandent que l'application)
 - Pour écrire le chargeur : un environnement de compilation comme décrit dans [Compilation](building), et [USBPcap](https://desowin.org/usbpcap/) avec [Wireshark](https://www.wireshark.org/) pour enregistrer ce que fait le pilote de Windows
 
-## Étape 1 : confier l'adaptateur à KikuLink {#step-1-give-the-adapter-to-bluecaster}
+## Étape 1 : confier l'adaptateur à KikuLink {#step-1-give-the-adapter-to-kikulink}
 
 1. **Paramètres > Avancé > Mode développeur** : activé
 2. **Adaptateur** : sur la carte de l'adaptateur, cliquez sur **Remplacer par le pilote WinUSB** (Windows demande l'autorisation de l'administrateur). Pour une puce que KikuLink ne sait pas encore utiliser, ce bouton n'est actif qu'en mode développeur.
@@ -69,7 +69,7 @@ Tant que l'adaptateur utilise WinUSB, le Bluetooth de Windows ne peut pas s'en s
 ## Étape 2 : lire ce que dit la puce (sonde de la puce) {#step-2-read-what-the-chip-says-chip-probe}
 
 1. Dans la section **Firmware** de la carte de l'adaptateur, cliquez sur **Lire les infos de la puce**. La pile Bluetooth s'arrête un instant pendant la sonde.
-2. L'Explorateur affiche le rapport : `probe-<date>_<time>.json` dans `logs\probe\`, dans le dossier des paramètres (`%APPDATA%\BlueCaster`). Les 10 rapports les plus récents sont conservés.
+2. L'Explorateur affiche le rapport : `probe-<date>_<time>.json` dans `logs\probe\`, dans le dossier des paramètres (`%APPDATA%\KikuLink`). Les 10 rapports les plus récents sont conservés.
 
 ### Ce que lit la sonde {#what-the-probe-reads}
 
@@ -342,7 +342,7 @@ cargo test -p bt-chips
 
 ## Étape 6 : l'intégrer à l'application {#step-6-hook-it-into-the-app}
 
-Voici les fichiers à modifier, pour d'autres puces d'un fabricant que BlueCaster connaît déjà (MediaTek, Qualcomm) ou pour un nouveau fabricant.
+Voici les fichiers à modifier, pour d'autres puces d'un fabricant que KikuLink connaît déjà (MediaTek, Qualcomm) ou pour un nouveau fabricant.
 
 - Pour un nouveau fabricant, le compilateur signale les `match` qui ont besoin de sa variante.
 - Pour tout le reste, seule cette liste vous guide.
@@ -450,7 +450,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 python tools/check_lang.py
 ```
 
-`pwsh ./build.ps1 -Test` compile BlueCaster et lance toutes ces vérifications.
+`pwsh ./build.ps1 -Test` compile KikuLink et lance toutes ces vérifications.
 
 - Clippy vérifie aussi les noms : une variante de `State` appelée `PatchState` échoue sur `enum_variant_names` ; appelez-la `Patch`.
 - `check_lang.py` peut signaler des « long hints left » qui existaient avant votre modification. Seules les erreurs et les clés manquantes sont à corriger de votre côté.

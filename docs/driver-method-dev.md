@@ -186,8 +186,8 @@ second, on both methods. The adapter list in the window updates by itself.
 
 - **Source.** Windows notifies the core through `CM_Register_Notification`,
   which needs no window and works in a service. The core watches three
-  device interface classes: every USB device, adapters BlueCaster bound to
-  WinUSB, and adapters on BlueCaster driver.
+  device interface classes: every USB device, adapters KikuLink bound to
+  WinUSB, and adapters on KikuLink driver.
 - **One check per plug.** One plug sends several notifications. The core
   waits until none has come for 0.3 s (1 s at most), then checks once.
   Checks are at least 1 s apart. Other USB devices are ignored.
@@ -212,7 +212,7 @@ installs one. It appears in the list after a refresh.
 ## Replug recovery
 
 Some failures need the adapter to be unplugged and plugged in again. For an
-adapter on BlueCaster driver, the app can reset the USB port instead, which
+adapter on KikuLink driver, the app can reset the USB port instead, which
 Windows handles as a replug. The reset needs no administrator rights and no
 signed-in user, so it also works in the service. The rules are in
 `crates/app/core/src/port_cycle.rs`.
@@ -313,7 +313,7 @@ rights:
 
 - **Installed**: the driver date and version Windows keeps for the device
   (`DEVPKEY_Device_DriverDate`, `DEVPKEY_Device_DriverVersion`).
-- **Shipped**: `DriverVer` in `driver\bluecasterusb.inf` beside the app.
+- **Shipped**: `DriverVer` in `driver\kikulinkusb.inf` beside the app.
 
 `driver_info::version` holds the rules. The date counts first, then the
 version, which is how Windows ranks two packages.
@@ -322,10 +322,10 @@ version, which is how Windows ranks two packages.
 |---|---|
 | Older than the shipped package | The adapter's card says so (`AdapterIssue::OwnDriverOutdated`, `error.driver_outdated`) and offers **Update driver**. The adapter keeps working if the handshake accepts the driver. If the handshake refuses it, the failed start shows the same message and button |
 | Same | Nothing |
-| Newer | Nothing, as long as the handshake accepts the driver. Otherwise `error.own_driver_version`. BlueCaster never installs an older driver over a newer one; to go back, restore the original driver and assign BlueCaster driver again |
+| Newer | Nothing, as long as the handshake accepts the driver. Otherwise `error.own_driver_version`. KikuLink never installs an older driver over a newer one; to go back, restore the original driver and assign KikuLink driver again |
 | Either version unknown | Nothing |
 
-**Update driver** runs `bluecaster-driver.exe update <instance-id>`
+**Update driver** runs `kikulink-driver.exe update <instance-id>`
 elevated. The helper checks the versions again, installs the shipped
 package on that adapter, and removes the package it replaced from the
 driver store. The adapter's record of its original driver does not change.
@@ -333,11 +333,11 @@ driver store. The adapter's record of its original driver does not change.
 A replaced package stays in the driver store while another adapter still
 has it, even an unplugged one, because that adapter would have no driver
 when it is plugged in again. Updating that adapter removes the package.
-So does the next restore of any adapter from BlueCaster driver, unless a
+So does the next restore of any adapter from KikuLink driver, unless a
 plugged-in adapter still uses the package. The uninstaller restores
 adapters the same way.
 
-Two adapters on BlueCaster driver share one loaded driver file. After an
+Two adapters on KikuLink driver share one loaded driver file. After an
 update of one of them, Windows may keep running the old file until both
 have been updated or replugged. This has not been tested.
 
@@ -373,7 +373,7 @@ What the driver method adds over WinUSB to keep delay low:
 
 The same numbers are in the app while the adapter is open:
 
-- **Diagnostics > Link Quality** has a **BlueCaster driver** card with the
+- **Diagnostics > Link Quality** has a **KikuLink driver** card with the
   driver's version and protocol, how late event and ACL reads were picked
   up, and the driver's counters. Everything counts from when the adapter was
   opened. The card is there without a stream too.

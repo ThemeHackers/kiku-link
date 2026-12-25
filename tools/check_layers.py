@@ -71,9 +71,9 @@ OS_CRATES = {
     # The helper that opens a controller of the system's driver (Linux)
     "bluecaster-hci-open",
     # The programs; ui-host is the window's process without its window
-    "bluecaster-core-exe",
-    "bluecaster-driver",
-    "bluecaster-ui",
+    "kikulink-core-exe",
+    "kikulink-driver",
+    "kikulink-ui",
     "ui-host",
 }
 

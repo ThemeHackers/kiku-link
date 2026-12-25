@@ -154,7 +154,7 @@ impl Loader {
             return self.finish(Ok(Outcome::AlreadyRunning));
         }
         if dropped {
-            return self.finish(Err(LoadError::Unsupported("a Realtek chip BlueCaster does not know")));
+            return self.finish(Err(LoadError::Unsupported("a Realtek chip KikuLink does not know")));
         }
         tracing::debug!(target: LOG_TARGET, "realtek: not a ROM code known here: what runs is dropped once");
         self.state = State::Drop;

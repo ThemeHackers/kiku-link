@@ -1,5 +1,5 @@
 {
-  "description": "The PC sends the keyboard lights Num Lock and Scroll Lock (bluecaster-core --hid-leds 5), then gets some input",
+  "description": "The PC sends the keyboard lights Num Lock and Scroll Lock (kikulink-core --hid-leds 5), then gets some input",
   "steps": [
     {"do": "start_role", "role": "hid"},
     {"do": "connect", "connect_timeout": 30},

@@ -106,24 +106,24 @@ pub fn user_config_location() -> Option<PathBuf> {
         .or_else(default_config_location)
 }
 
-/// The folder when no variable names another: `%APPDATA%\BlueCaster`
+/// The folder when no variable names another: `%APPDATA%\KikuLink`
 #[cfg(windows)]
 fn default_config_location() -> Option<PathBuf> {
     std::env::var_os("APPDATA").map(|a| PathBuf::from(a).join(FOLDER_NAME))
 }
 
 /// The folder when no variable names another: `~/Library/Application
-/// Support/BlueCaster`
+/// Support/KikuLink`
 #[cfg(target_os = "macos")]
 fn default_config_location() -> Option<PathBuf> {
     Some(home()?.join("Library").join("Application Support").join(FOLDER_NAME))
 }
 
-/// The folder when no variable names another: `$XDG_CONFIG_HOME/bluecaster`,
-/// else `~/.config/bluecaster`
+/// The folder when no variable names another: `$XDG_CONFIG_HOME/kikulink`,
+/// else `~/.config/kikulink`
 #[cfg(not(any(windows, target_os = "macos")))]
 fn default_config_location() -> Option<PathBuf> {
-    xdg_config_home(std::env::var_os("XDG_CONFIG_HOME"), home()).map(|d| d.join("bluecaster"))
+    xdg_config_home(std::env::var_os("XDG_CONFIG_HOME"), home()).map(|d| d.join("kikulink"))
 }
 
 /// The base folder of the user's settings by the XDG rules: `var` counts only

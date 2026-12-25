@@ -72,7 +72,7 @@ impl Debounce {
     }
 }
 
-/// The notifications that are an adapter's: of a driver BlueCaster bound it
+/// The notifications that are an adapter's: of a driver KikuLink bound it
 /// to, or of a device listed as an adapter before or now
 fn of_adapters(events: &[AdapterEvent], before: &[String], now: &[String]) -> AdapterChange {
     let mut change = AdapterChange::default();
@@ -296,7 +296,7 @@ mod tests {
         assert_eq!(left, AdapterChange { arrivals: 0, removals: 1 });
         let came = change(&[event(true, false, &lower)], &[], &[ADAPTER]);
         assert_eq!(came, AdapterChange { arrivals: 1, removals: 0 });
-        // A function of a composite adapter, bound to BlueCaster
+        // A function of a composite adapter, bound to KikuLink
         let function = event(true, true, r"USB\VID_0BDA&PID_8771&MI_00\1");
         assert_eq!(change(&[function], &[], &[]), AdapterChange { arrivals: 1, removals: 0 });
     }

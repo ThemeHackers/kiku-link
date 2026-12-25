@@ -25,7 +25,7 @@ Changed:
   src/lib.rs, windows_winusb/mod.rs, and one argument of CreateThreadpoolIo
   in windows_winusb/device.rs: nusb::io_pool::set puts the completions of
   devices opened afterwards on a private thread pool of a fixed size,
-  whose threads each run a given function first (BlueCaster's core raises
+  whose threads each run a given function first (KikuLink's core raises
   them to MMCSS "Pro Audio", see hci-transport's
   usb_link::winusb::set_completion_pool). The pool is made once and lives
   as long as the process. If it cannot be made, or a thread's function

@@ -23,7 +23,7 @@ nav_order: 1
 
 KikuLink attribue lui-même le pilote WinUSB : [Zadig](#zadig) n'est donc pas nécessaire.
 
-## Installer KikuLink {#installing-bluecaster}
+## Installer KikuLink {#installing-kikulink}
 
 Chaque [version](https://github.com/ThemeHackers/kiku-link/releases) est proposée sous deux formes contenant les mêmes fichiers.
 
@@ -75,7 +75,7 @@ Les appareils que Windows a associés par cet adaptateur, comme un clavier ou un
 
 #### Câbles virtuels {#virtual-cables}
 
-BlueCaster choisit la source de sortie et le câble du micro d'un nouvel appareil selon les câbles installés ([détails](usage#microphone-cables)).
+KikuLink choisit la source de sortie et le câble du micro d'un nouvel appareil selon les câbles installés ([détails](usage#microphone-cables)).
 
 | Câble | Recommandé pour | Dans l'assistant |
 |:--|:--|:--|
@@ -104,7 +104,7 @@ config:
     rankSpacing: 60
 ---
 flowchart LR
-    win["Pilote Windows<br>L'adaptateur fonctionne dans Windows"] -->|"Configurer cet adaptateur"| usb["WinUSB<br>L'adaptateur fonctionne dans BlueCaster"]
+    win["Pilote Windows<br>L'adaptateur fonctionne dans Windows"] -->|"Configurer cet adaptateur"| usb["WinUSB<br>L'adaptateur fonctionne dans KikuLink"]
     usb -->|"Restaurer le pilote d'origine"| win
 ```
 
@@ -286,9 +286,9 @@ KikuLink utilise le premier adaptateur avec WinUSB qu'il trouve. Pour en utilise
 
 ## Linux (expérimental) {#linux}
 
-Il n'existe pas encore de version pour Linux. Vous pouvez compiler `bluecaster-core`, le programme en ligne de commande de BlueCaster, [à partir des sources](building#linux). BlueCaster n'a pas encore été testé sous Linux avec de vrais adaptateurs USB.
+Il n'existe pas encore de version pour Linux. Vous pouvez compiler `kikulink-core`, le programme en ligne de commande de KikuLink, [à partir des sources](building#linux). KikuLink n'a pas encore été testé sous Linux avec de vrais adaptateurs USB.
 
-Sous Linux, vous n'avez aucun pilote à installer. BlueCaster peut utiliser un adaptateur de deux façons et en choisit une automatiquement :
+Sous Linux, vous n'avez aucun pilote à installer. KikuLink peut utiliser un adaptateur de deux façons et en choisit une automatiquement :
 
 | | Via le pilote du système | Directement |
 |:--|:--|:--|
@@ -297,19 +297,19 @@ Sous Linux, vous n'avez aucun pilote à installer. BlueCaster peut utiliser un a
 | Préparation | Installer un petit programme d'aide | Installer une règle udev |
 | Option pour toujours l'utiliser | `--adapter-way system` | `--adapter-way direct` |
 
-Commencez par le pilote du système, qui fonctionne avec le plus grand nombre d'adaptateurs. Si vous préparez les deux façons, BlueCaster utilise l'adaptateur directement quand c'est possible. Sinon, BlueCaster passe par le pilote du système.
+Commencez par le pilote du système, qui fonctionne avec le plus grand nombre d'adaptateurs. Si vous préparez les deux façons, KikuLink utilise l'adaptateur directement quand c'est possible. Sinon, KikuLink passe par le pilote du système.
 
 Aucune des deux façons ne prend encore en charge LE Audio.
 
 {: .warning }
-Tant que BlueCaster utilise un adaptateur, le Bluetooth du système ne peut pas utiliser cet adaptateur. Les claviers, souris et autres appareils connectés via cet adaptateur sont déconnectés.
+Tant que KikuLink utilise un adaptateur, le Bluetooth du système ne peut pas utiliser cet adaptateur. Les claviers, souris et autres appareils connectés via cet adaptateur sont déconnectés.
 
 ### Utiliser le pilote du système {#linux-system-driver}
 
-1. Compilez BlueCaster et son programme d'aide :
+1. Compilez KikuLink et son programme d'aide :
 
    ```bash
-   cargo build --release -p bluecaster-core-exe -p bluecaster-hci-open
+   cargo build --release -p kikulink-core-exe -p bluecaster-hci-open
    ```
 
 2. Installez le programme d'aide. Le script a besoin de `setcap` (paquet `libcap2-bin` sous Debian et Ubuntu, `libcap` sous Fedora).
@@ -318,18 +318,18 @@ Tant que BlueCaster utilise un adaptateur, le Bluetooth du système ne peut pas 
    sudo sh packaging/linux/install-helper.sh
    ```
 
-3. Démarrez BlueCaster avec l'adresse Bluetooth de votre casque :
+3. Démarrez KikuLink avec l'adresse Bluetooth de votre casque :
 
    ```bash
-   target/release/bluecaster-core --cli -d XX:XX:XX:XX:XX:XX
+   target/release/kikulink-core --cli -d XX:XX:XX:XX:XX:XX
    ```
 
    Si vous avez aussi installé la règle udev, ajoutez `--adapter-way system`.
 
-- **Autorisations :** Le programme d'aide ouvre l'adaptateur pour BlueCaster. Vous pouvez donc exécuter BlueCaster sans `sudo`. Tous les utilisateurs de cet ordinateur peuvent utiliser le programme d'aide.
-- **Mises à jour :** Relancez le script d'installation après chaque mise à jour de BlueCaster.
-- **Adaptateur en cours d'utilisation :** Si BlueCaster indique que l'adaptateur est en cours d'utilisation, désactivez le Bluetooth dans les paramètres du système, puis réessayez.
-- **Rendre l'adaptateur au système :** Quittez BlueCaster. Si le Bluetooth reste désactivé, activez-le dans les paramètres du système.
+- **Autorisations :** Le programme d'aide ouvre l'adaptateur pour KikuLink. Vous pouvez donc exécuter KikuLink sans `sudo`. Tous les utilisateurs de cet ordinateur peuvent utiliser le programme d'aide.
+- **Mises à jour :** Relancez le script d'installation après chaque mise à jour de KikuLink.
+- **Adaptateur en cours d'utilisation :** Si KikuLink indique que l'adaptateur est en cours d'utilisation, désactivez le Bluetooth dans les paramètres du système, puis réessayez.
+- **Rendre l'adaptateur au système :** Quittez KikuLink. Si le Bluetooth reste désactivé, activez-le dans les paramètres du système.
 
 ### Utiliser l'adaptateur directement {#linux-direct}
 
@@ -342,13 +342,13 @@ Tant que BlueCaster utilise un adaptateur, le Bluetooth du système ne peut pas 
 
 2. Débranchez l'adaptateur, puis rebranchez-le.
 
-- **Rendre l'adaptateur au système :** Quittez BlueCaster. Si le Bluetooth du système ne peut toujours pas utiliser l'adaptateur, débranchez l'adaptateur, puis rebranchez-le.
-- **Firmware :** BlueCaster cherche d'abord dans son propre dossier du firmware, puis dans `/lib/firmware`. BlueCaster ne peut pas lire les fichiers compressés (`.zst`, `.xz`). Décompressez ces fichiers dans le dossier du firmware de BlueCaster.
+- **Rendre l'adaptateur au système :** Quittez KikuLink. Si le Bluetooth du système ne peut toujours pas utiliser l'adaptateur, débranchez l'adaptateur, puis rebranchez-le.
+- **Firmware :** KikuLink cherche d'abord dans son propre dossier du firmware, puis dans `/lib/firmware`. KikuLink ne peut pas lire les fichiers compressés (`.zst`, `.xz`). Décompressez ces fichiers dans le dossier du firmware de KikuLink.
 - **Adaptateurs Realtek :** Le chargeur de firmware pour des adaptateurs comme le TP-Link UB500 est nouveau et n'a pas encore été testé sur du vrai matériel. Voir [Puces Realtek sous Linux](chip-support#realtek-chips-on-linux).
 
 ### Choisir l'adaptateur {#linux-choose-adapter}
 
-Si votre ordinateur a plusieurs adaptateurs, choisissez-en un avec `-u`. Pour choisir comment BlueCaster utilise l'adaptateur, ajoutez `--adapter-way`. Les deux options fonctionnent avec `--cli` et quand BlueCaster [s'exécute en arrière-plan](integration#socket).
+Si votre ordinateur a plusieurs adaptateurs, choisissez-en un avec `-u`. Pour choisir comment KikuLink utilise l'adaptateur, ajoutez `--adapter-way`. Les deux options fonctionnent avec `--cli` et quand KikuLink [s'exécute en arrière-plan](integration#socket).
 
 | Option | Effet |
 |:--|:--|
@@ -358,19 +358,19 @@ Si votre ordinateur a plusieurs adaptateurs, choisissez-en un avec `-u`. Pour ch
 | `--adapter-way direct` | Utilise toujours l'adaptateur directement |
 | `--adapter-way system` | Utilise toujours le pilote du système |
 
-Si vous débranchez l'adaptateur, rebranchez-le sur le même port USB. BlueCaster le retrouve alors, même si son nom `hci` a changé.
+Si vous débranchez l'adaptateur, rebranchez-le sur le même port USB. KikuLink le retrouve alors, même si son nom `hci` a changé.
 
 ### Choisir ce qui est envoyé {#linux-sound}
 
-Pour capturer le son, BlueCaster a besoin de [PipeWire](https://pipewire.org) avec le gestionnaire de session WirePlumber. Les éditions de bureau actuelles d'Ubuntu, de Fedora et de Debian (avec GNOME) utilisent PipeWire par défaut. Sur un système qui utilise PulseAudio, passez d'abord à PipeWire.
+Pour capturer le son, KikuLink a besoin de [PipeWire](https://pipewire.org) avec le gestionnaire de session WirePlumber. Les éditions de bureau actuelles d'Ubuntu, de Fedora et de Debian (avec GNOME) utilisent PipeWire par défaut. Sur un système qui utilise PulseAudio, passez d'abord à PipeWire.
 
 | Option | Envoie | Vos haut-parleurs |
 |:-------|:------|:--------------|
 | Aucune | Le son du périphérique de sortie par défaut | Restent actifs |
-| `-m virtual` | Tout ce que les applications lisent sur le périphérique de sortie **BlueCaster** | Muets |
+| `-m virtual` | Tout ce que les applications lisent sur le périphérique de sortie **KikuLink** | Muets |
 | `-m virtual --audio-device <name>` | Le son du périphérique de sortie dont le nœud PipeWire porte ce nom | Muets, sauf si vous choisissez le périphérique des haut-parleurs eux-mêmes |
 
-- **Pour n'entendre le son que dans votre casque**, utilisez `-m virtual`. BlueCaster ajoute un périphérique de sortie nommé **BlueCaster** et le définit comme périphérique par défaut pendant la diffusion. À la fin de la diffusion, BlueCaster rétablit votre périphérique de sortie par défaut précédent.
+- **Pour n'entendre le son que dans votre casque**, utilisez `-m virtual`. KikuLink ajoute un périphérique de sortie nommé **KikuLink** et le définit comme périphérique par défaut pendant la diffusion. À la fin de la diffusion, KikuLink rétablit votre périphérique de sortie par défaut précédent.
 - **Sans option**, vos haut-parleurs restent actifs eux aussi. Si vous coupez le son des haut-parleurs, le son continue dans le casque.
-- Si vous changez de périphérique de sortie par défaut pendant la diffusion, BlueCaster passe au nouveau périphérique.
-- Sous Linux, BlueCaster ne peut pas encore capturer une seule application.
+- Si vous changez de périphérique de sortie par défaut pendant la diffusion, KikuLink passe au nouveau périphérique.
+- Sous Linux, KikuLink ne peut pas encore capturer une seule application.

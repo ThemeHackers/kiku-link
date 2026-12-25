@@ -29,9 +29,9 @@ impl Address {
     }
 }
 
-const CORE: &str = "bluecaster-core";
+const CORE: &str = "kikulink-core";
 /// Without the folder: the log has the status too, and a path names the user
-const NOT_FOUND: &str = "bluecaster-core was not found next to the app";
+const NOT_FOUND: &str = "kikulink-core was not found next to the app";
 /// How long the core may take to open its socket after we started it, and
 /// how long to look for one that something else starts
 const CORE_START_WAIT: Duration = Duration::from_secs(8);
@@ -152,7 +152,7 @@ mod tests {
 
     impl Folder {
         fn new(name: &str) -> Folder {
-            let dir = PathBuf::from(format!("/tmp/bc-ui-host-{name}-{}", std::process::id()));
+            let dir = PathBuf::from(format!("/tmp/kl-ui-host-{name}-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&dir);
             std::fs::create_dir(&dir).unwrap();
             Folder(dir)
@@ -253,7 +253,7 @@ mod tests {
         let address = Address { socket: dir.socket(), core: Some(dir.core("exit 3")) };
         let (_host, mut events) = start_with(|host| run_at(host, address));
         let Status::CoreMissing { detail } = status(&mut events, missing) else { unreachable!() };
-        assert!(detail.starts_with("bluecaster-core stopped (") && detail.contains('3'), "{detail}");
+        assert!(detail.starts_with("kikulink-core stopped (") && detail.contains('3'), "{detail}");
         assert_eq!(dir.starts().len(), 1, "not started again at once");
     }
 
@@ -265,7 +265,7 @@ mod tests {
         let address = Address { socket: dir.socket(), core: Some(dir.core("exit 0")) };
         let since = Instant::now();
         let (_host, mut events) = start_with(|host| run_at(host, address));
-        let detail = "bluecaster-core is not responding".to_owned();
+        let detail = "kikulink-core is not responding".to_owned();
         assert_eq!(status(&mut events, missing), Status::CoreMissing { detail });
         assert!(since.elapsed() >= CORE_START_WAIT);
     }
@@ -282,12 +282,12 @@ mod tests {
     fn the_core_is_found_beside_the_program_or_what_a_link_to_it_names() {
         let dir = Folder::new("beside");
         let core = dir.core("");
-        let exe = dir.0.join("bluecaster");
+        let exe = dir.0.join("kikulink");
         std::fs::write(&exe, "").unwrap();
         assert_eq!(core_beside(&exe), core);
         let links = dir.0.join("links");
         std::fs::create_dir(&links).unwrap();
-        let link = links.join("bluecaster");
+        let link = links.join("kikulink");
         std::os::unix::fs::symlink(&exe, &link).unwrap();
         // /tmp is a link itself on macOS
         assert_eq!(core_beside(&link), core.canonicalize().unwrap());
@@ -310,7 +310,7 @@ mod tests {
                 tokio::time::timeout(limit, found).await.unwrap_or_else(|_| panic!("no {wanted:?}"));
             });
         };
-        until(HostEvent::Status(Status::CoreMissing { detail: "bluecaster-core is not responding".into() }));
+        until(HostEvent::Status(Status::CoreMissing { detail: "kikulink-core is not responding".into() }));
 
         // The core: it answers one request each time it runs, and the second
         // time it says goodbye

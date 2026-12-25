@@ -18,13 +18,13 @@
 //! adds a [`control::Control`]: the stream keeps that channel open while it
 //! runs, and Home, the tray and the shortcut keys set the mode through it.
 //!
-//! This crate is the core's `vendor` module (`bluecaster_core::vendor`
+//! This crate is the core's `vendor` module (`kikulink_core::vendor`
 //! re-exports it). It reaches devices only through the RFCOMM, L2CAP, GATT
 //! and SDP calls of link-api ([`link_api::VendorHost`], which the core's
 //! stack implements), and what the core needs back arrives through
 //! parameters and callbacks ([`control::BudsReport`], vivo's look at the
 //! GATT services) as types of its own ([`status`]). So nothing of the core
-//! or of the stack may be added here: no dependency on bluecaster-core, its
+//! or of the stack may be added here: no dependency on kikulink-core, its
 //! settings, stream or service types, none on a crate of the stack or
 //! transport layer, none on the types the window gets (ipc), no UI
 //! text (only message keys, which the core and the window translate), and
@@ -32,7 +32,7 @@
 //! link-api's traits first.
 //!
 //! Log lines keep the targets they had in the core
-//! (`bluecaster_core::vendor::sony`, ...: each module's `LOG_TARGET`), so
+//! (`kikulink_core::vendor::sony`, ...: each module's `LOG_TARGET`), so
 //! verbose logging and the log files show them as before.
 
 #![forbid(unsafe_code)]
@@ -89,8 +89,8 @@ use serde::{Deserialize, Serialize};
 pub use channel::Place;
 
 /// Log target: this module's path in the core, where it was before (the
-/// core's verbose logging covers bluecaster_core targets)
-const LOG_TARGET: &str = "bluecaster_core::vendor";
+/// core's verbose logging covers kikulink_core targets)
+const LOG_TARGET: &str = "kikulink_core::vendor";
 
 /// What a maker's codec switch did ([`CodecSwitch::ask`])
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -40,7 +40,7 @@ def consumer(bits=0):
     return bytes([3, bits])
 
 
-# The built-in script. run_test.py's HID_SCRIPT_EVENTS is what BlueCaster's
+# The built-in script. run_test.py's HID_SCRIPT_EVENTS is what KikuLink's
 # decoder makes of it: one event per key or button that goes down or up, one
 # per report that moves, one per wheel step report.
 BUILT_IN_SCRIPT = [

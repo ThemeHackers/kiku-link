@@ -1,7 +1,7 @@
 //! A2DP codec identities and the types of the capability negotiation,
 //! without encoders.
 //!
-//! - [`CodecKind`]: the A2DP codecs BlueCaster can stream, generated from
+//! - [`CodecKind`]: the A2DP codecs KikuLink can stream, generated from
 //!   one identity table (key, name, codec type, vendor IDs, feature), and
 //!   the order Auto picks them in ([`AutoOrder`]); [`Quality`].
 //! - [`caps`]: codec facts and the types of the negotiation: codec IDs and
@@ -161,7 +161,7 @@ macro_rules! codecs {
 }
 
 codecs! {
-    /// The A2DP codecs BlueCaster can stream. A codec that is not built in
+    /// The A2DP codecs KikuLink can stream. A codec that is not built in
     /// ([`CodecKind::available`]) is still recognised by its kind.
     pub enum CodecKind {
         Ldac {

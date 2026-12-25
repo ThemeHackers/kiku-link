@@ -6,9 +6,9 @@
 //!
 //! - GUID_DEVINTERFACE_USB_DEVICE, which every USB device has and the
 //!   adapter list is made from ([`crate::usb_adapters::enumerate`])
-//! - the one WinUSB registers for adapters BlueCaster bound to it
+//! - the one WinUSB registers for adapters KikuLink bound to it
 //!   ([`crate::driver::INTERFACE_GUID`])
-//! - the one of BlueCaster's own driver
+//! - the one of KikuLink's own driver
 //!
 //! The last two arrive once the driver runs the adapter: it can be opened
 //! from then on.

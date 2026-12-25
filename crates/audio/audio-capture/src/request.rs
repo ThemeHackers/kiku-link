@@ -4,7 +4,7 @@
 //! run, a device may have been left empty).
 
 /// A device name for a log line, in the typographic quotes the core's
-/// masker takes for a name (bluecaster-core's diag.rs, `quoted`)
+/// masker takes for a name (kikulink-core's diag.rs, `quoted`)
 fn quoted(name: &str) -> String {
     format!("\u{201C}{name}\u{201D}")
 }

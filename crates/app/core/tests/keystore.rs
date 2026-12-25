@@ -16,8 +16,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
-use bluecaster_core::settings::Settings;
-use bluecaster_core::{NamedController, Service, ServiceEvent, ServiceOptions, StreamState};
+use kikulink_core::settings::Settings;
+use kikulink_core::{NamedController, Service, ServiceEvent, ServiceOptions, StreamState};
 use os_api::fake::FakeOs;
 
 const LOCKED: &str = "error.pairings_locked";
@@ -48,8 +48,8 @@ static OS: LazyLock<Arc<FakeOs>> = LazyLock::new(|| {
 /// A folder of the test's own with its user; the user is asked on the first
 /// channel and answers on the second
 fn folder(name: &str) -> (PathBuf, mpsc::Receiver<()>, mpsc::Sender<bool>) {
-    bluecaster_core::os_hooks::install(OS.clone());
-    let dir = std::env::temp_dir().join(format!("bluecaster-keystore-{name}-{}", std::process::id()));
+    kikulink_core::os_hooks::install(OS.clone());
+    let dir = std::env::temp_dir().join(format!("kikulink-keystore-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let ((asked, was_asked), (says, answer)) = (mpsc::channel(), mpsc::channel());
@@ -102,7 +102,7 @@ fn start(name: &str, answer: bool) -> Vec<(StreamState, &'static str)> {
     let (dir, asked, says) = folder(name);
     // A re-pair's backup from the run before, damaged: it is set aside once
     // it is read
-    let backup = bluecaster_core::paths::repair_backup_file(&dir);
+    let backup = kikulink_core::paths::repair_backup_file(&dir);
     std::fs::create_dir_all(backup.parent().unwrap()).unwrap();
     std::fs::write(&backup, [os_api::secrets::MAGIC.as_slice(), b"damaged"].concat()).unwrap();
     let (controller, opened) = controller();
@@ -158,7 +158,7 @@ fn the_link_waits_for_the_user_and_the_service_does_not() {
     asked.recv_timeout(LIMIT).expect("asked");
     let state = service.pc_link_status().expect("the link is on");
     assert_eq!((state.role.as_str(), state.error), ("send", None), "no error while the user is asked");
-    let keys = bluecaster_core::paths::pc_link_keys_file(&dir);
+    let keys = kikulink_core::paths::pc_link_keys_file(&dir);
     assert!(!keys.exists());
     says.send(true).unwrap();
     let until = Instant::now() + LIMIT;

@@ -9,7 +9,7 @@ Runs two Bumble virtual controllers on one in-process link:
     --hfp also an HFP hands-free unit with SCO audio (hfp_audio.py)
 
 The sink's HCI traffic is written to a PacketLogger (.pklg) capture, so
-bluecaster_decode --received can check what actually arrived at the sink.
+kikulink_decode --received can check what actually arrived at the sink.
 
 Run with the Python of the tools/emu virtual environment (see setup_env.py).
 Prints "READY" once KikuLink can connect; stops on SIGTERM / Ctrl+C.
@@ -77,7 +77,7 @@ VENDOR_DEVICE_IDS = {'huawei': (1, 0x027D, 0x0001), 'oppo': (1, 0x079A, 0x0001),
 SINK_ADDRESS = '00:A2:D0:00:00:02'
 # A second KikuLink on the link (--second-port): the A2DP sink tool's
 # KikuLink to KikuLink case
-BLUECASTER2_ADDRESS = '00:A2:D0:00:00:04'
+KIKULINK2_ADDRESS = '00:A2:D0:00:00:04'
 
 log = logging.getLogger('emu_sink')
 
@@ -1855,27 +1855,27 @@ async def main(args):
     if args.hfp:
         from hfp_audio import HfpEmuController  # SCO between the controllers
         controller_class = HfpEmuController
-    bluecaster_controller = controller_class(
+    kikulink_controller = controller_class(
         'KikuLink',
         host_source=None if args.rust_controller else transport.source,
         host_sink=None if args.rust_controller else transport.sink,
         link=link,
         public_address=KIKULINK_ADDRESS,
     )
-    bluecaster_controller.disconnect_delay = args.disconnect_delay
-    bluecaster_controller.le_drop_first = args.le_drop_first and int(args.le_drop_first, 16)
-    bluecaster_controller.encryption_change_delay = args.encryption_change_delay
-    bluecaster_controller.silent_remote_version = args.silent_remote_version
-    bluecaster_controller.role_switch_silent = args.role_switch_silent
+    kikulink_controller.disconnect_delay = args.disconnect_delay
+    kikulink_controller.le_drop_first = args.le_drop_first and int(args.le_drop_first, 16)
+    kikulink_controller.encryption_change_delay = args.encryption_change_delay
+    kikulink_controller.silent_remote_version = args.silent_remote_version
+    kikulink_controller.role_switch_silent = args.role_switch_silent
     if args.link_policy_delay is not None:
-        bluecaster_controller.link_policy_delay = args.link_policy_delay
-        bluecaster_controller.supported_commands = bluecaster_controller.supported_commands | {
+        kikulink_controller.link_policy_delay = args.link_policy_delay
+        kikulink_controller.supported_commands = kikulink_controller.supported_commands | {
             hci.HCI_WRITE_LINK_POLICY_SETTINGS_COMMAND,
         }
     # --phone: BTstack makes the PC discoverable (inquiry scan) only on a
     # controller that lists BR/EDR, as a real adapter
     if args.dual_mode or args.asha or args.phone:
-        bluecaster_controller.lmp_features = DUAL_MODE_FEATURES
+        kikulink_controller.lmp_features = DUAL_MODE_FEATURES
     sink_controller = controller_class('SINK', link=link, public_address=args.sink_address)
     if args.ssp_host:
         # Secure Simple Pairing in the controller's features and (page 1,
@@ -1884,18 +1884,18 @@ async def main(args):
         sink_controller.lmp_features |= hci.LmpFeatureMask.SECURE_SIMPLE_PAIRING_CONTROLLER_SUPPORT | (1 << 64)
         # ...and in KikuLink's controller, as a real adapter: BTstack checks
         # both sides
-        bluecaster_controller.lmp_features |= hci.LmpFeatureMask.SECURE_SIMPLE_PAIRING_CONTROLLER_SUPPORT
+        kikulink_controller.lmp_features |= hci.LmpFeatureMask.SECURE_SIMPLE_PAIRING_CONTROLLER_SUPPORT
         sink_controller.lmp_features_max_page_number = max(sink_controller.lmp_features_max_page_number, 1)
         # BTstack reads page 1 only with the command in the supported ones
-        bluecaster_controller.supported_commands = bluecaster_controller.supported_commands | {
+        kikulink_controller.supported_commands = kikulink_controller.supported_commands | {
             hci.HCI_READ_REMOTE_EXTENDED_FEATURES_COMMAND,
         }
         # A later connection authenticates with the stored link key, as
         # with paired headphones
-        bluecaster_controller.link_key_request = True
+        kikulink_controller.link_key_request = True
     if args.hfp:
         from hfp_audio import VOICE_LMP_FEATURES
-        bluecaster_controller.lmp_features |= VOICE_LMP_FEATURES
+        kikulink_controller.lmp_features |= VOICE_LMP_FEATURES
     sink_controller.eir_name = not args.no_eir_name
     if args.rust_controller:
         host = RustControllerHost(transport.source, transport.sink)
@@ -1963,8 +1963,8 @@ async def main(args):
         device.sdp_service_records[0x00010010] = device_id_record(
             0x00010010, *device_id, protocols=not args.device_id_without_protocols)
     if args.ctkd:
-        bluecaster_controller.aes_ccm = sink_controller.aes_ccm = True
-        bluecaster_controller.link_key_request = True
+        kikulink_controller.aes_ccm = sink_controller.aes_ccm = True
+        kikulink_controller.link_key_request = True
         # Earbuds' LE identity: an IRK, and a random static address unless
         # --ctkd-public-identity (then the classic one)
         device.irk = bytes.fromhex('a0a1a2a3a4a5a6a7a8a9aaabacadaeaf')
@@ -2012,9 +2012,9 @@ async def main(args):
                 self.ct2 = True   # Bumble leaves it off; the request's CT2 then decides
             smp.Session.__init__ = with_ct2
     if args.check_link_key:
-        bluecaster_controller.aes_ccm = sink_controller.aes_ccm = True
-        bluecaster_controller.link_key_request = True
-        bluecaster_controller.expected_link_key = lambda: sink_link_key['key']
+        kikulink_controller.aes_ccm = sink_controller.aes_ccm = True
+        kikulink_controller.link_key_request = True
+        kikulink_controller.expected_link_key = lambda: sink_link_key['key']
         if args.rust_controller:
             # There the sink's host is asked for the key, as a real one
             async def link_key_of_the_sink(_address):
@@ -2137,7 +2137,7 @@ async def main(args):
                     on_avdtp_connection.hung = True
                     print(f'SUSPEND accepted: hanging for {args.hangs_after_suspend} s', flush=True)
                     asyncio.get_running_loop().call_soon(
-                        sink_controller.hang, args.hangs_after_suspend, bluecaster_controller)
+                        sink_controller.hang, args.hangs_after_suspend, kikulink_controller)
 
                     async def page_after_hang():
                         await asyncio.sleep(args.hangs_after_suspend + 0.2)
@@ -2217,7 +2217,7 @@ async def main(args):
                     EndPointInfo(e.seid, e.in_use, e.media_type, e.tsep) for e in server.local_endpoints
                 ])
             server.on_discover_command = on_discover_command
-            # Media is checked from the HCI capture with bluecaster_decode. Bumble
+            # Media is checked from the HCI capture with kikulink_decode. Bumble
             # would parse every packet as RTP, but classic aptX / aptX LL carry
             # no RTP header, so the parser is bypassed.
             sink.on_avdtp_packet = lambda packet: None
@@ -2308,10 +2308,10 @@ async def main(args):
 
     def expect_encryption_collision():
         if args.encryption_collision is not None:
-            bluecaster_controller.encryption_collision_from = hci.Address(
+            kikulink_controller.encryption_collision_from = hci.Address(
                 SINK_ADDRESS, hci.Address.PUBLIC_DEVICE_ADDRESS)
-            bluecaster_controller.encryption_collision_delay = args.encryption_collision
-            bluecaster_controller.on_device_encryption = sink_encrypted.set
+            kikulink_controller.encryption_collision_delay = args.encryption_collision
+            kikulink_controller.on_device_encryption = sink_encrypted.set
 
     async def turn_off_and_on(connection):
         """Headphones switched off and on: they drop the link and page the PC,
@@ -2321,7 +2321,7 @@ async def main(args):
         await connection.disconnect(hci.HCI_REMOTE_DEVICE_TERMINATED_CONNECTION_DUE_TO_POWER_OFF_ERROR)
         await asyncio.sleep(2)
         if args.auth_collision:
-            bluecaster_controller.auth_collision_from = hci.Address(SINK_ADDRESS, hci.Address.PUBLIC_DEVICE_ADDRESS)
+            kikulink_controller.auth_collision_from = hci.Address(SINK_ADDRESS, hci.Address.PUBLIC_DEVICE_ADDRESS)
         expect_encryption_collision()
         connection = await device.connect(KIKULINK_ADDRESS, transport=BT_BR_EDR_TRANSPORT)
         print('turned on', flush=True)
@@ -2329,7 +2329,7 @@ async def main(args):
             turned_on.set()
         if args.auth_collision:
             def on_disconnection(reason):
-                bluecaster_controller.auth_collision_from = None
+                kikulink_controller.auth_collision_from = None
             connection.on('disconnection', on_disconnection)
         if args.opens_a2dp:
             await open_a2dp(connection)
@@ -2492,23 +2492,23 @@ async def main(args):
         if args.rust_controller:
             await refuse_first_page(args.rust_control, page_now)
         else:
-            bluecaster_controller.crossed_page = page_now
+            kikulink_controller.crossed_page = page_now
     if args.asha:
         # A hearing aid beside the A2DP sink (bimodal): its lines start
         # with 'asha:' (emu_asha.py)
         import emu_asha
-        await emu_asha.start_aids(link, [args.asha], args.asha_out, central=bluecaster_controller)
+        await emu_asha.start_aids(link, [args.asha], args.asha_out, central=kikulink_controller)
     if args.second_port:
         # Another KikuLink core on the same link, over its own TCP port
         transport2 = await open_transport(f'tcp-server:127.0.0.1:{args.second_port}')
         second = controller_class('KikuLink2', host_source=transport2.source, host_sink=transport2.sink,
-                                  link=link, public_address=BLUECASTER2_ADDRESS)
+                                  link=link, public_address=KIKULINK2_ADDRESS)
         second.lmp_features = DUAL_MODE_FEATURES
     if args.phone:
         # A phone streaming to KikuLink's A2DP sink tool (emu_phone.py),
         # beside this headset; its lines start with 'phone:'
         import emu_phone
-        target = BLUECASTER2_ADDRESS if args.phone_to_second else KIKULINK_ADDRESS
+        target = KIKULINK2_ADDRESS if args.phone_to_second else KIKULINK_ADDRESS
         await emu_phone.start_phone(link, controller_class, args.phone, target, args.phone_delay,
                                     args.phone_capture, PacketLoggerSnooper, args.phone_volume_at,
                                     args.phone_lead_byte, args.phone_clock_ppm, args.phone_fallback or ())
@@ -2555,7 +2555,7 @@ if __name__ == '__main__':
     parser.add_argument('--phone-clock-ppm', type=float, default=0.0, metavar='PPM',
                         help="with --phone: the phone's clock this far off (it sends faster when positive)")
     parser.add_argument('--second-port', type=int, metavar='PORT',
-                        help=f'a second KikuLink controller ({BLUECASTER2_ADDRESS}) over this TCP port')
+                        help=f'a second KikuLink controller ({KIKULINK2_ADDRESS}) over this TCP port')
     parser.add_argument('--le-link', action='store_true',
                         help='with --second-port: LE data as on the LE Audio links, for an LE device there '
                              '(debug_peer.py --transport tcp-client:...)')

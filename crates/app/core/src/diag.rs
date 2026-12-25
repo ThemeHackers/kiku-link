@@ -383,7 +383,7 @@ const ADAPTER_LINES: &[(&str, &str)] = &[
 
 fn target_matches(target: &str, prefix: &str) -> bool {
     let is = |prefix: &str| target.strip_prefix(prefix).is_some_and(|rest| rest.is_empty() || rest.starts_with("::"));
-    // BlueCaster's own stack words its lines as bt-host does
+    // KikuLink's own stack words its lines as bt-host does
     is(prefix) || (prefix == BT && OWN_STACK.into_iter().any(is))
 }
 
@@ -802,8 +802,8 @@ pub fn log_name(name: &str) -> &str {
 ///   last part only: `<path>\kikulink-core.exe`, `<path>\foobar2000.exe`.
 ///   Drive paths ('/' too, JSON's doubled '\' too, `\\?\` before); the
 ///   drive, the user's folders and whatever else the PC's layout tells are
-///   gone. Linux and macOS paths the same way (`/home/taro/.config/bluecaster/x`
-///   is `<path>/bluecaster/x`; what counts as one: [`posix_path_at`]).
+///   gone. Linux and macOS paths the same way (`/home/taro/.config/kikulink/x`
+///   is `<path>/kikulink/x`; what counts as one: [`posix_path_at`]).
 /// - The Windows user name in paths without a drive: `\Users\<name>\...`
 ///   -> as many 'x' as characters; `Public`, `Default` and `All Users`
 ///   are nobody's.
@@ -1679,7 +1679,7 @@ pub fn adapter_block(
     if a.device.driver_kind == driver_info::DriverKind::OwnDriver {
         let shipped = crate::driver_packages::shipped_own_driver();
         let shipped = shipped.map_or("none".to_string(), |v| v.to_string());
-        let _ = write!(s, "\n    Driver in this version of BlueCaster: {shipped}");
+        let _ = write!(s, "\n    Driver in this version of KikuLink: {shipped}");
     }
     for line in driver.map(crate::driver_facts::text_lines).unwrap_or_default() {
         let _ = write!(s, "\n    {line}");
@@ -2641,7 +2641,7 @@ mod tests {
         f.feed(3, "bt_stacker", Level::INFO, "streaming started");
         assert_eq!(status(&f, Step::Stream), StepStatus::Pending);
         assert_eq!(status(&f, Step::Codec), StepStatus::Pending);
-        // BlueCaster's own stack
+        // KikuLink's own stack
         f.feed(4, "bt_stack_host::watcher", Level::INFO, "streaming started");
         assert_eq!(status(&f, Step::Stream), StepStatus::Done);
     }
@@ -2780,8 +2780,8 @@ mod tests {
         assert_eq!(m(r#""\Users\taro""#), r#""\Users\xxxx""#);
         // A macOS home folder: a whole path (posix_paths.txt)
         assert_eq!(
-            m("settings folder: /Users/taro/Library/Application Support/BlueCaster"),
-            "settings folder: <path>/BlueCaster"
+            m("settings folder: /Users/taro/Library/Application Support/KikuLink"),
+            "settings folder: <path>/KikuLink"
         );
     }
 

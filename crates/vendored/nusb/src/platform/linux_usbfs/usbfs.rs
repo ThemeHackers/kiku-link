@@ -207,7 +207,7 @@ pub struct Urb {
     // + variable size array of iso_packet_desc
 }
 
-/// BlueCaster patch (see SOURCE.txt): one packet of an isochronous URB,
+/// KikuLink patch (see SOURCE.txt): one packet of an isochronous URB,
 /// `usbdevfs_iso_packet_desc`
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Default)]

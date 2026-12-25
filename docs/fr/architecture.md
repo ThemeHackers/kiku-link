@@ -68,7 +68,7 @@ flowchart TB
 - **Le cœur n'est pas un service Windows.**
   - Le cœur s'exécute comme un processus ordinaire de l'utilisateur connecté, car le bouclage WASAPI capture l'audio de la session de cet utilisateur.
   - Un mutex par session limite le cœur à une seule instance. Relancer le cœur ouvre la fenêtre.
-  - Seule exception : le [service BlueCaster](integration#the-service-pipe), un prototype du mode développeur pour les claviers et souris Bluetooth sur l'écran de connexion. Le service exécute le cœur, et un agent dans la session de l'utilisateur capture et lit l'audio.
+  - Seule exception : le [service KikuLink](integration#the-service-pipe), un prototype du mode développeur pour les claviers et souris Bluetooth sur l'écran de connexion. Le service exécute le cœur, et un agent dans la session de l'utilisateur capture et lit l'audio.
 - **La zone de notification appartient au cœur.**
   - Le menu du clic droit sur l'icône (ouvrir, les 10 premiers appareils, déconnecter, quitter) s'ouvre immédiatement, sans démarrer la fenêtre.
   - Un clic gauche ouvre le volet ou la fenêtre principale, selon les Paramètres.
@@ -133,36 +133,36 @@ Le transport USB conserve les étapes de récupération dont les vrais adaptateu
 - Applique un délai d'expiration aux commandes HCI
 - Envoie HCI Reset à la fermeture de l'adaptateur, sauf à un contrôleur encore dans son bootloader
 
-### La pile propre à BlueCaster sur USB {#bluecasters-own-stack-on-usb}
+### La pile propre à KikuLink sur USB {#kikulinks-own-stack-on-usb}
 
-La pile propre à BlueCaster (`bt-stack-host`) utilise le même transport USB. C'est la seule pile disponible hors de Windows. Sous Windows, la variable d'environnement `BLUECASTER_STACK=rust` sélectionne cette pile pour le développement.
+La pile propre à KikuLink (`bt-stack-host`) utilise le même transport USB. C'est la seule pile disponible hors de Windows. Sous Windows, la variable d'environnement `KIKULINK_STACK=rust` sélectionne cette pile pour le développement.
 
-- **Linux** : Le transport reprend l'adaptateur au pilote Bluetooth du noyau via usbfs, et rend l'adaptateur à ce pilote à la fermeture. Le micro du casque utilise des transferts isochrones. La copie de `nusb` incluse dans BlueCaster en ajoute la prise en charge.
+- **Linux** : Le transport reprend l'adaptateur au pilote Bluetooth du noyau via usbfs, et rend l'adaptateur à ce pilote à la fermeture. Le micro du casque utilise des transferts isochrones. La copie de `nusb` incluse dans KikuLink en ajoute la prise en charge.
 - **Firmware** : `bt-stack` exécute les chargeurs de puce de `bt-chips` avant de configurer le contrôleur. `realtek_common` couvre la plupart des puces Realtek (RTL8761B et autres). `bt-stack` refuse les puces Realtek qui n'ont pas de chargeur.
 - **Ordre des paquets** : Les événements et les données ACL arrivent sur des endpoints USB différents. Ils peuvent donc arriver dans le désordre. `bt-engine` retient les données d'une nouvelle liaison jusqu'à l'arrivée de l'événement qui annonce cette liaison.
 - **LE Audio** : `bt-stack-host` prend aussi en charge la lecture en LE Audio, les diffusions Auracast et les appareils auditifs (ASHA). Pour l'instant, cette partie n'a fonctionné qu'avec l'émulateur. `bt-engine` reconnaît les données ISO reçues sur le pipe bulk au handle de leur flux.
 
-### La pile propre à BlueCaster via le pilote Bluetooth du noyau (Linux) {#bluecasters-own-stack-over-the-kernels-bluetooth-driver-linux}
+### La pile propre à KikuLink via le pilote Bluetooth du noyau (Linux) {#kikulinks-own-stack-over-the-kernels-bluetooth-driver-linux}
 
-Sur ce chemin, le pilote Bluetooth du noyau garde l'adaptateur et charge son firmware. BlueCaster échange des paquets HCI avec le contrôleur par un socket HCI brut en mode canal utilisateur. Ce mode donne à un seul programme l'usage exclusif du contrôleur.
+Sur ce chemin, le pilote Bluetooth du noyau garde l'adaptateur et charge son firmware. KikuLink échange des paquets HCI avec le contrôleur par un socket HCI brut en mode canal utilisateur. Ce mode donne à un seul programme l'usage exclusif du contrôleur.
 
 - **Programme d'aide** : L'ouverture du canal exige `CAP_NET_ADMIN`. Seul `bluecaster-hci-open` possède cette capacité. Le cœur démarre le programme d'aide avec une extrémité d'une paire de sockets comme entrée standard. Le programme d'aide éteint le contrôleur, ouvre le canal, abandonne la capacité, transmet le socket au cœur, puis se termine. `hci-open-proto` définit les arguments du programme d'aide et ses réponses au cœur.
 - **Firmware** : `bt-stack` n'exécute pas les chargeurs de puce. Les puces Realtek fonctionnent donc aussi.
 - **Paquets** : Chaque lecture et chaque écriture transporte un paquet entier. Le socket refuse les paquets ACL de plus de 1023 octets de données. `bt-engine` maintient donc les paquets sous cette limite.
 - **Non pris en charge** : Les liaisons vocales. Le noyau accepte les paquets, mais ne les envoie pas à l'adaptateur.
-- **Restitution** : À la fermeture du socket, même après un plantage, le noyau rend le contrôleur au système, éteint. Lors d'une sortie normale, BlueCaster réinitialise d'abord le contrôleur. Après un plantage, les casques connectés restent connectés jusqu'à ce que le contrôleur soit rallumé.
+- **Restitution** : À la fermeture du socket, même après un plantage, le noyau rend le contrôleur au système, éteint. Lors d'une sortie normale, KikuLink réinitialise d'abord le contrôleur. Après un plantage, les casques connectés restent connectés jusqu'à ce que le contrôleur soit rallumé.
 
 `tools/emu/hci_socket_test.py` teste ce chemin avec un adaptateur USB virtuel dans le noyau.
 
 ### Choix entre les deux chemins (Linux) {#choosing-between-the-two-paths-linux}
 
-Dans `bluecaster-core`, `adapter_way` répertorie chaque adaptateur physique une seule fois et décide comment l'ouvrir. L'ID d'instance permet de rapprocher un contrôleur du noyau de son périphérique USB. Un contrôleur intégré qui n'est pas relié en USB ne peut utiliser que le pilote du noyau.
+Dans `kikulink-core`, `adapter_way` répertorie chaque adaptateur physique une seule fois et décide comment l'ouvrir. L'ID d'instance permet de rapprocher un contrôleur du noyau de son périphérique USB. Un contrôleur intégré qui n'est pas relié en USB ne peut utiliser que le pilote du noyau.
 
-- **Automatique** : BlueCaster ouvre l'adaptateur directement s'il a accès au périphérique USB et sait mettre la puce en route. Sinon, BlueCaster passe par le pilote du noyau.
+- **Automatique** : KikuLink ouvre l'adaptateur directement s'il a accès au périphérique USB et sait mettre la puce en route. Sinon, KikuLink passe par le pilote du noyau.
 - **Imposé** : Le paramètre `adapter_way` (`direct` ou `system`) ou l'option `--adapter-way` impose un chemin. `--hci-socket hci0` ignore ce choix et ouvre ce contrôleur par le pilote du noyau.
 - **Aucun chemin utilisable** : La liste des adaptateurs en affiche la raison, et le démarrage d'un flux échoue avec le même message.
-- **Rebranchement** : BlueCaster refait ce choix à chaque démarrage de la pile. L'adaptateur est mémorisé par son ID d'instance, car le noyau peut attribuer un autre numéro au contrôleur.
-- **Échec du chargement du firmware** : BlueCaster vérifie la présence des fichiers de firmware avant de choisir un chemin. Si le chargement échoue ensuite, BlueCaster ne passe pas à l'autre chemin.
+- **Rebranchement** : KikuLink refait ce choix à chaque démarrage de la pile. L'adaptateur est mémorisé par son ID d'instance, car le noyau peut attribuer un autre numéro au contrôleur.
+- **Échec du chargement du firmware** : KikuLink vérifie la présence des fichiers de firmware avant de choisir un chemin. Si le chargement échoue ensuite, KikuLink ne passe pas à l'autre chemin.
 
 ## Structure des crates {#crate-structure}
 
@@ -178,7 +178,7 @@ Le son traverse les couches dans cet ordre : audio → codecs → processing →
 - Les crates de transport ne dépendent pas de la pile (`btstack-sys`, `bt-host`).
 - Les crates de processing ne dépendent pas non plus de la pile.
 - `vendor-control` ne dépend pas non plus de la pile. Il ne communique avec un appareil connecté qu'à travers les traits de `link-api`, que les deux piles implémentent.
-- `bluecaster-core` n'appelle lui aussi la pile en cours d'exécution qu'à travers `bt-api`. `bt-config` contient la configuration avec laquelle une pile démarre. Seul `stack.rs` nomme une pile : `bt-host` sous Windows, ou `bt-stack-host`, la pile propre à BlueCaster. Les fichiers de clés viennent de `bt-store` et la capture HCI de `bt-hci`.
+- `kikulink-core` n'appelle lui aussi la pile en cours d'exécution qu'à travers `bt-api`. `bt-config` contient la configuration avec laquelle une pile démarre. Seul `stack.rs` nomme une pile : `bt-host` sous Windows, ou `bt-stack-host`, la pile propre à KikuLink. Les fichiers de clés viennent de `bt-store` et la capture HCI de `bt-hci`.
 - La pile ne dépend d'aucun encodeur et ne connaît aucun codec. Une pile reçoit ses stream endpoints et chaque configuration par `bt-api`, sous forme d'informations de codec brutes, et transmet de la même façon les capacités d'un appareil.
 - La pile ne dépend d'aucune crate qui appelle le système d'exploitation, même indirectement. Au démarrage, le cœur fournit à la pile son transport sous la forme du trait `TransportSource` de `bt-hci`.
 
@@ -186,7 +186,7 @@ Les flèches pleines vont d'une crate vers les crates qu'elle utilise.
 
 ```mermaid
 flowchart LR
-    core["bluecaster-core"] --> api["bt-api / link-api<br>(traits)"]
+    core["kikulink-core"] --> api["bt-api / link-api<br>(traits)"]
     vendor["vendor-control"] --> api
     host["bt-host<br>(BTstack)"] -.->|"implémente"| api
     own["bt-stack-host<br>(pile propre)"] -.->|"implémente"| api
@@ -211,16 +211,16 @@ Le code qui appelle le système d'exploitation reste dans la couche dont il rel�
 - `input-helper`, qui transmet à Windows les saisies du clavier et de la souris
 - les programmes de `app/src`, et `ui-host`, qui fait partie du programme de la fenêtre
 
-Les autres crates obtiennent ce dont elles ont besoin du système d'exploitation par un hook ou un trait. Une crate chargée de cette partie du système en fournit l'implémentation. Au démarrage, `bluecaster-core.exe` transmet au cœur une implémentation de `os-api`, avec laquelle le cœur installe la plupart des hooks (`os_hooks`).
+Les autres crates obtiennent ce dont elles ont besoin du système d'exploitation par un hook ou un trait. Une crate chargée de cette partie du système en fournit l'implémentation. Au démarrage, `kikulink-core.exe` transmet au cœur une implémentation de `os-api`, avec laquelle le cœur installe la plupart des hooks (`os_hooks`).
 
 `python tools/check_layers.py` vérifie ces règles, y compris dans la CI. Le script indique chaque exception et sa raison.
 
 | Dossier | Crate | Rôle |
 |:--|:--|:--|
-| `crates/audio` | `audio-capture` | Capture WASAPI (crate `wasapi`) : bouclage système, périphérique virtuel, une application (bouclage de processus) ; sous Linux, capture PipeWire (crate `pipewire`) : périphérique de sortie par défaut, périphérique de sortie propre à BlueCaster ; liste des applications, signal de test, réouverture d'une source qui s'est arrêtée (`supervise`) |
+| `crates/audio` | `audio-capture` | Capture WASAPI (crate `wasapi`) : bouclage système, périphérique virtuel, une application (bouclage de processus) ; sous Linux, capture PipeWire (crate `pipewire`) : périphérique de sortie par défaut, périphérique de sortie propre à KikuLink ; liste des applications, signal de test, réouverture d'une source qui s'est arrêtée (`supervise`) |
 | `crates/audio` | `audio-render` | Lecture sous Windows : le micro du casque et la musique de l'outil récepteur A2DP sur un périphérique de sortie (WASAPI), fichiers WAV, signaux de test sur une deuxième sortie |
 | `crates/audio` | `audio-devices` | Les périphériques audio du système : listes des périphériques, périphérique par défaut, volume de sortie, volume par application (Mélangeur de volume, Windows uniquement) |
-| `crates/audio` | `audio-driver-proto` | Les messages entre l'application et le pilote audio virtuel de BlueCaster |
+| `crates/audio` | `audio-driver-proto` | Les messages entre l'application et le pilote audio virtuel de KikuLink |
 | `crates/audio` | `pcm-link` | PCM entre deux processus : un anneau sans verrou en mémoire partagée et un événement de réveil |
 | `crates/audio` | `resample` | Convertit la fréquence d'échantillonnage du son en continu sur les systèmes dont l'API audio ne le fait pas. La conversion est à bande limitée et peut s'exécuter sans risque dans un callback audio |
 | `crates/audio` | `test-signal` | Signaux de test pour les mesures (tonalité, balayage, bruit, clics) et leurs fichiers WAV |
@@ -229,7 +229,7 @@ Les autres crates obtiennent ce dont elles ont besoin du système d'exploitation
 | `crates/codecs` | `a2dp-caps` | Les codecs A2DP et les types de leur négociation, sans encodeur : la table des codecs (`CodecKind`), le format des Codec Information de SBC et AAC, le trait `Negotiate` avec l'`Offer` qu'il lit, la configuration, les réglages du mode développeur |
 | `crates/codecs` | `codec-api` | Le contrat des encodeurs : le trait `Encoder` avec ses types de configuration et d'erreur, et le trait `Codec` des descripteurs ; rien de propre à un seul codec |
 | `crates/codecs` | `codec-sbc`, `codec-aac`, `codec-aptx`, `codec-aptx-adaptive`, `codec-ldac`, `codec-lhdcv5`, `codec-opus`, `codec-ssc`, `codec-lc3`, `codec-g722` | Une crate par famille de codecs : son encodeur et, pour une famille A2DP, aussi le code qui lit ses Codec Information (toujours inclus) et les descripteurs de ses codecs (`Codec`). L'encodeur SBC est un portage en Rust de celui de Bluedroid, aussi pour SBC XQ et FastStream ; G.722 est écrit en Rust ; les autres encodeurs sont des enveloppes sûres |
-| `crates/codecs` | `codec` | Le registre : fournit la négociation et le descripteur de chaque codec (`codec::negotiation`, `codec::descriptor`), crée son encodeur, garde ce qu'un appareil propose (`codec::caps::RemoteCaps`) et choisit le codec. Chaque famille de codecs a une feature qui inclut son encodeur. Sans cette feature, BlueCaster reconnaît toujours le codec dans ce que propose un appareil, mais ne l'utilise jamais |
+| `crates/codecs` | `codec` | Le registre : fournit la négociation et le descripteur de chaque codec (`codec::negotiation`, `codec::descriptor`), crée son encodeur, garde ce qu'un appareil propose (`codec::caps::RemoteCaps`) et choisit le codec. Chaque famille de codecs a une feature qui inclut son encodeur. Sans cette feature, KikuLink reconnaît toujours le codec dans ce que propose un appareil, mais ne l'utilise jamais |
 | `crates/codecs` | `aptx-adaptive` | L'encodeur aptX Adaptive en Rust (intégré au dépôt depuis AKS-Logic/aptx-adaptive-linux, MIT) |
 | `crates/codecs` | `le-game-codec` | Mode jeu : le codec de jeu des dongles LE Audio pour le jeu, avec un encodeur et un décodeur |
 | `crates/codecs` | `a2dp-sink` | La partie réception de l'outil récepteur A2DP : dépaquette et décode ce qu'envoie une source |
@@ -252,33 +252,33 @@ Les autres crates obtiennent ce dont elles ont besoin du système d'exploitation
 | `crates/stack` | `bt-config` | Ce qui sert à démarrer une pile, sans la pile : `HostConfig`, le nom de l'adaptateur, la politique de canaux AFH, le délai d'abandon des paquets média |
 | `crates/stack` | `bt-api` | L'API indépendante de la pile pour le code situé au-dessus : un trait par rôle (le flux A2DP, le volume et les boutons, la liaison vocale, LE Audio, les diffusions, les appareils auditifs, les claviers et souris, l'appairage, la recherche d'appareils, RFCOMM, L2CAP, GATT, SDP), leurs types de données, et les stream endpoints A2DP sous forme d'informations de codec brutes. `bt-host` (`BtHost`) et `bt-stack-host` (`StackHost`) implémentent ces traits |
 | `crates/stack` | `bt-store` | Les fichiers d'appairage : clés de liaison, liaisons LE, clés LE reprises de Windows, ensembles coordonnés, cache GATT et descripteurs HID. La pile les utilise pendant qu'elle fonctionne, et le cœur les modifie lorsque la pile est arrêtée |
-| `crates/stack` | `bt-stack-host` | La pile propre à BlueCaster derrière `bt-api` : la politique de connexion, les clés de liaison, les événements et les lignes du journal. Les claviers et souris ne sont pas encore implémentés (`src/missing`) |
+| `crates/stack` | `bt-stack-host` | La pile propre à KikuLink derrière `bt-api` : la politique de connexion, les clés de liaison, les événements et les lignes du journal. Les claviers et souris ne sont pas encore implémentés (`src/missing`) |
 | `crates/stack` | `bt-stack` | Exécute `bt-engine` sur son propre thread, avec le transport, la capture HCI, les minuteurs et la file média. Exécute d'abord les chargeurs de puce de `bt-chips` |
-| `crates/stack` | `bt-engine` | Les machines à états de la pile propre à BlueCaster, sans E/S, ni threads, ni horloge : HCI, liaisons ACL, L2CAP, SDP, source AVDTP, AVRCP, RFCOMM, HFP, et LE avec un client GATT, l'appairage et les flux ISO |
+| `crates/stack` | `bt-engine` | Les machines à états de la pile propre à KikuLink, sans E/S, ni threads, ni horloge : HCI, liaisons ACL, L2CAP, SDP, source AVDTP, AVRCP, RFCOMM, HFP, et LE avec un client GATT, l'appairage et les flux ISO |
 | `crates/stack` | `bt-proto` | Encode et analyse les paquets Bluetooth pour `bt-engine` : HCI, L2CAP, SDP, AVDTP, AVRCP, RFCOMM, HFP, ATT, SMP, RTP. Ne conserve aucun état |
 | `crates/transport` | `bt-hci` | Le contrat entre la pile et ses transports HCI : les paquets, les requêtes de contrôle USB, le retour vers la pile ; la capture HCI (`.pklg`) |
-| `crates/transport` | `hci-transport` | HCI sur USB (« H2 ») avec `nusb` (WinUSB, IOKit sous macOS, usbfs sous Linux) ou via le pilote Windows propre à BlueCaster, H4 sur TCP vers un contrôleur virtuel (`tools/emu`) et, sous Linux, HCI sur le socket brut qu'ouvre `bluecaster-hci-open` |
+| `crates/transport` | `hci-transport` | HCI sur USB (« H2 ») avec `nusb` (WinUSB, IOKit sous macOS, usbfs sous Linux) ou via le pilote Windows propre à KikuLink, H4 sur TCP vers un contrôleur virtuel (`tools/emu`) et, sous Linux, HCI sur le socket brut qu'ouvre `bluecaster-hci-open` |
 | `crates/transport` | `bt-chips` | La mise en route du contrôleur avant l'initialisation HCI : les chargeurs de puce (`bringup`), la recherche du firmware, la sonde de puce et les scripts de puce, la détection des puces |
 | `crates/transport` | `hci-socket-sys` | Les appels système Linux qui reprennent un contrôleur au pilote Bluetooth du noyau : ouvrir le socket, éteindre le contrôleur, lier le socket. Seul `bluecaster-hci-open` l'utilise |
 | `crates/transport` | `hci-open-proto` | Les arguments que le cœur passe à `bluecaster-hci-open`, et les réponses du programme d'aide |
-| `crates/transport` | `driver-proto` | Les messages entre l'application et le pilote USB propre à BlueCaster |
-| `crates/transport` | `driver-logic` | Ce que le pilote USB propre à BlueCaster décide sans appeler Windows, afin de pouvoir le tester sans le kit de développement de pilotes. Seul le pilote l'utilise |
+| `crates/transport` | `driver-proto` | Les messages entre l'application et le pilote USB propre à KikuLink |
+| `crates/transport` | `driver-logic` | Ce que le pilote USB propre à KikuLink décide sans appeler Windows, afin de pouvoir le tester sans le kit de développement de pilotes. Seul le pilote l'utilise |
 | `crates/transport` | `driver-info` | Ce que Windows sait d'un adaptateur USB et de son pilote, sous forme de simples données : le périphérique avec ses identifiants et son état, les INF des paquets de pilotes, les paquets générés par un outil comme Zadig, le pilote installé. `win-sys` lit ces données ; `bt-chips` et le cœur les exploitent |
 | `crates/platform` | `win-sys` | API Win32 sans bibliothèque Rust : MMCSS, le périphérique audio par défaut (IPolicyConfig), l'API WLAN (AFH), les notifications d'alimentation, la clé Run, les touches multimédias, la DACL du canal nommé, l'élévation, l'attribution du pilote WinUSB (SetupAPI) et le Bluetooth propre à Windows (ses radios, ses appareils associés et ses clés de liaison) |
 | `crates/platform` | `mac-sys` | API macOS sans bibliothèque Rust sûre : l'ordonnancement des threads audio, le mode de connexion d'un périphérique audio, son volume, le périphérique par défaut, les notifications de changement de périphériques, l'horloge partagée, la veille et la reprise, la source d'alimentation, la version de macOS, ainsi que le temps processeur et les threads du processus. Vide sur les autres systèmes |
 | `crates/platform` | `os-api` | Ce dont le cœur a besoin de la part du système d'exploitation, avec un trait par rôle (fichiers chiffrés, adaptateurs USB, Bluetooth de Windows, Wi-Fi, alimentation, informations système, processus, saisie, noms), et les types de données associés |
 | `crates/platform` | `os-host` | Implémente les traits de `os-api` : avec `win-sys` sous Windows, avec `mac-sys` sous macOS, et avec le noyau et D-Bus sous Linux |
 | `crates/platform` | `ipc` | Les types du protocole partagés par le cœur et la fenêtre (serde ; types TypeScript générés avec `ts-rs`), le découpage des messages en trames, et le socket de domaine Unix pour Linux et macOS |
-| `crates/platform` | `service-trust` | Interroge Windows sur le service BlueCaster et vérifie qu'un canal appartient bien au service |
+| `crates/platform` | `service-trust` | Interroge Windows sur le service KikuLink et vérifie qu'un canal appartient bien au service |
 | `crates/platform` | `session-host` | Exécute le travail lié à la session (listes de périphériques, capture, lecture) derrière une seule façade, `SessionHost`, soit dans le processus du cœur, soit dans l'agent de session (`--session-agent`) via un canal nommé |
 | `crates/platform` | `extern-version` | Vérifie à la compilation que chaque bibliothèque de `extern/` est au commit indiqué dans `extern/versions.txt` |
-| `crates/app` | `bluecaster-core` (répertoire `core`) | La machine à états, les reconnexions, la veille / reprise, les profils, les paramètres et la migration depuis la v1, la synchro du volume, la coupure de la sortie, la recherche de mises à jour, le téléchargement du firmware Realtek, le client du test avec récepteur, les statistiques |
+| `crates/app` | `kikulink-core` (répertoire `core`) | La machine à états, les reconnexions, la veille / reprise, les profils, les paramètres et la migration depuis la v1, la synchro du volume, la coupure de la sortie, la recherche de mises à jour, le téléchargement du firmware Realtek, le client du test avec récepteur, les statistiques |
 | `crates/app` | `ui-model` | La logique de la fenêtre sans la fenêtre : l'état du cœur tel que la fenêtre le voit, les traductions, la mise en forme et les règles des écrans. Un simple `cargo test` couvre l'ensemble |
 | `crates/app` | `ui-host` | Le travail du processus de la fenêtre hors interface : la connexion au cœur, les mises à jour depuis l'application (signatures vérifiées avec `minisign-verify`), le module complémentaire de service, la gestion de l'instance unique et le journal. Hors de Windows, seuls la connexion, la gestion de l'instance unique et le journal fonctionnent |
-| `crates/vendored` | `nusb`, `gpui-pre-windows`, `accesskit-windows` | Crates tierces modifiées par BlueCaster, utilisées à la place de leurs versions de crates.io |
-| `app/src` | `bluecaster-core-exe` (`app/src/core`) | `bluecaster-core.exe` : cœur, zone de notification (`tray-icon` sur une boucle d'événements `tao`), serveur IPC, `--cli` |
-| `app/src` | `bluecaster-ui` (`app/src/ui`) | `bluecaster.exe` : les écrans, les contrôles et le thème, construits sur GPUI (`gpui-kit`), et la fenêtre du volet de la zone de notification. La fenêtre se compile aussi sous macOS, sans le volet ; `os/windows` et `os/portable` contiennent le code qui diffère |
-| `app/src` | `bluecaster-driver` (`app/src/driver`) | `bluecaster-driver.exe` : le programme d'aide exécuté avec élévation |
+| `crates/vendored` | `nusb`, `gpui-pre-windows`, `accesskit-windows` | Crates tierces modifiées par KikuLink, utilisées à la place de leurs versions de crates.io |
+| `app/src` | `kikulink-core-exe` (`app/src/core`) | `kikulink-core.exe` : cœur, zone de notification (`tray-icon` sur une boucle d'événements `tao`), serveur IPC, `--cli` |
+| `app/src` | `kikulink-ui` (`app/src/ui`) | `kikulink.exe` : les écrans, les contrôles et le thème, construits sur GPUI (`gpui-kit`), et la fenêtre du volet de la zone de notification. La fenêtre se compile aussi sous macOS, sans le volet ; `os/windows` et `os/portable` contiennent le code qui diffère |
+| `app/src` | `kikulink-driver` (`app/src/driver`) | `kikulink-driver.exe` : le programme d'aide exécuté avec élévation |
 | `app/src` | `bluecaster-hci-open` (`app/src/hci-open`) | Le programme d'aide Linux qui reprend un contrôleur au pilote Bluetooth du noyau pour le cœur |
 
 ## Trajet audio et threads {#audio-path-and-threads}
@@ -354,7 +354,7 @@ stateDiagram-v2
 | Liaison perdue : casque éteint, puis reconnecté | Jusqu'à 3 |
 | Liaison perdue après un redémarrage de la pile (après une veille, ou après qu'un adaptateur a cessé de fonctionner) | Jusqu'à 10 |
 
-BlueCaster n'essaie pas de joindre un casque éteint ou passé sur un autre appareil, car cette tentative pourrait enlever le casque à un téléphone. BlueCaster attend plutôt que le casque se reconnecte.
+KikuLink n'essaie pas de joindre un casque éteint ou passé sur un autre appareil, car cette tentative pourrait enlever le casque à un téléphone. KikuLink attend plutôt que le casque se reconnecte.
 
 Lorsque le PC se met en veille, le cœur arrête BTstack sans compter la liaison perdue comme un échec. Le cœur se reconnecte à la sortie de veille.
 
@@ -487,7 +487,7 @@ Sous Windows, `audio-capture` utilise Windows Audio Session API (WASAPI) :
 - **Mode Application** : attend le démarrage de l'application et reprend sa capture après un redémarrage
 - **Sous Linux** (`src/linux/`), capture via PipeWire (crate `pipewire`), sans source limitée à une seule application.
   - Le bouclage système enregistre le périphérique de sortie par défaut et suit le nouveau périphérique quand le périphérique par défaut change.
-  - Le périphérique virtuel est le périphérique audio virtuel propre à BlueCaster (haut-parleur uniquement). Ce périphérique est le flux de capture lui-même. Il n'existe donc que pendant une capture et n'a besoin d'aucun pilote. Le [pilote Windows](../virtual-audio-driver-dev) destiné au même usage est en cours de développement.
+  - Le périphérique virtuel est le périphérique audio virtuel propre à KikuLink (haut-parleur uniquement). Ce périphérique est le flux de capture lui-même. Il n'existe donc que pendant une capture et n'a besoin d'aucun pilote. Le [pilote Windows](../virtual-audio-driver-dev) destiné au même usage est en cours de développement.
   - PipeWire convertit le son à la fréquence demandée et fournit du float32 sur son thread temps réel.
 - **Volume des applications** (`audio-devices`) : règle le volume et la coupure du son d'une application sur la sortie par défaut, comme le fait le mélangeur de volume de Windows.
   - Le volume d'une session se répercute sur la capture en bouclage.
@@ -521,7 +521,7 @@ Ces modules et celui de Huawei ne s'exécutent que pour un codec choisi dans le 
 |:-------|:----------|:---------------------|
 | **Huawei / Honor** | Un profil demande LDAC et les écouteurs ne l'annoncent pas | Active le mode « priorité à la qualité sonore » des écouteurs, puis se reconnecte. Si LDAC n'apparaît toujours pas, le module désactive de nouveau ce mode sur les écouteurs où il l'était |
 | **OPPO** | LHDC V5 diffuse (choisi ou par Auto) | Demande une fois le Hi-Res aux écouteurs et se reconnecte une fois pour lire ce qu'ils annoncent alors. Le résultat est enregistré avec les codecs de l'appareil (`device_codecs.json`) jusqu'à ce que `device.forget_codecs` l'efface. Si le Hi-Res n'apporte rien, le module le désactive de nouveau sur les écouteurs où il l'était |
-| **vivo / iQOO** | Avant la [vérification LE Audio](#le-audio-check), quand l'adaptateur peut diffuser en LE Audio. Le service propre à vivo suffit même quand le Device ID désigne un autre fabricant (celui des TWS 5 Pro désigne le fabricant de leur puce, Bestechnic) | Active le mode jeu, car les écouteurs ne proposent LE Audio que dans ce mode. Si la vérification ne trouve pas LE Audio, le module désactive de nouveau le mode jeu sur les écouteurs où il l'était. Si les écouteurs utilisent LE Audio dans BlueCaster, le module laisse le mode jeu activé |
+| **vivo / iQOO** | Avant la [vérification LE Audio](#le-audio-check), quand l'adaptateur peut diffuser en LE Audio. Le service propre à vivo suffit même quand le Device ID désigne un autre fabricant (celui des TWS 5 Pro désigne le fabricant de leur puce, Bestechnic) | Active le mode jeu, car les écouteurs ne proposent LE Audio que dans ce mode. Si la vérification ne trouve pas LE Audio, le module désactive de nouveau le mode jeu sur les écouteurs où il l'était. Si les écouteurs utilisent LE Audio dans KikuLink, le module laisse le mode jeu activé |
 | **Sony** | Un profil demande LDAC et le casque ne l'annonce pas | Règle le mode de connexion sur la priorité à la qualité sonore et se reconnecte, pendant 15 s au plus, car le casque peut redémarrer pour ce changement. Si LDAC n'apparaît toujours pas, le module rétablit le mode précédent |
 | **Nothing / CMF** | Un profil demande LDAC ou LHDC V5 et les écouteurs ne l'annoncent pas | Règle le codec haute résolution sur ce codec et se reconnecte, pendant 15 s au plus, car les écouteurs peuvent redémarrer pour ce changement. Le module ne touche pas aux modèles connus pour ne pas avoir ce codec. Si le codec n'apparaît toujours pas, le module rétablit la valeur précédente |
 | **Soundcore** | Un profil demande LDAC et les écouteurs ne l'annoncent pas | Active le réglage LDAC des écouteurs et se reconnecte, comme le module Sony. Si LDAC n'apparaît toujours pas, le module désactive de nouveau ce réglage. Les derniers chiffres de l'UUID du service varient selon le modèle. Le module ne compare donc que le préfixe de l'UUID et ouvre l'UUID indiqué dans les enregistrements SDP des écouteurs |
@@ -542,9 +542,9 @@ Les modules récents n'ont pas de code propre dans le flux : ils s'insèrent dan
 
 #### Vérification LE Audio des appareils Classic (`le_gatt_check`) {#le-audio-check}
 
-Certains écouteurs prennent en charge LE Audio sans l'annoncer. Si l'association d'un appareil Classic a aussi fourni des clés LE à BlueCaster, BlueCaster recherche LE Audio avant le démarrage du premier flux :
+Certains écouteurs prennent en charge LE Audio sans l'annoncer. Si l'association d'un appareil Classic a aussi fourni des clés LE à KikuLink, KikuLink recherche LE Audio avant le démarrage du premier flux :
 
-- BlueCaster se connecte en LE et lit les services GATT. Un appareil qui annonce PACS et ASCS reçoit un côté LE Audio, enregistré avec le côté Classic comme un seul appareil.
+- KikuLink se connecte en LE et lit les services GATT. Un appareil qui annonce PACS et ASCS reçoit un côté LE Audio, enregistré avec le côté Classic comme un seul appareil.
 - Le résultat est enregistré dans `device_codecs.json` : la vérification n'a donc lieu qu'une fois par association. Une vérification qui échoue est refaite lors des connexions suivantes, jusqu'à 3 fois en tout.
 
 Il arrive que le codec choisi soit remplacé par un codec de repli alors que le Device ID ou le service propre au fabricant désigne un fabricant dont l'application peut masquer ce codec (`vendor::APP_HINTS`). L'Accueil indique alors quelle application vérifier pendant la diffusion de ce flux. Sur les autres pages, le symbole d'avertissement du codec nomme l'application. Cette indication ne nécessite aucun protocole de fabricant et fonctionne pour tous les utilisateurs.

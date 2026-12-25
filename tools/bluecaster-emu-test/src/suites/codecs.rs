@@ -51,7 +51,7 @@ fn case(options: &Options, row: &Row, port: u16) -> Case {
     let longest = value_of(&own, "--duration").unwrap_or_default().max(options.duration);
     let mut args: Vec<_> = ["--cli", "--hci-tcp", "127.0.0.1:{port}", "-d", SINK_ADDRESS, "-c", row.codec]
         .iter()
-        .chain(&["--duration", "{duration}", "--hci-capture-keep", "audio", "--hci-capture", "{out}/bluecaster.pklg"])
+        .chain(&["--duration", "{duration}", "--hci-capture-keep", "audio", "--hci-capture", "{out}/kikulink.pklg"])
         .chain(&["--test-tone"])
         .map(|a| a.to_string())
         .collect();
@@ -60,8 +60,8 @@ fn case(options: &Options, row: &Row, port: u16) -> Case {
         args.extend(["--max-packet".to_string(), size.to_string()]);
     }
     let core = Core {
-        name: "bluecaster",
-        title: "BlueCaster",
+        name: "kikulink",
+        title: "KikuLink",
         args,
         config: "config",
         own_instance: own.iter().any(|a| a == "--session-agent" || a == "--capture-agent"),

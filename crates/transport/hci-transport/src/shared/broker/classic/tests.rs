@@ -243,7 +243,7 @@ fn blue_casters_devices_are_refused() {
     assert_eq!(r.told(), [status_event(OP_CREATE_CONNECTION, NOT_YOURS)]);
     assert!(r.adapter_got().is_empty());
     // The headset's link is as it was
-    assert_eq!(r.b.classic.owner(8), Some(Owner::BlueCaster));
+    assert_eq!(r.b.classic.owner(8), Some(Owner::KikuLink));
 }
 
 #[test]

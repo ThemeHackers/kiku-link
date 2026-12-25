@@ -4,7 +4,7 @@
 //!
 //! AAC codec information (A2DP 4.5.2, 6 bytes) is laid out and parsed by
 //! a2dp-caps ([`AacCapabilities`]); shorter, the capabilities are not
-//! known, and every setting BlueCaster has is taken as listed.
+//! known, and every setting KikuLink has is taken as listed.
 
 use a2dp_caps::caps::{
     AAC_CH_1, AAC_CH_2, AAC_FREQ_44100, AAC_FREQ_48000, AAC_OBJ_MPEG2_LC, AAC_OBJ_MPEG4_LC, AacCapabilities,

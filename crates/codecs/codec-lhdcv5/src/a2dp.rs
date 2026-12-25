@@ -52,7 +52,7 @@ pub(crate) fn local_endpoint() -> LocalEndpoint {
     }
 }
 
-/// V5 ver.1 with 5 ms frames, a rate and a bit depth BlueCaster encodes,
+/// V5 ver.1 with 5 ms frames, a rate and a bit depth KikuLink encodes,
 /// and the encoder built in
 pub(crate) fn accept(offer: &Offer) -> Accept {
     let info = &offer.info;

@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 /// core: the core sends only the page)
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum UiSource {
-    /// `bluecaster.exe` next to this program (the per-user installation, a
+    /// `kikulink.exe` next to this program (the per-user installation, a
     /// test build)
     Beside(PathBuf),
     /// This program is the service folder's core (the agent of the real
@@ -84,12 +84,12 @@ mod tests {
     /// the program.
     #[test]
     fn the_ui_is_found_by_the_agent_itself() {
-        let svc = Path::new(r"C:\Program Files\BlueCaster Service\bluecaster-core.exe");
-        let user = Path::new(r"C:\Users\u\AppData\Local\BlueCaster\bluecaster-core.exe");
-        let reg = || Some(r"C:\Users\u\AppData\Local\BlueCaster\".to_string());
+        let svc = Path::new(r"C:\Program Files\KikuLink Service\kikulink-core.exe");
+        let user = Path::new(r"C:\Users\u\AppData\Local\KikuLink\kikulink-core.exe");
+        let reg = || Some(r"C:\Users\u\AppData\Local\KikuLink\".to_string());
         assert_eq!(
             ui_source(svc, Some(svc), reg),
-            Some(UiSource::Installed(r"C:\Users\u\AppData\Local\BlueCaster\kikulink.exe".into()))
+            Some(UiSource::Installed(r"C:\Users\u\AppData\Local\KikuLink\kikulink.exe".into()))
         );
         // Not registered, or registered somewhere odd: no UI
         assert_eq!(ui_source(svc, Some(svc), || None), None);
@@ -98,7 +98,7 @@ mod tests {
         // registry not even read
         assert_eq!(
             ui_source(user, Some(svc), || panic!("not read")),
-            Some(UiSource::Beside(r"C:\Users\u\AppData\Local\BlueCaster\kikulink.exe".into()))
+            Some(UiSource::Beside(r"C:\Users\u\AppData\Local\KikuLink\kikulink.exe".into()))
         );
         assert!(matches!(ui_source(user, None, || panic!("not read")), Some(UiSource::Beside(_))));
     }
@@ -108,13 +108,13 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("bc-ui-check-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        assert!(installed_ui_ok(&dir.join("bluecaster.exe")).is_err(), "missing");
-        std::fs::create_dir_all(dir.join("bluecaster.exe")).unwrap();
-        assert!(installed_ui_ok(&dir.join("bluecaster.exe")).is_err(), "a folder");
-        std::fs::remove_dir(dir.join("bluecaster.exe")).unwrap();
-        std::fs::write(dir.join("bluecaster.exe"), b"MZ").unwrap();
+        assert!(installed_ui_ok(&dir.join("kikulink.exe")).is_err(), "missing");
+        std::fs::create_dir_all(dir.join("kikulink.exe")).unwrap();
+        assert!(installed_ui_ok(&dir.join("kikulink.exe")).is_err(), "a folder");
+        std::fs::remove_dir(dir.join("kikulink.exe")).unwrap();
+        std::fs::write(dir.join("kikulink.exe"), b"MZ").unwrap();
         // The test program is unsigned: a developer build checks no signature
-        assert_eq!(installed_ui_ok(&dir.join("bluecaster.exe")), Ok(()));
+        assert_eq!(installed_ui_ok(&dir.join("kikulink.exe")), Ok(()));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

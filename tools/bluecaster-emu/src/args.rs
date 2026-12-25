@@ -15,12 +15,12 @@ bluecaster-emu --controller PORT ADDRESS [--capture FILE] [--secure-connections]
   --le-legacy                 like --le, but without extended advertising
   --le-buffers BYTES PACKETS  the preceding adapter's buffers for LE data (0 0: shared with BR/EDR; default: 251 8)
   --control [HOST:]PORT       serves the control channel at this address (0: any free port)
-  --token TOKEN               the token control clients must send (or set BLUECASTER_EMU_TOKEN); required unless HOST is
+  --token TOKEN               the token control clients must send (or set KIKULINK_EMU_TOKEN); required unless HOST is
                               this PC
 
 Prints READY and the ports in use once hosts can connect.";
 
-const TOKEN_VARIABLE: &str = "BLUECASTER_EMU_TOKEN";
+const TOKEN_VARIABLE: &str = "KIKULINK_EMU_TOKEN";
 const MIN_TOKEN: usize = 12;
 
 #[derive(Debug, PartialEq, Eq)]

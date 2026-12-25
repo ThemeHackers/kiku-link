@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""The real window (bluecaster) against a real core on a virtual adapter, on a
-system with a screen: `bluecaster-core --cli --ipc` streams to the emulated
+"""The real window (kikulink) against a real core on a virtual adapter, on a
+system with a screen: `kikulink-core --cli --ipc` streams to the emulated
 headphones, and the window must open and reach the core over its socket. Then
-a window without a core: it must start the bluecaster-core beside it, which
+a window without a core: it must start the kikulink-core beside it, which
 goes on when the window ends, and `--quit` must end both. On macOS, the menus,
 the Dock icon and the item in the menu bar must work, and quitting the
 application must end the core too.
 
-  ui_smoke.py --bluecaster <bluecaster-core> --window <bluecaster> --out <dir>
+  ui_smoke.py --kikulink <kikulink-core> --window <kikulink> --out <dir>
 
 `--shot` also draws the window's Home screen into <dir>/home.png, with a made-up
 state (the window must be built with the ui-shot feature).
@@ -67,16 +67,16 @@ def stop(process):
 
 def connects(args, out, config):
     """The window beside a streaming core -> what is wrong"""
-    env = dict(os.environ, BLUECASTER_CONFIG_DIR=config, BLUECASTER_INSTANCE='ui-smoke')
+    env = dict(os.environ, KIKULINK_CONFIG_DIR=config, KIKULINK_INSTANCE='ui-smoke')
     port = free_port(9301)
     sink = start_sink(port, os.path.join(out, 'sink.pklg'), os.path.join(out, 'sink.log'))
     core = window = None
     try:
         with open(os.path.join(out, 'core.log'), 'w') as core_log, open(os.path.join(out, 'window.log'), 'w') as log:
-            # No bluecaster-core may be beside this window: it would start
+            # No kikulink-core may be beside this window: it would start
             # that one before this core has its socket
             core = subprocess.Popen(
-                [args.bluecaster, '--cli', '--hci-tcp', f'127.0.0.1:{port}', '-d', SINK_ADDRESS, '-c', 'sbc',
+                [args.kikulink, '--cli', '--hci-tcp', f'127.0.0.1:{port}', '-d', SINK_ADDRESS, '-c', 'sbc',
                  '--test-tone', '--duration', str(STREAM_S), '--ipc'],
                 stdout=core_log, stderr=subprocess.STDOUT, env=env)
             window = subprocess.Popen([args.window], stdout=log, stderr=subprocess.STDOUT, env=env)
@@ -114,9 +114,9 @@ def starts_core(args, out, config):
     """A window without a core -> what is wrong"""
     # Both programs in one folder, as they are installed
     programs = tempfile.mkdtemp(prefix='bc-ui-app-', dir='/tmp')
-    core = shutil.copy2(args.bluecaster, os.path.join(programs, 'bluecaster-core'))
-    program = shutil.copy2(args.window, os.path.join(programs, 'bluecaster'))
-    env = dict(os.environ, BLUECASTER_CONFIG_DIR=config, BLUECASTER_INSTANCE='ui-start')
+    core = shutil.copy2(args.kikulink, os.path.join(programs, 'kikulink-core'))
+    program = shutil.copy2(args.window, os.path.join(programs, 'kikulink'))
+    env = dict(os.environ, KIKULINK_CONFIG_DIR=config, KIKULINK_INSTANCE='ui-start')
 
     def quit_core():
         """The exit code: 0 a core ran and ended, 2 none ran"""
@@ -203,7 +203,7 @@ def mac_menus(out, window, ui_log):
     if window.poll() is not None:
         return [*failures, f'the application ended with its window ({window.returncode})']
     shown = ui_log().count('[main] shown')
-    dock = 'tell application "System Events" to tell process "Dock" to click UI element "bluecaster" of list 1'
+    dock = 'tell application "System Events" to tell process "Dock" to click UI element "kikulink" of list 1'
     if osascript(out, 'dock', '-e', dock) is None:
         return [*failures, 'the Dock has no icon to click']
     if not wait_until(lambda: ui_log().count('[main] shown') > shown, 20):
@@ -226,7 +226,7 @@ def mac_status_item(out, window, ui_log):
     if names is None:
         return ['no item with a menu in the menu bar']
     print(f'Menu bar item: {names}')
-    failures = [f'its menu has no "{m}"' for m in ('Open BlueCaster', 'Quit BlueCaster') if m not in names.split(', ')]
+    failures = [f'its menu has no "{m}"' for m in ('Open KikuLink', 'Quit KikuLink') if m not in names.split(', ')]
     # A picture of the open menu: the click returns when the menu closes, or
     # after some seconds
     click = subprocess.Popen(['osascript', '-e', f'{process} to click {item}'],
@@ -244,7 +244,7 @@ def mac_status_item(out, window, ui_log):
     if osascript(out, 'status-close', '-e', f'{process} to {close}') is None or not wait_until(
             lambda: ui_log().count('[main] closed') > closed, 20):
         return [*failures, 'the window did not close before the menu bar item was to open it']
-    choose = f'click menu item "Open BlueCaster" of menu 1 of {item}'
+    choose = f'click menu item "Open KikuLink" of menu 1 of {item}'
     if osascript(out, 'status-open', '-e', f'{process} to {choose}') is None:
         return [*failures, 'the menu bar item took no click']
     if not wait_until(lambda: ui_log().count('[main] shown') > shown, 20):
@@ -257,8 +257,8 @@ def draws(args, out, config):
     state = os.path.join(out, 'state.json')
     with open(state, 'w', encoding='utf-8') as f:
         json.dump(DEMO_STATE, f)
-    env = dict(os.environ, BLUECASTER_CONFIG_DIR=config, BLUECASTER_UI_DEMO=state,
-               BLUECASTER_UI_SHOT=os.path.join(out, 'home'))
+    env = dict(os.environ, KIKULINK_CONFIG_DIR=config, KIKULINK_UI_DEMO=state,
+               KIKULINK_UI_SHOT=os.path.join(out, 'home'))
     try:
         r = subprocess.run([args.window], env=env, timeout=60, capture_output=True, text=True)
     except subprocess.TimeoutExpired:
@@ -270,8 +270,8 @@ def draws(args, out, config):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('--bluecaster', required=True, help='bluecaster-core')
-    parser.add_argument('--window', required=True, help='bluecaster')
+    parser.add_argument('--kikulink', required=True, help='kikulink-core')
+    parser.add_argument('--window', required=True, help='kikulink')
     parser.add_argument('--out', default='ui-smoke-out')
     parser.add_argument('--shot', action='store_true', help='also draw a picture of the window')
     args = parser.parse_args()

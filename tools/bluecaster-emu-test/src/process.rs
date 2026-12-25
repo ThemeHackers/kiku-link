@@ -145,7 +145,7 @@ impl Programs {
     }
 
     /// Runs a program to its end and returns its output (standard output
-    /// only, as the reports of `bluecaster_decode`)
+    /// only, as the reports of `kikulink_decode`)
     pub fn output(&self, command: &Command) -> Result<String, String> {
         let mut std = command.std();
         let child = self.group.spawn(std.stdout(Stdio::piped()).stderr(Stdio::piped()));

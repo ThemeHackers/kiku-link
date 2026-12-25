@@ -292,7 +292,7 @@ const ERROR_STATE: &str = "state Error: ";
 
 fn target_matches(target: &str, prefix: &str) -> bool {
     let is = |prefix: &str| target.strip_prefix(prefix).is_some_and(|rest| rest.is_empty() || rest.starts_with("::"));
-    // BlueCaster's own stack words its lines as bt-host does
+    // KikuLink's own stack words its lines as bt-host does
     is(prefix) || (prefix == "bt_host" && ["bt_stack_host", "bt_stack"].into_iter().any(is))
 }
 

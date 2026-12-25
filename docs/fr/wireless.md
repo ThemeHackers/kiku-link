@@ -84,7 +84,7 @@ Une liaison Bluetooth transporte un peu plus de 1 Mbps dans le meilleur des cas.
 - Si les coupures persistent en **SBC ou AAC**, le débit n'est pas en cause.
 - Associez le casque à un téléphone et essayez le même codec et le même débit au même endroit. Si le son se coupe là aussi, la limite vient du casque.
 
-### 6. Mettez KikuLink à jour {#6-update-bluecaster}
+### 6. Mettez KikuLink à jour {#6-update-kikulink}
 
 Plusieurs saccades qui semblaient venir de la radio étaient des bogues de l'application, corrigés dans la version actuelle ([Mises à jour](usage#updates)).
 

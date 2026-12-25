@@ -1,4 +1,4 @@
-//! BlueCaster's own Bluetooth stack as the core sees it: [`StackHost`] has
+//! KikuLink's own Bluetooth stack as the core sees it: [`StackHost`] has
 //! every role of `bt_api`, so it is a `bt_api::Host`.
 //!
 //! bt-stack runs the protocols and tells what happened. What to do about it

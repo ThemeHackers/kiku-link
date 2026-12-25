@@ -68,7 +68,7 @@ flowchart TB
 - **核心不是 Windows 服务。**
   - 核心以已登录用户的普通进程运行，因为 WASAPI 环回捕获的是该用户会话的音频。
   - 每个会话的互斥体保证只运行一个实例。再次启动核心会打开窗口。
-  - [BlueCaster 服务](integration#the-service-pipe)是例外。这项服务是开发者模式中的原型功能，让用户可以在登录屏幕上使用蓝牙键盘和鼠标。核心由服务运行，音频则由用户会话中的会话代理捕获和播放。
+  - [KikuLink 服务](integration#the-service-pipe)是例外。这项服务是开发者模式中的原型功能，让用户可以在登录屏幕上使用蓝牙键盘和鼠标。核心由服务运行，音频则由用户会话中的会话代理捕获和播放。
 - **托盘属于核心。**
   - 托盘图标的右键菜单（打开、前 10 台设备、断开连接、退出）会立即打开，无需启动窗口。
   - 左键单击会打开浮出窗口或主窗口，取决于设置。
@@ -133,36 +133,36 @@ USB 传输层保留了 v1 中真实适配器所需的恢复措施，这样下一
 - HCI 命令设有超时
 - 关闭适配器时发送 HCI Reset（仍处于 bootloader 中的控制器除外）
 
-### 在 USB 上运行 BlueCaster 自有的协议栈 {#bluecasters-own-stack-on-usb}
+### 在 USB 上运行 KikuLink 自有的协议栈 {#kikulinks-own-stack-on-usb}
 
-BlueCaster 自有的协议栈（`bt-stack-host`）使用同一个 USB 传输层。在 Windows 以外的系统上，它是唯一的协议栈。在 Windows 上，开发时可以用环境变量 `BLUECASTER_STACK=rust` 选择这个协议栈。
+KikuLink 自有的协议栈（`bt-stack-host`）使用同一个 USB 传输层。在 Windows 以外的系统上，它是唯一的协议栈。在 Windows 上，开发时可以用环境变量 `KIKULINK_STACK=rust` 选择这个协议栈。
 
-- **Linux**：传输层通过 usbfs 从内核的蓝牙驱动程序手中接管适配器，关闭时再把适配器交还给该驱动程序。耳机麦克风使用等时传输，BlueCaster 自带的 `nusb` 副本增加了对它的支持。
+- **Linux**：传输层通过 usbfs 从内核的蓝牙驱动程序手中接管适配器，关闭时再把适配器交还给该驱动程序。耳机麦克风使用等时传输，KikuLink 自带的 `nusb` 副本增加了对它的支持。
 - **固件**：`bt-stack` 在设置控制器之前运行 `bt-chips` 中的芯片加载程序。`realtek_common` 涵盖大多数 Realtek 芯片（RTL8761B 等）。`bt-stack` 会拒绝没有加载程序的 Realtek 芯片。
 - **数据包顺序**：事件和 ACL 数据经由不同的 USB 端点到达，因此到达顺序可能错乱。`bt-engine` 会暂存新链路的数据，直到通告该链路的事件到达。
 - **LE Audio**：`bt-stack-host` 还支持播放 LE Audio、Auracast 广播和助听器（ASHA）音频。这部分目前只在模拟器上运行过。`bt-engine` 根据流句柄识别从 bulk 管道收到的 ISO 数据。
 
-### 通过内核的蓝牙驱动程序运行 BlueCaster 自有的协议栈（Linux） {#bluecasters-own-stack-over-the-kernels-bluetooth-driver-linux}
+### 通过内核的蓝牙驱动程序运行 KikuLink 自有的协议栈（Linux） {#kikulinks-own-stack-over-the-kernels-bluetooth-driver-linux}
 
-在这条路径上，适配器仍由内核的蓝牙驱动程序管理，固件也由该驱动程序加载。BlueCaster 通过用户信道模式的原始 HCI 套接字与控制器交换 HCI 数据包。在这种模式下，控制器由一个程序独占使用。
+在这条路径上，适配器仍由内核的蓝牙驱动程序管理，固件也由该驱动程序加载。KikuLink 通过用户信道模式的原始 HCI 套接字与控制器交换 HCI 数据包。在这种模式下，控制器由一个程序独占使用。
 
 - **辅助程序**：打开信道需要 `CAP_NET_ADMIN`。只有 `bluecaster-hci-open` 拥有这项权能。核心启动辅助程序时，把一对套接字的一端作为辅助程序的标准输入。辅助程序关闭控制器，打开信道，放弃权能，把套接字传给核心，然后退出。`hci-open-proto` 定义辅助程序的参数及其给核心的答复。
 - **固件**：`bt-stack` 跳过芯片加载程序，因此 Realtek 芯片也能使用。
 - **数据包**：每次读取和写入都传送一个完整的数据包。套接字拒绝数据超过 1023 字节的 ACL 数据包，因此 `bt-engine` 把数据包控制在这个限制以内。
 - **不支持**：语音链路。内核会接受数据包，但不会把数据包发送给适配器。
-- **交还**：套接字关闭后，内核会把处于关闭状态的控制器交还给系统，崩溃后也是如此。正常退出时，BlueCaster 会先重置控制器。崩溃后，已连接的耳机会保持连接，直到控制器再次打开。
+- **交还**：套接字关闭后，内核会把处于关闭状态的控制器交还给系统，崩溃后也是如此。正常退出时，KikuLink 会先重置控制器。崩溃后，已连接的耳机会保持连接，直到控制器再次打开。
 
 `tools/emu/hci_socket_test.py` 使用内核中的虚拟 USB 适配器测试这条路径。
 
 ### 在两条路径之间选择（Linux） {#choosing-between-the-two-paths-linux}
 
-`bluecaster-core` 中的 `adapter_way` 把每个物理适配器只列出一次，并决定如何打开。`adapter_way` 通过实例 ID 把内核的控制器与对应的 USB 设备关联起来。不经由 USB 连接的内置控制器只能使用内核的驱动程序。
+`kikulink-core` 中的 `adapter_way` 把每个物理适配器只列出一次，并决定如何打开。`adapter_way` 通过实例 ID 把内核的控制器与对应的 USB 设备关联起来。不经由 USB 连接的内置控制器只能使用内核的驱动程序。
 
-- **自动**：如果 BlueCaster 有权访问该 USB 设备，并且能够启动芯片，就直接打开适配器。否则使用内核的驱动程序。
+- **自动**：如果 KikuLink 有权访问该 USB 设备，并且能够启动芯片，就直接打开适配器。否则使用内核的驱动程序。
 - **强制指定**：设置 `adapter_way`（`direct` 或 `system`）或选项 `--adapter-way` 可以指定其中一条路径。`--hci-socket hci0` 会跳过这一选择，通过内核的驱动程序打开指定的控制器。
 - **两条路径都不可用**：适配器列表会显示原因。开始串流时会失败，并显示相同的消息。
-- **重新插拔**：每次启动协议栈时，BlueCaster 都会重新选择。BlueCaster 按实例 ID 记住适配器，因为内核可能会给控制器分配不同的编号。
-- **固件下载失败**：BlueCaster 在选择路径之前检查固件文件是否存在。如果之后下载失败，BlueCaster 不会改用另一条路径。
+- **重新插拔**：每次启动协议栈时，KikuLink 都会重新选择。KikuLink 按实例 ID 记住适配器，因为内核可能会给控制器分配不同的编号。
+- **固件下载失败**：KikuLink 在选择路径之前检查固件文件是否存在。如果之后下载失败，KikuLink 不会改用另一条路径。
 
 ## Crate 结构 {#crate-structure}
 
@@ -277,7 +277,7 @@ flowchart LR
 | `crates/app` | `ui-host` | 窗口进程中与界面无关的工作：与核心的连接、应用内更新（用 `minisign-verify` 校验签名）、服务附加组件、单实例处理和日志。在 Windows 以外的系统上，只有与核心的连接、单实例处理和日志可用 |
 | `crates/vendored` | `nusb`、`gpui-pre-windows`、`accesskit-windows` | 经 KikuLink 修改的第三方 crate，用来替代其 crates.io 版本 |
 | `app/src` | `kikulink-core-exe`（`app/src/core`） | `kikulink-core.exe`：核心、托盘（`tao` 事件循环上的 `tray-icon`）、IPC 服务器、`--cli` |
-| `app/src` | `bluecaster-ui`（`app/src/ui`） | `bluecaster.exe`：基于 GPUI（`gpui-kit`）的页面、控件和主题，以及托盘浮出窗口。窗口也可以在 macOS 上构建，但不含浮出窗口；不同系统的代码分别位于 `os/windows` 和 `os/portable` |
+| `app/src` | `kikulink-ui`（`app/src/ui`） | `kikulink.exe`：基于 GPUI（`gpui-kit`）的页面、控件和主题，以及托盘浮出窗口。窗口也可以在 macOS 上构建，但不含浮出窗口；不同系统的代码分别位于 `os/windows` 和 `os/portable` |
 | `app/src` | `kikulink-driver`（`app/src/driver`） | `kikulink-driver.exe`：提升权限运行的辅助程序 |
 | `app/src` | `bluecaster-hci-open`（`app/src/hci-open`） | Linux 上的辅助程序，替核心从内核的蓝牙驱动程序手中接管控制器 |
 
@@ -354,7 +354,7 @@ stateDiagram-v2
 | 链路断开：耳机关闭后又重新连接 | 最多 3 次 |
 | 堆栈重启后链路断开（睡眠之后，或适配器停止工作之后） | 最多 10 次 |
 
-如果耳机已关闭，或已切换到其他设备，BlueCaster 不会主动连接耳机，以免把耳机从手机那里抢过来。这时 BlueCaster 会等待耳机重新连接。
+如果耳机已关闭，或已切换到其他设备，KikuLink 不会主动连接耳机，以免把耳机从手机那里抢过来。这时 KikuLink 会等待耳机重新连接。
 
 PC 进入睡眠时，核心会停止 BTstack，但不把断开的链路算作失败。PC 唤醒后，核心会重新连接。
 
@@ -487,7 +487,7 @@ flowchart TD
 - **应用程序模式**：等待应用启动，并在应用重启后继续捕获
 - **在 Linux 上**（`src/linux/`）：通过 PipeWire（`pipewire` crate）捕获，没有单个应用的音源。
   - 系统环回录制默认输出设备，默认设备更改时会跟着切换。
-  - 虚拟设备是 BlueCaster 自有的虚拟音频设备（仅扬声器）。这个设备就是捕获流本身，因此只在捕获期间存在，也不需要驱动程序。用途相同的 [Windows 驱动程序](../virtual-audio-driver-dev)正在开发中。
+  - 虚拟设备是 KikuLink 自有的虚拟音频设备（仅扬声器）。这个设备就是捕获流本身，因此只在捕获期间存在，也不需要驱动程序。用途相同的 [Windows 驱动程序](../virtual-audio-driver-dev)正在开发中。
   - PipeWire 把声音转换为所请求的采样率，并在自己的实时线程上以 float32 提供。
 - **应用音量**（`audio-devices`）：像 Windows 的音量合成器一样，在默认输出上设置应用的音量和静音。
   - 会话的音量会作用于环回捕获。
@@ -521,7 +521,7 @@ flowchart TD
 |:-------|:----------|:---------------------|
 | **Huawei / Honor** | 配置文件请求 LDAC，而耳塞没有列出 LDAC | 打开耳塞的“音质优先”模式并重新连接。如果仍然没有 LDAC，而耳塞原本关闭了该模式，模块会把它关回去 |
 | **OPPO** | LHDC V5 串流时（手动选择或由“自动”选择） | 向耳塞请求一次 Hi-Res，并重新连接一次，读取耳塞随后列出的内容。结果与设备的编解码器一起保存（`device_codecs.json`），直到被 `device.forget_codecs` 清除。如果打开 Hi-Res 后没有任何变化，而耳塞原本关闭了 Hi-Res，模块会把它关回去 |
-| **vivo / iQOO** | 在 [LE Audio 检查](#le-audio-check)之前，且适配器能够以 LE Audio 串流时。即使 Device ID 标明的是其他制造商，也以 vivo 自己的服务为准（TWS 5 Pro 的 Device ID 标明的是芯片制造商 Bestechnic） | 打开游戏模式，因为耳塞只在该模式下提供 LE Audio。如果检查没有发现 LE Audio，而耳塞原本关闭了游戏模式，模块会把它关回去。如果耳塞在 BlueCaster 中使用 LE Audio，模块会让游戏模式保持打开 |
+| **vivo / iQOO** | 在 [LE Audio 检查](#le-audio-check)之前，且适配器能够以 LE Audio 串流时。即使 Device ID 标明的是其他制造商，也以 vivo 自己的服务为准（TWS 5 Pro 的 Device ID 标明的是芯片制造商 Bestechnic） | 打开游戏模式，因为耳塞只在该模式下提供 LE Audio。如果检查没有发现 LE Audio，而耳塞原本关闭了游戏模式，模块会把它关回去。如果耳塞在 KikuLink 中使用 LE Audio，模块会让游戏模式保持打开 |
 | **Sony** | 配置文件请求 LDAC，而耳机没有列出 LDAC | 把连接模式设为音质优先并重新连接。耳机可能会为此重启，因此最多尝试 15 秒。如果仍然没有 LDAC，模块会恢复之前的模式 |
 | **Nothing / CMF** | 配置文件请求 LDAC 或 LHDC V5，而耳塞没有列出该编解码器 | 把高清编解码器设置改为该编解码器并重新连接。耳塞可能会为此重启，因此最多尝试 15 秒。已知不支持该编解码器的型号不会被更改。如果该编解码器仍未出现，模块会恢复之前的值 |
 | **Soundcore** | 配置文件请求 LDAC，而耳塞没有列出 LDAC | 打开耳塞的 LDAC 设置并重新连接，做法与 Sony 模块相同。如果仍然没有 LDAC，模块会把该设置关回去。服务 UUID 的最后几位因型号而异，因此模块只匹配 UUID 的前缀，并打开耳塞的 SDP 记录中列出的 UUID |
@@ -542,9 +542,9 @@ flowchart TD
 
 #### 经典设备的 LE Audio 检查（`le_gatt_check`） {#le-audio-check}
 
-有些耳塞支持 LE Audio，却不在广播中表明这一点。如果与经典设备配对时 BlueCaster 也获得了 LE 密钥，BlueCaster 会在首次串流开始之前查找 LE Audio：
+有些耳塞支持 LE Audio，却不在广播中表明这一点。如果与经典设备配对时 KikuLink 也获得了 LE 密钥，KikuLink 会在首次串流开始之前查找 LE Audio：
 
-- BlueCaster 通过 LE 连接设备，并读取 GATT 服务。如果设备列出 PACS 和 ASCS，BlueCaster 会为其添加 LE Audio 端，并与经典端一起保存为同一台设备。
+- KikuLink 通过 LE 连接设备，并读取 GATT 服务。如果设备列出 PACS 和 ASCS，KikuLink 会为其添加 LE Audio 端，并与经典端一起保存为同一台设备。
 - 结果记录在 `device_codecs.json` 中，因此每次配对只检查一次。如果检查失败，会在之后的连接中重试，总共最多 3 次。
 
 有些制造商的应用可能会隐藏某个编解码器（`vendor::APP_HINTS`）。如果所选的编解码器发生回退，而 Device ID 或制造商自己的服务指向这样的制造商，主页会在该流播放期间提示应检查哪个应用。在其他页面上，编解码器的警告标记会注明该应用。此提示不需要厂商协议，对所有用户都有效。

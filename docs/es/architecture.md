@@ -68,7 +68,7 @@ flowchart TB
 - **El núcleo no es un servicio de Windows.**
   - El núcleo es un proceso normal del usuario que ha iniciado sesión, porque el loopback de WASAPI captura el audio de la sesión de ese usuario.
   - Un mutex por sesión permite una sola instancia. Si se vuelve a iniciar el núcleo, se abre la ventana.
-  - La excepción es el [servicio de BlueCaster](integration#the-service-pipe), un prototipo del modo de desarrollador para usar teclados y ratones Bluetooth en la pantalla de inicio de sesión. El servicio ejecuta el núcleo, y un agente en la sesión del usuario captura y reproduce el audio.
+  - La excepción es el [servicio de KikuLink](integration#the-service-pipe), un prototipo del modo de desarrollador para usar teclados y ratones Bluetooth en la pantalla de inicio de sesión. El servicio ejecuta el núcleo, y un agente en la sesión del usuario captura y reproduce el audio.
 - **La bandeja pertenece al núcleo.**
   - El menú contextual del icono de la bandeja (abrir, los 10 primeros dispositivos, desconectar, salir) se abre al instante, sin iniciar la ventana.
   - Un clic izquierdo abre el panel desplegable o la ventana principal, según la Configuración.
@@ -133,36 +133,36 @@ El transporte USB conserva los pasos de recuperación que necesitaron los adapta
 - Aplica un tiempo de espera a los comandos HCI
 - Envía HCI Reset al cerrar el adaptador, salvo a un controlador que sigue en su bootloader
 
-### La pila propia de BlueCaster sobre USB {#bluecasters-own-stack-on-usb}
+### La pila propia de KikuLink sobre USB {#kikulinks-own-stack-on-usb}
 
-La pila propia de BlueCaster (`bt-stack-host`) usa el mismo transporte USB. Es la única pila fuera de Windows. En Windows, la variable de entorno `BLUECASTER_STACK=rust` selecciona esta pila para el desarrollo.
+La pila propia de KikuLink (`bt-stack-host`) usa el mismo transporte USB. Es la única pila fuera de Windows. En Windows, la variable de entorno `KIKULINK_STACK=rust` selecciona esta pila para el desarrollo.
 
-- **Linux**: El transporte toma el adaptador del controlador Bluetooth del kernel a través de usbfs y, al cerrar, lo devuelve a ese controlador. El micrófono de los auriculares usa transferencias isócronas. La copia de `nusb` incluida en BlueCaster añade compatibilidad con ellas.
+- **Linux**: El transporte toma el adaptador del controlador Bluetooth del kernel a través de usbfs y, al cerrar, lo devuelve a ese controlador. El micrófono de los auriculares usa transferencias isócronas. La copia de `nusb` incluida en KikuLink añade compatibilidad con ellas.
 - **Firmware**: `bt-stack` ejecuta los cargadores de chips de `bt-chips` antes de configurar el controlador HCI. `realtek_common` cubre la mayoría de los chips Realtek (RTL8761B y otros). `bt-stack` rechaza los chips Realtek que no tienen cargador.
 - **Orden de los paquetes**: Los eventos y los datos ACL llegan por endpoints USB distintos, así que pueden llegar desordenados. `bt-engine` retiene los datos de un enlace nuevo hasta que llega el evento que anuncia ese enlace.
 - **LE Audio**: `bt-stack-host` también reproduce LE Audio, transmisiones Auracast y audio para audífonos (ASHA). Por ahora, esta parte solo se ha ejecutado con el emulador. `bt-engine` usa el identificador (handle) de la transmisión para reconocer los datos ISO que llegan por la canalización bulk.
 
-### La pila propia de BlueCaster sobre el controlador Bluetooth del kernel (Linux) {#bluecasters-own-stack-over-the-kernels-bluetooth-driver-linux}
+### La pila propia de KikuLink sobre el controlador Bluetooth del kernel (Linux) {#kikulinks-own-stack-over-the-kernels-bluetooth-driver-linux}
 
-En esta ruta, el controlador Bluetooth del kernel conserva el adaptador y carga su firmware. BlueCaster intercambia paquetes HCI con el controlador HCI a través de un socket HCI sin procesar en modo de canal de usuario, que da a un solo programa el uso exclusivo del controlador HCI.
+En esta ruta, el controlador Bluetooth del kernel conserva el adaptador y carga su firmware. KikuLink intercambia paquetes HCI con el controlador HCI a través de un socket HCI sin procesar en modo de canal de usuario, que da a un solo programa el uso exclusivo del controlador HCI.
 
 - **Programa auxiliar**: Abrir el canal requiere `CAP_NET_ADMIN`. Solo `bluecaster-hci-open` tiene esta capacidad. El núcleo inicia el programa auxiliar con un extremo de un par de sockets como entrada estándar. El programa auxiliar apaga el controlador HCI, abre el canal, renuncia a la capacidad, pasa el socket al núcleo y termina. `hci-open-proto` define los argumentos del programa auxiliar y sus respuestas al núcleo.
 - **Firmware**: `bt-stack` omite los cargadores de chips, así que los chips Realtek también funcionan.
 - **Paquetes**: Cada lectura y cada escritura lleva un paquete completo. El socket rechaza los paquetes ACL con más de 1023 bytes de datos, así que `bt-engine` mantiene los paquetes dentro de ese límite.
 - **No compatible**: Los enlaces de voz. El kernel acepta los paquetes, pero no los envía al adaptador.
-- **Devolución**: Cuando el socket se cierra, incluso tras un fallo, el kernel devuelve el controlador HCI al sistema, apagado. En una salida normal, BlueCaster restablece antes el controlador HCI. Tras un fallo, los auriculares conectados siguen conectados hasta que el controlador HCI se vuelve a encender.
+- **Devolución**: Cuando el socket se cierra, incluso tras un fallo, el kernel devuelve el controlador HCI al sistema, apagado. En una salida normal, KikuLink restablece antes el controlador HCI. Tras un fallo, los auriculares conectados siguen conectados hasta que el controlador HCI se vuelve a encender.
 
 `tools/emu/hci_socket_test.py` prueba esta ruta con un adaptador USB virtual en el kernel.
 
 ### Elección entre las dos rutas (Linux) {#choosing-between-the-two-paths-linux}
 
-`adapter_way`, en `bluecaster-core`, incluye cada adaptador físico una sola vez en la lista y decide cómo abrirlo. Para ello, relaciona cada controlador HCI del kernel con su dispositivo USB mediante el ID de instancia. Un controlador HCI integrado que no está conectado por USB solo puede usar el controlador del kernel.
+`adapter_way`, en `kikulink-core`, incluye cada adaptador físico una sola vez en la lista y decide cómo abrirlo. Para ello, relaciona cada controlador HCI del kernel con su dispositivo USB mediante el ID de instancia. Un controlador HCI integrado que no está conectado por USB solo puede usar el controlador del kernel.
 
-- **Automática**: BlueCaster abre el adaptador directamente si tiene acceso al dispositivo USB y puede poner en marcha el chip. Si no, usa el controlador del kernel.
+- **Automática**: KikuLink abre el adaptador directamente si tiene acceso al dispositivo USB y puede poner en marcha el chip. Si no, usa el controlador del kernel.
 - **Forzada**: El ajuste `adapter_way` (`direct` o `system`) o la opción `--adapter-way` seleccionan una ruta. `--hci-socket hci0` omite esta elección y abre ese controlador HCI a través del controlador del kernel.
 - **Ninguna ruta funciona**: La lista de adaptadores muestra el motivo, y la transmisión falla al iniciarse con el mismo mensaje.
-- **Reconexión del adaptador**: BlueCaster vuelve a elegir cada vez que se inicia la pila. BlueCaster recuerda el adaptador por su ID de instancia, porque el kernel puede asignar otro número al controlador HCI.
-- **Descarga de firmware fallida**: BlueCaster comprueba que existan los archivos de firmware antes de elegir una ruta. Si después falla la descarga al chip, BlueCaster no cambia a la otra ruta.
+- **Reconexión del adaptador**: KikuLink vuelve a elegir cada vez que se inicia la pila. KikuLink recuerda el adaptador por su ID de instancia, porque el kernel puede asignar otro número al controlador HCI.
+- **Descarga de firmware fallida**: KikuLink comprueba que existan los archivos de firmware antes de elegir una ruta. Si después falla la descarga al chip, KikuLink no cambia a la otra ruta.
 
 ## Estructura de crates {#crate-structure}
 
@@ -277,7 +277,7 @@ Los demás crates obtienen lo que necesitan del sistema operativo mediante un ho
 | `crates/app` | `ui-host` | El trabajo del proceso de la ventana que no es interfaz: la conexión con el núcleo, las actualizaciones desde la aplicación (firmas comprobadas con `minisign-verify`), el complemento de servicio, el control de instancia única y el registro. Fuera de Windows solo funcionan la conexión, el control de instancia única y el registro |
 | `crates/vendored` | `nusb`, `gpui-pre-windows`, `accesskit-windows` | Crates de terceros con cambios de KikuLink, que sustituyen a sus versiones de crates.io |
 | `app/src` | `kikulink-core-exe` (`app/src/core`) | `kikulink-core.exe`: núcleo, bandeja (`tray-icon` sobre un bucle de eventos `tao`), servidor IPC, `--cli` |
-| `app/src` | `bluecaster-ui` (`app/src/ui`) | `bluecaster.exe`: las pantallas, los controles y el tema, creados sobre GPUI (`gpui-kit`), y la ventana del panel desplegable de la bandeja. La ventana también se compila en macOS, sin el panel desplegable; `os/windows` y `os/portable` contienen el código que difiere |
+| `app/src` | `kikulink-ui` (`app/src/ui`) | `kikulink.exe`: las pantallas, los controles y el tema, creados sobre GPUI (`gpui-kit`), y la ventana del panel desplegable de la bandeja. La ventana también se compila en macOS, sin el panel desplegable; `os/windows` y `os/portable` contienen el código que difiere |
 | `app/src` | `kikulink-driver` (`app/src/driver`) | `kikulink-driver.exe`: el auxiliar elevado |
 | `app/src` | `bluecaster-hci-open` (`app/src/hci-open`) | El programa auxiliar de Linux que toma un controlador HCI del controlador Bluetooth del kernel para el núcleo |
 
@@ -354,7 +354,7 @@ stateDiagram-v2
 | Enlace perdido: auriculares que se apagaron y se volvieron a conectar | Hasta 3 |
 | Enlace perdido tras reiniciar la pila (después de la suspensión, o después de que un adaptador dejara de funcionar) | Hasta 10 |
 
-BlueCaster no intenta conectar con unos auriculares que se apagaron o se cambiaron a otro dispositivo, porque podría quitárselos a un teléfono. En su lugar, BlueCaster espera a que los auriculares se vuelvan a conectar.
+KikuLink no intenta conectar con unos auriculares que se apagaron o se cambiaron a otro dispositivo, porque podría quitárselos a un teléfono. En su lugar, KikuLink espera a que los auriculares se vuelvan a conectar.
 
 Cuando el PC entra en suspensión, el núcleo detiene BTstack sin contar el enlace perdido como un fallo. El núcleo vuelve a conectar cuando el PC se reanuda.
 
@@ -487,7 +487,7 @@ En Windows, `audio-capture` usa Windows Audio Session API:
 - **Modo Aplicación**: espera a que se inicie la aplicación y vuelve a capturarla tras un reinicio
 - **En Linux** (`src/linux/`), captura a través de PipeWire (crate `pipewire`), sin origen de una sola aplicación.
   - El loopback del sistema graba el dispositivo de salida predeterminado y sigue al nuevo dispositivo cuando el predeterminado cambia.
-  - El dispositivo virtual es el dispositivo de audio virtual propio de BlueCaster (solo altavoz). El dispositivo es el propio flujo de captura, así que solo existe durante una captura y no necesita controlador. El [controlador de Windows](../virtual-audio-driver-dev) con el mismo fin está en desarrollo.
+  - El dispositivo virtual es el dispositivo de audio virtual propio de KikuLink (solo altavoz). El dispositivo es el propio flujo de captura, así que solo existe durante una captura y no necesita controlador. El [controlador de Windows](../virtual-audio-driver-dev) con el mismo fin está en desarrollo.
   - PipeWire convierte el sonido a la frecuencia solicitada y entrega float32 en su hilo de tiempo real.
 - **Volumen de la aplicación** (`audio-devices`): ajusta el volumen y el silencio de una aplicación en la salida predeterminada, como hace el mezclador de volumen de Windows.
   - El volumen de una sesión se aplica a la captura loopback.
@@ -521,7 +521,7 @@ Estos módulos y el de Huawei solo se ejecutan para un códec elegido en el perf
 |:-------|:----------|:---------------------|
 | **Huawei / Honor** | Un perfil pide LDAC y los auriculares no lo anuncian | Activa el modo «prioridad a la calidad de sonido» de los auriculares y vuelve a conectar. Si LDAC sigue sin aparecer, el módulo vuelve a desactivar el modo en los auriculares que lo tenían desactivado |
 | **OPPO** | LHDC V5 transmite (elegido o por Automático) | Pide Hi-Res a los auriculares una vez y se reconecta una vez para leer lo que anuncian entonces. El resultado se registra con los códecs del dispositivo (`device_codecs.json`) hasta que `device.forget_codecs` lo borra. Si Hi-Res no aporta nada, el módulo lo vuelve a desactivar en los auriculares que lo tenían desactivado |
-| **vivo / iQOO** | Antes de la [comprobación de LE Audio](#le-audio-check), cuando el adaptador puede transmitir LE Audio. El servicio propio de vivo basta aunque el Device ID indique otro fabricante (el de los TWS 5 Pro indica el del chip, Bestechnic) | Activa el modo juego, porque los auriculares solo ofrecen LE Audio con ese modo. Si la comprobación no encuentra LE Audio, el módulo vuelve a desactivar el modo juego en los auriculares que lo tenían desactivado. Si los auriculares usan LE Audio en BlueCaster, el módulo mantiene activado el modo juego |
+| **vivo / iQOO** | Antes de la [comprobación de LE Audio](#le-audio-check), cuando el adaptador puede transmitir LE Audio. El servicio propio de vivo basta aunque el Device ID indique otro fabricante (el de los TWS 5 Pro indica el del chip, Bestechnic) | Activa el modo juego, porque los auriculares solo ofrecen LE Audio con ese modo. Si la comprobación no encuentra LE Audio, el módulo vuelve a desactivar el modo juego en los auriculares que lo tenían desactivado. Si los auriculares usan LE Audio en KikuLink, el módulo mantiene activado el modo juego |
 | **Sony** | Un perfil pide LDAC y los auriculares no lo anuncian | Cambia el modo de conexión a «prioridad a la calidad de sonido» e intenta volver a conectar durante un máximo de 15 s, ya que los auriculares pueden reiniciarse con el cambio. Si LDAC sigue sin aparecer, el módulo restablece el modo anterior |
 | **Nothing / CMF** | Un perfil pide LDAC o LHDC V5 y los auriculares no lo anuncian | Selecciona ese códec en el ajuste de códec de alta resolución e intenta volver a conectar durante un máximo de 15 s, ya que los auriculares pueden reiniciarse con el cambio. El módulo no toca los modelos que se sabe que no tienen el códec. Si el códec sigue sin aparecer, el módulo restablece el valor anterior |
 | **Soundcore** | Un perfil pide LDAC y los auriculares no lo anuncian | Activa el ajuste LDAC de los auriculares y vuelve a conectar, como el módulo de Sony. Si LDAC sigue sin aparecer, el módulo vuelve a desactivar el ajuste. Los últimos dígitos del UUID del servicio varían según el modelo, así que el módulo solo compara el prefijo del UUID y abre el UUID que figura en los registros SDP de los auriculares |
@@ -542,9 +542,9 @@ Los módulos más recientes no tienen código propio en la transmisión, sino qu
 
 #### Comprobación de LE Audio en dispositivos clásicos (`le_gatt_check`) {#le-audio-check}
 
-Algunos auriculares son compatibles con LE Audio, pero no lo anuncian. Si el emparejamiento de un dispositivo clásico también proporcionó claves LE a BlueCaster, BlueCaster busca LE Audio antes de iniciar la primera transmisión:
+Algunos auriculares son compatibles con LE Audio, pero no lo anuncian. Si el emparejamiento de un dispositivo clásico también proporcionó claves LE a KikuLink, KikuLink busca LE Audio antes de iniciar la primera transmisión:
 
-- BlueCaster se conecta por LE y lee los servicios GATT. Un dispositivo que anuncia PACS y ASCS recibe una parte LE Audio, que se guarda junto con la clásica como un solo dispositivo.
+- KikuLink se conecta por LE y lee los servicios GATT. Un dispositivo que anuncia PACS y ASCS recibe una parte LE Audio, que se guarda junto con la clásica como un solo dispositivo.
 - El resultado se registra en `device_codecs.json`, así que la comprobación solo se hace una vez por emparejamiento. Una comprobación fallida se repite en conexiones posteriores, hasta 3 veces en total.
 
 A veces, el códec elegido se sustituye por otro y el Device ID o el servicio propio del fabricante indican una marca cuya app puede ocultar ese códec (`vendor::APP_HINTS`). En ese caso, Inicio muestra qué app conviene revisar mientras se reproduce esa transmisión. En las demás páginas, la marca de advertencia del códec nombra la app. El aviso no necesita ningún protocolo de fabricante y funciona para todos los usuarios.

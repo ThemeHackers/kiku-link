@@ -4,7 +4,7 @@
 
 Creates tools/emu/.venv and installs requirements.txt (Bumble and its dependencies, all pinned).
 Safe to run again: an existing environment is reused and brought up to date.
-The environment variable BLUECASTER_EMU_VENV names another folder for it, here and for run_test.py
+The environment variable KIKULINK_EMU_VENV names another folder for it, here and for run_test.py
 (e.g. for a checkout that Windows and WSL share). Debian and Ubuntu need the package python3-venv.
 """
 

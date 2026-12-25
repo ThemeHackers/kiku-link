@@ -1,4 +1,4 @@
-"""Debug peer: the other side of BlueCaster's keyboard, mouse and file sharing,
+"""Debug peer: the other side of KikuLink's keyboard, mouse and file sharing,
 run by commands and reporting exactly what it sent and received.
 
     python tools/emu/debug_peer.py                       # virtual link, for --hci-tcp 127.0.0.1:9001
@@ -22,7 +22,7 @@ from peer.control import ControlServer, Record, check_listen
 from peer.device import PEER_ADDRESS, DebugPeer, open_adapter, open_virtual
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-TOKEN_VARIABLE = 'BLUECASTER_PEER_TOKEN'
+TOKEN_VARIABLE = 'KIKULINK_PEER_TOKEN'
 
 
 async def main(args, token):
@@ -49,10 +49,10 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument('--transport', default='virtual', metavar='SPEC',
                         help='"virtual" (default), a Bumble transport for a real adapter, such as usb:0, or '
-                             "usbip:127.0.0.1:<port> to stand in for Windows on BlueCaster's virtual controller "
+                             "usbip:127.0.0.1:<port> to stand in for Windows on KikuLink's virtual controller "
                              '(--shared-radio-emu)')
     parser.add_argument('--port', type=int, default=9001,
-                        help='virtual link: TCP port for BlueCaster (--hci-tcp; default %(default)s)')
+                        help='virtual link: TCP port for KikuLink (--hci-tcp; default %(default)s)')
     parser.add_argument('--address', default=PEER_ADDRESS,
                         help="virtual link: the peer's address (default %(default)s)")
     parser.add_argument('--listen', default='127.0.0.1', metavar='ADDRESS',
@@ -66,7 +66,7 @@ if __name__ == '__main__':
     parser.add_argument('--keys', metavar='FILE', help='keep the pairing keys in this file (default: forget them)')
     parser.add_argument('--capture', metavar='FILE', help="PacketLogger capture of the peer's HCI traffic")
     parser.add_argument('--broker-trace', metavar='FILE',
-                        help="BlueCaster's --shared-radio-trace file, for the command broker")
+                        help="KikuLink's --shared-radio-trace file, for the command broker")
     parser.add_argument('--log-level', default='WARNING')
     parsed = parser.parse_args()
     secret = parsed.token if parsed.token is not None else os.environ.get(TOKEN_VARIABLE)

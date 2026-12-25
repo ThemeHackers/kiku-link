@@ -14,7 +14,7 @@ pub const TEST_TONE: [Tone; 2] = [(1000.0, 0.5), (1500.0, 0.5)];
 
 /// Blocks a stream is checked in: whole periods of 1 kHz and 1.5 kHz
 const BLOCK_S: f64 = 0.1;
-/// The start may lack the tone: BlueCaster sends silence until its buffer
+/// The start may lack the tone: KikuLink sends silence until its buffer
 /// holds enough, and a codec needs a few frames to settle
 pub const MAX_START_GAP_S: f64 = 0.3;
 /// How much louder or quieter than expected a tone may be
@@ -25,7 +25,7 @@ const MIN_SHARE: f64 = 0.95;
 /// An equalizer point (peaking): frequency (Hz), gain (dB), Q
 pub type EqPoint = (f64, f64, f64);
 
-/// The response (dB) of peaking filters at a frequency, as BlueCaster's
+/// The response (dB) of peaking filters at a frequency, as KikuLink's
 /// equalizer builds them (RBJ cookbook)
 fn peaking_db(points: &[EqPoint], freq: f64, rate: f64) -> f64 {
     let magnitude = |c: [f64; 3]| {

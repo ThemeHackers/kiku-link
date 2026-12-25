@@ -1,16 +1,16 @@
 #!/bin/sh
-# Installs BlueCaster's helper, for those who built BlueCaster or unpacked an
-# archive. Run it again after every update of BlueCaster.
+# Installs KikuLink's helper, for those who built KikuLink or unpacked an
+# archive. Run it again after every update of KikuLink.
 #
 #   sudo sh packaging/linux/install-helper.sh [--share] [bluecaster-hci-open]
 #
-# --share also lets BlueCaster share the adapter with the system. Read about
+# --share also lets KikuLink share the adapter with the system. Read about
 # it in allow-helper.sh first.
 #
-# To remove it: sudo rm -r /usr/local/libexec/bluecaster
+# To remove it: sudo rm -r /usr/local/libexec/kikulink
 set -e
 here=$(cd "$(dirname "$0")" && pwd)
-to=/usr/local/libexec/bluecaster
+to=/usr/local/libexec/kikulink
 if [ "$(id -u)" != 0 ]; then
     echo "Run this script with sudo." >&2
     exit 1

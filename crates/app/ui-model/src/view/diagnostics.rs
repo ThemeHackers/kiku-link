@@ -822,7 +822,7 @@ fn read_delay_text(r: &DriverReads) -> String {
     t!("ui.diag.drv_delay_value", ms(r.avg_us), ms(r.max_us))
 }
 
-/// BlueCaster driver's card: label, value and colour of each row. An older
+/// KikuLink driver's card: label, value and colour of each row. An older
 /// driver has fewer. The report has the counters by kind.
 pub fn driver_rows(d: &DriverFacts) -> Vec<(String, String, Option<Status>)> {
     let warn = |n: u64| (n > 0).then_some(Status::Warn);

@@ -265,7 +265,7 @@ pub struct AdapterInfo {
     #[ts(optional = nullable)]
     #[serde(default)]
     pub driver_packages: Option<AdapterDriverPackages>,
-    /// How BlueCaster reaches the adapter on a system with two ways (Linux);
+    /// How KikuLink reaches the adapter on a system with two ways (Linux);
     /// None on other systems, or when neither way works (`health` tells why)
     #[ts(optional = nullable)]
     #[serde(default)]
@@ -276,7 +276,7 @@ pub struct AdapterInfo {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 pub enum AdapterWay {
-    /// BlueCaster opens the adapter itself
+    /// KikuLink opens the adapter itself
     Direct,
     /// Through the system's driver: no headset microphone
     System,
@@ -431,7 +431,7 @@ pub enum AdapterIssue {
     /// On KikuLink's own driver while that is turned off (developer
     /// mode): no stack opens it until it is restored or the driver is on
     OwnDriverOff,
-    /// On BlueCaster's own driver, in an older version than this BlueCaster
+    /// On KikuLink's own driver, in an older version than this KikuLink
     /// ships. The adapter may well work: the driver's handshake decides.
     OwnDriverOutdated,
 }
@@ -453,8 +453,8 @@ pub enum RepairAction {
     /// Bluetooth driver. The UI names them and passes the ones the user
     /// confirmed as adapter.repair's `remove_packages`.
     RemovePackages,
-    /// Updates BlueCaster's own driver on the adapter to the version this
-    /// BlueCaster ships. Needs what adapter.assign with the method driver
+    /// Updates KikuLink's own driver on the adapter to the version this
+    /// KikuLink ships. Needs what adapter.assign with the method driver
     /// needs, with the same errors.
     UpdateDriver,
 }
@@ -481,7 +481,7 @@ pub struct FirmwareSource {
     pub available: bool,
     /// From the firmware folder (else the vendor's Windows driver)
     pub folder: bool,
-    /// That folder is the system's own, not BlueCaster's (Linux)
+    /// That folder is the system's own, not KikuLink's (Linux)
     #[serde(default)]
     pub system: bool,
     /// The firmware file names found
@@ -3291,7 +3291,7 @@ pub struct Settings {
     /// A change restarts Bluetooth (at once when idle).
     #[serde(default)]
     pub adapter_id: String,
-    /// How BlueCaster reaches adapters on a system with two ways (Linux):
+    /// How KikuLink reaches adapters on a system with two ways (Linux):
     /// "auto", "direct" or "system" (through the system's driver). A change
     /// restarts Bluetooth, as one of `adapter_id` does.
     #[serde(default = "adapter_way_auto")]
@@ -3848,14 +3848,14 @@ pub struct LinkSample {
     #[ts(optional = nullable)]
     #[serde(default)]
     pub sink: Option<Box<SinkSample>>,
-    /// BlueCaster driver under the adapter, with or without a stream. None
+    /// KikuLink driver under the adapter, with or without a stream. None
     /// on WinUSB, without an open adapter and from an older core
     #[ts(optional = nullable)]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub driver: Option<Box<DriverFacts>>,
 }
 
-/// What BlueCaster driver tells of itself and its work since the adapter was
+/// What KikuLink driver tells of itself and its work since the adapter was
 /// opened (LinkSample.driver, developer mode)
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS, Default)]
 pub struct DriverFacts {
@@ -7674,7 +7674,7 @@ mod tests {
         assert!(dev.codecs.is_empty());
     }
 
-    /// LinkSample::driver: left out without BlueCaster driver, unknown to an
+    /// LinkSample::driver: left out without KikuLink driver, unknown to an
     /// older core and an older UI, and a driver of an older protocol leaves
     /// parts out
     #[test]

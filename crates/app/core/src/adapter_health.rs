@@ -59,7 +59,7 @@ pub struct Facts {
     /// On KikuLink's own driver while that is turned off
     /// (Settings::own_driver): bound to KikuLink, but no stack opens it
     pub own_driver_off: bool,
-    /// On BlueCaster's own driver, older than the package this BlueCaster
+    /// On KikuLink's own driver, older than the package this KikuLink
     /// ships
     pub own_driver_outdated: bool,
 }
@@ -183,7 +183,7 @@ pub fn diagnose_start(failure: Option<&OpenFailure>, adapters: &[Listed]) -> Opt
     if cfg!(windows) { with_drivers(failure, adapters) } else { without_drivers(failure, adapters, HELD) }
 }
 
-/// [`diagnose_start`] where adapters need no driver of BlueCaster's: no
+/// [`diagnose_start`] where adapters need no driver of KikuLink's: no
 /// advice on Windows drivers. `busy`: the message for an adapter that is
 /// held, [`HELD`].
 fn without_drivers(failure: Option<&OpenFailure>, adapters: &[Listed], busy: &str) -> Option<Msg> {

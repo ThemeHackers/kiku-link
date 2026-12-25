@@ -98,7 +98,7 @@ All of these are off by default and take effect when the next stream starts.
 On the **Stream** tab, **Vendors** sets whether KikuLink uses earbuds' own protocols: Huawei for LDAC and low latency, OPPO for Hi-Res, vivo for LE Audio, AirPods and many other earbuds for battery, noise control, equalizer and multipoint (see [Codecs](usage#codecs)).
 
 - Each vendor has **Vendor protocol**:
-  - **Auto** (the default): earbuds that BlueCaster recognizes as that vendor's, by the maker they report or by the vendor's own Bluetooth service. The name doesn't matter
+  - **Auto** (the default): earbuds that KikuLink recognizes as that vendor's, by the maker they report or by the vendor's own Bluetooth service. The name doesn't matter
   - **Always**: any device
   - **Never**
 - OPPO also has **Ask for Hi-Res on every connection (reconnects each time)**.
@@ -399,8 +399,8 @@ flowchart TD
 ```
 
 - Only the audio is dropped: control messages, AVRCP and calls always arrive. An adapter that can't drop late packets keeps every packet.
-- The environment variable `BLUECASTER_MEDIA_FLUSH_MS` sets a different limit for the adapter, up to 1279 ms. `0` turns dropping off, and the send queue limit goes back to 350 ms (100 ms with LHDC V5 low latency).
-- The stream restarts automatically at most once every 30 s. `BLUECASTER_RESYNC_LOSS_PCT` sets a different threshold, and `0` turns the restart off.
+- The environment variable `KIKULINK_MEDIA_FLUSH_MS` sets a different limit for the adapter, up to 1279 ms. `0` turns dropping off, and the send queue limit goes back to 350 ms (100 ms with LHDC V5 low latency).
+- The stream restarts automatically at most once every 30 s. `KIKULINK_RESYNC_LOSS_PCT` sets a different threshold, and `0` turns the restart off.
 - **Packets dropped** in **Diagnostics > Link Quality** includes the packets the adapter dropped.
 
 ## Verifying the Media Stream (kikulink_decode) {#verify-stream}
@@ -776,7 +776,7 @@ Anyone with these keys can impersonate the device. Do not share them.
 | **KikuLink** (window, tray) | ✅ (not yet tried on real hardware) | ✅ | ❌ |
 | `kikulink-core --cli` (command line) | ✅ (not yet tried on real hardware) | ✅ | Experimental, no release yet (see [Linux](setup#linux)) |
 | [Building from source](building) | ✅ (Rust, Visual Studio 2022+) | ✅ (Rust, Visual Studio 2022+) | Command line only (see [Building on Linux](building#linux)) |
-| `bluecaster_decode` (stream checker) | ✅ | ✅ | ❌ |
+| `kikulink_decode` (stream checker) | ✅ | ✅ | ❌ |
 | End-to-end test `tools/emu/run_test.py` | ✅ | ✅ | ❌ |
 | Virtual adapter `tools/emu/emu_vhci.py` | ❌ | ❌ | ✅ |
 | [Measuring receiver](#receiver) `tools/linux_sink` | ❌ | ❌ | ✅ |

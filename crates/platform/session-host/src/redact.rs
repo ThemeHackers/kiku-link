@@ -497,18 +497,18 @@ mod tests {
     fn linux_and_macos_paths_do_not_reach_the_core() {
         for (line, want) in [
             ("voice link: /home/taro/mic.wav written, 16000 samples", "voice link: <path> written, 16000 samples"),
-            ("dump: /Users/taro/Library/Application Support/BlueCaster/logs/x.log", "dump: <path>"),
-            ("in /Users/taro/Library/Application Support/BlueCaster/logs, 3 files", "in <path>, 3 files"),
+            ("dump: /Users/taro/Library/Application Support/KikuLink/logs/x.log", "dump: <path>"),
+            ("in /Users/taro/Library/Application Support/KikuLink/logs, 3 files", "in <path>, 3 files"),
             ("open /Volumes/Taro Yamada Disk/a b/c.wav (3.0 MB)", "open <path> (3.0 MB)"),
             ("temp /private/var/folders/x1/abc123/T/bc.sock: refused", "temp <path>: refused"),
-            ("socket=/run/user/1000/bluecaster.sock", "<path>"),
-            ("config ~/.config/bluecaster found", "config <path> found"),
-            ("config ~taro/.config/bluecaster found", "config <path> found"),
+            ("socket=/run/user/1000/kikulink.sock", "<path>"),
+            ("config ~/.config/kikulink found", "config <path> found"),
+            ("config ~taro/.config/kikulink found", "config <path> found"),
             ("('/mnt/c/Users/taro/x') and path:/home/taro", "('<path>') and <path>"),
             ("file:///home/taro/x.wav opened", "<path> opened"),
             ("moved /home/a/x.log to /tmp/b/x.log", "moved <path>"),
             ("/home/taro/x.log 3/4 done, audio/x-sbc", "<path> 3/4 done, audio/x-sbc"),
-            ("/usr/bin/bluecaster at 990 kbit/s", "<path> at 990 kbit/s"),
+            ("/usr/bin/kikulink at 990 kbit/s", "<path> at 990 kbit/s"),
         ] {
             assert_eq!(reduce(line), want, "{line}");
             assert_eq!(reduce(want), want, "{want}");

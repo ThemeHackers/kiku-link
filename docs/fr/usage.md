@@ -18,7 +18,7 @@ nav_order: 2
 
 ## La fenêtre
 
-Lancez **BlueCaster** depuis le menu Démarrer, ou exécutez `bluecaster.exe`.
+Lancez **KikuLink** depuis le menu Démarrer, ou exécutez `kikulink.exe`.
 
 Le mode développeur ajoute d'autres écrans (voir [Options avancées et mode développeur](advanced)).
 
@@ -210,8 +210,8 @@ config:
     rankSpacing: 30
 ---
 flowchart LR
-    apps["Applications"] --> hifi["Hi-Fi Cable"] --> bc1["BlueCaster"] --> hp["Casque"]
-    mic["Micro<br>du casque"] --> bc2["BlueCaster"] --> vb["VB-CABLE"] --> rec["Applications qui<br>utilisent le micro"]
+    apps["Applications"] --> hifi["Hi-Fi Cable"] --> bc1["KikuLink"] --> hp["Casque"]
+    mic["Micro<br>du casque"] --> bc2["KikuLink"] --> vb["VB-CABLE"] --> rec["Applications qui<br>utilisent le micro"]
 ```
 
 - Quand vous installez un câble plus tard, KikuLink configure de nouveau les appareils qu'il a configurés automatiquement. Une source de sortie ou un micro que vous avez choisis vous-même restent tels quels.
@@ -611,7 +611,7 @@ flowchart TD
     apps["Applications"] --> own["Périphérique virtuel propre<br>à l'application d'effets"]
     own --> fx["Application d'effets"]
     fx --> out["Périphérique de sortie<br>de l'application d'effets"]
-    own -.->|"Périphérique virtuel :<br>avant les effets"| bc["BlueCaster"]
+    own -.->|"Périphérique virtuel :<br>avant les effets"| bc["KikuLink"]
     fx -.->|"Application :<br>après les effets<br>(recommandé)"| bc
     out -.->|"Périphérique virtuel :<br>après les effets"| bc
     bc --> hp["Casque Bluetooth"]

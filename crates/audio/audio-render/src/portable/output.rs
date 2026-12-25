@@ -1,4 +1,4 @@
-//! The device side of the renders where BlueCaster has none yet: both threads
+//! The device side of the renders where KikuLink has none yet: both threads
 //! report that and end. A real one opens the device, answers `ready`, then
 //! feeds the device from the queue until `shared.stop`.
 

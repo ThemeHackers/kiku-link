@@ -220,7 +220,7 @@ fn known() -> MutexGuard<'static, Known> {
 }
 
 /// The driver of the open adapter `instance_id`; None: not open, or not on
-/// BlueCaster driver. Sends the driver nothing: the counters are those the
+/// KikuLink driver. Sends the driver nothing: the counters are those the
 /// stream health log read last.
 pub fn driver_facts(instance_id: &str) -> Option<DriverFacts> {
     let known = known();

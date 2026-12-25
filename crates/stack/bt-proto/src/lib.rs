@@ -1,4 +1,4 @@
-//! The PDUs of BlueCaster's own Bluetooth host stack, written from the
+//! The PDUs of KikuLink's own Bluetooth host stack, written from the
 //! Bluetooth specifications: how each one looks on the wire, and nothing of
 //! when it is sent. The state machines are in crate bt-engine.
 //!

@@ -31,7 +31,7 @@ import wave
 DAEMONS = ('pipewire', 'wireplumber')
 TOOLS = ('pw-cli', 'pw-cat', 'pw-metadata')
 # Tells the Rust tests that they run in such a session
-MARK = 'BLUECASTER_PIPEWIRE_SESSION'
+MARK = 'KIKULINK_PIPEWIRE_SESSION'
 SINK = 'test-speakers'
 START_TIMEOUT_S = 20
 

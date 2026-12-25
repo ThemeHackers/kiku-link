@@ -84,7 +84,7 @@ Eine Bluetooth-Verbindung überträgt unter besten Bedingungen etwas mehr als 1 
 - Treten die Aussetzer auch mit **SBC oder AAC** auf, liegt es nicht an der Bitrate.
 - Koppeln Sie die Kopfhörer mit einem Smartphone und probieren Sie an derselben Stelle denselben Codec mit derselben Bitrate. Setzt der Ton auch dort aus, liegt die Grenze bei den Kopfhörern.
 
-### 6. KikuLink aktualisieren {#6-update-bluecaster}
+### 6. KikuLink aktualisieren {#6-update-kikulink}
 
 Mehrere Ruckler, die nach Funkproblemen klangen, waren Fehler in der App und sind im aktuellen Release behoben ([Updates](usage#updates)).
 

@@ -431,7 +431,7 @@ pub fn adapter_firmware_tag(
 }
 
 /// Where another vendor's firmware was found before the start: from
-/// BlueCaster's folder or the system's, from the vendor's driver, or not found (red once the adapter is
+/// KikuLink's folder or the system's, from the vendor's driver, or not found (red once the adapter is
 /// on WinUSB, amber before, as a missing Realtek file); None when nothing
 /// was checked or the chip works without it
 pub fn source_tag(a: &AdapterFirmware) -> Option<FirmwareTag> {

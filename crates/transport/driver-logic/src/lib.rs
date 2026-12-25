@@ -1,4 +1,4 @@
-//! The part of BlueCaster's USB driver (`drivers/bluecaster-usb`) that
+//! The part of KikuLink's USB driver (`drivers/kikulink-usb`) that
 //! needs no kernel: what the driver decides, apart from the WDF and USB
 //! stack calls that carry it out. The driver links this crate; its tests
 //! run on any host, without the WDK.

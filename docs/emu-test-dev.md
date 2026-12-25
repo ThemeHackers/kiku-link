@@ -7,16 +7,16 @@ english_only: true
 
 # The emulator test runner (developer note)
 
-`bluecaster-emu-test` runs BlueCaster against emulated Bluetooth devices, then
-checks what BlueCaster sent and what the device received. It is written in Rust
+`bluecaster-emu-test` runs KikuLink against emulated Bluetooth devices, then
+checks what KikuLink sent and what the device received. It is written in Rust
 and will replace `tools/emu/run_test.py` suite by suite. Until then, both exist.
 
 ## Running it
 
-Build BlueCaster, the virtual adapters and the runner:
+Build KikuLink, the virtual adapters and the runner:
 
 ```
-cargo build --release -p bluecaster-core-exe -p bluecaster-emu -p bluecaster-emu-test
+cargo build --release -p kikulink-core-exe -p bluecaster-emu -p bluecaster-emu-test
 ```
 
 Then run some cases:
@@ -26,21 +26,21 @@ target/release/bluecaster-emu-test --list              # every case, by suite
 target/release/bluecaster-emu-test "b2b/*"             # no Python needed
 target/release/bluecaster-emu-test sbc aac "huawei-*"
 target/release/bluecaster-emu-test "codecs/*" --jobs 8
-target/release/bluecaster-emu-test "peer/*" --bluecaster target/debug/bluecaster-core
+target/release/bluecaster-emu-test "peer/*" --kikulink target/debug/kikulink-core
 ```
 
 `--help` lists the options. On Windows, add `.exe` to the path after
-`--bluecaster`.
+`--kikulink`.
 
 | Suite | Needs |
 |---|---|
 | `b2b` | `bluecaster-emu` |
-| `codecs` | The Python environment and `bluecaster_decode` (see [Building](building.md)) |
-| `peer` | The Python environment, and a debug build of `bluecaster-core` for most cases |
+| `codecs` | The Python environment and `kikulink_decode` (see [Building](building.md)) |
+| `peer` | The Python environment, and a debug build of `kikulink-core` for most cases |
 
-The runner looks for `bluecaster-core` and `bluecaster-emu` in its own folder
+The runner looks for `kikulink-core` and `bluecaster-emu` in its own folder
 first, then in `target/release`. In a git worktree without `tools/emu/.venv`,
-set `BLUECASTER_EMU_VENV` to an existing environment.
+set `KIKULINK_EMU_VENV` to an existing environment.
 
 Each case writes its logs, captures and audio to its own folder under `--out`.
 With `--jobs` above 1, a failed case is retried once on its own, because the
@@ -69,11 +69,11 @@ start, when to stop them, and what to check. `src/suites/b2b.rs` is the shortest
 
 The runner's own tests are in `tests/broken_cases.rs`. They run cases that must
 fail and check the reason for each failure. If you add a check, add a case there that breaks it.
-These tests use a stand-in for BlueCaster and need neither Python nor a
+These tests use a stand-in for KikuLink and need neither Python nor a
 Bluetooth stack. One more test breaks real cases:
 
 ```
-BLUECASTER_EMU_TEST_ARGS="--bluecaster PATH --controllers PATH --decoder PATH" \
+KIKULINK_EMU_TEST_ARGS="--kikulink PATH --controllers PATH --decoder PATH" \
     cargo test -p bluecaster-emu-test --test broken_cases -- --ignored --nocapture
 ```
 
@@ -82,7 +82,7 @@ BLUECASTER_EMU_TEST_ARGS="--bluecaster PATH --controllers PATH --decoder PATH" \
 | `run_test.py` | Cases | In the runner | Devices |
 |---|---|---|---|
 | Default (`--codecs`) | 199 | 197, suite `codecs` | Python (`emu_sink.py`) |
-| `--sink b2b-*` | 3 | 3, suite `b2b` | `bluecaster-emu` and a second BlueCaster, no Python |
+| `--sink b2b-*` | 3 | 3, suite `b2b` | `bluecaster-emu` and a second KikuLink, no Python |
 | Other `--sink` cases | 32 | – | |
 | `--peer` | 13 | 10, suite `peer` | Python (`debug_peer.py`) |
 | `--le-audio` | 73 | – | |

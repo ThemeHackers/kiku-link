@@ -120,7 +120,7 @@ flowchart TD
     s1["Varsayılan cihaz"]
     s2["Sanal cihaz"]
     s3["Uygulama"]
-    s1 & s2 & s3 --> app["BlueCaster: sesi yakalar ve<br>kodlar (LDAC, LHDC V5, aptX, ...)"]
+    s1 & s2 & s3 --> app["KikuLink: sesi yakalar ve<br>kodlar (LDAC, LHDC V5, aptX, ...)"]
     app -->|WinUSB| ad["USB Bluetooth bağdaştırıcısı"]
     ad -. Bluetooth .-> hp["Kulaklık"]
 ```

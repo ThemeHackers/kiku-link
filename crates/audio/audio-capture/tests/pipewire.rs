@@ -31,13 +31,13 @@ use pipewire::stream::{StreamBox, StreamFlags};
 
 /// The output device the session starts with
 const SPEAKERS: &str = "test-speakers";
-const OWN: &str = "bluecaster";
+const OWN: &str = "kikulink";
 const WAIT: Duration = Duration::from_secs(15);
 
 /// One test at a time: they share the default device. None outside a session.
 fn session() -> Option<MutexGuard<'static, ()>> {
     static ONE: Mutex<()> = Mutex::new(());
-    if std::env::var_os("BLUECASTER_PIPEWIRE_SESSION").is_none() {
+    if std::env::var_os("KIKULINK_PIPEWIRE_SESSION").is_none() {
         eprintln!("skipped: not in a session of tools/emu/pipewire_session.py");
         return None;
     }
@@ -154,7 +154,7 @@ impl Drop for Program {
 
 /// Another program plays `hz` left and `hz` * 1.5 right at amplitude 0.5
 fn play(hz: u32, target: Option<&str>) -> Program {
-    let path = std::env::temp_dir().join(format!("bluecaster-tone-{}-{hz}.wav", std::process::id()));
+    let path = std::env::temp_dir().join(format!("kikulink-tone-{}-{hz}.wav", std::process::id()));
     let rate = 48_000u32;
     let seconds = 40;
     let mut wav = Vec::new();
@@ -238,7 +238,7 @@ fn the_devices_are_listed() {
     let speakers = list.iter().find(|d| d.id == SPEAKERS).unwrap();
     assert!(speakers.is_default && speakers.is_virtual);
     let own = list.last().unwrap();
-    assert_eq!((own.id.as_str(), own.name.as_str(), own.is_default, own.is_virtual), (OWN, "BlueCaster", false, true));
+    assert_eq!((own.id.as_str(), own.name.as_str(), own.is_default, own.is_virtual), (OWN, "KikuLink", false, true));
     let format = mix_format(None).unwrap();
     assert_eq!((format.rate, format.channels, format.bits), (48_000, 2, 32));
 }

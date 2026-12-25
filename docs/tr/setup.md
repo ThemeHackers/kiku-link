@@ -23,7 +23,7 @@ nav_order: 1
 
 KikuLink, WinUSB sürücüsünü kendisi atadığı için [Zadig](#zadig) gerekmez.
 
-## KikuLink'ı yükleme {#installing-bluecaster}
+## KikuLink'ı yükleme {#installing-kikulink}
 
 Her [sürüm](https://github.com/ThemeHackers/kiku-link/releases), aynı dosyaları içeren iki biçimde sunulur.
 
@@ -75,7 +75,7 @@ Windows'un bu bağdaştırıcı üzerinden eşleştirdiği klavye veya fare gibi
 
 #### Sanal ses kabloları {#virtual-cables}
 
-BlueCaster, yeni bir cihazın çıkış kaynağını ve mikrofon kablosunu yüklü kablolara göre seçer ([ayrıntılar](usage#microphone-cables)).
+KikuLink, yeni bir cihazın çıkış kaynağını ve mikrofon kablosunu yüklü kablolara göre seçer ([ayrıntılar](usage#microphone-cables)).
 
 | Kablo | Önerilen kullanım | Sihirbazda |
 |:--|:--|:--|
@@ -104,7 +104,7 @@ config:
     rankSpacing: 60
 ---
 flowchart LR
-    win["Windows sürücüsü<br>Bağdaştırıcı Windows'ta çalışır"] -->|"Bu bağdaştırıcıyı kur"| usb["WinUSB<br>Bağdaştırıcı BlueCaster'da çalışır"]
+    win["Windows sürücüsü<br>Bağdaştırıcı Windows'ta çalışır"] -->|"Bu bağdaştırıcıyı kur"| usb["WinUSB<br>Bağdaştırıcı KikuLink'da çalışır"]
     usb -->|"Orijinal sürücüyü geri yükle"| win
 ```
 
@@ -286,9 +286,9 @@ KikuLink, bulduğu ilk WinUSB bağdaştırıcısını kullanır. Başka bir bağ
 
 ## Linux (Deneysel) {#linux}
 
-Henüz bir Linux sürümü yok. BlueCaster'ın komut satırı programı `bluecaster-core`'u [kaynak koddan](building#linux) derleyebilirsiniz. BlueCaster, Linux'ta henüz gerçek USB bağdaştırıcılarıyla test edilmedi.
+Henüz bir Linux sürümü yok. KikuLink'ın komut satırı programı `kikulink-core`'u [kaynak koddan](building#linux) derleyebilirsiniz. KikuLink, Linux'ta henüz gerçek USB bağdaştırıcılarıyla test edilmedi.
 
-Linux'ta sürücü yüklemeniz gerekmez. BlueCaster bir bağdaştırıcıyı iki yolla kullanabilir ve birini otomatik olarak seçer:
+Linux'ta sürücü yüklemeniz gerekmez. KikuLink bir bağdaştırıcıyı iki yolla kullanabilir ve birini otomatik olarak seçer:
 
 | | Sistemin sürücüsü üzerinden | Doğrudan |
 |:--|:--|:--|
@@ -297,19 +297,19 @@ Linux'ta sürücü yüklemeniz gerekmez. BlueCaster bir bağdaştırıcıyı iki
 | Kurulum | Küçük bir yardımcı program yükleyin | Bir udev kuralı yükleyin |
 | Her zaman bu yolu kullanma seçeneği | `--adapter-way system` | `--adapter-way direct` |
 
-En çok bağdaştırıcıyla çalışan sistem sürücüsüyle başlayın. İki yolu da kurarsanız BlueCaster mümkün olduğunda bağdaştırıcıyı doğrudan kullanır. Mümkün değilse sistemin sürücüsünü kullanır.
+En çok bağdaştırıcıyla çalışan sistem sürücüsüyle başlayın. İki yolu da kurarsanız KikuLink mümkün olduğunda bağdaştırıcıyı doğrudan kullanır. Mümkün değilse sistemin sürücüsünü kullanır.
 
 İki yol da henüz LE Audio'yu desteklemiyor.
 
 {: .warning }
-BlueCaster bir bağdaştırıcıyı kullanırken sistemin kendi Bluetooth'u o bağdaştırıcıyı kullanamaz. O bağdaştırıcı üzerinden bağlı klavyelerin, farelerin ve diğer cihazların bağlantısı kesilir.
+KikuLink bir bağdaştırıcıyı kullanırken sistemin kendi Bluetooth'u o bağdaştırıcıyı kullanamaz. O bağdaştırıcı üzerinden bağlı klavyelerin, farelerin ve diğer cihazların bağlantısı kesilir.
 
 ### Sistemin sürücüsünü kullanma {#linux-system-driver}
 
-1. BlueCaster'ı ve yardımcı programını derleyin:
+1. KikuLink'ı ve yardımcı programını derleyin:
 
    ```bash
-   cargo build --release -p bluecaster-core-exe -p bluecaster-hci-open
+   cargo build --release -p kikulink-core-exe -p bluecaster-hci-open
    ```
 
 2. Yardımcı programı yükleyin. Betik `setcap` komutuna ihtiyaç duyar (Debian ve Ubuntu'da `libcap2-bin`, Fedora'da `libcap` paketi).
@@ -318,18 +318,18 @@ BlueCaster bir bağdaştırıcıyı kullanırken sistemin kendi Bluetooth'u o ba
    sudo sh packaging/linux/install-helper.sh
    ```
 
-3. BlueCaster'ı kulaklığınızın Bluetooth adresiyle başlatın:
+3. KikuLink'ı kulaklığınızın Bluetooth adresiyle başlatın:
 
    ```bash
-   target/release/bluecaster-core --cli -d XX:XX:XX:XX:XX:XX
+   target/release/kikulink-core --cli -d XX:XX:XX:XX:XX:XX
    ```
 
    udev kuralını da yüklediyseniz `--adapter-way system` seçeneğini ekleyin.
 
-- **İzin:** Yardımcı program bağdaştırıcıyı BlueCaster için açar. Bu nedenle BlueCaster'ı `sudo` olmadan çalıştırabilirsiniz. Bu bilgisayarın tüm kullanıcıları yardımcı programı kullanabilir.
-- **Güncelleştirmeler:** BlueCaster'ı güncelleştirdikten sonra yükleme betiğini yeniden çalıştırın.
-- **Bağdaştırıcı kullanımda:** BlueCaster bağdaştırıcının kullanımda olduğunu bildirirse sistem ayarlarından Bluetooth'u kapatın ve yeniden deneyin.
-- **Bağdaştırıcıyı sisteme geri verme:** BlueCaster'dan çıkın. Bluetooth kapalı kalırsa sistem ayarlarından Bluetooth'u açın.
+- **İzin:** Yardımcı program bağdaştırıcıyı KikuLink için açar. Bu nedenle KikuLink'ı `sudo` olmadan çalıştırabilirsiniz. Bu bilgisayarın tüm kullanıcıları yardımcı programı kullanabilir.
+- **Güncelleştirmeler:** KikuLink'ı güncelleştirdikten sonra yükleme betiğini yeniden çalıştırın.
+- **Bağdaştırıcı kullanımda:** KikuLink bağdaştırıcının kullanımda olduğunu bildirirse sistem ayarlarından Bluetooth'u kapatın ve yeniden deneyin.
+- **Bağdaştırıcıyı sisteme geri verme:** KikuLink'dan çıkın. Bluetooth kapalı kalırsa sistem ayarlarından Bluetooth'u açın.
 
 ### Bağdaştırıcıyı doğrudan kullanma {#linux-direct}
 
@@ -342,13 +342,13 @@ BlueCaster bir bağdaştırıcıyı kullanırken sistemin kendi Bluetooth'u o ba
 
 2. Bağdaştırıcıyı çıkarıp yeniden takın.
 
-- **Bağdaştırıcıyı sisteme geri verme:** BlueCaster'dan çıkın. Sistemin Bluetooth'u bağdaştırıcıyı hâlâ kullanamıyorsa bağdaştırıcıyı çıkarıp yeniden takın.
-- **Üretici yazılımı:** BlueCaster önce kendi üretici yazılımı klasörüne, sonra `/lib/firmware` klasörüne bakar. BlueCaster sıkıştırılmış dosyaları (`.zst`, `.xz`) okuyamaz. Bu dosyaların sıkıştırmasını BlueCaster'ın üretici yazılımı klasörüne açın.
+- **Bağdaştırıcıyı sisteme geri verme:** KikuLink'dan çıkın. Sistemin Bluetooth'u bağdaştırıcıyı hâlâ kullanamıyorsa bağdaştırıcıyı çıkarıp yeniden takın.
+- **Üretici yazılımı:** KikuLink önce kendi üretici yazılımı klasörüne, sonra `/lib/firmware` klasörüne bakar. KikuLink sıkıştırılmış dosyaları (`.zst`, `.xz`) okuyamaz. Bu dosyaların sıkıştırmasını KikuLink'ın üretici yazılımı klasörüne açın.
 - **Realtek bağdaştırıcıları:** TP-Link UB500 gibi bağdaştırıcıların üretici yazılımı yükleyicisi yenidir ve henüz gerçek donanımda test edilmedi. Bkz. [Linux'ta Realtek yongaları](chip-support#realtek-chips-on-linux).
 
 ### Bağdaştırıcıyı seçme {#linux-choose-adapter}
 
-Bilgisayarınızda birden fazla bağdaştırıcı varsa `-u` ile birini seçin. BlueCaster'ın bağdaştırıcıyı nasıl kullanacağını seçmek için `--adapter-way` ekleyin. Her iki seçenek de `--cli` ile ve BlueCaster [arka planda çalışırken](integration#socket) kullanılabilir.
+Bilgisayarınızda birden fazla bağdaştırıcı varsa `-u` ile birini seçin. KikuLink'ın bağdaştırıcıyı nasıl kullanacağını seçmek için `--adapter-way` ekleyin. Her iki seçenek de `--cli` ile ve KikuLink [arka planda çalışırken](integration#socket) kullanılabilir.
 
 | Seçenek | Etkisi |
 |:--|:--|
@@ -358,19 +358,19 @@ Bilgisayarınızda birden fazla bağdaştırıcı varsa `-u` ile birini seçin. 
 | `--adapter-way direct` | Bağdaştırıcıyı her zaman doğrudan kullanır |
 | `--adapter-way system` | Her zaman sistemin sürücüsünü kullanır |
 
-Bağdaştırıcıyı çıkarırsanız yeniden aynı USB bağlantı noktasına takın. Böylece BlueCaster, `hci` adı değişmiş olsa bile bağdaştırıcıyı yeniden bulur.
+Bağdaştırıcıyı çıkarırsanız yeniden aynı USB bağlantı noktasına takın. Böylece KikuLink, `hci` adı değişmiş olsa bile bağdaştırıcıyı yeniden bulur.
 
 ### Gönderilecek sesi seçme {#linux-sound}
 
-BlueCaster'ın ses yakalaması için WirePlumber oturum yöneticisiyle birlikte [PipeWire](https://pipewire.org) gerekir. Ubuntu, Fedora ve Debian'ın (GNOME ile) güncel masaüstü sürümleri varsayılan olarak PipeWire kullanır. PulseAudio kullanan bir sistemde önce PipeWire'a geçin.
+KikuLink'ın ses yakalaması için WirePlumber oturum yöneticisiyle birlikte [PipeWire](https://pipewire.org) gerekir. Ubuntu, Fedora ve Debian'ın (GNOME ile) güncel masaüstü sürümleri varsayılan olarak PipeWire kullanır. PulseAudio kullanan bir sistemde önce PipeWire'a geçin.
 
 | Seçenek | Gönderilen | Hoparlörleriniz |
 |:--------|:-----------|:----------------|
 | Yok | Varsayılan çıkış cihazının sesi | Çalmaya devam eder |
-| `-m virtual` | Uygulamaların **BlueCaster** çıkış cihazında çaldığı her şey | Sessiz |
+| `-m virtual` | Uygulamaların **KikuLink** çıkış cihazında çaldığı her şey | Sessiz |
 | `-m virtual --audio-device <name>` | PipeWire düğüm adı bu olan çıkış cihazının sesi | Sessiz (hoparlörlerin kendi cihazını seçmediyseniz) |
 
-- **Sesi yalnızca kulaklıkta duymak için** `-m virtual` kullanın. BlueCaster, **BlueCaster** adlı bir çıkış cihazı ekler ve akış sırasında bu cihazı varsayılan yapar. Akış bitince BlueCaster önceki varsayılan çıkış cihazınızı geri yükler.
+- **Sesi yalnızca kulaklıkta duymak için** `-m virtual` kullanın. KikuLink, **KikuLink** adlı bir çıkış cihazı ekler ve akış sırasında bu cihazı varsayılan yapar. Akış bitince KikuLink önceki varsayılan çıkış cihazınızı geri yükler.
 - **Seçenek vermezseniz** hoparlörleriniz de çalmaya devam eder. Hoparlörlerin sesini kapatırsanız kulaklık çalmaya devam eder.
-- Akış sırasında varsayılan çıkış cihazını değiştirirseniz BlueCaster yeni cihaza geçer.
-- BlueCaster, Linux'ta henüz tek bir uygulamanın sesini yakalayamaz.
+- Akış sırasında varsayılan çıkış cihazını değiştirirseniz KikuLink yeni cihaza geçer.
+- KikuLink, Linux'ta henüz tek bir uygulamanın sesini yakalayamaz.

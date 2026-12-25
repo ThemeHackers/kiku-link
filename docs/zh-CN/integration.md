@@ -48,19 +48,19 @@ nav_order: 2.7
 
 ### Linux 和 macOS 上的套接字 {#socket}
 
-对 Linux 和 macOS 的支持是实验性的，目前还没有窗口和托盘图标。使用 `bluecaster-core` 启动核心，使用 `bluecaster-core --quit` 停止核心。核心在 Unix 域流套接字上监听：
+对 Linux 和 macOS 的支持是实验性的，目前还没有窗口和托盘图标。使用 `kikulink-core` 启动核心，使用 `kikulink-core --quit` 停止核心。核心在 Unix 域流套接字上监听：
 
 | 系统 | 路径 |
 |:-------|:-----|
-| Linux | `$XDG_RUNTIME_DIR/bluecaster/core.sock` |
+| Linux | `$XDG_RUNTIME_DIR/kikulink/core.sock` |
 | 未设置 `XDG_RUNTIME_DIR` 的 Linux | `<settings folder>/run/core.sock` |
 | macOS | `<settings folder>/run/core.sock` |
 
-- 设置文件夹（`<settings folder>`）在 Linux 上是 `~/.config/bluecaster`（或 `$XDG_CONFIG_HOME/bluecaster`），在 macOS 上是 `~/Library/Application Support/BlueCaster`。`BLUECASTER_CONFIG_DIR` 优先于这两个位置。
+- 设置文件夹（`<settings folder>`）在 Linux 上是 `~/.config/kikulink`（或 `$XDG_CONFIG_HOME/kikulink`），在 macOS 上是 `~/Library/Application Support/KikuLink`。`KIKULINK_CONFIG_DIR` 优先于这两个位置。
 - 帧、握手和请求与 Windows 上相同。请求仅限 Windows 的功能时会返回错误。
 - 只有以同一用户身份运行的程序才能连接。文件夹的权限为 `0700`，套接字的权限为 `0600`。核心还会检查每个客户端的用户 ID。
 - 要检查核心是否在运行，请连接套接字。核心崩溃后可能会留下套接字文件，因此仅凭文件存在并不能说明核心正在运行。
-- 以 `BLUECASTER_INSTANCE=<name>` 启动的核心在同一文件夹中的 `core-<name>.sock` 上监听。
+- 以 `KIKULINK_INSTANCE=<name>` 启动的核心在同一文件夹中的 `core-<name>.sock` 上监听。
 
 ### 服务管道 {#the-service-pipe}
 
@@ -176,7 +176,7 @@ sequenceDiagram
 
 ### 编解码器目录 {#codec-catalogue}
 
-`codec_catalogue` 列出核心的编解码器，BlueCaster 中的每张编解码器卡片对应一项。核心运行期间该列表不会变化，因此没有对应的事件。旧版核心不会发送此字段。
+`codec_catalogue` 列出核心的编解码器，KikuLink 中的每张编解码器卡片对应一项。核心运行期间该列表不会变化，因此没有对应的事件。旧版核心不会发送此字段。
 
 ```json
 {"id": "lhdcv5", "codec": "lhdcv5", "name": "LHDC V5", "built_in": true, "developer": false, "auto": true, "qualities": [{"id": "hq", "kbps": "1000", ...}, ...], "abr": true, "rates": [0, 44100, 48000, 96000, 192000], "depths": [0, 16, 24], "options": [{"key": "lhdcv5_low_latency", "kind": "bool"}], ...}
@@ -197,7 +197,7 @@ sequenceDiagram
 
 核心关闭时会发送事件 `bye` 并关闭管道。
 
-`ui_close` 要求 BlueCaster 窗口关闭，而核心继续以服务形式运行。工具可以忽略此事件。
+`ui_close` 要求 KikuLink 窗口关闭，而核心继续以服务形式运行。工具可以忽略此事件。
 
 ## 请求 {#requests}
 
@@ -280,7 +280,7 @@ sequenceDiagram
 ```mermaid
 sequenceDiagram
     participant C as 客户端
-    participant B as bluecaster-core
+    participant B as kikulink-core
     participant H as 耳机
     C->>B: rfcomm.open (address, uuid)
     B->>H: 打开 RFCOMM 信道
@@ -334,15 +334,15 @@ sequenceDiagram
 
 ## GATT 直通 {#gatt-passthrough}
 
-当 `welcome.features` 包含 `"gatt"` 时可用。GATT 直通之于 LE 设备，就如同 RFCOMM 直通之于经典蓝牙设备。工具可以通过 BlueCaster 已有的 LE 链路访问耳机自己的 GATT 服务（例如 Qualcomm GAIA，`00001100-d102-11e1-9b23-00025b00a5a5`）。
+当 `welcome.features` 包含 `"gatt"` 时可用。GATT 直通之于 LE 设备，就如同 RFCOMM 直通之于经典蓝牙设备。工具可以通过 KikuLink 已有的 LE 链路访问耳机自己的 GATT 服务（例如 Qualcomm GAIA，`00001100-d102-11e1-9b23-00025b00a5a5`）。
 
-直通只适用于厂商服务，即使用 128 位 UUID 的服务，以及使用成员 UUID `FD00`-`FFFF` 的服务（例如 Fast Pair，`FE2C`）。标准的 Bluetooth SIG 服务（小于 `FD00` 的 16 位 UUID，例如 LE Audio、电量和设备信息）以及助听器服务（`FDF0`）由 BlueCaster 保留。对于这些服务，`gatt.open` 会拒绝请求并返回 `gatt.service_reserved`。如果 BlueCaster 自己的某个工具（例如**开发者 > 工具 > GAIA**）正在使用某个厂商服务，对该服务的请求也会被拒绝。
+直通只适用于厂商服务，即使用 128 位 UUID 的服务，以及使用成员 UUID `FD00`-`FFFF` 的服务（例如 Fast Pair，`FE2C`）。标准的 Bluetooth SIG 服务（小于 `FD00` 的 16 位 UUID，例如 LE Audio、电量和设备信息）以及助听器服务（`FDF0`）由 KikuLink 保留。对于这些服务，`gatt.open` 会拒绝请求并返回 `gatt.service_reserved`。如果 KikuLink 自己的某个工具（例如**开发者 > 工具 > GAIA**）正在使用某个厂商服务，对该服务的请求也会被拒绝。
 
 UUID 的形式与 `rfcomm.open` 相同。核心在应答中使用小写的完整 128 位 UUID。
 
 ### 查找设备及其服务 {#finding-the-device-and-its-services}
 
-`gatt.devices` → `GattDevice[]`：已连接到 BlueCaster 的 LE 设备，每个设备为 `{address, name, services}`。`services` 列出 `gatt.open` 可以打开的服务，每个服务都附带其特征 `{uuid, properties}`。`properties` 包含 `read`、`write`、`write_without_response`、`notify`、`indicate` 中的任意几项。
+`gatt.devices` → `GattDevice[]`：已连接到 KikuLink 的 LE 设备，每个设备为 `{address, name, services}`。`services` 列出 `gatt.open` 可以打开的服务，每个服务都附带其特征 `{uuid, properties}`。`properties` 包含 `read`、`write`、`write_without_response`、`notify`、`indicate` 中的任意几项。
 
 通过 LE Audio 连接的一对耳塞是两个设备，每只耳塞各为一个设备。厂商服务可能只在其中一只上，也可能两只都有。
 
@@ -350,7 +350,7 @@ UUID 的形式与 `rfcomm.open` 相同。核心在应答中使用小写的完整
 
 `gatt.open {address, service}` → `{session_id, characteristics}`
 
-- `address` 必须是已连接到 BlueCaster 的 LE 设备（`gatt.devices`）。核心绝不会为此建立连接或配对（而是返回 `gatt.not_connected`）。
+- `address` 必须是已连接到 KikuLink 的 LE 设备（`gatt.devices`）。核心绝不会为此建立连接或配对（而是返回 `gatt.not_connected`）。
 - 错误：`gatt.not_connected`、`gatt.service_not_found`、`gatt.service_reserved`。
 
 ### 读取、写入和通知 {#reading-writing-and-notifications}
@@ -494,12 +494,12 @@ runtime = os.environ.get("XDG_RUNTIME_DIR", "")
 if sys.platform == "darwin":
     path = os.path.expanduser("~/Library/Application Support/KikuLink/run/core.sock")
 elif os.path.isabs(runtime):
-    path = os.path.join(runtime, "bluecaster", "core.sock")
+    path = os.path.join(runtime, "kikulink", "core.sock")
 else:
-    path = os.path.expanduser("~/.config/bluecaster/run/core.sock")
+    path = os.path.expanduser("~/.config/kikulink/run/core.sock")
 sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
 sock.connect(path)
 pipe = sock.makefile("rwb", buffering=0)
 ```
 
-要在不影响已安装的 KikuLink 的情况下试用工具，请设置 `BLUECASTER_INSTANCE` 和 `BLUECASTER_CONFIG_DIR` 运行开发版本（请参阅[构建](building)），并连接到其管道或套接字。
+要在不影响已安装的 KikuLink 的情况下试用工具，请设置 `KIKULINK_INSTANCE` 和 `KIKULINK_CONFIG_DIR` 运行开发版本（请参阅[构建](building)），并连接到其管道或套接字。

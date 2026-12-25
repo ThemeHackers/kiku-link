@@ -1,4 +1,4 @@
-//! BlueCaster patch (see SOURCE.txt): isochronous transfers, on Linux only.
+//! KikuLink patch (see SOURCE.txt): isochronous transfers, on Linux only.
 //!
 //! Open an endpoint of the current alternate setting with
 //! [`Interface::isoch_endpoint`](crate::Interface::isoch_endpoint). Its

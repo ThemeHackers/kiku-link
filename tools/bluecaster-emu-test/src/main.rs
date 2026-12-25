@@ -45,7 +45,7 @@ fn run(request: Request) -> Result<bool, String> {
 fn check_programs(options: &Options, chosen: &[Chosen]) -> Result<(), String> {
     let used = |f: fn(&suites::Needs) -> bool| chosen.iter().any(|c| f(&c.suite.needs));
     let programs = [
-        (true, &options.bluecaster, "cargo build --release -p bluecaster-core-exe"),
+        (true, &options.kikulink, "cargo build --release -p kikulink-core-exe"),
         (used(|n| n.controllers), &options.controllers, "cargo build --release -p bluecaster-emu"),
         (used(|n| n.decoder), &options.decoder, "cmake -S tools/a2dp_decode -B build/a2dp_decode, then --build"),
         (used(|n| n.python), &options.python, "python tools/emu/setup_env.py"),

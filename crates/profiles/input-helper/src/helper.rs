@@ -1,4 +1,4 @@
-//! The helper process: `bluecaster-core.exe --input-helper <pipe>`.
+//! The helper process: `kikulink-core.exe --input-helper <pipe>`.
 //!
 //! Started by the core (in a service: as SYSTEM in the console session,
 //! win_sys::session_launch). It opens the core's pipe, checks that the
@@ -30,7 +30,7 @@ pub const HELPER_ARG: &str = "--input-helper";
 pub const RECORD_ARG: &str = "--record";
 /// Every pipe the core serves for a helper: this, then 32 hex digits of
 /// the system's random generator
-pub const PIPE_PREFIX: &str = r"\\.\pipe\bluecaster-input-";
+pub const PIPE_PREFIX: &str = r"\\.\pipe\kikulink-input-";
 
 pub const EXIT_OK: i32 = 0;
 pub const EXIT_ARGS: i32 = 2;
@@ -79,9 +79,9 @@ mod tests {
         assert!(valid_pipe_name(&good));
         assert!(!valid_pipe_name(&good.to_uppercase()));
         assert!(!valid_pipe_name(&format!("{good}0")));
-        assert!(!valid_pipe_name(r"\\.\pipe\bluecaster-input-..\..\x"));
+        assert!(!valid_pipe_name(r"\\.\pipe\kikulink-input-..\..\x"));
         assert!(!valid_pipe_name(r"C:\Windows\System32\config\SAM"));
-        assert!(!valid_pipe_name(&format!(r"\\server\pipe\bluecaster-input-{}", "a".repeat(32))));
+        assert!(!valid_pipe_name(&format!(r"\\server\pipe\kikulink-input-{}", "a".repeat(32))));
         assert_eq!(parse(&a(&[&good])), Some(Args { pipe: good.clone(), record: None }));
         assert_eq!(parse(&a(&[])), None);
         assert_eq!(parse(&a(&["x"])), None);

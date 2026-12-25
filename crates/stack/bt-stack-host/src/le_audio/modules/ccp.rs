@@ -596,7 +596,7 @@ mod tests {
     /// A module with GTBS built after GAP / GATT (as in a session)
     fn built() -> CcpModule {
         let mut s = GattServer::default();
-        s.build_base("BlueCaster");
+        s.build_base("KikuLink");
         let mut m = CcpModule::default();
         m.add_gatt_services(&mut s.builder(3));
         m

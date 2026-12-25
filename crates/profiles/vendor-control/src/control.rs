@@ -22,8 +22,8 @@ use link_api::{RfcommError, RfcommEvent, VendorHost};
 use super::channel::{Place, held, open_place, try_places};
 
 /// Log target: this module's path in the core, where it was before (the
-/// core's verbose logging covers bluecaster_core targets)
-const LOG_TARGET: &str = "bluecaster_core::vendor::control";
+/// core's verbose logging covers kikulink_core targets)
+const LOG_TARGET: &str = "kikulink_core::vendor::control";
 
 /// From the stream's start to the channel's open: the earbuds settle first
 const OPEN_DELAY: Duration = Duration::from_secs(2);

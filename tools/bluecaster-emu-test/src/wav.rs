@@ -1,4 +1,4 @@
-//! Reads the WAV files that BlueCaster and `bluecaster_decode` write.
+//! Reads the WAV files that KikuLink and `kikulink_decode` write.
 
 use std::path::Path;
 

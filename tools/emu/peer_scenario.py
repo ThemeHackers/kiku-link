@@ -23,8 +23,8 @@ def main():
     parser.add_argument('--connect', action='append', metavar='[NAME=]HOST:PORT',
                         help='a debug peer; repeat for a scenario with several (default: 127.0.0.1:9021)')
     parser.add_argument('--command', metavar='JSON', help='send this one command instead and print its result')
-    parser.add_argument('--token', default=os.environ.get('BLUECASTER_PEER_TOKEN'),
-                        help='the token of the peers (default: the variable BLUECASTER_PEER_TOKEN)')
+    parser.add_argument('--token', default=os.environ.get('KIKULINK_PEER_TOKEN'),
+                        help='the token of the peers (default: the variable KIKULINK_PEER_TOKEN)')
     args = parser.parse_args()
     if (args.scenario is None) == (args.command is None):
         parser.error('give a scenario file or --command')

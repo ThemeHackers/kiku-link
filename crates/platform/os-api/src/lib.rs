@@ -1,7 +1,7 @@
 //! What the core takes from Windows: its calls by role, one trait each, and
 //! their data types. The core keeps them as `Arc<dyn Os>` ([`Os`]: all roles
 //! together), which the program hands in at start
-//! (`bluecaster_core::os_hooks::install`).
+//! (`kikulink_core::os_hooks::install`).
 //!
 //! - [`adapters`]: the present USB devices, their place in the USB tree and
 //!   their power settings, role [`Adapters`]

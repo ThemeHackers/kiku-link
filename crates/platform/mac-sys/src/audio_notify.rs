@@ -73,7 +73,7 @@ impl Listener {
             // A panic must not unwind into the queue. Its hook has reported it.
             let _ = catch_unwind(AssertUnwindSafe(&changed));
         });
-        let queue = DispatchQueue::new("bluecaster.audio-notify", DispatchQueueAttr::SERIAL);
+        let queue = DispatchQueue::new("kikulink.audio-notify", DispatchQueueAttr::SERIAL);
         let mut listener = Listener { object, addresses: Vec::new(), queue, block };
         for address in addresses {
             // SAFETY: the address is valid for the call. The block owns all

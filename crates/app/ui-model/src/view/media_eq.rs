@@ -19,7 +19,7 @@ use crate::t;
 pub const EXPORT_NAME: &str = "KikuLink EQ.txt";
 /// Shortest time between two previews sent while dragging (ms)
 pub const PREVIEW_MS: u64 = 40;
-/// The longest name of a preset (UTF-16 units; bluecaster_core::eq_presets)
+/// The longest name of a preset (UTF-16 units; kikulink_core::eq_presets)
 pub const PRESET_NAME_MAX: usize = 64;
 
 pub fn type_key(b: EqBandType) -> &'static str {

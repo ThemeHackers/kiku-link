@@ -63,20 +63,20 @@ Before adding an exception, look for the cause. The cause is usually one of thes
 
 ## Seams
 
-A seam is a trait that one layer calls and another layer implements. BlueCaster has one seam trait per role, so an implementation can provide some roles and not others.
+A seam is a trait that one layer calls and another layer implements. KikuLink has one seam trait per role, so an implementation can provide some roles and not others.
 
 | Seam | Crate | Called by | Implemented by |
 |:--|:--|:--|:--|
 | The encoder and the codec negotiation | `codec-api`, `a2dp-caps` | `codec`, `pipeline`, the core | The `codec-*` crates |
 | A connected device (RFCOMM, L2CAP, GATT, SDP) | `link-api` | `vendor-control` and other profile code | `bt-host` |
-| The Bluetooth stack, by role | `bt-api` | The core | `bt-host` (BTstack, Windows), `bt-stack-host` (BlueCaster's own stack, Linux and macOS) |
+| The Bluetooth stack, by role | `bt-api` | The core | `bt-host` (BTstack, Windows), `bt-stack-host` (KikuLink's own stack, Linux and macOS) |
 | The transport to the adapter | `bt-hci` (`TransportSource`) | `bt-host`, `bt-stack` | `hci-transport` |
 | The operating system, by role | `os-api` | The core | `os-host` |
 
 Rules for a seam:
 
 - **The trait crate holds traits and plain data only.** The trait crate has no dependency on an implementation, on the operating system or on a C library.
-- **The program wires the parts together.** `bluecaster-core.exe` creates the implementations and passes them to the core at startup. A library crate never chooses its own implementation.
+- **The program wires the parts together.** `kikulink-core.exe` creates the implementations and passes them to the core at startup. A library crate never chooses its own implementation.
 - **One name, one place.** The concrete type behind a seam appears by name in only one file of the core (`stack.rs` for the stack, `os_hooks.rs` for the operating system). Everywhere else, code uses the trait.
 - **Tests use a small fake.** A trait crate may provide an in-memory implementation behind a feature (`fake` in `os-api`), so that tests do not need the real system.
 - **A one-off need gets a hook, not a new role.** When a lower-layer crate needs one thing from a higher layer, such as file encryption or a clock, the core sets a hook at startup. Use hooks sparingly; several hooks for one subject should be a trait.

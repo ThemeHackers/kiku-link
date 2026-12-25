@@ -68,7 +68,7 @@ impl<'a> Stage<'a> {
         Ok(free)
     }
 
-    /// Starts an emulated device in Python. It serves BlueCaster's adapter on
+    /// Starts an emulated device in Python. It serves KikuLink's adapter on
     /// `port`
     pub fn python(&self, script: &str, name: &str, port: u16, args: &[String]) -> Result<(Running, String), String> {
         let command = Command::new(&self.options.python)
@@ -97,7 +97,7 @@ impl<'a> Stage<'a> {
     /// Starts a core. Its log is `<name>.log`
     pub fn core(&self, name: &str, config: &Path, args: &[String], env: &[(&str, &str)]) -> Result<Running, String> {
         let mut command =
-            Command::new(&self.options.bluecaster).args(args).env("BLUECASTER_CONFIG_DIR", config.as_os_str());
+            Command::new(&self.options.kikulink).args(args).env("KIKULINK_CONFIG_DIR", config.as_os_str());
         for (name, value) in env {
             command = command.env(name, value);
         }
@@ -192,7 +192,7 @@ fn start<'p>(
     // The same for cores with the same settings folder: an agent finds its core
     let instance =
         format!("emu-{}{}", ports.first().copied().unwrap_or_default(), core.config.trim_start_matches("config"));
-    let env: &[(&str, &str)] = if core.own_instance { &[("BLUECASTER_INSTANCE", &instance)] } else { &[] };
+    let env: &[(&str, &str)] = if core.own_instance { &[("KIKULINK_INSTANCE", &instance)] } else { &[] };
     let mut running = stage.core(core.name, &stage.out.join(core.config), &args, env)?;
     let log = stage.out.join(format!("{}.log", core.name));
     let exit = match core.until {

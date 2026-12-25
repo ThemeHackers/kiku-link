@@ -154,7 +154,7 @@ Where the specification leaves a choice, KikuLink follows what Android itself se
 
 ```mermaid
 sequenceDiagram
-    participant B as BlueCaster
+    participant B as KikuLink
     participant H as Hearing aid
     B->>H: Connect at a 20 ms interval, pair,<br>read the GATT services
     B->>H: Request the 2M PHY and<br>167-byte packets

@@ -77,7 +77,7 @@ pub struct Results {
 
 /// Runs the cases, `jobs` at a time. With more than one job, a failed case
 /// runs once more on its own after the others: the load of the cases beside
-/// it can hold up BlueCaster's threads for tens of milliseconds. The first
+/// it can hold up KikuLink's threads for tens of milliseconds. The first
 /// try's output folder is kept as `<folder>-try1`
 pub fn run(cases: &[Case], jobs: usize, out: &Path, body: impl Fn(&Case, &Console) -> Outcome + Sync) -> Results {
     let jobs = jobs.min(cases.len());

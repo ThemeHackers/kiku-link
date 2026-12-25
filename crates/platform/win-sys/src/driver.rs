@@ -231,7 +231,7 @@ pub enum DriverError {
     #[error("the device is bound to KikuLink by {} already", .now.as_str())]
     OtherMethod { now: BindingMethod },
     /// `update_own_driver` of a device that is not on the own driver
-    #[error("the device is not on BlueCaster's driver")]
+    #[error("the device is not on KikuLink's driver")]
     NotOnOwnDriver,
     #[error("no device with the instance ID {0}")]
     DeviceNotFound(String),
@@ -1516,7 +1516,7 @@ fn uninstall_own_package(path: &[u16; 260]) -> bool {
 }
 
 /// The published names (oemNN.inf) of every installed package of
-/// BlueCaster's own driver, any version. Read-only.
+/// KikuLink's own driver, any version. Read-only.
 fn own_packages() -> Vec<String> {
     let Some(entries) = windows_dir().and_then(|d| std::fs::read_dir(format!(r"{d}\INF")).ok()) else {
         return Vec::new();
@@ -1543,7 +1543,7 @@ fn remove_unused_own_packages(names: impl IntoIterator<Item = String>, present_o
     for name in names {
         let users = on.iter().filter(|(_, inf)| inf.eq_ignore_ascii_case(&name)).count();
         if users > 0 {
-            tracing::info!("driver: another BlueCaster driver package stays: {users} device(s) use it");
+            tracing::info!("driver: another KikuLink driver package stays: {users} device(s) use it");
         } else if inf_path(&name).is_ok_and(|path| uninstall_own_package(&path)) {
             removed += 1;
         }
@@ -1605,7 +1605,7 @@ pub fn update_own_driver(instance_id: &str, package: Option<&std::path::Path>) -
         });
     }
     tracing::info!(
-        "driver: updating BlueCaster's driver from {} to {shipped}",
+        "driver: updating KikuLink's driver from {} to {shipped}",
         before.map(|v| v.to_string()).unwrap_or_default()
     );
     let previous = DriverRecord::from_info(&now);
@@ -1658,7 +1658,7 @@ pub fn update_own_driver(instance_id: &str, package: Option<&std::path::Path>) -
         0
     };
     tracing::info!(
-        "driver: BlueCaster's driver updated {updated}, restart needed {reboot_required}, {packages_removed} old package(s) removed"
+        "driver: KikuLink's driver updated {updated}, restart needed {reboot_required}, {packages_removed} old package(s) removed"
     );
     Ok(UpdateOutcome { already_current: false, updated, reboot_required, packages_removed, before, shipped, state })
 }
@@ -2516,9 +2516,9 @@ mod tests {
 
     #[test]
     fn a_package_tells_its_version() {
-        let dir = std::env::temp_dir().join(format!("bluecaster_own_ver_{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("kikulink_own_ver_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let inf = dir.join("bluecasterusb.inf");
+        let inf = dir.join("kikulinkusb.inf");
         std::fs::write(&inf, "[Version]\r\nDriverVer = 12/22/2026,0.1.0.0\r\n").unwrap();
         let stamped = package_version(&inf);
         std::fs::write(&inf, "[Version]\r\nDriverVer =\r\n").unwrap();

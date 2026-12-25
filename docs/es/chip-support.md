@@ -24,16 +24,16 @@ Para otro chip de MediaTek, parta del cargador de los MT79xx en `crates/transpor
 
 ### Chips Realtek en Linux {#realtek-chips-on-linux}
 
-En Linux, BlueCaster carga el firmware de Realtek con otro cargador (`realtek_common`, en `bt-chips`). Este cargador aún no se ha probado en un adaptador real.
+En Linux, KikuLink carga el firmware de Realtek con otro cargador (`realtek_common`, en `bt-chips`). Este cargador aún no se ha probado en un adaptador real.
 
 | | Chips Realtek |
 |:--|:--|
 | Con cargador | RTL8723B, RTL8723D, RTL8761A, RTL8761B, RTL8821A, RTL8821C, RTL8822B, RTL8822C, RTL8851B, RTL8852A, RTL8852B, RTL8852BT, RTL8852C, RTL8922A |
 | Todavía sin cargador | RTL8723A, RTL8723F, RTL8725A, RTL8821D, RTL8822E, RTL8851A, RTL8922D |
 
-La mayoría de las distribuciones incluyen los archivos de firmware en `/lib/firmware/rtl_bt`. Si la suya no los incluye, copie los archivos de la carpeta `rtl_bt/` de linux-firmware en `~/.config/bluecaster/firmware`. El TP-Link UB500 necesita `rtl8761bu_fw.bin` y `rtl8761bu_config.bin`.
+La mayoría de las distribuciones incluyen los archivos de firmware en `/lib/firmware/rtl_bt`. Si la suya no los incluye, copie los archivos de la carpeta `rtl_bt/` de linux-firmware en `~/.config/kikulink/firmware`. El TP-Link UB500 necesita `rtl8761bu_fw.bin` y `rtl8761bu_config.bin`.
 
-Si un archivo termina en `.zst` o `.xz`, descomprímalo en `~/.config/bluecaster/firmware`.
+Si un archivo termina en `.zst` o `.xz`, descomprímalo en `~/.config/kikulink/firmware`.
 
 ### Añadir un cargador {#adding-a-loader}
 
@@ -342,7 +342,7 @@ cargo test -p bt-chips
 
 ## Paso 6: Integrarlo en la aplicación {#step-6-hook-it-into-the-app}
 
-Estos son los archivos que hay que cambiar, tanto para más chips de un fabricante que BlueCaster ya conoce (MediaTek, Qualcomm) como para un fabricante nuevo.
+Estos son los archivos que hay que cambiar, tanto para más chips de un fabricante que KikuLink ya conoce (MediaTek, Qualcomm) como para un fabricante nuevo.
 
 - Para un fabricante nuevo, el compilador señala los `match` que necesitan su variante.
 - Para todo lo demás, solo sirve esta lista.
@@ -450,7 +450,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 python tools/check_lang.py
 ```
 
-`pwsh ./build.ps1 -Test` compila BlueCaster y ejecuta todas estas comprobaciones.
+`pwsh ./build.ps1 -Test` compila KikuLink y ejecuta todas estas comprobaciones.
 
 - Clippy también comprueba los nombres: una variante de `State` llamada `PatchState` no pasa `enum_variant_names`; llámela `Patch`.
 - `check_lang.py` puede informar de "long hints left" que ya estaban antes de su cambio. A usted solo le corresponde corregir los errores y las claves que faltan.

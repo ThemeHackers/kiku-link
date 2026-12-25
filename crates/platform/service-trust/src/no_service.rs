@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use crate::state::{ServiceRecord, ServiceState};
 
 /// The core's program file, which has no suffix here
-pub const CORE_EXE: &str = "bluecaster-core";
+pub const CORE_EXE: &str = "kikulink-core";
 
 /// The program the real service may run: none, so no program is trusted as
 /// the service's

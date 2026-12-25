@@ -24,16 +24,16 @@ CSR, Barrot, Actions 칩은 ROM에서 실행되므로 로더가 필요 없습니
 
 ### Linux의 Realtek 칩 {#realtek-chips-on-linux}
 
-Linux에서는 BlueCaster가 다른 로더(`bt-chips`의 `realtek_common`)로 Realtek 펌웨어를 로드합니다. 이 로더는 아직 실제 어댑터에서 테스트하지 않았습니다.
+Linux에서는 KikuLink가 다른 로더(`bt-chips`의 `realtek_common`)로 Realtek 펌웨어를 로드합니다. 이 로더는 아직 실제 어댑터에서 테스트하지 않았습니다.
 
 | | Realtek 칩 |
 |:--|:--|
 | 로더 있음 | RTL8723B, RTL8723D, RTL8761A, RTL8761B, RTL8821A, RTL8821C, RTL8822B, RTL8822C, RTL8851B, RTL8852A, RTL8852B, RTL8852BT, RTL8852C, RTL8922A |
 | 아직 로더 없음 | RTL8723A, RTL8723F, RTL8725A, RTL8821D, RTL8822E, RTL8851A, RTL8922D |
 
-대부분의 배포판에는 펌웨어 파일이 `/lib/firmware/rtl_bt`에 들어 있습니다. 파일이 없으면 linux-firmware의 `rtl_bt/` 폴더에 있는 파일을 `~/.config/bluecaster/firmware`에 복사하세요. TP-Link UB500에는 `rtl8761bu_fw.bin`과 `rtl8761bu_config.bin`이 필요합니다.
+대부분의 배포판에는 펌웨어 파일이 `/lib/firmware/rtl_bt`에 들어 있습니다. 파일이 없으면 linux-firmware의 `rtl_bt/` 폴더에 있는 파일을 `~/.config/kikulink/firmware`에 복사하세요. TP-Link UB500에는 `rtl8761bu_fw.bin`과 `rtl8761bu_config.bin`이 필요합니다.
 
-파일 이름이 `.zst`나 `.xz`로 끝나면 `~/.config/bluecaster/firmware`에 압축을 풀어 넣으세요.
+파일 이름이 `.zst`나 `.xz`로 끝나면 `~/.config/kikulink/firmware`에 압축을 풀어 넣으세요.
 
 ### 로더 추가하기 {#adding-a-loader}
 
@@ -57,7 +57,7 @@ Linux에서는 BlueCaster가 다른 로더(`bt-chips`의 `realtek_common`)로 Re
 - KikuLink 3.0 이상(아래 단계는 앱만 있으면 됩니다)
 - 로더를 작성하려면: [빌드](building)에 나온 빌드 환경, 그리고 Windows 드라이버의 동작을 기록할 [USBPcap](https://desowin.org/usbpcap/)과 [Wireshark](https://www.wireshark.org/)
 
-## 1단계: 어댑터를 KikuLink에 맡기기 {#step-1-give-the-adapter-to-bluecaster}
+## 1단계: 어댑터를 KikuLink에 맡기기 {#step-1-give-the-adapter-to-kikulink}
 
 1. **설정 > 고급 > 개발자 모드**: 켬
 2. **어댑터**: 해당 어댑터 카드에서 **WinUSB 드라이버로 교체**를 클릭합니다(Windows가 관리자 권한을 요청합니다). KikuLink가 아직 사용할 수 없는 칩에서는 이 버튼이 개발자 모드에서만 활성화됩니다.
@@ -69,7 +69,7 @@ Linux에서는 BlueCaster가 다른 로더(`bt-chips`의 `realtek_common`)로 Re
 ## 2단계: 칩의 응답 읽기(칩 프로브) {#step-2-read-what-the-chip-says-chip-probe}
 
 1. 어댑터 카드의 **펌웨어** 부분에서 **칩 정보 읽기**를 클릭합니다. 프로브가 실행되는 동안 Bluetooth 스택이 잠시 멈춥니다.
-2. 탐색기에 보고서가 표시됩니다. 보고서는 설정 폴더(`%APPDATA%\BlueCaster`)의 `logs\probe\`에 `probe-<date>_<time>.json`으로 저장되며, 최근 10개가 보관됩니다.
+2. 탐색기에 보고서가 표시됩니다. 보고서는 설정 폴더(`%APPDATA%\KikuLink`)의 `logs\probe\`에 `probe-<date>_<time>.json`으로 저장되며, 최근 10개가 보관됩니다.
 
 ### 프로브가 읽는 내용 {#what-the-probe-reads}
 
@@ -342,7 +342,7 @@ cargo test -p bt-chips
 
 ## 6단계: 앱에 연결 {#step-6-hook-it-into-the-app}
 
-BlueCaster가 이미 아는 벤더(MediaTek, Qualcomm)의 칩을 추가하든 새 벤더를 추가하든, 고칠 파일은 아래와 같습니다.
+KikuLink가 이미 아는 벤더(MediaTek, Qualcomm)의 칩을 추가하든 새 벤더를 추가하든, 고칠 파일은 아래와 같습니다.
 
 - 새 벤더라면 새 variant가 필요한 `match`는 컴파일러가 알려 줍니다.
 - 그 밖의 곳은 이 목록으로만 찾을 수 있습니다.
@@ -450,7 +450,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 python tools/check_lang.py
 ```
 
-`pwsh ./build.ps1 -Test`는 BlueCaster를 빌드하고 이 검사를 모두 실행합니다.
+`pwsh ./build.ps1 -Test`는 KikuLink를 빌드하고 이 검사를 모두 실행합니다.
 
 - Clippy는 이름도 검사합니다. `State`의 variant를 `PatchState`라고 지으면 `enum_variant_names`에 걸리므로 `Patch`로 하세요.
 - `check_lang.py`가 변경 전부터 있던 "long hints left"를 보고할 수 있습니다. 직접 고쳐야 할 것은 오류와 누락된 키뿐입니다.

@@ -370,7 +370,7 @@ mod tests {
 
     #[test]
     fn plain_bond_files_are_kept_encrypted() {
-        let dir = std::env::temp_dir().join(format!("bluecaster-tlv-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("kikulink-tlv-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("le_audio_bonds.tlv");
@@ -403,7 +403,7 @@ mod tests {
     /// values: every entry comes out and goes back as it was
     #[test]
     fn a_full_file_of_16_bonds_is_kept() {
-        let dir = std::env::temp_dir().join(format!("bluecaster-tlv-16-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("kikulink-tlv-16-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("le_audio_bonds.tlv");
@@ -431,7 +431,7 @@ mod tests {
 
     #[test]
     fn a_forgotten_bond_leaves_the_file() {
-        let dir = std::env::temp_dir().join(format!("bluecaster-tlv-forget-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("kikulink-tlv-forget-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("le_audio_bonds.tlv");
@@ -457,7 +457,7 @@ mod tests {
             adapter_file(shared, &[0xA1, 0xB2, 0xC3, 0xD4, 0xE5, 0xF6]),
             Path::new(r"C:\cfg\pairing\le_audio_bonds_A1B2C3D4E5F6.tlv")
         );
-        let dir = std::env::temp_dir().join(format!("bluecaster-tlv-list-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("kikulink-tlv-list-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let shared = dir.join("le_audio_bonds.tlv");
@@ -480,7 +480,7 @@ mod tests {
 
     #[test]
     fn an_adapter_starts_from_the_shared_file_then_keeps_its_own() {
-        let dir = std::env::temp_dir().join(format!("bluecaster-tlv-adapter-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("kikulink-tlv-adapter-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let shared = dir.join("le_audio_bonds.tlv");
@@ -527,7 +527,7 @@ mod tests {
 
     #[test]
     fn an_adapter_without_bonds_writes_no_empty_file() {
-        let dir = std::env::temp_dir().join(format!("bluecaster-tlv-empty-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("kikulink-tlv-empty-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let shared = dir.join("le_audio_bonds.tlv");

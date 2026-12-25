@@ -1,4 +1,4 @@
-//! Replug recovery without administrator rights: an adapter on BlueCaster's
+//! Replug recovery without administrator rights: an adapter on KikuLink's
 //! own driver that stopped answering has its USB port reset through the
 //! driver, which Windows handles as unplugging the adapter and plugging it
 //! in again. It needs no user: it also works in the service while nobody is
@@ -62,7 +62,7 @@ fn replug_may_help(failure: InitFailure) -> bool {
     }
 }
 
-/// The transport reaches its adapter through BlueCaster's own driver
+/// The transport reaches its adapter through KikuLink's own driver
 pub(crate) fn on_own_driver(transport: &TransportConfig) -> bool {
     match transport {
         TransportConfig::Usb(sel) => sel.link == LinkMethod::Driver,
@@ -104,12 +104,12 @@ pub(crate) fn after_failed_start(failure: InitFailure, own_driver: bool, stop: &
         tracing::info!("adapter: not reset again, its USB port was reset less than {} s ago", AGAIN.as_secs());
         return false;
     }
-    tracing::warn!("adapter: the start failed ({failure:?}), resetting its USB port through BlueCaster's own driver");
+    tracing::warn!("adapter: the start failed ({failure:?}), resetting its USB port through KikuLink's own driver");
     recover(&id, stop) == Outcome::Back
 }
 
 /// Resets the USB port of the adapter `instance_id`, which is on
-/// BlueCaster's own driver and which nothing has open, and waits until it is
+/// KikuLink's own driver and which nothing has open, and waits until it is
 /// back
 pub fn recover(instance_id: &str, stop: &dyn Fn() -> bool) -> Outcome {
     // Nothing opens it to read its address meanwhile (#786)

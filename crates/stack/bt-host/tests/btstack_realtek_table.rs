@@ -70,7 +70,7 @@ fn oem_table_entries() {
     assert_eq!(chip_of(0x3625, 0x010B), Some("RTL8851BU"));
 }
 
-/// The Realtek chips nothing of BlueCaster loads: each ID once, in no other
+/// The Realtek chips nothing of KikuLink loads: each ID once, in no other
 /// table (BTstack's, the OEM table, the driver chips', another vendor's
 /// loader), a Realtek adapter by its ID alone, named in the list
 #[test]
@@ -134,14 +134,14 @@ fn the_broadcom_drivers_adapters_are_outside_btstacks_table() {
 
 /// Which firmware each adapter ID would get on this PC, and from which
 /// package: read only, file and INF names only. The IDs come from
-/// BLUECASTER_FW_IDS ("2357:0604,8087:0033"), the firmware folder from
-/// BLUECASTER_FW_DIR (none: an empty folder).
+/// KIKULINK_FW_IDS ("2357:0604,8087:0033"), the firmware folder from
+/// KIKULINK_FW_DIR (none: an empty folder).
 /// `cargo test -p bt-host this_pcs_firmware_choice -- --ignored --nocapture`
 #[test]
 #[ignore = "reads this PC's driver store"]
 fn this_pcs_firmware_choice() {
-    let ids = std::env::var("BLUECASTER_FW_IDS").unwrap_or_default();
-    let dir = std::env::var_os("BLUECASTER_FW_DIR")
+    let ids = std::env::var("KIKULINK_FW_IDS").unwrap_or_default();
+    let dir = std::env::var_os("KIKULINK_FW_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|| std::env::temp_dir().join("bc-no-firmware-folder"));
     let index = driver_package::this_pc().expect("the driver store");

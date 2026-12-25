@@ -69,14 +69,14 @@ fn flags(offer: &Offer) -> u8 {
     offer.byte(6)
 }
 
-/// The SSC modes among `caps` that BlueCaster streams: the two 16-bit
+/// The SSC modes among `caps` that KikuLink streams: the two 16-bit
 /// rates, HiFi, and UHQ unless the sink asks not to be sent it
 fn modes(caps: u8) -> u8 {
     let uhq = if caps & SSC_NO_UHQ == 0 { SSC_UHQ } else { 0 };
     caps & (SSC_SR_44100 | SSC_SR_48000 | SSC_HIFI | uhq)
 }
 
-/// A mode BlueCaster streams, and the encoder built in
+/// A mode KikuLink streams, and the encoder built in
 pub(crate) fn accept(offer: &Offer) -> Accept {
     let caps = flags(offer);
     if offer.info.len() < SSC_INFO_LEN || modes(caps) == 0 || !CodecKind::Ssc.available() {

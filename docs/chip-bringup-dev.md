@@ -24,7 +24,7 @@ download needs its own loader.
 | `atheros.rs` | Qualcomm Atheros AR30xx | No |
 | `broadcom.rs` | Broadcom PatchRAM | The adapters work on their ROM firmware. The patch download has not run on hardware |
 | `realtek_btnic.rs` | Realtek RTL8922A, RTL8852BD, RTL8852BT | RTL8922A (#662, #686). Not confirmed: RTL8852BD (#374), RTL8852BT |
-| `realtek_common.rs` | The other Realtek chips, on BlueCaster's own Rust stack (Linux, macOS) | No |
+| `realtek_common.rs` | The other Realtek chips, on KikuLink's own Rust stack (Linux, macOS) | No |
 
 On Windows, BTstack loads the other Realtek chips. The chips that still have no
 loader are listed in [Adding Chip Support](chip-support).
