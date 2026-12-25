@@ -32,7 +32,7 @@ manifest that does not exist.
 
 The project's 1 GB storage is kept bounded too: after a successful promote the
 oldest `v<version>/` folders are deleted, keeping the newest -KeepVersions
-(default 5) plus any tag still referenced by `channels/*.json`. Use
+(default 2) plus any tag still referenced by `channels/*.json`. Use
 -KeepVersions 0 to disable pruning, or -NewSession to clear recorded
 upload/promote/prune session state.
 #>
@@ -48,7 +48,7 @@ param(
     [switch]$SkipSymbols,
     [switch]$NewSession,
     [ValidateRange(0, 20)]
-    [int]$KeepVersions = $(if ($env:KIKULINK_KEEP_VERSIONS) { [int]$env:KIKULINK_KEEP_VERSIONS } else { 5 }),
+    [int]$KeepVersions = $(if ($env:KIKULINK_KEEP_VERSIONS) { [int]$env:KIKULINK_KEEP_VERSIONS } else { 2 }),
     [long]$MaxUploadBytes = $(if ($env:KIKULINK_MAX_UPLOAD_BYTES) { [long]$env:KIKULINK_MAX_UPLOAD_BYTES } else { 50MB })
 )
 

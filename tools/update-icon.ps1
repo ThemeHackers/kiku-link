@@ -269,6 +269,7 @@ if ($SupabaseSecretKey) {
         'apikey'        = $SupabaseSecretKey
         'Authorization' = "Bearer $SupabaseSecretKey"
         'x-upsert'      = 'true'
+        'cache-control' = 'public, max-age=604800'
     }
     foreach ($u in $uploads) {
         $uri = "$SupabaseUrl/storage/v1/object/$SupabaseBucket/$($u.Name)"
