@@ -42,11 +42,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::connection::{Host, HostEvent, lock};
 
-/// Default Supabase Storage Public Bucket URL hosting KikuLink releases.
+/// Default Cloudflare R2 release Worker URL hosting KikuLink releases.
 /// Override at build time with `KIKULINK_UPDATE_BASE_URL` (matches
 /// `kikulink-core`'s `update::DEFAULT_UPDATE_BASE_URL`).
-const DEFAULT_UPDATE_BASE_URL: &str =
-    "https://nkmtfozqyohlzzrqjzwt.supabase.co/storage/v1/object/public/kikulink-releases";
+const DEFAULT_UPDATE_BASE_URL: &str = "https://kikulink-releases.themehackers.workers.dev";
 
 fn update_base_url() -> &'static str {
     match option_env!("KIKULINK_UPDATE_BASE_URL") {
@@ -598,11 +597,11 @@ mod tests {
         "platforms": {
             "windows-x86_64": {
                 "signature": "c2ln",
-                "url": "https://nkmtfozqyohlzzrqjzwt.supabase.co/storage/v1/object/public/kikulink-releases/v3.0.5/KikuLink-3.0.5-win64-setup.exe"
+                "url": "https://kikulink-releases.themehackers.workers.dev/v3.0.5/KikuLink-3.0.5-win64-setup.exe"
             },
             "windows-aarch64": {
                 "signature": "YXJt",
-                "url": "https://nkmtfozqyohlzzrqjzwt.supabase.co/storage/v1/object/public/kikulink-releases/v3.0.5/KikuLink-3.0.5-arm64-setup.exe"
+                "url": "https://kikulink-releases.themehackers.workers.dev/v3.0.5/KikuLink-3.0.5-arm64-setup.exe"
             }
         }
     }"#;

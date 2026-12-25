@@ -1,4 +1,4 @@
-//! Update check: the newest release on Supabase Storage (`kikulink-releases`).
+//! Update check: the newest release on Cloudflare R2 (`kikulink-releases`).
 //!
 //! Layout on the public bucket (`DEFAULT_UPDATE_BASE_URL`, overridable at build
 //! time with `KIKULINK_UPDATE_BASE_URL`):
@@ -30,10 +30,9 @@ use serde_json::Value;
 
 use crate::settings::Settings;
 
-/// Default Supabase Storage Public Bucket base URL for KikuLink releases.
+/// Default Cloudflare R2 release Worker base URL for KikuLink releases.
 /// Override at build time with `KIKULINK_UPDATE_BASE_URL` (e.g. a custom domain).
-pub const DEFAULT_UPDATE_BASE_URL: &str =
-    "https://nkmtfozqyohlzzrqjzwt.supabase.co/storage/v1/object/public/kikulink-releases";
+pub const DEFAULT_UPDATE_BASE_URL: &str = "https://kikulink-releases.themehackers.workers.dev";
 
 /// Channel JSONs are ~1 kB; 1 MB leaves ample headroom
 const MAX_RESPONSE: u64 = 1 << 20;
@@ -422,7 +421,7 @@ mod tests {
         let json = r#"{
             "version": "3.0.6",
             "tag": "v3.0.6",
-            "manifest_url": "https://nkmtfozqyohlzzrqjzwt.supabase.co/storage/v1/object/public/kikulink-releases/v3.0.6/latest.json",
+            "manifest_url": "https://kikulink-releases.themehackers.workers.dev/v3.0.6/latest.json",
             "prerelease": false,
             "notes": "- Real-time Wireless Guard\r\n- Faster AFH switching"
         }"#;
@@ -432,7 +431,7 @@ mod tests {
             Release {
                 version: "3.0.6".into(),
                 tag: "v3.0.6".into(),
-                url: "https://nkmtfozqyohlzzrqjzwt.supabase.co/storage/v1/object/public/kikulink-releases/v3.0.6/latest.json".into(),
+                url: "https://kikulink-releases.themehackers.workers.dev/v3.0.6/latest.json".into(),
                 prerelease: false,
                 notes: "- Real-time Wireless Guard\n- Faster AFH switching".into(),
             }
@@ -465,11 +464,7 @@ mod tests {
         let r = parse_list(json, false).unwrap();
         assert_eq!(
             (r.version.as_str(), r.url.as_str(), r.prerelease),
-            (
-                "2.0.0-beta.10",
-                "https://nkmtfozqyohlzzrqjzwt.supabase.co/storage/v1/object/public/kikulink-releases/v2.0.0-beta.10/latest.json",
-                true
-            )
+            ("2.0.0-beta.10", "https://kikulink-releases.themehackers.workers.dev/v2.0.0-beta.10/latest.json", true)
         );
 
         // The release outranks its pre-releases
