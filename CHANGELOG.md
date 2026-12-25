@@ -1,5 +1,41 @@
 # Changelog
 
+## 0.5.0-beta.4
+
+Moves primary release and updater hosting to Cloudflare R2 (`kikulink-releases`),
+syncs upstream BlueCaster `develop-v3.x` through PR #1140, aligns developer
+tools and the experimental virtual audio driver onto KikuLink names, and
+hardens security and identity checks.
+
+### Added
+
+- **Cloudflare R2 release hosting & updater**: default update/publish URLs now
+  target `https://kikulink-releases.themehackers.workers.dev` (zero egress) with
+  default `KeepVersions = 5`, icon cache preservation (`86400s`), bounded
+  streaming upload guards (`256 MB`), CORS `OPTIONS` headers, and service-binding
+  infra probe (`KIKU_MEDIA`).
+- **Upstream BlueCaster sync (through PR #1140)**: brings in `develop-v3.x`
+  improvements across the Rust Bluetooth stack, Linux/macOS experimental support
+  and setup docs (12 languages), off-Windows adapter diagnostics/advice texts,
+  A2DP sink final stream counts, emulator/test tooling, and translation updates
+  including Thai (`app/lang/th.json`).
+
+### Fixed / changed
+
+- **KikuLink identity consolidation**: renamed newly added upstream tools and
+  drivers to KikuLink names (`tools/kikulink-emu*`, `kikulink-emu-scenario`,
+  `kikulink-hci-open`, `60-kikulink.rules`, `drivers/kikulink-audio` /
+  `KikuLinkAudio`), restored `KIKULINK_*` env vars and log targets, and expanded
+  `tools/check_identity.ps1` to 115 checks.
+- **Virtual audio driver build (`drivers/kikulink-audio`)**: fixed `DEVICE_ID`
+  array length in `src/reader.rs` (`22` → `20` for `KikuLinkAudio\Reader`) and
+  synced `audio-driver-proto` in `drivers/kikulink-audio/Cargo.lock`; verified
+  x64 WDK build, clippy, unit tests, and `InfVerif /w` + `/h` (unsigned, still
+  not bundled in releases).
+- **Security & maintenance**: updated `serde_json` dependency, fixed driver
+  assignment progress flag, and disabled all GitHub Actions workflow jobs with
+  `if: false` (local builds/checks only).
+
 ## 0.5.0-beta.3
 
 Brings in BlueCaster develop-v3.x through PR #1018 (driver-first-build,
