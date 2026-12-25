@@ -24,7 +24,7 @@ param(
     [string]$PublicBase = $(if ($env:KIKULINK_UPDATE_BASE_URL) { $env:KIKULINK_UPDATE_BASE_URL } else { 'https://kikulink-releases.themehackers.workers.dev' }),
     [string]$FunctionUrl = $(if ($env:KIKULINK_PUBLISH_URL) { $env:KIKULINK_PUBLISH_URL } else { 'https://kikulink-releases.themehackers.workers.dev/publish-release' }),
     [ValidateRange(0, 20)]
-    [int]$KeepVersions = $(if ($env:KIKULINK_KEEP_VERSIONS) { [int]$env:KIKULINK_KEEP_VERSIONS } else { 2 }),
+    [int]$KeepVersions = $(if ($env:KIKULINK_KEEP_VERSIONS) { [int]$env:KIKULINK_KEEP_VERSIONS } else { 5 }),
     [long]$MaxUploadBytes = $(if ($env:KIKULINK_MAX_UPLOAD_BYTES) { [long]$env:KIKULINK_MAX_UPLOAD_BYTES } else { 256MB }),
     [switch]$ImportUpdaterKey,
     [switch]$GeneratePublishToken,
