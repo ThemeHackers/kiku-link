@@ -512,11 +512,18 @@ async function handleUpload(req, env) {
   const auth = await verifyUploadTicket(env.KIKULINK_PUBLISH_TOKEN || "", { key, exp, contentType, cacheControl, sig });
   if (!auth.ok) return jsonResponse({ error: auth.error }, auth.status);
   if (!req.body) return jsonResponse({ error: "Missing upload body" }, 400);
-  const contentLength = Number(req.headers.get("content-length") || NaN);
-  const body = Number.isSafeInteger(contentLength) && contentLength >= 0
-    ? req.body
-    : await req.arrayBuffer();
-  await env.RELEASES_BUCKET.put(key, body, {
+  const rawContentLength = req.headers.get("content-length");
+  if (rawContentLength === null || !/^\d+$/.test(rawContentLength.trim())) {
+    return jsonResponse({ error: "Content-Length header is required" }, 411);
+  }
+  const contentLength = Number.parseInt(rawContentLength.trim(), 10);
+  if (!Number.isSafeInteger(contentLength) || contentLength < 0) {
+    return jsonResponse({ error: "Invalid Content-Length header" }, 400);
+  }
+  if (contentLength > MAX_HASH_VERIFY_BYTES) {
+    return jsonResponse({ error: `Upload size ${contentLength} bytes exceeds ${MAX_HASH_VERIFY_BYTES} byte limit` }, 413);
+  }
+  await env.RELEASES_BUCKET.put(key, req.body, {
     httpMetadata: {
       contentType,
       cacheControl,
@@ -845,6 +852,7 @@ export default {
         headers: {
           ...CORS_HEADERS,
           "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS",
+          "Access-Control-Allow-Headers": "Range, If-None-Match, Content-Type",
           "Access-Control-Max-Age": "86400",
         },
       });

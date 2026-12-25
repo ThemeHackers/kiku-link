@@ -6,6 +6,7 @@ export const MAX_UPLOAD_TICKET_TTL_SECONDS = 900;
 export const MAX_HASH_VERIFY_BYTES = 256 * 1024 * 1024;
 export const CHANNEL_CACHE_SECONDS = 300;
 export const CONTENT_CACHE_SECONDS = 60;
+export const ICON_CACHE_SECONDS = 86400;
 export const INFRA_PUBLIC_CACHE_SECONDS = 60;
 export const MANIFEST_CACHE_SECONDS = 300;
 export const MAX_INFRA_AUDIT_ENTRIES = 50;
@@ -441,6 +442,7 @@ export function contentTypeForFile(fileName) {
 export function cacheControlForKey(key) {
   if (key.startsWith("channels/")) return `public, max-age=${CHANNEL_CACHE_SECONDS}`;
   if (key.startsWith("content/")) return `public, max-age=${CONTENT_CACHE_SECONDS}`;
+  if (key.startsWith("kikulink-icon/")) return `public, max-age=${ICON_CACHE_SECONDS}`;
   if (key.endsWith("/latest.json")) return `public, max-age=${MANIFEST_CACHE_SECONDS}`;
   return `public, max-age=${ARTIFACT_CACHE_SECONDS}, immutable`;
 }

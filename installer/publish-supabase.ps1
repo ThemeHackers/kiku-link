@@ -404,7 +404,7 @@ Save-ReleaseSession -Session $session -SessionPath $sessionPath
 $shouldPromote = -not $NoPromote -and $hasLatestJson
 if (-not $shouldPromote) {
     $reason = if ($NoPromote) { '-NoPromote' } else { 'no latest.json (unsigned build)' }
-    Write-Host "`nUploaded KikuLink $tag to Supabase Storage." -ForegroundColor Green
+    Write-Host "`nUploaded KikuLink $tag to $($functionUri.Host)." -ForegroundColor Green
     Write-Host "Channels not promoted: $reason"
     Write-Host "Files: $($fileNames.Count)"
     return

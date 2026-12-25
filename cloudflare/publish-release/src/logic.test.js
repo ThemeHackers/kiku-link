@@ -39,9 +39,11 @@ test("isAllowedObjectPath only permits valid release artifacts", () => {
   assert.equal(isAllowedObjectPath("v0.4.0/sub/latest.json"), false);
 });
 
-test("cacheControlForKey matches channel, content, manifest, and immutable artifact TTLs", () => {
+test("cacheControlForKey matches channel, content, icon, manifest, and immutable artifact TTLs", () => {
   assert.equal(cacheControlForKey("channels/stable.json"), "public, max-age=300");
   assert.equal(cacheControlForKey("content/news.json"), "public, max-age=60");
+  assert.equal(cacheControlForKey("kikulink-icon/kikulink-icon.png"), "public, max-age=86400");
+  assert.equal(cacheControlForKey("kikulink-icon/apple-touch-icon.png"), "public, max-age=86400");
   assert.equal(cacheControlForKey("v0.4.0/latest.json"), "public, max-age=300");
   assert.equal(cacheControlForKey("v0.4.0/KikuLink-0.4.0-win64-setup.exe"), "public, max-age=31536000, immutable");
 });
