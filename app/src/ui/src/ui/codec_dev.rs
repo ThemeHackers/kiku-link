@@ -1,6 +1,7 @@
 //! A codec's own developer overrides, in a tab of its settings on Codecs
 //! (developer mode): AAC's encoder switches, LDAC's and LHDC V5's ABR, LE
-//! Audio's presets. Overrides every codec takes stay on Developer > Codecs.
+//! Audio's presets. Overrides every codec takes stay on
+//! Developer > Stream > Codec settings.
 //! While one is set, the codec's settings button and its Developer tab
 //! show it in the warning colour.
 
@@ -142,7 +143,7 @@ pub fn panel(
             .child(toggle(
                 "dev-aac-config-bitrate0",
                 "ui.dev.aac_config_bitrate0",
-                Some("ui.dev.aac_config_bitrate0_hint"),
+                None,
                 o.aac_config_bitrate0,
                 |s, v| s.dev_overrides.aac_config_bitrate0 = v,
                 cx,

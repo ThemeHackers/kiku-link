@@ -1,0 +1,15 @@
+[package]
+name = "hid-input"
+description = "HID host input: report descriptors parsed, input reports decoded into key and mouse events, and those events as inputs for Windows"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+# The sinks' trait and the inputs (re-exported here)
+hid-types.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

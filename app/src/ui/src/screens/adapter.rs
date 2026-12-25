@@ -9,6 +9,7 @@
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
+use gpui_kit::TestSupportExt as _;
 use gpui_kit::component::Disableable as _;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::scroll::ScrollableElement as _;
@@ -996,6 +997,7 @@ impl Adapter {
         // doing (the boxes in the body show the rest)
         // In use or chosen above, the driver's state (and the firmware's)
         // below, on the right: the name keeps its line
+        let offers = host::offers(cx);
         let states = div()
             .flex()
             .flex_col()
@@ -1013,7 +1015,9 @@ impl Adapter {
                     cx,
                 ))
             })
-            .child(tag(key_id("sum-driver", id), drv.text.clone(), Some(drv.status), Some(driver_tooltip(a)), cx))
+            .when(offers.adapter_drivers, |d| {
+                d.child(tag(key_id("sum-driver", id), drv.text.clone(), Some(drv.status), Some(driver_tooltip(a)), cx))
+            })
             .when(firmware_needed, |d| {
                 d.child(tag(key_id("sum-firmware", id), fw_text.clone(), Some(fw.status), None, cx))
             })
@@ -1077,13 +1081,21 @@ impl Adapter {
             .child(div().flex_none().child(states))
             .when_some(use_button, |d, b| d.child(div().flex_none().child(b)));
 
+        // Without a driver box: why the adapter cannot be used, in full and
+        // on a folded card too, as the page leaves its own error out then
+        let refused = health_line(a, false).filter(|_| !offers.adapter_drivers).map(|line| {
+            let banner = ui::banner(BannerKind::Warn, Some(line.text.into()), None, None, None, cx);
+            div().id(key_id("health", id)).test_support().child(banner)
+        });
+
         // Open: the driver box and the firmware box
         let (driver_box, firmware_box) = self.adapter_boxes(snap, a, i, chip_at, true, cx);
         ui::card(cx)
             // The adapter KikuLink has open
             .when(active, |d| d.border_color(p.accent_fill))
             .child(head)
-            .when(!folded, |d| d.child(driver_box).child(firmware_box))
+            .children(refused)
+            .when(!folded, |d| d.when(offers.adapter_drivers, |d| d.child(driver_box)).child(firmware_box))
     }
 
     /// An adapter's driver box and firmware box. `anchored`: the firmware
@@ -1182,7 +1194,6 @@ impl Adapter {
                                 winusb_dialog(target.clone(), WinusbMode::Restore, |_, _| {}, window, cx)
                             }),
                     )
-                    .child(ui::hint(t("ui.adapter.restore_short"), cx))
                 } else {
                     // One KikuLink cannot use keeps its driver (issue #86)
                     d.child(

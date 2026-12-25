@@ -12,17 +12,32 @@ KikuLink 直接驱动蓝牙适配器（通过 WinUSB），因此必须自己完�
 | 厂商 | 已支持 | 尚未在实际硬件上测试 | 尚无加载程序 |
 |:--|:--|:--|:--|
 | Intel、Broadcom、CSR | 全部 | | |
-| Realtek | 其他全部 | | RTL8922D |
-| MediaTek | MT7925、MT7921 | MT7927、MT7922、MT7902、MT7663 | 其他（较早的）MediaTek 芯片 |
-| Qualcomm | | QCA61x4、QCA9377、WCN6855、WCN785x、AR30xx | QCA6290 |
+| Realtek | 其他全部 | RTL8852BD、RTL8852BT | RTL8922D |
+| MediaTek | MT7925、MT7922、MT7921 | MT7927、MT7920、MT7902、MT7663 | MT7935，以及 MT7630、MT7650 等较早的芯片 |
+| Qualcomm | WCN785x（FastConnect 7800） | QCA61x4、QCA9377、WCN6855、AR30xx | QCA6290 |
+| Barrot | 蓝牙 5.3 到 6.0 的 USB 适配器 | 33FA:0013、33FA:0014 | |
+| Marvell、Actions | | 88W8897、ATS2851 | |
 
-“尚未在实际硬件上测试”的芯片已有加载程序，但还没有人在真实的适配器上试过。
+CSR、Barrot 和 Actions 芯片从 ROM 运行，因此不需要加载程序。Marvell 芯片的固件由 Wi-Fi 驱动程序加载。
 
-没有加载程序的芯片目前还不能使用，因为还没有人编写。要支持其他 MediaTek 芯片，可以从 `app/src/crates/bt-host/src/mediatek.rs` 中的 MT79xx 加载程序入手。
+要支持其他 MediaTek 芯片，可以从 `crates/transport/bt-chips/src/mediatek.rs` 中的 MT79xx 加载程序入手。
 
-本页介绍如何添加加载程序。
+### Linux 上的 Realtek 芯片 {#realtek-chips-on-linux}
 
-- 你需要一个使用该芯片的适配器，维护者手上没有。
+在 Linux 上，KikuLink 使用另一个加载程序（`bt-chips` 中的 `realtek_common`）加载 Realtek 固件。这个加载程序尚未在真实的适配器上测试过。
+
+| | Realtek 芯片 |
+|:--|:--|
+| 已有加载程序 | RTL8723B、RTL8723D、RTL8761A、RTL8761B、RTL8821A、RTL8821C、RTL8822B、RTL8822C、RTL8851B、RTL8852A、RTL8852B、RTL8852BT、RTL8852C、RTL8922A |
+| 尚无加载程序 | RTL8723A、RTL8723F、RTL8725A、RTL8821D、RTL8822E、RTL8851A、RTL8922D |
+
+大多数发行版已在 `/lib/firmware/rtl_bt` 中附带固件文件。如果你的发行版没有，请把 linux-firmware 的 `rtl_bt/` 文件夹中的文件复制到 `~/.config/kikulink/firmware`。TP-Link UB500 需要 `rtl8761bu_fw.bin` 和 `rtl8761bu_config.bin`。
+
+如果文件名以 `.zst` 或 `.xz` 结尾，请把文件解压到 `~/.config/kikulink/firmware`。
+
+### 添加加载程序 {#adding-a-loader}
+
+- 你需要一个使用目标芯片的适配器，维护者手上没有。
 - 即使不写代码也能帮忙：完成第 1 步和第 2 步，就能得到贡献者所需的报告。
 
 {: .note }
@@ -36,30 +51,28 @@ KikuLink 直接驱动蓝牙适配器（通过 WinUSB），因此必须自己完�
 
 ---
 
-## 准备工作
+## 准备工作 {#what-you-need}
 
 - 适配器，插在 Windows 10 / 11 PC 上
 - KikuLink 3.0 或更高版本（下面的步骤只需要应用本身）
 - 编写加载程序时：按[构建](building)准备好构建环境，并安装 [USBPcap](https://desowin.org/usbpcap/) 和 [Wireshark](https://www.wireshark.org/)，用来记录 Windows 自带驱动程序的操作
 
-## 第 1 步：把适配器交给 KikuLink
+## 第 1 步：把适配器交给 KikuLink {#step-1-give-the-adapter-to-kikulink}
 
 1. **设置 > 高级 > 开发者模式**：开启
-2. **适配器**：在该适配器的卡片上单击**替换为 WinUSB 驱动程序**（Windows 会请求管理员权限）。对于 KikuLink 尚不能使用的芯片，此按钮只在开发者模式下可用。
-3. 如果卡片上显示**请重新插拔或重启 Windows**，请照做。
+2. **工具 > 选择工具 > 芯片工具和不支持的适配器**：开启
+3. **适配器**：在该适配器的卡片上单击**替换为 WinUSB 驱动程序**（Windows 会请求管理员权限）。对于 KikuLink 尚不能使用的芯片，此按钮只在**芯片工具和不支持的适配器**开启时可用。
+4. 如果卡片上显示**请重新插拔或重启 Windows**，请照做。
 
 {: .warning }
 适配器使用 WinUSB 期间，Windows 自带的蓝牙无法使用该适配器。如果笔记本电脑只有这一个蓝牙芯片，通过 Windows 连接的键盘、鼠标和耳机都会无法使用。要恢复它们，请在同一张卡片上单击**恢复原始驱动程序**。
 
-## 第 2 步：读取芯片信息（芯片探测）
+## 第 2 步：读取芯片信息（芯片探测） {#step-2-read-what-the-chip-says-chip-probe}
 
-芯片探测会保存一份报告，记录芯片对自身的描述。
+1. 在适配器卡片的**固件**部分单击**读取芯片信息**。探测运行期间，蓝牙协议栈会短暂停止。
+2. 资源管理器会打开报告，即设置文件夹（`%APPDATA%\KikuLink`）中 `logs\probe\` 下的 `probe-<date>_<time>.json`。只保留最新的 10 份。
 
-1. 在适配器卡片的**固件**部分单击**读取芯片信息**。
-2. 探测运行期间，蓝牙协议栈会短暂停止。
-3. 资源管理器会打开报告，即设置文件夹（`%APPDATA%\KikuLink`）中 `logs\probe\` 下的 `probe-<date>_<time>.json`。只保留最新的 10 份。
-
-### 探测读取的内容
+### 探测读取的内容 {#what-the-probe-reads}
 
 探测只读取信息，不发送 HCI Reset，也不发送任何厂商命令。
 
@@ -78,7 +91,7 @@ KikuLink 直接驱动蓝牙适配器（通过 WinUSB），因此必须自己完�
 - 芯片主动发送的事件
 - 每个没有应答的请求。如果芯片在加载固件之前什么都不应答，这本身就是一项发现。
 
-### 通过命令行
+### 通过命令行 {#from-the-command-line}
 
 使用适配器的 VID:PID 或实例 ID（适配器卡片上有显示）：
 
@@ -88,20 +101,19 @@ KikuLink 直接驱动蓝牙适配器（通过 WinUSB），因此必须自己完�
 
 请先从托盘退出 KikuLink。同一时间只能有一个程序使用适配器。
 
-### 提交报告
+### 提交报告 {#sending-a-report}
 
 单击**读取芯片信息**后，适配器卡片上会显示读取到的内容和**在 GitHub 上报告**按钮。
 
 1. 单击**在 GitHub 上报告**。新建的 issue 中已自动填入版本、适配器、摘要、你的 Windows 版本号以及报告本身。
 2. 补充说明适配器的来源。笔记本电脑内置的适配器请写明电脑型号。
 
-如果报告太长，无法填入 issue，**Probe report** 一栏会留空，资源管理器会显示报告文件。请把该文件拖到这一栏中；没有这个文件，GitHub 不会创建 issue。
+如果报告太长，无法填入 issue，**Probe report** 一栏会留空。KikuLink 会把报告复制到剪贴板，资源管理器会显示报告文件。请把报告粘贴到这一栏，或把文件拖到这一栏中。没有报告，GitHub 不会创建 issue。
 
-- 报告保存在 `%APPDATA%\KikuLink\logs\probe` 中。文件名中日期最新的就是最新的报告。
 - 报告中包含适配器的蓝牙地址和名称，不包含任何与你的耳机有关的信息。
 - 包含 HCI 抓包的**诊断包**（**诊断**页面）也会在 `probe/` 下附带探测报告。
 
-## 第 3 步：记录 Windows 驱动程序的操作
+## 第 3 步：记录 Windows 驱动程序的操作 {#step-3-record-what-windows-driver-does}
 
 探测只能显示芯片的状态，不能告诉你如何改变它。厂商的 Windows 驱动程序知道该怎么做。只要把驱动程序的操作记录一次，加载程序就可以重复同样的步骤。
 
@@ -114,7 +126,7 @@ KikuLink 直接驱动蓝牙适配器（通过 WinUSB），因此必须自己完�
 4. 等适配器出现在 Windows 的蓝牙设置中后，停止抓取。
 5. 在最前面的几个数据包中找到适配器的设备描述符（其 VID:PID）。按其地址筛选（`usb.bus_id == <bus> && usb.device_address == <address>`），然后保存抓包。
 
-### 要查看的内容
+### 要查看的内容 {#what-to-look-for}
 
 按以下顺序查看：
 
@@ -140,17 +152,17 @@ KikuLink 直接驱动蓝牙适配器（通过 WinUSB），因此必须自己完�
 - 没有该适配器的人也可以编写脚本，发给手上有适配器的人。
 - 结果会以报告形式返回，无需新的构建。
 
-### 运行脚本
+### 运行脚本 {#running-a-script}
 
 1. 在开发者模式下，打开**工具 > 选择工具**并开启**芯片工具和不支持的适配器**。然后打开**工具 > 芯片**。
 2. 选择适配器（需使用 WinUSB）。
 3. 输入脚本或打开文件。
-4. 单击**运行**。每一行的应答显示在下方。
+4. 单击**运行**。
 5. **显示报告**会打开 `logs\probe\` 中的 `script-<date>_<time>.json`。报告中包含脚本本身。
 
 在命令行中：`kikulink-core --cli -u <adapter> --script <file>`。
 
-### 脚本的各行
+### 脚本的各行 {#script-lines}
 
 ```text
 # 每行一个请求；除 wait、timeout= 和 chunk= 外，数字均为十六进制（0x 可省略）
@@ -174,41 +186,57 @@ upload-bulk patch.bin fc09 01      # 同上，但在 bulk OUT 管道上发送
 - 脚本在第一个失败的行（无应答、出错、文件缺失）处停止，并指出是哪一行。
 - 不对应任何一行的事件也会保存在报告中。
 
-### 安全
+### 安全 {#safety}
 
 - **直接运行**：只有已知为只读的请求。即标准 HCI 读取命令（信息参数和状态参数、Read Local Name、LE 读取命令）、标准 USB 描述符请求、`wait`、`expect` 和 `bootloader`。
 - **只在你允许后运行**：含有其他任何行的脚本。请单击这些行的列表下方的**允许运行**，或在命令行中使用 `--allow-writes`。
-- **绝不运行**：可能写入芯片断电后仍保留的存储器的厂商命令，无论你是否允许。这些命令列在 `app/src/crates/bt-host/src/chips.rs` 的 `denied_opcodes` 中（目前为 CSR 的 BCCMD）。
+- **绝不运行**：可能写入芯片断电后仍保留的存储器的厂商命令，无论你是否允许。这些命令列在 `crates/transport/bt-chips/src/chips.rs` 的 `denied_opcodes` 中（目前为 CSR 的 BCCMD）。
 - bootloader 模式从一开始就是开启的，因此之后关闭适配器时不会发送 HCI Reset。
 - 加载到芯片 RAM 中的固件在重新插拔后就会消失。
 
-## 第 4 步：编写加载程序
+## 第 4 步：编写加载程序 {#step-4-write-the-loader}
 
-以下路径均相对于仓库根目录。涉及三个 crate：
+以下路径均相对于仓库根目录。涉及以下 crate：
 
 | Crate（包） | 文件夹 | 内容 |
 |:--|:--|:--|
-| `bt-host` | `app/src/crates/bt-host` | 蓝牙主机：加载程序、探测、芯片检测 |
-| `kikulink-core`（库） | `app/src/crates/core` | 设置和适配器：决定运行哪个加载程序 |
-| `kikulink-core-exe` | `app/src/core` | 服务可执行文件（`kikulink-core.exe`）：处理窗口的请求、适配器说明 |
+| `bt-chips` | `crates/transport/bt-chips` | 芯片准备：加载程序、探测、芯片检测 |
+| `bt-config` | `crates/stack/bt-config` | `HostConfig`，用来告诉协议栈运行哪个加载程序 |
+| `bt-host` | `crates/stack/bt-host` | Windows 上的蓝牙主机（BTstack）：在协议栈的线程上运行加载程序 |
+| `bt-stack-host` | `crates/stack/bt-stack-host` | Linux 和 macOS 上的蓝牙主机（KikuLink 自有的协议栈）：运行同样的加载程序 |
+| `kikulink-core`（库） | `crates/app/core` | 设置和适配器：决定运行哪个加载程序 |
+| `kikulink-core-exe` | `app/src/core` | 核心程序（`kikulink-core.exe`）：处理窗口的请求、适配器说明 |
 
 后两者的名称中都有“core”。`cargo -p` 使用的是上表中的包名。
 
 加载程序是一个自身不做 I/O 的状态机：
 
-- 加载程序接收控制器的事件、自己发出的 USB 请求的结果以及计时器。
-- 加载程序返回由应用执行的**动作（action）**。
-- 这样不需要芯片也能测试加载程序，USB 和线程方面的细节也不会混入其中。
+```mermaid
+sequenceDiagram
+    participant L as 加载程序
+    participant A as 应用
+    participant C as 芯片
+    A->>L: start()
+    loop 直到 Done
+        L-->>A: 动作<br>（Command、UsbControl、Timer）
+        A->>C: HCI 命令或 USB 请求
+        C-->>A: 事件或 USB 结果
+        A->>L: on_event / on_control / on_timeout
+    end
+    L-->>A: Done (Ok / Err)
+```
 
-1. 把 `app/src/crates/bt-host/src/bringup/sample.rs` 复制为 `app/src/crates/bt-host/src/<vendor>.rs`（例如 `mediatek.rs`）。该示例是一个针对虚构芯片的完整加载程序，附带测试。
-2. 在 `app/src/crates/bt-host/src/lib.rs` 中添加 `pub mod <vendor>;`，与其他模块一起按字母顺序排列。
-3. 保留名称：类型为 `Loader`（以 `<vendor>::Loader` 形式使用），`vendor()` 返回厂商名称。像示例一样把测试保留在该文件中。
+这样不需要芯片也能测试加载程序，USB 和线程方面的细节也不会混入其中。
+
+1. 把 `crates/transport/bt-chips/src/bringup/sample.rs` 复制为 `crates/transport/bt-chips/src/<vendor>.rs`（例如 `mediatek.rs`）。该示例是一个针对虚构芯片的完整加载程序，附带测试。
+2. 在 `crates/transport/bt-chips/src/lib.rs` 中添加 `pub mod <vendor>;`，与其他模块一起按字母顺序排列。然后在 `crates/stack/bt-host/src/lib.rs` 的 `pub use bt_chips::{...}` 列表中加入 `<vendor>`。其余代码通过这个列表以 `bt_host::<vendor>` 使用该模块。
+3. 保留名称：类型为 `Loader`（以 `<vendor>::Loader` 形式使用），`vendor()` 返回厂商名称。像示例一样把测试保留在该文件中。日志目标保持示例的格式：`LOG_TARGET` 为 `"bt_host::<vendor>"`。核心的诊断功能依据这个名称判断。
 4. 把示例中标为“made up”的内容全部替换为第 2 步和第 3 步得到的信息：版本检查、USB 请求、文件名、下载命令及其确认方式、固件的启动方式。
 5. 重写文件开头的模块注释：芯片需要什么、按顺序的各个步骤，以及每条事实的来源（你对 Windows 驱动程序的抓包、厂商文档、探测报告）。不要把其他驱动程序的源代码列为某个步骤的来源。
 
-### 接口
+### 接口 {#the-interface}
 
-全部位于 `app/src/crates/bt-host/src/bringup.rs`。
+全部位于 `crates/transport/bt-chips/src/bringup.rs`。
 
 | `ChipLoader` 方法 | 调用时机 |
 |:--|:--|
@@ -218,6 +246,7 @@ upload-bulk patch.bin fc09 01      # 同上，但在 bulk OUT 管道上发送
 | `on_control(result)` | 上一个 `UsbControl` 的结果：读到的字节，或失败原因 |
 | `on_timeout()` | 上一个 `Timer` 的计时器到期时 |
 | `missing_file_hint(file)` | 加载程序以 `MissingFile` 结束时，用于日志：把什么文件放到哪里（"x.bin from linux-firmware (mediatek/)"） |
+| `missing_files(file)` | 缺少文件时，用于窗口中显示的错误：需要一起使用的所有文件的名称 |
 | `step()`、`progress()` | 每批动作之后：当前步骤的名称（"download"）及其进度（已发送的命令数 / 总数），用于适配器启动期间的**适配器**页面 |
 
 `Done` 之后应用会丢弃加载程序：迟到的应答不会再传给它。
@@ -230,7 +259,7 @@ upload-bulk patch.bin fc09 01      # 同上，但在 bulk OUT 管道上发送
 | `Bootloader(on)` | 用于 bootloader 在 bulk IN 管道上应答、或不能收到 HCI Reset（有些会因此卡死）的芯片；请参阅下面的模式。能正常应答 HCI 的 ROM 芯片不需要它 |
 | `Timer(ms)` | 启动或重新启动加载程序唯一的计时器 |
 | `Done(Ok(outcome))` | 完成：接着进行 HCI 初始化。`AlreadyRunning`、`Loaded { firmware, detail }`、`Rom`（`Probed` 为探测专用） |
-| `Done(Err(error))` | 适配器无法使用：`MissingFile(name)`、`BadFile { file, why }`、`Command { opcode, status }`、`Timeout(step)`、`Rejected(code)`、`BadVersion`、`UnsupportedVariant(v)`、`Unsupported(why)`、`Host(why)` |
+| `Done(Err(error))` | 适配器无法使用：`MissingFile(name)`、`BadFile { file, why }`、`Command { opcode, status }`、`Timeout(step)`、`Rejected(code)`、`BadVersion`、`UnsupportedVariant(v)`、`Unsupported(why)`、`Host(why)`、`Replug(error)`（只有给适配器断电再通电才能恢复） |
 
 以下辅助函数让加载程序不必手动解析字节：
 
@@ -241,16 +270,19 @@ upload-bulk patch.bin fc09 01      # 同上，但在 bulk OUT 管道上发送
   - `Vendor(params)`（事件 0xFF）
   - `Other { code, params }`（其他任何代码，包括厂商自己的代码，如 0xE4）
 
-**固件文件**：加载程序会得到一个 `FileReader`，并向它请求**不带文件夹的文件名**（`"BT_RAM_CODE_MT7961_1_2_hdr.bin"`）。应用会按 linux-firmware 的目录结构在两个位置查找：
+**固件文件**：加载程序会得到一个 `FileReader`，并向它请求**不带文件夹的文件名**（`"BT_RAM_CODE_MT7961_1_2_hdr.bin"`）。`bt-chips` 中的 `firmware_pick` 会按以下顺序查找：
 
-- 固件文件夹（`%APPDATA%\KikuLink\firmware`）
-- 其中的厂商子文件夹（`firmware\mediatek\`）。该子文件夹在第 6 步中设置。
+1. 固件文件夹（`%APPDATA%\KikuLink\firmware`），然后是其中的厂商子文件夹（`firmware\mediatek\`）
+2. 厂商的 Windows 驱动程序（如果已安装）
+3. 在 Linux 上为 `/lib/firmware`
 
-### 模式
+加载程序的 `SOURCE`（一个 `firmware_pick::Source`）指明子文件夹和驱动程序中的文件，并检查每个文件。请参阅 `mediatek.rs` 中的 `SOURCE`。
+
+### 模式 {#patterns}
 
 示例演示了以下每一种模式；你的芯片不需要的可以删掉。
 
-#### 确认
+#### 确认 {#acknowledgments}
 
 - **一条命令，一次确认**：发送命令，启动计时器，在等待状态中只接受该操作码的确认。即 Command Complete，或者对于结果稍后才返回的命令，status 为 0 的 Command Status。其他一律忽略，这样迟到的应答不会让加载程序继续往下走。
 - **由厂商事件确认**：有些芯片对每一部分固件用自己的事件应答，而不是 Command Complete。
@@ -260,12 +292,12 @@ upload-bulk patch.bin fc09 01      # 同上，但在 bulk OUT 管道上发送
 - **一条命令应答两次**（先是确认，然后是“固件已启动”之类的厂商事件）：使用两个状态，第二个有自己的计时器。示例中的 `Launching` 和 `Starting` 就是这样做的。如果事件带有结果代码，结果不正确时以 `Rejected(code)` 结束加载程序。
 - Command Complete 或 Command Status 中的**错误 status** 会以 `Command { opcode, status }` 结束加载程序。
 
-#### 文件
+#### 文件 {#files}
 
 - **多个文件**（先补丁，再配置）：在发送任何文件之前，先加载并检查全部文件，然后按顺序发送。在 `Loaded { firmware, .. }` 中写明最后一个文件；其他文件由日志行列出。
 - **先检查文件**：在发送任何内容之前，解析并检查整个文件（失败时以 `BadFile` 给出原因），缺少文件时要准确写出是哪个文件。
 
-#### 时序与状态
+#### 时序与状态 {#timing-and-state}
 
 - **有意的停顿**（驱动程序在下一步之前等待 100 ms）：为停顿设一个状态并发送 `Timer(100)`。该状态下的 `on_timeout` 发送下一步，而不是报错。在测试中，`SimRun::timeouts` 也会计入这类停顿。
 - **Bootloader 模式**：在第一条命令之前（甚至在版本检查之前）发送 `Bootloader(true)`。
@@ -275,14 +307,14 @@ upload-bulk patch.bin fc09 01      # 同上，但在 bulk OUT 管道上发送
 - **已在运行**：当版本或某个寄存器显示正式固件已在运行时，立即以 `AlreadyRunning` 结束。适配器在断电之前会一直保留固件，再次下载可能会失败。
 - **只针对你的芯片**：如果加载程序只覆盖某厂商的部分芯片，在发送任何内容之前先确认适配器属于其中之一。可以通过芯片自身的芯片 ID 寄存器，或用 `ControlRequest::device_descriptor()` 读取 USB ID。否则以 `Unsupported` 结束。
 
-#### 日志与限制
+#### 日志与限制 {#logging-and-limits}
 
 - 把从芯片获得的信息（芯片 ID、ROM 版本、选用的文件）以 `info` 级别写入**日志**。报告中看到的就是这些。
 - 绝不写入芯片的 flash 或 OTP 存储器，只通过 `FileReader` 读取文件。
 
-## 第 5 步：用模拟控制器测试
+## 第 5 步：用模拟控制器测试 {#step-5-test-it-against-a-simulated-controller}
 
-测试使用 `app/src/crates/bt-host/src/bringup/sim.rs`。
+测试使用 `crates/transport/bt-chips/src/bringup/sim.rs`。
 
 1. 编写一个小型的模拟芯片（`impl SimController`）。让模拟芯片像抓包中的真实芯片那样应答命令和控制传输。bulk 命令在 `bulk_command` 中应答。
 2. `sim::run(&mut loader, &mut chip)` 会完全按照应用的方式（包括计时器）驱动加载程序。
@@ -307,21 +339,22 @@ upload-bulk patch.bin fc09 01      # 同上，但在 bulk OUT 管道上发送
 从抓包中复制的字节是最好的测试数据。运行测试：
 
 ```bat
-cargo test -p bt-host
+cargo test -p bt-chips
 ```
 
-## 第 6 步：接入应用
+## 第 6 步：接入应用 {#step-6-hook-it-into-the-app}
 
-以下是需要修改的全部文件，无论是已列为不支持的厂商（MediaTek、Qualcomm）还是新厂商。
+无论是为 KikuLink 已经识别的厂商（MediaTek、Qualcomm）添加更多芯片，还是添加新厂商，需要修改的都是以下文件。
 
 - 对于新厂商，编译器会指出哪些 `match` 需要加上它的变体。
-- 其余所有修改（包括已列出厂商的全部修改）只能靠这份清单。
+- 其余所有修改只能靠这份清单。
+- 如果该厂商现有的加载程序也适用于新芯片，只需完成[检测](#detection)和[文档](#docs)中的步骤。
 
-### 一部分芯片还是整个厂商？
+### 一部分芯片还是整个厂商？ {#one-chip-or-the-whole-vendor}
 
-加载程序通常只覆盖某厂商的部分芯片（例如支持 MT7921 但不支持 MT7925）。这时只能去掉这些芯片的“不支持”状态：
+加载程序通常只覆盖某厂商的部分芯片（例如支持 MT7925 但不支持 MT7935）。这时只能去掉这些芯片的“不支持”状态：
 
-- 在 `app/src/crates/bt-host/src/chips.rs` 的 `LOADER_CHIPS` 中列出它们的 VID:PID，厂商保留在 `listed_chips_only()` 中。
+- 在 `crates/transport/bt-chips/src/chips.rs` 的 `LOADER_CHIPS` 中列出它们的 VID:PID，厂商保留在 `listed_chips_only()` 中。
 - `chips::chip_supported(vendor, vid, pid)` 和 `chip_support_tag()` 随后会按适配器给出结果。
 - 以下内容以此为准：适配器的名称标签、它在适配器页面上的说明、该页面是否提供 WinUSB，以及“not implemented”警告。
 
@@ -330,9 +363,9 @@ cargo test -p bt-host
 {: .note }
 保持每个文件原有的换行符：有些源文件使用 CRLF，有些使用 LF。部分编辑器以及 Git Bash 中的 `sed -i` 会悄悄改写换行符，而 `cargo fmt` 不会改回来。`git diff --stat` 可以发现这个问题：只改了几处的文件，却显示每一行都有改动。这时请在提交前把文件转换回去（例如使用 VS Code 状态栏中的换行符切换）。
 
-### 检测
+### 检测 {#detection}
 
-在 `app/src/crates/bt-host/src/chips.rs` 中：
+在 `crates/transport/bt-chips/src/chips.rs` 中：
 
 1. `ChipVendor`：新厂商需要一个变体（带一行文档注释）以及 `name()` 中的一个分支。无论哪个厂商，都要更新该枚举的文档注释（哪些厂商有加载程序）和变体的文档注释（"not supported"）。
 2. 部分芯片：在 `LOADER_CHIPS` 中列出它们的 VID:PID，并在加载程序的模块中添加测试，确认加载程序自身的芯片检查（芯片 ID、版本）恰好接受这些条目。整个厂商：把该厂商从 `listed_chips_only()` 中去掉。
@@ -341,51 +374,52 @@ cargo test -p bt-host
    - 这里列出的每个 VID 还会让 `is_bluetooth_vendor_vid` 把该制造商的设备视为蓝牙适配器。
    - 位于 BTstack 的 Realtek 表或 `OEM_TABLE`（两者都在本文件的 `resolve_realtek_pid` 中）中的 VID:PID，会在询问 `vendor_for_usb` 之前被认定为 Realtek。请确认你的 VID:PID 不在其中。
 4. `company_name()`：Read Local Version 中的蓝牙 SIG company ID（如果还没有的话）。
-5. 测试：`app/src/crates/bt-host/tests/chips.rs`（VID:PID 和标签）。
+5. 测试：`crates/transport/bt-chips/tests/chips.rs`（VID:PID 和标签）。
 
-### 打开适配器
+### 打开适配器 {#opening-the-adapter}
 
 - 蓝牙类设备（类 E0/01/01）无需修改即可打开。
-- 在 ROM 中报告厂商类（FF）的芯片，还需要把它的 VID:PID 加入 `app/src/crates/core/src/adapter.rs` 的 `BUILTIN_VENDOR_CLASS`。探测报告的 `usb.interfaces` 行会显示类。
+- 在 ROM 中报告厂商类（FF）的芯片，还需要把它的 VID:PID 加入 `crates/app/core/src/adapter.rs` 的 `BUILTIN_VENDOR_CLASS`。探测报告的 `usb.interfaces` 行会显示类。
 
-### 启动加载程序
+### 启动加载程序 {#starting-the-loader}
 
 参照 Intel 的做法（搜索 `intel_loader`）：
 
-6. `app/src/crates/bt-host/src/lib.rs`：
-   - 添加一个类似 `intel_loader` 的 `HostConfig` 字段，包括 `HostConfig::new` 中的默认值、`BtHost::launch` 中的解构以及调试行。
-   - 在 `BtHost::launch` 中添加分支：安装传输层并调用应用的启动函数，代替 `setup_hci_and_power_on`。仅在非 H4 时进入该分支（`&& !tcp`，与 Intel 相同）：模拟器的控制器不是真实芯片。
-   - 每次启动只运行一个加载程序。如果两个厂商的标志都被设置（两个适配器都使用 WinUSB），先出现的分支生效，因此测试时请只让你的适配器使用 WinUSB。
-7. `app/src/crates/bt-host/src/app.rs`：一个类似 `start_intel_loader` 的 `start_<vendor>_loader`（带 `use crate::<vendor>;`）。它把 `read_firmware_file(&dir, "<vendor>", name)`（子文件夹名称与 linux-firmware 相同）交给加载程序，并调用 `start_loader`。
-8. `app/src/crates/core/src/adapter.rs` 的 `configure()`：
+6. `crates/stack/bt-host/src/lib.rs`：
+   - 在 `crates/stack/bt-config/src/lib.rs` 中添加一个类似 `intel_loader` 的 `HostConfig` 字段，并在 `HostConfig::new` 中设置默认值。在 `bt-host` 中，把该字段加入 `BtHost::launch` 的解构和调试行。
+   - 在 `crates/stack/bt-host/src/chip_setup.rs` 的 `FirmwareLoader` 和 `firmware_loader()` 中加入该加载程序，并在 `start_firmware_loader`（`app.rs`）中启动它。这样，播放普通音频或与 Windows 共享时都会运行加载程序。模拟器的控制器不是真实芯片，因此不会运行加载程序。
+   - 每次启动只运行一个加载程序。如果两个厂商的标志都被设置（两个适配器都使用 WinUSB），先出现的分支生效，因此测试时请用 `-u` 指定你的适配器，或只让你的适配器使用 WinUSB。
+7. 启动函数，每个协议栈各一个：
+   - `crates/stack/bt-host/src/app.rs`：一个类似 `start_mediatek_loader` 的 `start_<vendor>_loader`（在列出加载程序的 `use crate::{...}` 行中加入 `<vendor>`）。它把 `firmware_pick::reader(dir, adapter, <vendor>::SOURCE)` 交给加载程序，并调用 `start_loader`。
+   - `crates/stack/bt-stack-host/src/firmware.rs`：一个 `ChipFirmware` 变体，以及它在 `Firmware::loader` 中的分支。`crates/app/core/src/stack.rs` 中的 `chip_firmware()` 根据新的 `HostConfig` 字段选择该变体。
+   - `crates/transport/bt-chips/src/firmware_pick.rs` 中的 `family()`：添加一个分支，让适配器页面显示固件是否已就位。
+8. `crates/app/core/src/adapter.rs` 的 `configure()`：
    - 当该厂商的某个适配器满足 `chips::chip_supported(a.vendor, a.device.vid, a.device.pid)`、使用 WinUSB 且未被占用时设置该字段（与 `config.intel_loader` 相同，其他情况沿用 Intel 的“in use by another program”日志）。
-   - 把该字段加入该处的 `adapter:` 调试行。
+   - 把该字段加入 `firmware_adapter()` 和 `adapter:` 调试行。
    - 其下方的“firmware loading for this chip is not implemented”警告已经以 `chip_supported` 为准。
-9. `app/src/crates/core/src/service.rs` 的 `host_config()`：把该字段加入调试行。
+9. `crates/app/core/src/service.rs` 的 `host_config()`：把该字段加入调试行。
 
-### 窗口中显示的内容
+### 窗口中显示的内容 {#what-the-window-shows}
 
-10. `app/src/core/src/state.rs` 的 `vendor_note()`：从 `MediaTek | Qualcomm` 分支中拆出一个使用新键 `firmware.vendor_<vendor>` 的分支，并添加测试。
+10. `app/src/core/src/state.rs` 的 `vendor_note()`：添加一个使用新键 `firmware.vendor_<vendor>` 的分支及其测试。
     - 对于 `chip_supported` 拒绝的芯片，该函数会在该分支之前返回 `firmware.vendor_unsupported`，因此该厂商的其他芯片仍保留该说明。
     - 适配器页面会为说明不是 `firmware.vendor_unsupported` 的所有适配器提供 WinUSB。
 11. `app/lang/*.json`（全部 12 种语言，每个文件中位于同一行）：新键，写法参照 Intel 的那条（“Intel 适配器。…”）。
     - 其中提到按钮或文件夹时，使用同一文件中该语言自己的措辞（固件文件夹的按钮是 `firmware.open_folder`）。
-    - 整个厂商：把它的名称从 `firmware.vendor_unsupported` 中去掉。
-    - 部分芯片：保留在那里，因为该厂商的其他芯片仍会显示这段文字。
-12. `app/src/crates/ui-model/src/links.rs`：该厂商的固件页面（在 `LINKS`、`firmware_url()` 和 `vendor_firmware_url()` 中，参照 Intel 的 linux-firmware 文件夹），让适配器页面显示从哪里获取文件。在同一文件中添加测试。
+12. `crates/app/ui-model/src/links.rs`：该厂商的固件页面（在 `LINKS`、`firmware_url()` 和 `vendor_firmware_url()` 中，参照 Intel 的 linux-firmware 文件夹），让适配器页面显示从哪里获取文件。在同一文件中添加测试。
     - 适配器页面只为说明不是 `firmware.vendor_unsupported` 的适配器显示该页面，因此该厂商的其他芯片不会显示。
 
-### 文档
+### 文档 {#docs}
 
-13. `docs/setup.md` 和 `docs/*/setup.md`（所有语言）中的芯片表：参照 Intel 的那一行添加一行。
+13. `docs/setup.md` 和 `docs/*/setup.md`（所有语言）中[推荐适配器](setup#adapters)下的表格：参照 MediaTek 的那一行添加一行。
     - 这一行写明覆盖的芯片、固件文件及其存放位置：固件文件夹（`%APPDATA%\KikuLink\firmware`）或其中的 `<vendor>` 子文件夹。
     - 窗口中的按钮名称按各语言的 `app/lang/*.json` 书写：适配器页面为 `ui.nav.adapter`，打开该文件夹的按钮为 `firmware.open_folder`。
-    - 整个厂商：把它从“Not supported”一行中去掉。部分芯片：保留该厂商，并写明仍不支持的芯片。
-    - 在“固件”一节开头的句子中加上该厂商（“Intel、MediaTek MT79xx、Qualcomm 和 Broadcom 适配器可能需要各自的固件文件”）。
+    - 把这些芯片从“不支持”一行中去掉。
+    - 对于新厂商，还要在[其他厂商](setup#other-vendors)下的标签表中添加一行。
 14. 有人实际用过该适配器之后，更新[已验证的硬件](hardware)（`docs/hardware.md`）。
-15. 本页开头（`docs/chip-support.md`，所有语言）中列出尚无加载程序的厂商的部分（部分芯片时写成“the other <vendor> chips”）。
+15. 本页开头的表格（`docs/chip-support.md`，所有语言）。
 
-## 第 7 步：在适配器上试用
+## 第 7 步：在适配器上试用 {#step-7-try-it-on-the-adapter}
 
 1. 在仓库根目录中构建：`cargo build --release -p kikulink-core-exe`。
 2. 退出已安装的应用（从其托盘图标）。
@@ -399,7 +433,7 @@ cargo test -p bt-host
 5. 拔下适配器（或关机）后再试一次。下载必须在冷启动的芯片上成功完成，而在固件已运行时什么都不做。
 
 {: .note }
-有多个适配器使用 WinUSB 时，即使指定了 `-u`，KikuLink 也会优先使用 Realtek 适配器并应用其芯片设置。请把**适配器 > 蓝牙芯片**设为**非 Realtek**，或者测试时只让你的适配器使用 WinUSB。
+有多个适配器使用 WinUSB 时，KikuLink 会优先使用 Realtek 适配器并应用其芯片设置。在命令行中，用 `-u` 指定适配器后，KikuLink 只使用该适配器。在窗口中，请在你的适配器的卡片上单击**使用此适配器**。
 
 然后用窗口测试：
 
@@ -407,7 +441,7 @@ cargo test -p bt-host
 - 确认**重启蓝牙**和重新插拔后适配器都能恢复工作。
 - 适配器启动期间，**适配器**页面会在蓝牙状态下方显示加载程序的状态（“正在加载 42%”或失败信息）。在开发者模式下，适配器就绪后这些信息仍会显示，包括你的 `step()` 名称和最终结果。
 
-## 第 8 步：创建 pull request
+## 第 8 步：创建 pull request {#step-8-open-the-pull-request}
 
 创建之前，在仓库根目录中运行以下检查（环境准备请参阅[构建](building)）。`cargo test` 也会检查你在第 6 步（第 12 项）中对 `links.rs` 的修改。
 
@@ -418,11 +452,11 @@ cargo clippy --workspace --all-targets -- -D warnings
 python tools/check_lang.py
 ```
 
-`pwsh ./build.ps1 -Test` 会运行全部检查。
+`pwsh ./build.ps1 -Test` 会构建 KikuLink 并运行以上全部检查。
 
 - Clippy 也会检查命名：名为 `PatchState` 的 `State` 变体会触发 `enum_variant_names` 而失败，请命名为 `Patch`。
 - `check_lang.py` 可能会报告你修改之前就已存在的“long hints left”。你只需修复错误和缺失的键。
-- 其他地方顺带提到 MediaTek 或 Qualcomm 不受支持（UI 的测试、`view/adapter.rs` 和 `probe.rs` 中的注释、“非 Realtek”选项）。这些保持原样即可。
+- 窗口的测试使用虚构的、不受支持的 MediaTek 和 Qualcomm 适配器。这些保持原样即可。
 
 在 pull request 中：
 

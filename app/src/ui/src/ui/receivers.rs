@@ -7,7 +7,7 @@
 //! and set at each connection, auracast.set_receiver_volume) and Reconnect
 //! (auracast.reconnect_receiver), and whether its buttons and ear detection
 //! control the PC's player while the broadcast runs (off by default:
-//! Developer > Debug's auracast_control_receivers names those that do).
+//! Tools > Multi-speaker's auracast_control_receivers names those that do).
 //! Before the broadcast starts the receivers chosen show too, their volume
 //! settable ahead.
 
@@ -244,6 +244,7 @@ impl Render for ReceiverList {
             .max()
             .unwrap_or(0);
         let pick_w = (longest as f32 * 8.0 + 64.).clamp(140., 460.);
+        let voice = crate::host::offers(cx).voice;
         let rows = self.rows.iter().enumerate().map(|(ix, r)| {
             let member = in_set[ix];
             let heads = member && set_of(r).is_none();
@@ -287,6 +288,10 @@ impl Render for ReceiverList {
             let each = (w.outputs - 4. * (r.channels.len().max(1) - 1) as f32) / r.channels.len().max(1) as f32;
             let outputs = r.channels.iter().enumerate().map(|(n, ch)| {
                 let label = if two { ch.clone() } else { channel_label(ch) };
+                // No voice to say it: the output's name alone
+                if !voice {
+                    return div().w(px(each)).truncate().child(label).into_any_element();
+                }
                 let (channel, spoken) = (ch.clone(), channel_label(ch));
                 ui::button(SharedString::from(format!("{id}-say-{ix}-{n}")), label, ButtonKind::Default)
                     .when(narrow, |b| b.small().h(px(SQUARE)))
@@ -294,6 +299,7 @@ impl Render for ReceiverList {
                     .disabled(!live || none)
                     .tooltip(format!("{}: {}", channel_label(ch), t("ui.dev.auracast_rx_say_hint")))
                     .on_click(move |_, _, cx| say(channel.clone(), spoken.clone(), cx))
+                    .into_any_element()
             });
             let address = r.address.clone();
             let reconnect = move |_: &_, _: &mut Window, cx: &mut App| {
@@ -370,7 +376,7 @@ impl Render for ReceiverList {
                 div().flex_none().flex().items_center().child(
                     div()
                         .id(SharedString::from(format!("{id}-together-{ix}")))
-                        .tooltip(crate::ui::stream::tip(t("ui.dev.auracast_set_volume_together_hint")))
+                        .tooltip(crate::ui::stream::tip(t("ui.dev.auracast_set_volume_together")))
                         .child(
                             Checkbox::new(SharedString::from(format!("{id}-together-box-{ix}")))
                                 .checked(!apart)
@@ -651,7 +657,7 @@ impl gpui_kit::RenderOnce for RxVolumeView {
 /// app's language, played once on that output in place of its audio
 fn say(channel: String, text: String, cx: &mut App) {
     let lang = ui_model::i18n::lang().to_string();
-    let spoken = cx.background_spawn(async move { win_sys::speech::speak(&text, &lang) });
+    let spoken = cx.background_spawn(async move { crate::system::speak(&text, &lang) });
     cx.spawn(async move |cx: &mut AsyncApp| match spoken.await {
         Ok(s) => {
             let bytes: Vec<u8> = s.samples.iter().flat_map(|v| v.to_le_bytes()).collect();
@@ -665,4 +671,60 @@ fn say(channel: String, text: String, cx: &mut App) {
         }
     })
     .detach();
+}
+
+#[cfg(test)]
+mod voice_tests {
+    use gpui_kit::TestAppContext;
+    use gpui_kit::test::TestWindowExt as _;
+
+    use super::*;
+    use crate::offers::Offers;
+    use crate::testing::{Harness, snapshot};
+
+    /// Both kinds of speakers beside each other
+    struct Speakers(Entity<ReceiverList>);
+
+    impl Render for Speakers {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            div().child(self.0.clone()).child(crate::ui::classic_speakers::say_button("classic", 0, true, true, cx))
+        }
+    }
+
+    /// Without a voice a speaker's channel is a name, not a button
+    #[gpui_kit::test]
+    fn speakers_say_their_channel_where_the_system_has_a_voice(cx: &mut TestAppContext) {
+        let mut h = Harness::start(cx, snapshot());
+        let (w, view) = h.open_sized(cx, (900., 400.), |_, cx| {
+            let list = cx.new(|cx| {
+                let mut list = ReceiverList::new("rx", false);
+                let row = RxRow {
+                    address: "0A:00:00:00:00:03".into(),
+                    name: "Speaker".into(),
+                    channels: vec!["FL".into()],
+                    status: None,
+                    volume: None,
+                    pick: None,
+                };
+                list.set(vec![row], true, cx);
+                list
+            });
+            cx.new(|_| Speakers(list))
+        });
+        for (offers, there) in [(Offers::WINDOWS, true), (Offers::PORTABLE, false)] {
+            cx.update(|cx| {
+                crate::host::set_offers(offers, cx);
+                view.update(cx, |v, cx| {
+                    v.0.update(cx, |_, cx| cx.notify());
+                    cx.notify();
+                });
+            });
+            h.settle(cx);
+            let shown = h.on(cx, w, |window, _| {
+                ["rx-say-0-0", "classic-say-0", "rx-control-0"]
+                    .map(|id| window.try_find(SharedString::from(id)).is_some())
+            });
+            assert_eq!(shown, [there, there, true]);
+        }
+    }
 }

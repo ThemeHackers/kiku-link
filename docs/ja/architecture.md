@@ -24,7 +24,7 @@ KikuLink は、カーネルドライバーを使わずに、Windows で高音質
 - **Windows 標準の Bluetooth スタック**: A2DP で対応するのは、SBC、クラシック aptX、AAC（Windows 11 のみ）だけです。KikuLink がそれ以外のコーデックを追加します。
 - **トランスポート**: **BTstack + WinUSB**。すべてユーザーモードで動作するので、ドライバー署名は不要です。
   - KikuLink 独自のアダプター用ドライバーを、開発者モードの実験的なオプションとして開発中です。詳しくは[開発者向けノート](../driver-method-dev)をご覧ください。
-- **言語**: KikuLink 2.0 は Rust で書かれています。
+- **言語**: KikuLink は、バージョン 2.0 から Rust で書かれています。
   - 置き換えられない C ライブラリ（BTstack と各コーデックのエンコーダー）はソースからビルドし、小さな FFI クレートを通して呼び出します。
   - それ以外は、SBC エンコーダーも含めてすべて Rust です。
 
@@ -44,6 +44,9 @@ config:
   flowchart:
     wrappingWidth: 480
     rankSpacing: 30
+    subGraphTitleMargin:
+      top: 4
+      bottom: 16
 ---
 flowchart TB
     ui["kikulink.exe:<br>ウィンドウと<br>トレイのフライアウト<br>（GPUI）"]
@@ -51,19 +54,21 @@ flowchart TB
     subgraph core["kikulink-core.exe"]
         ctl["トレイのメニュー /<br>IPC サーバー / CLI (--cli)"] --> svc["コアサービス:<br>接続の状態機械、コーデック選択、<br>プロファイル、再接続"]
         svc --> cap["WASAPI キャプチャ"]
-        cap -- PCM --> enc["エンコード経路:<br>LDAC / aptX 系 / LHDC V5 /<br>Opus / AAC / SBC"]
-        enc --> bt["BTstack:<br>HCI / L2CAP / AVDTP /<br>A2DP / AVRCP"]
+        cap -- PCM --> enc["エンコード経路"]
+        enc --> bt["BTstack"]
     end
     ui <-->|"ユーザーごとの<br>名前付きパイプ"| ctl
     src --> cap
     bt -->|"WinUSB (nusb)"| usb["USB Bluetooth アダプター<br>（WinUSB ドライバー）"]
     usb -. Bluetooth .-> hp["ヘッドホン / スピーカー"]
-    usb -.-|SetupAPI| drv["kikulink-driver.exe（昇格）:<br>WinUSB の割り当て / 復元、<br>Windows のリンクキーの読み取り"]
+    svc -->|UAC| drv["kikulink-driver.exe（昇格）:<br>WinUSB の割り当て / 復元、<br>Windows のリンクキーの読み取り"]
+    drv -->|SetupAPI| usb
 ```
 
 - **コアは Windows サービスではありません。**
   - コアは、サインインしたユーザーの通常のプロセスとして動きます。WASAPI ループバックで取り込むのが、そのユーザーのセッションの音声だからです。
   - セッションごとの mutex でインスタンスを 1 つに制限しています。コアをもう一度起動すると、ウィンドウが開きます。
+  - 例外は [KikuLink サービス](integration#the-service-pipe)です。このサービスは、サインイン画面で Bluetooth のキーボードとマウスを使えるようにする、開発者モードの試作機能です。サービスがコアを動かし、ユーザーのセッションで動くセッションエージェントが音声の取り込みと再生を行います。
 - **トレイはコアが管理します。**
   - トレイアイコンの右クリックメニュー（開く、最初の 10 台のデバイス、切断、終了）は、ウィンドウを起動せずにすぐ開きます。
   - 左クリックでは、設定に応じてフライアウトかメインウィンドウが開きます。
@@ -71,6 +76,12 @@ flowchart TB
   - ウィンドウは、コアの状態のスナップショットを受け取り、その後は変化だけを受け取ります。
   - ウィンドウを閉じても、ウィンドウがクラッシュしても、音は止まりません。
   - 閉じたウィンドウは非表示になるだけなので、トレイからすぐに開き直せます。
+- **Linux と macOS では、Windows と異なる点があります。**
+  - Linux には、まだウィンドウもトレイアイコンもありません。
+  - macOS では、トレイアイコンの代わりにメニューバーの項目があります。そこから KikuLink を終了すると、コアも終了します。
+  - `kikulink-core` を `--cli` なしで起動すると、コアは動き続けます。ほかのプログラムは、ソケットを通してコアを操作します。
+  - ソケットを使えるコアは 1 つだけです。2 つ目のコアを起動すると、KikuLink がすでに実行中であることが表示されます。
+  - `kikulink-core --quit`、Ctrl+C、`SIGTERM` のいずれかで、コアはストリームを停止し、アダプターを解放して、ソケットを削除します。
 - **コマンドラインも同じコアを使います。** `kikulink-core.exe --cli` は、トレイと IPC なしでコアを動かします。エミュレーターテストもこのモードを使います。
 
 ## トランスポート: BTstack + WinUSB {#transport-btstack--winusb}
@@ -88,17 +99,12 @@ KikuLink は Windows の Bluetooth スタックをまったく使わず、USB Bl
 
 **トレードオフ**:
 - 専用の USB Bluetooth アダプターが必要（Windows の内蔵 Bluetooth とは別）
-- アダプターが WinUSB を使っている間、Windows 自身の Bluetooth はそのアダプターを使えない
+- アダプターが WinUSB を使っている間、Windows 自身の Bluetooth はそのアダプターを使えない（[Windows との共有](../shared-radio-dev)を使う場合を除く。実験的、開発者モードのみ）
 - デバイスは USB アダプターでの検索（GAP inquiry）で見つけるか、ユーザーがアドレスを手入力する
 
 **動作の流れ**:
 1. ユーザーが USB Bluetooth アダプターに WinUSB を割り当てる。アプリで（**アダプター > WinUSB ドライバーに置き換える**、[ドライバーの割り当て](#driver-assignment)を参照）、または Zadig で
 2. `hci-transport` クレートが `nusb` を使い WinUSB 経由でアダプターを開いて、BTstack の HCI トランスポートとして接続する
-3. BTstack が HCI コマンドを送って Bluetooth コントローラーを初期化する
-4. Realtek、Intel、Broadcom のアダプターでは、必要に応じて KikuLink がファームウェアをアップロードする
-5. BTstack が ACL 接続を確立し、L2CAP チャネル（PSM 0x0019）を開く
-6. AVDTP シグナリングでリモートの SEP を検出し、コーデックをネゴシエーションする
-7. エンコードした音声を、L2CAP 上の AVDTP メディアパケットとして送る
 
 ```mermaid
 sequenceDiagram
@@ -106,7 +112,7 @@ sequenceDiagram
     participant Ad as USB アダプター
     participant Sink as ヘッドホン
     App->>Ad: WinUSB で開く、<br>HCI リセット / 初期化
-    opt Realtek、Intel、Broadcom
+    opt ファームウェアが必要なアダプター
         App->>Ad: ファームウェアのアップロード
     end
     App->>Sink: ACL 接続
@@ -129,38 +135,153 @@ USB トランスポートには、v1 で実機のアダプターに必要だっ�
 - HCI コマンドにタイムアウトを設ける
 - アダプターを閉じるときに HCI Reset を送る（ブートローダーのままのコントローラーを除く）
 
+### USB 上の KikuLink 独自のスタック {#kikulinks-own-stack-on-usb}
+
+KikuLink 独自のスタック（`bt-stack-host`）も、同じ USB トランスポートを使います。Windows 以外では、このスタックだけが使えます。Windows では、開発用に環境変数 `KIKULINK_STACK=rust` でこのスタックを選べます。
+
+- **Linux**: トランスポートは、usbfs を通してカーネルの Bluetooth ドライバーからアダプターを引き継ぎ、閉じるときにアダプターをそのドライバーへ返します。ヘッドセットマイクにはアイソクロナス転送を使います。この転送への対応は、KikuLink に同梱の `nusb` に追加しています。
+- **ファームウェア**: `bt-stack` は、コントローラーを設定する前に `bt-chips` のチップローダーを実行します。`realtek_common` は、ほとんどの Realtek チップ（RTL8761B など）に対応しています。ローダーのない Realtek チップは、`bt-stack` が拒否します。
+- **パケットの順序**: イベントと ACL データは別々の USB エンドポイントから届くため、順序が入れ替わることがあります。`bt-engine` は、新しいリンクのデータを、そのリンクを知らせるイベントが届くまで保留します。
+- **LE Audio**: `bt-stack-host` は、LE Audio、Auracast のブロードキャスト、補聴器（ASHA）の再生にも対応しています。この部分は、まだエミュレーターでしか動かしていません。`bt-engine` は、バルクパイプで受信した ISO データをストリームのハンドルで見分けます。
+
+### カーネルの Bluetooth ドライバーを通す KikuLink 独自のスタック（Linux） {#kikulinks-own-stack-over-the-kernels-bluetooth-driver-linux}
+
+この経路では、カーネルの Bluetooth ドライバーがアダプターを保持し、ファームウェアも読み込ませます。KikuLink は、ユーザーチャネルモードの生の HCI ソケットで、コントローラーと HCI パケットをやり取りします。このモードでは、1 つのプログラムがコントローラーを占有します。
+
+- **ヘルパー**: チャネルを開くには `CAP_NET_ADMIN` が必要です。このケーパビリティを持つのは `kikulink-hci-open` だけです。コアは、ソケットペアの片方を標準入力として渡してヘルパーを起動します。ヘルパーはコントローラーをオフにし、チャネルを開き、ケーパビリティを手放し、ソケットをコアに渡して終了します。ヘルパーの引数とコアへの応答は、`hci-open-proto` が定義します。
+- **ファームウェア**: `bt-stack` はチップローダーを実行しないため、Realtek チップも使えます。
+- **パケット**: 読み取りも書き込みも、1 回でパケットを 1 つ丸ごと運びます。ソケットは、データが 1023 バイトを超える ACL パケットを拒否します。そのため、`bt-engine` はパケットをこの上限以内に収めます。
+- **非対応**: 音声リンク。カーネルはパケットを受け付けますが、アダプターには送りません。
+- **返却**: ソケットが閉じると、クラッシュの後でも、カーネルがコントローラーをオフの状態でシステムに返します。通常の終了では、KikuLink が先にコントローラーをリセットします。クラッシュの後は、コントローラーが再びオンになるまで、接続中のヘッドホンは接続されたままです。
+
+`tools/emu/hci_socket_test.py` は、カーネル内の仮想 USB アダプターでこの経路をテストします。`tools/emu/usb_voice_test.py` は、同じ仮想アダプターを使って usbfs 経由の音声リンクをテストします。
+
+### 2 つの経路の選択（Linux） {#choosing-between-the-two-paths-linux}
+
+`kikulink-core` の `adapter_way` は、物理的なアダプターを 1 台につき 1 回だけ一覧に載せ、アダプターを開く方法を決めます。カーネルのコントローラーと USB デバイスは、インスタンス ID で対応付けます。USB 接続でない内蔵コントローラーでは、カーネルのドライバーしか使えません。
+
+- **自動**: KikuLink が USB デバイスにアクセスでき、チップにファームウェアが不要な場合は、アダプターを直接開きます。ファームウェアが必要なチップでは、ファームウェアを読み込み済みの、カーネルのドライバーを使います。KikuLink 自身のローダーは、実機ではまだ確認していません。片方の経路しか使えない場合は、その経路を使います。
+- **固定**: 設定 `adapter_way`（`direct` または `system`）またはオプション `--adapter-way` で、どちらかの経路に固定できます。`--hci-socket hci0` を指定すると、この選択を行わず、カーネルのドライバーを通して指定のコントローラーを開きます。
+- **どちらの経路も使えない場合**: アダプターの一覧に理由が表示されます。ストリームの開始も、同じメッセージで失敗します。
+- **挿し直し**: KikuLink は、スタックが起動するたびに経路を選び直します。カーネルがコントローラーに別の番号を割り当てることがあるため、アダプターはインスタンス ID で記憶します。
+- **ファームウェアのダウンロードの失敗**: KikuLink は、経路を選ぶ前にファームウェアのファイルがあるかどうかを確認します。その後のダウンロードに失敗しても、もう一方の経路には切り替えません。
+
 ## クレート構成 {#crate-structure}
 
-コードは 1 つの Cargo workspace（リポジトリ直下の `Cargo.toml`）で、5 つの層に分かれています。
+コードは 1 つの Cargo workspace（リポジトリ直下の `Cargo.toml`）です。
 
-- 各層は、下の層にだけ依存します。
-- **ライブラリ**: `app/src/crates/`。
-- **プログラム**: `app/src/core`、`app/src/ui`、`app/src/driver`。
-- 取り込んだ `aptx-adaptive` クレートは `codec` のパス依存で、workspace には含めていません。
-- `unsafe` コードを含められるのは `*-sys` クレートと `win-sys` だけです。それ以外のクレートには `#![forbid(unsafe_code)]` が付いています。
+- **ライブラリ**: `crates/<layer>/<crate>`。層ごとに 1 つのフォルダーです。
+- **プログラム**: `app/src/core`、`app/src/ui`、`app/src/driver`、`app/src/hci-open`。
+- 取り込んだ `aptx-adaptive` クレートは `codec-aptx-adaptive` のパス依存で、workspace には含めていません。
+- `unsafe` コードを含められるのは、`*-sys` クレート（`win-sys` を含む）と、`crates/vendored` にあるサードパーティのクレートだけです。この規則は CI が確認します。
 
-| 層 | クレート | 役割 |
-|:------|:------|:-----|
-| 1. FFI | `btstack-sys` | BTstack を `cc`（MSVC）でビルドし、手書きの FFI 宣言と安全なラッパー、`btstack_config.h` を持つ。BTstack を呼べるのはランループのスレッドだけで、`!Send` の `Stack` トークンでこれを強制する |
-| 1. FFI | `ldac-sys`、`openaptx-sys`、`fdkaac-sys`、`lhdcv5-sys`、`opus-sys`、`lc3-sys` | C のエンコーダーをビルドして提供する。ライブラリごとに 1 クレートにして、それぞれのライセンスを分けておく |
-| 1. FFI | `win-sys` | Rust のライブラリがない Win32 API: MMCSS、既定のオーディオデバイス（IPolicyConfig）、WLAN API（AFH）、電源通知、Run キー、メディアキー、パイプの DACL、昇格、WinUSB ドライバーの割り当て（SetupAPI）、Windows 自身の Bluetooth（その無線、ペアリング済みのデバイス、リンクキー） |
-| 2. 部品 | `hci-transport` | `nusb` による HCI over USB（"H2"）と、仮想コントローラー（`tools/emu`）への H4 over TCP |
-| 2. 部品 | `aptx-adaptive` | Rust の aptX Adaptive エンコーダー（AKS-Logic/aptx-adaptive-linux から取り込み、MIT） |
-| 2. 部品 | `codec` | `Encoder` トレイト、SBC エンコーダー（Bluedroid 版の Rust 移植）、C エンコーダーの安全なラッパー、Codec Information の解析とコーデックの選択 |
-| 2. 部品 | `audio-capture` | `wasapi` クレートによる WASAPI キャプチャ: システムループバック、仮想デバイス、アプリ単位（プロセスループバック）。デバイスとアプリの一覧、テストトーン、アプリごとの音量（音量ミキサー） |
-| 2. 部品 | `pcm-link` | 2 つのプロセス間での PCM の受け渡し: 共有メモリ上のロックフリーのリングと、起床用のイベント |
-| 2. 部品 | `voice-link` | ヘッドセットマイクの音声（開発者モード）: 選んだ出力デバイスへのモノラル PCM の再生（WASAPI）、上り方向のためのキャプチャのモノラル化、SCO ペイロード上の音声コーデック CVSD / mSBC / LC3-SWB |
-| 2. 部品 | `le-audio` | LE Audio: BTstack にも Windows にも依存しないロジック（Assigned Numbers、LTV、PACS / ASCS の PDU、プリセット、CSIP / VCP / MCP / CCP のモデル） |
-| 3. エンジン | `session-host` | セッションに結び付いた処理（デバイスの一覧、キャプチャ、再生）を、1 つの窓口 `SessionHost` の裏で動かす。コアのプロセス内か、名前付きパイプでつないだセッションエージェント（`--session-agent`）で動く |
-| 3. エンジン | `bt-host` | BTstack を専用スレッドで動かし、コマンドと型付きイベントで操作する: GAP、A2DP Source、AVRCP、SDP、パススルー用の RFCOMM チャネル（`rfcomm.*`）、リンクキー、デバイスの SDP サービス、AFH、ファームウェアの読み込みとチップのローダー（`bringup`）、チップのプローブとチップスクリプト、HCI キャプチャ（`.pklg`）、LE Audio（`le/`） |
-| 3. エンジン | `pipeline` | PCM のリング、形式変換、ダウンミックス、エンコード、メディアペイロード、送信ペース、ABR |
-| 4. コア | `kikulink-core`（ディレクトリ `core`） | 状態機械、再接続、スリープと復帰、プロファイル、設定と v1 からの移行、音量の連動、出力のミュート、更新チェック、Realtek のファームウェアのダウンロード、受信機テストのクライアント、統計、ベンダーのプロトコル（`vendor/`） |
-| 4. コア | `ipc` | コアとウィンドウで共有するプロトコルの型（serde。TypeScript の型は `ts-rs` で生成）とパイプのフレーム |
-| 4. コア | `ui-model` | ウィンドウ本体から切り離した、ウィンドウのロジック: ウィンドウから見たコアの状態、翻訳、表示の書式、各画面のルール。すべて通常の `cargo test` でテストできる |
-| 4. コア | `ui-host` | ウィンドウのプロセスの、UI 以外の処理: コアとの接続、アプリ内の更新（署名は `minisign-verify` で確認）、サービスのアドオン、多重起動の防止、ログ |
-| 5. プログラム | `kikulink-core-exe`（`app/src/core`） | `kikulink-core.exe`: コア、トレイ（`tao` のイベントループ上の `tray-icon`）、IPC サーバー、`--cli` |
-| 5. プログラム | `kikulink-ui`（`app/src/ui`） | `kikulink.exe`: GPUI（`gpui-kit`）で作った画面、コントロール、テーマと、トレイのフライアウトのウィンドウ |
-| 5. プログラム | `kikulink-driver`（`app/src/driver`） | `kikulink-driver.exe`: 昇格ヘルパー |
+音声は audio → codecs → processing → profiles → stack → transport の順に層を通ります。現在、`cargo tree` で次の決まりを確認できます。
+
+- transport のクレートは、スタック（`btstack-sys`、`bt-host`）に依存しません。
+- processing のクレートも、スタックに依存しません。
+- `vendor-control` も、スタックに依存しません。接続中のデバイスとは `link-api` のトレイトを通してだけ通信します。このトレイトは、両方のスタックが実装しています。
+- `kikulink-core` も、動作中のスタックを `bt-api` を通してだけ呼び出します。スタックの起動時の構成は `bt-config` にあります。スタックを名指しするのは `stack.rs` だけで、Windows の `bt-host` か、KikuLink 独自の `bt-stack-host` を選びます。キーファイルは `bt-store`、HCI キャプチャは `bt-hci` にあります。
+- スタックはエンコーダーに依存せず、コーデックも知りません。スタックは、ストリームエンドポイントと各構成を、生のコーデック情報として `bt-api` 経由で受け取り、デバイスの能力も同じ形で上へ渡します。
+- スタックは、OS を呼び出すクレートに直接にも間接にも依存しません。トランスポートは、起動時にコアが `bt-hci` の `TransportSource` トレイトとしてスタックに渡します。
+
+実線の矢印は、クレートから、そのクレートが使うクレートへ向いています。
+
+```mermaid
+flowchart LR
+    core["kikulink-core"] --> api["bt-api / link-api<br>（トレイト）"]
+    vendor["vendor-control"] --> api
+    host["bt-host<br>（BTstack）"] -.->|"実装"| api
+    own["bt-stack-host<br>（独自のスタック）"] -.->|"実装"| api
+    own --> run["bt-stack"]
+    run --> eng["bt-engine"] --> proto["bt-proto"]
+    host --> mq["media-queue"]
+    run --> mq
+    pipe["pipeline"] --> mq
+    host --> hci["bt-hci<br>（TransportSource）"]
+    run --> hci
+    usb["hci-transport"] -.->|"実装"| hci
+```
+
+ほかの依存関係は、まだこの順序に沿っていません。たとえば `auracast` は、`stack` の `bt-api` を使います。
+
+OS を呼び出すコードは、その機能を受け持つ層に置きます。
+
+- platform 層
+- audio 層のデバイス用クレート（`audio-capture`、`audio-render`、`audio-devices`）
+- 2 つのプロセスが音声用に共有するメモリを受け持つ `pcm-link`
+- アダプターとの接続を受け持つ `hci-transport`
+- キーボードとマウスの入力を Windows に渡す `input-helper`
+- `app/src` のプログラムと、ウィンドウのプログラムの一部である `ui-host`
+
+それ以外のクレートは、OS の機能が必要なとき、フックまたはトレイトを通して受け取ります。中身を用意するのは、その機能を受け持つクレートです。起動時に `kikulink-core.exe` が `os-api` の実装をコアに渡し、コアはそれを使ってフックの多くを設定します（`os_hooks`）。
+
+これらの決まりは `python tools/check_layers.py` で確認でき、CI でも実行されます。例外とその理由は、すべてこのスクリプトに書かれています。
+
+| フォルダー | クレート | 役割 |
+|:--|:--|:--|
+| `crates/audio` | `audio-capture` | `wasapi` クレートによる WASAPI キャプチャ: システムループバック、仮想デバイス、アプリ単位（プロセスループバック）。Linux では `pipewire` クレートによる PipeWire キャプチャ: 既定の出力デバイス、KikuLink 独自の出力デバイス。macOS では `cpal` クレートによる Core Audio キャプチャ: 出力デバイスまたは入力デバイス。アプリの一覧、テストトーン、止まったソースの開き直し（`supervise`） |
+| `crates/audio` | `audio-render` | Windows と macOS での音声出力: ヘッドセットマイクと A2DP シンクツールの音楽を出力デバイスで再生（WASAPI または Core Audio）、WAV ファイル、2 台目の出力でのテスト信号 |
+| `crates/audio` | `audio-devices` | システムのオーディオデバイス: デバイスの一覧、既定のデバイス、出力の音量、アプリごとの音量（音量ミキサー、Windows のみ） |
+| `crates/audio` | `audio-driver-proto` | アプリと KikuLink 独自の仮想オーディオドライバーの間のメッセージ |
+| `crates/audio` | `pcm-link` | 2 つのプロセス間での PCM の受け渡し: 共有メモリ上のロックフリーのリングと、起床用のイベント |
+| `crates/audio` | `resample` | オーディオ API がサンプルレートを変換しないシステムで、ストリーミング中の音声のサンプルレートを変換する。帯域制限付きで、オーディオコールバックの中でも安全に実行できる |
+| `crates/audio` | `test-signal` | 測定用のテスト信号（トーン、スイープ、ノイズ、クリック）とその WAV ファイル |
+| `crates/codecs` | `ldac-sys`、`openaptx-sys`、`fdkaac-sys`、`lhdcv5-sys`、`opus-sys`、`ssc-sys`、`lc3-sys` | C のエンコーダーをビルドして提供する。ライブラリごとに 1 クレートにして、それぞれのライセンスを分けておく |
+| `crates/codecs` | `sbc-voice-sys` | BTstack に含まれるコーデックを、スタックとは別にビルドする: SBC デコーダー、mSBC のエンコーダーとデコーダー、CVSD のパケット損失補償 |
+| `crates/codecs` | `a2dp-caps` | A2DP のコーデックとネゴシエーションの型（エンコーダーは含まない）: コーデック表（`CodecKind`）、SBC と AAC の Codec Information の形式、`Negotiate` トレイトとそれが読む `Offer`、構成の型、開発者向けの上書き設定 |
+| `crates/codecs` | `codec-api` | エンコーダーの共通インターフェース: `Encoder` トレイトとその設定・エラーの型、記述子の `Codec` トレイト。特定のコーデック固有のものは含まない |
+| `crates/codecs` | `codec-sbc`, `codec-aac`, `codec-aptx`, `codec-aptx-adaptive`, `codec-ldac`, `codec-lhdcv5`, `codec-opus`, `codec-ssc`, `codec-lc3`, `codec-g722` | コーデックファミリーごとのクレート: そのエンコーダー。A2DP のファミリーでは、自分の Codec Information を読むコード（常に含まれる）とコーデックの記述子（`Codec`）も持つ。SBC エンコーダーは Bluedroid 版の Rust 移植（SBC XQ と FastStream にも使用）、G.722 は Rust、その他のエンコーダーは安全なラッパー |
+| `crates/codecs` | `codec` | レジストリ: 各コーデックのネゴシエーションと記述子を提供し（`codec::negotiation`、`codec::descriptor`）、エンコーダーを作成する。デバイスが提示する内容（`codec::caps::RemoteCaps`）を保持し、コーデックを選択する。コーデックファミリーごとの feature でエンコーダーを組み込む。オフにしても、そのコーデックはデバイスの提示内容で認識されるが、使われることはない |
+| `crates/codecs` | `aptx-adaptive` | Rust の aptX Adaptive エンコーダー（AKS-Logic/aptx-adaptive-linux から取り込み、MIT） |
+| `crates/codecs` | `le-game-codec` | ゲームモード: LE Audio ゲーミングドングルのゲーム用コーデック。エンコーダーとデコーダー |
+| `crates/codecs` | `a2dp-sink` | A2DP シンクツールの受信側: ソースから届いたデータのパケットを解き、デコードする |
+| `crates/processing` | `pipeline` | PCM のリング、形式変換、ダウンミックス、エンコード、メディアペイロード、送信ペース、ABR |
+| `crates/processing` | `media-queue` | エンコードされた音声を、エンコードのスレッドからスタックへ渡す: メディアパケットのリングバッファー、LE Audio の SDU キュー、リンクの統計 |
+| `crates/processing` | `le-stream` | エンコードのスレッドと LE Audio のコードが共有するもの: ストリームの構成（チャンネル、コーデック、タイミング）と、両者の間でエンコード済みの音声を渡すキュー |
+| `crates/processing` | `multi-output` | 1 つのキャプチャを複数の出力へ送る: 出力どうしの同期を保つ遅延、左右の耳に 1 台ずつ使うペア、出力間でのビットレートの配分 |
+| `crates/processing` | `chain-api` | 音声処理モジュールの共通インターフェース: 音声を各出力に分ける前の空間処理用トレイト、出力ごとの処理用トレイト、再生中に設定を変更する仕組み |
+| `crates/processing` | `spatial-matrix` | マトリクスミキサー（開発者モード）。最初の空間処理モジュール: ソースの各チャンネルを出力ごとにミックスし、出力ごとの遅延、極性、イコライザー、クロスオーバーを適用 |
+| `crates/processing` | `dsp`、`speaker-layout` | イコライザー、ノイズゲート、リミッター。各チャンネルのスピーカー配置とステレオへのダウンミックス |
+| `crates/profiles` | `le-audio` | LE Audio: BTstack にも Windows にも依存しないロジック（Assigned Numbers、LTV、PACS / ASCS の PDU、プリセット、CSIP / VCP / MCP / CCP のモデル） |
+| `crates/profiles` | `auracast` | Auracast のブロードキャスト: 構成と音量、2 台のアダプターを使った 5.1 の送信、受信機にブロードキャストの再生を指示するアシスタント |
+| `crates/profiles` | `voice-link` | ヘッドセットマイクの音声: 上り方向のためのキャプチャのモノラル化、SCO ペイロード上の音声コーデック CVSD / mSBC / LC3-SWB。マイクの再生は `audio-render` が担当 |
+| `crates/profiles` | `lan-audio` | PC オーディオリンク: ローカルネットワーク経由で PC から別の PC へ PCM を送る。ペアリングと暗号化あり |
+| `crates/profiles` | `hid-types`、`hid-input`、`input-helper` | キーボードとマウス: HID レポートをキーとマウスのイベントにデコードする。ユーザーのセッションで動くヘルパープロセスが、それを Windows に渡す。`hid-types` は `bt-api` が使う入力の型 |
+| `crates/profiles` | `link-api` | スタックの上のコードが、接続中のデバイスと通信するための API。RFCOMM、L2CAP、GATT、SDP それぞれのトレイトと、そのデータ型。`bt-api` にもすべて含まれる |
+| `crates/profiles` | `vendor-control` | ヘッドホンメーカー独自の制御プロトコル（ノイズコントロール、イコライザー、マルチポイント、バッテリー、コーデックの設定）。RFCOMM、クラシック L2CAP、GATT を使う |
+| `crates/stack` | `btstack-sys` | BTstack を `cc`（MSVC）でビルドし、手書きの FFI 宣言と安全なラッパー、`btstack_config.h` を持つ。BTstack を呼べるのはランループのスレッドだけで、`!Send` の `Stack` トークンでこれを強制する |
+| `crates/stack` | `bt-host` | BTstack を専用スレッドで動かし、コマンドと型付きイベントで操作する: GAP、A2DP Source、AVRCP、SDP、パススルー用の RFCOMM チャネル（`rfcomm.*`）、デバイスの SDP サービス、AFH、`bt-chips` のチップのローダー、チップのプローブ、チップスクリプトの実行、LE Audio（`le/`） |
+| `crates/stack` | `bt-config` | スタックの起動時に渡す設定（スタック本体は含まない）: `HostConfig`、アダプターの名前、AFH のチャネルポリシー、メディアのフラッシュタイムアウト |
+| `crates/stack` | `bt-api` | スタックの上のコードが使う、スタックに依存しない API。役割ごとの呼び出し（A2DP ストリーム、音量とボタン、音声リンク、LE Audio、ブロードキャスト、補聴器、キーボードとマウス、ペアリング、デバイスの検索、RFCOMM、L2CAP、GATT、SDP）のトレイトと、そのデータ型。生のコーデック情報としての A2DP ストリームエンドポイント。トレイトは `bt-host`（`BtHost`）と `bt-stack-host`（`StackHost`）が実装する |
+| `crates/stack` | `bt-store` | ペアリングのファイル: リンクキー、LE のボンディング情報、Windows から引き継いだ LE のキー、コーディネートセット、GATT キャッシュ、HID ディスクリプター。動作中はスタックが使い、スタックの停止中はコアが変更する |
+| `crates/stack` | `bt-stack-host` | `bt-api` を実装する、KikuLink 独自のスタックの窓口: 接続ポリシー、リンクキー、イベント、ログの行。キーボードとマウスは未実装（`src/missing`） |
+| `crates/stack` | `bt-stack` | `bt-engine` を専用スレッドで動かし、トランスポート、HCI キャプチャ、タイマー、メディアキューをつなぐ。最初に `bt-chips` のチップローダーを実行する |
+| `crates/stack` | `bt-engine` | KikuLink 独自のスタックの状態機械。I/O、スレッド、時計は持たない: HCI、ACL リンク、L2CAP、SDP、AVDTP ソースとシンク、AVRCP、RFCOMM、HFP、LE（GATT クライアント、ペアリング、ISO ストリームを含む） |
+| `crates/stack` | `bt-proto` | `bt-engine` のために Bluetooth のパケットを組み立て、解析する: HCI、L2CAP、SDP、AVDTP、AVRCP、RFCOMM、HFP、ATT、SMP、RTP。状態は持たない |
+| `crates/transport` | `bt-hci` | スタックと HCI トランスポートの間の取り決め: パケット、USB のコントロール要求、スタックへ戻る経路。HCI キャプチャ（`.pklg`） |
+| `crates/transport` | `hci-transport` | HCI over USB（"H2"。`nusb` を使用: WinUSB、macOS では IOKit、Linux では usbfs。または KikuLink 独自の Windows ドライバーを使用）、仮想コントローラー（`tools/emu`）への H4 over TCP、Linux では `kikulink-hci-open` が開く生のソケット上の HCI。アダプターをシステム自身の Bluetooth スタックと共有する機能もある（`shared`、実験的） |
+| `crates/transport` | `bt-chips` | HCI の初期化前のコントローラーの準備: チップのローダー（`bringup`）、ファームウェアの検索、チップのプローブとチップスクリプト、チップの検出 |
+| `crates/transport` | `hci-socket-sys` | カーネルの Bluetooth ドライバーからコントローラーを引き継ぐ Linux のシステムコール: ソケットを開く、コントローラーをオフにする、バインドする。`kikulink-hci-open` だけが使う |
+| `crates/transport` | `hci-open-proto` | コアが `kikulink-hci-open` に渡す引数と、ヘルパーの応答 |
+| `crates/transport` | `driver-proto` | アプリと KikuLink 独自の USB ドライバーの間でやり取りするメッセージ |
+| `crates/transport` | `driver-logic` | KikuLink 独自の USB ドライバーが Windows を呼び出さずに行う判断。ドライバーキットなしでテストできる。ドライバーだけが使う |
+| `crates/transport` | `driver-info` | USB アダプターとそのドライバーについて Windows が持つ情報を表すデータ: デバイスの ID と状態、ドライバーパッケージの INF、Zadig などのツールが生成したパッケージ、インストール済みのドライバー。`win-sys` が読み取り、`bt-chips` とコアが使う |
+| `crates/platform` | `win-sys` | Rust のライブラリがない Win32 API: MMCSS、既定のオーディオデバイス（IPolicyConfig）、WLAN API（AFH）、電源通知、Run キー、メディアキー、パイプの DACL、昇格、WinUSB ドライバーの割り当て（SetupAPI）、Windows 自身の Bluetooth（その無線、ペアリング済みのデバイス、リンクキー） |
+| `crates/platform` | `mac-sys` | 安全な Rust のライブラリがない macOS の API: オーディオスレッドのスケジューリング、オーディオデバイスの接続方法と音量、既定のデバイス、デバイスの変更通知、共有クロック、スリープと復帰、電源、macOS のバージョン、プロセスの CPU 時間とスレッド。ほかのシステムでは空 |
+| `crates/platform` | `os-api` | コアが OS から必要とする機能。役割ごとのトレイト（暗号化ファイル、USB アダプター、Windows 自身の Bluetooth、Wi-Fi、電源、システム情報、プロセス、入力、名前）とデータ型 |
+| `crates/platform` | `os-host` | `os-api` のトレイトを実装する。Windows では `win-sys`、macOS では `mac-sys`、Linux ではカーネルと D-Bus を使う |
+| `crates/platform` | `ipc` | コアとウィンドウで共有するプロトコルの型（serde。TypeScript の型は `ts-rs` で生成）、メッセージのフレーム、Linux と macOS 用の Unix ドメインソケット |
+| `crates/platform` | `service-trust` | KikuLink サービスの状態を Windows に問い合わせ、パイプが本当にサービスのものかを確認する |
+| `crates/platform` | `session-host` | セッションに結び付いた処理（デバイスの一覧、キャプチャ、再生）を、1 つの窓口 `SessionHost` の裏で動かす。コアのプロセス内か、名前付きパイプでつないだセッションエージェント（`--session-agent`）で動く |
+| `crates/platform` | `extern-version` | `extern/` の各ライブラリが `extern/versions.txt` のコミットにあるかを、ビルド時に確認する |
+| `crates/app` | `kikulink-core`（ディレクトリ `core`） | 状態機械、再接続、スリープと復帰、プロファイル、設定と v1 からの移行、音量の連動、出力のミュート、更新チェック、Realtek のファームウェアのダウンロード、受信機テストのクライアント、統計 |
+| `crates/app` | `ui-model` | ウィンドウ本体から切り離した、ウィンドウのロジック: ウィンドウから見たコアの状態、翻訳、表示の書式、各画面のルール。すべて通常の `cargo test` でテストできる |
+| `crates/app` | `ui-host` | ウィンドウのプロセスの、UI 以外の処理: コアとの接続、アプリ内の更新（署名は `minisign-verify` で確認）、サービスのアドオン、多重起動の防止、ログ。Windows 以外では、コアとの接続、多重起動の防止、ログだけが動く |
+| `crates/vendored` | `nusb`、`gpui-pre-windows`、`accesskit-windows` | KikuLink が変更を加えたサードパーティのクレート。crates.io 版の代わりに使う |
+| `app/src` | `kikulink-core-exe`（`app/src/core`） | `kikulink-core.exe`: コア、トレイ（`tao` のイベントループ上の `tray-icon`）、IPC サーバー、`--cli` |
+| `app/src` | `kikulink-ui`（`app/src/ui`） | `kikulink.exe`: GPUI（`gpui-kit`）で作った画面、コントロール、テーマと、トレイのフライアウトのウィンドウ。macOS ではメニューバーの項目（`os/macos`）があり、フライアウトはない。システムごとに異なるコードは `os/windows` と `os/portable` にある |
+| `app/src` | `kikulink-driver`（`app/src/driver`） | `kikulink-driver.exe`: 昇格ヘルパー |
+| `app/src` | `kikulink-hci-open`（`app/src/hci-open`） | コアのために、カーネルの Bluetooth ドライバーからコントローラーを引き継ぐ Linux 用ヘルパー。アダプターを共有するときは、仮想コントローラー用のカーネルのデバイスノードも開く |
 
 ## 音声の経路とスレッド {#audio-path-and-threads}
 
@@ -196,19 +317,18 @@ flowchart TD
 
 ウィンドウとコアは、ユーザーごとの名前付きパイプ `\\.\pipe\kikulink-<user SID>` で通信します。パイプの DACL はそのユーザーだけを許可します。メッセージは、長さを先頭に付けた JSON フレームです。
 
+Linux と macOS では、コアは同じメッセージを Unix ドメインソケットでやり取りします。このソケットを開けるのは、そのユーザーだけです。パスは[連携（IPC）](integration#socket)を参照してください。
+
 ### 接続の流れ {#connection-sequence}
 
-1. ウィンドウが `hello { protocol, client }` を送ります。
-   - プロトコルのバージョンが違う場合、コアは `reject` で応答します。ウィンドウは、2 つのプログラムのバージョンが異なることを表示します。
-   - それ以外の場合、コアは `welcome { protocol, server, features }` で応答します。`features` は、プロトコルへの追加（`rfcomm`）を示します。
-2. コアが `snapshot` を送ります。状態全体（アダプター、デバイス、ストリーム、プロファイル、設定、更新）とリビジョン番号です。
-3. 以降、コアは変化を `event` で送ります。リビジョンを取りこぼした場合、ウィンドウはスナップショットを取得し直します。
-4. 操作は `request { id, method, params }` で送り、`response { id, result | error }` が返ります。メソッドのグループは `state.*`、`stream.*`、`device.*`、`profile.*`、`settings.*`、`adapter.*`、`audio.*`、`diag.*`、`receiver.*`、`rfcomm.*`、`app.*` です。
+ウィンドウは、ほかのクライアントと同じ方法で接続します。ハンドシェイク、イベント、リクエストについては、[連携（IPC）](integration#handshake)を参照してください。
+
+- コアが `reject` で応答した場合、ウィンドウは 2 つのプログラムのバージョンが異なることを表示します。
+- リビジョンを取りこぼした場合、ウィンドウはスナップショットを取得し直します。
 
 ### エラー、購読、ほかのクライアント {#errors-subscriptions-and-other-clients}
 
-- **ほかのプログラム**も同じパイプを使います。[連携（IPC）](integration)を参照してください。
-- **古いパイプ名**: 3.0.0 より前のバージョンでは、パイプの名前は `\\.\pipe\a2dpwb-<user SID>` でした。コアは 3.0.0 のリリース後も少なくとも 6 か月は、その名前でも待ち受けます。
+- **ほかのプログラム**も、同じパイプまたはソケットを使います。[連携（IPC）](integration)を参照してください。
 - **エラー**は文章ではなく、パラメーター付きのコード（例: `adapter.driver_missing`）で返します。ウィンドウがそれを翻訳し、メッセージの横に対処方法を表示します。
 - **高頻度のデータ**（通信品質、ログ）は、画面が購読している間だけ送ります。
 
@@ -224,6 +344,7 @@ stateDiagram-v2
     Streaming --> Reconnecting: 接続断
     Reconnecting --> Streaming: 再接続成功
     Reconnecting --> Error: 再接続失敗
+    Reconnecting --> Idle: 停止
     Streaming --> Idle: 停止
     Error --> Connecting: 再度開始
 ```
@@ -231,8 +352,11 @@ stateDiagram-v2
 | 状況 | 試行回数 |
 |:----------|:---------|
 | 接続の失敗 | 最大 3 回 |
-| リンクの切断 | 最大 3 回 |
+| リンクの切断: ヘッドホンが圏外に出た | すぐに 3 回、その後は約 9 分間に 10 回。後半の試行は開発者モードの設定で変更できる |
+| リンクの切断: ヘッドホンの電源が切られ、再び接続された | 最大 3 回 |
 | スタックの再起動後のリンクの切断（スリープのあと、またはアダプターが動かなくなったあと） | 最大 10 回 |
+
+ヘッドホンの電源が切られたときや、別のデバイスに切り替えられたときは、KikuLink から接続しようとはしません。スマートフォンなどとの接続を奪ってしまうおそれがあるためです。代わりに、ヘッドホンが再接続してくるのを待ちます。
 
 PC がスリープに入るときは、コアは切れたリンクを失敗と数えずに BTstack を停止します。PC の復帰後に、コアが再接続します。
 
@@ -247,7 +371,7 @@ Windows 8 以降には、Microsoft 署名済みの WinUSB ドライバー（`win
    - これに対して Zadig / libwdi は、生成した INF を自己署名の証明書で署名します。
 4. **復元**: デバイスを削除（`DiUninstallDevice`）して再列挙します。
    - Windows が、最も順位の高いドライバー（通常は `BthUSB` かメーカーのドライバー）を選び直します。
-   - 割り当て前のドライバーは設定フォルダー（`driver\`）に記録しておき、復元後の結果と照合します。
+   - 割り当て前のドライバーは設定フォルダー（`adapters\driver\`）に記録しておき、復元後の結果と照合します。
    - `restore --records <folder>` は、記録のあるアダプターを 1 回の昇格でまとめて復元します。アンインストーラーは、ユーザーに確認したうえでこれを使います。
 
 **昇格**:
@@ -277,11 +401,21 @@ sequenceDiagram
 
 `codec::caps` は、リモートが提示する内容を読み、どのコーデック、サンプルレート、音質で配信するかを決めます。
 
+```mermaid
+flowchart TD
+    mode{"プロファイルのコーデック"} -->|"自動"| pick["自動が選ぶコーデックで配信"]
+    mode -->|"特定のコーデック"| offers{"デバイスがその<br>コーデックを提示するか"}
+    offers -->|"はい"| use["選んだコーデックで配信"]
+    offers -->|"いいえ"| forced{"それでもカードで選んだか<br>（codec_forced）"}
+    forced -->|"はい"| use
+    forced -->|"いいえ（プロファイル、<br>または --fallback）"| pick
+    forced -->|"いいえ（コマンドライン）"| err["エラーを表示"]
+```
+
 - **リモートの能力**: 標準の SBC と AAC の要素、ベンダーコーデックを解析します。
   - aptX LL は、両方の Vendor ID で認識します。
   - aptX Adaptive は R1 と R2 のシンクで認識し、48 kHz ステレオでのみ使えます。
 - **コーデックの選択**: 自動では、リモートが提示するコーデックのうち最も音質の高いものを選びます。
-  - 要求したコーデックをリモートが提示しない場合は、自動で選ばれるコーデックに置き換えます。プロファイルでは（issue #86 以降）常にこのフォールバックを行います。コマンドラインでは `--fallback` のときだけフォールバックし、それ以外はエラーにします。
   - リモートが提示していないのにカードで選んだコーデック（プロファイルの `codec_forced`）は、フォールバックなしでそのまま要求します（`RemoteCaps::forcing`）。
   - リモートの通知より多くの選択肢をカードに表示しているコーデック（`unlisted_options`）は、`RemoteCaps::unlisted` から設定します。
 - **自動選択の設定**（`auto_codec`、**コーデック > 対応するコーデックのうち最も音質の高いものを自動で選ぶ**）: この設定がオンの間、すべての A2DP プロファイルを、自動の既定の設定を使って自動として配信します。
@@ -318,7 +452,7 @@ sequenceDiagram
 
 - **スタック**
   - USB（または TCP）の HCI トランスポートで、BTstack を専用スレッドで動かす
-  - ストリームエンドポイントの登録: ベンダーコーデック（LDAC、aptX HD、aptX、aptX LL、LHDC V5、FastStream、Opus、Opus 05、aptX Adaptive、SSC）と SBC（SBC XQ も使う）、AAC。合わせて 12 個（BTstack の `MAX_NR_AVDTP_STREAM_ENDPOINTS`）
+  - ストリームエンドポイントの登録: ベンダーコーデック（LDAC、aptX HD、aptX、aptX LL、LHDC V5、FastStream、Opus、Opus 05、aptX Adaptive、SSC）と SBC（SBC XQ も使う）、AAC。合わせて 12 個。BTstack の上限（`MAX_NR_AVDTP_STREAM_ENDPOINTS`）は、A2DP シンクツールと複数のヘッドホンの同時使用のために、これより大きくしてある
   - SDP レコードの登録: A2DP Source、AVRCP Controller、AVRCP Target。その設定がオンの間は、バッテリー残量のためだけに HFP Audio Gateway も
 - **接続**
   - SSP ペアリングの管理（Just Works、General Bonding。リンクキーを永続化）
@@ -330,9 +464,9 @@ sequenceDiagram
   - AVRCP の絶対音量とヘッドホンのボタン
   - AFH のホストチャネル分類と、通信品質の表示のための RSSI / AFH の読み取り
 - **ファームウェアの読み込み**
-  - Realtek と Broadcom は BTstack のチップセットドライバーで行う
-  - Intel（レガシーと TLV のブートローダー）は、共通のチップローダーのインターフェイス（`bringup`）上の Rust のコードで行う
-  - 読み込みの進捗は、アダプターの起動中にアダプター画面に表示する
+  - ほとんどの Realtek チップと、ファームウェアフォルダーにある Broadcom の `.hcd` ファイルは、BTstack のチップセットドライバーが読み込ませる
+  - `bt-chips` のローダーは、Intel、MediaTek、Qualcomm（AR30xx を含む）、Broadcom の Windows ドライバーに含まれるパッチ、ファームウェアが Realtek の Windows ドライバーにしかない Realtek チップ（`realtek_btnic`）に対応する。`bt-host` が自分のスレッドでこれらを動かす
+  - アダプターの起動中は、アダプター画面に読み込みの進捗が表示される
 - **開発者モード**
   - チップのプローブ: アダプターが標準の読み取りコマンドに何を答えるか。`logs\probe\` に JSON のレポートを保存する
   - チップスクリプト: テキストで書いた要求を、WinUSB のアダプターで実行する
@@ -348,25 +482,75 @@ sequenceDiagram
 
 ### 音声の取り込み（`audio-capture`） {#audio-capture-audio-capture}
 
-Windows Audio Session API（WASAPI）で、音声をリアルタイムに取り込みます。
+Windows では、`audio-capture` は Windows Audio Session API（WASAPI）を使います。
 
 - **ソース**: 既定の出力デバイスのシステムループバック、選んだ（仮想）デバイスのループバック、またはアプリとその子プロセスのプロセスループバック（Windows 10 build 19041 以降）
 - **形式**: デバイスの共有モードのミックスフォーマット（通常は float32）で渡します。エンコーダー向けの変換は pipeline が行います。
 - **アプリのモード**: アプリの起動を待ち、アプリが再起動しても取り込みを再開します。
-- **アプリの音量**（`mixer`）: Windows の音量ミキサーと同じように、既定の出力でのアプリの音量とミュートを設定します。
+- **macOS**（`src/macos/`）: `cpal` クレートを使い、Core Audio を通して取り込みます。アプリ単位のソースはありません。出力デバイスの取り込みには macOS 14.6 以降が必要です。
+- **Linux**（`src/linux/`）: `pipewire` クレートを使い、PipeWire を通して取り込みます。アプリ単位のソースはありません。
+  - システムループバックは既定の出力デバイスの音声を取り込み、既定のデバイスが変わると新しいデバイスに切り替えます。
+  - 仮想デバイスは、KikuLink 独自の仮想オーディオデバイス（スピーカーのみ）です。このデバイスはキャプチャストリームそのものなので、取り込み中にだけ存在し、ドライバーは不要です。同じ目的の [Windows ドライバー](../virtual-audio-driver-dev)は開発中です。
+  - PipeWire は音声を要求されたレートに変換し、自身のリアルタイムスレッドで float32 を渡します。
+- **アプリの音量**（`audio-devices`）: Windows の音量ミキサーと同じように、既定の出力でのアプリの音量とミュートを設定します。
   - セッションの音量は、ループバックのキャプチャに反映されます。
   - システムループバックでの配信中に、コアがその出力をミュートしている間（`kikulink-core::mute_output`）も同様です。
 
-### ベンダーのプロトコル（`kikulink-core::vendor`） {#vendor-protocols-kikulink-corevendor}
+### ベンダーのプロトコル（`vendor-control`） {#vendor-protocols-kikulink-corevendor}
 
-イヤホンによっては、純正アプリがイヤホン独自の RFCOMM サービスでモードを切り替えるまで、特定のコーデックやビットレートを提示しません。ベンダーごとのモジュールが、KikuLink のリンクを使って同じ切り替えを行います。対象のイヤホンは、Device ID レコードにあるメーカーの ID で判別します。Device ID レコードがないイヤホンは、そのメーカーのイヤホンだけが持つサービスで判別します。デバイス名はユーザーが変更できるため、判別には使いません。
+イヤホンによっては、メーカーのアプリがイヤホン独自の RFCOMM サービスでモードを切り替えるまで、特定のコーデックやビットレートを提示しません。ベンダーごとのモジュールが、KikuLink のリンクを使って同じ切り替えを行います。
+
+モジュールは `vendor-control` クレートにあり、`kikulink-core` が `vendor` として再エクスポートしています。このクレートには、コーデックを切り替えないモジュールもあります。それらは、AirPods、Samsung、Bose、Sennheiser、Pixel Buds、realme、Xiaomi、1MORE、TOZO、Jabra、Jieli、Baseus、Haylou、Shokz、JBL、Bowers & Wilkins のノイズコントロール、イコライザー、マルチポイント、バッテリー残量のいずれかを扱います。
+
+モジュールは、対象のイヤホンを次のように判別します。
+
+- **Device ID レコード**: レコードにあるメーカーの ID で判別します。
+- **レコードがない場合**: そのメーカーのイヤホンだけが提供するサービスがあれば、そのメーカーのものとみなします。
+- **レコードの ID がチップメーカーのものである場合**: vivo、Sony、Nothing、Soundcore、Edifier、Sennheiser、realme、Xiaomi では、Device ID がどのメーカーを示していても、メーカー独自のサービスがあればそのメーカーのものとみなします（`Vendor::service_over_device_id`、`Vendor::claim`）。OPPO では、Device ID があれば必ず Device ID で判別します。
+- **既知の ID がない場合**: SoundPEATS、QCY、Moondrop のコーデックの切り替えは、**開発者 > ストリーム > ベンダー** で **常に** を選んだときだけ有効になります。その場合も、モジュールは何かを書き込む前に、デバイス自身の応答を確認します。
+- **プローブ**: Device ID でもサービスでもメーカーがわからない場合、ノイズコントロールでは、一部のメーカーのモジュールが順に問い合わせます（`probe.rs`）。各モジュールは、何も変更しない読み取りを 1 回だけ送り、応答がそのメーカーの形式だった場合だけ処理を続けます。
+- **デバイス名は使わない**: ユーザーが変更できるため、判別には使いません。
+
+コアは、接続のたびに Device ID をログに記録します（`vendor::device_id_text`。チップメーカーの ID にはその旨を付記します）。デバイスが公開しているメーカー独自のサービスから、該当するメーカーも記録します（`vendor::makers_by_service`）。開発者モードでは、**無線** タブのデバイスのカードに Device ID が表示されます（`RemoteChip.device_id`）。ユーザーは、まだ知られていない ID をここで確認して報告できます。
+
+表の Sony 以降のモジュールは、すべて次のとおりです。
+
+- 開発者モードでのみ動作し、実際のヘッドホンではまだ試していない
+- 表の下で説明する、共通のコーデック切り替えの仕組みを使う
+
+これらのモジュールと Huawei のモジュールは、プロファイルでコーデックを選んだときだけ動作します。自動のときは動作しません。
 
 | ベンダー | 動作するとき | モジュールが行うこと |
 |:-------|:----------|:---------------------|
-| **Huawei / Honor** | プロファイルが LDAC を要求していて、イヤホンが LDAC を通知しないとき。自動のときは行わない | イヤホンの「音質優先」モードをオンにして、接続し直す。それでも LDAC が出てこなければ、もともとこのモードがオフだったイヤホンではオフに戻す |
-| **OPPO** | LHDC V5 で配信するとき（選んだときも自動のときも） | イヤホンに 1 回だけ Hi-Res を要求し、その後に通知される内容を読むために 1 回だけ接続し直す。結果はデバイスのコーデックの情報（`device_codecs.json`）と一緒に記録され、`device.forget_codecs` で消すまで残る |
+| **Huawei / Honor** | プロファイルが LDAC を要求していて、イヤホンが LDAC を通知しないとき | イヤホンの「音質優先」モードをオンにして、接続し直す。それでも LDAC が現れなければ、もともとこのモードがオフだったイヤホンではオフに戻す |
+| **OPPO** | LHDC V5 で配信するとき（選んだときも自動のときも） | イヤホンに 1 回だけ Hi-Res を要求し、その後に通知される内容を読むために 1 回だけ接続し直す。結果はデバイスのコーデックの情報（`device_codecs.json`）と一緒に記録され、`device.forget_codecs` で消すまで残る。Hi-Res を要求しても何も増えなければ、もともと Hi-Res がオフだったイヤホンではオフに戻す |
+| **vivo / iQOO** | アダプターが LE Audio で配信できる場合に、[LE Audio の確認](#le-audio-check)の前。Device ID が別のメーカーを示していても、vivo 独自のサービスがあれば対象になる（TWS 5 Pro の Device ID は、チップメーカーの Bestechnic を示す） | ゲームモードをオンにする。イヤホンが LE Audio を提供するのは、ゲームモードのときだけであるため。確認で LE Audio が見つからなければ、もともとゲームモードがオフだったイヤホンではオフに戻す。KikuLink でイヤホンを LE Audio で使う場合は、ゲームモードをオンのままにする |
+| **Sony** | プロファイルが LDAC を要求していて、ヘッドホンが LDAC を通知しないとき | 接続モードを音質優先にして、接続し直す。変更時にヘッドホンが再起動することがあるため、再接続は最長 15 秒間試みる。それでも LDAC が現れなければ、元のモードに戻す |
+| **Nothing / CMF** | プロファイルが LDAC または LHDC V5 を要求していて、イヤホンがそのコーデックを通知しないとき | ハイレゾコーデックの設定をそのコーデックにして、接続し直す。変更時にイヤホンが再起動することがあるため、再接続は最長 15 秒間試みる。そのコーデックがないとわかっている機種では何もしない。それでもコーデックが現れなければ、元の値に戻す |
+| **Soundcore** | プロファイルが LDAC を要求していて、イヤホンが LDAC を通知しないとき | イヤホンの LDAC の設定をオンにして、Sony のモジュールと同じように接続し直す。それでも LDAC が現れなければ、設定をオフに戻す。サービスの UUID は末尾の桁が機種ごとに異なるため、UUID の先頭部分だけで照合し、イヤホンの SDP レコードにある UUID を開く |
+| **EarFun** | プロファイルが LDAC、aptX、aptX HD、aptX Adaptive のいずれかを要求していて、イヤホンがそのコーデックを通知しないとき | シリアルポートサービスでイヤホンのコーデックの設定を読み取り、そのコーデックを提示させる値（LDAC または aptX 系）を書き込む。変更時にイヤホンは再起動する。Sony と同じように接続し直し、それでもコーデックが現れなければ元の値に戻す。シリアルポートサービスを持つデバイスは多いため、読み取りに EarFun の形式で応答しないデバイスには何も書き込まない |
+| **Technics** | プロファイルが LDAC を要求していて、イヤホンが LDAC を通知しないとき | イヤホンが返す機種名を読み取り、既知の Technics の機種の場合だけ処理を続ける。制御用のサービスはチップメーカーのもので、ほかのメーカーのイヤホンは同じコマンドを別の用途に使っているため。続いて、接続モードを LDAC が使えるモードにする。マルチポイントの設定は読み取るだけで、3 台のデバイスが許可されている場合は何も書き込まない |
+| **Edifier** | プロファイルが LDAC を要求していて、ヘッドホンが LDAC を通知しないとき | Edifier 独自のサービス（またはシリアルポートサービス）で、Edifier の 2 種類のパケット形式のどちらかを使い、LDAC の設定をオンにする。オンにするとヘッドホンが LDAC しか受け付けなくなることがあるため、LDAC が現れなければ設定をオフに戻す |
+| **Audio-Technica** | プロファイルが LDAC を要求していて、ヘッドホンが LDAC を通知しないとき | Realtek のチップを搭載した機種で、優先コーデックを LDAC にする。それでも LDAC が現れなければ、元の優先コーデックに戻す。ほかのチップの機種では、読み取りだけを行う |
+| **UGREEN** | プロファイルが LDAC を要求していて、ヘッドホンが LDAC を通知しないとき | シリアルポートサービスで Hi-Res の設定をオンにする。ただし、状態を読み取ってチェックサムが正しかった場合に限る。設定を元に戻すとき、ヘッドホンがデュアル接続とゲームモードをオフにしていれば、それらもオンに戻す |
+| **Cambridge Audio** | プロファイルが LDAC を要求していて、イヤホンが LDAC を通知しないとき | Cambridge Audio 独自の GAIA ベンダー ID を使い、イヤホンの有効なコーデックの一覧を読み取ってから、LDAC を追加する。元からあるコーデックは削除しない。このイヤホンでは、LDAC をオンにするとマルチポイントがオフになる。モジュールはマルチポイントの設定を書き込まない。LDAC が現れなければ、追加した LDAC だけを削除する |
+| **FiiO** | プロファイルが LDAC、aptX、aptX HD、AAC のいずれかを要求していて、レシーバーがそのコーデックを通知しないとき | FiiO Control は、チェックを付けていないコーデックをすべてオフにする。そのため、モジュールはレシーバーのコーデックの一覧にそのコーデックを追加する。元からあるコーデックは削除しない。それでもコーデックが現れなければ、元の一覧に戻す。変更するのは、モジュールがデバイスの種類を知っているレシーバーだけで、ほかのレシーバーでは読み取りだけを行う |
+| **SoundPEATS** | プロファイルが LDAC を要求していて、イヤホンが LDAC を通知しないとき。既知の ID がないため、**常に** のときだけ | シリアルポートサービスで LDAC の設定をオンにする。ただし、イヤホンが返すファームウェアの文字列が SoundPEATS の形式だった場合に限る。マルチポイントがオンのときは何も書き込まない |
+| **QCY** | プロファイルが LDAC を要求していて、イヤホンが LDAC を通知しないとき。既知の ID がないため、**常に** のときだけ。アダプターの LE 側が必要（LE Audio または補聴器がオン） | クラシックのアドレスが含まれる LE アドバタイズでイヤホンを見つけ、GATT で LDAC の設定をオンにする |
+| **Moondrop** | プロファイルが LDAC を要求していて、イヤホンが LDAC を通知しないとき。既知の ID がないため、**常に** のときだけ | Moondrop のアプリと同じコーデックの設定で LDAC をオンにする。ただし、イヤホンの機能の一覧に Moondrop のコーデック機能がある場合に限る |
 
 **開発者 > ストリーム > ベンダー** では、各モジュールを使う条件（自動、常に、使わない）を変更でき、ベンダーごとのオプションも設定できます。
+
+新しいモジュールは、ストリームに独自のコードを追加せず、共通の処理に組み込みます。追加するのは、`CodecSwitch`（その設定で使えるようになるコーデック、`ask`、`set_back`）を持つ `Vendor` のエントリーです。ストリームは、プロファイルで選んだコーデックに対応する切り替えを持つ、最初のメーカーのモジュールに要求します。設定を変えても現れなかったコーデックや、すでに設定済みだったコーデックは記録します（`device_codecs.json` の `switch_asked`）。そのため、接続のたびにヘッドホンへ要求することはありません。`untested` の印が付いたモジュールは、開発者モードでのみ動作します。
+
+#### クラシックデバイスの LE Audio の確認（`le_gatt_check`） {#le-audio-check}
+
+LE Audio に対応していても、それをアドバタイズしないイヤホンがあります。クラシックデバイスのペアリングで LE のキーも得られた場合、KikuLink は最初のストリームを開始する前に、LE Audio に対応しているかどうかを確認します。
+
+- KikuLink は LE で接続し、GATT サービスを読み取ります。PACS と ASCS を持つデバイスには LE Audio 側の情報を追加し、クラシック側と合わせて 1 台のデバイスとして保存します。
+- 結果は `device_codecs.json` に記録するので、確認はペアリングごとに 1 回だけです。確認に失敗した場合は、以降の接続でやり直します（合計で最大 3 回）。
+
+選んだコーデックが使えずに別のコーデックで配信しているとき、メーカーのアプリの設定が原因でそのコーデックが隠れていることがあります。Device ID またはメーカー独自のサービスから該当するメーカー（`vendor::APP_HINTS`）だとわかれば、その配信中、ホームに確認すべきアプリが表示されます。ほかの画面では、コーデックの警告マークにアプリの名前が表示されます。この案内はベンダーのプロトコルを使わないため、すべてのユーザーに表示されます。
 
 ### ペアリング（`link_keys`、`win-sys::bt_keys`） {#pairings-link_keys-win-sysbt_keys}
 
@@ -382,8 +566,8 @@ Windows Audio Session API（WASAPI）で、音声をリアルタイムに取り�
 - `pairing\` の鍵のファイル（リンクキー、LE のボンディング情報、コーディネートセット、Windows から引き継いだ LE のキー、置き換えた Windows のキー）は、DPAPI で Windows のユーザーごとに暗号化します（`win-sys::dpapi`）。
 - ほかのユーザーは読み取れません。ファイルを別の PC にコピーしても、その PC では読み取れません。
 - 以前のバージョンの平文のファイルは、読み込んだあと暗号化して書き直します。
-- 復号できないファイルは `<名前>.undecryptable` として残し、そのデバイスはペアリングし直します。
-- BTstack の LE の TLV は、KikuLink 自身が保持します（`btstack-sys` の `TlvStore`。内容は `btstack_tlv_windows` が書いていたものと同じ）。
+- 復号できないファイルは `<name>.undecryptable` として残し、そのデバイスはペアリングし直します。
+- BTstack の LE の TLV は、KikuLink 自身が保持します（`bt-store` の `TlvFile`。内容は `btstack_tlv_windows` が書いていたものと同じ）。
 - 復元のときに管理者権限のヘルパーが読む `keys_for_windows.json` は、平文のままです。ヘルパーが別の管理者アカウントで動くことがあるためです。このファイルはヘルパーの終了時に削除します。
 
 ### オーディオエンコーダー {#audio-encoders}
@@ -395,9 +579,9 @@ Windows Audio Session API（WASAPI）で、音声をリアルタイムに取り�
 | aptX Adaptive | aptx-adaptive（AKS-Logic/aptx-adaptive-linux の純 Rust のエンコーダー、MIT） | High 427 kbps、Low Latency 265 kbps（R2 のシンク: 270）。ABR で 364/318 に下がる（R2: 270/204） | 48 kHz ステレオ（選んだときは、96 kHz を通知する R2 のシンクへ High で 96 kHz: 646/340/255 kbps）、24 bit。メディアパケット 1 つにコーデックのパケット 1 つ、KikuLink 自身の RTP ヘッダー付き。High で ABR。自動では LHDC V5 と LDAC の次に選ぶ |
 | Opus | libopus 1.6.1 | 256 kbps（ステレオ。モノラルは半分） | Android の A2DP Opus: 48 kHz、20 ms フレーム（シンクが 10 ms だけならそれ）、メディアペイロードに収まる上限付きの制約付き VBR、1 パケットに 1 フレーム、1 バイトのメディアペイロードヘッダー、RTP ヘッダー |
 | SSC | ssc-enc（オープンソースの SSC エンコーダー。libopus 1.1 の CELT がベース） | 192 kbps（96 kHz: 584）。ABR で 128/88 に下がる（96 kHz: 291/152）。無制限フラグのないシンクへは最大 128 | Samsung Scalable / Seamless Codec: 44.1/48 kHz 16 bit、48 kHz 24 bit、96 kHz 24 bit、ステレオ。864 サンプルのフレームで、4 バイトのヘッダーがビットレートを示す。1 パケットに 1 フレーム（291 kbps と 152 kbps では 2 フレーム）、メディアペイロードヘッダーなし、RTP ヘッダー（タイムスタンプはパケット数を数える） |
-| aptX HD | libopenaptx | 576 kbps | 24 bit 入力、固定レート、RTP ヘッダー |
+| aptX HD | libopenaptx | 529/576 kbps | 24 bit 入力、固定レート、RTP ヘッダー |
 | aptX | libopenaptx | 352/384 kbps（44.1/48 kHz） | 16 bit ステレオ、RTP ヘッダーなし |
-| aptX LL | libopenaptx | 352 kbps | 約 32 ms の遅延、RTP ヘッダーなし、パケットは約 7.5 ms 以下 |
+| aptX LL | libopenaptx | 352/384 kbps | 約 32 ms の遅延、RTP ヘッダーなし、パケットは約 7.5 ms 以下 |
 | AAC | fdk-aac | 最大 256 kbps（シンクが通知するビットレート以下） | AAC-LC、LATM トランスポート |
 | SBC XQ | 同じ SBC エンコーダー | 約 385/505/552 kbps | デュアルチャネル、bitpool 47 / 43（44.1 / 48 kHz、High）。シンクの SBC がデュアルチャネルと 29 以上の bitpool を許すときだけ（bitpool は PipeWire と同じくシンクの最大で抑える）。SBC のストリームエンドポイント、メディアペイロードヘッダー、RTP ヘッダーを共用 |
 | SBC | Bluedroid エンコーダーの Rust 移植 | 最大約 345 kbps | A2DP の必須のベースライン。C 版とビット単位で一致（すべての設定でテスト） |
@@ -436,7 +620,7 @@ Windows Audio Session API（WASAPI）で、音声をリアルタイムに取り�
 
 #### エンコーダーのインターフェイス {#encoder-interface}
 
-- すべてのエンコーダーは `codec::Encoder` トレイトを実装しています。エンコーダーは、入力の PCM 形式と 1 回の呼び出しで使うフレーム数を示し、コーデックのフレームを返します。
+- すべてのエンコーダーは `codec::Encoder` トレイトを実装しています。エンコーダーは、入力の PCM 形式と 1 回の呼び出しで使うフレーム数を示し、コーデックのフレームを返します。コーデックを追加する手順は[開発者向けノート](../codec-dev)をご覧ください。
 - libopenaptx は、4 ステレオサンプル単位でパックされた 24 bit リトルエンディアン PCM を受け取ります。
   - aptX のラッパーが、16 bit または 32 bit のサンプルをこの形式に変換します。
   - モノラルの入力は、両チャネルに複製します。
@@ -508,21 +692,21 @@ AAC と SBC は、A2DP の仕様で定義された標準のコーデック ID �
 - SSRC = シンクの遅延モード（HQ 0x000000A3、LL 0x000000A1）
 - ペイロードは 16 ビット単位でバイトを入れ替えます。
 - HQ のパケットは 656 バイト（12 ms）、LL のパケットは 348 バイト（10 ms）です。
-- 自動選択では、クラシック aptX、Opus、AAC よりも優先し、LHDC V5 と LDAC の次に選びます（issue #86 の順番）。
 
 ## 設定とファイル {#settings-and-files}
 
-すべてのファイルは、設定フォルダー `%APPDATA%\KikuLink`（または環境変数 `KIKULINK_CONFIG_DIR` で指定したフォルダー）に保存します。
+すべてのファイルは設定フォルダーに保存します。場所は、Windows では `%APPDATA%\KikuLink`、Linux では `~/.config/kikulink`（または `$XDG_CONFIG_HOME/kikulink`）、macOS では `~/Library/Application Support/KikuLink` です。環境変数 `KIKULINK_CONFIG_DIR` で別のフォルダーを指定できます。
 
 | パス | 内容 |
 |:-----|:---------|
 | `settings.json` | アプリの設定。`schema_version` 付き。不明なキーも削除せずに残す |
 | `ui-state.json` | 起動をまたいで残すウィンドウの状態: **後で** で先送りした更新、**対応しているコーデックのみ表示** の選択、閉じたお知らせ |
 | `profiles.json` | プロファイル |
+| `eq_presets.json` | イコライザーの保存済みプリセット（全デバイス共通） |
 | `devices\devices.txt` | 既知のデバイス |
 | `devices\le_audio_devices.txt` | LE Audio: デバイス一覧の LE Audio の項目 |
 | `devices\le_audio_sets.txt` | LE Audio: 保存済みデバイスのコーディネートセット（メンバーのアドレスのみ。左右のイヤホンは 1 台のデバイスとして扱う） |
-| `devices\device_codecs.json` | クラシックの各デバイスが前回の接続で提示した内容（と、OPPO のイヤホンに Hi-Res を求めたかどうか） |
+| `devices\device_codecs.json` | クラシックの各デバイスが前回の接続で提示した内容（OPPO のイヤホンに Hi-Res を要求したか、LE Audio の確認を済ませたか、メーカーの設定を変えても現れなかったコーデックも記録する） |
 | `pairing\link_keys.txt` | リンクキー。v1 や 2.0.x でペアリングしたヘッドホンは、ペアリングし直さずに再接続する |
 | `pairing\le_audio_bonds.tlv`、`pairing\le_audio_csip.txt` | LE Audio: LE のボンディング情報（GATT サーバーが保持する CCC の値を含む）とコーディネートセット |
 | `pairing\windows_le_keys.txt`、`pairing\replaced_windows_keys.json` | Windows から引き継いだ LE のキー（スタックが取り込むまで）と、**元のドライバーに戻す** で置き換えた Windows のキー |
@@ -554,10 +738,9 @@ AAC と SBC は、A2DP の仕様で定義された標準のコーデック ID �
 - **Cargo** でプログラムをビルドします。CMake は不要です。
   - 各 `-sys` クレートが、`build.rs` で `extern/` の git サブモジュールにある C ライブラリを MSVC でコンパイルします。
   - CMake でビルドするのは、開発者向けツールの `tools/a2dp_decode` だけです。
-- **ウィンドウ**もほかの部分と同じく Rust で書かれているので、`kikulink.exe` は Cargo だけでビルドできます。
-- **TypeScript の型**（サードパーティのツール向け）: `cargo test -p ipc export_bindings` が Rust の型から IPC プロトコルの TypeScript の型を生成し、`app/src/crates/ipc/bindings` に出力します。
+- **TypeScript の型**（サードパーティのツール向け）: `cargo test -p ipc export_bindings` が Rust の型から IPC プロトコルの TypeScript の型を生成し、`crates/platform/ipc/bindings` に出力します。
 - **言語ファイル**（`app/lang/*.json`）: ウィンドウとコアのトレイメニューの両方で使います。
-- **リリース**: `installer/build-release.ps1` が、インストーラー（Inno Setup、`installer/KikuLink.iss`）、ポータブル zip、更新用のマニフェストを作成します。[ビルド](building)を参照してください。
+- **リリース**: `installer/build-release.ps1` が、インストーラー（Inno Setup、`installer/KikuLink.iss`）、ポータブル zip、シンボルの zip、更新用のマニフェストを作成します。macOS では、`packaging/macos/build-bundle.sh` がアプリバンドルと `.dmg` を作成します。[ビルド](building)を参照してください。
 
 ## 重要な注意事項 {#important-considerations}
 
@@ -565,9 +748,6 @@ AAC と SBC は、A2DP の仕様で定義された標準のコーデック ID �
   - Realtek のアダプターと、ブートローダーモードの Intel のアダプターは、起動時にファームウェアのアップロードが必要です。
   - 一部のアダプターは、ファームウェアによって出せるビットレートが制限されます。
   - Bluetooth 5.0 以上の USB アダプターは、一般に LDAC で安定して動作します。
-- **ペアリング**: KikuLink は SSP Just Works と General Bonding を使います。リンクキーはローカルのファイルに保存するか、そのアダプターについて Windows の Bluetooth から取り込みます。
 - **2 つ目のアダプターを推奨**: Windows には内蔵の Bluetooth を残し、KikuLink には専用の USB アダプターを使います。
 - **自動のコーデック選択の優先順位**（音質順、issue #86）: LHDC V5 > LDAC > aptX Adaptive > Opus > aptX HD > aptX > aptX LL > AAC > SBC XQ > SBC。
   - FastStream、Opus 05、SSC は、選んだときだけ使います。
-  - 選んだコーデックをデバイスがもう提示しない場合は、デバイスごとの順番で、デバイスが提示する最初のコーデックにフォールバックします。
-  - デバイスが提示していないのにカードで選んだコーデックは、そのまま要求します（`codec_forced`、フォールバックなし）。

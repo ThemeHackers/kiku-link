@@ -7,7 +7,7 @@ nav_order: 2.5
 # Upgrading from Earlier Versions
 {: .no_toc }
 
-What changes when you upgrade from an older version, and how earlier versions behaved. New users can skip this page.
+New users can skip this page.
 
 ## Table of contents
 {: .no_toc .text-delta }
@@ -23,7 +23,6 @@ Run the installer over v1. Profiles, headphone pairings and firmware files carry
 
 - The installer's **Ready** page lists the earlier versions it will uninstall first (v1, or any 2.0.x).
 - If v1 is running, the installer asks you to close it.
-- The installer uninstalls v1 but keeps the settings folder.
 - An adapter that already has WinUSB (from Zadig) keeps it.
 - If **Start with Windows** was on, Windows now starts the new version.
 - On first start, v2 copies the v1 settings to `%APPDATA%\KikuLink\backup\v1\` before reading them.
@@ -114,9 +113,9 @@ v2 reads the link keys that v1 saved, so headphones paired with v1 reconnect wit
 - **ASUS BT400**: reported on v1 (1.0.12–1.0.17) under Windows 10 22H2.
 - **"MA530" adapter**: reported on v1.0.9. **UGREEN Bluetooth 5.4 and 6.0 dongles**: reported on 2.0.1.
 - **Grado GW100x**: 1.0.9 had no aptX Adaptive encoder and sent classic aptX.
-- **LHDC V5**: first confirmed at 1000 kbps / 192 kHz on v1.1.1-beta.1 (upstream #50). v2 uses the same encoder.
-- **aptX Adaptive**: first confirmed on an EarFun Air Pro 4+ at 48 kHz on 2.0.2-beta.6 (upstream #86).
-- **OPPO Enco Free4**: the one-time Hi-Res request in 2.0.2-beta.18 is not yet confirmed on these earbuds.
+- **LHDC V5**: first confirmed at 1000 kbps / 192 kHz on v1.1.1-beta.1 ([#50](https://github.com/ThemeHackers/kiku-link/issues/50)). v2 uses the same encoder.
+- **aptX Adaptive**: first confirmed on an EarFun Air Pro 4+ at 48 kHz on 2.0.2-beta.6 ([#86](https://github.com/ThemeHackers/kiku-link/issues/86)).
+- **OPPO Enco Free4**: the Hi-Res request was first confirmed on 2.0.2-beta.17 (LHDC V5 at 1000 kbps / 192 kHz). Since 2.0.2-beta.18, KikuLink sends it only once instead of on every connection.
 - **Huawei FreeBuds Pro 4**: offered only SBC and AAC on 1.0.16. Later versions switch them to "sound quality first" mode when LDAC is chosen.
 - **Huawei FreeBuds Neo**: offered only SBC and AAC on 2.0.1. LDAC has worked since 2.0.2-beta.13.
 - **EDIFIER W820NB**: LDAC failed on 1.0.16. A fix shipped in 1.0.17 but is not confirmed yet.
@@ -134,8 +133,6 @@ All are fixed in the current release:
 - Before 2.0.2, Disconnect kept the link, so the headphones could not connect to a phone.
 
 ### What the reports turned out to be {#reports}
-
-Every wireless-related report so far, grouped by its eventual cause.
 
 | Cause | Reports | Examples |
 |:--|:--|:--|

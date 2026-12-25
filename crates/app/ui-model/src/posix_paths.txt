@@ -1,0 +1,164 @@
+# Linux and macOS paths in the two maskers: diag.rs in the core and format.rs here.
+# What counts as a path is the same in session-host's redact.rs.
+# "< " a text and "> " what it becomes, or "= " a text that stays as it is.
+
+# From the app's own folder on
+< settings folder: /home/taro/.config/kikulink
+> settings folder: <path>/kikulink
+< /home/taro/.config/kikulink/logs/x.log
+> <path>/kikulink/logs/x.log
+< /Users/taro/Library/Application Support/KikuLink/logs/x.log
+> <path>/KikuLink/logs/x.log
+< /home/Taro Yamada/My Files/KikuLink/logs/x.log
+> <path>/KikuLink/logs/x.log
+< /root/.config/kikulink
+> <path>/kikulink
+< /run/user/1000/kikulink/agent.sock
+> <path>/kikulink/agent.sock
+< /mnt/c/Users/taro/AppData/Roaming/KikuLink/x.log
+> <path>/KikuLink/x.log
+< ~/.config/kikulink/settings.json
+> <path>/kikulink/settings.json
+< HCI capture running: /srv/x/KikuLink/hci.pklg (3.0 MB)
+> HCI capture running: <path>/KikuLink/hci.pklg (3.0 MB)
+
+< ~taro/.config/kikulink/settings.json
+> <path>/kikulink/settings.json
+
+# Without it: the last part only
+< /home/taro/x.txt
+> <path>/x.txt
+< /home/山田太郎/音楽/x.wav
+> <path>/x.wav
+< /var/home/taro/x
+> <path>/x
+< /home//taro//x
+> <path>//x
+< starting: pid 1, /opt/tools/bin/kikulink-core
+> starting: pid 1, <path>/kikulink-core
+< /Applications/KikuLink.app/Contents/MacOS/kikulink-ui
+> <path>/kikulink-ui
+< /home/taro/music/
+> <path>/music/
+< ~/x.wav
+> <path>/x.wav
+< ~taro/x.wav
+> <path>/x.wav
+< cannot open '~taro.yamada/music/a b.wav' (~5 ms)
+> cannot open '<path>/a b.wav' (~5 ms)
+< HOME=~_taro-1/; ~山田/x.wav
+> HOME=<path>/; <path>/x.wav
+< moved ~taro/a to ~hanako/b
+> moved <path>/a to <path>/b
+< /data/taro/x.wav
+> <path>/x.wav
+< /run/user/1000/gvfs/smb-share:server=nas,share=taro/x.wav
+> <path>/x.wav
+
+# The last part is a user's or a disk's name, or a user's number
+< /home/taro
+> <path>/xxxx
+< /Users/taro/
+> <path>/xxxx/
+< /media/taro
+> <path>/xxxx
+< /media/taro/USB DISK/x.wav
+> <path>/x.wav
+< /run/media/taro
+> <path>/xxxx
+< /run/user/1000
+> <path>/xxxx
+< /Volumes/Taro's Disk
+> <path>/xxxxxxxxxxx
+< /Volumes/Taro's Disk/a b/x.wav
+> <path>/x.wav
+< /private/var/folders/x1/abc123
+> <path>/xxxxxx
+< /private/var/folders/x1/abc123/T/bc-1.tmp
+> <path>/bc-1.tmp
+< /var/folders/x1/abc123/T/
+> <path>/T/
+
+# Quotes, brackets, JSON, punctuation, URLs of files
+< {"path":"/home/taro/.config/kikulink/x.log","n":1}
+> {"path":"<path>/kikulink/x.log","n":1}
+< "{\"path\":\"/home/taro/x.log\"}"
+> "{\"path\":\"<path>/x.log\"}"
+< "first\n/home/taro/x.log"
+> "first\n<path>/x.log"
+< {"path":"/home/taro"}
+> {"path":"<path>/xxxx"}
+< Using firmware '/home/taro/.config/kikulink/firmware/a_fw' and config '/home/taro/.config/kikulink/firmware/a_config'
+> Using firmware '<path>/kikulink/firmware/a_fw' and config '<path>/kikulink/firmware/a_config'
+< cannot write (/home/taro/x.log): denied, [/tmp/a/b]
+> cannot write (<path>/x.log): denied, [<path>/b]
+< moved /home/taro/a to /tmp/taro/b
+> moved <path>/a to <path>/b
+< /home/taro/x.log: No such file (os error 2)
+> <path>/x.log: No such file (os error 2)
+< HOME=/home/taro/x; PATH=/usr/bin:/home/taro/bin
+> HOME=<path>/x; PATH=<path>/bin:<path>/bin
+< dump:/home/taro/x
+> dump:<path>/x
+< 保存先/home/taro/x
+> 保存先<path>/x
+< file:///home/taro/x.txt
+> file://<path>/x.txt
+
+< 保存先: /home/山田/音楽/曲 1.wav
+> 保存先: <path>/曲 1.wav
+< {\"path\":\"/home/taro/x.txt\"}
+> {\"path\":\"<path>/x.txt\"}
+< /home/taro/x.txt\nnext
+> <path>/x.txt\nnext
+< unix:path=/run/user/1000/bus
+> unix:path=<path>/bus
+< settings folder /home/taro/.config/KikuLink renamed to /home/taro/.config/kikulink
+> settings folder <path>/KikuLink renamed to <path>/kikulink
+< saved 3 device(s) to /home/taro/.config/kikulink: Ok(())
+> saved 3 device(s) to <path>/kikulink: Ok(())
+< at /home/taro/.cargo/registry/src/a/b.rs:12:5
+> at <path>/b.rs:12:5
+< /home/taro and /home/hanako
+> <path>/xxxxxxxx <path>/xxxxxx
+
+# What follows a path stays
+< ~taro/x.log ~3/4 done, ~48 kHz
+> <path>/x.log ~3/4 done, ~48 kHz
+< /tmp/taro/x.wav at 48 pkt/s
+> <path>/x.wav at 48 pkt/s
+< /home/taro/x.log and/or 3/4
+> <path>/x.log and/or 3/4
+< /usr/bin/tool 3/4 at 990 kbit/s (12.5 /s)
+> <path>/tool 3/4 at 990 kbit/s (12.5 /s)
+< /usr/bin/tool on 2026/12/23, L2CAP
+> <path>/tool on 2026/12/23, L2CAP
+
+# Not paths
+= https://example.com/a/b, http://127.0.0.1:8080/home and https://example.com/tmp/x
+= audio/x-sbc, L2CAP/AVDTP, A2DP/AVRCP, TCP/IP and/or USB
+= 3/4, 48000/2, 1/6 voice links, 2026/12/23, ~3/4, /1/2
+= 990 kbit/s, 84 pkt/s, 5 ms/frame, 87.5 /s, 3 /s, 3/4
+= ~5 ms, ~48 kHz, ~44.1/48 kHz, ~990 kbit/s, ~kbit/s, ~3/4, ~10 ms/frame, ~taro, a~taro/x, x.txt~, HEAD~1/x
+= kikulink-setup.exe /UPDATE /SILENT /NORESTART
+= mklink /J, taskkill /PID 12 /F
+= src/host/media/smtc.rs, target/tmp/x, ./usr/x, ../var/x, a/b/c
+= 0000110b-0000-1000-8000-00805f9b34fb, handle 0x0041/0x0042
+= USB\VID_8087&PID_0026\5&2C7B4E3&0&14
+= HKLM\SYSTEM\CurrentControlSet\Services\BTHUSB
+= #/adapter/afh, <address>/random, </a>, //x/y, / a / b, /, ~, ~/
+= /home, /tmp, /x
+= /home/
+= /users/xxxx/x.txt
+= /rustc/0123456789abcdef/library/std\src\backtrace.rs:331
+= /rustc/0123456789abcdef/library/std/src/backtrace.rs:331
+= host/media/smtc.rs, tools/linux_sink/kikulink_sink.py, logs/2026-10-27/core.log
+= link quality 255/255, AFH 40/79 in use, volume 64/127 (128/255), (%d/%d)..., bitpool %u/%u
+= %u / %u packets, 12 / 16 / 22 kHz, RTN 2 / 2, rx 60 / tx 60 bytes, 2 dropped / 0 repeated
+= %.1f /s, %.0f bytes, 0.12/s lately, SDUs/s, (80 kbps/ch), (kbit/s), ms/min, (%s/s), Frames/packet | Packets/s
+= 44.1/48 kHz; mono/joint_stereo; blocks 4/8/12/16; subbands 4/8; snr/loudness; EDR 2/3 Mbps
+= Connect (ACL / AVDTP signaling), no TMAS / GMAS, TMAP/GMAP, FL/FR +1.0 ms, RL/RR, L/R correlation
+= (FF/01/01), class E0/01/01, 0x0000012D/0x00AA, kikulink-ui/2.0.2, n/a, I/O: 2 I/O thread(s)
+= application/vnd.github+json, application/octet-stream, https://git.kernel.org/pub/scm/x
+= USB/VID_0001&PID_0002/1, <!-- /in-app -->
+= パケット/秒, （%s/秒）, 低频/高频分界, 麦克风静音/取消静音, Л/П, 저음/고음, пакетов/с

@@ -9,6 +9,7 @@ use core::cell::UnsafeCell;
 use core::ptr::null_mut;
 use core::sync::atomic::{AtomicU32, Ordering};
 
+use driver_logic::table::{Claims, MAX_INTERFACES};
 use driver_proto::MAX_ISOCH_STREAMS;
 use wdk_sys::{WDFDEVICE, WDFFILEOBJECT, WDFOBJECT, WDFREQUEST, call_unsafe_wdf_function_binding};
 
@@ -18,20 +19,14 @@ use crate::wdf::{self, context};
 
 /// Behind the device's spin lock (see `device::Guard::with_file`)
 pub struct FileState {
-    /// Bit per interface table index: interfaces this handle claimed
-    pub claimed: u32,
+    /// Interfaces this handle claimed
+    pub claimed: Claims,
     /// Cleanup started: requests still queued for this handle are cancelled
     pub closed: bool,
     /// Registered streams (WDF objects with a `StreamContext`; null = free)
     pub streams: [WDFOBJECT; MAX_ISOCH_STREAMS as usize],
     /// The last stream number handed out
     pub last_stream: u32,
-}
-
-impl FileState {
-    pub fn claims(&self, index: usize) -> bool {
-        index < 32 && self.claimed & (1 << index) != 0
-    }
 }
 
 pub struct FileContext {
@@ -65,7 +60,7 @@ pub unsafe extern "C" fn evt_file_create(device: WDFDEVICE, request: WDFREQUEST,
     let ctx = unsafe { DeviceContext::of(device) };
     let fctx = unsafe { FileContext::of(file) };
 
-    if ctx.is_gone() || ctx.info().is_none() {
+    if ctx.power.is_gone() || ctx.info().is_none() {
         wdf::complete(request, status::DEVICE_NOT_CONNECTED, 0);
         return;
     }
@@ -83,18 +78,19 @@ pub unsafe extern "C" fn evt_file_create(device: WDFDEVICE, request: WDFREQUEST,
         wdf::complete(request, status::ACCESS_DENIED, 0);
         return;
     }
-    fctx.generation.store(ctx.generation.load(Ordering::Acquire), Ordering::Release);
+    fctx.generation.store(ctx.power.generation(), Ordering::Release);
     {
         let mut g = ctx.lock();
         let (state, fstate) = g.with_file(fctx);
         state.open_file = file;
         *fstate = FileState {
-            claimed: 0,
+            claimed: Claims::default(),
             closed: false,
             streams: [null_mut(); MAX_ISOCH_STREAMS as usize],
             last_stream: 0,
         };
     }
+    ctx.stats.opened();
     wdf::complete(request, status::SUCCESS, 0);
 }
 
@@ -122,16 +118,16 @@ pub unsafe extern "C" fn evt_file_cleanup(file: WDFFILEOBJECT) {
     // Streams first: they hold slots on the interfaces' pipes
     crate::isoch::end_file_streams(ctx, fctx, None);
 
-    let current = fctx.generation.load(Ordering::Acquire) == ctx.generation.load(Ordering::Acquire);
-    if !current || ctx.is_gone() {
+    let current = ctx.power.is_current(fctx.generation.load(Ordering::Acquire));
+    if !current || ctx.power.is_gone() {
         // The handle died at a power change (the interface table is the new
         // start's, nothing this handle did survives in it), or the adapter
         // is leaving: its pipes are stopped already
         return;
     }
-    let count = ctx.lock().state().interface_count;
-    for index in 0..count.min(32) {
-        if claimed & (1 << index) != 0 {
+    let count = ctx.lock().state().table.interface_count;
+    for index in 0..count.min(MAX_INTERFACES) {
+        if claimed.has(index) {
             crate::ioctl::reset_interface(ctx, index);
         }
     }

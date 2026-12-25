@@ -16,7 +16,7 @@ nav_order: 4
 
 ---
 
-## Überblick
+## Überblick {#overview}
 
 KikuLink bringt hochwertige Bluetooth-Codecs auf Windows, ohne einen Kerneltreiber zu benötigen.
 
@@ -24,11 +24,11 @@ KikuLink bringt hochwertige Bluetooth-Codecs auf Windows, ohne einen Kerneltreib
 - **Bluetooth-Stack von Windows**: unterstützt für A2DP nur SBC, klassisches aptX und AAC (nur unter Windows 11). KikuLink ergänzt die übrigen Codecs.
 - **Transport**: **BTstack + WinUSB**. Alles läuft im Benutzermodus, daher ist keine Treibersignatur nötig.
   - Ein eigener KikuLink-Treiber für Adapter entsteht als experimentelle Option im Entwicklermodus. Mehr dazu in der [Entwicklernotiz](../driver-method-dev).
-- **Sprache**: KikuLink 2.0 ist in Rust geschrieben.
+- **Sprache**: KikuLink ist seit Version 2.0 in Rust geschrieben.
   - Die C-Bibliotheken, die sich nicht ersetzen lassen (BTstack und die Codec-Encoder), werden aus dem Quellcode kompiliert und über kleine FFI-Crates aufgerufen.
   - Alles andere ist Rust, auch der SBC-Encoder.
 
-## Prozesse
+## Prozesse {#processes}
 
 KikuLink läuft als bis zu drei Programme:
 
@@ -44,6 +44,9 @@ config:
   flowchart:
     wrappingWidth: 480
     rankSpacing: 30
+    subGraphTitleMargin:
+      top: 4
+      bottom: 16
 ---
 flowchart TB
     ui["kikulink.exe:<br>Fenster und Flyout<br>im Infobereich<br>(GPUI)"]
@@ -51,19 +54,21 @@ flowchart TB
     subgraph core["kikulink-core.exe"]
         ctl["Menü im Infobereich /<br>IPC-Server / CLI (--cli)"] --> svc["Kerndienst:<br>Verbindungszustandsautomat,<br>Codec-Auswahl, Profile,<br>Neuverbindung"]
         svc --> cap["WASAPI-Aufnahme"]
-        cap -- PCM --> enc["Encoder-Pipeline:<br>LDAC / aptX-Familie / LHDC V5 /<br>Opus / AAC / SBC"]
-        enc --> bt["BTstack:<br>HCI / L2CAP / AVDTP /<br>A2DP / AVRCP"]
+        cap -- PCM --> enc["Encoder-Pipeline"]
+        enc --> bt["BTstack"]
     end
     ui <-->|"Named Pipe pro Benutzer"| ctl
     src --> cap
     bt -->|"WinUSB (nusb)"| usb["USB-Bluetooth-Adapter<br>(WinUSB-Treiber)"]
     usb -. Bluetooth .-> hp["Kopfhörer / Lautsprecher"]
-    usb -.-|SetupAPI| drv["kikulink-driver.exe<br>(mit Administratorrechten):<br>WinUSB zuweisen / wiederherstellen,<br>Link Keys von Windows lesen"]
+    svc -->|UAC| drv["kikulink-driver.exe<br>(mit Administratorrechten):<br>WinUSB zuweisen / wiederherstellen,<br>Link Keys von Windows lesen"]
+    drv -->|SetupAPI| usb
 ```
 
 - **Der Kern ist kein Windows-Dienst.**
   - Der Kern ist ein gewöhnlicher Prozess des angemeldeten Benutzers, weil der WASAPI-Loopback den Ton aus der Sitzung dieses Benutzers aufnimmt.
   - Ein Mutex pro Sitzung lässt nur eine Instanz zu. Ein erneuter Start des Kerns öffnet das Fenster.
+  - Eine Ausnahme ist der [KikuLink-Dienst](integration#the-service-pipe), ein Prototyp im Entwicklermodus für Bluetooth-Tastaturen und -Mäuse auf dem Anmeldebildschirm. Dann führt der Dienst den Kern aus, und ein Sitzungsagent in der Sitzung des Benutzers übernimmt Aufnahme und Wiedergabe.
 - **Der Infobereich gehört zum Kern.**
   - Das Rechtsklickmenü des Symbols (Öffnen, die ersten 10 Geräte, Trennen, Beenden) öffnet sich sofort, ohne das Fenster zu starten.
   - Ein Linksklick öffnet das Flyout oder das Hauptfenster, je nach Einstellungen.
@@ -71,9 +76,15 @@ flowchart TB
   - Das Fenster erhält einen Snapshot des Kernzustands und danach jede Änderung.
   - Wird das Fenster geschlossen oder stürzt es ab, läuft der Ton weiter.
   - Beim Schließen wird das Fenster nur ausgeblendet, daher öffnet es sich über den Infobereich sofort wieder.
+- **Unter Linux und macOS ist einiges anders als unter Windows.**
+  - Unter Linux gibt es noch kein Fenster und kein Symbol im Infobereich.
+  - Unter macOS hat das Fenster ein Symbol in der Menüleiste statt im Infobereich. Wird KikuLink dort beendet, endet auch der Kern.
+  - `kikulink-core` ohne `--cli` läuft dauerhaft, und andere Programme steuern den Kern über seinen Socket.
+  - Nur ein Kern kann den Socket belegen. Wird ein zweiter Kern gestartet, meldet er, dass KikuLink bereits läuft.
+  - `kikulink-core --quit`, Strg+C und `SIGTERM` stoppen den Stream, geben den Adapter frei und entfernen den Socket.
 - **Die Befehlszeile verwendet denselben Kern.** `kikulink-core.exe --cli` führt den Kern ohne Infobereich und IPC aus. Der Emulatortest läuft auf diese Weise.
 
-## Transport: BTstack + WinUSB
+## Transport: BTstack + WinUSB {#transport-btstack--winusb}
 
 KikuLink umgeht den Bluetooth-Stack von Windows vollständig und kommuniziert direkt mit einem USB-Bluetooth-Adapter.
 
@@ -88,17 +99,12 @@ KikuLink umgeht den Bluetooth-Stack von Windows vollständig und kommuniziert di
 
 **Nachteile**:
 - Erfordert einen eigenen USB-Bluetooth-Adapter (getrennt vom integrierten Bluetooth von Windows)
-- Solange der Adapter WinUSB verwendet, kann das Windows-Bluetooth ihn nicht nutzen
+- Solange der Adapter WinUSB verwendet, kann das Windows-Bluetooth ihn nicht nutzen, außer über die [gemeinsame Nutzung mit Windows](../shared-radio-dev) (experimentell, Entwicklermodus)
 - Der USB-Adapter findet Geräte per Suche (GAP Inquiry), oder der Benutzer gibt die Adresse eines Geräts von Hand ein
 
 **Funktionsweise**:
 1. Der Benutzer weist einem USB-Bluetooth-Adapter WinUSB zu, in der App (**Adapter > Durch WinUSB-Treiber ersetzen**, siehe [Treiberzuweisung](#driver-assignment)) oder mit Zadig
 2. Das Crate `hci-transport` öffnet den Adapter über WinUSB mit `nusb` und verbindet ihn als HCI-Transport mit BTstack
-3. BTstack sendet HCI-Befehle, um den Bluetooth-Controller zu initialisieren
-4. Bei Realtek-, Intel- und Broadcom-Adaptern lädt KikuLink bei Bedarf Firmware hoch
-5. BTstack baut eine ACL-Verbindung auf und öffnet L2CAP-Kanäle (PSM 0x0019)
-6. Die AVDTP-Signalisierung ermittelt die SEPs der Gegenseite und handelt die Codecs aus
-7. Das kodierte Audio wird als AVDTP-Medienpakete über L2CAP gesendet
 
 ```mermaid
 sequenceDiagram
@@ -106,7 +112,7 @@ sequenceDiagram
     participant Ad as USB-Adapter
     participant Sink as Kopfhörer
     App->>Ad: Öffnen über WinUSB,<br>HCI Reset / Init
-    opt Realtek, Intel, Broadcom
+    opt Adapter benötigt Firmware
         App->>Ad: Firmware-Upload
     end
     App->>Sink: ACL-Verbindung
@@ -120,7 +126,7 @@ sequenceDiagram
     end
 ```
 
-### Wiederherstellungsschritte für USB
+### Wiederherstellungsschritte für USB {#usb-recovery-steps}
 
 Der USB-Transport übernimmt die Wiederherstellungsschritte, die echte Adapter schon in v1 brauchten. So findet die nächste Sitzung einen Controller im Ruhezustand vor:
 
@@ -129,40 +135,155 @@ Der USB-Transport übernimmt die Wiederherstellungsschritte, die echte Adapter s
 - Versieht HCI-Befehle mit einer Zeitüberschreitung
 - Sendet beim Schließen des Adapters HCI Reset, außer an einen Controller, der noch in seinem Bootloader ist
 
-## Crate-Struktur
+### KikuLinks eigener Stack über USB {#kikulinks-own-stack-on-usb}
 
-Der Code ist ein Cargo-Workspace (`Cargo.toml` im Wurzelverzeichnis des Repositorys) in fünf Schichten.
+KikuLinks eigener Stack (`bt-stack-host`) nutzt denselben USB-Transport. Außerhalb von Windows gibt es nur diesen Stack. Unter Windows wählt die Umgebungsvariable `KIKULINK_STACK=rust` diesen Stack für die Entwicklung aus.
 
-- Jede Schicht hängt nur von den Schichten unter ihr ab.
-- **Bibliotheken**: `app/src/crates/`.
-- **Programme**: `app/src/core`, `app/src/ui` und `app/src/driver`.
-- Das übernommene Crate `aptx-adaptive` ist eine Pfadabhängigkeit von `codec` und gehört nicht zum Workspace.
-- Nur die `*-sys`-Crates und `win-sys` dürfen `unsafe`-Code enthalten. Alle anderen Crates haben `#![forbid(unsafe_code)]`.
+- **Linux**: Der Transport übernimmt den Adapter über usbfs vom Bluetooth-Treiber des Kernels und gibt den Adapter beim Schließen an diesen Treiber zurück. Das Headset-Mikrofon nutzt isochrone Übertragungen. Die in KikuLink enthaltene Kopie von `nusb` ergänzt die Unterstützung dafür.
+- **Firmware**: `bt-stack` führt die Chip-Loader aus `bt-chips` aus, bevor es den Controller einrichtet. `realtek_common` deckt die meisten Realtek-Chips ab (RTL8761B und andere). Realtek-Chips ohne Loader lehnt `bt-stack` ab.
+- **Paketreihenfolge**: Ereignisse und ACL-Daten kommen über verschiedene USB-Endpunkte an und können sich daher überholen. `bt-engine` hält die Daten einer neuen Verbindung zurück, bis das Ereignis eintrifft, das die Verbindung ankündigt.
+- **LE Audio**: `bt-stack-host` gibt auch LE Audio, Auracast-Übertragungen und den Ton für Hörgeräte (ASHA) aus. Dieser Teil lief bisher nur mit dem Emulator. `bt-engine` erkennt empfangene ISO-Daten auf der Bulk-Pipe am Handle ihres Streams.
 
-| Schicht | Crate | Aufgabe |
-|:--------|:------|:--------|
-| 1. FFI | `btstack-sys` | Baut BTstack mit `cc` (MSVC), handgeschriebene FFI-Deklarationen und sichere Wrapper, `btstack_config.h`. BTstack darf nur auf dem Thread seiner Run Loop aufgerufen werden. Das `!Send`-Token `Stack` stellt das sicher |
-| 1. FFI | `ldac-sys`, `openaptx-sys`, `fdkaac-sys`, `lhdcv5-sys`, `opus-sys`, `lc3-sys` | Bauen die C-Encoder und stellen sie bereit. Ein Crate pro Bibliothek, damit die Lizenzen getrennt bleiben |
-| 1. FFI | `win-sys` | Win32-APIs ohne Rust-Bibliothek: MMCSS, das Standard-Audiogerät (IPolicyConfig), die WLAN-API (AFH), Energiebenachrichtigungen, der Run-Schlüssel, Medientasten, die DACL der Pipe, Rechteerhöhung, die WinUSB-Treiberzuweisung (SetupAPI) und das Windows-Bluetooth (seine Funkmodule, gekoppelten Geräte und Link Keys) |
-| 2. Bausteine | `hci-transport` | HCI über USB („H2“) mit `nusb` und H4 über TCP zu einem virtuellen Controller (`tools/emu`) |
-| 2. Bausteine | `aptx-adaptive` | Der aptX-Adaptive-Encoder in Rust (übernommen aus AKS-Logic/aptx-adaptive-linux, MIT) |
-| 2. Bausteine | `codec` | Der Trait `Encoder`, der SBC-Encoder (Rust-Portierung des Encoders aus Bluedroid), sichere Wrapper der C-Encoder, Auswertung der Codec Information und die Codec-Wahl |
-| 2. Bausteine | `audio-capture` | WASAPI-Aufnahme (Crate `wasapi`): System-Loopback, virtuelles Gerät, eine Anwendung (Prozess-Loopback); Geräte- und App-Listen, Testton, Lautstärke pro App (Lautstärkemixer) |
-| 2. Bausteine | `pcm-link` | PCM zwischen zwei Prozessen: ein sperrfreier Ringpuffer im gemeinsamen Speicher und ein Weck-Event |
-| 2. Bausteine | `voice-link` | Der Ton des Headset-Mikrofons (Entwicklermodus): Mono-PCM an das gewählte Ausgabegerät (WASAPI), die heruntergemischte Aufnahme für die Gegenrichtung und die Sprachcodecs CVSD / mSBC / LC3-SWB über SCO-Nutzdaten |
-| 2. Bausteine | `le-audio` | LE Audio: die Logik ohne BTstack oder Windows (Assigned Numbers, LTV, PDUs von PACS / ASCS, Presets, die Modelle für CSIP / VCP / MCP / CCP) |
-| 3. Engine | `session-host` | Führt die sitzungsgebundenen Aufgaben (Gerätelisten, Aufnahme, Wiedergabe) hinter einer Fassade aus, `SessionHost`: entweder im Prozess des Kerns oder im Sitzungsagenten (`--session-agent`) über eine Named Pipe |
-| 3. Engine | `bt-host` | Führt BTstack auf einem eigenen Thread aus, gesteuert durch Befehle und typisierte Ereignisse: GAP, A2DP Source, AVRCP, SDP, RFCOMM-Kanäle für das Passthrough (`rfcomm.*`), Link Keys, die SDP-Dienste eines Geräts, AFH, Laden der Firmware und Chip-Loader (`bringup`), die Chip-Abfrage und Chip-Skripte, HCI-Aufzeichnung (`.pklg`), LE Audio (`le/`) |
-| 3. Engine | `pipeline` | PCM-Ringpuffer, Formatumwandlung, Downmix, Kodierung, Mediennutzdaten, Taktung, ABR |
-| 4. Kern | `kikulink-core` (Verzeichnis `core`) | Der Zustandsautomat, Neuverbindungen, Energiesparmodus / Fortsetzen, Profile, Einstellungen und die Migration von v1, Lautstärke-Sync, die Stummschaltung der Ausgabe, Updateprüfung, Download der Realtek-Firmware, der Client für den Empfängertest, Statistik, Herstellerprotokolle (`vendor/`) |
-| 4. Kern | `ipc` | Die Protokolltypen, die Kern und Fenster gemeinsam nutzen (serde; TypeScript-Typen mit `ts-rs` generiert), und die Rahmung auf der Pipe |
-| 4. Kern | `ui-model` | Die Logik des Fensters ohne das Fenster: der Zustand des Kerns aus Sicht des Fensters, Übersetzungen, Formatierung und die Regeln der Seiten. Ein einfaches `cargo test` deckt alles davon ab |
-| 4. Kern | `ui-host` | Die Aufgaben des Fensterprozesses ohne Oberfläche: die Verbindung zum Kern, In-App-Updates (Signaturen mit `minisign-verify` geprüft), das Dienst-Add-on, die Einzelinstanz-Prüfung und das Protokoll |
-| 5. Programme | `kikulink-core-exe` (`app/src/core`) | `kikulink-core.exe`: Kern, Infobereich (`tray-icon` auf einer `tao`-Ereignisschleife), IPC-Server, `--cli` |
-| 5. Programme | `kikulink-ui` (`app/src/ui`) | `kikulink.exe`: die Seiten, Steuerelemente und das Design, gebaut auf GPUI (`gpui-kit`), sowie das Fenster des Flyouts im Infobereich |
-| 5. Programme | `kikulink-driver` (`app/src/driver`) | `kikulink-driver.exe`: das Hilfsprogramm mit Administratorrechten |
+### KikuLinks eigener Stack über den Bluetooth-Treiber des Kernels (Linux) {#kikulinks-own-stack-over-the-kernels-bluetooth-driver-linux}
 
-## Audiopfad und Threads
+Auf diesem Weg behält der Bluetooth-Treiber des Kernels den Adapter und lädt dessen Firmware. KikuLink tauscht HCI-Pakete mit dem Controller über einen rohen HCI-Socket im User-Channel-Modus aus. In diesem Modus nutzt ein einziges Programm den Controller exklusiv.
+
+- **Hilfsprogramm**: Das Öffnen des Kanals erfordert `CAP_NET_ADMIN`. Nur `kikulink-hci-open` hat diese Capability. Der Kern startet das Hilfsprogramm mit einem Ende eines Socket-Paars als Standardeingabe. Das Hilfsprogramm schaltet den Controller aus, öffnet den Kanal, legt die Capability ab, übergibt den Socket an den Kern und beendet sich. `hci-open-proto` definiert die Argumente des Hilfsprogramms und seine Antworten an den Kern.
+- **Firmware**: `bt-stack` überspringt die Chip-Loader, daher funktionieren auch Realtek-Chips.
+- **Pakete**: Jeder Lese- und Schreibvorgang überträgt genau ein ganzes Paket. Der Socket lehnt ACL-Pakete mit mehr als 1023 Byte Daten ab, daher hält `bt-engine` die Pakete innerhalb dieser Grenze.
+- **Nicht unterstützt**: Sprachverbindungen. Der Kernel nimmt die Pakete an, sendet sie aber nicht an den Adapter.
+- **Rückgabe**: Wenn der Socket geschlossen wird, auch nach einem Absturz, gibt der Kernel den Controller ausgeschaltet an das System zurück. Beim normalen Beenden setzt KikuLink den Controller vorher zurück. Nach einem Absturz bleiben verbundene Kopfhörer verbunden, bis der Controller wieder eingeschaltet wird.
+
+`tools/emu/hci_socket_test.py` testet diesen Weg mit einem virtuellen USB-Adapter im Kernel. `tools/emu/usb_voice_test.py` testet mit demselben virtuellen Adapter Sprachverbindungen über usbfs.
+
+### Wahl zwischen den beiden Wegen (Linux) {#choosing-between-the-two-paths-linux}
+
+`adapter_way` in `kikulink-core` führt jeden physischen Adapter einmal auf und entscheidet, wie KikuLink ihn öffnet. Einen Controller des Kernels ordnet das Modul anhand der Instanz-ID dem zugehörigen USB-Gerät zu. Ein eingebauter Controller, der nicht über USB angebunden ist, funktioniert nur mit dem Treiber des Kernels.
+
+- **Automatisch**: KikuLink öffnet den Adapter direkt, wenn der Zugriff auf das USB-Gerät erlaubt ist und der Chip keine Firmware braucht. Braucht der Chip Firmware, verwendet KikuLink den Treiber des Kernels, der sie bereits geladen hat. Die eigenen Loader von KikuLink wurden noch nicht mit echter Hardware getestet. Funktioniert nur ein Weg, verwendet KikuLink diesen.
+- **Erzwungen**: Die Einstellung `adapter_way` (`direct` oder `system`) oder die Option `--adapter-way` legt einen Weg fest. `--hci-socket hci0` überspringt diese Wahl und öffnet den angegebenen Controller über den Treiber des Kernels.
+- **Kein Weg funktioniert**: Die Adapterliste nennt den Grund, und der Start eines Streams schlägt mit derselben Meldung fehl.
+- **Erneutes Einstecken**: KikuLink wählt bei jedem Start des Stacks neu. KikuLink merkt sich den Adapter anhand der Instanz-ID, weil der Kernel dem Controller eine andere Nummer geben kann.
+- **Fehlgeschlagener Firmware-Download**: Ob die Firmware-Dateien vorhanden sind, prüft KikuLink vor der Wahl des Wegs. Schlägt der Download zum Chip danach fehl, wechselt KikuLink nicht zum anderen Weg.
+
+## Crate-Struktur {#crate-structure}
+
+Der Code ist ein Cargo-Workspace (`Cargo.toml` im Wurzelverzeichnis des Repositorys).
+
+- **Bibliotheken**: `crates/<layer>/<crate>`, ein Ordner pro Schicht.
+- **Programme**: `app/src/core`, `app/src/ui`, `app/src/driver` und `app/src/hci-open`.
+- Das übernommene Crate `aptx-adaptive` ist eine Pfadabhängigkeit von `codec-aptx-adaptive` und gehört nicht zum Workspace.
+- Nur die `*-sys`-Crates (auch `win-sys`) und die Crates von Drittanbietern in `crates/vendored` dürfen `unsafe`-Code enthalten. Die CI prüft diese Regel.
+
+Der Ton durchläuft die Schichten in dieser Reihenfolge: audio → codecs → processing → profiles → stack → transport. `cargo tree` bestätigt heute diese Regeln:
+
+- Die Crates in transport hängen nicht vom Stack ab (`btstack-sys`, `bt-host`).
+- Auch die Crates in processing hängen nicht vom Stack ab.
+- Auch `vendor-control` hängt nicht vom Stack ab. Es spricht mit einem verbundenen Gerät nur über die Traits aus `link-api`, die beide Stacks implementieren.
+- `kikulink-core` ruft den laufenden Stack ebenfalls nur über `bt-api` auf. `bt-config` enthält die Konfiguration, mit der ein Stack startet. Nur `stack.rs` nennt einen Stack beim Namen: `bt-host` unter Windows oder KikuLinks eigenen `bt-stack-host`. Die Schlüsseldateien kommen aus `bt-store`, die HCI-Mitschnitte aus `bt-hci`.
+- Der Stack hängt von keinem Encoder ab und kennt keinen Codec. Ein Stack erhält seine Stream-Endpunkte und jede Konfiguration über `bt-api` als rohe Codec-Informationen und gibt die Fähigkeiten eines Geräts genauso nach oben weiter.
+- Der Stack hängt von keinem Crate ab, das das Betriebssystem aufruft, auch nicht indirekt. Der Kern übergibt dem Stack beim Start den Transport als Trait `TransportSource` aus `bt-hci`.
+
+Durchgezogene Pfeile zeigen von einem Crate auf die Crates, die es verwendet.
+
+```mermaid
+flowchart LR
+    core["kikulink-core"] --> api["bt-api / link-api<br>(Traits)"]
+    vendor["vendor-control"] --> api
+    host["bt-host<br>(BTstack)"] -.->|"implementiert"| api
+    own["bt-stack-host<br>(eigener Stack)"] -.->|"implementiert"| api
+    own --> run["bt-stack"]
+    run --> eng["bt-engine"] --> proto["bt-proto"]
+    host --> mq["media-queue"]
+    run --> mq
+    pipe["pipeline"] --> mq
+    host --> hci["bt-hci<br>(TransportSource)"]
+    run --> hci
+    usb["hci-transport"] -.->|"implementiert"| hci
+```
+
+Andere Abhängigkeiten folgen der Reihenfolge noch nicht. So nutzt `auracast` das Crate `bt-api` aus `stack`.
+
+Code, der das Betriebssystem aufruft, bleibt in der Schicht, zu der er gehört:
+
+- die Schicht platform
+- die Geräte-Crates der Schicht audio (`audio-capture`, `audio-render`, `audio-devices`)
+- `pcm-link`, der gemeinsame Audiospeicher zweier Prozesse
+- `hci-transport`, die Verbindung zum Adapter
+- `input-helper`, das Tastatur- und Mauseingaben an Windows weitergibt
+- die Programme in `app/src` und `ui-host`, das zum Programm des Fensters gehört
+
+Alle anderen Crates bekommen über einen Hook oder einen Trait, was sie vom Betriebssystem brauchen. Die Implementierung liefert ein Crate, dem dieser Teil des Systems gehört. Beim Start übergibt `kikulink-core.exe` dem Kern eine Implementierung von `os-api`. Damit setzt der Kern die meisten Hooks (`os_hooks`).
+
+`python tools/check_layers.py` prüft diese Regeln, auch in der CI. Das Skript führt jede Ausnahme mit ihrer Begründung auf.
+
+| Ordner | Crate | Aufgabe |
+|:--|:--|:--|
+| `crates/audio` | `audio-capture` | WASAPI-Aufnahme (Crate `wasapi`): System-Loopback, virtuelles Gerät, eine Anwendung (Prozess-Loopback); unter Linux PipeWire-Aufnahme (Crate `pipewire`): Standardausgabegerät, KikuLinks eigenes Ausgabegerät; unter macOS Core-Audio-Aufnahme (Crate `cpal`): ein Ausgabe- oder Eingabegerät; App-Liste, Testton, erneutes Öffnen einer beendeten Quelle (`supervise`) |
+| `crates/audio` | `audio-render` | Wiedergabe unter Windows und macOS: das Headset-Mikrofon und die Musik des A2DP-Sink-Werkzeugs auf einem Ausgabegerät (WASAPI oder Core Audio), WAV-Dateien, Testsignale auf einem zweiten Ausgang |
+| `crates/audio` | `audio-devices` | Die Audiogeräte des Systems: Gerätelisten, Standardgerät, Ausgabelautstärke, Lautstärke pro App (Lautstärkemixer, nur Windows) |
+| `crates/audio` | `audio-driver-proto` | Die Nachrichten zwischen der App und KikuLinks eigenem virtuellen Audiotreiber |
+| `crates/audio` | `pcm-link` | PCM zwischen zwei Prozessen: ein sperrfreier Ringpuffer im gemeinsamen Speicher und ein Weck-Event |
+| `crates/audio` | `resample` | Rechnet die Abtastrate von laufendem Ton auf Systemen um, deren Audio-API das nicht übernimmt. Bandbegrenzt und für den Einsatz in einem Audio-Callback geeignet |
+| `crates/audio` | `test-signal` | Testsignale für Messungen (Ton, Sweep, Rauschen, Klicks) und WAV-Dateien davon |
+| `crates/codecs` | `ldac-sys`, `openaptx-sys`, `fdkaac-sys`, `lhdcv5-sys`, `opus-sys`, `ssc-sys`, `lc3-sys` | Bauen die C-Encoder und stellen sie bereit. Ein Crate pro Bibliothek, damit die Lizenzen getrennt bleiben |
+| `crates/codecs` | `sbc-voice-sys` | Baut die Codecs, die BTstack mitbringt, getrennt vom Stack: den SBC-Decoder, den mSBC-Encoder und -Decoder, die Verschleierung verlorener CVSD-Pakete |
+| `crates/codecs` | `a2dp-caps` | Die A2DP-Codecs und die Typen ihrer Aushandlung ohne Encoder: die Codec-Tabelle (`CodecKind`), der Aufbau der Codec Information von SBC und AAC, der Trait `Negotiate` mit dem `Offer`, das er liest, die Konfiguration, die Einstellungen des Entwicklermodus |
+| `crates/codecs` | `codec-api` | Der Vertrag der Encoder: der Trait `Encoder` mit seinen Konfigurations- und Fehlertypen und der Deskriptor-Trait `Codec`; nichts Codec-Spezifisches |
+| `crates/codecs` | `codec-sbc`, `codec-aac`, `codec-aptx`, `codec-aptx-adaptive`, `codec-ldac`, `codec-lhdcv5`, `codec-opus`, `codec-ssc`, `codec-lc3`, `codec-g722` | Ein Crate je Codec-Familie: ihr Encoder, bei einer A2DP-Familie auch der Code, der ihre Codec Information liest (immer enthalten), und die Deskriptoren ihrer Codecs (`Codec`). Der SBC-Encoder ist eine Rust-Portierung des Encoders aus Bluedroid, auch für SBC XQ und FastStream; G.722 ist in Rust geschrieben; die übrigen Encoder sind sichere Wrapper |
+| `crates/codecs` | `codec` | Die Registry: gibt Aushandlung und Deskriptor jedes Codecs heraus (`codec::negotiation`, `codec::descriptor`), erstellt den passenden Encoder, hält fest, was ein Gerät anbietet (`codec::caps::RemoteCaps`), und wählt den Codec. Zu jeder Codec-Familie gehört ein Feature, das ihren Encoder einbaut. Ist das Feature ausgeschaltet, erkennt KikuLink den Codec weiterhin in den Angeboten eines Geräts, verwendet ihn aber nie |
+| `crates/codecs` | `aptx-adaptive` | Der aptX-Adaptive-Encoder in Rust (übernommen aus AKS-Logic/aptx-adaptive-linux, MIT) |
+| `crates/codecs` | `le-game-codec` | Spielmodus: der Spiele-Codec der LE-Audio-Gaming-Dongles, ein Encoder und ein Decoder |
+| `crates/codecs` | `a2dp-sink` | Die Empfangsseite des A2DP-Sink-Werkzeugs: entpackt und dekodiert, was eine Quelle sendet |
+| `crates/processing` | `pipeline` | PCM-Ringpuffer, Formatumwandlung, Downmix, Kodierung, Mediennutzdaten, Taktung, ABR |
+| `crates/processing` | `media-queue` | Bringt den kodierten Ton von den Encoder-Threads zum Stack: der Ringpuffer der Medienpakete, die SDU-Warteschlangen von LE Audio, die Verbindungsstatistik |
+| `crates/processing` | `le-stream` | Gemeinsam genutzt von den Encoder-Threads und dem LE-Audio-Code: die Konfiguration eines Streams (Kanäle, Codec, Timing) und die Warteschlange mit dem kodierten Ton dazwischen |
+| `crates/processing` | `multi-output` | Verteilt eine Aufnahme auf mehrere Ausgaben: die Verzögerungen, die alle Ausgaben synchron halten, ein Paar mit je einer Ausgabe pro Ohr, die Aufteilung der Bitrate |
+| `crates/processing` | `chain-api` | Der Vertrag der Module zur Audioverarbeitung: ein Trait für die räumliche Verarbeitung vor der Aufteilung auf die Ausgaben, einer für die Verarbeitung einer einzelnen Ausgabe und ein Weg, Einstellungen während der Wiedergabe zu ändern |
+| `crates/processing` | `spatial-matrix` | Der Matrix-Mixer (Entwicklermodus), das erste räumliche Modul: mischt die Kanäle der Quelle für jede Ausgabe und wendet deren Verzögerung, Polarität, EQ und Frequenzweiche an |
+| `crates/processing` | `dsp`, `speaker-layout` | EQ, Noise Gate und Limiter; der Lautsprecher jedes Kanals und der Stereo-Downmix |
+| `crates/profiles` | `le-audio` | LE Audio: die Logik ohne BTstack oder Windows (Assigned Numbers, LTV, PDUs von PACS / ASCS, Presets, die Modelle für CSIP / VCP / MCP / CCP) |
+| `crates/profiles` | `auracast` | Auracast-Übertragungen: Konfiguration und Lautstärke einer Übertragung, 5.1 über zwei Adapter, der Assistent, der Empfänger zur Wiedergabe der Übertragung auffordert |
+| `crates/profiles` | `voice-link` | Der Ton des Headset-Mikrofons: die heruntergemischte Aufnahme für die Gegenrichtung und die Sprachcodecs CVSD / mSBC / LC3-SWB über SCO-Nutzdaten. `audio-render` gibt das Mikrofon auf dem gewählten Ausgabegerät aus |
+| `crates/profiles` | `lan-audio` | PC-Audioverbindung: PCM von einem PC zu einem anderen über das lokale Netzwerk, gekoppelt und verschlüsselt |
+| `crates/profiles` | `hid-types`, `hid-input`, `input-helper` | Tastaturen und Mäuse: HID-Berichte werden zu Tasten- und Mausereignissen dekodiert. Ein Hilfsprozess in der Sitzung des Benutzers gibt sie an Windows weiter. `hid-types` enthält die Eingabetypen, die `bt-api` verwendet |
+| `crates/profiles` | `link-api` | So spricht der Code über dem Stack mit einem verbundenen Gerät: je ein Trait für RFCOMM, L2CAP, GATT und SDP, dazu ihre Datentypen. `bt-api` enthält all das ebenfalls |
+| `crates/profiles` | `vendor-control` | Die eigenen Steuerprotokolle der Kopfhörerhersteller (Geräuschkontrolle, EQ, Multipoint, Akku, Codec-Einstellungen) über RFCOMM, klassisches L2CAP und GATT |
+| `crates/stack` | `btstack-sys` | Baut BTstack mit `cc` (MSVC), handgeschriebene FFI-Deklarationen und sichere Wrapper, `btstack_config.h`. BTstack darf nur auf dem Thread seiner Run Loop aufgerufen werden. Das `!Send`-Token `Stack` stellt das sicher |
+| `crates/stack` | `bt-host` | Führt BTstack auf einem eigenen Thread aus, gesteuert durch Befehle und typisierte Ereignisse: GAP, A2DP Source, AVRCP, SDP, RFCOMM-Kanäle für das Passthrough (`rfcomm.*`), die SDP-Dienste eines Geräts, AFH, Ausführen der Chip-Loader, der Chip-Abfrage und der Chip-Skripte aus `bt-chips`, LE Audio (`le/`) |
+| `crates/stack` | `bt-config` | Womit ein Stack gestartet wird, ohne den Stack selbst: `HostConfig`, der Name des Adapters, die AFH-Kanalrichtlinie, das Flush-Timeout für Medienpakete |
+| `crates/stack` | `bt-api` | Die stackneutrale API für den Code über dem Stack: ein Trait pro Rolle (A2DP-Stream, Lautstärke und Tasten, Sprachverbindung, LE Audio, Broadcasts, Hörgeräte, Tastaturen und Mäuse, Kopplung, Gerätesuche, RFCOMM, L2CAP, GATT, SDP), die zugehörigen Datentypen und die A2DP-Stream-Endpunkte als rohe Codec-Informationen. `bt-host` (`BtHost`) und `bt-stack-host` (`StackHost`) implementieren die Traits |
+| `crates/stack` | `bt-store` | Die Kopplungsdateien: Link Keys, LE-Bonds, aus Windows übernommene LE-Schlüssel, koordinierte Sets, der GATT-Cache und HID-Deskriptoren. Der Stack nutzt sie, während er läuft. Der Kern ändert sie, während der Stack gestoppt ist |
+| `crates/stack` | `bt-stack-host` | KikuLinks eigener Stack hinter `bt-api`: die Verbindungsrichtlinie, Link Keys, Ereignisse und Protokollzeilen. Tastaturen und Mäuse sind noch nicht implementiert (`src/missing`) |
+| `crates/stack` | `bt-stack` | Führt `bt-engine` auf einem eigenen Thread aus, zusammen mit dem Transport, der HCI-Aufzeichnung, den Timern und der Medienwarteschlange. Vorher laufen die Chip-Loader aus `bt-chips` |
+| `crates/stack` | `bt-engine` | Die Zustandsautomaten von KikuLinks eigenem Stack, ohne I/O, Threads oder Uhr: HCI, ACL-Verbindungen, L2CAP, SDP, AVDTP Source und Sink, AVRCP, RFCOMM, HFP sowie LE mit GATT-Client, Kopplung und ISO-Streams |
+| `crates/stack` | `bt-proto` | Kodiert und dekodiert die Bluetooth-Pakete für `bt-engine`: HCI, L2CAP, SDP, AVDTP, AVRCP, RFCOMM, HFP, ATT, SMP, RTP. Speichert keinen Zustand |
+| `crates/transport` | `bt-hci` | Der Vertrag zwischen dem Stack und seinen HCI-Transporten: Pakete, USB-Steuerungsanfragen, der Weg zurück in den Stack; die HCI-Aufzeichnung (`.pklg`) |
+| `crates/transport` | `hci-transport` | HCI über USB („H2“) mit `nusb` (WinUSB, IOKit unter macOS, usbfs unter Linux) oder über KikuLinks eigenen Windows-Treiber, H4 über TCP zu einem virtuellen Controller (`tools/emu`) und unter Linux HCI über den rohen Socket, den `kikulink-hci-open` öffnet. Teilt außerdem einen Adapter mit dem Bluetooth-Stack des Systems (`shared`, experimentell) |
+| `crates/transport` | `bt-chips` | Inbetriebnahme des Controllers vor der HCI-Initialisierung: die Chip-Loader (`bringup`), die Suche nach Firmware, die Chip-Abfrage und Chip-Skripte, die Chip-Erkennung |
+| `crates/transport` | `hci-socket-sys` | Die Linux-Systemaufrufe, die einen Controller vom Bluetooth-Treiber des Kernels übernehmen: den Socket öffnen, den Controller ausschalten, den Socket binden. Nur `kikulink-hci-open` verwendet das Crate |
+| `crates/transport` | `hci-open-proto` | Die Argumente, die der Kern an `kikulink-hci-open` übergibt, und die Antworten des Hilfsprogramms |
+| `crates/transport` | `driver-proto` | Die Nachrichten zwischen der App und KikuLinks eigenem USB-Treiber |
+| `crates/transport` | `driver-logic` | Was KikuLinks eigener USB-Treiber entscheidet, ohne Windows aufzurufen. So lässt sich diese Logik ohne das Driver Kit testen. Nur der Treiber verwendet das Crate |
+| `crates/transport` | `driver-info` | Was Windows über einen USB-Adapter und seinen Treiber weiß, als reine Daten: das Gerät mit seinen IDs und seinem Status, INF-Dateien von Treiberpaketen, von Werkzeugen wie Zadig erzeugte Pakete, der installierte Treiber. `win-sys` liest die Daten, `bt-chips` und der Kern werten sie aus |
+| `crates/platform` | `win-sys` | Win32-APIs ohne Rust-Bibliothek: MMCSS, das Standard-Audiogerät (IPolicyConfig), die WLAN-API (AFH), Energiebenachrichtigungen, der Run-Schlüssel, Medientasten, die DACL der Pipe, Rechteerhöhung, die WinUSB-Treiberzuweisung (SetupAPI) und das Windows-Bluetooth (seine Funkmodule, gekoppelten Geräte und Link Keys) |
+| `crates/platform` | `mac-sys` | macOS-APIs ohne sichere Rust-Bibliothek: das Scheduling der Audio-Threads, die Anschlussart eines Audiogeräts, seine Lautstärke, das Standardgerät, Benachrichtigungen bei Änderungen an den Geräten, die gemeinsame Uhr, Ruhezustand und Aufwachen, die Stromquelle, die macOS-Version sowie CPU-Zeit und Threads des Prozesses. Auf anderen Systemen leer |
+| `crates/platform` | `os-api` | Was der Kern vom Betriebssystem braucht, mit einem Trait pro Aufgabe (verschlüsselte Dateien, USB-Adapter, das Windows-Bluetooth, WLAN, Energie, Systeminformationen, der Prozess, Eingabe, Namen), und die zugehörigen Datentypen |
+| `crates/platform` | `os-host` | Implementiert die Traits von `os-api`: unter Windows mit `win-sys`, unter macOS mit `mac-sys` und unter Linux über den Kernel und D-Bus |
+| `crates/platform` | `ipc` | Die Protokolltypen, die Kern und Fenster gemeinsam nutzen (serde; TypeScript-Typen mit `ts-rs` generiert), das Aufteilen der Nachrichten in Frames und der Unix-Domain-Socket für Linux und macOS |
+| `crates/platform` | `service-trust` | Fragt Windows nach dem KikuLink-Dienst und prüft, ob eine Pipe wirklich zum Dienst gehört |
+| `crates/platform` | `session-host` | Führt die sitzungsgebundenen Aufgaben (Gerätelisten, Aufnahme, Wiedergabe) hinter einer Fassade aus, `SessionHost`: entweder im Prozess des Kerns oder im Sitzungsagenten (`--session-agent`) über eine Named Pipe |
+| `crates/platform` | `extern-version` | Prüft beim Build, ob jede Bibliothek in `extern/` auf dem Commit aus `extern/versions.txt` steht |
+| `crates/app` | `kikulink-core` (Verzeichnis `core`) | Der Zustandsautomat, Neuverbindungen, Energiesparmodus / Fortsetzen, Profile, Einstellungen und die Migration von v1, Lautstärke-Sync, die Stummschaltung der Ausgabe, Updateprüfung, Download der Realtek-Firmware, der Client für den Empfängertest, Statistik |
+| `crates/app` | `ui-model` | Die Logik des Fensters ohne das Fenster: der Zustand des Kerns aus Sicht des Fensters, Übersetzungen, Formatierung und die Regeln der Seiten. Ein einfaches `cargo test` deckt alles davon ab |
+| `crates/app` | `ui-host` | Die Aufgaben des Fensterprozesses ohne Oberfläche: die Verbindung zum Kern, In-App-Updates (Signaturen mit `minisign-verify` geprüft), das Dienst-Add-on, die Einzelinstanz-Prüfung und das Protokoll. Außerhalb von Windows funktionieren nur die Verbindung, die Einzelinstanz-Prüfung und das Protokoll |
+| `crates/vendored` | `nusb`, `gpui-pre-windows`, `accesskit-windows` | Crates von Drittanbietern mit Änderungen von KikuLink, die ihre Versionen von crates.io ersetzen |
+| `app/src` | `kikulink-core-exe` (`app/src/core`) | `kikulink-core.exe`: Kern, Infobereich (`tray-icon` auf einer `tao`-Ereignisschleife), IPC-Server, `--cli` |
+| `app/src` | `kikulink-ui` (`app/src/ui`) | `kikulink.exe`: die Seiten, Steuerelemente und das Design, gebaut auf GPUI (`gpui-kit`), sowie das Fenster des Flyouts im Infobereich. Unter macOS hat das Fenster ein Symbol in der Menüleiste (`os/macos`) und kein Flyout. Der abweichende Code liegt in `os/windows` und `os/portable` |
+| `app/src` | `kikulink-driver` (`app/src/driver`) | `kikulink-driver.exe`: das Hilfsprogramm mit Administratorrechten |
+| `app/src` | `kikulink-hci-open` (`app/src/hci-open`) | Das Linux-Hilfsprogramm, das für den Kern einen Controller vom Bluetooth-Treiber des Kernels übernimmt. Bei einem gemeinsam genutzten Adapter öffnet es auch den Geräteknoten des Kernels für virtuelle Controller |
+
+## Audiopfad und Threads {#audio-path-and-threads}
 
 ```mermaid
 ---
@@ -192,27 +313,26 @@ flowchart TD
 - **Statistik**: atomare Zähler, die der Kern viermal pro Sekunde liest.
 - **Zugriff auf BTstack**: BTstack ist nicht threadsicher. Andere Threads schicken ihm daher Befehle, die auf dem Thread bt-runloop ausgeführt werden.
 
-## Kern und IPC
+## Kern und IPC {#core-and-ipc}
 
 Das Fenster kommuniziert mit dem Kern über die Named Pipe des Benutzers `\\.\pipe\kikulink-<user SID>`. Die DACL der Pipe lässt nur diesen Benutzer zu. Nachrichten sind JSON-Frames mit vorangestellter Länge.
 
-### Verbindungsablauf
+Unter Linux und macOS überträgt der Kern dieselben Nachrichten über einen Unix-Domain-Socket, den nur der Benutzer öffnen kann. Den Pfad nennt [Integration (IPC)](integration#socket).
 
-1. Das Fenster sendet `hello { protocol, client }`.
-   - Ein Kern mit einer anderen Protokollversion antwortet mit `reject`. Das Fenster meldet dann, dass die beiden Programme aus verschiedenen Versionen stammen.
-   - Andernfalls antwortet der Kern mit `welcome { protocol, server, features }`. `features` nennt Erweiterungen des Protokolls (`rfcomm`).
-2. Der Kern sendet einen `snapshot`: seinen gesamten Zustand (Adapter, Geräte, Stream, Profile, Einstellungen, Update) und eine Revisionsnummer.
-3. Danach sendet der Kern `event`s mit den Änderungen. Fehlt dem Fenster eine Revision, fordert das Fenster einen neuen Snapshot an.
-4. Jede Aktion ist ein `request { id, method, params }`, beantwortet mit einer `response { id, result | error }`. Die Methodengruppen sind `state.*`, `stream.*`, `device.*`, `profile.*`, `settings.*`, `adapter.*`, `audio.*`, `diag.*`, `receiver.*`, `rfcomm.*` und `app.*`.
+### Verbindungsablauf {#connection-sequence}
 
-### Fehler, Abonnements und andere Clients
+Das Fenster verbindet sich wie jeder andere Client. Handshake, Events und Anfragen sind unter [Integration (IPC)](integration#handshake) beschrieben.
 
-- **Andere Programme** verwenden dieselbe Pipe; siehe [Integration (IPC)](integration).
-- **Alter Pipe-Name**: Vor 3.0.0 hieß die Pipe `\\.\pipe\a2dpwb-<user SID>`. Der Kern bedient diesen Namen noch mindestens 6 Monate nach 3.0.0.
+- Antwortet der Kern mit `reject`, meldet das Fenster, dass die beiden Programme aus verschiedenen Versionen stammen.
+- Fehlt dem Fenster eine Revision, fordert das Fenster einen neuen Snapshot an.
+
+### Fehler, Abonnements und andere Clients {#errors-subscriptions-and-other-clients}
+
+- **Andere Programme** verwenden dieselbe Pipe oder denselben Socket; siehe [Integration (IPC)](integration).
 - **Fehler** sind Codes mit Parametern (zum Beispiel `adapter.driver_missing`), keine Texte. Das Fenster übersetzt sie und zeigt die Lösung direkt neben der Meldung.
 - **Häufig aktualisierte Daten** (Verbindungsqualität, Protokoll) werden nur gesendet, solange eine Seite sie abonniert hat.
 
-### Zustandsautomat der Verbindung
+### Zustandsautomat der Verbindung {#connection-state-machine}
 
 ```mermaid
 stateDiagram-v2
@@ -224,6 +344,7 @@ stateDiagram-v2
     Streaming --> Reconnecting: Verbindung verloren
     Reconnecting --> Streaming: wieder verbunden
     Reconnecting --> Error: Neuverbindung<br>fehlgeschlagen
+    Reconnecting --> Idle: Stopp
     Streaming --> Idle: Stopp
     Error --> Connecting: erneut starten
 ```
@@ -231,8 +352,11 @@ stateDiagram-v2
 | Situation | Versuche |
 |:----------|:---------|
 | Fehlgeschlagener Verbindungsaufbau | Bis zu 3 |
-| Abgebrochene Verbindung | Bis zu 3 |
+| Abgebrochene Verbindung: Kopfhörer außer Reichweite | 3 sofort, danach 10 weitere über etwa 9 Minuten. Eine Einstellung im Entwicklermodus ändert die späteren Versuche |
+| Abgebrochene Verbindung: Kopfhörer, die ausgeschaltet waren und sich wieder verbunden haben | Bis zu 3 |
 | Abgebrochene Verbindung nach einem Neustart des Stacks (nach dem Energiesparmodus oder wenn ein Adapter nicht mehr reagierte) | Bis zu 10 |
+
+Kopfhörer, die ausgeschaltet wurden oder zu einem anderen Gerät gewechselt haben, versucht KikuLink nicht zu erreichen. Sonst könnte KikuLink die Kopfhörer einem Smartphone wegnehmen. Stattdessen wartet KikuLink, bis sich die Kopfhörer wieder verbinden.
 
 Wechselt der PC in den Energiesparmodus, stoppt der Kern BTstack, ohne den Verbindungsverlust als Fehler zu zählen. Nach dem Aufwachen verbindet sich der Kern erneut.
 
@@ -247,7 +371,7 @@ Windows 8 und neuer enthalten den von Microsoft signierten WinUSB-Treiber (`winu
    - Zadig / libwdi signieren dagegen eine erzeugte INF mit einem selbst signierten Zertifikat.
 4. **Wiederherstellen**: das Gerät entfernen (`DiUninstallDevice`) und neu erkennen lassen.
    - Windows wählt dann wieder den am besten bewerteten Treiber (normalerweise `BthUSB` oder den Treiber des Herstellers).
-   - Der vorherige Treiber des Adapters wird im Einstellungsordner (`driver\`) gespeichert und nach der Wiederherstellung mit dem Ergebnis verglichen.
+   - Der vorherige Treiber des Adapters wird im Einstellungsordner (`adapters\driver\`) gespeichert und nach der Wiederherstellung mit dem Ergebnis verglichen.
    - `restore --records <folder>` stellt alle gespeicherten Adapter in einem einzigen Lauf mit Administratorrechten wieder her. Das Deinstallationsprogramm nutzt das nach einer Rückfrage.
 
 **Rechteerhöhung**:
@@ -271,17 +395,27 @@ sequenceDiagram
     Drv-->>Core: Ergebnis (JSON)
 ```
 
-## Wichtige Module
+## Wichtige Module {#key-modules}
 
-### Codec-Wahl (`codec::caps`)
+### Codec-Wahl (`codec::caps`) {#codec-choice-codeccaps}
 
 `codec::caps` liest, was die Gegenseite anbietet, und entscheidet, mit welchem Codec, welcher Abtastrate und welcher Qualität gestreamt wird.
+
+```mermaid
+flowchart TD
+    mode{"Codec im Profil"} -->|"Automatisch"| pick["Mit dem Codec streamen,<br>den Automatisch wählt"]
+    mode -->|"Bestimmter Codec"| offers{"Bietet das Gerät<br>den Codec an?"}
+    offers -->|"Ja"| use["Mit dem gewählten<br>Codec streamen"]
+    offers -->|"Nein"| forced{"Trotzdem auf der Karte gewählt?<br>(codec_forced)"}
+    forced -->|"Ja"| use
+    forced -->|"Nein (Profil oder --fallback)"| pick
+    forced -->|"Nein (Befehlszeile)"| err["Fehler melden"]
+```
 
 - **Fähigkeiten der Gegenseite**: wertet die standardisierten Elemente für SBC und AAC sowie die Hersteller-Codecs aus.
   - aptX LL wird unter beiden Vendor IDs erkannt.
   - aptX Adaptive wird für R1- und R2-Senken erkannt und ist nur mit 48 kHz Stereo nutzbar.
 - **Codec-Wahl**: Automatisch nimmt den Codec mit der höchsten Klangqualität, den die Gegenseite anbietet.
-  - Bietet die Gegenseite einen angeforderten Codec nicht an, tritt der Codec an seine Stelle, den Automatisch wählen würde. Profile weichen immer so aus (seit Issue #86). Die Befehlszeile weicht nur mit `--fallback` aus und meldet sonst einen Fehler.
   - Ein Codec, der auf seiner Karte gewählt wurde, obwohl die Gegenseite ihn nicht anbietet (`codec_forced` des Profils), wird trotzdem angefordert, ohne Ausweichen (`RemoteCaps::forcing`).
   - Ein Codec, dessen Karte mehr anbietet, als die Gegenseite aufführt (`unlisted_options`), wird aus `RemoteCaps::unlisted` konfiguriert.
 - **Einstellung für die automatische Auswahl** (`auto_codec`, Codecs > Automatisch den unterstützten Codec mit der höchsten Qualität wählen): Solange die Einstellung eingeschaltet ist, streamt jedes A2DP-Profil wie Automatisch mit dessen Standardeinstellungen.
@@ -312,13 +446,13 @@ Die 2.0.2-Betas hatten eine Codec-Reihenfolge für alle Geräte, `auto_order` in
 
 </details>
 
-### Bluetooth-Host (`bt-host`)
+### Bluetooth-Host (`bt-host`) {#bluetooth-host-bt-host}
 
 **Aufgaben**:
 
 - **Stack**
   - BTstack mit dem USB- (oder TCP-)HCI-Transport auf einem eigenen Thread ausführen
-  - Stream-Endpunkte registrieren: Hersteller-Codecs (LDAC, aptX HD, aptX, aptX LL, LHDC V5, FastStream, Opus, Opus 05, aptX Adaptive, SSC) sowie SBC (auch von SBC XQ verwendet) und AAC: insgesamt 12 (BTstacks `MAX_NR_AVDTP_STREAM_ENDPOINTS`)
+  - Stream-Endpunkte registrieren: Hersteller-Codecs (LDAC, aptX HD, aptX, aptX LL, LHDC V5, FastStream, Opus, Opus 05, aptX Adaptive, SSC) sowie SBC (auch von SBC XQ verwendet) und AAC: insgesamt 12. Das Limit von BTstack (`MAX_NR_AVDTP_STREAM_ENDPOINTS`) liegt höher, weil auch das A2DP-Sink-Werkzeug und weitere gleichzeitig verbundene Kopfhörer Endpunkte brauchen
   - SDP-Einträge registrieren: A2DP Source, AVRCP Controller, AVRCP Target und HFP Audio Gateway (nur für den Akkustand und nur, solange diese Einstellung eingeschaltet ist)
 - **Verbindungen**
   - SSP-Kopplung verwalten (Just Works, General Bonding; Link Keys werden gespeichert)
@@ -330,8 +464,8 @@ Die 2.0.2-Betas hatten eine Codec-Reihenfolge für alle Geräte, `auto_order` in
   - AVRCP Absolute Volume und die Tasten der Kopfhörer
   - AFH-Host-Kanalklassifizierung sowie RSSI- / AFH-Werte für die Anzeige der Verbindungsqualität
 - **Laden der Firmware**
-  - Realtek und Broadcom über die Chipsatztreiber von BTstack
-  - Intel (Legacy- und TLV-Bootloader) in Rust über die gemeinsame Chip-Loader-Schnittstelle (`bringup`)
+  - Die Chipsatztreiber von BTstack laden die Firmware der meisten Realtek-Chips sowie eine `.hcd`-Datei von Broadcom aus dem Firmware-Ordner
+  - Die Loader in `bt-chips` decken Intel, MediaTek, Qualcomm (einschließlich AR30xx), den Patch aus dem Windows-Treiber von Broadcom und die Realtek-Chips ab, deren Firmware nur im Windows-Treiber von Realtek enthalten ist (`realtek_btnic`). `bt-host` führt die Loader auf seinem eigenen Thread aus
   - Die Seite Adapter zeigt den Fortschritt an, während der Adapter startet
 - **Entwicklermodus**
   - Die Chip-Abfrage: wie ein Adapter auf standardisierte Lesebefehle antwortet, als JSON-Bericht in `logs\probe\`
@@ -346,29 +480,79 @@ Die 2.0.2-Betas hatten eine Codec-Reihenfolge für alle Geräte, `auto_order` in
 - `a2dp_source_stream_send_media_payload_rtp()` — Kodiertes Audio mit einem RTP-Header senden (LDAC, aptX HD, AAC, SBC, SBC XQ, LHDC V5, Opus)
 - `a2dp_source_stream_send_media_packet()` — Rohe Medienpakete ohne RTP-Header senden (aptX, aptX LL, FastStream) oder mit dem eigenen RTP-Header von KikuLink (aptX Adaptive)
 
-### Audioaufnahme (`audio-capture`)
+### Audioaufnahme (`audio-capture`) {#audio-capture-audio-capture}
 
-Nimmt den Ton in Echtzeit über die Windows Audio Session API auf.
+Unter Windows verwendet `audio-capture` die Windows Audio Session API:
 
 - **Quellen**: System-Loopback des Standardausgabegeräts, Loopback eines gewählten (virtuellen) Geräts oder Prozess-Loopback einer Anwendung und ihrer untergeordneten Prozesse (Windows 10 Build 19041 oder neuer)
 - **Format**: liefert das Mixformat des Geräts im gemeinsamen Modus (meist float32). Die Pipeline wandelt es für den Encoder um.
 - **Modus Anwendung**: wartet, bis die Anwendung läuft, und nimmt sie nach einem Neustart wieder auf
-- **Lautstärke pro App** (`mixer`): stellt Lautstärke und Stummschaltung einer App auf der Standardausgabe ein, wie der Lautstärkemixer von Windows.
+- **Unter macOS** (`src/macos/`): nimmt über Core Audio auf (Crate `cpal`), ohne eine Quelle für eine einzelne Anwendung. Die Aufnahme eines Ausgabegeräts erfordert macOS 14.6 oder neuer.
+- **Unter Linux** (`src/linux/`): nimmt über PipeWire auf (Crate `pipewire`), ohne eine Quelle für eine einzelne Anwendung.
+  - Der System-Loopback nimmt das Standardausgabegerät auf und wechselt mit, wenn sich das Standardgerät ändert.
+  - Das virtuelle Gerät ist KikuLinks eigenes virtuelles Audiogerät (nur Lautsprecher). Das Gerät ist der Aufnahme-Stream selbst. Es existiert daher nur während einer Aufnahme und braucht keinen Treiber. Der [Windows-Treiber](../virtual-audio-driver-dev) für denselben Zweck ist in Entwicklung.
+  - PipeWire wandelt den Ton in die angeforderte Abtastrate um und liefert float32 auf seinem Echtzeit-Thread.
+- **Lautstärke pro App** (`audio-devices`): stellt Lautstärke und Stummschaltung einer App auf der Standardausgabe ein, wie der Lautstärkemixer von Windows.
   - Die Lautstärke einer Sitzung wirkt sich auf die Loopback-Aufnahme aus.
   - Das gilt auch, wenn der Kern diese Ausgabe während eines Streams mit System-Loopback stummschaltet (`kikulink-core::mute_output`).
 
-### Herstellerprotokolle (`kikulink-core::vendor`)
+### Herstellerprotokolle (`vendor-control`) {#vendor-protocols-kikulink-corevendor}
 
-Manche Ohrhörer bieten einen Codec oder eine Bitrate erst an, nachdem die App des Herstellers über den RFCOMM-Dienst der Ohrhörer einen Modus eingeschaltet hat. Ein Modul pro Hersteller erledigt das über die Verbindung von KikuLink und erkennt die Ohrhörer an der Hersteller-ID in ihrem Device-ID-Eintrag. Nach dem Gerätenamen richtet sich das Modul nie, weil der Benutzer ihn ändern kann.
+Manche Ohrhörer bieten einen Codec oder eine Bitrate erst an, nachdem die App des Herstellers über den RFCOMM-Dienst der Ohrhörer einen Modus eingeschaltet hat. Ein Modul pro Hersteller erledigt das über die Verbindung von KikuLink.
+
+Die Module liegen im Crate `vendor-control`, das `kikulink-core` als `vendor` reexportiert. Das Crate enthält auch Module, die keinen Codec umschalten. Diese Module sind für Geräuschkontrolle, EQ, Multipoint oder Akkustand zuständig, und zwar bei AirPods, Samsung, Bose, Sennheiser, Pixel Buds, realme, Xiaomi, 1MORE, TOZO, Jabra, Jieli, Baseus, Haylou, Shokz, JBL und Bowers & Wilkins.
+
+So erkennt ein Modul seine Ohrhörer:
+
+- **Device-ID-Eintrag**: Die Hersteller-ID im Eintrag entscheidet.
+- **Kein Eintrag**: Ohrhörer gelten als Gerät des Herstellers, wenn sie einen Dienst aufführen, den nur Ohrhörer dieses Herstellers anbieten.
+- **ID des Chipherstellers im Eintrag**: Bei vivo, Sony, Nothing, Soundcore, Edifier, Sennheiser, realme und Xiaomi zählt der eigene Dienst des Herstellers, egal welchen Hersteller die Device ID nennt (`Vendor::service_over_device_id`, `Vendor::claim`). Bei OPPO entscheidet immer die Device ID, sofern vorhanden.
+- **Keine bekannte ID**: Bei SoundPEATS, QCY und Moondrop schaltet nur **Immer** unter Entwickler > Stream > Hersteller die Codec-Umschaltung ein. Ihre Module prüfen dann die Antworten des Geräts, bevor sie etwas schreiben.
+- **Abfrage**: Nennen weder die Device ID noch ein Dienst einen Hersteller, fragt die Geräuschkontrolle nacheinander die Module einiger Hersteller ab (`probe.rs`). Jedes Modul sendet eine Leseanfrage, die nichts verändert, und macht nur weiter, wenn die Antwort das Format seines Herstellers hat.
+- **Nie der Gerätename**, weil der Benutzer ihn ändern kann.
+
+Der Kern protokolliert bei jeder Verbindung die Device ID (`vendor::device_id_text` kennzeichnet die ID eines Chipherstellers) und die Hersteller, deren eigene Dienste das Gerät aufführt (`vendor::makers_by_service`). Im Entwicklermodus steht die Device ID auf der Gerätekarte der Registerkarte Funk (`RemoteChip.device_id`). So können Benutzer noch unbekannte IDs melden.
+
+Für alle Module ab Sony in der Tabelle gilt:
+
+- Das Modul läuft nur im Entwicklermodus und wurde noch nicht mit echten Kopfhörern getestet.
+- Das Modul verwendet die allgemeine Codec-Umschaltung, die unter der Tabelle beschrieben ist.
+
+Diese Module und das von Huawei laufen nur bei einem Codec, der im Profil gewählt ist, nie bei Automatisch.
 
 | Hersteller | Läuft, wenn | Was das Modul tut |
 |:-------|:----------|:---------------------|
-| **Huawei / Honor** | Ein Profil LDAC verlangt und die Ohrhörer LDAC nicht aufführen. Nie bei Automatisch | Schaltet den Modus „Klangqualität zuerst“ der Ohrhörer ein und verbindet sich neu. Erscheint LDAC danach immer noch nicht, schaltet das Modul den Modus bei Ohrhörern, bei denen er vorher aus war, wieder aus |
-| **OPPO** | LHDC V5 streamt (gewählt oder durch Automatisch) | Fordert einmal Hi-Res an und verbindet sich einmal neu, um zu lesen, was die Ohrhörer danach aufführen. Das Ergebnis wird bei den Codecs des Geräts (`device_codecs.json`) gespeichert, bis `device.forget_codecs` es löscht |
+| **Huawei / Honor** | Ein Profil LDAC verlangt und die Ohrhörer LDAC nicht aufführen | Schaltet den Modus „Klangqualität zuerst“ der Ohrhörer ein und verbindet sich neu. Erscheint LDAC danach immer noch nicht, schaltet das Modul den Modus bei Ohrhörern, bei denen er vorher aus war, wieder aus |
+| **OPPO** | LHDC V5 streamt (gewählt oder durch Automatisch) | Fordert einmal Hi-Res an und verbindet sich einmal neu, um zu lesen, was die Ohrhörer danach aufführen. Das Ergebnis wird bei den Codecs des Geräts (`device_codecs.json`) gespeichert, bis `device.forget_codecs` es löscht. Bringt Hi-Res nichts, schaltet das Modul es bei Ohrhörern, bei denen es vorher aus war, wieder aus |
+| **vivo / iQOO** | Vor der [Prüfung auf LE Audio](#le-audio-check), wenn der Adapter LE Audio streamen kann. Der eigene Dienst von vivo zählt auch dann, wenn die Device ID einen anderen Hersteller nennt (beim TWS 5 Pro den Chiphersteller Bestechnic) | Schaltet den Spielmodus ein, weil die Ohrhörer LE Audio nur damit anbieten. Findet die Prüfung kein LE Audio, schaltet das Modul den Spielmodus bei Ohrhörern, bei denen er vorher aus war, wieder aus. Verwenden die Ohrhörer in KikuLink LE Audio, lässt das Modul den Spielmodus eingeschaltet |
+| **Sony** | Ein Profil LDAC verlangt und die Kopfhörer LDAC nicht aufführen | Stellt den Verbindungsmodus auf Vorrang für Klangqualität und versucht bis zu 15 s lang, sich neu zu verbinden, da Kopfhörer für die Änderung neu starten können. Erscheint LDAC danach immer noch nicht, stellt das Modul den vorherigen Modus wieder ein |
+| **Nothing / CMF** | Ein Profil LDAC oder LHDC V5 verlangt und die Ohrhörer den Codec nicht aufführen | Stellt die Hi-Res-Codec-Einstellung auf diesen Codec und versucht bis zu 15 s lang, sich neu zu verbinden, da die Ohrhörer für die Änderung neu starten können. Modelle, denen der Codec bekanntermaßen fehlt, bleiben unverändert. Erscheint der Codec danach immer noch nicht, stellt das Modul den vorherigen Wert wieder ein |
+| **Soundcore** | Ein Profil LDAC verlangt und die Ohrhörer LDAC nicht aufführen | Schaltet die LDAC-Einstellung der Ohrhörer ein und verbindet sich neu, wie das Sony-Modul. Erscheint LDAC danach immer noch nicht, schaltet das Modul die Einstellung wieder aus. Die letzten Stellen der Dienst-UUID unterscheiden sich je nach Modell. Das Modul vergleicht daher nur den Anfang der UUID und öffnet die UUID, die in den SDP-Einträgen der Ohrhörer steht |
+| **EarFun** | Ein Profil LDAC, aptX, aptX HD oder aptX Adaptive verlangt und die Ohrhörer den Codec nicht aufführen | Liest die Codec-Einstellung der Ohrhörer über deren Serial-Port-Dienst und schreibt den Wert, mit dem sie diesen Codec anbieten (LDAC oder die aptX-Familie). Die Ohrhörer starten für die Änderung neu. Wie bei Sony verbindet sich der Stream neu, und das Modul stellt den vorherigen Wert wieder ein, wenn der Codec immer noch nicht erscheint. Viele Geräte haben einen Serial-Port-Dienst. Antwortet ein Gerät auf die Leseanfrage nicht im Format von EarFun, schreibt das Modul daher nichts |
+| **Technics** | Ein Profil LDAC verlangt und die Ohrhörer LDAC nicht aufführen | Liest das Modell, das die Ohrhörer melden, und macht nur bei bekannten Technics-Modellen weiter. Der Steuerungsdienst stammt vom Chiphersteller, und Ohrhörer anderer Hersteller verwenden dieselben Befehle für andere Zwecke. Danach stellt das Modul einen Verbindungsmodus mit LDAC ein. Die Multipoint-Einstellung liest das Modul nur: Sind drei Geräte erlaubt, schreibt es nichts |
+| **Edifier** | Ein Profil LDAC verlangt und die Kopfhörer LDAC nicht aufführen | Schaltet die LDAC-Einstellung über den eigenen Dienst von Edifier (oder den Serial-Port-Dienst) ein, in einem der beiden Paketformate von Edifier. Danach nehmen die Kopfhörer möglicherweise nur noch LDAC an. Das Modul schaltet die Einstellung daher wieder aus, wenn LDAC nicht erscheint |
+| **Audio-Technica** | Ein Profil LDAC verlangt und die Kopfhörer LDAC nicht aufführen | Stellt bei Modellen mit Realtek-Chip den bevorzugten Codec auf LDAC. Erscheint LDAC danach immer noch nicht, stellt das Modul die vorherige Auswahl wieder ein. Bei Modellen mit anderen Chips liest das Modul nur |
+| **UGREEN** | Ein Profil LDAC verlangt und die Kopfhörer LDAC nicht aufführen | Schaltet die Hi-Res-Einstellung über den Serial-Port-Dienst ein, aber erst, nachdem es den Zustand mit gültiger Prüfsumme gelesen hat. Wenn das Modul die Einstellung zurücksetzt, schaltet es auch die Verbindung mit zwei Geräten und den Spielmodus wieder ein, falls die Kopfhörer sie ausgeschaltet haben |
+| **Cambridge Audio** | Ein Profil LDAC verlangt und die Ohrhörer LDAC nicht aufführen | Liest die Liste der aktivierten Codecs und ergänzt sie um LDAC, unter der eigenen GAIA-Vendor-ID von Cambridge Audio. Entfernt dabei nie einen Codec. Mit LDAC schalten diese Ohrhörer Multipoint aus; das Modul selbst schreibt die Multipoint-Einstellung nicht. Erscheint LDAC nicht, entfernt das Modul nur LDAC wieder |
+| **FiiO** | Ein Profil LDAC, aptX, aptX HD oder AAC verlangt und der Empfänger den Codec nicht aufführt | FiiO Control schaltet jeden Codec aus, der nicht angehakt ist. Das Modul ergänzt den Codec daher in der Codec-Liste des Empfängers. Das Modul entfernt nie einen Codec und stellt die vorherige Liste wieder her, wenn der Codec immer noch nicht erscheint. Geändert werden nur Empfänger, deren Gerätetyp das Modul kennt; andere liest es nur |
+| **SoundPEATS** | Ein Profil LDAC verlangt und die Ohrhörer LDAC nicht aufführen. Keine bekannte ID: nur mit **Immer** | Schaltet die LDAC-Einstellung über den Serial-Port-Dienst ein, aber nur, wenn die gemeldete Firmware-Zeichenfolge der Ohrhörer die Form von SoundPEATS hat. Bei eingeschaltetem Multipoint schreibt das Modul nichts |
+| **QCY** | Ein Profil LDAC verlangt und die Ohrhörer LDAC nicht aufführen. Keine bekannte ID: nur mit **Immer**. Benötigt die LE-Seite des Adapters (LE Audio oder Hörgeräte eingeschaltet) | Findet die Ohrhörer über ihr LE-Advertisement, das ihre klassische Adresse enthält, und schaltet die LDAC-Einstellung über GATT ein |
+| **Moondrop** | Ein Profil LDAC verlangt und die Ohrhörer LDAC nicht aufführen. Keine bekannte ID: nur mit **Immer** | Schaltet LDAC über die Codec-Einstellung der App ein, aber nur, wenn die Funktionsliste der Ohrhörer die Codec-Funktion von Moondrop enthält |
 
 Unter Entwickler > Stream > Hersteller legen Sie fest, wann jedes Modul läuft (Automatisch, Immer, Nie). Dort finden Sie auch die eigenen Optionen des Herstellers.
 
-### Kopplungen (`link_keys`, `win-sys::bt_keys`)
+Neuere Module haben keinen eigenen Code im Stream, sondern nutzen einen gemeinsamen Schritt: einen `Vendor`-Eintrag mit einem `CodecSwitch` (die Codecs, die seine Einstellung freischaltet, `ask`, `set_back`). Der Stream fragt den ersten Hersteller, dessen Umschaltung den im Profil gewählten Codec abdeckt. Hat die Einstellung einen Codec nicht freigeschaltet oder war sie dafür schon gesetzt, wird das gespeichert (`switch_asked` in `device_codecs.json`). So werden die Kopfhörer nicht bei jeder Verbindung gefragt. Ein als `untested` markiertes Modul läuft nur im Entwicklermodus.
+
+#### Prüfung klassischer Geräte auf LE Audio (`le_gatt_check`) {#le-audio-check}
+
+Manche Ohrhörer unterstützen LE Audio, melden das aber nicht in ihren Advertising-Daten. Hat KikuLink bei der Kopplung eines klassischen Geräts auch LE-Schlüssel erhalten, sucht KikuLink vor dem Start des ersten Streams nach LE Audio:
+
+- KikuLink verbindet sich über LE und liest die GATT-Dienste. Ein Gerät, das PACS und ASCS aufführt, erhält eine LE-Audio-Seite. Beide Seiten werden zusammen als ein Gerät gespeichert.
+- Das Ergebnis steht in `device_codecs.json`, daher läuft die Prüfung nur einmal pro Kopplung. Eine fehlgeschlagene Prüfung wird bei späteren Verbindungen wiederholt, insgesamt bis zu 3 Mal.
+
+Manchmal weicht KikuLink vom gewählten Codec aus, und die Device ID oder der eigene Dienst nennt einen Hersteller, dessen App diesen Codec möglicherweise verbirgt (`vendor::APP_HINTS`). Dann zeigt die Seite Start während dieses Streams, in welcher App Sie nachsehen sollten. Auf anderen Seiten nennt das Warnsymbol des Codecs die App. Der Hinweis braucht kein Herstellerprotokoll und erscheint bei allen Benutzern.
+
+### Kopplungen (`link_keys`, `win-sys::bt_keys`) {#pairings-link_keys-win-sysbt_keys}
 
 - **Link Keys** werden in `link_keys.txt` gespeichert.
 - **Aus Windows übernehmen**: Beim Hinzufügen von Geräten kann der Kern die Schlüssel übernehmen, die das Windows-Bluetooth für den Adapter gespeichert hat, den KikuLink jetzt verwendet.
@@ -377,16 +561,16 @@ Unter Entwickler > Stream > Hersteller legen Sie fest, wann jedes Modul läuft (
   - Übernommene Audiogeräte werden unter ihrem Namen in Windows gespeichert.
 - **Der Entwicklermodus** zeigt den Link Key eines Geräts und die SDP-Dienste, die das Gerät aufführt.
 
-#### Verschlüsselung der Schlüsseldateien
+#### Verschlüsselung der Schlüsseldateien {#key-file-encryption}
 
 - Die Schlüsseldateien in `pairing\` (Link Keys, LE-Bonds, koordinierte Sets, von Windows übernommene LE-Schlüssel, ersetzte Schlüssel von Windows) sind mit DPAPI für den Windows-Benutzer verschlüsselt (`win-sys::dpapi`).
 - Andere Benutzer können sie nicht lesen, und auf einen anderen PC kopiert sind sie ebenfalls unlesbar.
 - Klartextdateien früherer Versionen werden gelesen und verschlüsselt neu geschrieben.
 - Eine Datei, die sich nicht entschlüsseln lässt, bleibt als `<name>.undecryptable` erhalten, und ihre Geräte werden neu gekoppelt.
-- Den LE-TLV von BTstack verwaltet KikuLink selbst (der `TlvStore` von `btstack-sys`, mit dem Inhalt, den `btstack_tlv_windows` geschrieben hat).
+- Den LE-TLV von BTstack verwaltet KikuLink selbst (der `TlvFile` von `bt-store`, mit dem Inhalt, den `btstack_tlv_windows` geschrieben hat).
 - `keys_for_windows.json`, das der Helfer mit Administratorrechten beim Wiederherstellen liest, bleibt Klartext, weil der Helfer als anderer Administrator laufen kann. Die Datei wird gelöscht, sobald der Helfer beendet ist.
 
-### Audio-Encoder
+### Audio-Encoder {#audio-encoders}
 
 | Encoder | Bibliothek | Bitrate | Merkmale |
 |---------|------------|---------|----------|
@@ -395,15 +579,15 @@ Unter Entwickler > Stream > Hersteller legen Sie fest, wann jedes Modul läuft (
 | aptX Adaptive | aptx-adaptive (reiner Rust-Encoder von AKS-Logic/aptx-adaptive-linux, MIT) | 427 kbps Hoch, 265 kbps Niedrige Latenz (R2-Senken: 270); ABR stuft auf 364/318 herunter (R2: 270/204) | 48 kHz Stereo (96 kHz in Hoch, wenn gewählt, an eine R2-Senke, die es aufführt: 646/340/255 kbps), 24 Bit; ein Codec-Paket pro Medienpaket hinter dem eigenen RTP-Header von KikuLink; ABR in Hoch; Automatisch nimmt es nach LHDC V5 und LDAC |
 | Opus | libopus 1.6.1 | 256 kbps (Stereo; Mono die Hälfte) | A2DP Opus von Android: 48 kHz, 20-ms-Frames (10 ms, falls die Senke nur diese hat), Constrained VBR, begrenzt auf die Mediennutzdaten, ein Frame pro Paket, 1 Byte Header der Mediennutzdaten, RTP-Header |
 | SSC | ssc-enc (Open-Source-SSC-Encoder auf Basis von CELT aus libopus 1.1) | 192 kbps (96 kHz: 584); ABR stuft auf 128/88 herunter (96 kHz: 291/152); höchstens 128 an eine Senke ohne das Flag für unbegrenzte Bitrate | Samsung Scalable / Seamless Codec: 44,1/48 kHz 16 Bit, 48 kHz 24 Bit, 96 kHz 24 Bit, Stereo; Frames mit 864 Samples und einem 4-Byte-Header, der die Bitrate angibt; ein Frame pro Paket (zwei bei 291 und 152 kbps), kein Header der Mediennutzdaten, RTP-Header, dessen Zeitstempel Pakete zählt |
-| aptX HD | libopenaptx | 576 kbps | 24-Bit-Eingang, feste Rate, RTP-Header |
+| aptX HD | libopenaptx | 529/576 kbps | 24-Bit-Eingang, feste Rate, RTP-Header |
 | aptX | libopenaptx | 352/384 kbps (44,1/48 kHz) | 16 Bit Stereo, kein RTP-Header |
-| aptX LL | libopenaptx | 352 kbps | ca. 32 ms Latenz, kein RTP-Header, Pakete ≤ ca. 7,5 ms |
+| aptX LL | libopenaptx | 352/384 kbps | ca. 32 ms Latenz, kein RTP-Header, Pakete ≤ ca. 7,5 ms |
 | AAC | fdk-aac | bis 256 kbps (höchstens die von der Senke aufgeführte Bitrate) | AAC-LC, LATM-Transport |
 | SBC XQ | derselbe SBC-Encoder | ca. 385/505/552 kbps | Dual Channel, Bitpool 47 / 43 bei 44,1 / 48 kHz (Hoch); nur wenn das SBC der Senke Dual Channel und einen Bitpool von mindestens 29 erlaubt (der Bitpool wird dann wie bei PipeWire auf das Maximum der Senke begrenzt); teilt sich mit SBC den Stream-Endpunkt, den Header der Mediennutzdaten und den RTP-Header |
 | SBC | Rust-Portierung des Bluedroid-Encoders | bis ca. 345 kbps | Verpflichtende A2DP-Grundlage; bitgenau zum C-Encoder (über alle Konfigurationen getestet) |
 | FastStream | derselbe SBC-Encoder | 198/216 kbps (44,1/48 kHz) | CSR-Hersteller-Codec, nur Musikrichtung (kein Sprachrückkanal): SBC Joint Stereo Bitpool 29, Frames auf 72 Byte aufgefüllt, 3 pro Paket, kein Header der Mediennutzdaten und kein RTP-Header (wie bei PipeWire); wird von Automatisch nie gewählt |
 
-#### LHDC-V5-Warteschlangenschutz
+#### LHDC-V5-Warteschlangenschutz {#lhdc-v5-queue-guard}
 
 Gilt, wenn niedrige Latenz eingeschaltet und ABR ausgeschaltet ist.
 
@@ -411,7 +595,7 @@ Gilt, wenn niedrige Latenz eingeschaltet und ABR ausgeschaltet ist.
 - **Hochstufen**: Nach einer ruhigen Minute erhöht der Encoder die Bitrate wieder um eine Stufe.
 - **Zurückhalten**: Hält eine Erhöhung keine 30 s, verdoppelt sich die Wartezeit, bis zu 10 Minuten.
 
-#### LHDC-V5-ABR
+#### LHDC-V5-ABR {#lhdc-v5-abr}
 
 - **Stufen**: die Stufen von Android, 160 bis 400 kbps (256 bis 400 bei 96 und 192 kHz).
 - **Absenken**: wie bei Android. Alle 4 gesendeten Pakete fällt die Bitrate auf die niedrigste Stufe, wenn die Sendewarteschlange im Mittel über 0 liegt.
@@ -419,7 +603,7 @@ Gilt, wenn niedrige Latenz eingeschaltet und ABR ausgeschaltet ist.
 - **Anheben**: eine eigene Regel von KikuLink. Android wartet 3000 Pakete pro Stufe (etwa eine Minute). KikuLink steigt pro 5 s mit leerer Warteschlange um eine Stufe.
 - **Erneuter Versuch**: Eine Stufe, bei der sich die Warteschlange gestaut hat, wird nach derselben Wartezeit wie bei SBC erneut versucht: 10 s, verdoppelt bei jedem weiteren Stau dort, bis zu 2 Minuten.
 
-#### Erweitertes ABR
+#### Erweitertes ABR {#extended-abr}
 
 Entwicklermodus, `abr_extended`.
 
@@ -434,14 +618,14 @@ Entwicklermodus, `abr_extended`.
   - Eine Stufe höher auf der Leiter (MQ, 396, 492 kbps, SQ, HQ) für jede Sekunde, in der die Warteschlange leer bleibt.
   - Merkt sich Staus auf dieselbe Weise wie SBC.
 
-#### Encoder-Schnittstelle
+#### Encoder-Schnittstelle {#encoder-interface}
 
-- Alle Encoder implementieren den Trait `codec::Encoder`. Ein Encoder gibt das PCM-Format und die Anzahl der Frames an, die ein Aufruf verbraucht, und liefert Codec-Frames zurück.
+- Alle Encoder implementieren den Trait `codec::Encoder`. Ein Encoder gibt das PCM-Format und die Anzahl der Frames an, die ein Aufruf verbraucht, und liefert Codec-Frames zurück. Wie Sie einen Codec hinzufügen, steht in der [Entwicklernotiz](../codec-dev).
 - libopenaptx erwartet Gruppen von 4 Stereo-Samples als gepacktes 24-Bit-Little-Endian-PCM.
   - Die aptX-Wrapper wandeln die 16-Bit- oder 32-Bit-Samples in dieses Format um.
   - Ein Mono-Eingang wird auf beide Kanäle kopiert.
 
-## Codec Information Elements der Hersteller-Codecs
+## Codec Information Elements der Hersteller-Codecs {#vendor-codec-information-elements}
 
 Nicht standardisierte Codecs werden in AVDTP als Vendor Specific registriert:
 
@@ -460,7 +644,7 @@ Nicht standardisierte Codecs werden in AVDTP als Vendor Specific registriert:
 
 AAC und SBC verwenden die in der A2DP-Spezifikation definierten Standard-Codec-IDs.
 
-### Größe und Aufbau der Elemente
+### Größe und Aufbau der Elemente {#element-sizes-and-layout}
 
 Größen der Codec Information Elements (einschließlich der 6 Byte für Vendor ID / Codec ID):
 
@@ -490,7 +674,7 @@ Größen der Codec Information Elements (einschließlich der 6 Byte für Vendor 
   - Eine R1-Senke erhält ihre eigenen Bytes für die Ziellatenz zurück, wobei LL0 auf mindestens 80 ms angehoben und eine HQ-Latenz von 0 durch 200 ms ersetzt wird.
   - Eine R2-Senke erhält den eigenen R2-Block der Quelle.
 
-### RTP-Header
+### RTP-Header {#rtp-header}
 
 **RTP oder kein RTP**:
 
@@ -508,21 +692,21 @@ Größen der Codec Information Elements (einschließlich der 6 Byte für Vendor 
 - SSRC = Latenzmodus der Senke (0x000000A3 HQ, 0x000000A1 LL)
 - Die Nutzdaten werden in 16-Bit-Wörtern byteweise vertauscht.
 - HQ-Pakete sind 656 Byte (12 ms), LL-Pakete 348 Byte (10 ms) groß.
-- Automatisch stuft aptX Adaptive über klassischem aptX, Opus und AAC und unter LHDC V5 und LDAC ein (die Reihenfolge aus Issue #86).
 
 ## Einstellungen und Dateien {#settings-and-files}
 
-Alles liegt im Einstellungsordner `%APPDATA%\KikuLink` oder in dem Ordner, den die Umgebungsvariable `KIKULINK_CONFIG_DIR` angibt.
+Alles liegt im Einstellungsordner: `%APPDATA%\KikuLink` unter Windows, `~/.config/kikulink` unter Linux (oder `$XDG_CONFIG_HOME/kikulink`) und `~/Library/Application Support/KikuLink` unter macOS. Mit der Umgebungsvariable `KIKULINK_CONFIG_DIR` lässt sich ein anderer Ordner angeben.
 
 | Pfad | Inhalt |
 |:-----|:-------|
 | `settings.json` | App-Einstellungen, mit einer `schema_version`; unbekannte Schlüssel bleiben erhalten |
 | `ui-state.json` | Fensterzustand, der zwischen Starts erhalten bleibt: das mit **Später** aufgeschobene Update, die Wahl bei **Nur unterstützte Codecs anzeigen** und ein ausgeblendeter Hinweis |
 | `profiles.json` | Profile |
+| `eq_presets.json` | Gespeicherte Voreinstellungen des Equalizers, gemeinsam für alle Geräte |
 | `devices\devices.txt` | Bekannte Geräte |
 | `devices\le_audio_devices.txt` | LE Audio: die LE-Audio-Einträge der Geräteliste |
 | `devices\le_audio_sets.txt` | LE Audio: die koordinierten Sets der gespeicherten Geräte (nur die Adressen der Mitglieder; beide Ohrhörer eines Paars sind ein Gerät) |
-| `devices\device_codecs.json` | Was jedes klassische Gerät bei seiner letzten Verbindung angeboten hat (und ob OPPO-Ohrhörer nach Hi-Res gefragt wurden) |
+| `devices\device_codecs.json` | Was jedes klassische Gerät bei seiner letzten Verbindung angeboten hat (und ob OPPO-Ohrhörer nach Hi-Res gefragt wurden, ob das Gerät auf LE Audio geprüft wurde und welche Codecs die Einstellung eines Herstellers nicht freigeschaltet hat) |
 | `pairing\link_keys.txt` | Link Keys: Mit v1 oder 2.0.x gekoppelte Kopfhörer verbinden sich ohne erneute Kopplung wieder |
 | `pairing\le_audio_bonds.tlv`, `pairing\le_audio_csip.txt` | LE Audio: LE-Bonds (mit den dauerhaften CCC-Werten des GATT-Servers) und koordinierte Sets |
 | `pairing\windows_le_keys.txt`, `pairing\replaced_windows_keys.json` | Von Windows übernommene LE-Schlüssel, bis ein Stack sie aufnimmt; die Schlüssel von Windows, die **Originaltreiber wiederherstellen** ersetzt hat |
@@ -539,35 +723,31 @@ Alles liegt im Einstellungsordner `%APPDATA%\KikuLink` oder in dem Ordner, den d
 | `backup\v2\` | Eine Kopie der Einstellungen und Kopplungen von 2.0.x, einmalig beim ersten Start von 3.0.0 angelegt |
 | `backup\profiles-before-codecs.json` | `profiles.json` im Zustand, bevor die Seite Codecs mehrere Profile eines Geräts zu einem zusammengeführt hat (einmalig geschrieben) |
 
-### Weitere Ordner
+### Weitere Ordner {#other-folders}
 
 - **Programmordner**: `%LOCALAPPDATA%\KikuLink\`. Enthält die drei Programme, das Deinstallationsprogramm und `licenses\` (`licenses\README.txt`, `licenses\kikulink\LICENSE...`, `licenses\third-party\...`).
 - **Cache für Firmware-Downloads**: `%TEMP%\kikulink-cache`.
 
-### Umstieg von früheren Versionen
+### Umstieg von früheren Versionen {#upgrading-from-earlier-versions}
 
 - Dateien aus v1 und 2.0.x behalten ihr Format.
 - 2.0.x verwendete `%APPDATA%\A2DPWB`. 3.0.0 benennt diesen Ordner beim ersten Start um und sortiert die Dateien in die oben genannten Ordner.
 
-## Build-System
+## Build-System {#build-system}
 
 - **Cargo** baut die Programme, CMake ist dafür nicht nötig.
   - Jedes `-sys`-Crate kompiliert in `build.rs` seine C-Bibliothek aus dem Git-Submodul in `extern/` mit MSVC.
   - Nur das Entwicklerwerkzeug `tools/a2dp_decode` wird mit CMake gebaut.
-- **Das Fenster** ist wie der Rest in Rust geschrieben. Cargo allein baut daher `kikulink.exe`.
-- **TypeScript-Typen** für Werkzeuge von Drittanbietern: `cargo test -p ipc export_bindings` generiert TypeScript-Typen des IPC-Protokolls aus den Rust-Typen nach `app/src/crates/ipc/bindings`.
+- **TypeScript-Typen** für Werkzeuge von Drittanbietern: `cargo test -p ipc export_bindings` generiert TypeScript-Typen des IPC-Protokolls aus den Rust-Typen nach `crates/platform/ipc/bindings`.
 - **Sprachdateien** (`app/lang/*.json`): Das Fenster und das Menü des Kerns im Infobereich verwenden sie beide.
-- **Release**: `installer/build-release.ps1` erstellt das Installationsprogramm (Inno Setup, `installer/KikuLink.iss`), das portable ZIP und das Updater-Manifest. Siehe [Bauen](building).
+- **Release**: `installer/build-release.ps1` erstellt das Installationsprogramm (Inno Setup, `installer/KikuLink.iss`), das portable ZIP, das Symbol-ZIP und das Updater-Manifest. Unter macOS erstellt `packaging/macos/build-bundle.sh` das App-Bundle und die `.dmg`-Datei. Siehe [Bauen](building).
 
-## Wichtige Hinweise
+## Wichtige Hinweise {#important-considerations}
 
 - **Adapter-Kompatibilität**: Realtek (am besten getestet), CSR, Intel, Broadcom, MediaTek und weitere ([Geprüfte Hardware](hardware)).
   - Realtek-Adapter und Intel-Adapter im Bootloader-Modus benötigen beim Start einen Firmware-Upload.
   - Die Firmware mancher Adapter begrenzt die erreichbare Bitrate.
   - USB-Adapter mit Bluetooth 5.0+ funktionieren mit LDAC im Allgemeinen gut.
-- **Kopplung**: KikuLink verwendet SSP Just Works mit General Bonding. Link Keys werden in einer lokalen Datei gespeichert oder für den Adapter aus dem Windows-Bluetooth übernommen.
 - **Zweiter Adapter empfohlen**: Lassen Sie das integrierte Bluetooth bei Windows und verwenden Sie einen eigenen USB-Adapter für KikuLink.
 - **Priorität der automatischen Codec-Auswahl** (nach Klangqualität, Issue #86): LHDC V5 > LDAC > aptX Adaptive > Opus > aptX HD > aptX > aptX LL > AAC > SBC XQ > SBC.
   - FastStream, Opus 05 und SSC werden nur verwendet, wenn sie ausdrücklich gewählt sind.
-  - Bietet das Gerät einen gewählten Codec nicht mehr an, weicht KikuLink auf den ersten angebotenen Codec in der Reihenfolge des Geräts aus.
-  - Ein Codec, der auf seiner Karte gewählt wurde, obwohl das Gerät ihn nicht anbietet, wird trotzdem angefordert (`codec_forced`, kein Ausweichen).

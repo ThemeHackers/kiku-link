@@ -77,8 +77,6 @@ Changes to either setting take effect immediately, even while the device is stre
 
 ### Status line
 
-The status line shows what the hearing aid is doing:
-
 - **Connected. Connecting to the hearing aid...**
 - **Connected. The hearing aid is playing too.**
 - **Connected. The hearing aid was not found.** KikuLink keeps searching
@@ -126,16 +124,18 @@ that is paired with a phone may need to be put in pairing mode.
 
 | Part | File |
 |------|------|
-| LE credit based channels in BTstack | `app/src/crates/btstack-sys/csrc/shim.c`, `src/le.rs` |
-| The audio channel of each hearing aid and its send queue | `app/src/crates/bt-host/src/le/modules/asha.rs` |
-| G.722 encoder | `app/src/crates/codec/src/g722.rs` |
-| Downmix, low-pass, 16 kHz, 20 ms frames, delay | `app/src/crates/pipeline/src/asha.rs` |
-| Connecting, starting, stopping; the hearing aid beside an A2DP stream | `app/src/crates/core/src/asha.rs` |
-| The session of a hearing aid or a pair | `app/src/crates/core/src/asha_stream.rs` |
-| Hearing aids in a scan (`hearing_aid_entries`) | `app/src/crates/core/src/service.rs` |
+| LE credit based channels in BTstack | `crates/stack/btstack-sys/csrc/shim.c`, `src/le.rs` |
+| The audio channel of each hearing aid and its send queue | `crates/stack/bt-host/src/le/modules/asha.rs` |
+| The same two parts on KikuLink's own stack | `crates/stack/bt-engine/src/le/coc.rs`, `crates/stack/bt-stack-host/src/le_audio/modules/asha.rs` |
+| G.722 encoder | `crates/codecs/codec-g722/src/lib.rs` |
+| Downmix, low-pass, 16 kHz, 20 ms frames, delay | `crates/processing/pipeline/src/asha.rs` |
+| Connecting, starting, stopping; the hearing aid beside an A2DP stream | `crates/app/core/src/asha.rs` |
+| The capture and its encode thread, started and stopped together | `crates/audio/audio-capture/src/path.rs` |
+| The session of a hearing aid or a pair | `crates/app/core/src/asha_stream.rs` |
+| Hearing aids in a scan (`hearing_aid_entries`) | `crates/app/core/src/service.rs` |
 | The hearing aid for the other ear on a device's card | `app/src/ui/src/ui/hearing_aid.rs` |
 | `--asha` options | `app/src/core/src/cli.rs` |
-| When hearing aids are on: developer mode, no Windows sharing (`Settings::hearing_aids()`, `HostConfig::asha`) | `app/src/crates/core/src/settings.rs`, `app/src/crates/bt-host/src/lib.rs` |
+| When hearing aids are on: developer mode, no Windows sharing (`Settings::hearing_aids()`, `HostConfig::asha`) | `crates/app/core/src/settings.rs`, `crates/stack/bt-config/src/lib.rs` |
 
 ### Saved settings
 
@@ -152,6 +152,22 @@ The window and the command line start the same sessions.
 The steps follow Android's
 [ASHA specification](https://source.android.com/docs/core/connect/bluetooth/asha).
 Where the specification leaves a choice, KikuLink follows what Android itself sends.
+
+```mermaid
+sequenceDiagram
+    participant B as KikuLink
+    participant H as Hearing aid
+    B->>H: Connect at a 20 ms interval, pair,<br>read the GATT services
+    B->>H: Request the 2M PHY and<br>167-byte packets
+    B->>H: Read ReadOnlyProperties and LE_PSM_OUT
+    B->>H: Open the audio channel on that PSM
+    B->>H: Status 2 (new interval)
+    B->>H: AudioControlPoint: Start
+    H-->>B: AudioStatus
+    loop Every 20 ms
+        B->>H: SDU: counter and 160 bytes of G.722
+    end
+```
 
 1. Connect with the parameters ASHA streams on (20 ms interval, latency 10,
    supervision timeout 1 s), pair the hearing aid, then read its GATT
@@ -222,7 +238,7 @@ keep up, KikuLink drops the oldest SDU, so the sound never falls behind.
 python tools/emu/run_test.py --asha
 ```
 
-This runs six cases against emulated hearing aids
+This runs seven cases against emulated hearing aids
 (`tools/emu/emu_asha.py`):
 
 - a pair
@@ -232,6 +248,7 @@ This runs six cases against emulated hearing aids
 - the same with a new private address after the drop
 - a hearing aid that takes a new private address after the scan that found
   it
+- a second run without `--asha-volume`, which starts at the volume of the first
 
 Each case checks:
 

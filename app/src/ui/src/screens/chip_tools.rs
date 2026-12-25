@@ -1,10 +1,10 @@
-//! Chip tools (Developer screen): a chip script typed in or opened from a
+//! Chip tools (Tools > Chip): a chip script typed in or opened from a
 //! file, checked as it is typed and run on a WinUSB adapter in place of the
 //! Bluetooth stack (docs/chip-support.md). Lines that may change the chip
 //! run only when allowed; the core refuses lines that could change it for
 //! good.
 //!
-//! The Developer screen makes it with `cx.new(|cx| ChipTools::new(window, cx))`.
+//! The Tools screen makes it with `cx.new(|cx| ChipTools::new(window, cx))`.
 
 use std::time::Duration;
 

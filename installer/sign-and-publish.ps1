@@ -48,7 +48,7 @@ param(
     [switch]$DeletePlainKey,
     [switch]$AllowUnsigned,
     [string]$Repo = 'ThemeHackers/kiku-link',
-    [string]$PublicBase = 'https://nkmtfozqyohlzzrqjzwt.supabase.co/storage/v1/object/public/kikulink-releases'
+    [string]$PublicBase = 'https://kikulink-releases.themehackers.workers.dev'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -266,7 +266,7 @@ if ($BuildOnly) {
 }
 
 Write-Host "`n==> Publish release" -ForegroundColor Cyan
-& (Join-Path $PSScriptRoot 'publish-supabase.ps1') -DistDir $OutDir
+& (Join-Path $PSScriptRoot 'publish-r2.ps1') -DistDir $OutDir
 
 # Read the result back from the public bucket: what users' update check sees.
 # The channels follow the version, as channelsForVersion() in the Edge Function

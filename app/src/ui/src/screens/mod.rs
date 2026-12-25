@@ -10,6 +10,8 @@ pub mod codecs;
 pub mod developer;
 pub mod devices;
 pub mod diagnostics;
+// Only Windows has the flyout (os/windows/flyout_window.rs)
+#[cfg_attr(not(windows), allow(dead_code))]
 pub mod flyout;
 pub mod gaia;
 pub mod hid_enable_dialog;

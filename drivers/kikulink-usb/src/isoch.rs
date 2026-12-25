@@ -2,7 +2,7 @@
 //! Read/WriteIsochPipeAsap and UnregisterIsochBuffer.
 //!
 //! ISOCH_REGISTER (passive queue) checks the pipe and the shape
-//! (`check::isoch_register`) and makes a stream object holding one
+//! (`driver_logic::isoch`) and makes a stream object holding one
 //! preallocated isochronous URB per slot (WdfUsbTargetDeviceCreateIsochUrb,
 //! which needs the USBD client contract 602 the USB device was created
 //! with). ISOCH_READ / ISOCH_WRITE (default queue) name a stream and a slot:
@@ -37,13 +37,16 @@
 
 use core::mem::size_of;
 use core::ptr::null_mut;
-use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use core::sync::atomic::Ordering;
 
-use driver_proto::check::{self, IsochPipe};
-use driver_proto::{IsochPacket, IsochRegister, IsochStream, IsochTransfer, MAX_ISOCH_SLOTS, PIPE_ISOCHRONOUS, Wire};
+use driver_logic::flight::{Busy, InFlight};
+use driver_logic::isoch::{Layout, Shape, next_stream, packet_result, read_end, urb_len};
+use driver_logic::stats::{self, Timeline};
+use driver_proto::check::IsochPipe;
+use driver_proto::{IsochPacket, IsochRegister, IsochStream, IsochTransfer, MAX_ISOCH_SLOTS, Wire};
 use wdk_sys::{
-    PMDL, PURB, PWDF_REQUEST_COMPLETION_PARAMS, WDFCONTEXT, WDFIOTARGET, WDFMEMORY, WDFOBJECT,
-    WDFREQUEST, WDFUSBPIPE, call_unsafe_wdf_function_binding,
+    PMDL, PURB, PWDF_REQUEST_COMPLETION_PARAMS, WDFCONTEXT, WDFIOTARGET, WDFMEMORY, WDFOBJECT, WDFREQUEST, WDFUSBPIPE,
+    call_unsafe_wdf_function_binding,
 };
 
 use crate::device::DeviceContext;
@@ -56,7 +59,7 @@ use crate::wdf::{self, context};
 pub struct Slot {
     pub memory: WDFMEMORY,
     pub urb: PURB,
-    pub busy: AtomicBool,
+    pub busy: Busy,
 }
 
 /// A registered stream. Every field but the atomics is written before the
@@ -68,16 +71,12 @@ pub struct StreamContext {
     pub iface: usize,
     pub pipe: WDFUSBPIPE,
     pub usbd_pipe: wdk_sys::USBD_PIPE_HANDLE,
-    pub pipe_info: IsochPipe,
-    /// IN: packets per transfer; OUT: the most packets of one write
-    pub packets: u32,
-    /// Bytes per packet (IN: the app's room per packet; OUT: bytes per interval)
-    pub packet_len: u32,
-    /// OUT: the most bytes of one write
-    pub slot_len: u32,
-    pub slots: u32,
+    /// The pipe's facts and what each transfer looks like
+    pub shape: Shape,
     /// Transfers sent and not completed
-    pub pending: AtomicU32,
+    pub pending: InFlight,
+    /// The frames the transfers started in, for GET_STATS
+    pub timeline: Timeline,
     pub slot: [Slot; MAX_ISOCH_SLOTS as usize],
 }
 
@@ -93,10 +92,8 @@ unsafe fn stream<'a>(obj: WDFOBJECT) -> &'a StreamContext {
 /// GET_ISO_URB_SIZE(n) of usbdlib.h: sizeof(struct _URB_ISOCH_TRANSFER) +
 /// n * sizeof(USBD_ISO_PACKET_DESCRIPTOR), the trailing IsoPacket[1]
 /// counted once more, as in the header
-fn iso_urb_size(packets: u32) -> u16 {
-    let size = size_of::<wdk_sys::_URB_ISOCH_TRANSFER>()
-        + packets as usize * size_of::<wdk_sys::USBD_ISO_PACKET_DESCRIPTOR>();
-    size.min(u16::MAX as usize) as u16
+fn iso_urb_size(packets: u32) -> Option<u16> {
+    urb_len(size_of::<wdk_sys::_URB_ISOCH_TRANSFER>(), size_of::<wdk_sys::USBD_ISO_PACKET_DESCRIPTOR>(), packets)
 }
 
 /// Packet descriptor `i` of an isochronous URB.
@@ -123,13 +120,7 @@ const REF_FILE: &core::ffi::CStr = c"isoch.rs";
 fn obj_ref(obj: WDFOBJECT) {
     // SAFETY: obj is live (in the table, under the lock, or referenced).
     unsafe {
-        call_unsafe_wdf_function_binding!(
-            WdfObjectReferenceActual,
-            obj,
-            null_mut(),
-            line!() as i32,
-            REF_FILE.as_ptr()
-        )
+        call_unsafe_wdf_function_binding!(WdfObjectReferenceActual, obj, null_mut(), line!() as i32, REF_FILE.as_ptr())
     };
 }
 
@@ -171,23 +162,7 @@ pub fn register(
         if fstate.closed {
             return Err(status::CANCELLED);
         }
-        let mut found = None;
-        for (index, iface) in state.interfaces[..state.interface_count].iter().enumerate() {
-            if !fstate.claims(index) {
-                continue;
-            }
-            if let Some(p) = iface.pipe(req.pipe) {
-                if p.entry.kind != PIPE_ISOCHRONOUS {
-                    return Err(status::INVALID_PARAMETER);
-                }
-                if iface.changing {
-                    return Err(status::DEVICE_BUSY);
-                }
-                found = Some((index, *p));
-                break;
-            }
-        }
-        let (index, pipe) = found.ok_or(status::INVALID_PARAMETER)?;
+        let (index, pipe) = state.table.isoch_pipe(fstate.claimed, req.pipe)?;
         let mut free = false;
         for &s in &fstate.streams {
             if s.is_null() {
@@ -211,13 +186,7 @@ pub fn register(
         high_speed: info.high_speed(),
         interval: pipe.entry.interval,
     };
-    let packet_len = check::isoch_register(&req, &pipe_info).map_err(status::invalid)?;
-    let (packets, slot_len) = if pipe_info.is_in {
-        (req.packets, req.packets * packet_len)
-    } else {
-        let n = check::isoch_out_packets(req.packet_len, &pipe_info).ok_or(status::INVALID_PARAMETER)?;
-        (n, req.packet_len)
-    };
+    let shape = Shape::new(&req, pipe_info)?;
 
     // The stream object. Its slot URBs are its children, and
     // WdfUsbTargetDeviceCreateIsochUrb wants a parent chain that leads to
@@ -239,11 +208,7 @@ pub fn register(
     s.pipe = pipe.handle;
     // SAFETY: pipe live (ops held: no setting change can delete it).
     s.usbd_pipe = unsafe { call_unsafe_wdf_function_binding!(WdfUsbTargetPipeWdmGetPipeHandle, pipe.handle) };
-    s.pipe_info = pipe_info;
-    s.packets = packets;
-    s.packet_len = packet_len;
-    s.slot_len = slot_len;
-    s.slots = req.slots;
+    s.shape = shape;
     for slot in s.slot.iter_mut().take(req.slots as usize) {
         let mut slot_attributes = wdf::attributes_parent(obj);
         let mut memory: WDFMEMORY = null_mut();
@@ -255,7 +220,7 @@ pub fn register(
                 WdfUsbTargetDeviceCreateIsochUrb,
                 ctx.usb,
                 &mut slot_attributes,
-                packets,
+                shape.packets,
                 &mut memory,
                 &mut urb_ptr
             )
@@ -276,14 +241,10 @@ pub fn register(
         let (_, fstate) = g.with_file(fctx);
         match fstate.streams.iter().position(|o| o.is_null()) {
             Some(free) => {
-                let mut id = fstate.last_stream;
-                loop {
-                    id = id.wrapping_add(1).max(1);
+                let id = next_stream(fstate.last_stream, |id| {
                     // SAFETY: table entries are live; under the lock.
-                    if !fstate.streams.iter().any(|&o| !o.is_null() && unsafe { stream(o) }.id == id) {
-                        break;
-                    }
-                }
+                    fstate.streams.iter().any(|&o| !o.is_null() && unsafe { stream(o) }.id == id)
+                });
                 fstate.last_stream = id;
                 s.id = id;
                 fstate.streams[free] = obj;
@@ -297,7 +258,7 @@ pub fn register(
         unsafe { call_unsafe_wdf_function_binding!(WdfObjectDelete, obj) };
         return Err(status::INSUFFICIENT_RESOURCES);
     };
-    let answer = IsochStream { stream: id, packet_len, reserved: [0; 2] };
+    let answer = IsochStream { stream: id, packet_len: shape.packet_len, reserved: [0; 2] };
     wdf::write_output(request, output_len, &answer).inspect_err(|_| {
         // The app never learns the number: take the stream back
         {
@@ -339,7 +300,7 @@ pub fn unregister(ctx: &DeviceContext, fctx: &FileContext, request: WDFREQUEST, 
 pub fn end_file_streams(ctx: &DeviceContext, fctx: &FileContext, only: Option<usize>) {
     // Abort only while the handle's pipes are the current ones (a handle of
     // an older generation had its streams ended at D0 exit)
-    let current = fctx.generation.load(Ordering::Acquire) == ctx.generation.load(Ordering::Acquire);
+    let current = ctx.power.is_current(fctx.generation.load(Ordering::Acquire));
     end_matching(ctx, fctx, only, current && !ctx.is_gone());
 }
 
@@ -388,7 +349,7 @@ fn end_stream(obj: WDFOBJECT, abort: bool) {
             call_unsafe_wdf_function_binding!(WdfUsbTargetPipeAbortSynchronously, s.pipe, null_mut(), &mut options)
         };
     }
-    wdf::wait_until_zero(&s.pending, STREAM_DRAIN_LIMIT_MS);
+    wdf::wait_until_empty(&s.pending, STREAM_DRAIN_LIMIT_MS);
     // Transfers still out (if the wait gave up) keep the object's memory
     // alive through their references
     // SAFETY: obj is ours (out of the table); WDF frees it when the last
@@ -410,7 +371,7 @@ pub fn transfer(
     let req: IsochTransfer = wdf::read_input(request, input_len)?;
 
     // Find and reserve the slot
-    let obj = {
+    let (obj, layout) = {
         let mut g = ctx.lock();
         let (state, fstate) = g.with_file(fctx);
         if fstate.closed {
@@ -424,38 +385,24 @@ pub fn transfer(
             .ok_or(status::INVALID_PARAMETER)?;
         // SAFETY: as above.
         let s = unsafe { stream(obj) };
-        check::isoch_transfer(req.slot, s.slots, req.flags, req.reserved).map_err(status::invalid)?;
-        if s.pipe_info.is_in != read {
-            return Err(status::INVALID_PARAMETER);
-        }
-        if read {
-            let (_, total) = driver_proto::isoch_read_len(s.packets, s.packet_len).ok_or(status::INVALID_PARAMETER)?;
-            if output_len < total {
-                return Err(status::BUFFER_TOO_SMALL);
-            }
-            if output_len != total {
-                return Err(status::INVALID_PARAMETER);
-            }
-        } else if output_len == 0 || output_len > s.slot_len as usize {
-            return Err(status::INVALID_PARAMETER);
-        }
-        if state.interfaces[s.iface].changing {
+        let layout = s.shape.transfer(&req, read, output_len)?;
+        if state.table.interfaces[s.iface].changing {
             return Err(status::DEVICE_BUSY);
         }
         let slot = &s.slot[req.slot as usize];
-        if slot.busy.compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire).is_err() {
+        if !slot.busy.take() {
             return Err(status::DEVICE_BUSY);
         }
-        s.pending.fetch_add(1, Ordering::AcqRel);
-        ctx.pending[s.iface].fetch_add(1, Ordering::AcqRel);
+        s.pending.add();
+        ctx.pending[s.iface].add();
         obj_ref(obj);
         obj_ref(slot.memory.cast());
-        obj
+        (obj, layout)
     };
 
     // SAFETY: referenced above.
     let s = unsafe { stream(obj) };
-    let result = submit(ctx, request, obj, s, req.slot, output_len, read);
+    let result = submit(ctx, request, obj, s, req.slot, layout, output_len, read);
     if result.is_err() {
         release_slot(ctx, obj, s, req.slot);
     }
@@ -465,58 +412,40 @@ pub fn transfer(
 /// Undoes a slot reservation (a failed submit, or after completion)
 fn release_slot(ctx: &DeviceContext, obj: WDFOBJECT, s: &StreamContext, slot: u32) {
     let memory = s.slot[slot as usize].memory;
-    s.slot[slot as usize].busy.store(false, Ordering::Release);
+    s.slot[slot as usize].busy.release();
     let iface = s.iface;
-    s.pending.fetch_sub(1, Ordering::AcqRel);
+    s.pending.done();
     ctx.transfer_done(iface);
     // `s` must not be used past here: the remover may delete the stream
     obj_deref(memory.cast());
     obj_deref(obj);
 }
 
-/// The virtual address an MDL describes (MmGetMdlVirtualAddress)
-///
-/// # Safety
-/// `mdl` is a valid MDL.
-unsafe fn mdl_va(mdl: PMDL) -> *mut u8 {
-    // SAFETY: per the caller.
-    unsafe { (*mdl).StartVa.cast::<u8>().add((*mdl).ByteOffset as usize) }
-}
-
+#[allow(clippy::too_many_arguments)]
 fn submit(
     ctx: &DeviceContext,
     request: WDFREQUEST,
     obj: WDFOBJECT,
     s: &StreamContext,
     slot: u32,
+    layout: Layout,
     output_len: usize,
     read: bool,
 ) -> Result<(), NtStatus> {
     let full = wdf::output_mdl(request, output_len)?.ok_or(status::INVALID_PARAMETER)?;
     let urb_ptr = s.slot[slot as usize].urb;
 
-    let (packets, data_mdl, partial, data_len) = if read {
-        let (results_len, total) = driver_proto::isoch_read_len(s.packets, s.packet_len).ok_or(status::INVALID_PARAMETER)?;
-        let data_len = total - results_len;
-        // SAFETY: full is the request's locked output MDL of `total` bytes;
-        // the data part lies inside it.
-        let va = unsafe { mdl_va(full).add(results_len) };
-        // SAFETY: IoAllocateMdl at <= DISPATCH_LEVEL; va/len inside `full`.
-        let partial =
-            unsafe { wdk_sys::ntddk::IoAllocateMdl(va.cast(), data_len as u32, 0, 0, null_mut()) };
-        if partial.is_null() {
-            return Err(status::INSUFFICIENT_RESOURCES);
-        }
-        // SAFETY: both MDLs valid; the range lies inside `full`.
-        unsafe { wdk_sys::ntddk::IoBuildPartialMdl(full, partial, va.cast(), data_len as u32) };
-        (s.packets, partial, partial, data_len)
+    let urb_size = iso_urb_size(layout.packets).ok_or(status::INVALID_PARAMETER)?;
+    // READ: the data part of the buffer, after the packet results
+    // (Shape::transfer: output_len = results_len + data_len, data_len > 0)
+    let partial = if read {
+        // SAFETY: full is the request's locked output MDL of output_len
+        // bytes; the data part lies inside it.
+        unsafe { wdf::partial_mdl(full, layout.results_len, layout.data_len) }.ok_or(status::INSUFFICIENT_RESOURCES)?
     } else {
-        let n = check::isoch_out_packets(output_len as u32, &s.pipe_info).ok_or(status::INVALID_PARAMETER)?;
-        if n > s.packets {
-            return Err(status::INVALID_PARAMETER);
-        }
-        (n, full, null_mut(), output_len)
+        null_mut()
     };
+    let data_mdl = if read { partial } else { full };
     let free_partial = |p: PMDL| {
         if !p.is_null() {
             // SAFETY: allocated above, not handed to anyone.
@@ -539,32 +468,25 @@ fn submit(
     };
 
     // SAFETY: the slot's URB, reserved for this transfer (busy flag), sized
-    // for s.packets >= packets; nothing else touches it until completion.
+    // for s.shape.packets >= layout.packets; nothing else touches it until completion.
     // Hdr.UsbdDeviceHandle / UsbdFlags stay as the allocator set them.
     unsafe {
         let iso = &mut (*urb_ptr).__bindgen_anon_1.UrbIsochronousTransfer;
-        iso.Hdr.Length = iso_urb_size(packets);
+        iso.Hdr.Length = urb_size;
         iso.Hdr.Function = urb::FUNCTION_ISOCH_TRANSFER;
         iso.Hdr.Status = 0;
         iso.PipeHandle = s.usbd_pipe;
         iso.TransferFlags = urb::START_ISO_TRANSFER_ASAP | if read { urb::TRANSFER_DIRECTION_IN } else { 0 };
-        iso.TransferBufferLength = data_len as u32;
+        iso.TransferBufferLength = layout.data_len;
         iso.TransferBuffer = null_mut();
         iso.TransferBufferMDL = data_mdl;
         iso.UrbLink = null_mut();
         iso.StartFrame = 0;
-        iso.NumberOfPackets = packets;
+        iso.NumberOfPackets = layout.packets;
         iso.ErrorCount = 0;
-        for i in 0..packets {
+        for i in 0..layout.packets {
             let p = &mut *packet(urb_ptr, i);
-            // OUT: the stack takes each packet's length from the next
-            // offset, so the zero-length padding packets all start at the
-            // end of the data
-            p.Offset = if read {
-                i * s.packet_len
-            } else {
-                (i as u64 * s.pipe_info.bytes_per_interval as u64).min(output_len as u64) as u32
-            };
+            p.Offset = layout.offset(i);
             p.Length = 0;
             p.Status = 0;
         }
@@ -591,8 +513,8 @@ fn submit(
         slot,
         partial_mdl: partial,
         results,
-        packets,
-        packet_len: s.packet_len,
+        packets: layout.packets,
+        packet_len: s.shape.packet_len,
         length: output_len,
         sent_at: 0,
         timeout_ms: 0,
@@ -610,6 +532,7 @@ unsafe extern "C" fn completed(
     _params: PWDF_REQUEST_COMPLETION_PARAMS,
     _context: WDFCONTEXT,
 ) {
+    let returned_at = wdf::interrupt_time_precise();
     // SAFETY: WDF returns the request we sent; its context was filled.
     let rctx = unsafe { request_context(request) };
     // SAFETY: the device outlives its requests.
@@ -620,22 +543,29 @@ unsafe extern "C" fn completed(
     let nt = unsafe { call_unsafe_wdf_function_binding!(WdfRequestGetStatus, request) };
     // SAFETY: the slot's URB (its memory referenced by this transfer); the
     // USB stack is done with it.
-    let usbd = unsafe { (*rctx.urb).__bindgen_anon_1.UrbIsochronousTransfer.Hdr.Status };
-    let st = transfer::finish_status(ctx, rctx, nt, usbd);
+    let (usbd, start_frame, error_count) = unsafe {
+        let iso = &(*rctx.urb).__bindgen_anon_1.UrbIsochronousTransfer;
+        (iso.Hdr.Status, iso.StartFrame, iso.ErrorCount)
+    };
+    let ran = status::succeeded(nt) && usbd >= 0;
+    let mut st = transfer::finish_status(ctx, rctx, nt, usbd);
 
     let mut information = 0;
-    if rctx.kind == Kind::IsochIn {
+    // OUT: the stack's own count; IN: counted below with the results
+    let (mut bytes, mut failed_packets) = (rctx.length, error_count);
+    let read = rctx.kind == Kind::IsochIn;
+    if read {
+        (bytes, failed_packets) = (0, 0);
+        let urb = rctx.urb;
+        // SAFETY: the URB holds rctx.packets descriptors.
+        let statuses = (0..rctx.packets).map(|i| unsafe { (*packet(urb, i)).Status });
+        let end = read_end(st, usbd, statuses);
+        st = end.status;
         if !rctx.results.is_null() {
             for i in 0..rctx.packets {
                 // SAFETY: the URB holds rctx.packets descriptors.
                 let d = unsafe { &*packet(rctx.urb, i) };
-                let result = IsochPacket {
-                    offset: i * rctx.packet_len,
-                    // Never more than the packet's room, whatever the stack says
-                    length: d.Length.min(rctx.packet_len),
-                    status: d.Status,
-                    reserved: 0,
-                };
+                let result = packet_result(i, rctx.packet_len, d.Length, d.Status, end.failed);
                 // SAFETY: results points at the output buffer's system
                 // address, which holds rctx.packets results first
                 // (isoch_read_len, checked at submit).
@@ -643,6 +573,11 @@ unsafe extern "C" fn completed(
                     core::slice::from_raw_parts_mut(rctx.results.add(i as usize * IsochPacket::SIZE), IsochPacket::SIZE)
                 };
                 result.encode_into(out);
+                if result.status == 0 {
+                    bytes += result.length as usize;
+                } else {
+                    failed_packets += 1;
+                }
             }
         }
         if !rctx.partial_mdl.is_null() {
@@ -654,6 +589,17 @@ unsafe extern "C" fn completed(
     if status::succeeded(st) {
         information = rctx.length;
     }
+    // The frame it started in: only of a URB that ran, and 0 (as sent) when
+    // the stack left it out
+    let start = (ran && start_frame != 0).then_some(start_frame);
+    if let Some(frames) = stats::frames(rctx.packets, &s.shape.pipe)
+        && s.timeline.transfer(start, frames)
+    {
+        ctx.stats.isoch_gap();
+    }
+    ctx.stats.packets(read, st, failed_packets, rctx.packets);
+    let kind = if read { stats::Kind::IsochIn } else { stats::Kind::IsochOut };
+    ctx.stats.transfer(kind, st, bytes, wdf::interrupt_time_precise().saturating_sub(returned_at));
     release_slot(ctx, rctx.stream, s, rctx.slot);
     wdf::complete(request, st, information);
 }

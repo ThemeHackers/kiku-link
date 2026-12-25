@@ -21,11 +21,11 @@ param(
     [ValidateSet('both', 'x64', 'arm64')]
     [string]$Arch = 'both',
     [string]$OutDir,
-    [string]$PublicBase = $(if ($env:KIKULINK_UPDATE_BASE_URL) { $env:KIKULINK_UPDATE_BASE_URL } else { 'https://nkmtfozqyohlzzrqjzwt.supabase.co/storage/v1/object/public/kikulink-releases' }),
-    [string]$FunctionUrl = $(if ($env:KIKULINK_PUBLISH_URL) { $env:KIKULINK_PUBLISH_URL } else { 'https://nkmtfozqyohlzzrqjzwt.supabase.co/functions/v1/publish-release' }),
+    [string]$PublicBase = $(if ($env:KIKULINK_UPDATE_BASE_URL) { $env:KIKULINK_UPDATE_BASE_URL } else { 'https://kikulink-releases.themehackers.workers.dev' }),
+    [string]$FunctionUrl = $(if ($env:KIKULINK_PUBLISH_URL) { $env:KIKULINK_PUBLISH_URL } else { 'https://kikulink-releases.themehackers.workers.dev/publish-release' }),
     [ValidateRange(0, 20)]
     [int]$KeepVersions = $(if ($env:KIKULINK_KEEP_VERSIONS) { [int]$env:KIKULINK_KEEP_VERSIONS } else { 5 }),
-    [long]$MaxUploadBytes = $(if ($env:KIKULINK_MAX_UPLOAD_BYTES) { [long]$env:KIKULINK_MAX_UPLOAD_BYTES } else { 50MB }),
+    [long]$MaxUploadBytes = $(if ($env:KIKULINK_MAX_UPLOAD_BYTES) { [long]$env:KIKULINK_MAX_UPLOAD_BYTES } else { 256MB }),
     [switch]$ImportUpdaterKey,
     [switch]$GeneratePublishToken,
     [switch]$ForceChannels,
@@ -44,7 +44,8 @@ $OutDir = [IO.Path]::GetFullPath($OutDir)
 $PublicBase = $PublicBase.Trim().TrimEnd('/')
 $pwsh = (Get-Command pwsh -ErrorAction Stop).Source
 $signScript = Join-Path $repo 'installer/sign-and-publish.ps1'
-$publishScript = Join-Path $repo 'installer/publish-supabase.ps1'
+$publishScript = Join-Path $repo 'installer/publish-r2.ps1'
+$tokenScript = Join-Path $repo 'installer/publish-supabase.ps1'
 . (Join-Path $repo 'installer/release-session.ps1')
 
 function Invoke-PwshScript([string]$Path, [string[]]$Arguments) {
@@ -62,7 +63,7 @@ if ($ImportUpdaterKey) {
     return
 }
 if ($GeneratePublishToken) {
-    Invoke-PwshScript $publishScript @('-GenerateToken')
+    Invoke-PwshScript $tokenScript @('-GenerateToken')
     return
 }
 
@@ -217,7 +218,7 @@ foreach ($targetArch in $architectures) {
     }
 }
 
-Write-Host "`n==> Publish complete release to Supabase" -ForegroundColor Cyan
+Write-Host "`n==> Publish complete release to Cloudflare R2" -ForegroundColor Cyan
 $publishArgs = @(
     '-DistDir', $OutDir,
     '-FunctionUrl', $FunctionUrl,

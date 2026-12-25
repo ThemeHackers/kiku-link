@@ -1,4 +1,4 @@
-//! Developer > Tools > GAIA: the equalizer and noise control of headphones
+//! Tools > GAIA: the equalizer and noise control of headphones
 //! with a Qualcomm chip, over their GAIA service (vendor 0x001D: music
 //! processing, feature 5; audio curation, feature 8). Classic headphones
 //! take it over RFCOMM (frames with a header), LE Audio ones over GATT (the
@@ -16,7 +16,7 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use bt_host::{BtHost, LeDeviceId, RfcommEvent};
+use bt_api::{Host, LeDeviceId, RfcommEvent};
 use ipc::{ErrorInfo, Event, GaiaBand, GaiaPreset, GaiaState};
 
 use crate::state::{CoreState, bad_request, err};
@@ -333,7 +333,7 @@ trait Link: Send {
 
 struct RfcommLink {
     state: Arc<CoreState>,
-    host: Arc<BtHost>,
+    host: Arc<dyn Host>,
     id: u32,
     addr: [u8; 6],
     rx: Receiver<Option<Vec<u8>>>,
@@ -379,7 +379,7 @@ impl Link for RfcommLink {
 }
 
 struct GattLink {
-    host: Arc<BtHost>,
+    host: Arc<dyn Host>,
     device: LeDeviceId,
     command: u16,
     rx: Receiver<Vec<u8>>,
@@ -429,7 +429,7 @@ fn target(state: &CoreState) -> Option<Target> {
     }
     let name = snap.stream.profile.as_deref()?;
     let p = snap.profiles.iter().find(|p| p.name == name)?;
-    let addr = bt_host::parse_addr(&p.device_address)?;
+    let addr = bt_api::parse_addr(&p.device_address)?;
     let le = p.le_audio || snap.stream.info.as_ref().is_some_and(|i| i.le.is_some());
     Some(Target {
         addr,
@@ -473,13 +473,13 @@ struct Session {
     claimed: Option<[u8; 6]>,
 }
 
-fn open_rfcomm(state: &Arc<CoreState>, host: &Arc<BtHost>, t: &Target, claim: bool) -> Result<Session, &'static str> {
+fn open_rfcomm(state: &Arc<CoreState>, host: &Arc<dyn Host>, t: &Target, claim: bool) -> Result<Session, &'static str> {
     if claim {
         state.service.external_channel(CLAIM, t.addr);
     }
     let mut taken = false;
     for service in RFCOMM_SERVICES {
-        let Some(uuid) = bt_host::parse_uuid(service) else { continue };
+        let Some(uuid) = bt_api::parse_uuid(service) else { continue };
         let (tx, rx) = mpsc::channel();
         let sink = Box::new(move |_: u32, ev: RfcommEvent| -> bool {
             match ev {
@@ -492,7 +492,7 @@ fn open_rfcomm(state: &Arc<CoreState>, host: &Arc<BtHost>, t: &Target, claim: bo
         });
         let opened = match host.rfcomm_open(t.addr, uuid, sink) {
             Ok(o) => o,
-            Err(bt_host::RfcommError::ServiceNotFound) => continue,
+            Err(bt_api::RfcommError::ServiceNotFound) => continue,
             Err(e) => {
                 tracing::info!("GAIA: RFCOMM {service} not opened: {e:?}");
                 taken = true;
@@ -523,9 +523,9 @@ fn open_rfcomm(state: &Arc<CoreState>, host: &Arc<BtHost>, t: &Target, claim: bo
     Err(if taken { "taken" } else { "unsupported" })
 }
 
-fn open_gatt(state: &Arc<CoreState>, host: &Arc<BtHost>, t: &Target) -> Result<Session, &'static str> {
-    let service = bt_host::parse_uuid(GATT_SERVICE).ok_or("unsupported")?;
-    let (command, response) = (bt_host::parse_uuid(GATT_COMMAND), bt_host::parse_uuid(GATT_RESPONSE));
+fn open_gatt(state: &Arc<CoreState>, host: &Arc<dyn Host>, t: &Target) -> Result<Session, &'static str> {
+    let service = bt_api::parse_uuid(GATT_SERVICE).ok_or("unsupported")?;
+    let (command, response) = (bt_api::parse_uuid(GATT_COMMAND), bt_api::parse_uuid(GATT_RESPONSE));
     // Earbuds over LE Audio are two devices: the streamed address and the
     // other members of its coordinated set, never another device
     let set: Vec<[u8; 6]> = host
@@ -860,7 +860,8 @@ impl Session {
                 self.read(MUSIC, GET_PRESET, &[]);
             }
             Cmd::Gains(gains) => {
-                if gains.len() != self.gs.bands.len() {
+                // No bands (not read yet, or in no scale known): no gains
+                if gains.is_empty() || gains.len() != self.gs.bands.len() {
                     return;
                 }
                 if self.gs.preset != Some(USER_SET) {
@@ -878,7 +879,9 @@ impl Session {
                     return;
                 }
                 for (i, g) in gains.iter().enumerate() {
-                    if *g == self.gs.bands[i].gain {
+                    // A notice among the answers may bring other bands
+                    let Some(band) = self.gs.bands.get(i) else { return };
+                    if *g == band.gain {
                         continue;
                     }
                     let mut payload = vec![i as u8, i as u8];
@@ -891,13 +894,13 @@ impl Session {
                     .iter()
                     .enumerate()
                     .map(|(i, g)| match self.scale {
-                        Scale::HalfDb => self.curve.get(i).copied().unwrap_or(0) + 30 * self.encode(*g),
+                        Scale::HalfDb => self.curve.get(i).copied().unwrap_or(0).saturating_add(30 * self.encode(*g)),
                         _ => self.encode(*g),
                     })
                     .collect();
                 self.await_gains(&want);
-                let last = (self.gs.bands.len() - 1) as u8;
-                self.read(MUSIC, GET_CONFIG, &[0, last]);
+                let Some(last) = self.gs.bands.len().checked_sub(1) else { return };
+                self.read(MUSIC, GET_CONFIG, &[0, last as u8]);
             }
             Cmd::AncMode(mode) => {
                 self.gs.anc_choice = mode;
@@ -1114,7 +1117,7 @@ mod tests {
         let options = kikulink_core::ServiceOptions {
             config_dir: dir,
             hci_tcp: None,
-            capture: bt_host::HciCapture::new(),
+            capture: bt_hci::capture::HciCapture::new(),
             afh: None,
             usb: Default::default(),
         };
@@ -1268,7 +1271,7 @@ mod tests {
         let options = kikulink_core::ServiceOptions {
             config_dir: dir,
             hci_tcp: None,
-            capture: bt_host::HciCapture::new(),
+            capture: bt_hci::capture::HciCapture::new(),
             afh: None,
             usb: Default::default(),
         };
@@ -1286,6 +1289,7 @@ mod tests {
 
     #[test]
     fn gains_are_written_in_the_scale_the_headphones_answer_in() {
+        crate::os::install();
         // 1/60 dB: written as read
         let (mut s, raw) = eq_session(None, vec![60, 0]);
         s.command(Cmd::Gains(vec![30, -20]));
@@ -1307,6 +1311,7 @@ mod tests {
 
     #[test]
     fn calibration_waits_for_written_gains_to_show() {
+        crate::os::install();
         // Xiaomi Buds 5: right after a write, the old gains are read
         let curve = vec![120, -45];
         let (mut s, raw) = eq_session_lagging(Some(curve), vec![120 + 90, -45], 2);
@@ -1318,6 +1323,7 @@ mod tests {
 
     #[test]
     fn lagging_reads_do_not_hide_a_written_gain() {
+        crate::os::install();
         let (mut s, raw) = eq_session_lagging(Some(vec![120, -45]), vec![120 + 90, -45], 2);
         s.command(Cmd::Gains(vec![30, -20]));
         assert_eq!(s.gs.bands.iter().map(|b| b.gain).collect::<Vec<_>>(), [30, -20]);
@@ -1327,12 +1333,57 @@ mod tests {
 
     #[test]
     fn writes_that_never_show_end_calibration_on_the_second_try() {
+        crate::os::install();
         let (mut s, _) = eq_session_lagging(Some(vec![120, -45]), vec![120 + 90, -45], usize::MAX);
         s.command(Cmd::Gains(vec![30, -20]));
         assert_eq!(s.scale, Scale::Unknown);
         s.command(Cmd::Gains(vec![30, -20]));
         assert_eq!(s.scale, Scale::Odd);
         assert!(s.gs.bands.is_empty());
+    }
+
+    /// Gains from a client while no bands are known (gaia.set_gains with an
+    /// empty list), and bands that become fewer while gains are written
+    #[test]
+    fn gains_without_their_bands_are_not_written() {
+        crate::os::install();
+        let (mut s, raw) = eq_session(None, vec![60, 0]);
+        s.gs.bands.clear();
+        s.scale = Scale::Sixtieths;
+        s.command(Cmd::Gains(Vec::new()));
+        assert_eq!(*raw.lock().unwrap(), [60, 0]);
+
+        /// Tells of one band only with the first gain written
+        struct Fewer(FakeEq);
+        impl Link for Fewer {
+            fn send(&mut self, pdu: &[u8]) -> bool {
+                let p = parse_pdu(pdu).unwrap();
+                if (p.feature, p.command) == (MUSIC, SET_CONFIG) {
+                    let payload = vec![0, 0, 0, 100, 0x10, 0x00, 0x0D, 0, 0];
+                    self.0.queue.push_back(Packet { feature: MUSIC, kind: NOTICE, command: GET_CONFIG, payload });
+                }
+                self.0.send(pdu)
+            }
+            fn recv(&mut self, until: Instant) -> Result<Option<Packet>, ()> {
+                self.0.recv(until)
+            }
+            fn close(&mut self) {}
+        }
+        let (mut s, raw) = eq_session(None, vec![0, 0]);
+        s.scale = Scale::Sixtieths;
+        let shown = vec![0, 0];
+        s.link = Box::new(Fewer(FakeEq {
+            hz: vec![100, 1000],
+            raw: raw.clone(),
+            curve: None,
+            queue: VecDeque::new(),
+            lag: 0,
+            stale: 0,
+            shown,
+        }));
+        s.command(Cmd::Gains(vec![30, -20]));
+        assert_eq!(*raw.lock().unwrap(), [180, 0]);
+        assert_eq!(s.gs.bands.len(), 1);
     }
 
     #[test]

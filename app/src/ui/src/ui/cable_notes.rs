@@ -10,7 +10,7 @@
 //! their donationware, so its origin is said under each cable
 //! (https://vb-audio.com/Services/licensing.htm). The line cannot be closed
 //! (issue #86: other ways to the microphone only bring bug reports);
-//! Developer > Hide the virtual audio device warning removes it, green too. About >
+//! Developer > Features > Hide the virtual audio device warning removes it, green too. About >
 //! Third-party software opens the same dialog, the only place that names
 //! the cables' origin. After an update from a version without it, the dialog
 //! opens by itself once on the main window (issue #86: the setup, which shows
@@ -310,6 +310,9 @@ pub struct CableNotes {
 
 impl RenderOnce for CableNotes {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        if !host::offers(cx).cables {
+            return div().into_any_element();
+        }
         let reload = self.reload.clone();
         let dialog = window.use_keyed_state("cable-notes-dialog", cx, move |_, cx| CablesDialog::new(reload, cx));
         dialog.update(cx, |d, cx| d.set_devices(self.devices.as_deref(), cx));
@@ -383,7 +386,8 @@ impl CablesOnce {
         })
         .detach();
         let this = CablesOnce { dialog, open: false, devices_key };
-        let settings = core.read(cx).snap().map(|s| s.settings.clone());
+        let offered = host::offers(cx).cables;
+        let settings = core.read(cx).snap().filter(|_| offered).map(|s| s.settings.clone());
         match settings.as_ref().map(cables_once_start) {
             None | Some(CablesOnceStart::Nothing) => {}
             Some(CablesOnceStart::CountAsShown) => shown(cx),

@@ -28,6 +28,7 @@ Des outils pour tester des appareils, régler la liaison et vérifier ce que Kik
 - les écrans [Développeur](#developer) et **Outils**
 - la **Structure des trames** SBC dans les réglages du codec (voir [Options des codecs](#developer-codec-options))
 - plus de détails dans le journal
+- le réglage **Micro** pour les écouteurs LE Audio (voir [Micro des écouteurs](#mic-earbud))
 
 Les éléments suivants ont aussi chacun leur propre interrupteur :
 
@@ -37,13 +38,13 @@ Les éléments suivants ont aussi chacun leur propre interrupteur :
 
 ## Développeur {#developer}
 
-L'écran **Développeur** sert à tester des appareils et à résoudre des problèmes. Certains de ses réglages ne fonctionnent qu'avec certains appareils. L'écran a cinq onglets : **Fonctionnalités**, **Flux**, **Journalisation**, **Débogage** et **Vérif. & Multi-Link**. Les réglages de l'adaptateur se trouvent sur la page **Adaptateur**.
+L'écran **Développeur** sert à tester des appareils et à résoudre des problèmes. Certains de ses réglages ne fonctionnent qu'avec certains appareils.
 
-En mode développeur, le menu affiche aussi l'écran **Outils**. Choisissez les outils qu'il propose dans **Outils > Choisir les outils**.
+L'écran **Outils** affiche les outils que vous activez dans **Outils > Choisir les outils**.
 
 ### Fonctionnalités {#developer-app-settings}
 
-L'onglet **Fonctionnalités** regroupe ses interrupteurs sous **Audio**, **Affichage** et **Mises à jour**. Une fonctionnalité désactivée est masquée et n'est pas utilisée.
+Une fonctionnalité désactivée est masquée et n'est pas utilisée.
 
 | Réglage | Rôle | Par défaut |
 |:--------|:-----|:-----------|
@@ -72,6 +73,11 @@ Dans l'onglet **Flux**, sous **Réglages des codecs** :
   - Au-delà de 400 kbps, LHDC V5 redescend d'un niveau à la fois quand la connexion faiblit.
   - LDAC augmente la qualité d'un niveau par seconde, au lieu de toutes les 2 à 6 secondes.
   - Sur une connexion faible, attendez-vous à plus de coupures.
+- **Suspendre A2DP après un silence** (secondes ; vide ou 0 = désactivé) : lorsque Windows signale un silence de cette durée, KikuLink cesse d'envoyer l'audio au casque, mais continue la capture. L'envoi reprend dès que du son est lu.
+  - Fonctionne uniquement avec une source de bouclage Windows, et pas tant que des casques sont ajoutés dans **Casques supplémentaires**.
+  - Un appel remet le compteur à zéro.
+  - Si le casque refuse de reprendre, par exemple parce qu'un téléphone y joue du son, KikuLink réessaie deux fois. Ensuite, le flux reste suspendu et, si du son est lu, KikuLink fait une nouvelle tentative 5 secondes plus tard.
+  - Une reprise lente peut faire perdre de l'audio, car le tampon de capture est limité.
 - **Limite de la file d'envoi** (voir [Limite de la file d'envoi](#send-queue-limit)).
 - **Encoder à l'envoi** : quand la liaison est bloquée, l'audio attend non encodé, et non sous forme de paquets déjà encodés.
   - Avec l'ABR activé (SBC, SBC XQ, LDAC, LHDC V5 et aptX Adaptive), l'audio part alors au débit auquel l'ABR est descendu entre-temps, et non à celui du début du blocage.
@@ -86,28 +92,36 @@ Dans **Codecs**, les réglages d'AAC, LHDC V5, Opus et Opus (PipeWire) comporten
 - Définir un débit désactive l'ABR de LHDC V5.
 - Certains casques deviennent muets à des débits qu'Android n'utilise jamais.
 
-Tous ces réglages sont désactivés par défaut et s'appliquent au démarrage du flux suivant. Tant que l'un d'eux est activé, un bandeau le signale. **Tout désactiver** les réinitialise.
+Tous ces réglages sont désactivés par défaut et s'appliquent au démarrage du flux suivant.
 
 ### Fabricants {#developer-vendors}
 
 Dans l'onglet **Flux**, **Fabricants** définit si KikuLink utilise les protocoles propres aux écouteurs : Huawei pour LDAC et la faible latence, OPPO pour le Hi-Res, vivo pour LE Audio, AirPods et de nombreux autres écouteurs pour la batterie, le contrôle du bruit, l'égaliseur et le multipoint (voir [Codecs](usage#codecs)).
 
 - Chaque fabricant a un **Protocole du fabricant** :
-  - **Automatique** (par défaut) : les écouteurs qui s'identifient comme des appareils de ce fabricant, quel que soit leur nom
+  - **Automatique** (par défaut) : les écouteurs que KikuLink reconnaît comme ceux de ce fabricant, d'après le fabricant qu'ils indiquent ou le service Bluetooth propre à la marque. Leur nom n'a pas d'importance
   - **Toujours** : n'importe quel appareil
   - **Jamais**
 - OPPO propose aussi **Demander Hi-Res à chaque connexion (reconnexion à chaque fois)**.
 - vivo propose aussi **Vérifier LE Audio à chaque connexion**.
-- Sony : quand vous choisissez LDAC, KikuLink active le mode qualité sonore du casque. Ce réglage n'a pas encore été essayé avec un vrai casque, il ne fonctionne donc qu'en mode développeur.
-- Nothing (et CMF) : quand vous choisissez LDAC ou LHDC V5, KikuLink règle l'option codec haute résolution des écouteurs sur ce codec. Ce réglage n'a pas encore été essayé avec de vrais écouteurs, il ne fonctionne donc qu'en mode développeur.
-- Soundcore : quand vous choisissez LDAC, KikuLink active le réglage LDAC des écouteurs. Cette fonction n'a pas encore été testée avec de vrais écouteurs, elle ne fonctionne donc qu'en mode développeur.
-- EarFun : quand vous choisissez LDAC ou un codec aptX, KikuLink règle le codec des écouteurs en conséquence. Pour les écouteurs qui ne s'identifient pas comme des appareils EarFun, choisissez **Toujours**. Ce réglage n'a pas encore été essayé avec de vrais écouteurs, il ne fonctionne donc qu'en mode développeur.
-- Technics, Edifier, Audio-Technica, UGREEN et Cambridge Audio : quand vous choisissez LDAC, KikuLink active le réglage LDAC du casque. Chez Audio-Technica, seuls certains modèles sont pris en charge. Ce réglage n'a pas encore été essayé avec un vrai casque, il ne fonctionne donc qu'en mode développeur.
-- Récepteurs FiiO (série BTR) : quand vous choisissez LDAC, aptX, aptX HD ou AAC et que le récepteur ne le propose pas, KikuLink active ce codec dans le récepteur. FiiO Control désactive tous les codecs qui n'y sont pas cochés. KikuLink ne désactive jamais de codec. Si le codec n'apparaît toujours pas, KikuLink rétablit la liste de codecs précédente. Seuls les modèles connus de KikuLink sont modifiés. Ce réglage n'a pas encore été essayé avec de vrais récepteurs, il ne fonctionne donc qu'en mode développeur.
-- SoundPEATS, QCY et Moondrop : quand vous choisissez LDAC, KikuLink active le réglage LDAC des écouteurs. KikuLink ne peut pas reconnaître ces écouteurs par leur fabricant, donc **Automatique** ne s'applique jamais. Choisissez plutôt **Toujours** pour ce fabricant. KikuLink ne modifie alors que les écouteurs qui répondent comme ceux de ce fabricant, et ne touche pas aux autres appareils. Les écouteurs SoundPEATS ne sont pas modifiés tant que le multipoint est activé. Pour QCY, LE Audio ou les appareils auditifs doivent être activés, car KikuLink trouve les écouteurs QCY en Bluetooth LE. Ce réglage n'a pas encore été essayé avec de vrais écouteurs, il ne fonctionne donc qu'en mode développeur.
+
+Quand vous choisissez l'un de ces codecs, KikuLink modifie aussi le réglage de l'appareil lui-même. Cette fonction n'a pas encore été essayée avec de vrais appareils, elle ne fonctionne donc qu'en mode développeur :
+
+| Fabricant | Codec choisi | Ce que KikuLink modifie dans l'appareil |
+|:--|:--|:--|
+| Sony | LDAC | Active le mode qualité sonore |
+| Nothing, CMF | LDAC ou LHDC V5 | Règle l'option codec haute résolution sur ce codec |
+| Soundcore, Technics, Edifier, UGREEN, Cambridge Audio, Audio-Technica (certains modèles seulement) | LDAC | Active le réglage LDAC |
+| EarFun | LDAC ou un codec aptX | Règle le codec en conséquence |
+| Récepteurs FiiO (série BTR) | LDAC, aptX, aptX HD ou AAC | Ajoute le codec à la liste des codecs du récepteur si celui-ci ne le propose pas |
+| SoundPEATS, QCY, Moondrop | LDAC | Active le réglage LDAC, uniquement avec **Toujours** |
+
+- EarFun : pour les écouteurs qui ne s'identifient pas comme des appareils EarFun, choisissez **Toujours**.
+- FiiO : FiiO Control désactive tous les codecs qui ne sont pas cochés dans l'application. KikuLink ne désactive jamais de codec. Si le codec n'apparaît toujours pas, KikuLink rétablit la liste de codecs précédente. Seuls les modèles connus de KikuLink sont modifiés.
+- SoundPEATS, QCY et Moondrop : KikuLink ne peut pas reconnaître ces écouteurs par leur fabricant, donc **Automatique** ne s'applique jamais. Choisissez plutôt **Toujours** pour ce fabricant. KikuLink ne modifie alors que les écouteurs qui répondent comme ceux de ce fabricant, et ne touche pas aux autres appareils. Les écouteurs SoundPEATS ne sont pas modifiés tant que le multipoint est activé. Pour QCY, LE Audio ou les appareils auditifs doivent être activés, car KikuLink trouve les écouteurs QCY en Bluetooth LE.
 - SoundPEATS, EarFun, UGREEN, 1MORE, Moondrop, Technics, Shokz, Baseus et Haylou : avec **Automatique**, KikuLink peut reconnaître ces écouteurs à leur façon de répondre pour le contrôle du bruit. Si le contrôle du bruit n'apparaît pas, choisissez **Toujours** pour le fabricant, puis reconnectez les écouteurs.
 - Si vous choisissez **Toujours** pour plusieurs fabricants, KikuLink les essaie l'un après l'autre pour le contrôle du bruit, en commençant par le fabricant indiqué par les écouteurs.
-- Les modifications s'appliquent au démarrage du flux suivant. Tant que l'un de ces réglages est modifié, un bandeau le signale, et **Tout désactiver** les réinitialise.
+- Les modifications s'appliquent au démarrage du flux suivant.
 - Ces réglages ne sont pas utilisés tant que le mode développeur est désactivé.
 
 ### Adaptateur {#developer-adapters}
@@ -133,7 +147,38 @@ Désactiver le mode développeur rétablit les valeurs par défaut.
 
 ### Test avec récepteur pair {#developer-receiver}
 
-Pour utiliser cet outil, activez **Test avec récepteur pair** dans **Outils > Choisir les outils**. L'outil diffuse vers le récepteur de mesure sur un autre PC et compare ce qui a été envoyé avec ce qui est arrivé (voir [Test avec récepteur pair](#receiver)).
+L'outil diffuse vers le récepteur de mesure sur un autre PC et compare ce qui a été envoyé avec ce qui est arrivé (voir [Test avec récepteur pair](#receiver)).
+
+### Récepteur A2DP {#developer-sink}
+
+Lit sur ce PC le son d'un téléphone ou d'un autre PC, comme une enceinte Bluetooth (voir [Récepteur A2DP](#a2dp-sink)).
+
+### Casques supplémentaires {#developer-more-headphones}
+
+Diffuse le flux sur plusieurs casques à la fois (voir [Casques supplémentaires](#more-headphones)).
+
+### Liaison audio entre PC {#developer-pc-link}
+
+Lit le son d'autres PC dans le casque de ce PC, par le réseau domestique. Les PC s'associent une seule fois avec un code (voir [Liaison audio entre PC](#pc-audio-link)).
+
+### Test de débit {#developer-rate-test}
+
+Essaie le flux à plusieurs débits et compte les paquets perdus à chacun (voir [Test de débit](#rate-test)).
+
+### TWS {#developer-tws}
+
+L'outil contient le **Mixeur matriciel TWS** et **Décalage entre écouteurs**.
+
+**Décalage entre écouteurs** recentre le son des écouteurs true wireless dont les côtés gauche et droit sont décalés en LE Audio.
+
+- Fonctionne pendant la lecture LE Audio (pas avec Auracast).
+- Faites glisser le curseur vers le côté où le son doit se déplacer. Les boutons modifient le décalage de 0,1 ms ou d'une trame du codec. Le décalage des écouteurs correspond souvent à un nombre entier de trames.
+- Activez **Mono** pour entendre le même son des deux côtés. Le centre est alors plus facile à trouver.
+- La correction ne s'applique qu'au flux en cours et revient à 0 quand le flux est reconfiguré, car le décalage change généralement. **Mono** reste activé jusqu'à la prochaine connexion.
+- Un clic peut se faire entendre quand la correction change.
+- Désactiver **TWS** ou le mode développeur remet la correction à 0 et désactive **Mono**.
+
+Si une correction recentre le son, signalez-le sur GitHub en indiquant les écouteurs, l'adaptateur, le codec et le nombre de trames. Ces retours nous aident à mettre au point une correction automatique.
 
 ### Puce {#developer-chip}
 
@@ -196,7 +241,6 @@ Opus 05 est le codec propriétaire Opus A2DP propre à PipeWire (identifiant fab
 - KikuLink n'envoie que de la musique en stéréo (pas de 5.1 / 7.1, pas de voie de retour).
 - 48 kHz, trames de 10 ms (20 ms si le récepteur ne prend en charge que celles-ci).
 - Même encodeur libopus et mêmes débits qu'Opus, plafonnés à la limite du récepteur.
-- Auto ne le choisit jamais. Choisissez-le dans **Codecs** (interrupteur activé) ou avec `-c opus05`.
 - Opus 05 réussit le test de bout en bout avec un récepteur virtuel qui présente les capacités de PipeWire, mais n'a pas été essayé avec un vrai récepteur PipeWire.
 
 | Ubuntu | PipeWire | Décode |
@@ -223,7 +267,7 @@ En tant que récepteur A2DP, PipeWire décode Opus 05 depuis la 0.3.57 et l'Opus
 - En 44,1 et 48 kHz, SSC fonctionne à 128 kbps si les écouteurs n'annoncent pas 192 kbps.
 - L'**ABR** baisse le débit quand la liaison est encombrée et le remonte dès que la liaison se rétablit. Les téléphones Galaxy font de même.
 - En ligne de commande, utilisez `-c ssc`. Ajoutez `--rate 96000` pour le 96 kHz.
-- 192 kbps est le débit le plus élevé en 44,1 et 48 kHz. Seul le mode 96 kHz va plus haut, et uniquement avec des écouteurs qui annoncent ce mode.
+- Le mode 96 kHz n'est disponible qu'avec des écouteurs qui l'annoncent.
 - Les Galaxy Buds 2 annoncent le 44,1 et le 48 kHz en 16 bits et le 48 kHz en 24 bits, mais pas de mode 96 kHz. Avec ces écouteurs, SSC fonctionne donc en 48 kHz, 24 bits et à 192 kbps.
 - KikuLink n'est pas affilié à Samsung, et Samsung n'a pas certifié la prise en charge de SSC par KikuLink.
 
@@ -241,6 +285,14 @@ Avec **Développeur > Fonctionnalités > Crossfeed** activé, chaque appareil de
 - **Très fort** (1000 Hz, 2 dB) et **Fort** (700 Hz, 3 dB) ajoutent davantage de l'autre canal que tous les préréglages de bs2b.
 - Le volet propose un interrupteur **Crossfeed** pour l'appareil utilisé. Si vous le désactivez, le préréglage est conservé.
 - Le crossfeed ne s'applique qu'aux flux stéréo. Un changement s'applique immédiatement, même pendant la lecture.
+
+### Micro des écouteurs {#mic-earbud}
+
+En mode développeur, les écouteurs LE Audio ont un réglage **Micro** dans **Périphériques audio**, sous **Réglages du micro** : **Auto**, **Gauche** ou **Droit**.
+
+- **Gauche** ou **Droit** utilise le micro de cet écouteur. S'il n'a pas de micro ou n'est pas connecté, KikuLink utilise l'autre.
+- Le flux est reconfiguré quand ce réglage change.
+- Ce réglage n'a pas encore été testé avec de vrais écouteurs. Hors du mode développeur, KikuLink utilise toujours **Auto**.
 
 ### Périphériques par défaut de Windows {#developer-default-devices}
 
@@ -289,7 +341,7 @@ Si KikuLink se ferme de manière inattendue, le périphérique reste coupé. Ré
 
 ## Taille max. des paquets média (par appareil) {#max-packet}
 
-**Taille max. des paquets média** fixe la quantité maximale de données audio dans chaque paquet Bluetooth, de 679 à 1679 octets. Les appareils audio qui ont besoin d'une autre valeur peuvent ainsi avoir chacun la leur.
+**Taille max. des paquets média** fixe la quantité maximale de données audio dans chaque paquet Bluetooth, de 679 à 1679 octets.
 
 - Réglez-la dans **Développeur > Flux > Réglages des codecs**, un champ par appareil enregistré, ou avec `--max-packet <bytes>` en mode CLI.
 - La limite propre à l'appareil audio (MTU) s'applique toujours elle aussi, et KikuLink utilise la plus petite des deux.
@@ -306,15 +358,33 @@ Si KikuLink se ferme de manière inattendue, le périphérique reste coupé. Ré
 
 **Développeur > Flux > Réglages des codecs > Limite de la file d'envoi** fixe la durée pendant laquelle un paquet média peut attendre dans la file d'envoi avant d'être abandonné : de 50 à 2000 ms (vide = 100 ms).
 
-- Cette limite n'ajoute elle-même aucun délai, et sur une bonne liaison, aucun paquet ne s'en approche. La limite ne réduit pas le délai sur une bonne liaison (voir [Latence](usage#latency)).
+- Sur une bonne liaison, la limite ne change rien : aucun paquet ne s'en approche et le délai reste le même (voir [Latence](usage#latency)).
 - La limite ne compte que lorsque la radio se bloque. Une limite plus courte échange alors une coupure dans le son contre moins de délai ensuite.
 
 ## Audio périmé et redémarrages du flux {#stale-audio}
 
-- L'adaptateur abandonne un paquet média qu'il n'a pas pu livrer en 100 ms. Seul l'audio est abandonné : les messages de contrôle, l'AVRCP et les appels arrivent toujours. Un adaptateur sans cette fonction garde tous les paquets.
-- La variable d'environnement `KIKULINK_MEDIA_FLUSH_MS` fixe une autre limite, jusqu'à 1279 ms. `0` désactive l'abandon, et la limite de la file d'envoi revient à 350 ms (100 ms avec la faible latence LHDC V5).
-- Si 40% ou plus de l'audio est perdu en 10 s, le flux redémarre automatiquement dès que la liaison est restée 5 s sans perte. Cela se produit au plus une fois toutes les 30 s. `KIKULINK_RESYNC_LOSS_PCT` fixe un autre seuil, et `0` désactive le redémarrage.
-- **Paquets abandonnés** dans **Diagnostic > Qualité de liaison** inclut les paquets abandonnés par l'adaptateur.
+Quand la radio se bloque, l'audio en retard est abandonné pour que le délai n'augmente pas davantage :
+
+```mermaid
+---
+config:
+  flowchart:
+    wrappingWidth: 480
+    rankSpacing: 30
+---
+flowchart TD
+    q{"Paquet transmis à l'adaptateur<br>dans la limite de la file<br>d'envoi (100 ms) ?"}
+    q -->|"Oui"| a{"Livré par l'adaptateur<br>en 100 ms ?"}
+    q -->|"Non"| drop["Abandonné"]
+    a -->|"Oui"| play["Lu par le casque"]
+    a -->|"Non"| drop
+    drop -->|"40 % ou plus de l'audio<br>perdu en 10 s"| rs["Le flux redémarre dès que la liaison<br>est restée 5 s sans perte"]
+```
+
+- Seul l'audio est abandonné : les messages de contrôle, l'AVRCP et les appels arrivent toujours. Un adaptateur qui ne peut pas abandonner les paquets en retard les garde tous.
+- La variable d'environnement `KIKULINK_MEDIA_FLUSH_MS` fixe une autre limite pour l'adaptateur, jusqu'à 1279 ms. `0` désactive l'abandon, et la limite de la file d'envoi revient à 350 ms (100 ms avec la faible latence LHDC V5).
+- Le flux redémarre automatiquement au plus une fois toutes les 30 s. `KIKULINK_RESYNC_LOSS_PCT` fixe un autre seuil, et `0` désactive le redémarrage.
+- **Paquets abandonnés** dans **Diagnostic > Flux** inclut les paquets abandonnés par l'adaptateur.
 
 ## Vérifier le flux média (kikulink_decode) {#verify-stream}
 
@@ -329,9 +399,7 @@ La plupart des casques ne peuvent pas indiquer quel codec est utilisé. Une capt
 - **Enregistrer le paquet de diagnostic** inclut les captures masquées.
 - Pour conserver l'audio pour `kikulink_decode`, activez **Développeur > Journalisation > Conserver l’audio dans les captures HCI** avant de démarrer la capture. En mode CLI, ajoutez `--hci-capture-keep audio`.
 - **Conserver les adresses, les clés et les saisies dans les captures HCI** conserve aussi les noms d'appareils. Une capture enregistrée avec l'une de ces deux options activée n'est pas incluse dans le paquet de diagnostic.
-- Vous pouvez démarrer une capture avant la connexion ou pendant une diffusion.
 - Si vous la démarrez pendant une connexion, KikuLink écrit d'abord les paquets d'établissement de connexion qu'il a mémorisés (établissement des canaux L2CAP et signalisation AVDTP, y compris la négociation du codec). Le fichier reste ainsi analysable.
-- Diagnostic affiche le chemin du fichier pendant l'enregistrement et après son arrêt.
 
 {: .warning }
 En LDAC 990 kbps, une capture grossit d'environ 0,5 Go par heure. Ne capturez que le temps nécessaire.
@@ -449,13 +517,183 @@ Inutile de quitter quoi que ce soit au préalable : la fenêtre utilise le KikuL
 - Le Bluetooth retransmet les paquets radio perdus à l'intérieur des contrôleurs. L'adaptateur abandonne l'audio qu'il n'a pas pu livrer en 100 ms (voir [Audio périmé et redémarrages du flux](#stale-audio)).
 - Une mauvaise liaison radio se traduit donc par des trous, de la gigue et des coupures au niveau du récepteur, et par des paquets abandonnés du côté émetteur.
 - Aucun des deux côtés ne voit combien de fois les contrôleurs retransmettent.
-- Les transmissions abandonnées de l'adaptateur ne comptent que les paquets qu'il a abandonnés. Elles restent normalement à 0, puisque KikuLink n'abandonne pas de paquets.
+- Les transmissions abandonnées ne comprennent que les paquets que l'adaptateur a renoncé à envoyer. L'audio abandonné après 100 ms peut aussi en faire partie. Sur une bonne liaison, la valeur reste à 0.
 
 Remarques :
 
 - Tant que l'outil fonctionne, l'adaptateur du récepteur n'est pas disponible pour la pile Bluetooth de ce PC.
 - La découverte utilise une diffusion UDP sur le port 51201 : les deux PC doivent donc être sur le même segment réseau. Sinon, saisissez l'adresse.
 - Voir `tools/linux_sink/README.md` pour toutes les options et le protocole des statistiques.
+
+## Récepteur A2DP {#a2dp-sink}
+
+Un téléphone ou un autre PC diffuse vers KikuLink, et le son est lu sur une sortie Windows.
+
+- Ouvrez **Outils > Choisir les outils** et activez **Récepteur A2DP**. Activez ensuite **Recevoir l'audio** dans **Outils > Récepteur A2DP**.
+- Pendant 3 minutes, les autres appareils voient le PC comme un récepteur audio. Lancez l'association et la connexion depuis le téléphone. Un appareil déjà associé peut se connecter plus tard, tant que l'outil est activé.
+- Choisissez la sortie dans l'outil. À défaut, la sortie par défaut est utilisée.
+- Le volume du téléphone règle le volume de lecture (volume absolu AVRCP).
+- Les codecs pris en charge sont SBC (y compris SBC XQ), AAC, aptX, aptX HD, aptX LL, FastStream, Opus, Opus 05 et SSC. KikuLink n'a pas de décodeur pour LDAC, LHDC V5 et aptX Adaptive, et ne les propose donc pas.
+- Sous **Codecs autorisés**, vous définissez les codecs que le téléphone peut choisir. La sélection ne peut être modifiée que lorsque **Recevoir l'audio** est désactivé. SBC est toujours autorisé. L'Opus de Google est désactivé par défaut : un Pixel alternait entre Opus et aptX HD à chaque démarrage de la lecture, sans aucun son.
+- Le flux vers le casque continue pendant la réception. Les deux partagent le temps radio d'un même adaptateur : avec des codecs à haut débit de part et d'autre, l'un ou l'autre peut saccader. Réduisez alors la qualité du casque ou utilisez un [second adaptateur](#a2dp-sink-second-adapter).
+- Désactiver l'outil déconnecte l'appareil et rend le PC de nouveau invisible. Redémarrer KikuLink ou le Bluetooth désactive aussi l'outil.
+- L'horloge du téléphone ne correspond jamais exactement à celle du PC. KikuLink lit donc un peu plus vite ou un peu plus lentement pour garder le tampon stable, sans supprimer ni répéter d'échantillons. **Correction d'horloge** indique l'écart en ppm.
+- Tant que l'outil est activé, **Diagnostic > Réception** affiche des graphiques de la dernière minute, pour voir les craquements et la dérive au moment où ils se produisent. La page montre aussi la liaison avec le téléphone : signal (RSSI), saut de canaux (AFH) et temps radio utilisé par le flux reçu. Le temps radio est estimé d'après les paquets reçus, et ne compte donc pas les renvois.
+- **Diagnostic > Radio** montre aussi la liaison avec le téléphone, dans sa propre carte **Réception**. Quand l'outil utilise l'adaptateur du casque, **Total, réception incluse** additionne le temps radio des deux flux. Au-delà d'environ 80 %, l'un ou l'autre peut saccader.
+
+En ligne de commande : `kikulink-core.exe --cli --a2dp-sink`, éventuellement avec `--sink-output <fichier>.wav` ou en parallèle d'un flux (`-d <adresse>`). `--sink-codecs sbc,aac,aptxhd,opus` définit les codecs autorisés.
+
+{: .warning }
+Tant que l'outil est activé, tout appareil à proximité peut s'associer au PC sans confirmation. Désactivez-le quand vous avez terminé.
+
+### Renvoyer l'audio reçu {#a2dp-sink-relay}
+
+L'audio reçu peut servir de source à un flux vers un casque ou à une diffusion Auracast. Cela fonctionne aussi avec un téléphone sans LE Audio.
+
+```mermaid
+---
+config:
+  flowchart:
+    wrappingWidth: 480
+    rankSpacing: 30
+---
+flowchart LR
+    phone["Téléphone ou<br>autre PC"] -->|"Bluetooth"| bc["KikuLink :<br>décode, met en tampon environ 80 ms,<br>puis réencode"]
+    bc -->|"Bluetooth"| hp["Casque"]
+    bc -->|"Auracast"| au["Auditeurs de<br>la diffusion"]
+```
+
+- Dans **Périphériques audio**, choisissez **Reçu par Bluetooth** comme source de l'appareil. Pour une diffusion, choisissez cette source dans l'onglet **Auracast**.
+- L'audio va directement au flux, sans passer par un périphérique Windows. Tant qu'un flux l'utilise, la sortie du PC ne le lit pas.
+- Quand rien n'est reçu, le flux envoie du silence et continue.
+- Si la fréquence d'échantillonnage du téléphone diffère de celle du flux, KikuLink la convertit. KikuLink suit aussi l'horloge du téléphone : le tampon reste à environ 80 ms.
+- Les délais s'additionnent : la liaison avec le téléphone, le tampon, puis le délai propre au casque ou à la diffusion.
+- Hors du mode développeur, un appareil avec cette source reçoit à la place le son lu par Windows.
+- Cela fonctionne aussi quand l'outil utilise un [second adaptateur](#a2dp-sink-second-adapter). La réception et l'envoi ont alors chacun leur propre radio.
+
+En ligne de commande : ajoutez `-m bluetooth` à `--a2dp-sink -d <adresse>` ou à `--a2dp-sink --auracast <nom>`.
+
+### Recevoir avec un second adaptateur {#a2dp-sink-second-adapter}
+
+Avec un second adaptateur USB pour la réception, la réception et le flux vers le casque ont chacun leur propre radio. Le second adaptateur doit utiliser WinUSB.
+
+- Choisissez l'adaptateur sous **Adaptateur de réception**. La valeur par défaut est **Le même que pour le casque**. La liste ne peut pas être modifiée tant qu'un seul adaptateur utilise WinUSB.
+- Le second adaptateur fonctionne dans son propre processus tant que l'outil est activé. Le Bluetooth principal de KikuLink n'utilise pas cet adaptateur avant la désactivation de l'outil.
+- Le téléphone s'associe séparément au second adaptateur. Ces associations sont conservées dans `sink-adapter\pairing\`, à part de celles de vos casques.
+- Ce processus se termine quand vous désactivez l'outil ou quittez KikuLink. S'il s'arrête de façon inattendue, l'outil se désactive et la lecture continue dans le casque.
+- **Diagnostic > Réception** montre la liaison et le temps radio du second adaptateur. Ce temps radio n'est pas compté pour l'adaptateur du casque.
+- Deux adaptateurs côte à côte partagent toujours la bande 2,4 GHz. Une rallonge USB permet de les éloigner.
+- Cela n'a pas encore été testé avec deux vrais adaptateurs.
+
+En ligne de commande : ajoutez `--sink-adapter <ID d'instance>` à `--a2dp-sink`. L'ID d'instance est le même que pour `-u`.
+
+## Casques supplémentaires {#more-headphones}
+
+Le son de Windows est lu sur 3 casques supplémentaires au maximum, en même temps que sur le casque du flux (A2DP uniquement).
+
+- Ouvrez **Outils > Choisir les outils** et activez **Casques supplémentaires**. Dans **Outils > Casques supplémentaires**, choisissez ensuite **Ajouter** à côté des casques enregistrés voulus.
+- Les casques ajoutés se connectent dès qu'un flux est en cours. Ils se reconnectent automatiquement après une extinction ou un passage hors de portée. **Retirer** les déconnecte.
+- **Codec.** Chaque casque ajouté utilise son propre codec. Un changement de codec reconnecte le casque.
+  - Sur **Auto**, KikuLink choisit un codec au débit modéré pour que tous les flux tiennent sur un seul adaptateur. C'est le codec du flux s'il s'agit d'AAC, d'aptX Adaptive, d'aptX ou de SBC et que le casque le prend en charge. Sinon, c'est le premier de cette liste que le casque prend en charge.
+  - Sur Auto, AAC fonctionne à 192 kbps et SBC avec un bitpool de 35. aptX Adaptive démarre à son débit intermédiaire, avec ABR. aptX HD, LDAC, LHDC V5, SBC XQ et Opus ne sont jamais choisis automatiquement pour un casque ajouté.
+  - Vous pouvez choisir n'importe quel codec pris en charge par le casque, et KikuLink l'utilise tel quel.
+- Si un casque sur Auto continue à perdre de l'audio (au moins 2 % des paquets pendant 15 secondes), KikuLink le reconnecte une fois à un débit plus bas : AAC à 128 kbps ou SBC avec un bitpool de 29. Le casque garde ce débit jusqu'à la fin du flux ou jusqu'au choix d'un autre codec.
+- Un casque ajouté utilise la fréquence d'échantillonnage du flux si son codec la prend en charge, jusqu'à 48 kHz sur Auto. Sinon, KikuLink rééchantillonne l'audio.
+- Chaque casque ajouté a sa propre file d'envoi et son propre ABR, et son audio périmé est abandonné séparément (voir [Audio périmé](#stale-audio)). Sauf dans une paire TWS, les réglages du flux (égaliseur, crossfeed, inversion G/D, synchronisation du volume) ne s'appliquent qu'au casque du flux. Les casques ajoutés gardent leur propre volume.
+- **Alignement.** Un casque lit chaque paquet peu après son arrivée, et beaucoup signalent ce délai (**Délai de l'appareil (signalé)** dans Diagnostic). KikuLink envoie l'audio plus tard aux casques dont le délai est plus court : si les valeurs signalées sont exactes, tous jouent ensemble. L'outil affiche ce retard ajouté sous **Retard de synchronisation**. Si un casque signale un délai erroné, utilisez **Décalage** pour avancer ou retarder sa lecture.
+- Si un casque ajouté a un délai plus long que celui du flux, KikuLink retarde le casque du flux pour les aligner. Le son de ce dernier s'interrompt alors une fois.
+- **Temps radio.** Un seul adaptateur transporte tous les flux. Le Bluetooth classique transporte environ 1 à 1,4 Mbit/s d'audio sur une bonne liaison, et moins en cas d'interférences.
+  - Trois ou quatre flux de 200 à 380 kbps devraient passer. Les codecs à haut débit (LDAC, LHDC V5, aptX HD) sur deux casques ou plus risquent de ne pas passer.
+  - Un flux qui ne suit plus abandonne l'audio ancien. Si son codec prend en charge l'ABR, celui-ci baisse le débit. L'ABR est toujours activé pour les casques ajoutés.
+  - L'ajout de casques ne change pas le codec du flux. Si ce codec a un débit élevé, choisissez-en un plus bas sur sa carte.
+- Sous **Canaux**, vous définissez ce que lit chaque casque : **Stéréo**, **Gauche**, **Droite** ou **Mono**. Deux enceintes peuvent par exemple lire chacune un côté.
+- **Ajouter en TWS** réunit le casque du flux et celui que vous ajoutez en une seule paire stéréo (**Paire TWS**). Le casque du flux lit le côté gauche, celui que vous ajoutez le côté droit. Une seule paire est possible à la fois.
+  - L'égaliseur, le crossfeed et l'inversion G/D du flux s'appliquent aux deux côtés. Le côté ajouté utilise le codec du flux si le casque le prend en charge.
+  - **Décalage de la paire** corrige un retard entre les deux côtés. Avec **Volume commun**, les deux volumes changent ensemble.
+  - Le mode casque-micro ne démarre pas tant qu'une paire est ajoutée.
+- Des casques aux codecs différents peuvent rester légèrement décalés, même si les délais signalés sont exacts. Le même codec partout donne en général la meilleure synchronisation.
+- L'outil Récepteur A2DP peut fonctionner en même temps : un téléphone qui se connecte au PC va à cet outil, et les casques que KikuLink connecte vont aux flux.
+- Ne fonctionne pas avec les flux LE Audio. Le mode casque-micro (la liaison vocale) met en pause les casques ajoutés en même temps que le flux.
+
+En ligne de commande : `kikulink-core.exe --cli -d <adresse> --also <adresse>[,<adresse>]`, avec `--also-at`, `--also-for`, `--also-offset`, `--also-codec` et `--also-codec-at` (voir `--help`).
+
+## Liaison audio entre PC {#pc-audio-link}
+
+Écoutez d'autres PC dans le casque connecté à ce PC. Les applications de ces PC peuvent aussi utiliser le micro du casque.
+
+```mermaid
+---
+config:
+  flowchart:
+    wrappingWidth: 480
+    rankSpacing: 30
+---
+flowchart LR
+    send["PC d'envoi<br>(jusqu'à 4)"] -->|"Audio par le<br>réseau domestique"| recv["PC de réception"]
+    recv -->|"Bluetooth"| hp["Casque"]
+    hp -.->|"Micro"| recv
+    recv -.->|"Micro"| send
+```
+
+Associez les PC une seule fois avec un code, comme un appareil Bluetooth :
+
+1. Sur chaque PC, activez **Paramètres > Avancé > Mode développeur**. Ouvrez ensuite **Outils > Choisir les outils** et activez **Liaison audio entre PC**.
+2. Sur le PC auquel le casque est connecté, choisissez **Lire l'audio des autres PC** dans **Outils > Liaison audio entre PC**. Si Windows le demande, autorisez KikuLink dans le Pare-feu Windows.
+3. Sur ce PC, sélectionnez **Autoriser un nouveau PC** sous **PC associés**. Un code à 6 chiffres apparaît ; il est valable 2 minutes.
+4. Sur le PC d'envoi, choisissez **Envoyer l'audio de ce PC**, puis sélectionnez **Rechercher** sous **PC de réception sur le réseau**.
+5. Sélectionnez **Associer** à côté du PC de réception, saisissez le code, puis sélectionnez de nouveau **Associer**. L'outil affiche **Connecté au PC de réception** dès que l'audio circule.
+
+En savoir plus sur l'association :
+
+- L'association se ferme après 3 codes erronés ou 2 minutes. Sélectionnez de nouveau **Autoriser un nouveau PC** pour obtenir un autre code.
+- Le code n'apparaît que dans la fenêtre où vous avez sélectionné **Autoriser un nouveau PC**. Si vous l'avez fermée, sélectionnez **Obtenir un nouveau code**. L'ancien code ne fonctionne alors plus.
+- Les deux PC gardent l'association en mémoire. **Retirer**, sous **PC associés**, ne l'efface que sur le PC où vous cliquez. Pour dissocier complètement deux PC, sélectionnez **Retirer** sur les deux.
+- Un PC associé à plusieurs PC de réception envoie à celui choisi sous **Envoyer à**.
+- L'audio entre PC associés est chiffré. Un PC non associé ne peut ni envoyer d'audio ni entendre le micro.
+- Tant que **Lire l'audio des autres PC** est choisi sur un PC, les autres PC du réseau local voient son nom lors d'une recherche.
+
+Certains réseaux bloquent la recherche entre PC. Si le PC de réception n'apparaît pas dans la liste, saisissez son adresse IP ou son nom sous **Adresse du PC de réception**, puis sélectionnez de nouveau **Rechercher**. Le PC d'envoi se connecte ensuite toujours à cette adresse.
+
+Tous les PC utilisent le port 51210, sauf si vous modifiez **Port**. Utilisez le même port sur tous les PC.
+
+**Lecture.**
+
+- Sur le PC de réception, le son des autres PC est lu sur la sortie Windows par défaut et se mélange à celui de ce PC. Avec la source de sortie habituelle, le casque lit les deux.
+- Pour envoyer le son d'un seul PC directement au casque, choisissez **Reçu d'un autre PC** comme source de sortie de l'appareil dans **Périphériques audio**. Seul le premier PC qui envoie de l'audio est alors lu.
+- Le PC d'envoi continue de jouer sur ses propres haut-parleurs, sauf si sa sortie par défaut est muette ou est un périphérique virtuel.
+- L'audio arrive environ 50 à 100 ms après le son propre du PC d'envoi.
+- Le son surround est converti en stéréo sur le PC d'envoi.
+
+**Micro.** Les applications du PC d'envoi peuvent utiliser le micro du casque, par exemple pour un appel :
+
+- Sur le PC d'envoi, activez **Utiliser le micro du casque sur ce PC**.
+- Sous **Micro pour les applis**, choisissez un câble virtuel. La liste utilise les mêmes noms de câbles que vos applications. Dans l'application, choisissez ce même câble comme micro.
+- Avec un câble virtuel, le PC d'envoi n'utilise le micro que lorsqu'une application de ce PC enregistre depuis le câble. Avec **Sortie par défaut**, il l'utilise tant que **Utiliser le micro du casque sur ce PC** est activé.
+- Si le micro du casque est réglé sur **Auto** dans **Périphériques audio** sur le PC de réception, le casque passe en qualité d'appel tant qu'un PC d'envoi utilise le micro. Pendant ce temps, la musique est de moins bonne qualité.
+- Les réglages du micro du PC de réception (gain, réduction du bruit) ne s'appliquent pas à l'audio envoyé aux autres PC.
+
+## Test de débit {#rate-test}
+
+Trouve le débit le plus élevé que votre adaptateur et votre casque acceptent sans perte. Démarrez d'abord un flux. Ouvrez ensuite **Outils > Choisir les outils**, activez **Test de débit**, puis choisissez **Démarrer** dans **Outils > Test de débit**.
+
+- **Étapes** : les débits à essayer, en kbps. Laissez le champ vide pour utiliser les étapes proposées. Pour les codecs à trames, elles encadrent chaque point où le nombre de trames par paquet change, selon la taille de paquet du flux.
+- **Durée par étape** : la durée de lecture de chaque étape. Les pertes des 5 premières secondes après chaque changement comptent comme **Pertes au démarrage**, les suivantes comme **Pertes en régime stable**.
+- **Test long des deux meilleurs** : les deux étapes avec le moins de pertes sont relues pendant cette durée.
+
+Ce qui change selon le codec :
+
+| Codec | Étapes |
+|---|---|
+| LHDC V5, AAC, Opus, Opus 05 | Le débit de l'encodeur, comme dans le champ de débit des réglages développeur du codec |
+| LDAC | Ses modes de qualité : 330, 660 et 990 kbps |
+| SBC, SBC XQ | Le bitpool, dans la plage acceptée par le casque |
+| aptX, aptX HD, aptX LL, aptX Adaptive, FastStream, SSC | Rien : leur débit n'est pas réglable |
+
+Chaque étape ne change que l'encodeur. La connexion est maintenue et le son continue, avec une brève coupure à chaque changement. L'ABR est désactivé pendant le test. Quand le test se termine ou s'arrête, ou quand le flux prend fin, les réglages du flux sont rétablis. Le test n'enregistre rien.
+
+Les pertes proviennent des compteurs de KikuLink : paquets abandonnés dans la file d'envoi, paquets abandonnés par l'adaptateur sans avoir été remis et erreurs d'envoi. Elles ne mesurent pas ce que vous avez entendu. **Copier les résultats** copie le tableau sous forme de texte pour un rapport de problème. Le journal contient le même tableau.
+
+En ligne de commande, `--rate-test <étape>[:<long>[:<étapes>]]` lance le test 2 secondes après le début du flux, par exemple `--rate-test 20:180:400,530,540`.
 
 ## Services et clés d'association {#shared-pairing}
 
@@ -507,7 +745,7 @@ Toute personne qui possède ces clés peut se faire passer pour l'appareil. Ne l
 
 ## Remarques sur l'implémentation des codecs {#codec-implementation}
 
-- **aptX HD et aptX Low Latency** suivent les implémentations d'Android / PipeWire et réussissent les tests d'aller-retour encodage/décodage.
+- **aptX HD et aptX Low Latency** suivent les implémentations d'Android / PipeWire. Les deux fonctionnent sur un appareil réel (voir [Matériel vérifié](hardware)).
 - **LHDC V5** : KikuLink utilise un portage en C de l'encodeur LHDC V5 que Google a ajouté à Android 17 (AOSP, Apache-2.0). Ce portage produit exactement les mêmes bits que l'encodeur Rust d'AOSP, et la signalisation A2DP suit `a2dp_vendor_lhdcv5` d'Android. LHDC V2/V3 et le mode sans perte « LHDC-RAW » n'ont pas d'encodeur open source.
 - **aptX Adaptive** : voir [Encodeur aptX Adaptive](#aptx-adaptive-encoder). La Faible latence utilise 270 kbps sur les récepteurs R2. Le 96 kHz nécessite un récepteur R2 qui annonce 96 kHz. La Faible latence n'utilise jamais le 96 kHz, et Auto diffuse en 48 kHz. Choisissez l'aptX Adaptive avec `-c aptxad` en ligne de commande.
 - **Opus** : codec propriétaire Opus A2DP d'Android (Android 13+, identifiant fabricant 0x000000E0 Google), trames de 20 ms, libopus 1.6.1. 256 kbps en stéréo, comme le demande Android (Standard 192, Mobile 128 kbps). Réussit le test de bout en bout avec un récepteur virtuel.
@@ -518,15 +756,17 @@ Toute personne qui possède ces clés peut se faire passer pour l'appareil. Ne l
 
 | Composant | Windows 10 (x64 / ARM64) | Windows 11 (x64 / ARM64) | Linux (Ubuntu) |
 |:----------|:----------------:|:----------------:|:--------------:|
-| **KikuLink** (fenêtre, zone de notification, CLI) | ✅ (pas encore essayé sur du vrai matériel) | ✅ | ❌ |
-| [Compilation depuis les sources](building) (Rust, Visual Studio 2022+) | ✅ | ✅ | ❌ |
-| `kikulink_decode` (vérificateur de flux) | ✅ | ✅ | ❌ |
-| Test de bout en bout `tools/emu/run_test.py` | ✅ | ✅ | ❌ |
+| **KikuLink** (fenêtre, zone de notification) | ✅ (pas encore essayé sur du vrai matériel) | ✅ | ❌ |
+| `kikulink-core --cli` (ligne de commande) | ✅ (pas encore essayé sur du vrai matériel) | ✅ | Expérimental, pas encore de version publiée (voir [Linux](setup#linux)) |
+| [Compilation depuis les sources](building) | ✅ (Rust, Visual Studio 2022+) | ✅ (Rust, Visual Studio 2022+) | Ligne de commande uniquement (voir [Compiler sous Linux](building#linux)) |
+| `kikulink_decode` (vérificateur de flux) | ✅ | ✅ | ✅ |
+| Test de bout en bout `tools/emu/run_test.py` | ✅ | ✅ | ✅ (certains cas nécessitent Windows) |
 | Adaptateur virtuel `tools/emu/emu_vhci.py` | ❌ | ❌ | ✅ |
 | [Récepteur de mesure](#receiver) `tools/linux_sink` | ❌ | ❌ | ✅ |
 
 - Les outils Linux nécessitent Python 3.11 ou ultérieur (vérifié sur Ubuntu 26.04).
 - `setup.sh` cible Ubuntu / Debian. Sur les autres distributions, installez les paquets à la main.
+- Aucune version n'est encore publiée pour macOS. Vous pouvez compiler l'application depuis les sources (voir [Compilation](building#macos)).
 
 ## Détails sur les adaptateurs {#adapter-details}
 
@@ -547,7 +787,7 @@ Toute personne qui possède ces clés peut se faire passer pour l'appareil. Ne l
 
 ## Toutes les options {#all-options}
 
-Toutes les options de `kikulink-core.exe --cli` (utilisation de base : [Mode CLI](usage#cli-mode)) :
+Les principales options de `kikulink-core.exe --cli` (utilisation de base : [Mode CLI](usage#cli-mode)). `-h` les affiche toutes.
 
 | Option | Description |
 |:-------|:------------|
@@ -555,12 +795,12 @@ Toutes les options de `kikulink-core.exe --cli` (utilisation de base : [Mode CLI
 | `--device-name <name>` | Le nom de l'appareil, avec `-d`, comme pour un appareil enregistré |
 | `--noise-control <mode>` | Écouteurs avec contrôle du bruit : passe à ce mode de contrôle du bruit (`off`, `anc`, `transparency`, `adaptive`) dès que les écouteurs le prennent en charge |
 | `-l` | Lister les appareils Bluetooth associés à Windows et quitter |
-| `-u <adapter>` | L'adaptateur USB à utiliser lorsque plusieurs ont WinUSB : ID d'instance, chemin du périphérique ou `VID:PID` (p. ex. `0bda:8771`) |
+| `-u <adapter>` | L'adaptateur USB à utiliser lorsque plusieurs ont WinUSB : ID d'instance, chemin du périphérique ou `VID:PID` (p. ex. `0bda:8771`). Sous Linux, le nom de l'adaptateur dans le système, comme `hci0`, convient aussi |
 | `-c <codec>` | `ldac`, `aptxhd`, `aptxll`, `aptx`, `aptxad`, `aac`, `sbcxq`, `sbc`, `lhdcv5`, `opus`, `opus05`, `ssc`, `faststream`, `auto` (par défaut : `auto`) |
 | `-q <mode>` | Qualité : `hq` (Haute, par défaut) ; LDAC et LHDC V5 aussi `sq` (Moyenne) et `mq` (Basse), LHDC V5 aussi `mhq` (Moyenne-haute) ; aptX Adaptive aussi `ll` (Faible latence). Les autres codecs traitent tout niveau comme `hq` |
 | `-a` | ABR (LDAC, LHDC V5 et aptX Adaptive ; SBC / SBC XQ : bitpool adaptatif) |
 | `--fallback` | Si le casque ne propose pas le codec `-c`, se replier sur le meilleur codec qu'il propose, comme l'application, au lieu de s'arrêter avec une erreur |
-| `-m <mode>` | Mode de capture : `loopback` (par défaut), `virtual`, `app` |
+| `-m <mode>` | Mode de capture : `loopback` (par défaut), `virtual`, `app`, `bluetooth` (avec `--a2dp-sink`), `pc_link` (voir [Liaison audio entre PC](#pc-audio-link)) |
 | `--audio-device <id>` | Périphérique de rendu pour `-m virtual` |
 | `--app <exe>` | Exécutable pour `-m app` (p. ex. `spotify.exe`) |
 | `--headset-mic` | Micro du casque (voir [Source d'entrée](usage#input-source)) : joue le micro du casque dans `--mic-output` ; pendant ce temps, un appareil classique joue en qualité d'appel. Avec `--le-audio`, utilise la configuration LE Audio qui transporte aussi le micro |
@@ -579,7 +819,7 @@ Toutes les options de `kikulink-core.exe --cli` (utilisation de base : [Mode CLI
 | `--scan [seconds]` | Lister les appareils à proximité et quitter (10 secondes par défaut) |
 | `--probe` | Enregistrer dans `logs\probe\` ce que l'adaptateur répond aux commandes de lecture et quitter, pour les adaptateurs que KikuLink ne peut pas encore utiliser (voir [Ajouter la prise en charge d'une puce](chip-support)) |
 | `--script <file>`, `--allow-writes` | Exécuter un script de puce sur l'adaptateur, enregistrer son rapport et quitter ; `--allow-writes` laisse s'exécuter les lignes susceptibles de modifier la puce (voir [Ajouter la prise en charge d'une puce](chip-support#chip-scripts)) |
-| `-h` | Afficher l'aide. L'aide liste aussi les options LE Audio |
+| `-h` | Afficher l'aide |
 | `--services` | Lister, une fois le flux lancé, les services que l'appareil indique en SDP |
 
 ### Options LE Audio {#le-audio-cli}
@@ -600,6 +840,8 @@ Voir [Compilation](building#emu).
 | Option | Description |
 |:-------|:------------|
 | `--hci-tcp <host:port>` | Un contrôleur virtuel via TCP au lieu de l'adaptateur WinUSB |
+| `--adapter-way <way>` | Linux : façon d'utiliser l'adaptateur : `auto` (par défaut), `direct` ou `system`. Voir [Installation](setup#linux-choose-adapter) |
+| `--hci-socket <hciN>` | Linux : utiliser cet adaptateur, par exemple `hci0`, via le pilote du système, quelles que soient les autres options |
 | `--test-tone` | 1 kHz à gauche / 1,5 kHz à droite au lieu de l'audio capturé |
 | `--duration <s>` | Arrêt après ce nombre de secondes |
 | `--sessions <n>` | Diffuser n fois de suite, comme Déconnecter / Connecter dans l'application |

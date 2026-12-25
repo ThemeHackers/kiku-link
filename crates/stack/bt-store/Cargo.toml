@@ -1,0 +1,24 @@
+[package]
+name = "bt-store"
+description = "The pairing data kept on disk: link keys, LE bonds, coordinated sets, a device's GATT services and HID descriptors, for a running stack and without one"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+# LinkKeyStore and TlvStore (what a stack asks of the files), the bonds' and
+# GATT services' types, addresses as printed and parsed
+bt-api.workspace = true
+tracing.workspace = true
+
+# secret_files.rs: the tests run on the real encryption on Windows, on the
+# stand-in elsewhere
+[target.'cfg(windows)'.dev-dependencies]
+win-sys.workspace = true
+
+[target.'cfg(not(windows))'.dev-dependencies]
+os-api = { workspace = true, features = ["fake"] }
+
+[lints]
+workspace = true

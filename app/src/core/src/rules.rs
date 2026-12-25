@@ -52,7 +52,7 @@ pub(crate) fn elevated_programs(core_exe: &Path, service_core: Option<&Path>, re
 /// session 0 that is not a test instance (crate::agent::real_service)
 pub(crate) fn own_elevated_programs() -> Vec<PathBuf> {
     let Ok(exe) = std::env::current_exe() else { return Vec::new() };
-    let service = ipc::service_state::service_core();
+    let service = service_trust::service_core();
     let session = win_sys::pipe::process_session_id(std::process::id()).unwrap_or(0);
     elevated_programs(&exe, service.as_deref(), crate::agent::real_service(session))
 }
@@ -66,6 +66,14 @@ impl Caller {
     pub(crate) fn of(id: &win_sys::pipe_peer::ClientIdentity, programs: &[PathBuf], ticket: Option<&str>) -> Caller {
         let elevated = id.elevated && ours(id.image.as_deref(), programs);
         Caller { elevated, ticket: ticket.filter(|_| elevated).map(str::to_owned) }
+    }
+
+    pub(crate) fn is_elevated(&self) -> bool {
+        self.elevated
+    }
+
+    pub(crate) fn ticket(&self) -> Option<String> {
+        self.ticket.clone()
     }
 }
 
@@ -273,6 +281,7 @@ mod tests {
     /// client, allowed for an elevated one
     #[test]
     fn admin_methods_need_an_elevated_client() {
+        crate::os::install();
         let s = fake();
         let addr = || "AA:BB:CC:DD:EE:02".to_string();
         let admin_calls = [
@@ -348,6 +357,7 @@ mod tests {
     /// it sets only for an elevated client
     #[test]
     fn settings_set_looks_at_each_field() {
+        crate::os::install();
         let s = fake();
         let unchanged = settings_call(|_| {});
         assert_eq!(check(&PLAIN, &unchanged, &s), Ok(()));
@@ -485,6 +495,7 @@ mod tests {
     /// No client names a file for the service to write, elevated or not
     #[test]
     fn file_paths_are_refused() {
+        crate::os::install();
         let s = fake();
         assert_eq!(check(&PLAIN, &profile("", "Buds"), &s), Ok(()));
         assert_eq!(check(&PLAIN, &profile("{0.0.0.00000000}.{1234}", "Buds"), &s), Ok(()));
@@ -503,6 +514,7 @@ mod tests {
     /// service mode
     #[test]
     fn the_uis_profile_names_are_saved() {
+        crate::os::install();
         let s = fake();
         let named = |name: &str| {
             let mut p = crate::state::test_ipc_profile();
@@ -523,6 +535,7 @@ mod tests {
     /// developer mode off failed with ipc.admin_failed.
     #[test]
     fn every_call_that_needs_an_administrator_reaches_the_helper() {
+        crate::os::install();
         let s = fake();
         let on = Fake { settings: CoreSettings { debug_mode: true, ..CoreSettings::default() }, listed: Vec::new() };
         let calls: Vec<(&Fake, Method)> = vec![
@@ -549,6 +562,7 @@ mod tests {
 
     #[test]
     fn a_ticket_admits_its_call_once() {
+        crate::os::install();
         let s = fake();
         let call = Method::DiagBundle(None);
         let ticket = begin(&call).unwrap();
@@ -628,6 +642,7 @@ mod tests {
 
     #[test]
     fn run_as_admin_takes_only_calls_that_need_it() {
+        crate::os::install();
         let s = fake();
         let e = run_as_admin(&Method::StateSnapshot, &s, true).unwrap_err();
         assert_eq!(e.code, "ipc.bad_request");

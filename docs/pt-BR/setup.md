@@ -23,6 +23,8 @@ nav_order: 1
 
 O próprio KikuLink atribui o driver WinUSB, então você não precisa do [Zadig](#zadig).
 
+Usa Linux ou um Mac? Consulte [Linux](#linux) ou [macOS](#macos). O suporte a ambos é experimental.
+
 ## Instalar o KikuLink {#installing-KikuLink}
 
 Cada [versão](https://github.com/ThemeHackers/kiku-link/releases) é publicada em dois formatos, com os mesmos arquivos.
@@ -75,7 +77,7 @@ Dispositivos que o Windows pareou por meio deste adaptador, como um teclado ou m
 
 #### Cabos virtuais {#virtual-cables}
 
-Dispositivos novos usam o **Hi-Fi Cable** como origem se ele estiver instalado. Caso contrário, usam o VB-CABLE.
+O KikuLink escolhe a fonte de saída e o cabo do microfone de um dispositivo novo de acordo com os cabos instalados ([detalhes](usage#microphone-cables)).
 
 | Cabo | Recomendado para | No assistente |
 |:--|:--|:--|
@@ -83,24 +85,32 @@ Dispositivos novos usam o **Hi-Fi Cable** como origem se ele estiver instalado. 
 | VB-CABLE | O microfone dos fones de ouvido | **Instalar** baixa e instala o pacote da VB-Audio (1,3 MB) |
 
 - Se a solicitação de administrador do VB-CABLE não aparecer, reinicie o Windows.
-- Quando o KikuLink encontra um cabo novo, os dispositivos configurados com **Dispositivo padrão** passam a usar esse cabo.
+- Quando você instala um cabo depois, o KikuLink reconfigura os dispositivos que ele configurou automaticamente.
 
 {: .note }
 Os dois cabos são donationware da VB-Audio ([vb-cable.com](https://vb-cable.com/)). O KikuLink não inclui o VB-CABLE, e as doações vão para a VB-Audio. Empresas e outras organizações precisam de uma licença por instalação ([licenciamento](https://vb-audio.com/Services/licensing.htm)).
 
 ### 4. Configurações gerais {#4-general-settings}
 
-Escolha o tema e as opções de inicialização, notificações e atualizações, como em Configurações. A configuração inicial ativa **Iniciar com o Windows** e **Iniciar na área de notificação**.
+As mesmas opções estão em Configurações. A configuração inicial ativa **Iniciar com o Windows** e **Iniciar na área de notificação**.
 
 ## Etapa 2: Atribuir o WinUSB ao adaptador {#winusb}
 
-O KikuLink controla o adaptador diretamente pelo WinUSB, o driver USB genérico incluído no Windows. Com um **adaptador dedicado**, o Bluetooth integrado continua funcionando no Windows.
+O KikuLink controla o adaptador diretamente pelo WinUSB, o driver USB genérico incluído no Windows.
 
-O botão **Configurar este adaptador** do assistente faz isso por você. Para fazer manualmente:
+```mermaid
+---
+config:
+  flowchart:
+    wrappingWidth: 480
+    rankSpacing: 60
+---
+flowchart LR
+    win["Driver do Windows<br>O adaptador funciona no Windows"] -->|"Configurar este adaptador"| usb["WinUSB<br>O adaptador funciona no KikuLink"]
+    usb -->|"Restaurar driver original"| win
+```
 
-1. Abra a tela **Adaptadores**.
-2. Clique em **Substituir pelo driver WinUSB** e confirme a solicitação de administrador.
-3. A linha do driver passa a mostrar **WinUSB**.
+O botão **Configurar este adaptador** do assistente faz isso por você. Para fazer manualmente, clique em **Substituir pelo driver WinUSB** na tela **Adaptadores**.
 
 Se a linha do driver mostrar **Reconecte ou reinicie o Windows**, desconecte o adaptador e conecte-o novamente (se for um adaptador integrado, reinicie o Windows). Até lá, a conexão falha com `failed to initialize WinUSB (error 50)`.
 
@@ -121,8 +131,7 @@ Enquanto o adaptador estiver com o WinUSB, o Bluetooth do próprio Windows não 
 |:--|:--|:--|
 | **Restaurar o driver Bluetooth original** | Restaura todos os adaptadores aos quais o KikuLink atribuiu o WinUSB | Marcada |
 | **Excluir dados do usuário** | Exclui configurações, codecs, pareamentos e firmware em `%APPDATA%\KikuLink` | Marcada |
-| **Remover o VB-CABLE** | Aparece quando o VB-CABLE está instalado | Desmarcada, porque outros aplicativos podem usá-lo |
-| **Remover o Hi-Fi Cable** | Aparece quando o Hi-Fi Cable está instalado | Desmarcada, porque outros aplicativos podem usá-lo |
+| **Remover o VB-CABLE**, **Remover o Hi-Fi Cable** | Desinstala o cabo virtual | Desmarcada, porque outros aplicativos podem usá-lo |
 
 - Para adaptadores configurados com o Zadig, **Restaurar o driver Bluetooth original** vem desmarcada por padrão. Se você marcar essa opção, o Windows escolhe um driver para eles.
 - Atualizações e a desinstalação silenciosa (`/S`) mantêm o WinUSB e os seus dados de usuário.
@@ -155,7 +164,7 @@ Use o Gerenciador de Dispositivos (clique com o botão direito em **Iniciar**) s
 
 ## Etapa 3: Encontrar seus fones de ouvido {#headphones}
 
-Coloque os fones no modo de pareamento e clique em **Buscar dispositivos** em **Dispositivos de áudio**. A busca dura 30 segundos. No assistente, a busca continua até que um dispositivo se conecte.
+Coloque os fones no modo de pareamento e clique em **Adicionar um dispositivo > Buscar dispositivos** em **Dispositivos de áudio**. A busca dura 30 segundos. No assistente, a busca continua até que um dispositivo se conecte.
 
 ### Digitar o endereço manualmente {#entering-the-address-by-hand}
 
@@ -168,10 +177,9 @@ Para ver o endereço de fones pareados com o Windows, abra **Configurações > B
 Fones que o Windows pareou por meio deste adaptador podem manter esse pareamento.
 
 - **Importar pareamentos do Windows**, no assistente, mostra esses fones. Dispositivos importados se conectam sem entrar no modo de pareamento.
-- O Windows pede permissão de administrador.
 - **Adicionar mesmo assim** pareia um desses dispositivos novamente, como um dispositivo novo.
 
-Fones novos começam com o codec em **Automático** e o áudio do sistema como origem. Consulte [Uso](usage) para todo o resto.
+Consulte [Uso](usage) para todo o resto.
 
 ---
 
@@ -184,13 +192,7 @@ Sem o firmware, um adaptador Realtek ainda é reconhecido e parece normal, mas a
 
 ### No aplicativo (download guiado) {#in-the-app-guided-download}
 
-A tela **Adaptadores** e o assistente mostram o status do firmware:
-
-| Status | Significado |
-|:--|:--|
-| **Firmware OK** | Os arquivos de firmware estão no lugar |
-| **Não requer arquivos Realtek** | O chip está configurado como **Não Realtek** |
-| **Firmware não encontrado** | Faltam arquivos. O status mostra quais são |
+A tela **Adaptadores** e o assistente mostram o status do firmware. **Firmware não encontrado** também mostra quais arquivos faltam. **Não requer arquivos Realtek** significa que o chip está configurado como **Não Realtek**.
 
 **Baixar firmware** baixa os arquivos do linux-firmware (kernel.org), verifica e salva os arquivos na pasta de firmware. Os arquivos não fazem parte do KikuLink e só são baixados quando você pede.
 
@@ -246,7 +248,8 @@ Adaptadores USB Bluetooth 5.0+ funcionam melhor com taxas de bits altas, como as
 | Chipset | Produtos de exemplo | Firmware | Observações |
 |:--------|:-----------------|:---------|:------|
 | Realtek | TP-Link UB500, RTL8761BU | Do driver da Realtek, ou [baixe-o](#firmware) | O mais testado |
-| Realtek | RTL8852BD (`0BDA:B853`), RTL8852BT, RTL8922A | Do driver da Realtek para Windows, ou o arquivo indicado no registro | Ainda não testado em hardware real |
+| Realtek | RTL8852BD (`0BDA:B853`), RTL8852BT | Do driver da Realtek para Windows, ou o arquivo indicado no registro | Ainda não testado em hardware real |
+| Realtek | RTL8922A (`0BDA:D922`) | Do driver da Realtek para Windows, ou o arquivo indicado no registro | Funciona, inclusive com LE Audio |
 | Realtek | Adaptadores RTL8761C (ASUS USB-BT540, USB-BT600, Edimax `7392:F611`) | Não é necessário | Funcionam sem configuração extra |
 | Realtek | RTL8922D | – | Incompatível ([ajude a adicionar suporte](chip-support)) |
 | CSR | Adaptadores CSR8510 | Não é necessário | Funcionam sem configuração extra |
@@ -255,10 +258,11 @@ Adaptadores USB Bluetooth 5.0+ funcionam melhor com taxas de bits altas, como as
 | Marvell | Microsoft Surface Pro / Surface Book (88W8897) | Do driver Wi-Fi: mantenha o Wi-Fi ligado | Ainda não testado em hardware real |
 | Actions | Adaptadores ATS2851 (`10D7:B012`) | Não é necessário | Ainda não testado em hardware real |
 | Broadcom | ASUS BT400 (BCM20702), outros BCM20702 / BCM20703 / BCM43142 | Patch opcional ([detalhes](#broadcom-details)) | Funciona sem o patch |
-| Intel | 7260 / 3160 / 7265 / 3165 / 3168 / 8260 / 8265 / 9260 / AX200 / AX201 / AX210 / AX211 | `ibt-*.sfi` + `ibt-*.ddc` ([detalhes](#intel-details)) | A leitura dos arquivos do driver da Intel ainda não foi testada em hardware real |
-| MediaTek | MT7925, MT7927, MT7922, MT7921, MT7902 (AMD RZ717, RZ738, RZ616, RZ608) | `BT_RAM_CODE_MT*_hdr.bin` do driver da MediaTek, ou `mediatek/` do linux-firmware | O MT7927 ainda não foi testado em hardware real |
+| Intel | 7260 / 3160 / 7265 / 3165 / 3168 / 8260 / 8265 / 9260 / 9560 / AX200 / AX201 / AX210 / AX211 | `ibt-*.sfi` + `ibt-*.ddc` ([detalhes](#intel-details)) | A leitura dos arquivos do driver da Intel ainda não foi testada em hardware real |
+| MediaTek | MT7925, MT7927, MT7922, MT7921, MT7920, MT7902 (AMD RZ717, RZ738, RZ616, RZ608) | `BT_RAM_CODE_MT*_hdr.bin` do driver da MediaTek, ou `mediatek/` do linux-firmware | Os MT7927, MT7920 e MT7902 ainda não foram testados em hardware real |
 | MediaTek | MT7663 | Arquivo de patch do driver da MediaTek, ou o arquivo indicado no registro | Ainda não testado em hardware real |
-| Qualcomm | QCA61x4, QCA9377, WCN6855 (FastConnect 6900), WCN785x (FastConnect 7800) | Do driver da Qualcomm, ou `qca/` do linux-firmware | Ainda não testado em hardware real |
+| Qualcomm | WCN785x (FastConnect 7800) | Do driver da Qualcomm, ou `qca/` do linux-firmware | Funciona, inclusive o microfone. Um relato de usuário até agora |
+| Qualcomm | QCA61x4, QCA9377, WCN6855 (FastConnect 6900) | Do driver da Qualcomm, ou `qca/` do linux-firmware | Ainda não testado em hardware real |
 | Qualcomm Atheros | AR3012 e outros AR30xx (notebooks mais antigos) | Do driver da Qualcomm Atheros, ou os arquivos indicados no registro | Ainda não testado em hardware real |
 | MediaTek, Qualcomm | MT7935, MT7630, MT7650, QCA6290 | – | Incompatíveis ([ajude a adicionar suporte](chip-support)) |
 
@@ -279,3 +283,148 @@ O KikuLink usa o primeiro adaptador com WinUSB que encontra. Para usar outro, cl
 - Depois de uma inicialização a frio, o adaptador precisa dos arquivos `ibt-*.sfi` e `ibt-*.ddc` indicados no registro.
 - O KikuLink lê esses arquivos do driver da Intel para Windows, se esse driver estiver instalado. Caso contrário, coloque na pasta de firmware os arquivos de `intel/` do linux-firmware.
 - Os modelos 7260 / 3160 / 7265 / 3165 / 3168 não precisam de arquivos.
+
+---
+
+## Linux (experimental) {#linux}
+
+Ainda não há uma versão para Linux. Você pode compilar o `kikulink-core`, o programa de linha de comando do KikuLink, [a partir do código-fonte](building#linux). O KikuLink ainda não foi testado no Linux com adaptadores USB reais.
+
+No Linux, você não precisa instalar nenhum driver. O KikuLink pode usar um adaptador de duas maneiras e escolhe uma delas automaticamente:
+
+| | Pelo driver do sistema | Diretamente |
+|:--|:--|:--|
+| Adaptadores | Todos os adaptadores Bluetooth compatíveis com o Linux, inclusive os integrados | Apenas alguns adaptadores USB |
+| Microfone dos fones de ouvido | Sem suporte | Com suporte, ainda não testado em hardware |
+| Preparação | Instalar um pequeno programa auxiliar | Instalar uma regra do udev |
+| Opção para sempre usar esta maneira | `--adapter-way system` | `--adapter-way direct` |
+
+Comece pelo driver do sistema, que funciona com a maioria dos adaptadores. Se você preparar as duas maneiras, o KikuLink escolhe de acordo com o chip do adaptador:
+
+- **O chip não precisa de firmware:** O KikuLink usa o adaptador diretamente.
+- **O chip precisa de firmware:** O KikuLink usa o driver do sistema, que já carregou o firmware. Para usar o microfone dos fones de ouvido com um adaptador desse tipo, adicione `--adapter-way direct`.
+
+Nenhuma das duas maneiras foi testada ainda com LE Audio em adaptadores reais.
+
+{: .warning }
+Enquanto o KikuLink usa um adaptador, o Bluetooth do próprio sistema não pode usar esse adaptador. Teclados, mouses e outros dispositivos conectados por esse adaptador são desconectados.
+
+### Usar o driver do sistema {#linux-system-driver}
+
+1. Compile o KikuLink e o programa auxiliar:
+
+   ```bash
+   cargo build --release -p kikulink-core-exe -p kikulink-hci-open
+   ```
+
+2. Instale o programa auxiliar. O script precisa do `setcap` (pacote `libcap2-bin` no Debian e no Ubuntu, `libcap` no Fedora).
+
+   ```bash
+   sudo sh packaging/linux/install-helper.sh
+   ```
+
+3. Inicie o KikuLink com o endereço Bluetooth dos seus fones de ouvido:
+
+   ```bash
+   target/release/kikulink-core --cli -d XX:XX:XX:XX:XX:XX
+   ```
+
+   Se você também instalou a regra do udev e o chip do seu adaptador não precisa de firmware, adicione `--adapter-way system`.
+
+- **Permissão:** O programa auxiliar abre o adaptador para o KikuLink, então você pode executar o KikuLink sem `sudo`. Todos os usuários deste computador podem usar o programa auxiliar.
+- **Atualizações:** Execute o script de instalação novamente depois de atualizar o KikuLink.
+- **Adaptador em uso:** Se o KikuLink informar que o adaptador está em uso, desative o Bluetooth nas configurações do sistema e tente novamente.
+- **Devolver o adaptador ao sistema:** Feche o KikuLink. Se o Bluetooth continuar desativado, ative o Bluetooth nas configurações do sistema.
+
+### Usar o adaptador diretamente {#linux-direct}
+
+1. Instale a regra do udev a partir da pasta do código-fonte:
+
+   ```bash
+   sudo cp packaging/linux/60-kikulink.rules /etc/udev/rules.d/
+   sudo udevadm control --reload
+   ```
+
+2. Desconecte o adaptador e conecte-o novamente.
+
+- **Devolver o adaptador ao sistema:** Feche o KikuLink. Se o Bluetooth do sistema ainda não conseguir usar o adaptador, desconecte o adaptador e conecte-o novamente.
+- **Firmware:** O KikuLink procura primeiro na própria pasta de firmware e depois em `/lib/firmware`. O KikuLink não consegue ler arquivos compactados (`.zst`, `.xz`). Descompacte esses arquivos na pasta de firmware do KikuLink.
+- **Adaptadores Realtek:** O carregador de firmware para adaptadores como o TP-Link UB500 é novo e ainda não foi testado em hardware real. Consulte [Chips Realtek no Linux](chip-support#realtek-chips-on-linux).
+
+### Escolher o adaptador {#linux-choose-adapter}
+
+Se o seu computador tiver vários adaptadores, escolha um com `-u`. Para escolher como o KikuLink usa o adaptador, adicione `--adapter-way`. As duas opções funcionam com `--cli` e quando o KikuLink [é executado em segundo plano](integration#socket).
+
+| Opção | Efeito |
+|:--|:--|
+| `-u 0bda:8771` | Usa o adaptador USB com este ID de fornecedor e de produto |
+| `-u hci0` | Usa o adaptador que o sistema chama de `hci0`. `ls /sys/class/bluetooth` lista os nomes |
+| `--adapter-way auto` | Escolhe automaticamente como usar o adaptador (padrão) |
+| `--adapter-way direct` | Sempre usa o adaptador diretamente |
+| `--adapter-way system` | Sempre usa o driver do sistema |
+
+Se você desconectar o adaptador, conecte-o novamente à mesma porta USB. O KikuLink encontra o adaptador de novo, mesmo que o nome `hci` dele tenha mudado.
+
+### Escolher o que enviar {#linux-sound}
+
+Para capturar o som, o KikuLink precisa do [PipeWire](https://pipewire.org) com o gerenciador de sessão WirePlumber. As edições atuais para desktop do Ubuntu, do Fedora e do Debian (com GNOME) usam o PipeWire por padrão. Em um sistema que usa o PulseAudio, mude primeiro para o PipeWire.
+
+| Opção | Envia | Seus alto-falantes |
+|:-------|:------|:--------------|
+| Nenhuma | O som do dispositivo de saída padrão | Continuam tocando |
+| `-m virtual` | Tudo o que os aplicativos reproduzem no dispositivo de saída **KikuLink** | Sem som |
+| `-m virtual --audio-device <name>` | O som do dispositivo de saída cujo nó do PipeWire tem esse nome | Sem som, a menos que você escolha o dispositivo dos próprios alto-falantes |
+
+- **Para ouvir o som apenas nos fones de ouvido**, use `-m virtual`. O KikuLink adiciona um dispositivo de saída chamado **KikuLink** e o define como padrão durante a transmissão. Quando a transmissão termina, o KikuLink restaura o dispositivo de saída padrão anterior.
+- **Sem nenhuma opção**, os alto-falantes também continuam tocando. Se você silenciar os alto-falantes, os fones de ouvido continuam tocando.
+- Se você mudar o dispositivo de saída padrão durante a transmissão, o KikuLink passa a usar o novo dispositivo.
+- No Linux, o KikuLink ainda não consegue capturar um único aplicativo.
+
+## macOS (experimental) {#macos}
+
+O KikuLink para macOS é novo e ainda não foi testado com adaptadores Bluetooth nem fones de ouvido reais. Ainda não há uma versão para macOS, mas você pode [compilar o aplicativo a partir do código-fonte](building#macos).
+
+Você precisa de:
+
+- **macOS 14.6 ou posterior**
+- **Um adaptador Bluetooth USB para o KikuLink**
+
+No macOS, você não precisa instalar nenhum driver.
+
+### Abrir o KikuLink pela primeira vez {#macos-first-start}
+
+O macOS bloqueia cópias baixadas do KikuLink, como versões de teste, porque o aplicativo não é assinado com um certificado da Apple. Para permitir o aplicativo:
+
+1. Abra o arquivo `.dmg` e arraste o KikuLink para a pasta **Aplicativos**.
+2. Abra o KikuLink e feche a mensagem do macOS.
+3. Acesse **Ajustes do Sistema > Privacidade e Segurança** e clique em **Abrir Mesmo Assim**.
+
+No macOS 14, você também pode clicar no aplicativo com a tecla Control pressionada e escolher **Abrir**.
+
+### Permissões {#macos-permissions}
+
+O macOS pode pedir as seguintes permissões:
+
+| Permissão | Para que o KikuLink a usa |
+|:--|:--|
+| Gravação do áudio do sistema | Enviar o som do Mac para os fones de ouvido |
+| Microfone | Enviar o som de um microfone ou de outra entrada de áudio |
+| Rede local | Compartilhar o som com outros computadores da sua rede |
+| Chaves | Proteger os pareamentos salvos |
+
+- **Se você não ouvir nada nos fones de ouvido**, verifique em **Ajustes do Sistema > Privacidade e Segurança** se o KikuLink tem permissão para gravar o áudio do sistema.
+- **Depois de uma atualização**, o macOS pede novamente acesso às chaves. Clique em **Permitir Sempre**. O macOS também pode pedir de novo a permissão para o áudio do sistema e o microfone.
+
+### Se o adaptador estiver em uso {#macos-adapter}
+
+Quando você conecta um adaptador Bluetooth USB, o macOS pode passar a usá-lo para o próprio Bluetooth. Nesse caso, o KikuLink informa que o adaptador está em uso. Desative o Bluetooth em **Ajustes do Sistema > Bluetooth** e tente novamente.
+
+{: .warning }
+Ao desativar o Bluetooth, todos os dispositivos Bluetooth são desconectados do Mac, inclusive teclados e mouses.
+
+### Diferenças em relação ao Windows {#macos-differences}
+
+- **Barra de menus:** O KikuLink tem um ícone na barra de menus em vez do ícone na área de notificação. O menu mostra o status da conexão, **Abrir KikuLink** e **Sair do KikuLink**.
+- **Ao fechar a janela:** O áudio continua e o KikuLink permanece no Dock. Para encerrar o KikuLink, escolha **Sair do KikuLink** ou pressione Cmd+Q.
+- **Atualizações:** No macOS, o KikuLink não consegue se atualizar sozinho. Substitua o aplicativo pela nova versão.
+- **Ainda não disponível:** Envio do som de um único aplicativo, início automático ao fazer login, atalhos de teclado e os botões de reproduzir/pausar e de troca de faixa dos fones de ouvido.

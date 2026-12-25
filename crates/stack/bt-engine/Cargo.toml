@@ -1,0 +1,17 @@
+[package]
+name = "bt-engine"
+description = "The state machines of KikuLink's own Bluetooth host stack (HCI, ACL, L2CAP, SDP, AVDTP source, LE with ATT and SMP), without I/O, threads or a clock"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+bt-proto.workspace = true
+# Pairing over LE (smp): the ciphers and the curve
+aes.workspace = true
+cmac.workspace = true
+p256.workspace = true
+
+[lints]
+workspace = true

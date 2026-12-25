@@ -16,7 +16,7 @@ nav_order: 4
 
 ---
 
-## Genel bakış
+## Genel bakış {#overview}
 
 KikuLink, yüksek kaliteli Bluetooth codec'lerini çekirdek modu sürücüsü olmadan Windows'a getirir.
 
@@ -24,11 +24,11 @@ KikuLink, yüksek kaliteli Bluetooth codec'lerini çekirdek modu sürücüsü ol
 - **Windows'un kendi Bluetooth yığını**: A2DP için yalnızca SBC, klasik aptX ve AAC'yi (yalnızca Windows 11'de) destekler. Diğer codec'leri KikuLink ekler.
 - **Aktarım**: **BTstack + WinUSB**. Her şey kullanıcı modunda çalışır, bu nedenle sürücü imzalamaya gerek yoktur.
   - KikuLink'ın bağdaştırıcılar için kendi sürücüsü, geliştirici modunda deneysel bir seçenek olarak geliştiriliyor. Ayrıntılar [geliştirici notunda](../driver-method-dev).
-- **Dil**: KikuLink 2.0, Rust ile yazılmıştır.
+- **Dil**: KikuLink, 2.0 sürümünden beri Rust ile yazılmaktadır.
   - Değiştirilemeyen C kitaplıkları (BTstack ve codec kodlayıcıları) kaynak koddan derlenir ve küçük FFI crate'leri üzerinden çağrılır.
   - SBC kodlayıcısı dahil geri kalan her şey Rust'tır.
 
-## İşlemler
+## İşlemler {#processes}
 
 KikuLink en fazla üç program olarak çalışır:
 
@@ -44,6 +44,9 @@ config:
   flowchart:
     wrappingWidth: 480
     rankSpacing: 30
+    subGraphTitleMargin:
+      top: 4
+      bottom: 16
 ---
 flowchart TB
     ui["kikulink.exe:<br>pencere ve bildirim alanı<br>açılır paneli<br>(GPUI)"]
@@ -51,19 +54,21 @@ flowchart TB
     subgraph core["kikulink-core.exe"]
         ctl["Bildirim alanı menüsü /<br>IPC sunucusu / CLI (--cli)"] --> svc["Çekirdek hizmeti:<br>bağlantı durum makinesi,<br>codec seçimi, profiller,<br>yeniden bağlanma"]
         svc --> cap["WASAPI yakalama"]
-        cap -- PCM --> enc["Kodlama hattı:<br>LDAC / aptX ailesi / LHDC V5 /<br>Opus / AAC / SBC"]
-        enc --> bt["BTstack:<br>HCI / L2CAP / AVDTP /<br>A2DP / AVRCP"]
+        cap -- PCM --> enc["Kodlama hattı"]
+        enc --> bt["BTstack"]
     end
     ui <-->|"kullanıcıya özel<br>adlandırılmış kanal"| ctl
     src --> cap
     bt -->|"WinUSB (nusb)"| usb["USB Bluetooth bağdaştırıcısı<br>(WinUSB sürücüsü)"]
     usb -. Bluetooth .-> hp["Kulaklık / hoparlör"]
-    usb -.-|SetupAPI| drv["kikulink-driver.exe<br>(yönetici haklarıyla):<br>WinUSB atama / geri yükleme,<br>Windows bağlantı anahtarlarını okuma"]
+    svc -->|UAC| drv["kikulink-driver.exe<br>(yönetici haklarıyla):<br>WinUSB atama / geri yükleme,<br>Windows bağlantı anahtarlarını okuma"]
+    drv -->|SetupAPI| usb
 ```
 
 - **Çekirdek bir Windows hizmeti değildir.**
   - Çekirdek, oturum açmış kullanıcının sıradan bir işlemi olarak çalışır, çünkü WASAPI geri döngüsü o kullanıcının oturumundaki sesi yakalar.
   - Oturum başına bir mutex yalnızca tek bir örneğe izin verir. Çekirdek ikinci kez başlatıldığında pencere açılır.
+  - [KikuLink hizmeti](integration#the-service-pipe) bu kuralın istisnasıdır. Bu hizmet, oturum açma ekranında Bluetooth klavye ve fareleri kullanmak için bir geliştirici modu prototipidir. Çekirdeği hizmet çalıştırır, sesi ise kullanıcının oturumundaki bir oturum aracısı yakalar ve çalar.
 - **Bildirim alanı çekirdeğe aittir.**
   - Bildirim alanı simgesinin sağ tık menüsü (aç, ilk 10 cihaz, bağlantıyı kes, çıkış) pencereyi başlatmadan anında açılır.
   - Sol tık, Ayarlar'a bağlı olarak açılır paneli veya ana pencereyi açar.
@@ -71,9 +76,15 @@ flowchart TB
   - Pencere, çekirdeğin durumunun bir anlık görüntüsünü, ardından her değişikliği alır.
   - Pencereyi kapatmak veya pencerenin çökmesi sesi durdurmaz.
   - Kapatma pencereyi yalnızca gizler, bu nedenle pencere bildirim alanından anında yeniden açılır.
+- **Linux ve macOS, Windows'tan farklıdır.**
+  - Linux'ta henüz pencere veya bildirim alanı simgesi yoktur.
+  - macOS'ta bildirim alanı simgesi yerine menü çubuğunda bir simge vardır. Bu simgeyi kullanarak KikuLink'dan çıktığınızda çekirdek de durur.
+  - `kikulink-core`, `--cli` olmadan başlatıldığında çalışmaya devam eder ve diğer programlar çekirdeği yuvası üzerinden denetler.
+  - Yuvaya yalnızca tek bir çekirdek sahip olabilir. İkinci bir çekirdek başlatılırsa KikuLink'ın zaten çalıştığını bildirir.
+  - `kikulink-core --quit`, Ctrl+C ve `SIGTERM` akışı durdurur, bağdaştırıcıyı serbest bırakır ve yuvayı kaldırır.
 - **Komut satırı aynı çekirdeği kullanır.** `kikulink-core.exe --cli`, çekirdeği bildirim alanı ve IPC olmadan çalıştırır. Emülatör testi bu modu kullanır.
 
-## Aktarım: BTstack + WinUSB
+## Aktarım: BTstack + WinUSB {#transport-btstack--winusb}
 
 KikuLink, Windows Bluetooth yığınını hiç kullanmaz ve doğrudan bir USB Bluetooth bağdaştırıcısıyla iletişim kurar.
 
@@ -88,17 +99,12 @@ KikuLink, Windows Bluetooth yığınını hiç kullanmaz ve doğrudan bir USB Bl
 
 **Dezavantajlar**:
 - Ayrı bir USB Bluetooth bağdaştırıcısı gerekir (Windows'un yerleşik Bluetooth'undan bağımsız)
-- Bağdaştırıcı WinUSB kullandığı sürece Windows'un kendi Bluetooth'u bu bağdaştırıcıyı kullanamaz
+- Bağdaştırıcı WinUSB kullandığı sürece Windows'un kendi Bluetooth'u bu bağdaştırıcıyı kullanamaz; [Windows ile paylaşım](../shared-radio-dev) bunun istisnasıdır (deneysel, geliştirici modu)
 - USB bağdaştırıcısı cihazları bir taramayla (GAP inquiry) bulur veya kullanıcı cihazın adresini elle girer
 
 **Nasıl çalışır**:
 1. Kullanıcı bir USB Bluetooth bağdaştırıcısına uygulamada (**Bağdaştırıcılar > WinUSB sürücüsüyle değiştir**, bkz. [Sürücü atama](#driver-assignment)) veya Zadig ile WinUSB atar
 2. `hci-transport` crate'i, bağdaştırıcıyı `nusb` ile WinUSB üzerinden açar ve HCI aktarımı olarak BTstack'e bağlar
-3. BTstack, Bluetooth denetleyicisini başlatmak için HCI komutları gönderir
-4. Realtek, Intel ve Broadcom bağdaştırıcılarına KikuLink gerekirse üretici yazılımı yükler
-5. BTstack bir ACL bağlantısı kurar ve L2CAP kanallarını açar (PSM 0x0019)
-6. AVDTP sinyalleşmesi uzak cihazın SEP'lerini keşfeder ve codec üzerinde anlaşır
-7. Kodlanmış ses, L2CAP üzerinden AVDTP medya paketleri olarak gönderilir
 
 ```mermaid
 sequenceDiagram
@@ -106,7 +112,7 @@ sequenceDiagram
     participant Ad as USB bağdaştırıcısı
     participant Sink as Kulaklık
     App->>Ad: WinUSB üzerinden açma,<br>HCI Reset / başlatma
-    opt Realtek, Intel, Broadcom
+    opt Bağdaştırıcıya üretici yazılımı gerekiyor
         App->>Ad: Üretici yazılımı yükleme
     end
     App->>Sink: ACL bağlantısı
@@ -120,7 +126,7 @@ sequenceDiagram
     end
 ```
 
-### USB kurtarma adımları
+### USB kurtarma adımları {#usb-recovery-steps}
 
 USB aktarımı, gerçek bağdaştırıcıların v1'de ihtiyaç duyduğu kurtarma adımlarını korur. Böylece sonraki oturum boşta bir denetleyiciyle başlar:
 
@@ -129,40 +135,155 @@ USB aktarımı, gerçek bağdaştırıcıların v1'de ihtiyaç duyduğu kurtarma
 - HCI komutlarına zaman aşımı uygular
 - Bağdaştırıcıyı kapatırken HCI Reset gönderir (hâlâ önyükleyicisinde olan bir denetleyici hariç)
 
-## Crate yapısı
+### USB üzerinde KikuLink'ın kendi yığını {#kikulinks-own-stack-on-usb}
 
-Kod, beş katmandan oluşan tek bir Cargo çalışma alanıdır (`Cargo.toml` deponun kökünde).
+KikuLink'ın kendi yığını (`bt-stack-host`) aynı USB aktarımını kullanır. Windows dışındaki tek yığın budur. Windows'ta `KIKULINK_STACK=rust` ortam değişkeni, geliştirme için bu yığını seçer.
 
-- Her katman yalnızca altındaki katmanlara bağlıdır.
-- **Kitaplıklar**: `app/src/crates/`.
-- **Programlar**: `app/src/core`, `app/src/ui` ve `app/src/driver`.
-- Depoya dahil edilmiş `aptx-adaptive` crate'i, `codec`'in yol bağımlılığıdır ve çalışma alanının dışında kalır.
-- Yalnızca `*-sys` crate'leri ve `win-sys`, `unsafe` kod içerebilir. Diğer tüm crate'lerde `#![forbid(unsafe_code)]` bulunur.
+- **Linux**: Aktarım, bağdaştırıcıyı usbfs üzerinden Linux çekirdeğinin Bluetooth sürücüsünden devralır ve kapanırken bağdaştırıcıyı bu sürücüye geri verir. Kulaklık seti mikrofonu izokron transferleri kullanır. KikuLink ile gelen `nusb` kopyasına bu transferlerin desteği eklenmiştir.
+- **Üretici yazılımı**: `bt-stack`, denetleyiciyi kurmadan önce `bt-chips` içindeki yonga yükleyicilerini çalıştırır. `realtek_common` çoğu Realtek yongasını (RTL8761B ve diğerleri) kapsar. `bt-stack`, yükleyicisi olmayan Realtek yongalarını reddeder.
+- **Paket sırası**: Olaylar ve ACL verileri farklı USB uç noktalarından gelir, bu nedenle sırasız gelebilir. `bt-engine`, yeni bir bağlantının verilerini o bağlantıyı bildiren olay gelene kadar bekletir.
+- **LE Audio**: `bt-stack-host` ayrıca LE Audio, Auracast yayınları ve işitme cihazları (ASHA) üzerinden ses çalmayı destekler. Bu bölüm şimdiye kadar yalnızca emülatörle çalıştırıldı. `bt-engine`, bulk kanalından alınan ISO verilerini akış tanıtıcısından (handle) tanır.
 
-| Katman | Crate | Ne yapar |
-|:------|:------|:-----|
-| 1. FFI | `btstack-sys` | BTstack'i `cc` (MSVC) ile derler; elle yazılmış FFI bildirimleri ve güvenli sarmalayıcılar, `btstack_config.h`. BTstack yalnızca kendi çalışma döngüsü iş parçacığında çağrılabilir; bunu `!Send` olan `Stack` belirteci zorunlu kılar |
-| 1. FFI | `ldac-sys`, `openaptx-sys`, `fdkaac-sys`, `lhdcv5-sys`, `opus-sys`, `lc3-sys` | C kodlayıcılarını derler ve kullanıma sunar. Her kitaplık için ayrı bir crate vardır, böylece her lisans ayrı kalır |
-| 1. FFI | `win-sys` | Rust kitaplığı olmayan Win32 API'leri: MMCSS, varsayılan ses cihazı (IPolicyConfig), WLAN API (AFH), güç bildirimleri, Run anahtarı, medya tuşları, kanalın DACL'si, yetki yükseltme, WinUSB sürücü ataması (SetupAPI) ve Windows'un kendi Bluetooth'u (radyoları, eşleştirilmiş cihazları ve bağlantı anahtarları) |
-| 2. Bileşenler | `hci-transport` | `nusb` ile USB üzerinden HCI ("H2") ve sanal bir denetleyiciye (`tools/emu`) TCP üzerinden H4 |
-| 2. Bileşenler | `aptx-adaptive` | Rust ile yazılmış aptX Adaptive kodlayıcısı (AKS-Logic/aptx-adaptive-linux'tan alınmıştır, MIT) |
-| 2. Bileşenler | `codec` | `Encoder` trait'i, SBC kodlayıcısı (Bluedroid kodlayıcısının Rust'a aktarımı), C kodlayıcılarının güvenli sarmalayıcıları, Codec Information ayrıştırma ve codec seçimi |
-| 2. Bileşenler | `audio-capture` | WASAPI yakalama (`wasapi` crate'i): sistem geri döngüsü, sanal cihaz, tek uygulama (işlem geri döngüsü); cihaz ve uygulama listeleri, test sesi, uygulama başına ses düzeyi (Ses karıştırıcısı) |
-| 2. Bileşenler | `pcm-link` | İki işlem arasında PCM: paylaşılan bellekte kilitsiz bir halka arabellek ve bir uyandırma olayı |
-| 2. Bileşenler | `voice-link` | Kulaklık seti mikrofonunun sesi (geliştirici modu): seçilen çıkış cihazına (WASAPI) çalınan mono PCM, yukarı bağlantı için monoya indirilen yakalama ve SCO yükleri üzerinden CVSD / mSBC / LC3-SWB ses codec'leri |
-| 2. Bileşenler | `le-audio` | LE Audio: BTstack ve Windows olmadan mantık (atanmış numaralar, LTV, PACS / ASCS PDU'ları, ön ayarlar, CSIP / VCP / MCP / CCP modelleri) |
-| 3. Motor | `session-host` | Oturuma bağlı işleri (cihaz listeleri, yakalama, çalma) tek bir cephe olan `SessionHost` arkasında, ya çekirdeğin işleminde ya da adlandırılmış kanal üzerinden oturum aracısında (`--session-agent`) çalıştırır |
-| 3. Motor | `bt-host` | BTstack'i komutlar ve türü belirli olaylarla yönetilen kendi iş parçacığında çalıştırır: GAP, A2DP Source, AVRCP, SDP, doğrudan geçiş için RFCOMM kanalları (`rfcomm.*`), bağlantı anahtarları, bir cihazın SDP hizmetleri, AFH, üretici yazılımı yükleme ve yonga yükleyicileri (`bringup`), yonga yoklaması ve yonga betikleri, HCI yakalama (`.pklg`), LE Audio (`le/`) |
-| 3. Motor | `pipeline` | PCM halka arabellekleri, biçim dönüştürme, kanal indirme, kodlama, medya yükleri, gönderim temposu, ABR |
-| 4. Çekirdek | `kikulink-core` (`core` klasörü) | Durum makinesi, yeniden bağlanmalar, uyku / devam etme, profiller, ayarlar ve v1'den geçiş, ses düzeyi eşitleme, çıkışı sessize alma, güncelleştirme denetimi, Realtek üretici yazılımı indirme, alıcı test istemcisi, istatistikler, üretici protokolleri (`vendor/`) |
-| 4. Çekirdek | `ipc` | Çekirdek ve pencerenin paylaştığı protokol türleri (serde; TypeScript türleri `ts-rs` ile üretilir) ve kanal çerçeveleme |
-| 4. Çekirdek | `ui-model` | Pencere olmadan pencerenin mantığı: çekirdeğin durumunun pencereden göründüğü hâli, çeviriler, biçimlendirme ve ekranların kuralları. Bunların tümünü düz `cargo test` kapsar |
-| 4. Çekirdek | `ui-host` | Pencere işleminin arayüz dışı işleri: çekirdeğe bağlantı, uygulama içi güncelleştirmeler (imzalar `minisign-verify` ile denetlenir), hizmet eklentisi, tek örnek denetimi ve günlük |
-| 5. Programlar | `kikulink-core-exe` (`app/src/core`) | `kikulink-core.exe`: çekirdek, bildirim alanı (`tao` olay döngüsü üzerinde `tray-icon`), IPC sunucusu, `--cli` |
-| 5. Programlar | `kikulink-ui` (`app/src/ui`) | `kikulink.exe`: GPUI (`gpui-kit`) üzerine kurulu ekranlar, denetimler ve tema, ayrıca bildirim alanı açılır paneli |
-| 5. Programlar | `kikulink-driver` (`app/src/driver`) | `kikulink-driver.exe`: yönetici haklarıyla çalışan yardımcı program |
+### Çekirdeğin Bluetooth sürücüsü üzerinde KikuLink'ın kendi yığını (Linux) {#kikulinks-own-stack-over-the-kernels-bluetooth-driver-linux}
 
-## Ses yolu ve iş parçacıkları
+Bu yolda bağdaştırıcı Linux çekirdeğinin Bluetooth sürücüsünde kalır ve üretici yazılımını bu sürücü yükler. KikuLink, denetleyiciyle HCI paketlerini kullanıcı kanalı modundaki ham bir HCI yuvası üzerinden alıp verir. Bu mod, denetleyiciyi tek bir programın özel kullanımına verir.
+
+- **Yardımcı program**: Kanalı açmak için `CAP_NET_ADMIN` yetkisi gerekir. Bu yetki yalnızca `kikulink-hci-open` programında vardır. KikuLink çekirdeği, yardımcı programı bir yuva çiftinin bir ucunu standart girişi olarak vererek başlatır. Yardımcı program denetleyiciyi kapatır, kanalı açar, yetkiyi bırakır, yuvayı KikuLink çekirdeğine aktarır ve çıkar. `hci-open-proto`, yardımcı programın bağımsız değişkenlerini ve KikuLink çekirdeğine verdiği yanıtları tanımlar.
+- **Üretici yazılımı**: `bt-stack` yonga yükleyicilerini atlar, bu nedenle Realtek yongaları da çalışır.
+- **Paketler**: Her okuma ve her yazma tam bir paket taşır. Yuva, 1023 bayttan fazla veri içeren ACL paketlerini reddeder. Bu nedenle `bt-engine` paketleri bu sınırın içinde tutar.
+- **Desteklenmeyen**: Ses bağlantıları. Linux çekirdeği paketleri kabul eder ama bağdaştırıcıya göndermez.
+- **Geri verme**: Yuva kapandığında, çökmeden sonra bile, Linux çekirdeği denetleyiciyi kapalı durumda sisteme geri verir. Normal çıkışta KikuLink önce denetleyiciyi sıfırlar. Çökmeden sonra bağlı kulaklıklar, denetleyici yeniden açılana kadar bağlı kalır.
+
+`tools/emu/hci_socket_test.py`, bu yolu Linux çekirdeğindeki sanal bir USB bağdaştırıcısıyla test eder. `tools/emu/usb_voice_test.py`, aynı sanal bağdaştırıcıyla usbfs üzerinden ses bağlantılarını test eder.
+
+### İki yol arasında seçim (Linux) {#choosing-between-the-two-paths-linux}
+
+`kikulink-core` içindeki `adapter_way`, her fiziksel bağdaştırıcıyı bir kez listeler ve nasıl açılacağına karar verir. Linux çekirdeğinin denetleyicisini USB cihazıyla örnek kimliğine göre eşleştirir. USB'ye bağlı olmayan yerleşik bir denetleyici yalnızca Linux çekirdeğinin sürücüsünü kullanabilir.
+
+- **Otomatik**: USB cihazına erişilebiliyorsa ve yonga üretici yazılımı gerektirmiyorsa KikuLink bağdaştırıcıyı doğrudan açar. Yonga üretici yazılımı gerektiriyorsa KikuLink, bu yazılımı zaten yüklemiş olan Linux çekirdeği sürücüsünü kullanır. KikuLink'ın kendi yükleyicileri henüz gerçek donanımda test edilmedi. Yalnızca bir yol çalışıyorsa KikuLink o yolu kullanır.
+- **Zorunlu**: `adapter_way` ayarı (`direct` veya `system`) ya da `--adapter-way` seçeneği tek bir yolu seçer. `--hci-socket hci0` bu seçimi atlar ve belirtilen denetleyiciyi Linux çekirdeğinin sürücüsü üzerinden açar.
+- **İki yol da çalışmıyorsa**: Bağdaştırıcı listesi nedeni gösterir. Akış başlatma da aynı iletiyle başarısız olur.
+- **Yeniden takma**: KikuLink, yığın her başladığında yolu yeniden seçer. Linux çekirdeği denetleyiciye farklı bir numara verebileceği için bağdaştırıcı, örnek kimliğiyle hatırlanır.
+- **Başarısız üretici yazılımı yüklemesi**: KikuLink, yolu seçmeden önce üretici yazılımı dosyalarının bulunup bulunmadığını denetler. Dosyaların bağdaştırıcıya yüklenmesi daha sonra başarısız olursa KikuLink diğer yola geçmez.
+
+## Crate yapısı {#crate-structure}
+
+Kod, tek bir Cargo çalışma alanıdır (`Cargo.toml` deponun kökünde).
+
+- **Kitaplıklar**: `crates/<layer>/<crate>`, her katman için bir klasör.
+- **Programlar**: `app/src/core`, `app/src/ui`, `app/src/driver` ve `app/src/hci-open`.
+- Depoya dahil edilmiş `aptx-adaptive` crate'i, `codec-aptx-adaptive`'in yol bağımlılığıdır ve çalışma alanının dışında kalır.
+- Yalnızca `*-sys` crate'leri (`win-sys` dahil) ve `crates/vendored` içindeki üçüncü taraf crate'ler `unsafe` kod içerebilir. Bu kuralı CI denetler.
+
+Ses, katmanlardan şu sırayla geçer: audio → codecs → processing → profiles → stack → transport. `cargo tree` bugün şu kuralları doğrular:
+
+- transport crate'leri yığına (`btstack-sys`, `bt-host`) bağlı değildir.
+- processing crate'leri de yığına bağlı değildir.
+- `vendor-control` da yığına bağlı değildir. Bağlı bir cihazla yalnızca `link-api` içindeki trait'ler üzerinden iletişim kurar. Bu trait'leri iki yığın da uygular.
+- `kikulink-core` da çalışan yığını yalnızca `bt-api` üzerinden çağırır. Bir yığının başlatıldığı yapılandırma `bt-config` içindedir. Belirli bir yığının adı yalnızca `stack.rs` içinde geçer: Windows'ta `bt-host` veya KikuLink'ın kendi `bt-stack-host` yığını. Anahtar dosyalarını `bt-store`, HCI yakalamayı `bt-hci` sağlar.
+- Yığın, kodlayıcılara bağlı değildir ve hiçbir codec'i tanımaz. Yığın, akış uç noktalarını ve her yapılandırmayı `bt-api` üzerinden ham codec bilgisi olarak alır ve bir cihazın yeteneklerini de aynı biçimde yukarı iletir.
+- Yığın, işletim sistemini çağıran hiçbir crate'e dolaylı olarak bile bağlı değildir. Başlangıçta çekirdek, aktarımı `bt-hci` içindeki `TransportSource` trait'i olarak yığına verir.
+
+Düz oklar, bir crate'ten kullandığı crate'lere doğru gider.
+
+```mermaid
+flowchart LR
+    core["kikulink-core"] --> api["bt-api / link-api<br>(trait'ler)"]
+    vendor["vendor-control"] --> api
+    host["bt-host<br>(BTstack)"] -.->|"uygular"| api
+    own["bt-stack-host<br>(KikuLink'ın yığını)"] -.->|"uygular"| api
+    own --> run["bt-stack"]
+    run --> eng["bt-engine"] --> proto["bt-proto"]
+    host --> mq["media-queue"]
+    run --> mq
+    pipe["pipeline"] --> mq
+    host --> hci["bt-hci<br>(TransportSource)"]
+    run --> hci
+    usb["hci-transport"] -.->|"uygular"| hci
+```
+
+Diğer bağımlılıklar bu sırayı henüz izlemez. Örneğin `auracast`, `stack` içindeki `bt-api` crate'ini kullanır.
+
+İşletim sistemini çağıran kod, bundan sorumlu katmanda kalır:
+
+- platform katmanı
+- audio katmanının cihaz crate'leri (`audio-capture`, `audio-render`, `audio-devices`)
+- iki işlemin ses için paylaştığı belleği sağlayan `pcm-link`
+- bağdaştırıcı bağlantısını sağlayan `hci-transport`
+- klavye ve fare girişini Windows'a ileten `input-helper`
+- `app/src` içindeki programlar ve pencere programının parçası olan `ui-host`
+
+Diğer crate'ler, işletim sisteminden gerekenleri bir hook veya trait aracılığıyla alır. Uygulamasını, sistemin o bölümünden sorumlu crate sağlar. Başlangıçta `kikulink-core.exe`, çekirdeğe bir `os-api` uygulaması verir. Çekirdek de hook'ların çoğunu bununla ayarlar (`os_hooks`).
+
+`python tools/check_layers.py` bu kuralları denetler ve CI'da da çalışır. Betik, her istisnayı gerekçesiyle birlikte listeler.
+
+| Klasör | Crate | Ne yapar |
+|:--|:--|:--|
+| `crates/audio` | `audio-capture` | WASAPI yakalama (`wasapi` crate'i): sistem geri döngüsü, sanal cihaz, tek uygulama (işlem geri döngüsü); Linux'ta PipeWire yakalama (`pipewire` crate'i): varsayılan çıkış cihazı, KikuLink'ın kendi çıkış cihazı; macOS'ta Core Audio yakalama (`cpal` crate'i): bir çıkış veya giriş cihazı; uygulama listesi, test sesi, duran bir kaynağın yeniden açılması (`supervise`) |
+| `crates/audio` | `audio-render` | Windows ve macOS'ta çalma: kulaklık seti mikrofonunu ve A2DP alıcı aracının müziğini bir çıkış cihazında çalma (WASAPI veya Core Audio), WAV dosyaları, ikinci bir çıkışta test sinyalleri |
+| `crates/audio` | `audio-devices` | Sistemin ses cihazları: cihaz listeleri, varsayılan cihaz, çıkış ses düzeyi, uygulama başına ses düzeyi (Ses karıştırıcısı, yalnızca Windows) |
+| `crates/audio` | `audio-driver-proto` | Uygulama ile KikuLink'ın kendi sanal ses sürücüsü arasındaki iletiler |
+| `crates/audio` | `pcm-link` | İki işlem arasında PCM: paylaşılan bellekte kilitsiz bir halka arabellek ve bir uyandırma olayı |
+| `crates/audio` | `resample` | Ses API'si örnekleme hızını dönüştürmeyen sistemlerde akış sesinin hızını dönüştürür. Bant sınırlıdır ve bir ses geri çağrısında güvenle çalışabilir |
+| `crates/audio` | `test-signal` | Ölçümler için test sinyalleri (ton, tarama, gürültü, tıklama) ve bunların WAV dosyaları |
+| `crates/codecs` | `ldac-sys`, `openaptx-sys`, `fdkaac-sys`, `lhdcv5-sys`, `opus-sys`, `ssc-sys`, `lc3-sys` | C kodlayıcılarını derler ve kullanıma sunar. Her kitaplık için ayrı bir crate vardır, böylece her lisans ayrı kalır |
+| `crates/codecs` | `sbc-voice-sys` | BTstack ile gelen codec'leri yığından ayrı derler: SBC kod çözücüsü, mSBC kodlayıcısı ve kod çözücüsü, CVSD paket kaybı gizleme |
+| `crates/codecs` | `a2dp-caps` | Kodlayıcılar olmadan A2DP codec'lerinin kimlikleri ve anlaşmanın türleri: codec tablosu (`CodecKind`), SBC ve AAC Codec Information düzeni, `Negotiate` trait'i ve okuduğu `Offer`, yapılandırma türleri, geliştirici modunun geçersiz kılma ayarları |
+| `crates/codecs` | `codec-api` | Kodlayıcı sözleşmesi: yapılandırma ve hata türleriyle birlikte `Encoder` trait'i ve codec tanımlayıcısı trait'i `Codec`; tek bir codec'e özgü hiçbir şey içermez |
+| `crates/codecs` | `codec-sbc`, `codec-aac`, `codec-aptx`, `codec-aptx-adaptive`, `codec-ldac`, `codec-lhdcv5`, `codec-opus`, `codec-ssc`, `codec-lc3`, `codec-g722` | Her codec ailesi için, ailenin kodlayıcısını içeren bir crate. A2DP ailelerinin crate'leri ayrıca ailenin Codec Information'ını okuyan kodu (her zaman derlenir) ve codec'lerinin tanımlayıcılarını (`Codec`) içerir. SBC kodlayıcısı, Bluedroid kodlayıcısının Rust'a aktarımıdır ve SBC XQ ile FastStream için de kullanılır; G.722 Rust ile yazılmıştır; diğer kodlayıcılar güvenli sarmalayıcılardır |
+| `crates/codecs` | `codec` | Kayıt merkezi: her codec'in anlaşmasını ve tanımlayıcısını verir (`codec::negotiation`, `codec::descriptor`), kodlayıcısını oluşturur, bir cihazın sunduklarını tutar (`codec::caps::RemoteCaps`) ve codec'i seçer. Her codec ailesinin, kodlayıcısını derlemeye ekleyen bir feature'ı vardır. Feature kapalıyken KikuLink codec'i cihazın sundukları arasında yine tanır ama hiçbir zaman kullanmaz |
+| `crates/codecs` | `aptx-adaptive` | Rust ile yazılmış aptX Adaptive kodlayıcısı (AKS-Logic/aptx-adaptive-linux'tan alınmıştır, MIT) |
+| `crates/codecs` | `le-game-codec` | Oyun modu: LE Audio destekli oyun bağdaştırıcılarının (dongle) oyun codec'i, bir kodlayıcı ve bir kod çözücü |
+| `crates/codecs` | `a2dp-sink` | A2DP alıcı aracının alma tarafı: bir kaynağın gönderdiklerini paketlerden çıkarır ve çözer |
+| `crates/processing` | `pipeline` | PCM halka arabellekleri, biçim dönüştürme, kanal indirme, kodlama, medya yükleri, gönderim temposu, ABR |
+| `crates/processing` | `media-queue` | Kodlanmış sesi kodlama iş parçacıklarından yığına taşır: medya paketi halkası, LE Audio SDU kuyrukları, bağlantı istatistikleri |
+| `crates/processing` | `le-stream` | Kodlama iş parçacıkları ile LE Audio kodunun ortak kullandığı bölüm: bir akışın yapılandırması (kanallar, codec, zamanlama) ve ikisi arasındaki kodlanmış ses kuyruğu |
+| `crates/processing` | `multi-output` | Tek bir yakalamayı birden çok çıkışa gönderir: çıkışları eşzamanlı tutan gecikmeler, her kulak için bir çıkıştan oluşan çift, çıkışların paylaştığı bit hızı |
+| `crates/processing` | `chain-api` | Ses işleme modüllerinin sözleşmesi: ses çıkışlara dağıtılmadan önceki uzamsal işleme için bir trait, tek bir çıkışın işlenmesi için bir trait ve ses çalarken bir modülün ayarlarını değiştirmenin yolu |
+| `crates/processing` | `spatial-matrix` | Matris karıştırıcı (geliştirici modu), ilk uzamsal modül: kaynağın kanallarını her çıkış için karıştırır ve çıkışın gecikmesini, polaritesini, ekolayzerini ve crossover filtresini uygular |
+| `crates/processing` | `dsp`, `speaker-layout` | Ekolayzer, gürültü kapısı ve sınırlayıcı; her kanalın hoparlörü ve stereoya indirme |
+| `crates/profiles` | `le-audio` | LE Audio: BTstack ve Windows olmadan mantık (atanmış numaralar, LTV, PACS / ASCS PDU'ları, ön ayarlar, CSIP / VCP / MCP / CCP modelleri) |
+| `crates/profiles` | `auracast` | Auracast yayınları: yayının yapılandırması ve ses düzeyi, iki bağdaştırıcıdan gönderilen 5.1, alıcılara yayını çalmalarını söyleyen yardımcı |
+| `crates/profiles` | `voice-link` | Kulaklık seti mikrofonunun sesi: yukarı bağlantı için kanal sayısı azaltılan yakalama ve SCO yükleri üzerinden CVSD / mSBC / LC3-SWB ses codec'leri. Mikrofon sesini seçilen çıkış cihazında `audio-render` çalar |
+| `crates/profiles` | `lan-audio` | PC ses bağlantısı: yerel ağ üzerinden bir PC'den diğerine PCM, eşleştirilmiş ve şifreli |
+| `crates/profiles` | `hid-types`, `hid-input`, `input-helper` | Klavyeler ve fareler: HID raporları tuş ve fare olaylarına çözülür. Kullanıcının oturumundaki bir yardımcı işlem bunları Windows'a iletir. `hid-types`, `bt-api`'nin kullandığı giriş türlerini içerir |
+| `crates/profiles` | `link-api` | Yığının üstündeki kodun bağlı bir cihazla iletişim kurmak için kullandığı API: RFCOMM, L2CAP, GATT ve SDP için birer trait ve veri türleri. Bunların tümü `bt-api` içinde de bulunur |
+| `crates/profiles` | `vendor-control` | Kulaklık üreticilerinin kendi denetim protokolleri (gürültü denetimi, ekolayzer, çoklu bağlantı, pil, codec ayarları); RFCOMM, klasik L2CAP ve GATT üzerinden |
+| `crates/stack` | `btstack-sys` | BTstack'i `cc` (MSVC) ile derler; elle yazılmış FFI bildirimleri ve güvenli sarmalayıcılar, `btstack_config.h`. BTstack yalnızca kendi çalışma döngüsü iş parçacığında çağrılabilir; bunu `!Send` olan `Stack` belirteci zorunlu kılar |
+| `crates/stack` | `bt-host` | BTstack'i komutlar ve türü belirli olaylarla yönetilen kendi iş parçacığında çalıştırır: GAP, A2DP Source, AVRCP, SDP, doğrudan geçiş için RFCOMM kanalları (`rfcomm.*`), bir cihazın SDP hizmetleri, AFH, `bt-chips` içindeki yonga yükleyicilerini, yonga yoklamasını ve yonga betiklerini çalıştırma, LE Audio (`le/`) |
+| `crates/stack` | `bt-config` | Yığını başlatmak için gerekenler, yığının kendisi olmadan: `HostConfig`, bağdaştırıcının adı, AFH kanal ilkesi, medya paketlerini atma zaman aşımı |
+| `crates/stack` | `bt-api` | Yığının üstündeki kodun kullandığı, yığından bağımsız API: her rol için bir trait (A2DP akışı, ses düzeyi ve düğmeler, ses bağlantısı, LE Audio, yayınlar, işitme cihazları, klavyeler ve fareler, eşleştirme, cihaz arama, RFCOMM, L2CAP, GATT, SDP), bunların veri türleri ve ham codec bilgisi olarak A2DP akış uç noktaları. Trait'leri `bt-host` (`BtHost`) ve `bt-stack-host` (`StackHost`) uygular |
+| `crates/stack` | `bt-store` | Eşleştirme dosyaları: bağlantı anahtarları, LE bağları, Windows'tan alınan LE anahtarları, koordineli kümeler, GATT önbelleği ve HID tanımlayıcıları. Bu dosyaları çalışan yığın kullanır; yığın durdurulmuşken ise çekirdek değiştirir |
+| `crates/stack` | `bt-stack-host` | `bt-api` arkasında KikuLink'ın kendi yığını: bağlantı ilkesi, bağlantı anahtarları, olaylar ve günlük satırları. Klavye ve fareler henüz uygulanmadı (`src/missing`) |
+| `crates/stack` | `bt-stack` | `bt-engine`'i aktarım, HCI yakalama, zamanlayıcılar ve medya kuyruğuyla birlikte kendi iş parçacığında çalıştırır. Önce `bt-chips` içindeki yonga yükleyicilerini çalıştırır |
+| `crates/stack` | `bt-engine` | KikuLink'ın kendi yığınının G/Ç, iş parçacığı ve saat içermeyen durum makineleri: HCI, ACL bağlantıları, L2CAP, SDP, AVDTP kaynağı ve alıcısı, AVRCP, RFCOMM, HFP ve GATT istemcisi, eşleştirme ve ISO akışlarını içeren LE |
+| `crates/stack` | `bt-proto` | `bt-engine` için Bluetooth paketlerini oluşturur ve ayrıştırır: HCI, L2CAP, SDP, AVDTP, AVRCP, RFCOMM, HFP, ATT, SMP, RTP. Durum tutmaz |
+| `crates/transport` | `bt-hci` | Yığın ile HCI aktarımları arasındaki sözleşme: paketler, USB denetim istekleri, yığına dönüş yolu; HCI yakalama (`.pklg`) |
+| `crates/transport` | `hci-transport` | `nusb` ile (WinUSB, macOS'ta IOKit, Linux'ta usbfs) veya KikuLink'ın kendi Windows sürücüsü üzerinden USB HCI ("H2"), sanal bir denetleyiciye (`tools/emu`) TCP üzerinden H4 ve Linux'ta `kikulink-hci-open` programının açtığı ham yuva üzerinden HCI. Ayrıca bir bağdaştırıcıyı sistemin kendi Bluetooth yığınıyla paylaşır (`shared`, deneysel) |
+| `crates/transport` | `bt-chips` | HCI başlatmasından önce denetleyiciyi hazırlama: yonga yükleyicileri (`bringup`), üretici yazılımı arama, yonga yoklaması ve yonga betikleri, yonga algılama |
+| `crates/transport` | `hci-socket-sys` | Bir denetleyiciyi Linux çekirdeğinin Bluetooth sürücüsünden devralan Linux sistem çağrıları: yuvayı açma, denetleyiciyi kapatma, bağlama (bind). Yalnızca `kikulink-hci-open` kullanır |
+| `crates/transport` | `hci-open-proto` | KikuLink çekirdeğinin `kikulink-hci-open` programına verdiği bağımsız değişkenler ve yardımcı programın yanıtları |
+| `crates/transport` | `driver-proto` | Uygulama ile KikuLink'ın kendi USB sürücüsü arasındaki iletiler |
+| `crates/transport` | `driver-logic` | KikuLink'ın kendi USB sürücüsünün Windows'u çağırmadan verdiği kararlar. Böylece bu kararlar sürücü geliştirme seti olmadan test edilebilir. Yalnızca sürücü kullanır |
+| `crates/transport` | `driver-info` | Windows'un bir USB bağdaştırıcısı ve sürücüsü hakkında bildikleri, düz veri olarak: kimlikleri ve durumuyla aygıt, sürücü paketlerinin INF dosyaları, Zadig gibi araçların oluşturduğu paketler, yüklü sürücü. `win-sys` bu verileri okur, `bt-chips` ve çekirdek kullanır |
+| `crates/platform` | `win-sys` | Rust kitaplığı olmayan Win32 API'leri: MMCSS, varsayılan ses cihazı (IPolicyConfig), WLAN API (AFH), güç bildirimleri, Run anahtarı, medya tuşları, kanalın DACL'si, yetki yükseltme, WinUSB sürücü ataması (SetupAPI) ve Windows'un kendi Bluetooth'u (radyoları, eşleştirilmiş cihazları ve bağlantı anahtarları) |
+| `crates/platform` | `mac-sys` | Güvenli bir Rust kitaplığı olmayan macOS API'leri: ses iş parçacıklarının zamanlanması, bir ses cihazının nasıl bağlı olduğu, ses düzeyi, varsayılan cihaz, cihazlar değiştiğinde gelen bildirimler, ortak saat, uyku ve uyanma, güç kaynağı, macOS sürümü, işlemin CPU süresi ve iş parçacıkları. Diğer sistemlerde boştur |
+| `crates/platform` | `os-api` | Çekirdeğin işletim sisteminden ihtiyaç duydukları: her rol için bir trait (şifreli dosyalar, USB bağdaştırıcıları, Windows'un kendi Bluetooth'u, Wi-Fi, güç, sistem bilgileri, işlem, giriş, adlar) ve veri türleri |
+| `crates/platform` | `os-host` | `os-api` trait'lerini uygular: Windows'ta `win-sys`, macOS'ta `mac-sys`, Linux'ta ise Linux çekirdeği ve D-Bus ile |
+| `crates/platform` | `ipc` | Çekirdek ve pencerenin paylaştığı protokol türleri (serde; TypeScript türleri `ts-rs` ile üretilir), iletilerin çerçevelenmesi ve Linux ile macOS için Unix etki alanı yuvası |
+| `crates/platform` | `service-trust` | KikuLink hizmetinin durumunu Windows'a sorar ve bir kanalın gerçekten hizmete ait olduğunu doğrular |
+| `crates/platform` | `session-host` | Oturuma bağlı işleri (cihaz listeleri, yakalama, çalma) tek bir cephe olan `SessionHost` arkasında, ya çekirdeğin işleminde ya da adlandırılmış kanal üzerinden oturum aracısında (`--session-agent`) çalıştırır |
+| `crates/platform` | `extern-version` | Derleme sırasında `extern/` içindeki her kitaplığın `extern/versions.txt` dosyasındaki commit'te olduğunu denetler |
+| `crates/app` | `kikulink-core` (`core` klasörü) | Durum makinesi, yeniden bağlanmalar, uyku / devam etme, profiller, ayarlar ve v1'den geçiş, ses düzeyi eşitleme, çıkışı sessize alma, güncelleştirme denetimi, Realtek üretici yazılımı indirme, alıcı test istemcisi, istatistikler |
+| `crates/app` | `ui-model` | Pencere olmadan pencerenin mantığı: çekirdeğin durumunun pencereden göründüğü hâli, çeviriler, biçimlendirme ve ekranların kuralları. Bunların tümünü düz `cargo test` kapsar |
+| `crates/app` | `ui-host` | Pencere işleminin arayüz dışı işleri: çekirdeğe bağlantı, uygulama içi güncelleştirmeler (imzalar `minisign-verify` ile denetlenir), hizmet eklentisi, tek örnek denetimi ve günlük. Windows dışında yalnızca bağlantı, tek örnek denetimi ve günlük çalışır |
+| `crates/vendored` | `nusb`, `gpui-pre-windows`, `accesskit-windows` | KikuLink'ın değiştirdiği üçüncü taraf crate'ler; crates.io sürümlerinin yerine kullanılır |
+| `app/src` | `kikulink-core-exe` (`app/src/core`) | `kikulink-core.exe`: çekirdek, bildirim alanı (`tao` olay döngüsü üzerinde `tray-icon`), IPC sunucusu, `--cli` |
+| `app/src` | `kikulink-ui` (`app/src/ui`) | `kikulink.exe`: GPUI (`gpui-kit`) üzerine kurulu ekranlar, denetimler ve tema, ayrıca bildirim alanı açılır paneli. macOS'ta menü çubuğunda bir simge (`os/macos`) vardır, açılır panel yoktur. Farklı olan kod `os/windows` ve `os/portable` içindedir |
+| `app/src` | `kikulink-driver` (`app/src/driver`) | `kikulink-driver.exe`: yönetici haklarıyla çalışan yardımcı program |
+| `app/src` | `kikulink-hci-open` (`app/src/hci-open`) | KikuLink çekirdeği için bir denetleyiciyi Linux çekirdeğinin Bluetooth sürücüsünden devralan Linux yardımcı programı. Bağdaştırıcı paylaşılırken Linux çekirdeğinin sanal denetleyicilere yönelik aygıt düğümünü de açar |
+
+## Ses yolu ve iş parçacıkları {#audio-path-and-threads}
 
 ```mermaid
 ---
@@ -192,27 +313,26 @@ flowchart TD
 - **İstatistikler**: çekirdeğin saniyede dört kez okuduğu atomik sayaçlar.
 - **BTstack erişimi**: BTstack iş parçacığı güvenli değildir, bu nedenle diğer iş parçacıkları BTstack'e bt-runloop iş parçacığında çalışan komutlar gönderir.
 
-## Çekirdek ve IPC
+## Çekirdek ve IPC {#core-and-ipc}
 
 Pencere, çekirdekle kullanıcının `\\.\pipe\kikulink-<user SID>` adlandırılmış kanalı üzerinden iletişim kurar. Kanalın DACL'si yalnızca o kullanıcıya izin verir. İletiler, uzunluk önekli JSON çerçeveleridir.
 
-### Bağlantı sırası
+Linux ve macOS'ta çekirdek aynı iletileri, yalnızca kullanıcının açabildiği bir Unix etki alanı yuvası üzerinden sunar. Yuvanın yolu için bkz. [Entegrasyon (IPC)](integration#socket).
 
-1. Pencere `hello { protocol, client }` gönderir.
-   - Farklı bir protokol sürümüne sahip çekirdek `reject` ile yanıt verir. Pencere bu durumda iki programın farklı sürümlerden olduğunu bildirir.
-   - Aksi hâlde çekirdek `welcome { protocol, server, features }` ile yanıt verir. `features`, protokole yapılan eklemeleri listeler (`rfcomm`).
-2. Çekirdek bir `snapshot` gönderir: tüm durumu (bağdaştırıcı, cihazlar, akış, profiller, ayarlar, güncelleştirme) ve bir revizyon numarası.
-3. Bundan sonra çekirdek değişiklikleri içeren `event` iletileri gönderir. Pencere bir revizyonu kaçırırsa yeni bir anlık görüntü ister.
-4. Her eylem bir `request { id, method, params }` iletisidir ve `response { id, result | error }` ile yanıtlanır. Yöntem grupları şunlardır: `state.*`, `stream.*`, `device.*`, `profile.*`, `settings.*`, `adapter.*`, `audio.*`, `diag.*`, `receiver.*`, `rfcomm.*` ve `app.*`.
+### Bağlantı sırası {#connection-sequence}
 
-### Hatalar, abonelikler ve diğer istemciler
+Pencere, diğer istemciler gibi bağlanır. El sıkışma, olaylar ve istekler için bkz. [Entegrasyon (IPC)](integration#handshake).
 
-- **Diğer programlar** aynı kanalı kullanır; bkz. [Entegrasyon (IPC)](integration).
-- **Eski kanal adı**: 3.0.0 öncesi sürümlerde kanalın adı `\\.\pipe\a2dpwb-<user SID>` idi. Çekirdek, 3.0.0'dan sonra en az 6 ay boyunca bu ada da hizmet verir.
+- Çekirdek `reject` ile yanıt verirse pencere iki programın farklı sürümlerden olduğunu bildirir.
+- Pencere bir revizyonu kaçırırsa yeni bir anlık görüntü ister.
+
+### Hatalar, abonelikler ve diğer istemciler {#errors-subscriptions-and-other-clients}
+
+- **Diğer programlar** aynı kanalı veya yuvayı kullanır; bkz. [Entegrasyon (IPC)](integration).
 - **Hatalar** metin değil, parametreli kodlardır (örneğin `adapter.driver_missing`). Pencere hataları çevirir ve çözümü iletinin yanında gösterir.
 - **Yüksek hızlı veriler** (bağlantı kalitesi, günlük) yalnızca bir ekran bu verilere abone olduğu sürece gönderilir.
 
-### Bağlantı durum makinesi
+### Bağlantı durum makinesi {#connection-state-machine}
 
 ```mermaid
 stateDiagram-v2
@@ -224,6 +344,7 @@ stateDiagram-v2
     Streaming --> Reconnecting: bağlantı koptu
     Reconnecting --> Streaming: yeniden bağlandı
     Reconnecting --> Error: yeniden bağlanma<br>başarısız
+    Reconnecting --> Idle: Durdur
     Streaming --> Idle: Durdur
     Error --> Connecting: Yeniden başlat
 ```
@@ -231,8 +352,11 @@ stateDiagram-v2
 | Durum | Deneme sayısı |
 |:----------|:---------|
 | Başarısız bağlantı | En fazla 3 |
-| Kopan bağlantı | En fazla 3 |
-| Yığın yeniden başlatıldıktan sonra kopan bağlantı (uykudan sonra veya bir bağdaştırıcı çalışmayı bıraktıktan sonra) | En fazla 10 |
+| Kopan bağlantı: kulaklık kapsama alanı dışında | Hemen 3, ardından yaklaşık 9 dakika içinde 10 deneme daha. Bir geliştirici modu ayarı sonraki denemeleri değiştirir |
+| Kopan bağlantı: kapatılıp yeniden bağlanan kulaklık | En fazla 3 |
+| Yığın yeniden başlatıldıktan sonra kopan bağlantı (uykudan veya bir bağdaştırıcı çalışmayı bıraktıktan sonra) | En fazla 10 |
+
+KikuLink, kapatılan veya başka bir cihaza geçen kulaklığa bağlanmayı denemez, çünkü bu, kulaklığın telefonla bağlantısını kesebilir. Bunun yerine kulaklığın yeniden bağlanmasını bekler.
 
 Bilgisayar uyku moduna geçtiğinde çekirdek, kopan bağlantıyı hata saymadan BTstack'i durdurur. Bilgisayar uyandıktan sonra çekirdek yeniden bağlanır.
 
@@ -247,7 +371,7 @@ Windows 8 ve sonraki sürümler, Microsoft tarafından imzalanmış WinUSB sür�
    - Zadig / libwdi ise ürettikleri INF'yi kendinden imzalı bir sertifikayla imzalar.
 4. **Geri yükleme**: cihazı kaldırır (`DiUninstallDevice`) ve cihazları yeniden numaralandırır.
    - Windows, en yüksek dereceli sürücüyü yeniden seçer (normalde `BthUSB` veya üreticinin sürücüsü).
-   - Bağdaştırıcının önceki sürücüsü ayarlar klasörüne (`driver\`) kaydedilir ve geri yüklemeden sonra sonuç bu kayıtla karşılaştırılır.
+   - Bağdaştırıcının önceki sürücüsü ayarlar klasörüne (`adapters\driver\`) kaydedilir ve geri yüklemeden sonra sonuç bu kayıtla karşılaştırılır.
    - `restore --records <folder>`, kaydedilmiş tüm bağdaştırıcıları yönetici haklarıyla tek bir çalıştırmada geri yükler. Kaldırma programı bu komutu kullanıcıya sorduktan sonra kullanır.
 
 **Yetki yükseltme**:
@@ -271,17 +395,27 @@ sequenceDiagram
     Drv-->>Core: sonuç (JSON)
 ```
 
-## Temel modüller
+## Temel modüller {#key-modules}
 
-### Codec seçimi (`codec::caps`)
+### Codec seçimi (`codec::caps`) {#codec-choice-codeccaps}
 
 `codec::caps`, uzak cihazın ne sunduğunu okur ve hangi codec, örnekleme hızı ve kaliteyle akış yapılacağına karar verir.
+
+```mermaid
+flowchart TD
+    mode{"Profildeki codec"} -->|"Otomatik"| pick["Otomatik'in seçtiği<br>codec ile akış"]
+    mode -->|"Belirli bir codec"| offers{"Cihaz bu codec'i<br>sunuyor mu?"}
+    offers -->|"Evet"| use["Seçilen codec ile akış"]
+    offers -->|"Hayır"| forced{"Yine de kartında seçildi mi?<br>(codec_forced)"}
+    forced -->|"Evet"| use
+    forced -->|"Hayır (profil veya --fallback)"| pick
+    forced -->|"Hayır (komut satırı)"| err["Hata bildirilir"]
+```
 
 - **Uzak cihazın yetenekleri**: standart SBC ve AAC öğelerini ve üretici codec'lerini ayrıştırır.
   - aptX LL her iki üretici kimliğiyle de tanınır.
   - aptX Adaptive, R1 ve R2 alıcılarında tanınır ve yalnızca 48 kHz stereo ile kullanılabilir.
 - **Codec seçimi**: Otomatik, uzak cihazın sunduğu codec'ler arasından ses kalitesi en yüksek olanı seçer.
-  - Uzak cihaz istenen bir codec'i sunmuyorsa yerine Otomatik'in seçeceği codec geçer. Profiller her zaman bu şekilde geri döner (issue #86'dan beri). Komut satırı yalnızca `--fallback` ile geri döner, aksi hâlde hata bildirir.
   - Uzak cihaz sunmadığı hâlde kendi kartında seçilen bir codec (profilin `codec_forced` değeri) geri dönüş olmadan yine de istenir (`RemoteCaps::forcing`).
   - Kartı, uzak cihazın listelediğinden fazlasını sunan bir codec (`unlisted_options`), `RemoteCaps::unlisted` üzerinden yapılandırılır.
 - **Otomatik seçim ayarı** (`auto_codec`, Codec'ler > En yüksek kaliteli codec'i otomatik seç): ayar açıkken her A2DP profili, Otomatik'in varsayılan ayarlarıyla Otomatik olarak akış yapar.
@@ -312,13 +446,13 @@ sequenceDiagram
 
 </details>
 
-### Bluetooth ana bilgisayarı (`bt-host`)
+### Bluetooth ana bilgisayarı (`bt-host`) {#bluetooth-host-bt-host}
 
 **Sorumluluklar**:
 
 - **Yığın**
   - BTstack'i USB (veya TCP) HCI aktarımıyla kendi iş parçacığında çalıştırmak
-  - Akış uç noktalarını kaydetmek: üretici codec'leri (LDAC, aptX HD, aptX, aptX LL, LHDC V5, FastStream, Opus, Opus 05, aptX Adaptive, SSC), ayrıca SBC (SBC XQ de kullanır) ve AAC: toplam 12 (BTstack'in `MAX_NR_AVDTP_STREAM_ENDPOINTS` değeri)
+  - Akış uç noktalarını kaydetmek: üretici codec'leri (LDAC, aptX HD, aptX, aptX LL, LHDC V5, FastStream, Opus, Opus 05, aptX Adaptive, SSC), ayrıca SBC (SBC XQ de kullanır) ve AAC: toplam 12. BTstack'in sınırı (`MAX_NR_AVDTP_STREAM_ENDPOINTS`), A2DP alıcı aracı ve aynı anda birden çok kulaklık için daha yüksektir
   - SDP kayıtlarını kaydetmek: A2DP Source, AVRCP Controller, AVRCP Target ve HFP Audio Gateway (yalnızca pil düzeyi için, ilgili ayar açıkken)
 - **Bağlantılar**
   - SSP eşleştirmesini yönetmek (Just Works, General Bonding; bağlantı anahtarları kalıcı olarak saklanır)
@@ -330,8 +464,8 @@ sequenceDiagram
   - AVRCP mutlak ses düzeyi ve kulaklığın düğmeleri
   - AFH ana bilgisayar kanal sınıflandırması ve bağlantı kalitesi görünümü için RSSI / AFH ölçümleri
 - **Üretici yazılımı yükleme**
-  - Realtek ve Broadcom: BTstack'in yonga seti sürücüleri üzerinden
-  - Intel (eski ve TLV önyükleyicileri): ortak yonga yükleyici arabirimi (`bringup`) üzerinde Rust ile
+  - BTstack'in yonga seti sürücüleri, çoğu Realtek yongasının üretici yazılımını ve üretici yazılımı klasöründeki Broadcom `.hcd` dosyasını yükler
+  - `bt-chips` içindeki yükleyiciler Intel, MediaTek ve Qualcomm (AR30xx dahil) yongalarını, Broadcom'un Windows sürücüsündeki yamayı ve üretici yazılımı yalnızca Realtek'in Windows sürücüsünde bulunan Realtek yongalarını (`realtek_btnic`) kapsar. `bt-host` bunları kendi iş parçacığında çalıştırır
   - Bağdaştırıcılar ekranı, bağdaştırıcı başlarken yükleme ilerlemesini gösterir
 - **Geliştirici modu**
   - Yonga yoklaması: bir bağdaştırıcının standart okuma komutlarına verdiği yanıtlar, `logs\probe\` içinde bir JSON raporu olarak
@@ -346,29 +480,79 @@ sequenceDiagram
 - `a2dp_source_stream_send_media_payload_rtp()` — Kodlanmış sesi RTP üst bilgisiyle gönderir (LDAC, aptX HD, AAC, SBC, SBC XQ, LHDC V5, Opus)
 - `a2dp_source_stream_send_media_packet()` — Ham medya paketlerini RTP üst bilgisi olmadan (aptX, aptX LL, FastStream) veya KikuLink'ın kendi RTP üst bilgisiyle (aptX Adaptive) gönderir
 
-### Ses yakalama (`audio-capture`)
+### Ses yakalama (`audio-capture`) {#audio-capture-audio-capture}
 
-Windows Audio Session API ile sesi gerçek zamanlı olarak yakalar.
+Windows'ta `audio-capture`, Windows Audio Session API'yi kullanır:
 
 - **Kaynaklar**: varsayılan çıkış cihazının sistem geri döngüsü, seçilen (sanal) bir cihazın geri döngüsü veya tek bir uygulama ile alt işlemlerinin işlem geri döngüsü (Windows 10 derleme 19041 veya sonrası)
 - **Biçim**: cihazın paylaşılan moddaki karıştırma biçimini (genellikle float32) verir. Kodlama hattı bu biçimi kodlayıcı için dönüştürür.
 - **Uygulama modu**: uygulamanın başlamasını bekler ve uygulama yeniden başlatıldıktan sonra yakalamaya devam eder
-- **Uygulama ses düzeyi** (`mixer`): Windows'un ses karıştırıcısı gibi, bir uygulamanın varsayılan çıkıştaki ses düzeyini ve sessize alma durumunu ayarlar.
+- **macOS'ta** (`src/macos/`) sesi Core Audio üzerinden yakalar (`cpal` crate'i). Tek bir uygulama için kaynak yoktur. Bir çıkış cihazını yakalamak için macOS 14.6 veya üzeri gerekir.
+- **Linux'ta** (`src/linux/`) sesi PipeWire üzerinden yakalar (`pipewire` crate'i). Tek bir uygulama için kaynak yoktur.
+  - Sistem geri döngüsü varsayılan çıkış cihazını kaydeder ve varsayılan cihaz değişince yeni cihaza geçer.
+  - Sanal cihaz, KikuLink'ın kendi sanal ses cihazıdır (yalnızca hoparlör). Cihaz, yakalama akışının kendisidir. Bu nedenle yalnızca yakalama sırasında vardır ve sürücü gerektirmez. Aynı amaçlı [Windows sürücüsü](../virtual-audio-driver-dev) geliştirme aşamasındadır.
+  - PipeWire sesi istenen örnekleme hızına dönüştürür ve float32 olarak kendi gerçek zamanlı iş parçacığında verir.
+- **Uygulama ses düzeyi** (`audio-devices`): Windows'un ses karıştırıcısı gibi, bir uygulamanın varsayılan çıkıştaki ses düzeyini ve sessize alma durumunu ayarlar.
   - Bir oturumun ses düzeyi geri döngü yakalamasına da uygulanır.
   - Bu kural, çekirdek **Varsayılan cihaz** kaynağıyla akış yaparken o çıkışı sessize aldığında da geçerlidir (`kikulink-core::mute_output`).
 
-### Üretici protokolleri (`kikulink-core::vendor`)
+### Üretici protokolleri (`vendor-control`) {#vendor-protocols-kikulink-corevendor}
 
-Bazı kulak içi kulaklıklar bir codec'i veya bit hızını ancak üreticinin uygulaması, kulaklığın kendi RFCOMM hizmeti üzerinden bir modu açtıktan sonra sunar. Her üretici için bir modül, aynı işlemi KikuLink'ın bağlantısı üzerinden yapar ve kulaklığı Device ID kaydındaki üretici kimliğinden tanır. Bu kayda sahip olmayan kulaklıklar için modül, yalnızca o üreticinin kulaklıklarında bulunan bir hizmeti arar. Kullanıcı cihazın adını değiştirebildiği için modül hiçbir zaman cihaz adına göre karar vermez.
+Bazı kulak içi kulaklıklar bir codec'i veya bit hızını ancak üreticinin uygulaması, kulaklığın kendi RFCOMM hizmeti üzerinden bir modu açtıktan sonra sunar. Her üretici modülü aynı işlemi KikuLink'ın bağlantısı üzerinden yapar.
+
+Modüller `vendor-control` crate'indedir. `kikulink-core` bu crate'i `vendor` adıyla yeniden dışa aktarır. Crate, codec değiştirmeyen modüller de içerir. Bu modüller AirPods, Samsung, Bose, Sennheiser, Pixel Buds, realme, Xiaomi, 1MORE, TOZO, Jabra, Jieli, Baseus, Haylou, Shokz, JBL ve Bowers & Wilkins için gürültü denetimini, ekolayzeri, çoklu bağlantıyı veya pil düzeyini destekler.
+
+Bir modül kendi kulaklıklarını şöyle tanır:
+
+- **Device ID kaydı**: Kayıttaki üretici kimliği belirleyicidir.
+- **Kayıt yoksa**: Kulaklık, yalnızca o üreticinin kulaklıklarında bulunan bir hizmeti listeliyorsa o üreticinin sayılır.
+- **Kayıtta yonga üreticisinin kimliği varsa**: vivo, Sony, Nothing, Soundcore, Edifier, Sennheiser, realme ve Xiaomi için, Device ID hangi üreticiyi gösterirse göstersin üreticinin kendi hizmeti geçerlidir (`Vendor::service_over_device_id`, `Vendor::claim`). OPPO modülü, varsa her zaman Device ID'ye bakar.
+- **Bilinen bir kimlik yoksa**: SoundPEATS, QCY ve Moondrop için codec değiştirmeyi yalnızca Geliştirici > Akış > Üreticiler bölümündeki **Her zaman** seçeneği açar. Bu üreticilerin modülleri, herhangi bir şey yazmadan önce cihazın kendi yanıtlarını denetler.
+- **Yoklama**: Ne Device ID ne de bir hizmet üreticiyi belli ediyorsa gürültü denetimi bazı üreticilerin modüllerini sırayla dener (`probe.rs`). Her modül, hiçbir şeyi değiştirmeyen tek bir okuma gönderir ve yalnızca yanıt kendi üreticisinin biçimindeyse devam eder.
+- **Cihaz adı hiçbir zaman kullanılmaz**, çünkü kullanıcı adı değiştirebilir.
+
+Çekirdek her bağlantıda Device ID'yi (yonga üreticisinin kimliğini işaretleyen `vendor::device_id_text` ile) ve cihazın hangi üreticilerin kendi hizmetlerini listelediğini (`vendor::makers_by_service`) günlüğe yazar. Geliştirici modu, Device ID'yi Radyo sekmesindeki cihaz kartında gösterir (`RemoteChip.device_id`). Böylece kullanıcılar henüz bilinmeyen kimlikleri bildirebilir.
+
+Tabloda Sony'den başlayarak aşağıdaki tüm modüller:
+
+- yalnızca geliştirici modunda çalışır ve gerçek kulaklıklarla denenmemiştir
+- tablonun altında açıklanan genel codec değiştirme adımını kullanır
+
+Bu modüller ve Huawei modülü yalnızca profilde seçilen bir codec için çalışır, Otomatik için hiçbir zaman çalışmaz.
 
 | Üretici | Ne zaman çalışır | Modül ne yapar |
 |:-------|:----------|:---------------------|
-| **Huawei / Honor** | Bir profil LDAC ister ve kulaklık LDAC'ı listelemez. Otomatik için hiçbir zaman çalışmaz | Kulaklığın "önce ses kalitesi" modunu açar ve yeniden bağlanır. LDAC yine de görünmezse ve mod önceden kapalıysa modül, kulaklıktaki modu yeniden kapatır |
-| **OPPO** | LHDC V5 akışı yapılırken (elle seçilmiş veya Otomatik tarafından) | Kulaklıktan bir kez Hi-Res ister ve kulaklığın ardından listelediği codec'leri okumak için bir kez yeniden bağlanır. Sonuç, `device.forget_codecs` silene kadar cihazın codec'leriyle (`device_codecs.json`) birlikte kaydedilir |
+| **Huawei / Honor** | Profil LDAC istediğinde ve kulaklık LDAC'ı listelemediğinde | Kulaklığın "önce ses kalitesi" modunu açar ve yeniden bağlanır. LDAC yine de görünmezse modül, mod önceden kapalıysa modu yeniden kapatır |
+| **OPPO** | LHDC V5 akışı yapılırken (elle seçilmiş veya Otomatik tarafından) | Kulaklıktan bir kez Hi-Res ister ve kulaklığın ardından listelediği codec'leri okumak için bir kez yeniden bağlanır. Sonuç, `device.forget_codecs` silene kadar cihazın codec'leriyle (`device_codecs.json`) birlikte saklanır. Hi-Res bir sonuç getirmezse modül, Hi-Res önceden kapalıysa yeniden kapatır |
+| **vivo / iQOO** | Bağdaştırıcı LE Audio akışı yapabiliyorsa [LE Audio denetiminden](#le-audio-check) önce. Device ID başka bir üreticiyi gösterse bile vivo'nun kendi hizmeti geçerlidir (TWS 5 Pro'nun Device ID'si yonga üreticisi Bestechnic'i gösterir) | Kulaklık LE Audio'yu yalnızca oyun modunda sunduğu için oyun modunu açar. Denetim LE Audio bulamazsa modül, oyun modu önceden kapalıysa yeniden kapatır. Kulaklık KikuLink'da LE Audio kullanıyorsa modül oyun modunu açık tutar |
+| **Sony** | Profil LDAC istediğinde ve kulaklık LDAC'ı listelemediğinde | Bağlantı modunu ses kalitesi öncelikli olarak ayarlar ve yeniden bağlanır. Kulaklık bu değişiklik için yeniden başlayabileceğinden bağlanmayı 15 sn'ye kadar dener. LDAC yine de görünmezse modül önceki modu geri yükler |
+| **Nothing / CMF** | Profil LDAC veya LHDC V5 istediğinde ve kulaklık bu codec'i listelemediğinde | Hi-res codec ayarını istenen codec'e getirir ve yeniden bağlanır. Kulaklık bu değişiklik için yeniden başlayabileceğinden bağlanmayı 15 sn'ye kadar dener. Codec'i desteklemediği bilinen modellerde hiçbir şey değiştirmez. Codec yine de görünmezse modül önceki değeri geri yükler |
+| **Soundcore** | Profil LDAC istediğinde ve kulaklık LDAC'ı listelemediğinde | Kulaklığın LDAC ayarını açar ve Sony modülü gibi yeniden bağlanır. LDAC yine de görünmezse modül ayarı yeniden kapatır. Hizmet UUID'sinin son basamakları modele göre değişir. Bu nedenle modül yalnızca UUID'nin ön ekini karşılaştırır ve kulaklığın SDP kayıtlarında listelenen UUID'yi açar |
+| **EarFun** | Profil LDAC, aptX, aptX HD veya aptX Adaptive istediğinde ve kulaklık bu codec'i listelemediğinde | Kulaklığın codec ayarını seri bağlantı noktası hizmeti üzerinden okur ve o codec'in (LDAC veya aptX ailesi) sunulmasını sağlayan değeri yazar. Kulaklık bu değişiklik için yeniden başlar. Sony'de olduğu gibi akış yeniden bağlanır ve codec yine de görünmezse modül önceki değeri geri yükler. Seri bağlantı noktası hizmeti birçok cihazda bulunur. Bu nedenle okumaya EarFun biçiminde yanıt vermeyen bir cihaza hiçbir şey yazılmaz |
+| **Technics** | Profil LDAC istediğinde ve kulaklık LDAC'ı listelemediğinde | Kulaklığın bildirdiği modeli okur ve yalnızca bilinen Technics modellerinde devam eder. Denetim hizmeti yonga üreticisine aittir ve başka üreticilerin kulaklıkları aynı komutları farklı işler için kullanır. Modül ardından bağlantı modunu LDAC içeren bir moda getirir. Çoklu bağlantı ayarını yalnızca okur: üç cihaza izin veriliyorsa hiçbir şey yazmaz |
+| **Edifier** | Profil LDAC istediğinde ve kulaklık LDAC'ı listelemediğinde | LDAC ayarını Edifier'ın kendi hizmeti (veya seri bağlantı noktası hizmeti) üzerinden, Edifier'ın iki paket biçiminden biriyle açar. Kulaklık bundan sonra yalnızca LDAC kabul edebilir. Bu nedenle LDAC görünmezse modül ayarı yeniden kapatır |
+| **Audio-Technica** | Profil LDAC istediğinde ve kulaklık LDAC'ı listelemediğinde | Realtek yongası kullanan modellerde codec tercihini LDAC olarak ayarlar. LDAC yine de görünmezse modül önceki tercihi geri yükler. Başka yonga kullanan modellerde modül yalnızca okur |
+| **UGREEN** | Profil LDAC istediğinde ve kulaklık LDAC'ı listelemediğinde | Hi-Res ayarını seri bağlantı noktası hizmeti üzerinden açar, ancak yalnızca durumu geçerli bir sağlama toplamıyla okuduktan sonra. Modül ayarı geri alırken, kulaklık çift bağlantıyı ve oyun modunu kapattıysa bunları yeniden açar |
+| **Cambridge Audio** | Profil LDAC istediğinde ve kulaklık LDAC'ı listelemediğinde | Kulaklığın etkin codec listesini okur, ardından Cambridge Audio'nun kendi GAIA üretici kimliğiyle listeye LDAC'ı ekler. Listeden hiçbir zaman codec çıkarmaz. Bu kulaklıklarda LDAC açılınca çoklu bağlantı kapanır; modül çoklu bağlantı ayarını yazmaz. LDAC görünmezse modül yalnızca LDAC'ı geri çıkarır |
+| **FiiO** | Profil LDAC, aptX, aptX HD veya AAC istediğinde ve alıcı bu codec'i listelemediğinde | FiiO Control, işaretlenmemiş tüm codec'leri kapatır. Bu nedenle modül, codec'i alıcının codec listesine ekler. Listeden hiçbir zaman codec çıkarmaz ve codec yine de görünmezse önceki listeyi geri yükler. Yalnızca cihaz türünü tanıdığı alıcıları değiştirir, diğerlerini yalnızca okur |
+| **SoundPEATS** | Profil LDAC istediğinde ve kulaklık LDAC'ı listelemediğinde. Bilinen kimlik yok: yalnızca **Her zaman** ile | LDAC ayarını seri bağlantı noktası hizmeti üzerinden açar, ancak yalnızca kulaklığın bildirdiği üretici yazılımı dizesi SoundPEATS biçimindeyse. Çoklu bağlantı açıksa modül hiçbir şey yazmaz |
+| **QCY** | Profil LDAC istediğinde ve kulaklık LDAC'ı listelemediğinde. Bilinen kimlik yok: yalnızca **Her zaman** ile. Bağdaştırıcının LE tarafı gerekir (LE Audio veya işitme cihazları açık olmalıdır) | Kulaklığı, klasik adresini içeren LE duyurusundan bulur ve LDAC ayarını GATT üzerinden açar |
+| **Moondrop** | Profil LDAC istediğinde ve kulaklık LDAC'ı listelemediğinde. Bilinen kimlik yok: yalnızca **Her zaman** ile | LDAC'ı uygulamanın codec ayarıyla açar, ancak yalnızca kulaklığın özellik listesinde Moondrop'un codec özelliği varsa |
 
 Geliştirici > Akış > Üreticiler bölümü, her modülün ne zaman çalışacağını (Otomatik, Her zaman, Hiçbir zaman) belirler ve üreticinin kendi seçeneklerini sunar.
 
-### Eşleştirmeler (`link_keys`, `win-sys::bt_keys`)
+Yeni modüller, akışta kendilerine ait kod yerine tek bir genel adımı kullanır: `CodecSwitch` içeren bir `Vendor` girdisi (ayarın getirdiği codec'ler, `ask`, `set_back`). Akış, profilde seçilen codec'i kapsayan ilk üreticinin modülünü kullanır. Ayar codec'i getirmediyse veya zaten açıksa akış bunu kaydeder (`device_codecs.json` içindeki `switch_asked`). Böylece kulaklığa her bağlantıda yeniden sorulmaz. `untested` olarak işaretlenen bir modül yalnızca geliştirici modunda çalışır.
+
+#### Klasik cihazlar için LE Audio denetimi (`le_gatt_check`) {#le-audio-check}
+
+Bazı kulak içi kulaklıklar LE Audio'yu destekler ama duyurmaz. Klasik bir cihazın eşleştirmesi KikuLink'a LE anahtarları da verdiyse KikuLink ilk akış başlamadan önce LE Audio'yu arar:
+
+- KikuLink, LE üzerinden bağlanır ve GATT hizmetlerini okur. PACS ve ASCS listeleyen bir cihaza LE Audio tarafı eklenir ve cihaz, klasik tarafıyla birlikte tek cihaz olarak kaydedilir.
+- Sonuç `device_codecs.json` içine kaydedilir. Bu nedenle denetim, eşleştirme başına yalnızca bir kez yapılır. Başarısız olan denetim sonraki bağlantılarda, toplam en fazla 3 kez olmak üzere yinelenir.
+
+Bazı üreticilerin uygulamaları bir codec'i gizleyebilir (`vendor::APP_HINTS`). Seçilen codec yerine başka bir codec kullanılırsa ve Device ID veya üreticinin kendi hizmeti böyle bir üreticiyi gösterirse Giriş sayfası, o akış çalarken hangi uygulamanın denetlenmesi gerektiğini belirtir. Diğer sayfalarda codec'in uyarı işareti uygulamanın adını gösterir. Bu ipucu üretici protokolü gerektirmez ve tüm kullanıcılar için çalışır.
+
+### Eşleştirmeler (`link_keys`, `win-sys::bt_keys`) {#pairings-link_keys-win-sysbt_keys}
 
 - **Bağlantı anahtarları** `link_keys.txt` dosyasında saklanır.
 - **Windows'tan içe aktarma**: cihazlar eklenirken çekirdek, Windows Bluetooth yığınının KikuLink'ın artık kullandığı bağdaştırıcı için sakladığı anahtarları içe aktarabilir.
@@ -377,16 +561,16 @@ Geliştirici > Akış > Üreticiler bölümü, her modülün ne zaman çalışac
   - İçe aktarılan ses cihazları Windows'taki adlarıyla kaydedilir.
 - **Geliştirici modu**, bir cihazın bağlantı anahtarını ve cihazın listelediği SDP hizmetlerini gösterir.
 
-#### Anahtar dosyası şifrelemesi
+#### Anahtar dosyası şifrelemesi {#key-file-encryption}
 
 - `pairing\` içindeki anahtar dosyaları (bağlantı anahtarları, LE bağları, koordineli kümeler, Windows'tan alınan LE anahtarları, Windows'un değiştirilen anahtarları) Windows kullanıcısı için DPAPI ile şifrelenir (`win-sys::dpapi`).
 - Bu dosyaları diğer kullanıcılar okuyamaz; dosyalar başka bir bilgisayara kopyalanırsa o bilgisayar da okuyamaz.
 - Önceki sürümlerin düz metin dosyaları okunur ve şifrelenmiş olarak yeniden yazılır.
 - Şifresi çözülemeyen bir dosya `<name>.undecryptable` olarak saklanır ve dosyadaki cihazlar yeniden eşleştirilir.
-- KikuLink, BTstack'in LE TLV'sini kendisi saklar (`btstack-sys` içindeki `TlvStore`; içeriği `btstack_tlv_windows`'un yazdığıyla aynıdır).
+- KikuLink, BTstack'in LE TLV'sini kendisi saklar (`bt-store` içindeki `TlvFile`; içeriği `btstack_tlv_windows`'un yazdığıyla aynıdır).
 - Yönetici haklarıyla çalışan yardımcı programın geri yükleme sırasında okuduğu `keys_for_windows.json` düz metin olarak kalır, çünkü yardımcı program başka bir yönetici hesabıyla çalışabilir. Dosya, yardımcı program çıktığında silinir.
 
-### Ses kodlayıcıları
+### Ses kodlayıcıları {#audio-encoders}
 
 | Kodlayıcı | Kitaplık | Bit hızı | Özellikler |
 |---------|---------|---------|----------|
@@ -395,15 +579,15 @@ Geliştirici > Akış > Üreticiler bölümü, her modülün ne zaman çalışac
 | aptX Adaptive | aptx-adaptive (AKS-Logic/aptx-adaptive-linux'un saf Rust kodlayıcısı, MIT) | Yüksek'te 427 kbps, Düşük gecikme'de 265 kbps (R2 alıcıları: 270); ABR 364/318'e iner (R2: 270/204) | 48 kHz stereo (seçildiğinde ve 96 kHz'i listeleyen bir R2 alıcısına Yüksek'te 96 kHz: 646/340/255 kbps), 24 bit; KikuLink'ın kendi RTP üst bilgisinin arkasında medya paketi başına bir codec paketi; Yüksek'te ABR; Otomatik bu codec'i LHDC V5 ve LDAC'tan sonra seçer |
 | Opus | libopus 1.6.1 | 256 kbps (stereo; mono yarısı) | Android'in A2DP Opus'u: 48 kHz, 20 ms çerçeveler (alıcıda yalnızca 10 ms varsa 10 ms), medya yüküyle sınırlanmış kısıtlı VBR, paket başına bir çerçeve, 1 baytlık medya yükü üst bilgisi, RTP üst bilgisi |
 | SSC | ssc-enc (libopus 1.1'in CELT'i üzerine kurulu açık kaynak SSC kodlayıcısı) | 192 kbps (96 kHz: 584); ABR 128/88'e iner (96 kHz: 291/152); sınırsız bayrağı olmayan alıcıya en fazla 128 | Samsung Scalable / Seamless Codec: 44,1/48 kHz 16 bit, 48 kHz 24 bit, 96 kHz 24 bit, stereo; bit hızını belirten 4 baytlık üst bilgili 864 örneklik çerçeveler; paket başına bir çerçeve (291 ve 152 kbps'de iki), medya yükü üst bilgisi yok, zaman damgası paketleri sayan RTP üst bilgisi |
-| aptX HD | libopenaptx | 576 kbps | 24 bit giriş, sabit hız, RTP üst bilgisi |
+| aptX HD | libopenaptx | 529/576 kbps | 24 bit giriş, sabit hız, RTP üst bilgisi |
 | aptX | libopenaptx | 352/384 kbps (44,1/48 kHz) | 16 bit stereo, RTP üst bilgisi yok |
-| aptX LL | libopenaptx | 352 kbps | ~32 ms gecikme, RTP üst bilgisi yok, paketler ≤ ~7,5 ms |
+| aptX LL | libopenaptx | 352/384 kbps | ~32 ms gecikme, RTP üst bilgisi yok, paketler ≤ ~7,5 ms |
 | AAC | fdk-aac | 256 kbps'ye kadar (en fazla alıcının listelediği bit hızı) | AAC-LC, LATM aktarımı |
 | SBC XQ | aynı SBC kodlayıcısı | ~385/505/552 kbps | Dual channel, 44,1 / 48 kHz'de bitpool 47 / 43 (Yüksek); yalnızca alıcının SBC'si dual channel'a ve en az 29 bitpool'a izin veriyorsa (bitpool bu durumda PipeWire'daki gibi alıcının üst sınırıyla sınırlanır); akış uç noktasını, medya yükü üst bilgisini ve RTP üst bilgisini SBC ile paylaşır |
 | SBC | Bluedroid kodlayıcısının Rust aktarımı | ~345 kbps'ye kadar | Zorunlu A2DP temeli; C kodlayıcısıyla bit düzeyinde aynı (tüm yapılandırmalarda test edildi) |
 | FastStream | aynı SBC kodlayıcısı | 198/216 kbps (44,1/48 kHz) | CSR üretici codec'i, yalnızca müzik yönü (ses geri kanalı yok): SBC joint stereo bitpool 29, 72 bayta doldurulmuş çerçeveler, paket başına 3, medya yükü üst bilgisi ve RTP üst bilgisi yok (PipeWire'daki gibi); Otomatik tarafından hiçbir zaman seçilmez |
 
-#### LHDC V5 kuyruk koruması
+#### LHDC V5 kuyruk koruması {#lhdc-v5-queue-guard}
 
 Düşük gecikme açık ve ABR kapalıyken geçerlidir.
 
@@ -411,7 +595,7 @@ Düşük gecikme açık ve ABR kapalıyken geçerlidir.
 - **Yükseltme**: sakin geçen bir dakikanın ardından kodlayıcı bir düzey geri yükselir.
 - **Geri çekilme**: bir yükseltme 30 s dayanmazsa bekleme süresi iki katına çıkar (en fazla 10 dakika).
 
-#### LHDC V5 ABR
+#### LHDC V5 ABR {#lhdc-v5-abr}
 
 - **Aşamalar**: Android'in aşamaları, 160 ile 400 kbps arası (96 ve 192 kHz'de 256 ile 400 arası).
 - **Düşüş**: Android ile aynı. Gönderilen her 4 pakette bir, ortalama gönderim kuyruğu 0'ın üzerindeyse bit hızı en düşük aşamaya iner.
@@ -419,7 +603,7 @@ Düşük gecikme açık ve ABR kapalıyken geçerlidir.
 - **Yükselme**: KikuLink'ın kendi yöntemi. Android her aşamada 3000 paket (yaklaşık bir dakika) bekler. KikuLink, kuyruğun boş kaldığı her 5 s için bir aşama yükselir.
 - **Yeniden deneme**: kuyruğun dolduğu bir aşama, SBC ile aynı beklemeden sonra yeniden denenir: 10 s; o aşamadaki her yeni takılmada iki katına çıkar (en fazla 2 dakika).
 
-#### Genişletilmiş ABR
+#### Genişletilmiş ABR {#extended-abr}
 
 Geliştirici modu, `abr_extended`.
 
@@ -434,14 +618,14 @@ Geliştirici modu, `abr_extended`.
   - Kuyruğun boş kaldığı her saniye için merdivende bir basamak yükselir (MQ, 396, 492 kbps, SQ, HQ).
   - Takılmaları SBC ile aynı şekilde hatırlar.
 
-#### Kodlayıcı arabirimi
+#### Kodlayıcı arabirimi {#encoder-interface}
 
-- Tüm kodlayıcılar `codec::Encoder` trait'ini uygular. Kodlayıcı, PCM biçimini ve tek bir çağrının tükettiği çerçeve sayısını belirtir ve codec çerçeveleri döndürür.
+- Tüm kodlayıcılar `codec::Encoder` trait'ini uygular. Kodlayıcı, PCM biçimini ve tek bir çağrının tükettiği çerçeve sayısını belirtir ve codec çerçeveleri döndürür. Codec eklemek için [geliştirici notuna](../codec-dev) bakın.
 - libopenaptx, paketlenmiş 24 bit little-endian PCM olarak 4 stereo örneklik gruplar bekler.
   - aptX sarmalayıcıları 16 bit veya 32 bit örnekleri bu biçime dönüştürür.
   - Mono giriş her iki kanala kopyalanır.
 
-## Üretici codec'lerinin Codec Information öğeleri
+## Üretici codec'lerinin Codec Information öğeleri {#vendor-codec-information-elements}
 
 Standart dışı codec'ler AVDTP'de Vendor Specific olarak kaydedilir:
 
@@ -460,7 +644,7 @@ Standart dışı codec'ler AVDTP'de Vendor Specific olarak kaydedilir:
 
 AAC ve SBC, A2DP belirtiminde tanımlanan standart A2DP codec kimliklerini kullanır.
 
-### Öğe boyutları ve düzeni
+### Öğe boyutları ve düzeni {#element-sizes-and-layout}
 
 Codec Information öğelerinin boyutları (6 baytlık üretici / codec kimliği dahil):
 
@@ -490,7 +674,7 @@ Codec Information öğelerinin boyutları (6 baytlık üretici / codec kimliği 
   - Bir R1 alıcısı kendi hedef gecikme baytlarını geri alır; LL0 en az 80 ms'ye yükseltilir ve sıfır olan HQ gecikmesi 200 ms ile değiştirilir.
   - Bir R2 alıcısı, kaynağın kendi R2 bloğunu alır.
 
-### RTP üst bilgisi
+### RTP üst bilgisi {#rtp-header}
 
 **RTP ile veya RTP olmadan**:
 
@@ -508,24 +692,24 @@ Codec Information öğelerinin boyutları (6 baytlık üretici / codec kimliği 
 - SSRC = alıcının gecikme modu (0x000000A3 HQ, 0x000000A1 LL)
 - Yükün bayt sırası 16 bitlik sözcükler içinde ters çevrilir.
 - HQ paketleri 656 bayt (12 ms), LL paketleri 348 bayttır (10 ms).
-- Otomatik, aptX Adaptive'i klasik aptX, Opus ve AAC'nin üstünde, LHDC V5 ve LDAC'ın altında sıralar (issue #86'daki sıra).
 
 ## Ayarlar ve dosyalar {#settings-and-files}
 
-Her şey ayarlar klasöründe (`%APPDATA%\KikuLink`) veya `KIKULINK_CONFIG_DIR` ortam değişkeninin belirttiği klasörde saklanır.
+Her şey ayarlar klasöründe saklanır: Windows'ta `%APPDATA%\KikuLink`, Linux'ta `~/.config/kikulink` (veya `$XDG_CONFIG_HOME/kikulink`), macOS'ta `~/Library/Application Support/KikuLink`. `KIKULINK_CONFIG_DIR` ortam değişkeniyle başka bir klasör belirtilebilir.
 
 | Yol | İçerik |
 |:-----|:---------|
 | `settings.json` | `schema_version` içeren uygulama ayarları; bilinmeyen anahtarlar korunur |
 | `ui-state.json` | Başlatmalar arasında saklanan pencere durumu: **Daha sonra** ile ertelenen güncelleştirme, **Yalnızca desteklenen codec'leri göster** seçimi ve kapatılan bir bildirim |
 | `profiles.json` | Profiller |
+| `eq_presets.json` | Ekolayzerin kayıtlı ön ayarları, tüm cihazlar için ortak |
 | `devices\devices.txt` | Bilinen cihazlar |
 | `devices\le_audio_devices.txt` | LE Audio: cihaz listesindeki LE Audio girdileri |
 | `devices\le_audio_sets.txt` | LE Audio: kaydedilen cihazların koordineli kümeleri (yalnızca üye adresleri; bir çiftin iki kulaklığı tek bir cihazdır) |
-| `devices\device_codecs.json` | Her klasik cihazın son bağlantısında sunduğu codec'ler (ve OPPO kulaklıktan Hi-Res istenip istenmediği) |
+| `devices\device_codecs.json` | Her klasik cihazın son bağlantısında sundukları (ayrıca OPPO kulaklıktan Hi-Res istenip istenmediği, cihazda LE Audio denetimi yapılıp yapılmadığı ve bir üretici ayarının hangi codec'leri getirmediği) |
 | `pairing\link_keys.txt` | Bağlantı anahtarları: v1 veya 2.0.x ile eşleştirilmiş kulaklıklar yeniden eşleştirme olmadan bağlanır |
 | `pairing\le_audio_bonds.tlv`, `pairing\le_audio_csip.txt` | LE Audio: LE bağları (GATT sunucusunun kalıcı CCC değerleriyle) ve koordineli kümeler |
-| `pairing\windows_le_keys.txt`, `pairing\replaced_windows_keys.json` | Bir yığın ekleyene kadar Windows'tan alınan LE anahtarları; **Orijinal sürücüyü geri yükle** düğmesinin yerine yazdığı Windows anahtarları |
+| `pairing\windows_le_keys.txt`, `pairing\replaced_windows_keys.json` | Windows'tan alınan ve bir yığının eklemesini bekleyen LE anahtarları; **Orijinal sürücüyü geri yükle** işleminin değiştirdiği Windows anahtarları |
 | `adapters\adapter_caps.json` | Yığının her bağdaştırıcı hakkında öğrendikleri (LE Audio desteği, adres, HCI sürümü, Windows'taki adı) |
 | `adapters\driver\<instance id>.json` | WinUSB atanmış her bağdaştırıcının önceki sürücüsü |
 | `firmware\` | Üretici yazılımı dosyaları (`*.bin`, `*.hcd`, `ibt-*`; Intel'in dosyaları linux-firmware düzeninde `firmware\intel\` içinde de bulunur); önceki sürümlerin doğrudan ayarlar klasöründe tuttuğu dosyalar buraya taşınır |
@@ -539,35 +723,31 @@ Her şey ayarlar klasöründe (`%APPDATA%\KikuLink`) veya `KIKULINK_CONFIG_DIR` 
 | `backup\v2\` | 3.0.0'ın ilk başlatılmasında bir kez alınan 2.0.x ayarlarının ve eşleştirmelerinin kopyası |
 | `backup\profiles-before-codecs.json` | Codec'ler ekranı bir cihazın birden çok profilini tek profilde birleştirmeden önceki `profiles.json` (bir kez yazılır) |
 
-### Diğer klasörler
+### Diğer klasörler {#other-folders}
 
 - **Program klasörü**: `%LOCALAPPDATA%\KikuLink\`. Üç programı, kaldırma programını ve `licenses\` klasörünü (`licenses\README.txt`, `licenses\kikulink\LICENSE...`, `licenses\third-party\...`) içerir.
 - **Üretici yazılımı indirme önbelleği**: `%TEMP%\kikulink-cache`.
 
-### Önceki sürümlerden yükseltme
+### Önceki sürümlerden yükseltme {#upgrading-from-earlier-versions}
 
 - v1 ve 2.0.x dosyaları biçimlerini korur.
 - 2.0.x, `%APPDATA%\A2DPWB` klasörünü kullanıyordu. 3.0.0 bu klasörü ilk başlatmada yeniden adlandırır ve dosyaları yukarıdaki klasörlere dağıtır.
 
-## Derleme sistemi
+## Derleme sistemi {#build-system}
 
 - Programları **Cargo** derler; programlar için CMake gerekmez.
   - Her `-sys` crate'i, kendi C kitaplığını `extern/` içindeki git alt modülünden `build.rs` içinde MSVC ile derler.
   - CMake ile yalnızca geliştirici aracı `tools/a2dp_decode` derlenir.
-- **Pencere** de geri kalan kod gibi Rust ile yazılmıştır, bu nedenle `kikulink.exe` dosyasını tek başına Cargo derler.
-- Üçüncü taraf araçlar için **TypeScript türleri**: `cargo test -p ipc export_bindings`, IPC protokolünün TypeScript türlerini Rust türlerinden `app/src/crates/ipc/bindings` içine üretir.
+- Üçüncü taraf araçlar için **TypeScript türleri**: `cargo test -p ipc export_bindings`, IPC protokolünün TypeScript türlerini Rust türlerinden `crates/platform/ipc/bindings` içine üretir.
 - **Dil dosyalarını** (`app/lang/*.json`) hem pencere hem de çekirdeğin bildirim alanı menüsü kullanır.
-- **Sürüm**: `installer/build-release.ps1`, kurulum programını (Inno Setup, `installer/KikuLink.iss`), taşınabilir zip dosyasını ve güncelleştirici bildirimini oluşturur. Bkz. [Derleme](building).
+- **Sürüm**: `installer/build-release.ps1`, kurulum programını (Inno Setup, `installer/KikuLink.iss`), taşınabilir zip dosyasını, sembol zip dosyasını ve güncelleştirici bildirimini oluşturur. macOS'ta `packaging/macos/build-bundle.sh` uygulama paketini ve `.dmg` dosyasını oluşturur. Bkz. [Derleme](building).
 
-## Önemli noktalar
+## Önemli noktalar {#important-considerations}
 
 - **Bağdaştırıcı uyumluluğu**: Realtek (en iyi test edilen), CSR, Intel, Broadcom, MediaTek ve diğerleri ([Doğrulanmış donanım](hardware)).
   - Realtek bağdaştırıcıları ve önyükleyici modundaki Intel bağdaştırıcıları başlangıçta üretici yazılımı yüklemesi gerektirir.
   - Bazı bağdaştırıcıların üretici yazılımı ulaşılabilecek bit hızını sınırlar.
   - USB Bluetooth 5.0+ bağdaştırıcıları LDAC ile genellikle iyi çalışır.
-- **Eşleştirme**: KikuLink, General Bonding ile SSP Just Works kullanır. Bağlantı anahtarları yerel bir dosyaya kaydedilir veya bağdaştırıcı için Windows Bluetooth'undan içe aktarılır.
 - **İkinci bağdaştırıcı önerilir**: Yerleşik Bluetooth'u Windows için bırakın ve KikuLink için ayrı bir USB bağdaştırıcısı kullanın.
 - **Otomatik codec seçimi önceliği** (ses kalitesine göre, issue #86): LHDC V5 > LDAC > aptX Adaptive > Opus > aptX HD > aptX > aptX LL > AAC > SBC XQ > SBC.
   - FastStream, Opus 05 ve SSC yalnızca seçildiklerinde kullanılır.
-  - Cihazın artık sunmadığı seçili bir codec'in yerine, cihazın sırasında cihazın sunduğu ilk codec geçer.
-  - Cihaz sunmadığı hâlde kendi kartında seçilen bir codec yine de istenir (`codec_forced`, geri dönüş yok).

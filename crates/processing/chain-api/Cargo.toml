@@ -1,0 +1,14 @@
+[package]
+name = "chain-api"
+description = "The contract of the processing chain: the spatial slot and the per-output slot as one trait each, the mapping of the outputs, what a stage says of itself, and how its parameters change while a stream runs"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+# The channels a stage takes and gives
+speaker-layout.workspace = true
+
+[lints]
+workspace = true

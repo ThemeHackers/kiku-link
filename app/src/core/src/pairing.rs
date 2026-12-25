@@ -15,8 +15,8 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use bt_host::ServicesError;
-use bt_host::link_keys::FileLinkKeyStore;
+use bt_api::ServicesError;
+use bt_store::link_keys::FileLinkKeyStore;
 use ipc::{
     DevicePairing, DeviceService, ErrorInfo, LeKeysInfo, LeKeysMissing, LinkKeyInfo, Msg, ServiceList, WindowsImport,
 };
@@ -40,7 +40,7 @@ fn developer(state: &CoreState) -> Result<(), ErrorInfo> {
 }
 
 fn address(address: &str) -> Result<[u8; 6], ErrorInfo> {
-    bt_host::parse_addr(address).ok_or_else(|| err("device.invalid_address", "error.invalid_address_format"))
+    bt_api::parse_addr(address).ok_or_else(|| err("device.invalid_address", "error.invalid_address_format"))
 }
 
 /// The link keys file as it is now (`pairing\link_keys.txt`, not the
@@ -68,7 +68,7 @@ pub fn pairing(state: &CoreState, addr: &str) -> Result<Value, ErrorInfo> {
     // one, the bond as kept on disk
     let (le_keys, le_keys_missing) = match state.service.host().and_then(|h| h.le_keys(addr)) {
         Some(Ok(k)) => (Some(le_keys_info(k)), None),
-        Some(Err(bt_host::CtkdOutcome::NoLe)) | None => match stored_le_keys(state, &addr) {
+        Some(Err(bt_api::CtkdOutcome::NoLe)) | None => match stored_le_keys(state, &addr) {
             Some(k) => (Some(le_keys_info(k)), None),
             None => (None, Some(LeKeysMissing::NoStack)),
         },
@@ -82,21 +82,21 @@ pub fn pairing(state: &CoreState, addr: &str) -> Result<Value, ErrorInfo> {
 /// one or a readable file. Each adapter has its own bonds: those of
 /// KikuLink's adapter (the one on WinUSB, while it is the only one whose
 /// address is known), else the shared file's
-fn stored_le_keys(state: &CoreState, addr: &[u8; 6]) -> Option<bt_host::LeKeys> {
+fn stored_le_keys(state: &CoreState, addr: &[u8; 6]) -> Option<bt_api::LeKeys> {
     let (_, s) = state.snapshot();
     let mut ours = s
         .adapter
         .adapters
         .iter()
         .filter(|a| a.driver.usable())
-        .filter_map(|a| a.address.as_deref().and_then(bt_host::parse_addr));
+        .filter_map(|a| a.address.as_deref().and_then(bt_api::parse_addr));
     let adapter = ours.next().filter(|_| ours.next().is_none());
     let shared = paths::le_bonds_file(&state.config_dir());
-    let bonds = bt_host::le_bond_file::read_for_adapter(&shared, adapter.as_ref()).ok()?;
+    let bonds = bt_store::le_bond_file::read_for_adapter(&shared, adapter.as_ref()).ok()?;
     let b = bonds.into_iter().find(|b| b.addr_type == 0 && b.addr == *addr)?;
     let nonzero = |k: [u8; 16]| (k != [0; 16]).then_some(k);
     let ltk = nonzero(b.ltk);
-    Some(bt_host::LeKeys {
+    Some(bt_api::LeKeys {
         identity_addr_type: b.addr_type,
         identity_addr: b.addr,
         irk: nonzero(b.irk),
@@ -106,8 +106,8 @@ fn stored_le_keys(state: &CoreState, addr: &[u8; 6]) -> Option<bt_host::LeKeys> 
     })
 }
 
-fn missing(why: bt_host::CtkdOutcome) -> LeKeysMissing {
-    use bt_host::CtkdOutcome as O;
+fn missing(why: bt_api::CtkdOutcome) -> LeKeysMissing {
+    use bt_api::CtkdOutcome as O;
     match why {
         O::NoLe => LeKeysMissing::NoStack,
         O::NotAsked => LeKeysMissing::NotAsked,
@@ -123,7 +123,7 @@ fn missing(why: bt_host::CtkdOutcome) -> LeKeysMissing {
 
 /// BTstack keeps the LTK and IRK most significant octet first: shown least
 /// significant first, the order SMP and HCI carry them in (as the link key)
-fn le_keys_info(k: bt_host::LeKeys) -> LeKeysInfo {
+fn le_keys_info(k: bt_api::LeKeys) -> LeKeysInfo {
     let wire = |key: [u8; 16]| {
         let mut key = key;
         key.reverse();
@@ -133,7 +133,7 @@ fn le_keys_info(k: bt_host::LeKeys) -> LeKeysInfo {
         long_term_key: k.ltk.map(wire),
         key_size: k.key_size,
         identity_resolving_key: k.irk.map(wire),
-        identity_address: bt_host::addr_str(&k.identity_addr),
+        identity_address: bt_api::addr_str(&k.identity_addr),
         identity_random: k.identity_addr_type & 0x01 != 0,
     }
 }
@@ -143,18 +143,18 @@ fn le_keys_info(k: bt_host::LeKeys) -> LeKeysInfo {
 /// keeps them too, issue #86). Also learned after each connection
 /// (Service::learn_services), not only when the dialog asks.
 fn last_services(config: &Path, addr: &[u8; 6]) -> Option<Vec<DeviceService>> {
-    kikulink_core::devices::last_services(config, &bt_host::addr_str(addr))
+    kikulink_core::devices::last_services(config, &bt_api::addr_str(addr))
 }
 
 fn keep_services(config: &Path, addr: &[u8; 6], services: &[DeviceService]) {
-    kikulink_core::devices::keep_services(config, &bt_host::addr_str(addr), services);
+    kikulink_core::devices::keep_services(config, &bt_api::addr_str(addr), services);
 }
 
 /// A forgotten device's services go with it (an LE Audio entry's kept
 /// GATT services too)
 pub fn forget_services(config: &Path, address: &str, le_audio: bool) {
     if le_audio {
-        bt_host::le_gatt_cache::remove(&le_cache_file(config), address);
+        bt_store::le_gatt_cache::remove(&le_cache_file(config), address);
         return;
     }
     kikulink_core::devices::forget_services(config, address);
@@ -165,15 +165,15 @@ fn list(services: Vec<DeviceService>, from_last_connection: bool) -> Value {
 }
 
 fn le_cache_file(config: &Path) -> std::path::PathBuf {
-    paths::pairing_dir(config).join(bt_host::le_gatt_cache::FILE_NAME)
+    paths::pairing_dir(config).join(bt_store::le_gatt_cache::FILE_NAME)
 }
 
 /// An LE Audio entry's services: the GATT services kept at its last
-/// connection (bt_host::le_gatt_cache), "from the last connection" unless
+/// connection (bt_store::le_gatt_cache), "from the last connection" unless
 /// it is connected now
 fn le_services(state: &CoreState, addr: &[u8; 6]) -> Result<Value, ErrorInfo> {
-    let text = bt_host::addr_str(addr).to_uppercase();
-    let Some(uuids) = bt_host::le_gatt_cache::service_uuids(&le_cache_file(&state.config_dir()), &text) else {
+    let text = bt_api::addr_str(addr).to_uppercase();
+    let Some(uuids) = bt_store::le_gatt_cache::service_uuids(&le_cache_file(&state.config_dir()), &text) else {
         return Err(err("device.not_connected", "ipc.error.services_not_connected"));
     };
     let connected =
@@ -204,7 +204,7 @@ pub fn services(state: &CoreState, addr: &str, le_audio: bool) -> Result<Value, 
         Err(ServicesError::NotConnected) => return not_connected(),
         Err(ServicesError::Busy) => return Err(err("device.busy", "ipc.error.services_busy")),
         Err(e @ (ServicesError::NoAnswer | ServicesError::Failed(_))) => {
-            tracing::info!("services of {}: {e:?}", bt_host::addr_str(&addr));
+            tracing::info!("services of {}: {e:?}", bt_api::addr_str(&addr));
             // A link going down (a sudden disconnect: the stack still
             // has it until the supervision timeout) or an answer cut
             // short: the kept list rather than an error
@@ -222,7 +222,7 @@ pub fn services(state: &CoreState, addr: &str, le_audio: bool) -> Result<Value, 
 
 /// One key of the helper's answer
 fn parse_key(v: &Value) -> Option<([u8; 6], [u8; 16])> {
-    let addr = bt_host::parse_addr(v.get("address")?.as_str()?)?;
+    let addr = bt_api::parse_addr(v.get("address")?.as_str()?)?;
     let text = v.get("key")?.as_str()?;
     if text.len() != 32 || !text.is_ascii() {
         return None;
@@ -236,8 +236,8 @@ fn parse_key(v: &Value) -> Option<([u8; 6], [u8; 16])> {
 
 /// One LE device of the helper's answer (Windows' values), as BTstack keeps
 /// its bond: LTK and IRK reversed (Windows: least significant octet first)
-fn parse_le_key(v: &Value) -> Option<([u8; 6], bt_host::ImportedLeBond)> {
-    let address = bt_host::parse_addr(v.get("address")?.as_str()?)?;
+fn parse_le_key(v: &Value) -> Option<([u8; 6], bt_api::ImportedLeBond)> {
+    let address = bt_api::parse_addr(v.get("address")?.as_str()?)?;
     let key = |name: &str| -> Option<[u8; 16]> {
         let text = v.get(name)?.as_str()?;
         if text.len() != 32 || !text.is_ascii() {
@@ -266,7 +266,7 @@ fn parse_le_key(v: &Value) -> Option<([u8; 6], bt_host::ImportedLeBond)> {
     let auth_req = number("auth_req").unwrap_or(0);
     Some((
         address,
-        bt_host::ImportedLeBond {
+        bt_api::ImportedLeBond {
             identity_addr_type,
             identity_addr: address,
             irk: key("irk").unwrap_or_default(),
@@ -296,22 +296,22 @@ fn classic_of(le: [u8; 6], classic: &[[u8; 6]], pairs: &[([u8; 6], [u8; 6])]) ->
 /// again on a link it is paired on). Added to the running stack's LE bonds,
 /// else kept until a stack with LE starts.
 fn import_le_keys(state: &CoreState, result: &Value, same_pairing: &[[u8; 6]], pairs: &[([u8; 6], [u8; 6])]) {
-    let le: Vec<([u8; 6], bt_host::ImportedLeBond)> =
+    let le: Vec<([u8; 6], bt_api::ImportedLeBond)> =
         result.get("le_keys").and_then(Value::as_array).into_iter().flatten().filter_map(parse_le_key).collect();
     let pending = kikulink_core::paths::windows_le_keys_file(&state.config_dir());
     let host = state.service.host();
     for (le_addr, bond) in le {
         let Some(classic) = classic_of(le_addr, same_pairing, pairs) else {
-            tracing::info!("Windows' LE keys of {}: no classic device of this pairing", bt_host::addr_str(&le_addr));
+            tracing::info!("Windows' LE keys of {}: no classic device of this pairing", bt_api::addr_str(&le_addr));
             continue;
         };
         match host.as_ref().and_then(|h| h.add_le_bond(classic, bond)) {
             // Kept: KikuLink's own are the newer ones
-            Some(bt_host::LeBondAdded::Added | bt_host::LeBondAdded::Kept | bt_host::LeBondAdded::Failed) => {}
+            Some(bt_api::LeBondAdded::Added | bt_api::LeBondAdded::Kept | bt_api::LeBondAdded::Failed) => {}
             // LE off (or no stack): added when it starts
-            Some(bt_host::LeBondAdded::NoLe) | None => {
-                bt_host::le_import::add(&pending, bt_host::le_import::PendingLeBond { classic, bond });
-                tracing::info!("Windows' LE keys of {}: kept until LE starts", bt_host::addr_str(&classic));
+            Some(bt_api::LeBondAdded::NoLe) | None => {
+                bt_store::le_import::add(&pending, bt_store::le_import::PendingLeBond { classic, bond });
+                tracing::info!("Windows' LE keys of {}: kept until LE starts", bt_api::addr_str(&classic));
             }
         }
     }
@@ -321,7 +321,7 @@ fn import_le_keys(state: &CoreState, result: &Value, same_pairing: &[[u8; 6]], p
 /// it only reads Windows' keys, after an administrator prompt)
 pub fn import_windows(state: &Arc<CoreState>, adapter: &str, only: Option<&[String]>) -> Result<Value, ErrorInfo> {
     let radio_addr = address(adapter)?;
-    let radio = bt_host::addr_str(&radio_addr);
+    let radio = bt_api::addr_str(&radio_addr);
     // The devices ticked in the setup's list (issue #86)
     let only: Option<Vec<[u8; 6]>> = only.map(|list| list.iter().map(|a| address(a)).collect()).transpose()?;
     let (code, result) = crate::driver::run(&state.config_dir(), &["windows-keys", &radio])?;
@@ -339,10 +339,10 @@ pub fn import_windows(state: &Arc<CoreState>, adapter: &str, only: Option<&[Stri
         .filter(|(a, _)| only.as_ref().is_none_or(|o| o.contains(a)))
         .collect();
     let dir = state.config_dir();
-    // That adapter's keys (each adapter has its own, bt_host::link_keys)
+    // That adapter's keys (each adapter has its own, bt_store::link_keys)
     let shared = kikulink_core::paths::link_keys_file(&dir);
     let have: Vec<([u8; 6], [u8; 16])> =
-        bt_host::link_keys::entries_for_adapter(&shared, Some(&radio_addr)).iter().map(|e| (e.addr, e.key)).collect();
+        bt_store::link_keys::entries_for_adapter(&shared, Some(&radio_addr)).iter().map(|e| (e.addr, e.key)).collect();
     let (mut imported, mut kept) = (Vec::new(), Vec::new());
     // The devices whose key now is Windows' (taken now or before): Windows'
     // LE keys of them come from the same pairing
@@ -350,7 +350,7 @@ pub fn import_windows(state: &Arc<CoreState>, adapter: &str, only: Option<&[Stri
     let host = state.service.host();
     for (addr, key) in keys {
         if let Some((_, ours)) = have.iter().find(|(a, _)| *a == addr) {
-            kept.push(bt_host::addr_str(&addr));
+            kept.push(bt_api::addr_str(&addr));
             if *ours == key {
                 same_pairing.push(addr);
             }
@@ -360,18 +360,18 @@ pub fn import_windows(state: &Arc<CoreState>, adapter: &str, only: Option<&[Stri
         let stored = match &host {
             Some(h) => h.store_link_key(addr, key, WINDOWS_KEY_TYPE),
             None => {
-                bt_host::link_keys::store_for_adapter(&shared, Some(&radio_addr), &addr, &key, WINDOWS_KEY_TYPE);
+                bt_store::link_keys::store_for_adapter(&shared, Some(&radio_addr), &addr, &key, WINDOWS_KEY_TYPE);
                 true
             }
         };
         if stored {
-            imported.push(bt_host::addr_str(&addr));
+            imported.push(bt_api::addr_str(&addr));
             same_pairing.push(addr);
         } else {
-            tracing::warn!("Windows' key of {} not stored: the stack did not answer", bt_host::addr_str(&addr));
+            tracing::warn!("Windows' key of {} not stored: the stack did not answer", bt_api::addr_str(&addr));
         }
     }
-    let le_pairs = state.adapter_instance(adapter).map(|id| win_sys::bt_paired::le_of_classic_through(&id));
+    let le_pairs = state.adapter_instance(adapter).map(|id| crate::system::bt_paired::le_of_classic_through(&id));
     import_le_keys(state, &result, &same_pairing, le_pairs.as_deref().unwrap_or_default());
     // A kept key (taken before, its device since forgotten) still adds its
     // device: the button stays while one is unsaved
@@ -396,12 +396,12 @@ pub fn import_windows(state: &Arc<CoreState>, adapter: &str, only: Option<&[Stri
 /// which stay while the adapter is on WinUSB (Windows' device search needs
 /// a running radio).
 fn add_audio_devices(state: &Arc<CoreState>, instance_id: &str, with_key: &[String]) -> Vec<String> {
-    let windows = win_sys::bt_paired::paired_through(instance_id);
+    let windows = crate::system::bt_paired::paired_through(instance_id);
     let dir = state.config_dir();
     let saved: Vec<String> = kikulink_core::devices::load(&dir).into_iter().map(|d| d.address.to_uppercase()).collect();
     let mut added = Vec::new();
     for d in windows.iter().filter(|d| d.is_a2dp_sink()) {
-        let address = bt_host::addr_str(&d.address);
+        let address = bt_api::addr_str(&d.address);
         if !with_key.contains(&address) || saved.contains(&address.to_uppercase()) {
             continue;
         }
@@ -424,7 +424,7 @@ mod tests {
     fn le_keys_shown_in_wire_order() {
         let mut ltk = [0u8; 16];
         ltk[0] = 0xAB; // most significant, as BTstack keeps it
-        let k = bt_host::LeKeys {
+        let k = bt_api::LeKeys {
             identity_addr_type: 1,
             identity_addr: [0xC0, 0x11, 0x22, 0x33, 0x44, 0x55],
             irk: None,
@@ -442,10 +442,11 @@ mod tests {
 
     #[test]
     fn link_keys_are_read_from_the_pairing_folder() {
+        crate::os::install();
         let config = std::env::temp_dir().join(format!("kikulink-pairing-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&config);
         let addr = [0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0xFF];
-        bt_host::link_keys::store(&kikulink_core::paths::link_keys_file(&config), &addr, &[7; 16], 4);
+        bt_store::link_keys::store(&kikulink_core::paths::link_keys_file(&config), &addr, &[7; 16], 4);
         let found: Vec<[u8; 6]> = link_keys(&config).entries().iter().map(|e| e.addr).collect();
         let _ = std::fs::remove_dir_all(&config);
         assert_eq!(found, vec![addr]);

@@ -1,0 +1,20 @@
+[package]
+name = "input-helper"
+description = "Keyboard and mouse input passed to Windows: from the core's own process, or on every desktop through the input helper, a process in the user's session"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+hid-input.workspace = true
+hid-types.workspace = true
+tracing.workspace = true
+tokio = { version = "1", features = ["rt", "net", "io-util", "sync", "time", "macros"] }
+
+[target.'cfg(windows)'.dependencies]
+# SendInput, the input desktop, the guard's section, the helper's pipe
+win-sys.workspace = true
+
+[lints]
+workspace = true

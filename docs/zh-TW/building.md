@@ -35,9 +35,9 @@ cd KikuLink
 pwsh ./build.ps1
 ```
 
-也可以在檔案總管中按兩下 `build.bat`。`build.bat` 會執行 `build.ps1`，並在結束時等待按鍵。`build.bat -Test` 會把參數一併傳入。
+也可以在檔案總管中按兩下 `build.bat`。`build.bat` 會執行 `build.ps1`，並把參數一併傳入（`build.bat -Test`）。沒有加上參數時，主控台視窗會保持開啟，直到您按下任意鍵。
 
-`build.ps1` 會先檢查 Rust 與子模組是否齊全，接著把三個程式建置到 `target/release/`：
+`build.ps1` 會把三個程式建置到 `target/release/`：
 
 | 程式 | 用途 |
 |:--------|:-----|
@@ -53,7 +53,7 @@ pwsh ./build.ps1
 | 參數 | 效果 |
 |:-------|:-------|
 | `-Debug` | dev 設定檔，輸出到 `target/debug/` |
-| `-Test` | 同時執行 [測試](#tests) 中的檢查 |
+| `-Test` | 同時執行 [測試](#tests) 中的檢查，但不包括 `check_layers.py` |
 | `-Decoder` | 同時建置解碼工具 |
 | `-Emu` | 同時執行 [模擬器測試](#emu)；`-Emu -Codecs sbc,ldac` 只測試這些編解碼器 |
 | `-Release -Arch x64` 或 `-Release -Arch arm64` | 只執行發行指令碼，請參閱 [發行套件](#release-packages) |
@@ -63,6 +63,41 @@ pwsh ./build.ps1
 ```bash
 cargo build --release -p kikulink-core-exe -p kikulink-driver -p kikulink-ui
 ```
+
+## 在 Linux 上建置 {#linux}
+
+在 Linux 上可以建置命令列程式 `kikulink-core` 及其輔助程式 `kikulink-hci-open`。Linux 版沒有視窗。在 Ubuntu 24.04 或 Debian 上，請先安裝所需的套件，再進行建置：
+
+```bash
+sudo apt install build-essential cmake pkg-config libpipewire-0.3-dev libclang-dev
+cargo build --release -p kikulink-core-exe -p kikulink-hci-open
+```
+
+擷取聲音的測試還需要 `pipewire`、`pipewire-bin` 與 `wireplumber` 套件。這些測試會在自己的 PipeWire 工作階段中執行，與桌面的工作階段分開：
+
+```bash
+python3 tools/emu/pipewire_session.py cargo test -p audio-capture --test pipewire -- --test-threads 1
+```
+
+請用 `target/release/kikulink-core --cli` 啟動程式。如何設定介面卡的存取權限、如何選擇要傳送的聲音，請參閱 [安裝設定](setup#linux)。
+
+## 在 macOS 上建置 {#macos}
+
+應用程式需要 macOS 14.6 以上版本。請先安裝 Xcode 命令列工具（`xcode-select --install`）與 Rust，再進行建置：
+
+```bash
+export MACOSX_DEPLOYMENT_TARGET=14.6
+cargo build --release -p kikulink-core-exe -p kikulink-ui
+```
+
+若要將 `KikuLink.app` 封裝成 `.dmg`，請安裝 cargo-about 並執行封裝指令碼：
+
+```bash
+cargo install cargo-about --locked
+sh packaging/macos/build-bundle.sh
+```
+
+`.dmg` 會儲存在 `target/dist`。關於簽署以及使用者第一次開啟應用程式時看到的內容，請參閱 `installer/README.md`。
 
 ## 若複製時未使用 `--recursive` {#if-you-already-cloned-without---recursive}
 
@@ -82,13 +117,26 @@ KikuLink/
 │   │   ├── core/           kikulink-core.exe: resident core, tray, IPC server, --cli
 │   │   ├── ui/             kikulink.exe: the window and the tray flyout (GPUI)
 │   │   ├── driver/         kikulink-driver.exe: WinUSB assign / restore (elevated)
-│   │   └── crates/         Libraries: btstack-sys, hci-transport, bt-host, codec, the codec -sys crates,
-│   │                       pipeline, audio-capture, win-sys, core (kikulink-core), ipc, le-audio, lc3-sys,
-│   │                       aptx-adaptive (aptX Adaptive encoder), ui-model and ui-host (the window's logic)
+│   │   └── hci-open/       kikulink-hci-open: takes over a controller from the kernel (Linux)
 │   ├── lang/               Localization (en.json is the source; tools/check_lang.py checks the others)
 │   └── resources/          Icon and manifest
+├── crates/                 Libraries, one folder per layer
+│   ├── audio/              audio-capture, audio-render, audio-devices, audio-driver-proto, pcm-link, resample, test-signal
+│   ├── codecs/             codec, codec-api, codec-sbc … codec-g722, a2dp-caps, a2dp-sink, aptx-adaptive (aptX Adaptive encoder), le-game-codec,
+│   │                       sbc-voice-sys and the encoders' -sys crates
+│   ├── processing/         pipeline, media-queue, le-stream, multi-output, chain-api, spatial-matrix, dsp, speaker-layout
+│   ├── profiles/           le-audio, auracast, voice-link, lan-audio, hid-types, hid-input, input-helper, link-api, vendor-control
+│   ├── stack/              bt-api, bt-config, bt-store, bt-host, btstack-sys, bt-stack-host, bt-stack, bt-engine, bt-proto
+│   ├── transport/          bt-hci, bt-chips, hci-transport, driver-proto, driver-logic, driver-info, hci-open-proto, hci-socket-sys
+│   ├── platform/           win-sys, mac-sys, os-api, os-host, ipc, service-trust, session-host, extern-version
+│   ├── app/                core (kikulink-core), ui-model and ui-host (the window's logic)
+│   └── vendored/           nusb, gpui-pre-windows, accesskit-windows (patched third-party crates)
 ├── Cargo.toml              Cargo workspace
+├── drivers/                KikuLink's own Windows drivers, in development, each a separate workspace
+│   ├── kikulink-usb/     USB driver for the Bluetooth adapter
+│   └── kikulink-audio/   Virtual audio cable
 ├── installer/              Release script, Inno Setup script, updater notes (installer/README.md)
+├── packaging/              Linux: udev rule and scripts for adapter access; macOS: app bundle script
 ├── compat/                 MSVC compatibility headers for the AOSP code
 ├── docs/                   Documentation (this site)
 ├── extern/                 Third-party C libraries (git submodules)
@@ -101,8 +149,16 @@ KikuLink/
 │   └── ssc-enc/            SSC encoder (Samsung Scalable Codec)
 └── tools/
     ├── a2dp_decode/        kikulink_decode: checks / decodes the media stream in an HCI capture (.pklg)
+    ├── kikulink-emu/     Virtual Bluetooth adapters for tests without hardware
+    ├── kikulink-emu-test/ Test runner that replaces emu/run_test.py step by step
+    ├── bt-virtual-controller/ Virtual Bluetooth controllers, the library behind kikulink-emu
     ├── emu/                End-to-end test against a virtual Bluetooth sink (Python)
-    └── linux_sink/         kikulink_sink: measuring A2DP receiver on Linux (Python, Bumble)
+    ├── linux_sink/         kikulink_sink: measuring A2DP receiver on Linux (Python, Bumble)
+    ├── nrf5340-hci/        Firmware that turns an nRF5340 DK into an adapter for Auracast
+    ├── sign-update/        Signs the installer for in-app updates
+    ├── ui-shot/            Takes screenshots of the window's screens
+    ├── check_lang.py       Checks the language files
+    └── check_layers.py     Checks the dependencies between the crate layers
 ```
 
 ## 測試 {#tests}
@@ -112,6 +168,7 @@ cargo fmt --all --check
 cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 python tools/check_lang.py
+python tools/check_layers.py
 ```
 
 `cargo test --workspace` 也會測試視窗。`ui-model` 包含各畫面的規則、翻譯與格式化，執行時不需要視窗。
@@ -147,8 +204,7 @@ pwsh installer/build-release.ps1 -Arch x64
 
 `tools/emu` 會在同一台電腦上，把每種編解碼器從 KikuLink 串流到虛擬藍牙接收端，不需要介面卡或耳機。
 
-- 只能在 Windows 上執行。
-- 需要 **Python 3.11 以上**。
+- 可在 Windows、Linux 與 macOS 上執行。以下命令適用於 Windows。在 Linux 上，CI 只執行部分 SBC 與 [偵錯對端](../debug-peer) 案例；在 macOS 上，只執行一個 SBC 案例。
 - 需要建置解碼工具用的 **CMake**（隨附於 Visual Studio）。
 
 ```bash
@@ -162,9 +218,18 @@ python tools/emu/run_test.py --jobs 8               # same, but 8 cases at a tim
 
 ### 運作方式 {#how-it-works}
 
+```mermaid
+flowchart LR
+    subgraph emu["emu_sink.py (Bumble)"]
+        c1["虛擬控制器 1"] <-->|"處理程序內的連結"| c2["虛擬控制器 2"]
+        c2 <--> sink["A2DP 接收端"]
+    end
+    core["kikulink-core.exe<br>--cli"] <-->|"H4 over TCP<br>(127.0.0.1)"| c1
+    core -->|"kikulink.pklg"| dec["kikulink_decode"]
+    sink -->|"sink.pklg"| dec
+```
+
 1. `emu_sink.py` 會在同一處理程序內的連結上執行兩個 [Bumble](https://github.com/google/bumble) 虛擬控制器。
-   - KikuLink 透過 H4 over TCP（`127.0.0.1`）連線到其中一個控制器。
-   - Bumble 的 A2DP 接收端使用另一個控制器，並記錄自己的 HCI 通訊。
    - 接收端提供 SBC（支援 SBC XQ）、AAC、aptX、aptX HD、aptX LL、LDAC、LHDC V5、FastStream、Opus、Opus 05、aptX Adaptive 與 SSC。
 2. `run_test.py` 會以開發用選項，對每種編解碼器執行 `kikulink-core.exe --cli`：
    - `--hci-tcp`：以虛擬控制器取代 WinUSB
@@ -190,12 +255,21 @@ python tools/emu/run_test.py --jobs 8               # same, but 8 cases at a tim
 | `--codecs sbc aac ...` | 只測試這些編解碼器（`sbc sbcxq aac aptx aptxhd aptxll ldac lhdcv5 faststream opus opus05`）或協商案例（取樣率、低 bitpool、SBC 訊框設定、aptX Adaptive、SSC、...；`-h` 會列出全部）；預設：全部 |
 | `--le-audio [case ...]` | 改為執行 LE Audio 案例（預設：全部） |
 | `--auracast [case ...]` | 改為執行 Auracast 案例（預設：全部） |
-| `--scan [case ...]` | 改為執行裝置掃描案例（`eir`、`name-request`） |
-| `--link [case ...]` | 改為執行連結案例（`disconnect`、`device-link`、`device-a2dp`、`device-stream`、`restart-on-link`） |
+| `--scan [case ...]` | 改為執行裝置掃描案例（`eir`、`name-request`、`le-audio`） |
+| `--sink [case ...]` | 改為執行 A2DP 接收工具案例：模擬手機將每種編解碼器的串流重播給 KikuLink，另外也測試音量、同時串流到耳機，以及 KikuLink 到 KikuLink |
+| `--link [case ...]` | 改為執行連結案例（中斷連線、重新連線、由裝置發起的連線；`-h` 會列出全部） |
+| `--voice [case ...]` | 改為執行耳機麥克風案例（HFP） |
+| `--le-pairing [case ...]` | 改為執行以 LE 與傳統藍牙兩種方式配對同一裝置的案例 |
+| `--multi [case ...]` | 改為執行使用多副耳機的案例 |
+| `--asha [case ...]` | 改為執行助聽器案例 |
+| `--hid [case ...]` | 改為執行鍵盤和滑鼠案例 |
+| `--peer [case ...]` | 改為執行 [偵錯對端](../debug-peer) 案例 |
+| `--jobs <n>` | 同時執行的案例數（預設 1） |
 | `--duration <s>` | 每種編解碼器的串流秒數（預設 5） |
 | `--max-packet <bytes>` | 直接傳給 KikuLink（媒體封包大小上限，請參閱 [使用方式](usage)） |
 | `--kikulink <exe>` | 要測試的核心（預設 `target/release/kikulink-core.exe`） |
 | `--decoder <exe>` | 解碼工具（預設 `<build-dir>/a2dp_decode/<config>/kikulink_decode.exe`） |
+| `--rust-controller <program>` | 使用指定的 `kikulink-emu` 的虛擬介面卡取代 Bumble 的虛擬介面卡來執行案例（僅部分案例；`-h` 可列出） |
 | `--build-dir <dir>`、`--config <cfg>` | 解碼工具的建置位置（預設 `build`、`Release`） |
 | `--base-port <port>` | 第一個 TCP 連接埠（預設 9101；LE Audio 案例使用 +100）；變更此值即可同時執行多個測試 |
 | `--out <dir>` | 輸出資料夾（預設 `tools/emu/out`） |
@@ -221,13 +295,12 @@ Bumble 套件只是測試工具，不屬於 KikuLink（請參閱 THIRD_PARTY_LIC
 
 ## 相依項目 {#dependencies}
 
-- C 程式庫是 git 子模組。
-- Rust crate 由 Cargo 取得。版本固定在 `Cargo.lock`，`cargo deny check` 會檢查這些 crate 的授權。
+Rust crate 由 Cargo 取得。版本固定在 `Cargo.lock`，`cargo deny check` 會檢查這些 crate 的授權。
 
 | 程式庫 | 方式 | 固定版本 | 授權 |
 |:--------|:-------|:---------------|:--------|
 | BTstack | git 子模組 | v1.8.3-39-g9edb5d82e | BTstack License（類似 BSD-3-Clause，附非商業條款） |
-| Bluedroid SBC codec | 編碼器移植為 Rust；解碼器（測試、工具）取自 BTstack 隨附的副本 | 同 BTstack | Apache-2.0 |
+| Bluedroid SBC codec | 編碼器移植為 Rust；解碼器與麥克風使用的 mSBC 編解碼器取自 BTstack 隨附的副本 | 同 BTstack | Apache-2.0 |
 | rijndael | 隨附於 BTstack（`3rd-party/rijndael`） | 同 BTstack | 公眾領域 |
 | liblc3 (lc3-google) | 隨附於 BTstack（`3rd-party/lc3-google`） | 同 BTstack | Apache-2.0 |
 | micro-ecc | 隨附於 BTstack（`3rd-party/micro-ecc`） | 同 BTstack | BSD-2-Clause |

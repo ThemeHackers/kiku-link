@@ -75,8 +75,8 @@ use gpui_kit::{
 };
 use ipc::{AudioDevice, MediaEq, Method, Profile, StreamState};
 use ui_model::codecs::{
-    CARD_ORDER, CodecChoice, DevMode, auto_keeps_codec_settings, caps_for_settings, card_of, card_order, codec_spec,
-    sbc_caps_for_settings,
+    CodecChoice, DevMode, auto_keeps_codec_settings, caps_for_settings, card_of, card_order, codec_spec,
+    default_card_order, sbc_caps_for_settings,
 };
 use ui_model::i18n::t;
 use ui_model::le_presets;
@@ -1317,7 +1317,7 @@ impl DeviceCodecs {
                 .collect();
         // The cards shown back in their default order: the default order, the
         // hidden ones too (issue #86: no Reset for an order that changes nothing)
-        let next = if shown_in_default_order(&next, &ids) { CARD_ORDER.to_vec() } else { next };
+        let next = if shown_in_default_order(&next, &ids) { default_card_order().to_vec() } else { next };
         if next == card_order(&shown_profile(snap, &e).codec_order) {
             self.drag_order = None;
             cx.notify();
@@ -1647,7 +1647,7 @@ impl DeviceCodecs {
                         )
                         .icon(icon(IconName::ArrowReset))
                         .disabled(busy)
-                        .on_click(cx.listener(|this, _, _, cx| this.save_order(CARD_ORDER.to_vec(), cx))),
+                        .on_click(cx.listener(|this, _, _, cx| this.save_order(default_card_order().to_vec(), cx))),
                     )
                 }))
             })
@@ -1874,34 +1874,16 @@ impl DeviceCodecs {
                     .children(tabs)
                     .children(hide)
                     .when(!card.no_bit_rate, |d| {
-                        d.child(ui::field(
-                            t("connection.quality"),
-                            Some(t("tooltip.quality").into()),
-                            None,
-                            value_box(kbps, cx),
-                            cx,
-                        ))
+                        d.child(ui::field(t("connection.quality"), None, None, value_box(kbps, cx), cx))
                     })
-                    .child(ui::field(
-                        t("connection.sample_rate"),
-                        Some(t("tooltip.sample_rate").into()),
-                        None,
-                        rate_control,
-                        cx,
-                    ))
+                    .child(ui::field(t("connection.sample_rate"), None, None, rate_control, cx))
                     // LC3 and the call codecs carry 16-bit samples
-                    .child(ui::field(
-                        t("connection.bit_depth"),
-                        Some(t("tooltip.bit_depth").into()),
-                        None,
-                        value_box(t("bitdepth.16"), cx),
-                        cx,
-                    ))
+                    .child(ui::field(t("connection.bit_depth"), None, None, value_box(t("bitdepth.16"), cx), cx))
                     // The call link and the microphone are one channel
                     .when(mono, |d| {
                         d.child(ui::field(
                             t("ui.diag.cd_channel_mode"),
-                            Some(t("tooltip.channel_mode").into()),
+                            None,
                             None,
                             value_box(t("ui.diag.cd_mode.mono"), cx),
                             cx,

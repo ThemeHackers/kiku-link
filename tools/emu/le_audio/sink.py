@@ -42,6 +42,15 @@ class SinkContext:
     privacy: bool = False            # advertise / connect with an RPA (IRK distributed)
 
 
+def accept_pairing(device):
+    """LE Secure Connections, Just Works, bonding (as headsets without a display);
+    the public address is the identity distributed with the IRK"""
+    device.keystore = MemoryKeyStore()
+    device.pairing_config_factory = lambda connection: PairingConfig(
+        sc=True, mitm=False, bonding=True, identity_address_type=hci.Address.PUBLIC_DEVICE_ADDRESS,
+        delegate=PairingDelegate(io_capability=PairingDelegate.IoCapability.NO_OUTPUT_NO_INPUT))
+
+
 def create_device(link, sink, capture):
     """Controller + host + Device of the sink (not powered on yet)."""
     controller = LeEmuController(sink.name, link=link, public_address=sink.address)
@@ -52,18 +61,13 @@ def create_device(link, sink, capture):
     device.le_enabled = True
     device.classic_enabled = False
     device.cis_enabled = True
-    device.keystore = MemoryKeyStore()
+    accept_pairing(device)
     if sink.privacy:
         # A fixed IRK per sink; the initial RPA is made at power on, no
         # periodic change (rotate_rpa() does it after a link went down)
         device.irk = bytes([0xA0 + sink.index] * 16)
         device.le_privacy_enabled = True
         device.le_rpa_timeout = 0
-    # LE Secure Connections, Just Works, bonding (as headsets without a display);
-    # the public address is the identity distributed with the IRK
-    device.pairing_config_factory = lambda connection: PairingConfig(
-        sc=True, mitm=False, bonding=True, identity_address_type=hci.Address.PUBLIC_DEVICE_ADDRESS,
-        delegate=PairingDelegate(io_capability=PairingDelegate.IoCapability.NO_OUTPUT_NO_INPUT))
     sink.device = device
     return device
 

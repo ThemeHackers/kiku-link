@@ -1,0 +1,17 @@
+{
+  "description": "The PC connects to an LE keyboard and mouse, which types and moves the pointer",
+  "steps": [
+    {"do": "start_role", "role": "hogp"},
+    {"wait": "ready", "timeout": 40},
+    {"sleep": 1},
+    {"do": "type", "text": "Bluetooth LE\t(1+1)"},
+    {"do": "mouse_move", "dx": 33, "dy": 10, "steps": 4},
+    {"do": "mouse_button", "button": "middle"},
+    {"do": "mouse_wheel", "delta": 3},
+    {"do": "consumer", "key": "play_pause"},
+    {"do": "key_down", "key": "shift"},
+    {"sleep": 0.5},
+    {"do": "drop", "stay_away": true},
+    {"wait": "disconnected", "match": {"transport": "le"}}
+  ]
+}

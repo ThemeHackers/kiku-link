@@ -18,7 +18,7 @@ nav_order: 2.7
 이런 기능을 쓰는 도구는 [함께 쓰는 도구](works-with)에 정리되어 있습니다.
 
 {: .warning }
-> 프로토콜은 버전에 따라 아직 바뀔 수 있습니다. 정확한 정의는 [`app/src/crates/ipc/src/protocol.rs`](https://github.com/ThemeHackers/kiku-link/blob/main/app/src/crates/ipc/src/protocol.rs)와, 여기서 생성한 [`app/src/crates/ipc/bindings`](https://github.com/ThemeHackers/kiku-link/tree/main/app/src/crates/ipc/bindings)의 TypeScript 타입을 기준으로 합니다. 이 페이지는 사용법을 설명할 뿐, 모든 필드를 나열하지는 않습니다.
+> 프로토콜은 버전에 따라 아직 바뀔 수 있습니다. 정확한 정의는 [`crates/platform/ipc/src/protocol.rs`](https://github.com/ThemeHackers/kiku-link/blob/main/crates/platform/ipc/src/protocol.rs)와, 여기서 생성한 [`crates/platform/ipc/bindings`](https://github.com/ThemeHackers/kiku-link/tree/main/crates/platform/ipc/bindings)의 TypeScript 타입을 기준으로 합니다.
 
 ## 목차
 {: .no_toc .text-delta }
@@ -28,7 +28,9 @@ nav_order: 2.7
 
 ## 연결 {#connecting}
 
-코어(`kikulink-core.exe`)는 KikuLink가 실행 중이면 창이 열려 있든 없든 항상 실행됩니다. 코어는 실행한 사용자 전용 named pipe에서 연결을 기다립니다.
+코어(`kikulink-core.exe`)는 KikuLink가 실행 중이면 창이 열려 있든 없든 항상 실행됩니다. Windows에서는 코어가 자신을 실행한 사용자 전용 named pipe에서 연결을 기다립니다. Linux와 macOS에서는 named pipe 대신 [Unix 도메인 소켓](#socket)을 사용합니다.
+
+파이프 이름은 다음과 같습니다.
 
 ```
 \\.\pipe\kikulink-<user SID>
@@ -37,12 +39,28 @@ nav_order: 2.7
 - `<user SID>`는 로그온한 사용자의 SID 문자열(`S-1-5-21-...`)이며, `whoami /user` 등으로 확인할 수 있습니다.
 - 사용자마다 코어와 파이프가 따로 있습니다. 파이프의 DACL은 해당 사용자만 허용하며, 원격 클라이언트는 거부합니다.
 - 파이프는 바이트 모드입니다.
-- 여러 클라이언트가 동시에 연결할 수 있습니다(KikuLink 창도 그중 하나). 모든 클라이언트가 같은 상태와 이벤트를 받습니다.
+- 여러 클라이언트가 동시에 연결할 수 있습니다(KikuLink 창도 그중 하나).
 - 코어가 실행 중인지 확인하려면 코어의 뮤텍스가 아니라 파이프를 보세요. 파이프가 없으면 코어가 실행되지 않은 것입니다.
 - `KIKULINK_INSTANCE=<name>`으로 시작한 개발 빌드는 대신 `\\.\pipe\kikulink-<SID>-<name>`에서 대기하므로, 설치된 버전과 나란히 실행할 수 있습니다.
 
 {: .note }
 2.0.x까지는 파이프 이름이 `\\.\pipe\a2dpwb-<user SID>`였습니다. KikuLink은 **두** 이름을 모두 제공하며, 이전 이름은 3.0.0 이후 최소 6개월 동안 계속 제공합니다. 클라이언트는 먼저 `kikulink-<user SID>`에 연결해 보고, 실패하면 이전 이름으로 연결하세요. 프로토콜 버전은 1 그대로입니다.
+
+### Linux와 macOS의 소켓 {#socket}
+
+Linux와 macOS 지원은 실험적이며, Linux에는 아직 창과 트레이 아이콘이 없습니다. 코어는 `kikulink-core`로 시작하고 `kikulink-core --quit`으로 종료합니다. 코어는 다음 경로의 Unix 도메인 스트림 소켓에서 연결을 기다립니다.
+
+| 시스템 | 경로 |
+|:-------|:-----|
+| Linux | `$XDG_RUNTIME_DIR/kikulink/core.sock` |
+| `XDG_RUNTIME_DIR`이 없는 Linux | `<settings folder>/run/core.sock` |
+| macOS | `<settings folder>/run/core.sock` |
+
+- 설정 폴더(`<settings folder>`)는 Linux에서는 `~/.config/kikulink`(또는 `$XDG_CONFIG_HOME/kikulink`), macOS에서는 `~/Library/Application Support/KikuLink`입니다. `KIKULINK_CONFIG_DIR`을 지정하면 두 시스템 모두 그 폴더를 사용합니다.
+- 프레임, 핸드셰이크, 요청은 Windows와 같습니다. Windows 전용 기능에 대한 요청에는 오류가 반환됩니다.
+- 같은 사용자로 실행 중인 프로그램만 연결할 수 있습니다. 폴더의 모드는 `0700`, 소켓의 모드는 `0600`입니다. 코어는 각 클라이언트의 사용자 ID도 확인합니다.
+- 코어가 실행 중인지 확인하려면 소켓에 연결해 보세요. 코어가 비정상 종료되면 소켓 파일이 남을 수 있으므로, 파일이 있다고 해서 코어가 실행 중인 것은 아닙니다.
+- `KIKULINK_INSTANCE=<name>`으로 시작한 코어는 같은 폴더의 `core-<name>.sock`에서 연결을 기다립니다.
 
 ### 서비스 파이프 {#the-service-pipe}
 
@@ -52,7 +70,7 @@ KikuLink 서비스는 로그인 화면에서 Bluetooth 키보드와 마우스를
 \\.\pipe\kikulink-service
 ```
 
-#### 파이프 찾기와 열기
+#### 파이프 찾기와 열기 {#finding-and-opening-the-pipe}
 
 - 먼저 `kikulink-<user SID>`에 연결해 보고, 실패하면 `kikulink-service`에 연결하세요.
 - 서비스는 이전 이름의 파이프를 제공하지 않습니다.
@@ -62,11 +80,11 @@ KikuLink 서비스는 로그인 화면에서 Bluetooth 키보드와 마우스를
 {: .warning }
 서비스 파이프는 `GENERIC_WRITE`를 요청하는 클라이언트를 거부합니다. `GENERIC_WRITE`에는 파이프의 다른 인스턴스를 만드는 권한(`FILE_CREATE_PIPE_INSTANCE`)이 포함되기 때문입니다. Python의 `open(..., "r+b")`는 `GENERIC_WRITE`를 요청하므로, 대신 `CreateFileW`를 사용하세요(예: `ctypes` 사용).
 
-#### 서버 확인
+#### 서버 확인 {#checking-the-server}
 
 서버가 정말 KikuLink인지 확인하려면, 파이프 서버의 프로세스 ID(`GetNamedPipeServerProcessId`)와 `KikuLink` 서비스의 프로세스 ID(`QueryServiceStatusEx`)를 비교하세요. 서비스가 중지된 동안에는 다른 프로그램이 같은 이름의 파이프를 만들 수 있습니다.
 
-#### 다르게 동작하는 요청
+#### 다르게 동작하는 요청 {#requests-that-behave-differently}
 
 | 오류 | 언제 | 해결 방법 |
 |:--|:--|:--|
@@ -91,7 +109,7 @@ KikuLink 서비스는 로그인 화면에서 Bluetooth 키보드와 마우스를
    `client`에는 원하는 이름과 버전을 넣으면 됩니다. 이 이름은 코어의 로그에 표시됩니다.
 2. 코어는 `welcome`으로 응답하거나, `reject`로 응답하고 파이프를 닫습니다(프로토콜 버전이 다르거나 hello가 없을 때).
    ```json
-   {"type": "welcome", "protocol": 1, "server": "kikulink-core/2.0.2-beta.12", "features": ["rfcomm"]}
+   {"type": "welcome", "protocol": 1, "server": "kikulink-core/3.1.9", "features": ["rfcomm", "media_button", "tool_controls", ...]}
    {"type": "reject", "reason": "protocol 2 not supported (core speaks 1)"}
    ```
 3. 코어가 전체 상태를 담은 `snapshot`을 보내고, 이후 `event`를 보냅니다.
@@ -136,14 +154,15 @@ sequenceDiagram
 | `settings` | `settings` |
 | `update` | `update` |
 | `capture` | `capture` |
-| `v1_running`, `verbose`, `crashes` | 같은 이름의 필드 |
+| `hid_check` | `hid_checks`와 `hid_rolled_back` |
+| `v1_running`, `verbose`, `crashes`, `hotkeys_failed`, `audio_endpoints`, `outputs`, `outputs_channel`, `sink`, `pc_link`, `gaia`, `rate_test`, `hid_devices`, `hid_candidates`, `hid_passkey`, `hid_health` | 같은 이름의 필드 |
 
 - `stream.state`는 `idle`, `connecting`, `streaming`, `reconnecting`, `error` 중 하나입니다.
 - 그 이유는 `stream.message`에 [메시지 키](#errors-and-messages)로 들어 있습니다.
 - 상태 이벤트는 구독하지 않아도 모든 클라이언트에 전달됩니다.
 - 이벤트는 무언가 바뀔 때만 오므로, 오랫동안 아무것도 오지 않을 수 있습니다.
 
-### 사용 중인 어댑터
+### 사용 중인 어댑터 {#the-active-adapter}
 
 `adapter.active`는 KikuLink가 사용 중인 USB 어댑터입니다. 열린 어댑터가 없을 때(첫 검색이나 연결 전, Bluetooth를 다시 시작하는 중)는 `null`입니다.
 
@@ -155,14 +174,30 @@ sequenceDiagram
 - `windows_name`, `chip`, `bt_version`은 `null`일 수 있습니다.
 - `chip`은 Realtek 어댑터에서만 알 수 있습니다.
 
-### 리비전
+### 코덱 목록 {#codec-catalogue}
+
+`codec_catalogue`는 코어가 가진 코덱의 목록이며, KikuLink의 코덱 카드마다 항목이 하나씩 있습니다. 코어가 실행되는 동안에는 바뀌지 않으므로 이벤트가 없습니다. 이전 버전의 코어는 이 필드를 보내지 않습니다.
+
+```json
+{"id": "lhdcv5", "codec": "lhdcv5", "name": "LHDC V5", "built_in": true, "developer": false, "auto": true, "qualities": [{"id": "hq", "kbps": "1000", ...}, ...], "abr": true, "rates": [0, 44100, 48000, 96000, 192000], "depths": [0, 16, 24], "options": [{"key": "lhdcv5_low_latency", "kind": "bool"}], ...}
+```
+
+- `id`는 프로필의 `codec_settings`와 `codec_order`에서 쓰는 카드의 키입니다.
+- `codec`은 프로필의 `codec`에 넣는 값입니다. aptX Adaptive의 저지연 모드인 `aptxadll`에서만 `id`와 다릅니다(`codec`은 `aptxad`, 프로필의 `quality`는 `ll`).
+- 이 빌드에서 전송할 수 없는 코덱은 `built_in`이 `false`입니다. `developer`는 개발자 모드가 필요한 코덱을 나타냅니다.
+- `rates`와 `depths`에서 `0`은 자동을 뜻합니다.
+- `options`는 해당 코덱의 고유 설정 목록입니다. 이 키는 프로필과 `codec_settings`의 각 항목에 쓰입니다.
+
+### 리비전 {#revisions}
 
 - 상태 이벤트에는 항상 다음 리비전(`rev` + 1)이 붙습니다.
 - 번호가 건너뛰었다면 이벤트를 놓친 것입니다. `state.snapshot`을 보내 새 스냅샷을 받으세요.
 - 클라이언트가 너무 느리게 읽으면 코어가 요청 없이도 새 `snapshot`을 보냅니다.
-- 상태 이벤트가 아닌 이벤트(`link`, `log`, `receiver`, `rfcomm_data`, `rfcomm_closed`, `media_button`)에는 현재 리비전이 붙으며, 리비전을 올리지 않습니다.
+- 상태 이벤트가 아닌 이벤트(`link`, `log`, `receiver`, `rfcomm_data`, `rfcomm_closed`, `gatt_notification`, `gatt_closed`, `media_button`, `ui_close`)에는 현재 리비전이 붙으며, 리비전을 올리지 않습니다.
 
 코어는 종료할 때 `bye` 이벤트를 보내고 파이프를 닫습니다.
+
+`ui_close`는 코어가 서비스로 계속 실행되는 동안 KikuLink 창만 닫도록 요청하는 이벤트입니다. 도구는 이 이벤트를 무시해도 됩니다.
 
 ## 요청 {#requests}
 
@@ -208,13 +243,14 @@ sequenceDiagram
 | `diag.subscribe` | `logs` (수준 또는 `null`), `link` (bool), `receiver` (bool, 선택) | `null`. 이 연결에 대한 `log` / `link` / `receiver` 이벤트 전송을 시작하거나 중지 |
 | `diag.info` | `{"mask": bool}` (선택) | `DiagInfo` ("진단 정보 복사"의 텍스트) |
 | `rfcomm.open`, `rfcomm.send`, `rfcomm.close` | [RFCOMM 패스스루](#rfcomm-passthrough) 참고 | |
+| `gatt.devices`, `gatt.open`, `gatt.read`, `gatt.write`, `gatt.subscribe`, `gatt.close` | [GATT 패스스루](#gatt-passthrough) 참고 | |
 
 {: .note }
 `diag.subscribe`에는 항상 `logs`와 `link`를 모두 넣으세요. 호출할 때마다 두 값이 함께 설정되므로, `logs`를 빼면 로그 이벤트가 꺼집니다.
 
 설정 하나만 바꾸려면 `profile.save`나 `settings.set` 대신 [빠른 제어](#quick-controls)를 사용하세요.
 
-#### 주의해서 쓸 메서드
+#### 주의해서 쓸 메서드 {#use-with-care}
 
 KikuLink 창이 쓰는 다음 메서드는 도구에서 주의해서 써야 합니다.
 
@@ -222,27 +258,43 @@ KikuLink 창이 쓰는 다음 메서드는 도구에서 주의해서 써야 합�
 - `settings.set`: 설정을 **모두** 대체합니다. 일부만 담은 객체는 절대 보내지 말고, 최신 `settings`에 변경 사항을 반영해 보내세요.
 - `device.forget` / `device.rename`
 - `adapter.*`:
-  - `adapter.assign_winusb`와 `adapter.restore_driver`는 UAC 프롬프트를 표시합니다.
+  - `adapter.assign_winusb`, `adapter.assign`, `adapter.restore_driver`, `adapter.repair`는 UAC 프롬프트를 표시합니다.
   - 개발자 모드의 칩 도구인 `adapter.probe`와 `adapter.run_script`는 Bluetooth 스택을 중지합니다.
 - `app.quit`
 
-#### 창 전용 메서드
+#### 창 전용 메서드 {#window-only-methods}
 
-다음 메서드는 창의 화면 전용이며 예고 없이 바뀔 수 있습니다.
+위에 나오지 않은 메서드는 모두 창의 화면 전용이며 예고 없이 바뀔 수 있습니다. 예를 들면 다음과 같습니다.
 
-- `stream.start_custom`
+- 그 밖의 `stream.*`와 `settings.*` 메서드
 - 그 밖의 `device.*` 메서드(`device.import_windows_pairings`는 UAC 프롬프트를 표시)
-- `audio.apps`, `audio.input_devices`, `audio.mixer` / `audio.mixer_set`
-- 위 두 가지 외의 `diag.*`
-- `receiver.*`와 `app.*`
+- 그 밖의 `audio.*`, `diag.*`, `app.*` 메서드
+- `auracast.*`, `outputs.*`, `measure.*`, `hid.*`, `receiver.*`
 
 매개변수와 결과를 포함한 전체 목록은 `protocol.rs`의 `Method` enum에 있습니다.
 
 ## RFCOMM 패스스루 {#rfcomm-passthrough}
 
-`welcome.features`에 `"rfcomm"`이 있을 때 사용할 수 있습니다(2.0.2-beta.10 이상). 도구가 KikuLink의 기존 연결을 통해 헤드폰 자체의 RFCOMM 서비스(제조사 제어 앱의 배터리, 노이즈 컨트롤, EQ 등)에 접근할 수 있습니다. KikuLink로 연결된 헤드폰은 Windows에서 보이지 않습니다.
+`welcome.features`에 `"rfcomm"`이 있을 때 사용할 수 있습니다(2.0.2-beta.10 이상). 도구가 KikuLink의 기존 연결을 통해 헤드폰 자체의 RFCOMM 서비스(제조사 제어 앱의 배터리, 소음 제어, EQ 등)에 접근할 수 있습니다. KikuLink로 연결된 헤드폰은 Windows에서 보이지 않습니다.
 
-### 채널 열기
+```mermaid
+sequenceDiagram
+    participant C as 클라이언트
+    participant B as kikulink-core
+    participant H as 헤드폰
+    C->>B: rfcomm.open (address, uuid)
+    B->>H: RFCOMM 채널 열기
+    B-->>C: channel_id, mtu
+    loop 채널이 열려 있는 동안
+        C->>B: rfcomm.send (channel_id, data)
+        B->>H: 데이터 (프레임당 최대 mtu)
+        H-->>B: 데이터
+        B-->>C: rfcomm_data (channel_id, data)
+    end
+    C->>B: rfcomm.close (channel_id)
+```
+
+### 채널 열기 {#opening-a-channel}
 
 `rfcomm.open {address, uuid}` → `{channel_id, mtu}`
 
@@ -251,11 +303,11 @@ KikuLink 창이 쓰는 다음 메서드는 도구에서 주의해서 써야 합�
 - 다른 open 요청 뒤에 대기하더라도 응답은 20초 안에 옵니다. 최소 25초는 기다리세요.
 - 오류: `rfcomm.not_connected`, `rfcomm.service_not_found`, `rfcomm.service_reserved`, `rfcomm.open_failed`, `rfcomm.busy`.
 - 헤드셋 및 핸즈프리 서비스(`1108`, `1112`, `111E`, `111F`)는 어느 UUID 형식으로 지정해도 `rfcomm.service_reserved`로 거부됩니다. KikuLink가 헤드셋 마이크에 사용하기 때문입니다.
-- RFCOMM 패스스루에는 Classic(A2DP) 연결이 필요합니다. LE Audio로 연결된 장치에서는 `rfcomm.open`이 항상 `rfcomm.not_connected`를 반환합니다.
+- RFCOMM 패스스루에는 Classic(A2DP) 연결이 필요합니다. LE Audio로 연결된 장치에서는 `rfcomm.open`이 항상 `rfcomm.not_connected`를 반환합니다. 이런 장치에는 [GATT 패스스루](#gatt-passthrough)를 사용하세요.
 - 많은 헤드폰은 제어 서비스에 클라이언트를 하나만 받습니다. 클라이언트가 헤드폰에 채널을 열면 KikuLink는 자체 제어 채널을 닫습니다. 클라이언트의 파이프 연결이 끝나면 KikuLink가 이 채널을 다시 엽니다.
 - 클라이언트가 헤드폰을 제어하는 동안 KikuLink는 헤드폰이 클라이언트에 보고한 소음 제어, 이퀄라이저, 멀티포인트 설정을 표시합니다. 사용자는 KikuLink에서 이 설정을 바꿀 수 없습니다.
 
-### 보내기와 받기
+### 보내기와 받기 {#sending-and-receiving}
 
 `rfcomm.send {channel_id, data}` → `null`
 
@@ -267,7 +319,7 @@ KikuLink 창이 쓰는 다음 메서드는 도구에서 주의해서 써야 합�
 {: .warning }
 펌웨어 업데이트처럼 많은 데이터는 천천히 보내세요. 채널은 오디오와 같은 무선 링크를 쓰므로, 많은 데이터를 빠르게 보내면 소리가 끊길 수 있습니다.
 
-### 채널 닫기
+### 채널 닫기 {#closing-a-channel}
 
 `rfcomm.close {channel_id}` → `null`. 앞서 보낸 데이터가 모두 전송된 뒤에 응답하며, `rfcomm_closed`는 따로 오지 않습니다.
 
@@ -279,6 +331,56 @@ KikuLink 창이 쓰는 다음 메서드는 도구에서 주의해서 써야 합�
 | `disconnected` | A2DP 연결이 끝남 |
 | `stopped` | Bluetooth 스택이 중지됨 |
 | `overflow` | 클라이언트가 읽지 않은 수신 데이터가 1 MiB를 넘음 |
+
+## GATT 패스스루 {#gatt-passthrough}
+
+`welcome.features`에 `"gatt"`가 있을 때 사용할 수 있습니다. RFCOMM 패스스루가 Classic 장치에 하는 역할을 GATT 패스스루는 LE 장치에 합니다. 도구는 KikuLink의 기존 LE 링크를 통해 헤드폰 자체의 GATT 서비스(예: Qualcomm GAIA, `00001100-d102-11e1-9b23-00025b00a5a5`)에 접근할 수 있습니다.
+
+제조사 서비스에만 접근할 수 있습니다. 128비트 UUID와 회원사에 할당된 UUID `FD00`-`FFFF`(예: Fast Pair, `FE2C`)가 여기에 해당합니다. 표준 Bluetooth SIG 서비스(LE Audio, 배터리, 장치 정보 등 `FD00`보다 작은 16비트 UUID)와 보청기 서비스(`FDF0`)는 KikuLink 전용입니다. `gatt.open`은 이런 서비스를 `gatt.service_reserved`로 거부합니다. **개발자 > 도구 > GAIA**처럼 KikuLink 자체 도구가 그 시점에 사용 중인 제조사 서비스도 거부합니다.
+
+UUID는 `rfcomm.open`과 같은 형식으로 지정합니다. 코어는 소문자로 된 128비트 전체 UUID로 응답합니다.
+
+### 장치와 서비스 찾기 {#finding-the-device-and-its-services}
+
+`gatt.devices` → `GattDevice[]`: KikuLink에 연결된 LE 장치의 목록이며, 각 항목은 `{address, name, services}`입니다. `services`에는 `gatt.open`에 지정할 수 있는 서비스와 각 서비스의 특성 `{uuid, properties}`가 들어 있습니다. `properties`에는 `read`, `write`, `write_without_response`, `notify`, `indicate` 중 해당하는 값이 들어 있습니다.
+
+LE Audio로 연결된 이어폰은 좌우가 각각 하나씩, 두 장치로 나옵니다. 제조사 서비스는 한쪽에만 있을 수도 있고 양쪽에 모두 있을 수도 있습니다.
+
+### 세션 열기 {#opening-a-session}
+
+`gatt.open {address, service}` → `{session_id, characteristics}`
+
+- `address`는 KikuLink에 연결된 LE 장치(`gatt.devices`)여야 합니다. 코어는 이 요청 때문에 새로 연결하거나 페어링하지 않습니다(`gatt.not_connected`).
+- 오류: `gatt.not_connected`, `gatt.service_not_found`, `gatt.service_reserved`.
+
+### 읽기, 쓰기, 알림 {#reading-writing-and-notifications}
+
+`characteristic`에는 세션의 `characteristics`에 있는 특성의 UUID를 지정합니다. 각 요청에는 장치가 응답한 뒤에 응답이 옵니다. 한 연결에서 보낸 요청은 순서대로 처리됩니다.
+
+| 메서드 | 매개변수 | 결과 |
+|:--|:--|:--|
+| `gatt.read` | `session_id`, `characteristic` | `{data}`, base64. 긴 값도 전체를 읽음 |
+| `gatt.write` | `session_id`, `characteristic`, `data` (base64, 최대 512바이트), `without_response` (bool, 선택) | `null`. 장치가 응답하는 Write Request를 보냄. `without_response`를 지정하면 Write Command를 보냄(최대 ATT MTU - 3바이트) |
+| `gatt.subscribe` | `session_id`, `characteristic` | `null`. notification을 켬. indication만 지원하는 특성에서는 indication을 켬 |
+| `gatt.close` | `session_id` | `null`. `gatt_closed`는 따로 오지 않음 |
+
+- 알림은 세션을 연 연결에만 `gatt_notification` 이벤트 `{session_id, characteristic, data}`로 도착합니다.
+- 오류: `gatt.no_session`, `gatt.no_characteristic`, `gatt.failed`(장치의 ATT 오류. 예: `0x03` 쓰기 허용 안 됨), `gatt.timeout`(제시간에 응답이 없음: 요청이 완료되었는지 알 수 없음), `gatt.bad_request`.
+- `gatt.close` 뒤에도 장치의 알림은 켜진 상태로 남습니다. 코어가 알림을 더 이상 전달하지 않을 뿐입니다.
+- 두 클라이언트가 같은 서비스를 열면 둘 다 그 서비스의 알림을 모두 받습니다.
+
+{: .warning }
+RFCOMM과 마찬가지로 LE 링크로도 오디오가 전송됩니다. 많은 데이터는 천천히 보내세요.
+
+### 세션 종료 {#end-of-a-session}
+
+파이프 연결이 끝나도 세션이 종료됩니다. `gatt_closed` 이벤트 `{session_id, reason}`과 함께 종료되기도 합니다.
+
+| `reason` | 의미 |
+|:--|:--|
+| `disconnected` | 장치와의 LE 링크가 끊김 |
+| `stopped` | Bluetooth 스택이 중지됨 |
+| `overflow` | 클라이언트가 읽지 않은 알림이 1 MiB를 넘음 |
 
 ## 헤드폰 버튼 {#headphone-buttons}
 
@@ -301,17 +403,16 @@ KikuLink 창이 쓰는 다음 메서드는 도구에서 주의해서 써야 합�
 
 `welcome.features`에 `"tool_controls"`가 있을 때 사용할 수 있습니다. 각 메서드는 설정 하나만 바꾸므로 도구가 프로필 전체를 보낼 필요가 없습니다.
 
-{: .warning }
-**KikuLink 3.1까지는 실험적 기능입니다.** 피드백에 따라 메서드 이름과 매개변수가 바뀔 수 있습니다. 호환되지 않는 변경이 있으면 `"tool_controls"`가 새 기능 이름으로 바뀌므로, 도구는 코어가 지원하는 버전을 확인할 수 있습니다.
+이 메서드들에 호환되지 않는 변경이 생기면 `"tool_controls"`가 새 기능 이름으로 바뀝니다. 그래서 도구는 코어가 지원하는 버전을 알 수 있습니다.
 
-### 모든 빠른 제어에 공통
+### 모든 빠른 제어에 공통 {#for-every-quick-control}
 
 - `name`은 저장된 프로필의 이름입니다. 생략하면 스트리밍 중인 프로필이 대상이 됩니다. 아무것도 스트리밍하지 않으면 활성 프로필이 대상입니다.
 - 알 수 없는 이름에는 `profile.not_found`가 반환됩니다.
 - 변경 사항은 프로필에 저장되고, KikuLink 창에서 바꿀 때와 똑같이 스트림에 적용됩니다. 모든 클라이언트가 `profiles` 이벤트를 받습니다.
 - 현재 값과 같은 값을 보내면 아무것도 바뀌지 않습니다.
 
-### 마이크
+### 마이크 {#microphone}
 
 - `profile.set_headset_mic`은 창에 있는 마이크 모드 버튼과 같이 동작합니다.
   - `off`는 현재 모드를 유지한 채 마이크를 음소거합니다.
@@ -321,7 +422,7 @@ KikuLink 창이 쓰는 다음 메서드는 도구에서 주의해서 써야 합�
 - 두 마이크 메서드는 해당 장치의 헤드셋 마이크가 설정될 때까지 `profile.no_mic_output`을 반환합니다.
 - 장치가 연결 중일 때는 두 마이크 메서드가 `stream.busy`를 반환합니다.
 
-### 이퀄라이저와 볼륨
+### 이퀄라이저와 볼륨 {#eq-and-volume}
 
 - `profile.set_media_eq`는 스트림을 다시 연결하지 않고 재생 이퀄라이저를 켜거나 끕니다. 이퀄라이저 포인트는 그대로 유지됩니다.
 - `stream.volume_step`은 헤드폰 볼륨을 `delta`만큼 바꾸고 새 볼륨(0-127)을 반환합니다.
@@ -338,8 +439,7 @@ KikuLink 창이 쓰는 다음 메서드는 도구에서 주의해서 써야 합�
 - **새 필드.** 코어는 앞으로도 상태와 이벤트에 필드를 추가합니다.
   - 모르는 필드는 무시하고, 그 때문에 메시지를 거부하지 마세요.
   - 이벤트 종류도 같은 방식으로 추가됩니다. 모르는 `kind`의 이벤트는 건너뛰세요.
-- **파이프 및 뮤텍스 이름**(upstream #193):
-  - 파이프 이름은 `\\.\pipe\kikulink-<SID>`입니다. 먼저 `kikulink-<SID>`에 연결해 보고, 실패하면 `a2dpwb-<SID>`로 연결하세요.
+- **3.0.0의 이름 변경**([#193](https://github.com/ThemeHackers/kiku-link/issues/193)):
   - 코어는 3.0.0 이후 최소 6개월 동안 같은 프로토콜로 `\\.\pipe\a2dpwb-<SID>`에서도 계속 대기합니다. 이 이름을 없앨 때는 먼저 릴리스 노트로 알립니다.
   - 코어의 뮤텍스 이름은 `Local\KikuLink_Core`입니다. 같은 기간 동안 `Local\A2DPWB_v2_Core`도 계속 유지하며, 두 이전 이름의 제거는 함께 공지합니다.
 
@@ -385,4 +485,21 @@ while True:
         break
 ```
 
-설치된 KikuLink에 영향을 주지 않고 도구를 시험하려면, `KIKULINK_INSTANCE`와 `KIKULINK_CONFIG_DIR`을 설정해 개발 빌드를 실행하고([빌드](building) 참고) 그 파이프에 연결하세요.
+Linux와 macOS에서는 파이프를 여는 대신 소켓에 연결합니다. 예제의 나머지는 그대로입니다.
+
+```python
+import os, socket, sys
+
+runtime = os.environ.get("XDG_RUNTIME_DIR", "")
+if sys.platform == "darwin":
+    path = os.path.expanduser("~/Library/Application Support/KikuLink/run/core.sock")
+elif os.path.isabs(runtime):
+    path = os.path.join(runtime, "kikulink", "core.sock")
+else:
+    path = os.path.expanduser("~/.config/kikulink/run/core.sock")
+sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+sock.connect(path)
+pipe = sock.makefile("rwb", buffering=0)
+```
+
+설치된 KikuLink에 영향을 주지 않고 도구를 시험하려면, `KIKULINK_INSTANCE`와 `KIKULINK_CONFIG_DIR`을 설정해 개발 빌드를 실행하고([빌드](building) 참고) 그 파이프나 소켓에 연결하세요.

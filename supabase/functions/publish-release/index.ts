@@ -30,7 +30,7 @@ import {
 const DEFAULT_BUCKET = "kikulink-releases";
 const RELEASE_INDEX_PATH = "channels/releases.json";
 const MAX_BODY_BYTES = 65_536;
-const CHANNEL_CACHE_SECONDS = "60";
+const CHANNEL_CACHE_SECONDS = "300";
 const REMOVE_BATCH_SIZE = 100;
 
 type StorageBucket = ReturnType<SupabaseClient["storage"]["from"]>;

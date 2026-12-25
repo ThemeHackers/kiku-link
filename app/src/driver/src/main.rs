@@ -4,11 +4,12 @@
 //! ```text
 //! kikulink-driver list [--all] [--out <file>]
 //! kikulink-driver state <instance-id> [--out <file>]
-//! kikulink-driver assign <instance-id> [--method winusb|driver] [--out <file>]
+//! kikulink-driver assign <instance-id> [--method winusb|driver] [--progress <file>] [--out <file>]
 //! kikulink-driver restore <instance-id> [--previous <json> | --previous @<file>] [--keys <file>] [--remove-package <inf>]... [--out <file>]
 //! kikulink-driver restore --records <dir> [--unrecorded] [--out <file>]
 //! kikulink-driver unrecorded --records <dir> [--out <file>]
 //! kikulink-driver repair <instance-id> --action enable|restart [--out <file>]
+//! kikulink-driver update <instance-id> [--out <file>]
 //! kikulink-driver move <instance-id> --function <instance-id> [--method winusb|driver] [--remove-package <inf>]... [--out <file>]
 //! kikulink-driver remove-packages <instance-id> --remove-package <inf>... [--out <file>]
 //! kikulink-driver windows-keys <radio-address> [--out <file>]
@@ -76,11 +77,17 @@
 //! Windows (win-sys::driver::repair): `enable` enables a disabled one,
 //! `restart` restarts it, has Windows retry its installation and resets
 //! its USB port, each once, until it runs; the driver stays as it is. Exit
-//! code 5 when it still does not run. `move` gives WinUSB to a composite
+//! code 5 when it still does not run. `update` puts an adapter on the own
+//! driver onto the package in `driver\` when that is newer than the driver
+//! it has (by the date and version of `DriverVer`), and removes the
+//! packages this replaced from the driver store unless another adapter has
+//! them. A package that is not newer changes nothing ("already_current",
+//! exit code 0). Exit code 5 when the new driver is not running yet
+//! ("reboot_required"). `move` gives WinUSB to a composite
 //! adapter whose function (`--function`, one of its `MI_xx` children) has
 //! it instead: the function goes back to Windows' driver, then the adapter
 //! is assigned as by `assign`, whose result (`assign`) the caller keeps as
-//! its record (issue #674). Both need administrator rights.
+//! its record (issue #674). All three need administrator rights.
 //!
 //! `remove-packages` removes driver packages a tool generated for the
 //! adapter (Zadig's WinUSB package: `oemNN.inf`, win-sys::generated_package)
@@ -145,11 +152,12 @@ mod exit {
 const USAGE: &str = "usage:
   kikulink-driver list [--all] [--out <file>]
   kikulink-driver state <instance-id> [--out <file>]
-  kikulink-driver assign <instance-id> [--method winusb|driver] [--out <file>]
+  kikulink-driver assign <instance-id> [--method winusb|driver] [--progress <file>] [--out <file>]
   kikulink-driver restore <instance-id> [--previous <json> | --previous @<file>] [--keys <file>] [--remove-package <inf>]... [--out <file>]
   kikulink-driver restore --records <dir> [--unrecorded] [--out <file>]
   kikulink-driver unrecorded --records <dir> [--out <file>]
   kikulink-driver repair <instance-id> --action enable|restart [--out <file>]
+  kikulink-driver update <instance-id> [--out <file>]
   kikulink-driver move <instance-id> --function <instance-id> [--method winusb|driver] [--remove-package <inf>]... [--out <file>]
   kikulink-driver remove-packages <instance-id> --remove-package <inf>... [--out <file>]
   kikulink-driver windows-keys <radio-address> [--out <file>]
@@ -165,6 +173,7 @@ enum Command {
     RestoreRecords { dir: PathBuf, unrecorded: bool },
     Unrecorded { dir: PathBuf },
     Repair { instance_id: String, goal: RepairGoal },
+    Update { instance_id: String },
     Move { instance_id: String, function: String, method: BindingMethod, packages: Vec<String> },
     RemovePackages { instance_id: String, packages: Vec<String> },
     WindowsKeys { radio: [u8; 6] },
@@ -175,6 +184,24 @@ enum Command {
 struct Args {
     command: Command,
     out: Option<PathBuf>,
+    /// assign only: where the step it is at is written while it runs
+    progress: Option<PathBuf>,
+}
+
+/// `--out <file>` extracted even when `parse_args` rejects another option,
+/// so callers (such as `session-host`) still receive structured usage JSON
+fn out_arg(argv: &[String]) -> Option<PathBuf> {
+    let mut out = None;
+    let mut it = argv.iter();
+    while let Some(a) = it.next() {
+        if a == "--out" {
+            let next = it.next()?;
+            if !next.is_empty() && !next.starts_with("--") {
+                out = Some(PathBuf::from(next));
+            }
+        }
+    }
+    out
 }
 
 /// A log file this big is moved to `<name>.old` before the next run writes
@@ -239,12 +266,12 @@ fn main() -> ExitCode {
 
     let (code, result, out) = match parse_args(&argv) {
         Ok(args) => {
-            let (code, result) = run(&args.command);
+            let (code, result) = run(&args.command, args.progress.as_deref());
             (code, result, args.out)
         }
         Err(message) => {
             eprintln!("{message}\n{USAGE}");
-            (exit::USAGE, error_json("usage", &message), None)
+            (exit::USAGE, error_json("usage", &message), out_arg(&argv))
         }
     };
     let mut result = result;
@@ -265,6 +292,7 @@ fn main() -> ExitCode {
 fn parse_args(argv: &[String]) -> Result<Args, String> {
     let mut positional = Vec::new();
     let mut out = None;
+    let mut progress = None;
     let mut previous = None;
     let mut records = None;
     let mut keys = None;
@@ -279,6 +307,7 @@ fn parse_args(argv: &[String]) -> Result<Args, String> {
     while let Some(a) = it.next() {
         match a.as_str() {
             "--out" => out = Some(PathBuf::from(it.next().ok_or("--out needs a file")?)),
+            "--progress" => progress = Some(PathBuf::from(it.next().ok_or("--progress needs a file")?)),
             "--previous" => previous = Some(it.next().ok_or("--previous needs a value")?.clone()),
             "--records" => records = Some(PathBuf::from(it.next().ok_or("--records needs a folder")?)),
             "--keys" => keys = Some(PathBuf::from(it.next().ok_or("--keys needs a file")?)),
@@ -319,6 +348,7 @@ fn parse_args(argv: &[String]) -> Result<Args, String> {
             let a = action.take().ok_or("repair needs --action enable|restart")?;
             Command::Repair { instance_id, goal: RepairGoal::parse(&a).ok_or(format!("unknown action {a}"))? }
         }
+        "update" => Command::Update { instance_id: instance_id()? },
         "move" => {
             let instance_id = instance_id()?;
             Command::Move {
@@ -363,6 +393,9 @@ fn parse_args(argv: &[String]) -> Result<Args, String> {
     if hifi {
         return Err("--hifi is for remove-cable only".into());
     }
+    if progress.is_some() && !matches!(command, Command::Assign { .. }) {
+        return Err("--progress is for assign only".into());
+    }
     if action.is_some() {
         return Err("--action is for repair only".into());
     }
@@ -375,23 +408,24 @@ fn parse_args(argv: &[String]) -> Result<Args, String> {
     if !packages.is_empty() {
         return Err("--remove-package is for restore of one adapter, move and remove-packages only".into());
     }
-    Ok(Args { command, out })
+    Ok(Args { command, out, progress })
 }
 
-fn run(command: &Command) -> (u8, Value) {
+fn run(command: &Command, progress: Option<&std::path::Path>) -> (u8, Value) {
     match command {
         Command::List { all } => list(*all),
         Command::State { instance_id } => match driver::driver_state(instance_id) {
             Ok(state) => (exit::OK, json!({ "ok": true, "command": "state", "state": StateJson::from(&state) })),
             Err(e) => driver_error("state", &e),
         },
-        Command::Assign { instance_id, method } => assign(instance_id, *method),
+        Command::Assign { instance_id, method } => assign(instance_id, *method, progress),
         Command::Restore { instance_id, previous, keys, packages } => {
             restore(instance_id, previous.as_deref(), keys.as_deref(), packages)
         }
         Command::RestoreRecords { dir, unrecorded } => restore_records(dir, *unrecorded),
         Command::Unrecorded { dir } => list_unrecorded(dir),
         Command::Repair { instance_id, goal } => repair(instance_id, *goal),
+        Command::Update { instance_id } => update(instance_id),
         Command::Move { instance_id, function, method, packages } => {
             move_to_device(instance_id, function, *method, packages)
         }
@@ -612,9 +646,20 @@ fn package_for(method: BindingMethod) -> Option<PathBuf> {
     }
 }
 
-fn assign(instance_id: &str, method: BindingMethod) -> (u8, Value) {
+/// The step file the core reads while `assign` runs (`--progress`): written
+/// aside and renamed, so a reader never sees half of it
+fn report_stage(path: Option<&std::path::Path>, stage: &str) {
+    let Some(path) = path else { return };
+    let temp = path.with_extension("json.tmp");
+    if std::fs::write(&temp, serde_json::json!({ "stage": stage }).to_string()).is_ok() {
+        let _ = std::fs::rename(&temp, path);
+    }
+}
+
+fn assign(instance_id: &str, method: BindingMethod, progress: Option<&std::path::Path>) -> (u8, Value) {
     let package = package_for(method);
-    match driver::assign(instance_id, method, package.as_deref()) {
+    let mut tell = |stage: driver::AssignStage| report_stage(progress, stage.as_str());
+    match driver::assign_telling(instance_id, method, package.as_deref(), &mut tell) {
         Ok(outcome) => assign_result(instance_id, &outcome),
         Err(e) => {
             let (code, mut v) = driver_error("assign", &e);
@@ -671,6 +716,34 @@ fn repair(instance_id: &str, goal: RepairGoal) -> (u8, Value) {
         }
         Err(e) => driver_error("repair", &e),
     }
+}
+
+/// `update`: exit code 0 when the adapter runs on the package's driver (or
+/// had it already), 5 when it does not yet
+fn update(instance_id: &str) -> (u8, Value) {
+    match driver::update_own_driver(instance_id, package_for(BindingMethod::OwnDriver).as_deref()) {
+        Ok(outcome) => update_result(instance_id, &outcome),
+        Err(e) => driver_error("update", &e),
+    }
+}
+
+fn update_result(instance_id: &str, outcome: &driver::UpdateOutcome) -> (u8, Value) {
+    let ok = outcome.already_current || (outcome.updated && !outcome.reboot_required);
+    (
+        if ok { exit::OK } else { exit::UNVERIFIED },
+        json!({
+            "ok": ok,
+            "command": "update",
+            "instance_id": instance_id,
+            "already_current": outcome.already_current,
+            "updated": outcome.updated,
+            "reboot_required": outcome.reboot_required,
+            "packages_removed": outcome.packages_removed,
+            "before": outcome.before.map(|v| v.to_string()),
+            "shipped": outcome.shipped.to_string(),
+            "state": StateJson::from(&outcome.state),
+        }),
+    )
 }
 
 /// `move`: the assignment's result as `assign`, and whether the function
@@ -1170,6 +1243,7 @@ fn driver_error(command: &str, e: &DriverError) -> (u8, Value) {
         DriverError::DriverPackageMissing(_) => (exit::FAILED, "driver_package_missing"),
         DriverError::DriverModelNotFound { .. } => (exit::FAILED, "driver_model_not_found"),
         DriverError::OtherMethod { .. } => (exit::FAILED, "other_method"),
+        DriverError::NotOnOwnDriver => (exit::FAILED, "not_own_driver"),
         DriverError::PackageRefused { .. } => (exit::FAILED, "package_refused"),
         DriverError::Win32 { .. } => (exit::FAILED, "win32"),
     };
@@ -1477,6 +1551,43 @@ mod tests {
     }
 
     #[test]
+    fn the_stage_file_is_what_the_core_reads() {
+        let dir = std::env::temp_dir().join(format!("kikulink-driver-stage-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("driver-progress.json");
+        report_stage(None, driver::AssignStage::Installing.as_str());
+        assert!(!path.exists());
+        report_stage(Some(&path), driver::AssignStage::ResettingPort.as_str());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), r#"{"stage":"resetting_port"}"#);
+        assert!(!dir.join("driver-progress.json.tmp").exists());
+        report_stage(Some(&path), driver::AssignStage::Installing.as_str());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), r#"{"stage":"installing"}"#);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn progress_is_for_assign_only() {
+        let parsed = args(&["assign", "X", "--progress", "p.json"]).unwrap();
+        assert_eq!(parsed.progress, Some(PathBuf::from("p.json")));
+        assert_eq!(parsed.command, Command::Assign { instance_id: "X".into(), method: BindingMethod::WinUsb });
+        let parsed_own = args(&["assign", "X", "--method", "driver", "--progress", "p.json"]).unwrap();
+        assert_eq!(parsed_own.progress, Some(PathBuf::from("p.json")));
+        assert_eq!(parsed_own.command, Command::Assign { instance_id: "X".into(), method: BindingMethod::OwnDriver });
+        assert!(args(&["assign", "X", "--progress"]).is_err());
+        assert!(args(&["list", "--progress", "p.json"]).is_err());
+        assert!(args(&["restore", "X", "--progress", "p.json"]).is_err());
+    }
+
+    #[test]
+    fn out_arg_survives_parse_errors() {
+        let argv = |list: &[&str]| list.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(out_arg(&argv(&["assign", "X", "--unknown", "--out", "r.json"])), Some(PathBuf::from("r.json")));
+        assert_eq!(out_arg(&argv(&["--out", "r.json", "assign", "X", "--unknown"])), Some(PathBuf::from("r.json")));
+        assert_eq!(out_arg(&argv(&["assign", "X", "--out"])), None);
+        assert_eq!(out_arg(&argv(&["assign", "X", "--out", "--unknown"])), None);
+    }
+
+    #[test]
     fn log_options_come_out_first() {
         let argv: Vec<String> = ["assign", "--log", r"C:\l\kikulink-driver.log", "X", "--verbose", "--out", "o.json"]
             .map(String::from)
@@ -1496,6 +1607,7 @@ mod tests {
             Args {
                 command: Command::RemoveCable { setup: PathBuf::from(r"C:\VB\VBCABLE_Setup_x64.exe"), hifi: true },
                 out: Some(PathBuf::from("o.json")),
+                progress: None,
             }
         );
         assert_eq!(
@@ -1513,10 +1625,10 @@ mod tests {
 
     #[test]
     fn command_line() {
-        assert_eq!(args(&["list"]).unwrap(), Args { command: Command::List { all: false }, out: None });
+        assert_eq!(args(&["list"]).unwrap(), Args { command: Command::List { all: false }, out: None, progress: None });
         assert_eq!(
             args(&["list", "--all", "--out", r"C:\t\r.json"]).unwrap(),
-            Args { command: Command::List { all: true }, out: Some(PathBuf::from(r"C:\t\r.json")) }
+            Args { command: Command::List { all: true }, out: Some(PathBuf::from(r"C:\t\r.json")), progress: None }
         );
         assert_eq!(
             args(&["assign", r"USB\VID_0BDA&PID_8771\1"]).unwrap().command,
@@ -1552,7 +1664,8 @@ mod tests {
             args(&["restore", "--records", r"C:\u\KikuLink\driver", "--out", "o.json"]).unwrap(),
             Args {
                 command: Command::RestoreRecords { dir: PathBuf::from(r"C:\u\KikuLink\driver"), unrecorded: false },
-                out: Some(PathBuf::from("o.json"))
+                out: Some(PathBuf::from("o.json")),
+                progress: None,
             }
         );
         assert!(args(&["restore", "--records"]).is_err());
@@ -1744,6 +1857,38 @@ mod tests {
         );
         assert!(args(&["move", "P"]).is_err());
         assert!(args(&["assign", "P", "--function", "F"]).is_err());
+    }
+
+    #[test]
+    fn update_command_lines_and_results() {
+        assert_eq!(args(&["update", "X"]).unwrap().command, Command::Update { instance_id: "X".into() });
+        assert!(args(&["update"]).is_err());
+        assert!(args(&["update", "X", "--method", "winusb"]).is_err());
+        assert_eq!(driver_error("update", &DriverError::NotOnOwnDriver).1["error"]["kind"], "not_own_driver");
+        let shipped = driver::DriverVer::parse("01/15/2027,0.2.0.0").unwrap();
+        let outcome = |already_current, updated, reboot_required| driver::UpdateOutcome {
+            already_current,
+            updated,
+            reboot_required,
+            packages_removed: 0,
+            before: driver::DriverVer::parse("12/22/2026,0.1.0.0"),
+            shipped,
+            state: DriverState {
+                instance_id: "X".into(),
+                present: true,
+                kind: driver::DriverKind::OwnDriver,
+                driver: DriverInfo::default(),
+                problem_code: None,
+                interface_guids: Vec::new(),
+                status: DevNodeStatus::default(),
+            },
+        };
+        let (code, v) = update_result("X", &outcome(false, true, false));
+        assert_eq!((code, &v["ok"], &v["shipped"]), (exit::OK, &json!(true), &json!("0.2.0.0 (2027-01-15)")));
+        assert_eq!(update_result("X", &outcome(true, false, false)).0, exit::OK);
+        // Installed but not running yet, or Windows kept the old one
+        assert_eq!(update_result("X", &outcome(false, true, true)).0, exit::UNVERIFIED);
+        assert_eq!(update_result("X", &outcome(false, false, false)).0, exit::UNVERIFIED);
     }
 
     #[test]

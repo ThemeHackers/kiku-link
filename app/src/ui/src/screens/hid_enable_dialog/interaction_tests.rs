@@ -68,12 +68,12 @@ fn the_code_field_takes_six_characters_and_no_paste(cx: &mut TestAppContext) {
     assert_eq!(typed(&state, cx), "123456");
     // Pasted: nothing arrives, also into an empty field
     h.on(cx, w, |window, cx| {
-        window.press("ctrl-a", cx);
+        window.press("secondary-a", cx);
         window.press("backspace", cx);
     });
     assert_eq!(typed(&state, cx), "");
     cx.update(|cx| cx.write_to_clipboard(ClipboardItem::new_string(CODE.to_owned())));
-    h.on(cx, w, |window, cx| window.press("ctrl-v", cx));
+    h.on(cx, w, |window, cx| window.press("secondary-v", cx));
     assert_eq!(typed(&state, cx), "");
     // Shift+Insert pastes too on Windows
     h.on(cx, w, |window, cx| window.press("shift-insert", cx));

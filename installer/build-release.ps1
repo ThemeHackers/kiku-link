@@ -58,12 +58,21 @@ param(
     [string]$NotesFile,
     # GitHub repository (owner/name) recorded in licenses/README.txt and release page links
     [string]$Repo = 'ThemeHackers/kiku-link',
-    # Public HTTPS base URL of the Supabase Storage bucket hosting releases (no trailing slash)
-    [string]$UpdateBaseUrl = $(if ($env:KIKULINK_UPDATE_BASE_URL) { $env:KIKULINK_UPDATE_BASE_URL } else { 'https://nkmtfozqyohlzzrqjzwt.supabase.co/storage/v1/object/public/kikulink-releases' })
+    # Public HTTPS base URL of the Cloudflare R2 release Worker hosting releases (no trailing slash)
+    [string]$UpdateBaseUrl = $(if ($env:KIKULINK_UPDATE_BASE_URL) { $env:KIKULINK_UPDATE_BASE_URL } else { 'https://kikulink-releases.themehackers.workers.dev' }),
+    # Optional KikuLinkUsb driver package signed by Microsoft, for -Arch
+    [string]$DriverPackageDir
 )
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
+
+. (Join-Path $PSScriptRoot 'driver-package.ps1')
+$driverPackage = $null
+if ($DriverPackageDir) {
+    $driverPackage = Get-CheckedDriverPackage -Dir ([IO.Path]::GetFullPath($DriverPackageDir, $PWD.Path)) -Arch $Arch
+    Write-Host "KikuLink driver $($driverPackage.Version) of $($driverPackage.Date), signed by Microsoft"
+}
 
 # PowerShell variable names are case-insensitive: the local $repo below would
 # otherwise overwrite the -Repo parameter (a local path would end up in the
@@ -136,6 +145,7 @@ if ($cargoToml -notmatch '(?ms)^\[workspace\.package\].*?^version\s*=\s*"([^"]+)
 $version = $Matches[1]
 Write-Host "KikuLink $version | $Arch ($triple)" -ForegroundColor Cyan
 
+
 # --- Updater keys (from the environment, never from the repository) ---
 $signing = [bool]($env:TAURI_SIGNING_PRIVATE_KEY -or $env:TAURI_SIGNING_PRIVATE_KEY_PATH)
 $pubkey = $env:KIKULINK_UPDATER_PUBKEY
@@ -166,13 +176,7 @@ if ($codeSignThumb) {
     if (-not $cert -or -not $cert.HasPrivateKey) {
         throw "no certificate with a private key and thumbprint $codeSignThumb in Cert:\CurrentUser\My"
     }
-    $signtool = @(
-        $env:SIGNTOOL
-        (Get-Command signtool.exe -ErrorAction SilentlyContinue)?.Source
-        Get-ChildItem (Join-Path ${env:ProgramFiles(x86)} 'Windows Kits/10/bin/*/x64/signtool.exe') -ErrorAction SilentlyContinue |
-            Sort-Object { $v = $null; if ([version]::TryParse($_.Directory.Parent.Name, [ref]$v)) { $v } else { [version]'0.0' } } -Descending |
-            ForEach-Object FullName
-    ) | Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Leaf) } | Select-Object -First 1
+    $signtool = Find-SignTool
     if (-not $signtool) {
         throw 'signtool.exe not found: install the Windows SDK''s signing tools (or set $env:SIGNTOOL)'
     }
@@ -221,7 +225,7 @@ if (-not $iscc) {
 
 # --- The programs: the core, the driver helper and the window ---
 # The window takes the updater's public key from KIKULINK_UPDATER_PUBKEY at
-# build time (app/src/crates/ui-host/build.rs), and any key there turns its
+# build time (crates/app/ui-host/build.rs), and any key there turns its
 # in-app update on. So the variable is set only for a signed build. An
 # unsigned build removes it from the environment: a key left over in the
 # shell would otherwise make an unsigned build install updates. Both cases
@@ -286,7 +290,7 @@ $docs = [ordered]@{
     'third-party/lhdcv5-enc-LICENSE.txt'      = Join-Path $ext 'lhdcv5-enc/LICENSE'
     'third-party/opus-COPYING.txt'            = Join-Path $ext 'opus/COPYING'
     'third-party/ssc-enc-LICENSE.txt'         = Join-Path $ext 'ssc-enc/LICENSE'
-    'third-party/aptx-adaptive-LICENSE.txt'   = Join-Path $repo 'app/src/crates/aptx-adaptive/LICENSE'
+    'third-party/aptx-adaptive-LICENSE.txt'   = Join-Path $repo 'crates/codecs/aptx-adaptive/LICENSE'
     # LE Audio (experimental): LC3 encoder and LE Secure Connections' P-256
     'third-party/liblc3-LICENSE.txt'          = Join-Path $ext 'btstack/3rd-party/lc3-google/LICENSE'
     'third-party/micro-ecc-LICENSE.txt'       = Join-Path $ext 'btstack/3rd-party/micro-ecc/LICENSE.txt'
@@ -389,6 +393,30 @@ if ($signtool) {
     Write-Host "Signed: $(($programs | ForEach-Object { Split-Path $_ -Leaf }) -join ', ')"
 }
 Copy-Item -Recurse (Join-Path $docDir '*') $pkgDir
+# --- KikuLink driver: beside kikulink-driver.exe, which looks for
+# driver\kikulinkusb.inf there. Without -DriverPackageDir there is no package ---
+$driverDir = Join-Path $pkgDir 'driver'
+$driverCrates = Join-Path $pkgDir 'licenses/third-party/driver-rust-crates.txt'
+foreach ($old in $driverDir, $driverCrates) {
+    if (Test-Path -LiteralPath $old) { Remove-Item -Recurse -Force -LiteralPath $old }
+}
+if ($driverPackage) {
+    New-Item -ItemType Directory $driverDir | Out-Null
+    Copy-Item -LiteralPath $driverPackage.Files $driverDir
+    $driverToml = Join-Path $repo 'drivers/kikulink-usb/Cargo.toml'
+    $driverLock = Join-Path $repo 'drivers/kikulink-usb/Cargo.lock'
+    $savedLock = [IO.File]::ReadAllBytes($driverLock)
+    try {
+        Invoke-Checked 'cargo update' { cargo update --quiet --manifest-path $driverToml driver-proto driver-logic }
+        Invoke-Checked 'cargo about (driver)' {
+            cargo about generate --locked --fail --manifest-path $driverToml `
+                -c (Join-Path $repo 'about.toml') --target $triple `
+                -o $driverCrates (Join-Path $PSScriptRoot 'about-driver.hbs')
+        }
+    } finally {
+        [IO.File]::WriteAllBytes($driverLock, $savedLock)
+    }
+}
 New-Item -ItemType Directory -Force $OutDir | Out-Null
 $portable = Join-Path $OutDir "$pkgName-$archName-portable.7z"
 New-7zArchive -BaseDir $stage -Items @($pkgName) -Destination $portable

@@ -48,6 +48,7 @@ pub const RESTARTED_ARG: &str = "--restarted";
 pub const TOP_FILES: &[&str] = &[
     "settings.json",
     "profiles.json",
+    "eq_presets.json",
     "auracast_mix.json",
     "auracast_last.json",
     "auracast_volumes.json",
@@ -236,12 +237,12 @@ pub fn create(config: &Path, dest: &Path, pairings: bool) -> Result<BackupInfo, 
         if let Some(name) = entry.strip_prefix("pairing/")
             && is_secret(name)
             && !data.is_empty()
-            && !win_sys::dpapi::is_encrypted(&data)
+            && !crate::system::dpapi::is_encrypted(&data)
         {
             // An older plain-text file: reading it encrypts it on disk
-            let _ = win_sys::dpapi::read_secret(&p);
+            let _ = crate::system::dpapi::read_secret(&p);
             data = std::fs::read(&p).unwrap_or_default();
-            if !win_sys::dpapi::is_encrypted(&data) {
+            if !crate::system::dpapi::is_encrypted(&data) {
                 left_out += 1;
                 continue;
             }
@@ -328,7 +329,7 @@ pub fn read(data: &[u8]) -> Result<Restore, ErrorInfo> {
         if dir == PAIRING && !manifest.pairings {
             return Err(invalid());
         }
-        if dir == PAIRING && is_secret(file) && !win_sys::dpapi::is_encrypted(&content) {
+        if dir == PAIRING && is_secret(file) && !crate::system::dpapi::is_encrypted(&content) {
             return Err(invalid());
         }
         if dir.is_empty() && file.ends_with(".json") {
@@ -439,16 +440,15 @@ pub fn apply(config: &Path, change: &Change) -> (u32, u32) {
 /// Starts the core again (`--background`: the window is open already, and
 /// reconnects); the new core waits for this one to exit
 pub fn start_again() {
-    use std::os::windows::process::CommandExt;
-    const DETACHED_PROCESS: u32 = 0x0000_0008;
-    const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
     let started = std::env::current_exe().and_then(|exe| {
-        std::process::Command::new(exe)
-            .args(["--background", RESTARTED_ARG])
-            .stdin(std::process::Stdio::null())
+        let mut cmd = std::process::Command::new(exe);
+        crate::system::detach(&mut cmd);
+        cmd.args(["--background", RESTARTED_ARG]);
+        #[cfg(not(windows))]
+        cmd.args(crate::start::adapter_args(std::env::args()));
+        cmd.stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
-            .creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP)
             .spawn()
     });
     match started {
@@ -484,7 +484,7 @@ mod tests {
     }
 
     fn encrypted(text: &str) -> Vec<u8> {
-        [&win_sys::dpapi::MAGIC[..], text.as_bytes()].concat()
+        [&crate::system::dpapi::MAGIC[..], text.as_bytes()].concat()
     }
 
     /// A folder as a user's looks
@@ -519,6 +519,7 @@ mod tests {
         for p in [
             paths::settings_file(c),
             paths::profiles_file(c),
+            paths::eq_presets_file(c),
             paths::auracast_mix_file(c),
             paths::auracast_last_file(c),
             paths::tws_mix_file(c),
@@ -564,6 +565,7 @@ mod tests {
 
     #[test]
     fn a_backup_round_trips_through_restore() {
+        crate::os::install();
         let t = TempDir::new("round");
         let c = t.0.join("cfg");
         folder(&c);
@@ -599,6 +601,7 @@ mod tests {
 
     #[test]
     fn a_restore_without_pairings_keeps_the_ones_there() {
+        crate::os::install();
         let t = TempDir::new("nopair");
         let c = t.0.join("cfg");
         folder(&c);
@@ -629,6 +632,7 @@ mod tests {
 
     #[test]
     fn a_broken_or_foreign_archive_is_refused() {
+        crate::os::install();
         let code = |d: &[u8]| read(d).unwrap_err().code;
         assert_eq!(code(b"not a zip"), "settings.backup_invalid");
         // A diagnostic bundle, or any other zip: no manifest
@@ -663,6 +667,7 @@ mod tests {
 
     #[test]
     fn a_backup_of_a_newer_version_is_refused() {
+        crate::os::install();
         let code = |d: &[u8]| read(d).unwrap_err().code;
         assert_eq!(code(&archive(&[(MANIFEST, &manifest(2, 10)), ("settings.json", b"{}")])), "settings.backup_newer");
         let newer = SCHEMA_VERSION + 1;
@@ -677,6 +682,7 @@ mod tests {
 
     #[test]
     fn entries_outside_the_layout_are_never_written() {
+        crate::os::install();
         let r = read(&archive(&[
             (MANIFEST, &manifest(1, 10)),
             ("settings.json", b"{}"),

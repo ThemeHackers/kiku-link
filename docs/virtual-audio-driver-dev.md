@@ -1,0 +1,753 @@
+---
+title: KikuLink virtual audio device (developer note)
+layout: default
+nav_exclude: true
+english_only: true
+---
+
+# KikuLink virtual audio device (developer note)
+
+KikuLink is getting its own virtual audio cable. Any app can play to the
+cable's speaker, and any other app can record the same audio from its
+microphone. The samples stay unchanged, and you can have as many cables as you
+want.
+
+The cable works without KikuLink. KikuLink will use it too, in place of the
+bundled virtual audio cables, and will read the audio directly from the driver.
+
+Status:
+
+- **The cable works in a test VM on Windows 11**, also with 64 cables. In
+  exclusive mode, the samples arrive unchanged in all 12 formats. The
+  [driver's README](https://github.com/SeiyaFunaokaJP/BlueCaster/blob/develop-v3.x/drivers/bluecaster-audio/README.md#test-results)
+  lists the test results.
+- **An hour of audio arrives complete in the VM**, although the VM often stalls for
+  a few milliseconds. The cable [waits](#cable-time) when the VM stalls. A
+  three-hour run on a busy host lost 0.3 s of audio in total. How much the cable
+  waits and loses on a real PC is still untested.
+- **The samples in shared mode are not compared yet.** That needs someone signed
+  in to the VM.
+- **Windows 10, ARM64 and real PCs are untested.** Statements below about
+  run-time behaviour come from Microsoft's documentation and samples, unless
+  they say that we measured them.
+- **Nothing changes in the app.** Loopback and the bundled cables stay as
+  they are. The new device will first appear in developer mode, beside them.
+- **No release ships the driver.** Windows needs a
+  [Microsoft-signed package](#signing-and-what-free-means).
+
+[ASIO](asio-dev.md) has a note of its own.
+
+## Decisions
+
+| Question | Choice | Main reason |
+|---|---|---|
+| Driver model | ACX on KMDF, not PortCls | Plain C interface that Rust can call; same framework as the USB driver |
+| Language | Rust only | The skeleton shows that no C++ is needed |
+| Samples to the app | Pending reads on a private device interface | No second audio engine in the path; Windows cleans up if the app dies |
+| Clock | The driver, from the PC's performance counter; later adjusted by the app | A stalled app cannot stall Windows audio |
+| Effects | Raw mode only | Nothing for Windows to attach an effect to |
+| Device | One persistent root-enumerated device per cable | Stays selected as the default device across restarts; a change to one cable leaves the others alone |
+| Speaker to microphone | Inside the driver, on one clock, without resampling | Unchanged samples, and the two ends never drift apart |
+| Number of cables | No limit | Each one only costs a little memory |
+| Management | One library for every program | The command-line tool, a standalone app and KikuLink follow the same rules |
+
+```mermaid
+flowchart LR
+    apps["Apps"] --> engine["Windows audio engine<br>(or exclusive mode)"]
+    engine -->|"shared buffer,<br>one packet per period"| speaker["Cable:<br>speaker"]
+    speaker -->|"copied as it plays"| mic["Cable:<br>microphone"]
+    mic --> engine2["Windows audio engine<br>(or exclusive mode)"] --> recorders["Recording apps"]
+    speaker -->|"pending read completes<br>when a packet is written"| core["KikuLink"]
+    core --> phones["Bluetooth<br>headphones"]
+    core -.->|"later: small<br>rate correction"| speaker
+```
+
+## Driver model: ACX or PortCls
+
+Windows has two ways to write an audio driver. Both end in the same kind of
+stream: Windows and the driver share a buffer, and no driver call is needed
+to copy samples.
+
+| | PortCls + WaveRT | ACX |
+|---|---|---|
+| Framework | WDM | KMDF |
+| Interface | COM objects in C++ | C functions and callbacks |
+| Oldest Windows | WaveRT: Vista. Low-latency packet interfaces: Windows 10 | ACX 1.1: Windows 10 2004, with KMDF 1.31 |
+| Endpoint | Wave and topology filters, joined by physical connections | One circuit with pins |
+| Microsoft's samples | SysVAD, Simple Audio Sample | AudioCodec |
+| In Rust | 43 interface tables can be generated; the objects must be written by hand | Types can be generated; the calls go through a function table |
+
+**ACX fits.** ACX 1.1 and the app have the same minimum: Windows 10 2004. Power,
+removal and object lifetime go through WDF, as in the USB driver.
+
+**The main risk is Windows 10.** Microsoft documents ACX 1.1 for version 2004,
+but far fewer drivers use ACX than PortCls. The driver works on Windows 11.
+We have no Windows 10 VM yet, so this risk remains. PortCls is the fallback.
+
+### What Rust offers today
+
+`wdk-sys` 0.5.2 has bindings for GPIO, HID, parallel ports, SPB, storage and
+USB, but none for audio. We found no open issue about audio in the
+windows-drivers-rs repository. We tried both models against the headers of
+WDK 10.0.26100:
+
+- **ACX:** bindgen generates all types. It skips the functions, because the
+  headers define them as inline calls through a table. The build script
+  generates those calls. `acxstub.lib` exists for x64 and ARM64, and links.
+- **PortCls, headers read as C++:** bindgen generates the function table of
+  `IUnknown` only. The derived interfaces come out as empty wrappers, so
+  methods such as `Init` and `NewStream` are missing.
+- **PortCls, headers read as C:** bindgen generates 43 complete interface
+  tables. We would still have to write reference counting, `QueryInterface`
+  and aggregation in unsafe Rust. Microsoft's helper library for that is C++.
+
+### Memory integrity (HVCI)
+
+The driver allocates only non-executable pool and has no writable code. That
+is what HVCI requires, but the WDK's HVCI tests have not run yet.
+
+## From the speaker to the microphone
+
+Every cable copies what its speaker plays into a small buffer (64 KB, 85 ms of
+the largest format). Every recording stream copies it out again. The code
+without WDK calls is in the crate `packet-clock`, module `cable`.
+
+**One clock.** Both ends count the same performance counter at the same nominal
+rate. The distance between them is set when a recording meets a playing
+stream, and then stays. Nothing drifts, so nothing has to be resampled.
+
+**The clock can wait.** A sound card's clock never stops, so a late program
+loses audio. A cable has no hardware clock. Instead, [cable time](#cable-time)
+pauses until the program has caught up.
+
+**Silence.** The microphone's clock always runs. While nothing plays, apps
+record silence at the normal pace.
+
+**Formats.** Both ends offer the same 12 formats. The driver never resamples:
+
+| Situation | What the recording gets |
+|---|---|
+| Same format | The same samples |
+| Same rate, more bits | The same values in a larger container |
+| Same rate, fewer bits | The upper bits, without dither |
+| Another rate | Silence. A recording that starts while something plays at another rate gets an error instead |
+
+**The speaker decides the rate.** Playback is never refused because of a
+recording. Refusing it would let a forgotten recording app block all sound.
+
+**In shared mode, Windows hides most of this.** Its audio engine runs each end
+at the rate chosen in the sound settings and converts what apps play or
+record. The two ends must have the same rate there. To rule out a mismatch,
+limit a cable to one rate: `audio-cable rate 1 48000`. Then both ends offer
+only this rate.
+
+**A new rate needs new endpoints.** Windows asks an endpoint for its formats only
+when it is new, and keeps the answer. After a mere restart with another rate,
+shared mode failed to open. The library therefore installs the driver on the
+cable again, and Windows creates new endpoints. After `rate <number> all`, both
+ends keep the last rate until someone changes it in the sound settings.
+
+**Copy-protected audio** is recorded as silence, as on the private device.
+
+**The microphone and the private device work at the same time.** The private device
+delivers audio when an app writes it. The microphone delivers audio at playback
+time.
+
+### Delay through the cable
+
+Calculated, with `P` as the period:
+
+| Player | From the app's write to the recorded packet |
+|---|---|
+| Event-driven | `P` until the audio plays, then up to `P` until the recording's packet is full: 10 to 20 ms with 10 ms, 3 to 6 ms with 3 ms |
+| Timer-driven | Most of the app's own buffer, then up to one period of the recording |
+
+In the VM we measured medians of 10 to 21 ms for event-driven streams with
+10 ms, and 2.6 to 6 ms with 3 ms. Timer-driven streams took 103 to 118 ms, because
+the test program fills a large buffer.
+
+In shared mode, the audio engine adds its own buffers on both sides. We have not
+measured that yet.
+
+### Cable time
+
+Both ends count cable time: the performance counter, minus the time the cable
+has waited. The code is in `packet-clock`, module `hold`.
+
+| When | What cable time does |
+|---|---|
+| The PC stalled, so a stream's timer fires late: by more than 1 ms, or a third of a packet if that is shorter | Continues as if the timer had been only that late |
+| The playing program has not written the next packet | Stops before that packet, for up to 100 ms |
+| A recorded packet has ended, but the driver has not reported it yet | Continues for at most the same 1 ms |
+
+A program that is still late after 100 ms gets no more time. Silence then replaces
+the program's audio, as before. The cable waits for the program again after the
+program has written 100 packets.
+
+**Why this is right for a cable:** the audio arrives late instead of never. Both
+ends wait together, so the delay between them does not grow.
+
+**What waiting costs:** while the cable waits, its streams run slower than the PC's
+clock. They do not catch up later. A video player that times its picture by the PC's
+clock has to adjust, as it does for any sound card. On a PC that never stalls, the
+cable never waits. In the VM, the cable waited 14 s in one hour, about 0.4 %,
+while the host was idle. The cable also waits while someone records and nothing
+plays, so a recording of silence gets shorter too.
+
+**What waiting cannot fix:** Windows does not tell the driver when a recording
+program has read a packet. A recording program can also be late while the rest of
+the PC runs normally. Such a program still loses audio. This happened in a
+three-hour run in the VM, with the host 67 % busy on average. The recording lost 30
+packets of 10 ms in 19 places. The driver's counters stayed at zero, because the
+driver cannot see such a loss.
+
+The test tool now shows this kind of loss directly. Windows skips exactly the
+missing packets, each time after the recording program reads late. Windows keeps
+only two packets, so the program has less time with a short period. With a 3 ms
+period, 10 of 59 runs of 20 s lost 1 to 4 packets in the VM.
+
+`audio-cable status` shows how long a cable has waited.
+
+### A microphone that KikuLink feeds (design only)
+
+For the headset microphone, KikuLink would write into a cable instead of
+playing to its speaker. The private device would get a `WRITE` request beside
+`READ`. The driver would put the samples into the same buffer whenever no
+stream plays.
+
+The clocks differ here: the headset sets the pace of the writes, and the PC
+that of the recording. The driver would report how full the buffer is, and
+KikuLink would adjust the rate slightly. Until then, KikuLink can play to
+the speaker of a second cable, which needs no new code in the driver.
+
+## Several cables
+
+There is no limit on the number of cables. We compared two ways to build them:
+
+| | One device per cable | One device with N pairs of circuits |
+|---|---|---|
+| Add or remove one | Only that device starts or stops | The one device has to change while the others play |
+| Restart or rename one | Interrupts one cable | Interrupts all of them |
+| Endpoint IDs and per-app choices | Each belongs to its own device, which no other cable touches | Depend on the driver giving every pair the same name again |
+| Number and name | The instance ID and the device's name, kept by Windows | A list of our own, which can disagree with Windows |
+| Cost | About 64 KB of non-paged memory, two circuits and one hidden child device | The same without the devices |
+| A bug in one cable | The driver is shared, so it can stop Windows either way | The same |
+
+**We choose one device per cable.** The driver then needs no list of cables:
+everything a cable has is in its device's context. The only cost is one more
+entry in Device Manager.
+
+**The number** is the last part of the instance ID, such as
+`ROOT\KIKULINKAUDIO\0003`. It stays until the cable is removed. The tool takes
+the lowest free number, so a number can be used again later.
+
+**The practical ceiling** is Windows, not the driver. In the VM, 64 cables worked,
+and adding one still took under a second. We have not seen how Windows' sound
+settings cope with so many devices.
+
+**Endpoint IDs.** They survived every restart of the VM and every rename.
+**Every driver update changed them**, and so does a new sample rate. Apps that
+remember a device by its ID lose their choice then.
+
+This is how Windows works, not a mistake in the driver. Microsoft documents that
+an endpoint ID changes with every driver update. Windows creates new
+endpoints even when the same driver is installed again, and copies the user's
+settings to them. We know of no supported way to prevent this.
+
+Windows 11 24H2 adds a **stable ID** for this purpose. It is the property
+`PKEY_AudioEndpoint_StableId`, `{1da5d803-d492-4edd-8c23-e0c0ffee7f0e},12`.
+Programs can open an endpoint with the stable ID, just as with the normal ID. **In
+the VM, the stable ID survived** three driver updates in a row and `rate`, with four
+cables. Each cable also kept its own volume. KikuLink should store the stable ID
+where Windows has one.
+
+**Each cable has its own reference strings**, such as `KikuLinkSpeaker0003` and
+`KikuLinkMicrophone0003`. When Windows copies the settings, it finds the old
+endpoint by the hardware ID and the interface's reference string. Microsoft says
+that the copy does not work correctly if several devices share both. The driver
+therefore registers its interfaces itself (`src/interface.rs`), with names made
+from the cable's number. An INF can only give all cables the same names.
+
+With shared strings, one driver update and `rate` also worked in the VM. We changed
+the strings anyway: older Windows versions may behave as documented, and changing
+the strings after a release would create new endpoints once more. **The strings must
+never change after the first release.**
+
+**The private device** of a cable is the child of its device. A program finds
+the cable's number through the parent's instance ID and does not have to open
+anything (`audio-cables`, module `private_device`).
+
+**The circuits' component IDs** are the same in every cable. Microsoft's
+documentation does not say whether that is allowed. It works in the VM.
+
+**The name** is in the device's hardware key, in the value `CableName`. Windows
+clears a device's own name whenever a driver is installed or updated, so the
+driver sets the name again at every start. The endpoints show this name, and a
+rename changes existing endpoints too.
+
+## Managing cables
+
+The crate `drivers/kikulink-audio/cables` holds the rules. The command-line
+tool `audio-cable` uses it today. A standalone settings app and KikuLink
+would call the same functions.
+
+| Operation | Administrator | Effect on audio |
+|---|---|---|
+| `list` | No | None |
+| `add`, `remove` | Yes | This cable only |
+| `rename` | Yes | Restarts this cable |
+| `set_rate` | Yes | Restarts this cable and gives it new endpoints |
+| `status` | Yes, as it opens the private device | None |
+
+`status` returns the format that plays, the format that records, whether a
+program reads the private device, and two counters: frames the app wrote too
+late, and frames a recording lost.
+
+**How each program gets the rights:**
+
+- **The command-line tool** runs in an elevated prompt.
+- **A standalone settings app** would show the list without elevation, and
+  start itself elevated for a change.
+- **KikuLink** would send changes through its elevated helper
+  `kikulink-driver.exe`. Where its SYSTEM service runs, that could also
+  answer `status` without a prompt.
+
+**Status without elevation** matters for a settings page that updates all the
+time. The driver could offer a second private interface that only answers
+`GET_STATUS`. We have not built it.
+
+### The page in KikuLink (sketch)
+
+- A list of cables: name, number, rate, and what plays and records right now.
+- Buttons to add, rename and remove a cable, and a choice of the rate.
+- A warning when the two ends use different rates or audio is lost.
+- In a profile, each cable as an audio source.
+
+Which *app* is playing or recording comes from Windows' audio sessions, not
+from the driver.
+
+## Two ways to install, one package
+
+The cable will be offered in two ways: by a standalone installer, and as an
+optional part of KikuLink. Both install the same signed package, with the
+same hardware ID. There is never a second set of cables.
+
+**Who removes it.** Each product writes its name under one registry key, such as
+`HKLM\SOFTWARE\KikuLinkAudio\Installed by`.
+
+1. Installing adds the product's entry. If the driver is there already,
+   nothing else has to happen.
+2. Uninstalling removes the entry. As long as another product is listed, the
+   driver and all cables stay.
+3. The last product removes all cables, their leftover records and the package.
+
+Cables belong to the user, not to a product. KikuLink never removes a cable on
+its own.
+
+**Which version wins.** The newer one:
+
+- An installer updates the package only if its `DriverVer` is higher. It never
+  goes back to an older one.
+- Programs ask the driver for its protocol version. A higher minor number only
+  adds functions, which the driver lists as capabilities. An older KikuLink
+  therefore works with a newer driver.
+- A higher major number breaks older programs, so both products must support it
+  before either ships it.
+- An update restarts every cable and gives it new endpoints. If one is in use,
+  Windows may ask for a restart. Updates should therefore be rare, and the
+  installer should say that apps may need the cable chosen again.
+
+**The private device without KikuLink** is still there, but only SYSTEM and
+administrators can open it, and nobody needs it for the cable to work. If we
+widen the rule for KikuLink, it also changes for everyone who installs the
+standalone cable. That is a reason to let a SYSTEM service read the audio.
+
+**A standalone installer** has to:
+
+1. add the package to the driver store
+2. add the first cable through the library
+3. install the tool for managing cables, and its own uninstall entry
+4. on uninstall, follow the rules above
+
+**Leftover records.** Microsoft says that removing a device also removes its
+children. In the VM, `pnputil` left the records of the private device behind.
+The library and `vm.ps1 remove` therefore remove them themselves.
+
+### Names
+
+The code and the devices use the current names: "KikuLink Cable 1",
+`KikuLinkAudio`. Before the first signed release, a public name has to be
+chosen, because hardware IDs and services are hard to rename afterwards.
+
+| Option | For | Against |
+|---|---|---|
+| KikuLink Cable | Known name, clear origin | Sounds as if it needed KikuLink |
+| A name of its own | Clearly standalone | Has to be found, checked for trademarks and made known |
+| KikuLink Cable as product, neutral names inside | The product can be renamed later | Two names in the code |
+
+### A repository of its own?
+
+Everything stays in this repository for now.
+
+| | This repository | Its own repository |
+|---|---|---|
+| Contract with KikuLink | Changes with both sides in one pull request | Has to be released first, then used |
+| Finding it | Hidden among KikuLink's files | Own README, issues and releases |
+| Tools and test VM | Shared with the USB driver | Copied, or a third repository |
+
+Moving makes sense once the cable has releases and issues of its own. The
+driver is already a separate workspace that takes one crate from the app,
+`audio-driver-proto`.
+
+## Signing, and what "free" means
+
+The source is free and open, and there is no limit on cables. But Windows only
+loads a kernel driver that Microsoft has signed. The signature costs money and
+paperwork for whoever publishes the driver, not for its users.
+
+What Microsoft asks for (checked in December 2026):
+
+- a Hardware Dev Center account for an organisation, with its legal details
+- **an EV certificate** to register. The submissions themselves can be signed
+  with a cheaper registered certificate
+
+There are two kinds of signature:
+
+| | Attestation | WHCP |
+|---|---|---|
+| Tests | None | Microsoft's test kit (HLK) for every supported Windows version |
+| What Microsoft says | For testing purposes; not for retail through Windows Update | The recommended way |
+| Loads on Windows 10 and 11 | Yes, according to the documentation | Yes |
+
+**An open risk: the Windows Driver Policy.** Since April 2026, newer Windows 11
+versions no longer trust old cross-signed drivers by default. Microsoft
+writes that all new drivers have to go through WHCP. It does not say what that
+means for attestation signatures. We should ask Microsoft before paying for
+anything.
+
+**Cheaper options.** A Microsoft moderator said in April 2026 that Artifact Signing
+(formerly Trusted Signing) cannot replace the EV certificate. Programs that
+sign open-source software for free exist, but we found none that says its
+certificate works for the Hardware Dev Center. We also found no reliable
+account of how other open-source drivers got their signature.
+
+**What works without the signature:**
+
+- building the driver, and loading it on a test PC in test-signing mode. This
+  lowers the security of the whole PC, so we do not offer it to users
+- an [ASIO driver](asio-dev.md), which runs in user mode
+
+## Bit-perfect audio
+
+"Bit-perfect" depends on how an app plays:
+
+- **Exclusive mode:** the app writes straight into the driver's buffer. The
+  samples arrive unchanged if the device offers the app's format.
+- **Shared mode:** the Windows audio engine mixes all apps in 32-bit float,
+  at one rate. It converts other rates, and may limit peaks close to full
+  scale. The driver cannot turn this off. How a single app at full volume
+  comes through has to be measured.
+
+In the VM, exclusive mode was bit-perfect in all 12 formats, both to the
+microphone and to the private device. We could not
+measure shared mode, because Windows plays silence until someone signs in.
+
+What the driver does for unchanged samples:
+
+- **Raw mode only.** Windows drivers declare formats per signal processing
+  mode. The speaker declares its formats only for raw mode, and the INF
+  registers no effects. Windows picks the closest supported mode when an app
+  asks for another one. On Windows 11, shared and exclusive mode both work
+  this way.
+- **Several rates.** The speaker offers 44.1, 48, 88.2 and 96 kHz, each with
+  16-bit, 24-bit in 32-bit and 32-bit samples. In shared mode the user picks
+  the rate in Windows' sound settings. We have not tried 32-bit float.
+- **Volume control (later).** Without a volume element in the driver, Windows
+  scales the samples itself. With one, the samples stay at full scale and
+  the app gets the volume as a number, which it can send to the headphones.
+
+**Protected audio.** Windows can mark a stream as copy-protected. A driver
+that hands audio to an app must send silence for such a stream. The driver
+does this and tells the app, but we had no protected stream to test it with.
+
+## Delay
+
+Windows sends audio to a driver in packets. The length of a packet, the
+period, decides most of the delay.
+
+- **The default period is 10 ms.** On Windows 11, the shared engine offers only
+  this period today, while exclusive mode goes down to 3 ms. The driver can offer shorter ones through
+  the device property `DEVPKEY_KsAudio_PacketSize_Constraints2`, which must
+  be set before Windows enables the audio interface.
+- **An app has to ask for a short period** through `IAudioClient3`. As soon as
+  one app does, all apps on that endpoint and mode use the short period.
+  KikuLink could request it by keeping a silent stream open. Whether that
+  works well has to be tested.
+- **Exclusive mode** can use short periods too, and bypasses the engine.
+- **Event-driven streams** use two packets: Windows writes one while the
+  other plays. The INF enables them. Timer-driven apps use one packet.
+- **About 2 to 3 ms is a realistic minimum.** Even a high-resolution kernel
+  timer can fire about 1 ms late. For comparison, Windows' own HD Audio
+  driver supports 128 samples (2.66 ms at 48 kHz).
+
+Shorter periods bring nothing while KikuLink encodes in rounds of about
+10 ms. That stage of the app has to change at the same time.
+
+## From the driver to KikuLink
+
+| Way | Delay after Windows writes a packet | Risk |
+|---|---|---|
+| Loop the speaker into a recording endpoint, as cables do | One more packet period and a second pass through the audio engine | Low, but it adds an endpoint users see, and more conversions |
+| **Pending reads on a private interface** | One thread wake-up | Low. The USB driver works this way |
+| Shared memory and an event | One thread wake-up, without the copy | High. The driver must manage memory mapped into an app that can exit at any time |
+
+**We choose pending reads.** The app keeps several overlapped reads open. The
+driver copies each packet into the next read and completes it. If the app
+exits, Windows cancels the reads. One copy of a 10 ms packet is under 4 KB at
+48 kHz, so shared memory would save very little. It can still be added later
+as an optional capability.
+
+**When a read completes.** Windows calls `EvtAcxStreamSetRenderPacket` right
+after it wrote a packet. The driver can pass the packet on at that moment,
+because no real speaker has to play it first. That saves up to one period.
+In the VM, the audio reached the reader 0.07 ms after the app wrote it
+(median).
+
+Three details came out of the tests:
+
+- **The first packet is not announced.** Windows writes it before the stream
+  starts, so the driver hands it over at the start.
+- **Timer-driven streams never make this call.** The driver looks at their
+  buffer every 3 ms and reads up to 15 ms ahead of the playing position. It
+  must not wait until the audio was played, because the app may already have
+  written new audio there. The delay is therefore most of the app's buffer.
+- **An open reader keeps the device from being disabled or updated** until
+  the next restart. The app has to close the private device when Windows
+  announces the removal.
+
+**The private device** is a child of the audio device. ACX handles the
+requests of the audio device itself, and Windows' audio service must be able
+to open that one. The child has its own access rule: SYSTEM and
+Administrators. Several programs can ask for the status, but only the first one
+that reads gets the audio, until it closes the device.
+
+**The contract** between driver and app is the crate `audio-driver-proto`,
+with a version handshake and a check for every request. Every completed read
+starts with a header: the stream, its format, the position in frames and the
+time the audio was written. A jump in the position shows the app that audio
+was lost because no read was pending.
+
+## Clock
+
+Windows audio has no clock of its own. The audio engine follows the packet
+events and positions the driver reports, so **the driver is the clock.**
+
+- **Today:** the position comes from the performance counter at the nominal
+  rate, minus the time the cable has waited (see [Cable time](#cable-time)). The
+  timer only triggers the packet events. Before the cable could wait, the
+  stream's clock stayed within 0.01 ppm of the performance counter for a
+  minute in the VM.
+- **The problem:** Bluetooth headphones and voice links run on their own
+  clocks. Over time the app would have too many or too few samples.
+- **The plan:** the app sends a rate correction in parts per million, and the
+  driver accepts it within a small range. The speaker then runs exactly as
+  fast as the headphones play, and nothing has to be resampled.
+- **Not chosen:** letting the app trigger every packet. If the app stopped,
+  every program playing to the device would hang.
+
+The arithmetic is in its own crate, `packet-clock`. Its tests run without the
+WDK.
+
+## Installation
+
+The device has no hardware, so something has to create it.
+
+| | Persistent device (`ROOT\KikuLinkAudio`) | Software device (`SwDeviceCreate`) |
+|---|---|---|
+| Created by | An elevated program, once | A process with administrator rights |
+| Lifetime | Until it is uninstalled | Until the handle closes, unless its lifetime is changed |
+| Default device choice | Kept | Windows switches to another device whenever this one disappears |
+
+**We choose the persistent device.** The library creates it with its final
+instance ID and installs the driver from the driver store on this device only.
+Tools such as `devcon` install on every device with the hardware ID, which
+would interrupt the other cables.
+
+The INF:
+
+- uses the class `MEDIA` and starts at Windows 10 build 19041
+- does not list the speaker's and the microphone's interfaces. The driver registers
+  them, because each cable needs [its own names](#several-cables)
+- names the device "KikuLink"
+- needs no coinstaller, because KMDF and ACX are part of Windows
+
+One registration for [signing](#signing-and-what-free-means) covers this driver
+and the USB driver.
+
+## Stages
+
+The cable and KikuLink can move ahead separately. Everything in KikuLink
+stays in developer mode until the release.
+
+1. **Skeleton** (done). Proves that an ACX driver can be written in Rust
+   and packaged.
+2. **First run in the test VM**, on Windows 11 (done) and on Windows 10 (open),
+   with Driver Verifier. Proves that the speaker appears, that an app plays at the right
+   speed, and that the driver unloads cleanly. Decides between ACX and
+   PortCls for good.
+3. **Contract crate and the read path** (done for exclusive mode). Adds the
+   private interface, pending reads and silence for protected audio. A test
+   tool compares the received samples with the played ones. Shared mode and
+   protected audio are still open.
+4. **The cable** (done in the VM for exclusive mode). Adds the microphone, any
+   number of cables, the library and the command-line tool. The
+   [VM checklist](#vm-checklist) lists what is open.
+5. **KikuLink as a reader.** Adds a developer-mode audio source beside loopback
+   and the bundled cables, and measures the delay of all three.
+6. **Two installers.** The standalone one, and the optional part of KikuLink,
+   with the [rules above](#two-ways-to-install-one-package).
+7. **The page in KikuLink**, and the same functions in a standalone app. Needs
+   the status without elevation.
+8. **More formats** (done) **and a volume element** (open). Proves bit-perfect
+   playback up to 96 kHz.
+9. **Short periods and rate correction**, together with shorter encoding
+   rounds in the app. Proves the lower delay and hours of playback without
+   drift.
+10. **A microphone that KikuLink feeds.**
+11. **More than two channels.**
+12. **Release**, once signing exists. The bundled cables stay until the new
+    device has proven itself.
+
+[ASIO](asio-dev.md#stages) has its own stages and does not have to wait for these.
+
+## VM checklist
+
+Run with Driver Verifier on, as in the
+[driver's README](https://github.com/SeiyaFunaokaJP/BlueCaster/blob/develop-v3.x/drivers/bluecaster-audio/README.md#testing-in-the-vm).
+
+**Still open:**
+
+1. `loop shared event 60` with someone signed in to the guest. Sign in at the VM's
+   console, then run on the host
+   `.\vm.ps1 run 'C:\bc-test\audio\audio-check.exe loop shared event 60'`.
+2. The default device after a restart, and Windows' sound settings with 32 cables
+   and more. Both need someone signed in.
+3. Let a real PC sleep and wake up while audio plays and records. The VM cannot
+   show this: when the guest goes to sleep, VMware suspends the whole VM. We tried
+   sleep in the VM once. Windows did not crash and all cables were still there, but
+   both test programs gave up because they got no event for a second. We do not know
+   whether a stream continues after wake-up. **Do not repeat the sleep test in the
+   test VM.** When the VM resumes, VMware takes the USB Bluetooth adapter named in
+   its settings away from the host.
+4. Record for several hours without playing, then play.
+5. A protected stream: both the microphone and the private device get silence.
+6. `loop exclusive event 3600` on a real PC, then `audio-cable status 1`. Note how
+   long the cable waited. In the VM it was about 0.4 % of the time.
+7. Windows 10, ARM64 and a real PC. On each one, in test-signing mode:
+
+   ```powershell
+   pnputil /add-driver kikulinkaudio.inf
+   .\audio-cable.exe add
+   .\audio-check.exe formats
+   .\audio-check.exe loop exclusive event 60
+   .\audio-check.exe cycle 15
+   ```
+
+   On Windows 10, also set a volume on two cables, update the driver, and check that
+   both volumes are still there.
+
+In one early run with 8 cables, a recording could not be opened (0x88890008,
+unsupported format). The error did not happen again in 12 runs, and we do not know
+the cause.
+
+**Repeat after every change to the driver:**
+
+1. `formats`, `cycle`, `misuse`, `abandon` and `pause`.
+2. `compare` and `loop` in all 12 formats, with `event` and `timer`.
+3. `restarts exclusive event 50` and `restarts exclusive timer 50`.
+4. `loop` on two cables at the same time, while a third one is added, renamed,
+   limited to one rate and removed.
+5. After `rate`, `play shared` works at the new rate.
+6. After a restart: same numbers, names, rates and endpoint IDs.
+7. `vm.ps1 remove` leaves no device behind, also under `KIKULINKAUDIO`.
+
+**Before signing: protected audio.** The driver reports no error for a protected
+stream. Instead, the driver hands out silence at both ends, as we intend.
+Microsoft's
+[rules for DRM](https://learn.microsoft.com/windows-hardware/drivers/audio/drm-requirements)
+say that a driver must not pass protected audio on to a component without a DRM
+signature. Without that signature, Windows may refuse to play protected audio to the
+cable at all.
+
+- **The requirement** is `Device.Audio.Base.DRM` in the WHCP requirements. The test
+  kit checks it with "Audio Codec - DRM Test", which takes about 8 minutes.
+- **What the driver does already:** the driver blocks capture of a stream that is
+  marked as no-copy or no-digital-output. No setting turns this off.
+- **Still open:** we have not run the test. We assume that an attestation signature
+  is not enough for protected audio.
+
+## Open questions for the owner
+
+1. **Windows 10:** if ACX does not work reliably there, should the device be
+   for Windows 11 only, or should we write a PortCls version?
+   We suggest Windows 11 first, and deciding after a test on Windows 10.
+2. **Signing:** who registers with Microsoft's Hardware Dev Center, and who pays
+   for the EV certificate? We suggest asking Microsoft first whether
+   attestation is still enough. No stage before the release depends on it.
+3. **Name:** which public name does the cable get? It has to be fixed before the
+   first signed release.
+4. **Who may read the audio directly?** KikuLink's core runs as the signed-in
+   user, but only SYSTEM and administrators can open the private device. We
+   suggest a service in between, and the microphone end where no service runs.
+   A wider rule would be simpler, but would apply to everyone who installs the
+   cable alone.
+5. **Default format:** 48 kHz with 24-bit samples, as now? We suggest keeping it,
+   as most apps use 48 kHz. Each cable can be limited to another rate.
+6. **Volume:** should the Windows volume of the speaker change the samples in the
+   cable? Today Windows does that. For KikuLink, it could control the
+   headphones instead.
+7. **ASIO:** should KikuLink get an [ASIO driver](asio-dev.md), under which
+   licence?
+
+## Sources
+
+Microsoft Learn:
+
+- [ACX version overview](https://learn.microsoft.com/windows-hardware/drivers/audio/acx-version-overview)
+- [ACX overview](https://learn.microsoft.com/windows-hardware/drivers/audio/acx-audio-class-extensions-overview)
+- [ACX streaming](https://learn.microsoft.com/windows-hardware/drivers/audio/acx-streaming)
+- [AcxRtStreamNotifyPacketComplete](https://learn.microsoft.com/windows-hardware/drivers/ddi/acxstreams/nf-acxstreams-acxrtstreamnotifypacketcomplete)
+- [EVT_ACX_STREAM_SET_RENDER_PACKET](https://learn.microsoft.com/windows-hardware/drivers/ddi/acxstreams/nc-acxstreams-evt_acx_stream_set_render_packet)
+- [EVT_ACX_STREAM_ALLOCATE_RTPACKETS](https://learn.microsoft.com/windows-hardware/drivers/ddi/acxstreams/nc-acxstreams-evt_acx_stream_allocate_rtpackets)
+- [Low latency audio](https://learn.microsoft.com/windows-hardware/drivers/audio/low-latency-audio)
+- [Audio signal processing modes](https://learn.microsoft.com/windows-hardware/drivers/audio/audio-signal-processing-modes)
+- [KSAUDIO_PACKETSIZE_CONSTRAINTS2](https://learn.microsoft.com/windows-hardware/drivers/ddi/ksmedia/ns-ksmedia-_ksaudio_packetsize_constraints2)
+- [PortCls support by operating system](https://learn.microsoft.com/windows-hardware/drivers/audio/portcls-support-by-operating-system)
+- [IMiniportWaveRTStreamNotification](https://learn.microsoft.com/windows-hardware/drivers/ddi/portcls/nn-portcls-iminiportwavertstreamnotification)
+- [High-resolution timers](https://learn.microsoft.com/windows-hardware/drivers/kernel/high-resolution-timers)
+- [EVT_ACX_STREAM_GET_CAPTURE_PACKET](https://learn.microsoft.com/windows-hardware/drivers/ddi/acxstreams/nc-acxstreams-evt_acx_stream_get_capture_packet)
+- [Endpoint ID strings](https://learn.microsoft.com/windows/win32/coreaudio/endpoint-id-strings)
+- [PKEY_AudioEndpoint_StableId](https://learn.microsoft.com/windows/win32/coreaudio/pkey-audioendpoint-stableid)
+- [How Windows moves endpoint settings to a new driver](https://learn.microsoft.com/windows-hardware/drivers/audio/operating-system-upgrades)
+- [DRM requirements](https://learn.microsoft.com/windows-hardware/drivers/audio/drm-requirements)
+- [SetupDiCreateDeviceInfo](https://learn.microsoft.com/windows/win32/api/setupapi/nf-setupapi-setupdicreatedeviceinfow)
+- [DiInstallDevice](https://learn.microsoft.com/windows/win32/api/newdev/nf-newdev-diinstalldevice)
+- [DiUninstallDevice](https://learn.microsoft.com/windows/win32/api/newdev/nf-newdev-diuninstalldevice)
+- [Register for the Hardware Program](https://learn.microsoft.com/windows-hardware/drivers/dashboard/hardware-program-register)
+- [Code signing requirements](https://learn.microsoft.com/windows-hardware/drivers/dashboard/code-signing-reqs)
+- [Driver signing offerings](https://learn.microsoft.com/windows-hardware/drivers/dashboard/driver-signing-offerings)
+- [Attestation signing](https://learn.microsoft.com/windows-hardware/drivers/dashboard/code-signing-attestation)
+- [The Windows Driver Policy](https://support.microsoft.com/en-us/windows/hardware/drivers/the-windows-driver-policy) (support.microsoft.com)
+- [Artifact Signing and the EV certificate](https://learn.microsoft.com/answers/questions/5866910)
+  (a moderator's answer, not documentation)
+- [SwDeviceCreate](https://learn.microsoft.com/windows/win32/api/swdevice/nf-swdevice-swdevicecreate)
+
+Code and headers:
+
+- WDK 10.0.26100: the ACX 1.1 headers, `portcls.h`, `ks.h`, `ksmedia.h` and
+  `acxstub.lib`
+- [Windows-driver-samples](https://github.com/microsoft/Windows-driver-samples)
+  at commit `bc620750`, read for structure: `audio/Acx/Samples` (AudioCodec
+  and Common) and the packet handling in `audio/sysvad`. No file was copied.
+- [windows-drivers-rs](https://github.com/microsoft/windows-drivers-rs):
+  `wdk-sys` 0.5.2, `wdk-build` 0.6.0 and the issue list

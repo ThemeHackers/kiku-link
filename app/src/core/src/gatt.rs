@@ -11,12 +11,12 @@
 
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, Weak};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
-use bt_host::{BtHost, LeDeviceId, LeGattChar, LeGattService};
+use bt_api::{Host, LeDeviceId, LeGattChar, LeGattService};
 use ipc::{
     ErrorInfo, Event, GattCharacteristic, GattClosed, GattDevice, GattNotification, GattOpened, GattServiceInfo,
     GattValue, Method, Msg, ServerMessage,
@@ -54,7 +54,7 @@ const BASE_UUID_TAIL: [u8; 12] = [0x00, 0x00, 0x10, 0x00, 0x80, 0x00, 0x00, 0x80
 const FIRST_MEMBER_UUID: u16 = 0xFD00;
 
 /// Member services KikuLink uses itself: not passed through either
-const OWN_MEMBER_SERVICES: [u16; 1] = [bt_host::ASHA_SERVICE];
+const OWN_MEMBER_SERVICES: [u16; 1] = [bt_api::asha::UUID_SERVICE_ASHA];
 
 /// How often a notification thread looks whether its session ended
 const NOTIFY_CHECK: Duration = Duration::from_millis(500);
@@ -76,7 +76,7 @@ fn registry<R>(f: impl FnOnce(&mut Registry) -> R) -> R {
     f(g.get_or_insert_with(Registry::default))
 }
 
-/// The core uses a vendor service of a device (Developer > Tools > GAIA)
+/// The core uses a vendor service of a device (Tools > GAIA)
 /// while this lives: gatt.open refuses the service meanwhile
 pub struct Claim {
     device: LeDeviceId,
@@ -118,8 +118,9 @@ type Job = Box<dyn FnOnce() + Send>;
 /// The gatt part of one connection
 pub struct Sessions {
     shared: Arc<Shared>,
-    /// To the worker thread; dropping it ends the thread
-    jobs: std::sync::mpsc::Sender<Job>,
+    /// To the worker thread, started with the first gatt request (most
+    /// clients never send one); dropping it ends the thread
+    jobs: OnceLock<std::sync::mpsc::Sender<Job>>,
 }
 
 struct Shared {
@@ -141,7 +142,7 @@ struct Inner {
 struct Session {
     id: u32,
     device: LeDeviceId,
-    host: Weak<BtHost>,
+    host: Weak<dyn Host>,
     /// The service's characteristics with their UUIDs as the client sees
     /// them
     chars: Vec<(String, LeGattChar)>,
@@ -162,16 +163,22 @@ impl Drop for Session {
 impl Sessions {
     pub fn new(state: Arc<CoreState>, client: String, out: mpsc::UnboundedSender<Queued>) -> Sessions {
         let shared = Arc::new(Shared { state, client, out, inner: Mutex::default(), pending: AtomicUsize::new(0) });
-        let (jobs, rx) = std::sync::mpsc::channel::<Job>();
-        std::thread::Builder::new()
-            .name("ipc-gatt".into())
-            .spawn(move || {
-                for job in rx {
-                    job();
-                }
-            })
-            .ok();
-        Sessions { shared, jobs }
+        Sessions { shared, jobs: OnceLock::new() }
+    }
+
+    fn jobs(&self) -> &std::sync::mpsc::Sender<Job> {
+        self.jobs.get_or_init(|| {
+            let (jobs, rx) = std::sync::mpsc::channel::<Job>();
+            std::thread::Builder::new()
+                .name("ipc-gatt".into())
+                .spawn(move || {
+                    for job in rx {
+                        job();
+                    }
+                })
+                .ok();
+            jobs
+        })
     }
 
     /// The writer sent `q`
@@ -182,6 +189,9 @@ impl Sessions {
     /// Takes a gatt request (false: not one); its answer follows on the
     /// queue, after those of the requests before it
     pub fn request(&self, id: u64, call: &Method) -> bool {
+        if !is_gatt(call) {
+            return false;
+        }
         let started = Instant::now();
         let shared = self.shared.clone();
         let job: Job = match call.clone() {
@@ -240,7 +250,7 @@ impl Sessions {
             }),
             _ => return false,
         };
-        if self.jobs.send(job).is_err() {
+        if self.jobs().send(job).is_err() {
             self.shared.answer(id, "gatt", started, Err(err("gatt.timeout", "ipc.error.gatt_timeout")));
         }
         true
@@ -270,7 +280,7 @@ impl Shared {
         self.inner.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    fn host(&self) -> Result<Arc<BtHost>, ErrorInfo> {
+    fn host(&self) -> Result<Arc<dyn Host>, ErrorInfo> {
         self.state.service.host().ok_or_else(not_connected)
     }
 
@@ -281,7 +291,7 @@ impl Shared {
             .into_iter()
             .filter(|d| offered(d.connected, d.addr.addr, held_by_noise_control))
             .map(|d| GattDevice {
-                address: bt_host::addr_str(&d.addr.addr),
+                address: bt_api::addr_str(&d.addr.addr),
                 name: d.name.clone(),
                 services: host
                     .le_services(d.id)
@@ -295,9 +305,9 @@ impl Shared {
 
     fn open(shared: &Arc<Shared>, address: &str, service: &str) -> Result<GattOpened, ErrorInfo> {
         const METHOD: &str = "gatt.open";
-        let addr = bt_host::parse_addr(address)
+        let addr = bt_api::parse_addr(address)
             .ok_or_else(|| bad_request("gatt.bad_request", METHOD, format!("address \"{address}\"")))?;
-        let uuid = bt_host::parse_uuid(service)
+        let uuid = bt_api::parse_uuid(service)
             .ok_or_else(|| bad_request("gatt.bad_request", METHOD, format!("service \"{service}\"")))?;
         let service = uuid_text(&uuid);
         let refused = |e: ErrorInfo| {
@@ -364,7 +374,7 @@ impl Shared {
         &self,
         session_id: u32,
         characteristic: &str,
-    ) -> Result<(Arc<BtHost>, LeDeviceId, LeGattChar), ErrorInfo> {
+    ) -> Result<(Arc<dyn Host>, LeDeviceId, LeGattChar), ErrorInfo> {
         let g = self.lock();
         let s = g.sessions.get(&session_id).ok_or_else(no_session)?;
         let host = s.host.upgrade().ok_or_else(no_session)?;
@@ -454,7 +464,7 @@ impl Shared {
     fn watch_link(
         shared: &Arc<Shared>,
         session_id: u32,
-        host: Weak<BtHost>,
+        host: Weak<dyn Host>,
         device: LeDeviceId,
         alive: Arc<AtomicBool>,
     ) {
@@ -501,6 +511,20 @@ impl Shared {
     }
 }
 
+/// Asked of every request of every client, before it is copied for the
+/// worker
+fn is_gatt(call: &Method) -> bool {
+    matches!(
+        call,
+        Method::GattDevices
+            | Method::GattOpen { .. }
+            | Method::GattRead { .. }
+            | Method::GattWrite { .. }
+            | Method::GattSubscribe { .. }
+            | Method::GattClose { .. }
+    )
+}
+
 /// Whether gatt.devices lists, and gatt.open opens, the LE device at `addr`:
 /// connected, and not on a link KikuLink's noise control holds (`held`).
 /// That link's control service takes one client, and the link closes when
@@ -518,7 +542,7 @@ fn to_value<T: serde::Serialize>(v: &T) -> Result<Value, ErrorInfo> {
 }
 
 fn find_char(chars: &[(String, LeGattChar)], characteristic: &str) -> Result<LeGattChar, ErrorInfo> {
-    let wanted = bt_host::parse_uuid(characteristic).map(|u| uuid_text(&u));
+    let wanted = bt_api::parse_uuid(characteristic).map(|u| uuid_text(&u));
     chars
         .iter()
         .find(|(uuid, _)| Some(uuid) == wanted.as_ref())
@@ -544,7 +568,7 @@ fn char_uuid(c: &LeGattChar) -> [u8; 16] {
 
 /// "00001100-d102-11e1-9b23-00025b00a5a5"
 fn uuid_text(u: &[u8; 16]) -> String {
-    bt_host::uuid_str(u).to_ascii_lowercase()
+    bt_api::uuid_str(u).to_ascii_lowercase()
 }
 
 /// A service of the Bluetooth SIG (LE Audio, battery, GAP, ...) or a member
@@ -582,7 +606,7 @@ fn no_session() -> ErrorInfo {
 
 /// The ATT error of a read, write or subscription, or no answer
 fn att_error(status: u8) -> ErrorInfo {
-    if status == bt_host::LE_NO_ANSWER {
+    if status == bt_api::LE_NO_ANSWER {
         return err("gatt.timeout", "ipc.error.gatt_timeout");
     }
     ErrorInfo {
@@ -605,12 +629,12 @@ mod tests {
         assert!(reserved(&base_uuid(0xFDF0)));
         // Fast Pair (member UUID) and GAIA (128-bit)
         assert!(!reserved(&base_uuid(0xFE2C)));
-        let gaia = bt_host::parse_uuid("00001100-d102-11e1-9b23-00025b00a5a5").unwrap();
+        let gaia = bt_api::parse_uuid("00001100-d102-11e1-9b23-00025b00a5a5").unwrap();
         assert!(!reserved(&gaia));
         assert_eq!(uuid_text(&gaia), "00001100-d102-11e1-9b23-00025b00a5a5");
         assert_eq!(uuid_text(&base_uuid(0x180F)), "0000180f-0000-1000-8000-00805f9b34fb");
         // The short form of a SIG service is refused too
-        assert!(reserved(&bt_host::parse_uuid("1850").unwrap()));
+        assert!(reserved(&bt_api::parse_uuid("1850").unwrap()));
     }
 
     #[test]
@@ -623,7 +647,7 @@ mod tests {
             end_handle: value_handle + 1,
             properties: 0x18,
         };
-        let gaia_cmd = bt_host::parse_uuid("00001101-d102-11e1-9b23-00025b00a5a5").unwrap();
+        let gaia_cmd = bt_api::parse_uuid("00001101-d102-11e1-9b23-00025b00a5a5").unwrap();
         let chars = vec![
             (uuid_text(&gaia_cmd), chr(0, gaia_cmd, 0x21)),
             (uuid_text(&base_uuid(0x2A19)), chr(0x2A19, [0; 16], 0x31)),

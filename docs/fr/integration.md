@@ -18,7 +18,7 @@ Un outil tiers peut communiquer avec le cœur de KikuLink pour :
 Les outils qui le font sont listés sur la page [Compatible avec](works-with).
 
 {: .warning }
-> Le protocole peut encore changer d'une version à l'autre. La référence est [`app/src/crates/ipc/src/protocol.rs`](https://github.com/ThemeHackers/kiku-link/blob/main/app/src/crates/ipc/src/protocol.rs), avec les types TypeScript qui en sont générés dans [`app/src/crates/ipc/bindings`](https://github.com/ThemeHackers/kiku-link/tree/main/app/src/crates/ipc/bindings). Cette page explique comment les utiliser ; elle ne liste pas tous les champs.
+> Le protocole peut encore changer d'une version à l'autre. La référence est [`crates/platform/ipc/src/protocol.rs`](https://github.com/ThemeHackers/kiku-link/blob/main/crates/platform/ipc/src/protocol.rs), avec les types TypeScript qui en sont générés dans [`crates/platform/ipc/bindings`](https://github.com/ThemeHackers/kiku-link/tree/main/crates/platform/ipc/bindings).
 
 ## Table des matières
 {: .no_toc .text-delta }
@@ -28,7 +28,9 @@ Les outils qui le font sont listés sur la page [Compatible avec](works-with).
 
 ## Connexion {#connecting}
 
-Le cœur (`kikulink-core.exe`) s'exécute dès que KikuLink fonctionne, avec ou sans sa fenêtre. Le cœur écoute sur un canal nommé propre à l'utilisateur sous lequel il s'exécute :
+Le cœur (`kikulink-core.exe`) s'exécute dès que KikuLink fonctionne, avec ou sans sa fenêtre. Sous Windows, le cœur écoute sur un canal nommé propre à l'utilisateur sous lequel il s'exécute. Sous Linux et macOS, le cœur écoute plutôt sur un [socket de domaine Unix](#socket).
+
+Le nom du canal est :
 
 ```
 \\.\pipe\kikulink-<user SID>
@@ -37,12 +39,28 @@ Le cœur (`kikulink-core.exe`) s'exécute dès que KikuLink fonctionne, avec ou 
 - `<user SID>` est la chaîne SID de l'utilisateur connecté (`S-1-5-21-...`), obtenue par exemple avec `whoami /user`.
 - Chaque utilisateur a son propre cœur et son propre canal. La DACL du canal n'admet que cet utilisateur, et les clients distants sont refusés.
 - Le canal est en mode octet.
-- Plusieurs clients peuvent être connectés à la fois (la fenêtre de KikuLink en est un). Chaque client reçoit le même état et les mêmes événements.
+- Plusieurs clients peuvent être connectés à la fois (la fenêtre de KikuLink en est un).
 - Pour savoir si le cœur s'exécute, vérifiez la présence du canal, et non le mutex du cœur. Si le canal n'existe pas, le cœur ne s'exécute pas.
 - Les versions de développement lancées avec `KIKULINK_INSTANCE=<name>` écoutent plutôt sur `\\.\pipe\kikulink-<SID>-<name>`, afin de pouvoir s'exécuter à côté de la version installée.
 
 {: .note }
 Jusqu'à la 2.0.x, le canal s'appelait `\\.\pipe\a2dpwb-<user SID>`. KikuLink sert **les deux** noms, et continue de servir l'ancien pendant au moins 6 mois après la 3.0.0. Un client doit d'abord essayer `kikulink-<user SID>`, puis revenir à l'ancien nom. La version du protocole reste 1.
+
+### Le socket sous Linux et macOS {#socket}
+
+La prise en charge de Linux et macOS est expérimentale, et il n'y a encore ni fenêtre ni icône de zone de notification sous Linux. Démarrez le cœur avec `kikulink-core` et arrêtez-le avec `kikulink-core --quit`. Le cœur écoute sur un socket de domaine Unix de type flux :
+
+| Système | Chemin |
+|:-------|:-----|
+| Linux | `$XDG_RUNTIME_DIR/kikulink/core.sock` |
+| Linux sans `XDG_RUNTIME_DIR` | `<settings folder>/run/core.sock` |
+| macOS | `<settings folder>/run/core.sock` |
+
+- `<settings folder>` est le dossier des paramètres : `~/.config/kikulink` sous Linux (ou `$XDG_CONFIG_HOME/kikulink`) et `~/Library/Application Support/KikuLink` sous macOS. `KIKULINK_CONFIG_DIR` remplace les deux.
+- Les trames, la poignée de main et les requêtes sont les mêmes que sous Windows. Les requêtes portant sur des fonctions propres à Windows renvoient une erreur.
+- Seuls les programmes exécutés par le même utilisateur peuvent se connecter. Le dossier a le mode `0700` et le socket le mode `0600`. Le cœur vérifie aussi l'identifiant utilisateur de chaque client.
+- Pour savoir si le cœur s'exécute, connectez-vous au socket. Après un plantage, le fichier du socket peut subsister : sa seule présence ne signifie donc pas que le cœur s'exécute.
+- Un cœur lancé avec `KIKULINK_INSTANCE=<name>` écoute sur `core-<name>.sock` dans le même dossier.
 
 ### Le canal du service {#the-service-pipe}
 
@@ -91,7 +109,7 @@ Les trames de plus de 4 Mio sont refusées.
    `client` contient le nom et la version de votre choix. Le nom apparaît dans le journal du cœur.
 2. Le cœur répond par `welcome`, ou par `reject` et ferme le canal (mauvaise version du protocole, ou pas de hello) :
    ```json
-   {"type": "welcome", "protocol": 1, "server": "kikulink-core/2.0.2-beta.12", "features": ["rfcomm"]}
+   {"type": "welcome", "protocol": 1, "server": "kikulink-core/3.1.9", "features": ["rfcomm", "media_button", "tool_controls", ...]}
    {"type": "reject", "reason": "protocol 2 not supported (core speaks 1)"}
    ```
 3. Le cœur envoie un `snapshot` avec tout son état, puis des `event`.
@@ -136,7 +154,8 @@ Un client n'a pas besoin de gérer son propre état. Le client garde le dernier 
 | `settings` | `settings` |
 | `update` | `update` |
 | `capture` | `capture` |
-| `v1_running`, `verbose`, `crashes` | le champ du même nom |
+| `hid_check` | `hid_checks` et `hid_rolled_back` |
+| `v1_running`, `verbose`, `crashes`, `hotkeys_failed`, `audio_endpoints`, `outputs`, `outputs_channel`, `sink`, `pc_link`, `gaia`, `rate_test`, `hid_devices`, `hid_candidates`, `hid_passkey`, `hid_health` | le champ du même nom |
 
 - `stream.state` vaut `idle`, `connecting`, `streaming`, `reconnecting` ou `error`.
 - `stream.message` en donne la raison, sous forme de [clé de message](#errors-and-messages).
@@ -155,14 +174,30 @@ Un client n'a pas besoin de gérer son propre état. Le client garde le dernier 
 - `windows_name`, `chip` et `bt_version` peuvent valoir `null`.
 - `chip` n'est connu que pour les adaptateurs Realtek.
 
+### Le catalogue des codecs {#codec-catalogue}
+
+`codec_catalogue` répertorie les codecs du cœur, avec une entrée par carte de codec dans KikuLink. La liste ne change pas tant que le cœur est en cours d'exécution : elle n'a donc pas d'événement. Les cœurs plus anciens n'envoient pas ce champ.
+
+```json
+{"id": "lhdcv5", "codec": "lhdcv5", "name": "LHDC V5", "built_in": true, "developer": false, "auto": true, "qualities": [{"id": "hq", "kbps": "1000", ...}, ...], "abr": true, "rates": [0, 44100, 48000, 96000, 192000], "depths": [0, 16, 24], "options": [{"key": "lhdcv5_low_latency", "kind": "bool"}], ...}
+```
+
+- `id` est la clé de la carte dans `codec_settings` et `codec_order` d'un profil.
+- `codec` est la valeur à utiliser pour le champ `codec` d'un profil. Elle ne diffère de `id` que pour `aptxadll`, le mode faible latence d'aptX Adaptive (`codec` vaut `aptxad` et `quality` vaut `ll` dans le profil).
+- `built_in` vaut `false` pour un codec que cette version compilée ne peut pas diffuser. `developer` signale les codecs qui nécessitent le mode développeur.
+- Dans `rates` et `depths`, `0` signifie Auto.
+- `options` répertorie les réglages propres au codec. Leurs clés figurent dans le profil et dans les entrées de `codec_settings`.
+
 ### Révisions {#revisions}
 
 - Chaque événement d'état porte la révision suivante (`rev` + 1).
 - Un écart signifie qu'un événement a été perdu : envoyez `state.snapshot` pour en obtenir un nouveau.
 - Si un client lit trop lentement, le cœur lui envoie aussi de lui-même un nouveau `snapshot`.
-- Les événements qui ne sont pas des états (`link`, `log`, `receiver`, `rfcomm_data`, `rfcomm_closed`, `media_button`) portent la révision actuelle et ne la font pas avancer.
+- Les événements qui ne sont pas des états (`link`, `log`, `receiver`, `rfcomm_data`, `rfcomm_closed`, `gatt_notification`, `gatt_closed`, `media_button`, `ui_close`) portent la révision actuelle et ne la font pas avancer.
 
 Quand le cœur s'arrête, il envoie l'événement `bye` et ferme le canal.
+
+`ui_close` demande à la fenêtre de KikuLink de se fermer pendant que le cœur continue de s'exécuter en tant que service. Les outils peuvent ignorer cet événement.
 
 ## Requêtes {#requests}
 
@@ -208,6 +243,7 @@ Méthodes destinées aux outils :
 | `diag.subscribe` | `logs` (niveau ou `null`), `link` (bool), `receiver` (bool, facultatif) | `null` ; démarre ou arrête les événements `log` / `link` / `receiver` pour cette connexion |
 | `diag.info` | `{"mask": bool}` (facultatif) | `DiagInfo` (le texte de « Copier le diagnostic ») |
 | `rfcomm.open`, `rfcomm.send`, `rfcomm.close` | voir [Relais RFCOMM](#rfcomm-passthrough) | |
+| `gatt.devices`, `gatt.open`, `gatt.read`, `gatt.write`, `gatt.subscribe`, `gatt.close` | voir [Relais GATT](#gatt-passthrough) | |
 
 {: .note }
 Envoyez `logs` et `link` à chaque `diag.subscribe`. Chaque appel définit les deux valeurs : sans `logs`, les événements de journal sont désactivés.
@@ -222,25 +258,41 @@ La fenêtre de KikuLink utilise ces méthodes. Un outil ne doit les utiliser qu'
 - `settings.set` : remplace **tous** les paramètres. Envoyez les derniers `settings` avec votre modification, jamais un objet partiel.
 - `device.forget` / `device.rename`
 - `adapter.*` :
-  - `adapter.assign_winusb` et `adapter.restore_driver` affichent une invite UAC.
+  - `adapter.assign_winusb`, `adapter.assign`, `adapter.restore_driver` et `adapter.repair` affichent une invite UAC.
   - `adapter.probe` et `adapter.run_script`, les outils de puce du mode développeur, arrêtent la pile Bluetooth.
 - `app.quit`
 
 #### Méthodes réservées à la fenêtre {#window-only-methods}
 
-Ces méthodes servent aux écrans de la fenêtre et peuvent changer sans préavis :
+Toutes les méthodes non mentionnées ci-dessus servent aux écrans de la fenêtre et peuvent changer sans préavis. Par exemple :
 
-- `stream.start_custom`
+- les autres méthodes `stream.*` et `settings.*`
 - les autres méthodes `device.*` (`device.import_windows_pairings` affiche une invite UAC)
-- `audio.apps`, `audio.input_devices`, `audio.mixer` / `audio.mixer_set`
-- les `diag.*` autres que les deux ci-dessus
-- `receiver.*` et `app.*`
+- les autres méthodes `audio.*`, `diag.*` et `app.*`
+- `auracast.*`, `outputs.*`, `measure.*`, `hid.*` et `receiver.*`
 
 La liste complète, avec les paramètres et les résultats, se trouve dans l'enum `Method` de `protocol.rs`.
 
 ## Relais RFCOMM {#rfcomm-passthrough}
 
 Disponible quand `welcome.features` contient `"rfcomm"` (2.0.2-beta.10 et ultérieur). Le relais permet à un outil d'accéder aux services RFCOMM propres du casque (applications de contrôle des fabricants : batterie, contrôle du bruit, EQ) par la liaison déjà établie par KikuLink. Windows lui-même ne voit pas les casques connectés via KikuLink.
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant B as kikulink-core
+    participant H as Casque
+    C->>B: rfcomm.open (address, uuid)
+    B->>H: Ouvrir le canal RFCOMM
+    B-->>C: channel_id, mtu
+    loop Tant que le canal est ouvert
+        C->>B: rfcomm.send (channel_id, data)
+        B->>H: Données, au plus mtu par trame
+        H-->>B: Données
+        B-->>C: rfcomm_data (channel_id, data)
+    end
+    C->>B: rfcomm.close (channel_id)
+```
 
 ### Ouvrir un canal {#opening-a-channel}
 
@@ -251,7 +303,7 @@ Disponible quand `welcome.features` contient `"rfcomm"` (2.0.2-beta.10 et ultér
 - La réponse arrive dans les 20 s, même quand la requête attend derrière d'autres ouvertures : attendez donc au moins 25 s.
 - Erreurs : `rfcomm.not_connected`, `rfcomm.service_not_found`, `rfcomm.service_reserved`, `rfcomm.open_failed`, `rfcomm.busy`.
 - Les services casque et mains libres (`1108`, `1112`, `111E`, `111F`) sont refusés avec `rfcomm.service_reserved`, sous les deux formes d'UUID. KikuLink les utilise pour le micro du casque.
-- Le relais nécessite une connexion Classic (A2DP). Pour un appareil connecté en LE Audio, `rfcomm.open` renvoie toujours `rfcomm.not_connected`.
+- Le relais nécessite une connexion Classic (A2DP). Pour un appareil connecté en LE Audio, `rfcomm.open` renvoie toujours `rfcomm.not_connected`. Pour ces appareils, utilisez le [relais GATT](#gatt-passthrough).
 - Beaucoup de casques n'acceptent qu'un seul client sur leur service de contrôle. Dès qu'un client ouvre un canal vers le casque, KikuLink ferme son propre canal de contrôle. KikuLink rouvre ce canal quand le client se déconnecte du cœur.
 - Tant que le client contrôle le casque, KikuLink affiche les paramètres de contrôle du bruit, d'égaliseur et de multipoint que le casque indique au client. Les utilisateurs ne peuvent pas les modifier dans KikuLink.
 
@@ -280,6 +332,56 @@ Un canal se ferme aussi quand la connexion au canal nommé prend fin, ou avec un
 | `stopped` | La pile Bluetooth s'est arrêtée |
 | `overflow` | Le client a laissé plus de 1 Mio de données reçues non lues |
 
+## Relais GATT {#gatt-passthrough}
+
+Disponible quand `welcome.features` contient `"gatt"`. Le relais GATT joue pour les appareils LE le même rôle que le relais RFCOMM pour les appareils Classic. Il permet à un outil d'accéder aux services GATT propres du casque (par exemple Qualcomm GAIA, `00001100-d102-11e1-9b23-00025b00a5a5`) par la liaison LE déjà établie par KikuLink.
+
+Seuls les services des fabricants sont relayés : les UUID de 128 bits et les UUID de membres `FD00`-`FFFF` (par exemple Fast Pair, `FE2C`). Les services standard du Bluetooth SIG (UUID de 16 bits inférieurs à `FD00`, comme LE Audio, la batterie et les informations sur l'appareil) et le service des appareils auditifs (`FDF0`) sont réservés à KikuLink. `gatt.open` les refuse avec `gatt.service_reserved`. Un service de fabricant est refusé de la même façon tant qu'un outil de KikuLink l'utilise, comme Développeur > Outils > GAIA.
+
+Les UUID acceptent les mêmes formes que dans `rfcomm.open`. Le cœur répond avec des UUID complets de 128 bits en minuscules.
+
+### Trouver l'appareil et ses services {#finding-the-device-and-its-services}
+
+`gatt.devices` → `GattDevice[]` : les appareils LE connectés à KikuLink, chacun sous la forme `{address, name, services}`. `services` répertorie les services que `gatt.open` accepte, chacun avec ses caractéristiques `{uuid, properties}`. `properties` contient une ou plusieurs des valeurs `read`, `write`, `write_without_response`, `notify`, `indicate`.
+
+Des écouteurs connectés en LE Audio forment deux appareils, un par écouteur. Un service de fabricant peut se trouver sur l'un d'eux ou sur les deux.
+
+### Ouvrir une session {#opening-a-session}
+
+`gatt.open {address, service}` → `{session_id, characteristics}`
+
+- `address` doit être un appareil LE connecté à KikuLink (`gatt.devices`). Le cœur ne se connecte et ne s'associe jamais pour cette requête (`gatt.not_connected`).
+- Erreurs : `gatt.not_connected`, `gatt.service_not_found`, `gatt.service_reserved`.
+
+### Lecture, écriture et notifications {#reading-writing-and-notifications}
+
+`characteristic` est l'UUID d'une caractéristique figurant dans les `characteristics` de la session. Chaque requête reçoit sa réponse une fois que l'appareil a répondu. Les requêtes d'une même connexion s'exécutent dans l'ordre.
+
+| Méthode | Paramètres | Résultat |
+|:--|:--|:--|
+| `gatt.read` | `session_id`, `characteristic` | `{data}`, en base64 ; une valeur longue est lue en entier |
+| `gatt.write` | `session_id`, `characteristic`, `data` (base64, au plus 512 octets), `without_response` (bool, facultatif) | `null`. Une Write Request, à laquelle l'appareil répond. Avec `without_response`, une Write Command (au plus la MTU ATT - 3 octets) |
+| `gatt.subscribe` | `session_id`, `characteristic` | `null`. Active les notifications, ou les indications si la caractéristique ne propose que celles-ci |
+| `gatt.close` | `session_id` | `null`. Aucun `gatt_closed` ne suit |
+
+- Les notifications arrivent sous forme d'événements `gatt_notification` `{session_id, characteristic, data}`, uniquement sur la connexion qui a ouvert la session.
+- Erreurs : `gatt.no_session`, `gatt.no_characteristic`, `gatt.failed` (l'erreur ATT de l'appareil, par exemple `0x03`, écriture non autorisée), `gatt.timeout` (pas de réponse à temps : la requête a pu aboutir ou non), `gatt.bad_request`.
+- Les notifications restent activées sur l'appareil après `gatt.close`. Le cœur cesse de les transmettre.
+- Si deux clients ouvrent le même service, tous deux reçoivent toutes ses notifications.
+
+{: .warning }
+Comme avec RFCOMM, la liaison LE transporte aussi l'audio. Envoyez les gros volumes de données lentement.
+
+### Fin d'une session {#end-of-a-session}
+
+Une session prend aussi fin quand la connexion au canal nommé se termine, ou avec un événement `gatt_closed` `{session_id, reason}` :
+
+| `reason` | Signification |
+|:--|:--|
+| `disconnected` | La liaison LE avec l'appareil est tombée |
+| `stopped` | La pile Bluetooth s'est arrêtée |
+| `overflow` | Le client a laissé plus de 1 Mio de notifications non lues |
+
 ## Boutons du casque {#headphone-buttons}
 
 Disponible quand `welcome.features` contient `"media_button"`. Chaque fois qu'un bouton du casque est enfoncé ou relâché, tous les clients reçoivent un événement `media_button`. Aucun abonnement n'est nécessaire.
@@ -301,8 +403,7 @@ Disponible quand `welcome.features` contient `"media_button"`. Chaque fois qu'un
 
 Disponibles quand `welcome.features` contient `"tool_controls"`. Chaque méthode modifie un seul réglage : un outil n'a donc jamais besoin d'envoyer un profil complet.
 
-{: .warning }
-**Expérimental jusqu'à KikuLink 3.1.** Les noms des méthodes et leurs paramètres peuvent encore changer selon les retours. Une modification incompatible remplace `"tool_controls"` par un nouveau nom de fonctionnalité : un outil peut ainsi savoir quelle version le cœur prend en charge.
+Une modification incompatible de ces méthodes remplace `"tool_controls"` par un nouveau nom de fonctionnalité : un outil peut ainsi savoir quelle version le cœur prend en charge.
 
 ### Pour toutes les commandes rapides {#for-every-quick-control}
 
@@ -338,8 +439,7 @@ Disponibles quand `welcome.features` contient `"tool_controls"`. Chaque méthode
 - **Nouveaux champs.** Le cœur ajoute au fil du temps des champs à l'état et aux événements.
   - Ignorez les champs que vous ne connaissez pas ; ne rejetez pas un message à cause d'eux.
   - De nouveaux types d'événement s'ajoutent de la même façon : ignorez un événement dont vous ne connaissez pas le `kind`.
-- **Noms du canal et du mutex** (upstream #193) :
-  - Le canal est `\\.\pipe\kikulink-<SID>`. Essayez d'abord `kikulink-<SID>`, puis revenez à `a2dpwb-<SID>`.
+- **Changement de nom en 3.0.0** ([#193](https://github.com/ThemeHackers/kiku-link/issues/193)) :
   - Le cœur continue d'écouter aussi sur `\\.\pipe\a2dpwb-<SID>`, avec le même protocole, pendant au moins 6 mois après la 3.0.0. La suppression sera d'abord annoncée dans les notes de version.
   - Le mutex du cœur est `Local\KikuLink_Core`. Le cœur détient aussi `Local\A2DPWB_v2_Core` pendant la même période, et les deux suppressions seront annoncées ensemble.
 
@@ -385,4 +485,21 @@ while True:
         break
 ```
 
-Pour essayer un outil sans toucher au KikuLink installé, lancez une version de développement avec `KIKULINK_INSTANCE` et `KIKULINK_CONFIG_DIR` définis (voir [Compilation](building)) et connectez-vous à son canal.
+Sous Linux et macOS, connectez-vous au socket au lieu d'ouvrir le canal. Le reste de l'exemple ne change pas :
+
+```python
+import os, socket, sys
+
+runtime = os.environ.get("XDG_RUNTIME_DIR", "")
+if sys.platform == "darwin":
+    path = os.path.expanduser("~/Library/Application Support/KikuLink/run/core.sock")
+elif os.path.isabs(runtime):
+    path = os.path.join(runtime, "kikulink", "core.sock")
+else:
+    path = os.path.expanduser("~/.config/kikulink/run/core.sock")
+sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+sock.connect(path)
+pipe = sock.makefile("rwb", buffering=0)
+```
+
+Pour essayer un outil sans toucher au KikuLink installé, lancez une version de développement avec `KIKULINK_INSTANCE` et `KIKULINK_CONFIG_DIR` définis (voir [Compilation](building)) et connectez-vous à son canal ou à son socket.

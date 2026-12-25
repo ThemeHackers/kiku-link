@@ -96,7 +96,7 @@ pub fn in_force_of(key: &str, cx: &App) -> Crossfeed {
         .unwrap_or(Crossfeed::Off)
 }
 
-/// The device's crossfeed in a dialog (Developer > TWS's signal chain)
+/// The device's crossfeed in a dialog (Tools > TWS's signal chain)
 pub fn open_dialog(key: String, window: &mut Window, cx: &mut App) {
     dialog::ask(
         dialog::Question::new(t("ui.dev.crossfeed")),

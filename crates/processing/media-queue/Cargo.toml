@@ -1,0 +1,16 @@
+[package]
+name = "media-queue"
+description = "What carries encoded audio from the encode threads into the Bluetooth stack and its feedback back: media packet ring, LE Audio SDU queues, link statistics"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+# le.rs, iso.rs: the LE Audio SDU jitter buffer and the microphone's preset
+le-stream.workspace = true
+tracing.workspace = true
+rtrb.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,34 @@
+[package]
+name = "pipeline"
+description = "The audio path between capture and Bluetooth: PCM ring, format conversion, downmix, encoding, media payloads, ABR"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+default = ["le-game-codec"]
+# Game Mode (vendor codec, experimental): the le-game-codec crate's encoder
+# (on by default; offered only while its Developer setting is on)
+le-game-codec = ["dep:le-game-codec"]
+
+[dependencies]
+media-queue.workspace = true
+codec = { workspace = true, features = ["lc3"] }
+# LE Audio: the stream plan and the SDU queue
+le-stream.workspace = true
+le-game-codec = { workspace = true, optional = true }
+dsp.workspace = true
+# What an output plays of the sound (the output mapping)
+chain-api.workspace = true
+speaker-layout.workspace = true
+# The matrix mixer
+spatial-matrix.workspace = true
+tracing.workspace = true
+rtrb.workspace = true
+
+[dev-dependencies]
+proptest = "1"
+
+[lints]
+workspace = true

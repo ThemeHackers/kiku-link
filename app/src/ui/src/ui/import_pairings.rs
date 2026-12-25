@@ -52,7 +52,8 @@ impl ImportPairings {
 
     /// Asks for the list again when the adapter changed, or `always`
     fn refetch(&mut self, always: bool, cx: &mut Context<Self>) {
-        let adapter = self.core.read(cx).snap().and_then(winusb_adapter);
+        let offered = crate::host::offers(cx).adapter_drivers;
+        let adapter = self.core.read(cx).snap().filter(|_| offered).and_then(winusb_adapter);
         if adapter == self.asked && !always {
             return;
         }

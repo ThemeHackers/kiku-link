@@ -23,7 +23,7 @@ repository. The Rust crates are pinned in `Cargo.lock`.
 | libopenaptx | 0.2.0 (tag `0.2.0`, commit `2459ed4`) | LGPL-2.1-or-later | Aurelien Jacobs, Pali Rohár | aptX / aptX HD / aptX LL audio encoding, and decoding for the A2DP sink tool (developer mode; also in `kikulink_decode`, §14) | `kikulink-core.exe` |
 | fdk-aac | `v3.0.0` (commit `a68a51a`) | FDK-AAC | Fraunhofer-Gesellschaft | AAC-LC audio encoding, and decoding for the A2DP sink tool (developer mode; also in `kikulink_decode`, §14) | `kikulink-core.exe` |
 | BTstack | `v1.8.3-39-g9edb5d82e` (master, commit `9edb5d82e`) | LicenseRef-BTstack (BSD-3-Clause-style **with a non-commercial clause**) | BlueKitchen GmbH; Matthias Ringwald | User-mode Bluetooth stack | `kikulink-core.exe` |
-| Bluedroid SBC encoder, ported to Rust | ported from BTstack `9edb5d82e` (`3rd-party/bluedroid/encoder/`) | Apache-2.0 | Broadcom Corporation | SBC audio encoding (`app/src/crates/codec/src/sbc/`) | `kikulink-core.exe` |
+| Bluedroid SBC encoder, ported to Rust | ported from BTstack `9edb5d82e` (`3rd-party/bluedroid/encoder/`) | Apache-2.0 | Broadcom Corporation | SBC audio encoding (`crates/codecs/codec-sbc/src/`, `crates/codecs/a2dp-caps/src/sbc.rs`) | `kikulink-core.exe` |
 | Bluedroid SBC encoder and decoder (C, bundled in BTstack) | as in BTstack `9edb5d82e` (`3rd-party/bluedroid/`) | Apache-2.0 | Broadcom Corporation; The Android Open Source Project; Open Interface North America, Inc. | mSBC voice codec of the headset microphone, §5 | `kikulink-core.exe` |
 | rijndael (bundled in BTstack) | as in BTstack `9edb5d82e` (`3rd-party/rijndael/`) | Public domain | Philip J. Erdelsky | AES (used by BTstack) | `kikulink-core.exe` |
 | tinydir (bundled in BTstack) | as in BTstack `9edb5d82e` (`3rd-party/tinydir/`) | BSD-2-Clause | tinydir authors | Directory listing in BTstack's Broadcom chipset driver | `kikulink-core.exe` |
@@ -33,13 +33,13 @@ repository. The Rust crates are pinned in `Cargo.lock`.
 | libopus | 1.6.1 (tag `v1.6.1`, commit `22244de`) | BSD-3-Clause | Xiph.Org, Skype Limited, Octasic, Jean-Marc Valin, Timothy B. Terriberry, CSIRO, Gregory Maxwell, Mark Borgerding, Erik de Castro Lopo, Mozilla, Amazon | Opus audio encoding, and decoding for the A2DP sink tool (developer mode; also in `kikulink_decode`, §14), §16 | `kikulink-core.exe` |
 | SSC encoder (samsung-ssc-encoder) | commit `94f1896` | BSD-3-Clause | William Ho; Xiph.Org, Skype Limited, Octasic, Jean-Marc Valin, Timothy B. Terriberry, CSIRO, Gregory Maxwell, Mark Borgerding, Erik de Castro Lopo (parts from libopus 1.1) | SSC (Samsung Scalable / Seamless Codec) audio encoding, developer mode only, and decoding for the A2DP sink tool (developer mode; also in `kikulink_decode`, §14), §24 | `kikulink-core.exe` |
 | aptx-adaptive (AKS-Logic/aptx-adaptive-linux, vendored) | upstream commit `25099004b2d3` (2026-10-22), crate 0.1.0 | MIT | Prateek Mittal (AKS-Logic) | aptX Adaptive encoding (experimental), §19 | `kikulink-core.exe` |
-| HFreebuds (protocol description, packet cutting and test vectors) | commit `dab1f7e` | MIT | N2K02 | Huawei earbuds' sound quality and low latency modes (`app/src/crates/core/src/vendor/huawei.rs`), §20 | `kikulink-core.exe` |
-| LHDC-Switch (protocol use, packet cutting and test vector) | commit `b33a758` | MIT | LHDC Switch contributors | OPPO earbuds' Hi-Res mode (`app/src/crates/core/src/vendor/oppo.rs`), §21 | `kikulink-core.exe` |
-| QCY devices (protocol description and packet cutting) | `docs/protocol.md` + `docs/service.md` as read in December 2026 | WTFPL | hui1601 (Quicky) | iSUPER earbuds' own protocol (`app/src/crates/core/src/vendor/isuper.rs`), §28 | `kikulink-core.exe` |
-| vivo-tws (protocol description and packet cutting) | commit `1394938` | MIT | ex1side | vivo earbuds' game mode (`app/src/crates/core/src/vendor/vivo.rs`), §25 | `kikulink-core.exe` |
-| SonyHeadphonesClient (protocol description) | branch `v1-compat` (December 2026) | MIT | mos9527, Amr Satrio and other contributors | Sony headphones' connection mode (`app/src/crates/core/src/vendor/sony.rs`), §26 | `kikulink-core.exe` |
-| nada and nadamas (protocol descriptions) | as read in December 2026 | MIT | chukfinley (nada); SoaOaoS and ezvk (nadamas) | Nothing earbuds' hi-res codec setting (`app/src/crates/core/src/vendor/nothing.rs`), §27 | `kikulink-core.exe` |
-| SpanDSP G.722 encoder, ported to Rust | `g722_encode.c` 1.14 (2006) | Public domain | Steve Underwood; CMU (Chengxiang Lu, Alex Hauptmann) | G.722 encoding for ASHA hearing aids (proof of concept, `app/src/crates/codec/src/g722.rs`), §23 | `kikulink-core.exe` |
+| HFreebuds (protocol description, packet cutting and test vectors) | commit `dab1f7e` | MIT | N2K02 | Huawei earbuds' sound quality and low latency modes (`crates/profiles/vendor-control/src/huawei.rs`), §20 | `kikulink-core.exe` |
+| LHDC-Switch (protocol use, packet cutting and test vector) | commit `b33a758` | MIT | LHDC Switch contributors | OPPO earbuds' Hi-Res mode (`crates/profiles/vendor-control/src/oppo.rs`), §21 | `kikulink-core.exe` |
+| QCY devices (protocol description and packet cutting) | `docs/protocol.md` + `docs/service.md` as read in December 2026 | WTFPL | hui1601 (Quicky) | iSUPER earbuds' own protocol (`crates/profiles/vendor-control/src/isuper.rs`), §28 | `kikulink-core.exe` |
+| vivo-tws (protocol description and packet cutting) | commit `1394938` | MIT | ex1side | vivo earbuds' game mode (`crates/profiles/vendor-control/src/vivo.rs`), §25 | `kikulink-core.exe` |
+| SonyHeadphonesClient (protocol description) | branch `v1-compat` (December 2026) | MIT | mos9527, Amr Satrio and other contributors | Sony headphones' connection mode (`crates/profiles/vendor-control/src/sony.rs`), §26 | `kikulink-core.exe` |
+| nada and nadamas (protocol descriptions) | as read in December 2026 | MIT | chukfinley (nada); SoaOaoS and ezvk (nadamas) | Nothing earbuds' hi-res codec setting (`crates/profiles/vendor-control/src/nothing.rs`), §27 | `kikulink-core.exe` |
+| SpanDSP G.722 encoder, ported to Rust | `g722_encode.c` 1.14 (2006) | Public domain | Steve Underwood; CMU (Chengxiang Lu, Alex Hauptmann) | G.722 encoding for ASHA hearing aids (proof of concept, `crates/codecs/codec-g722/src/lib.rs`), §23 | `kikulink-core.exe` |
 | Rust crates (GPUI, tokio, serde, windows, nusb, wasapi, tray-icon, ...) | `Cargo.lock` | Apache-2.0, MIT and other permissive licenses; MPL-2.0 for one (§9) | their authors | Everything written in Rust that is not KikuLink's own | all four programs |
 | Fluent UI System Icons | as copied into `app/src/ui/src/ui/icons.rs` | MIT | Microsoft Corporation | Icons of the window | `kikulink.exe` |
 | Lucide icons (bundled in the `gpui-kit-assets` crate) | Lucide 1.43.0, as in `gpui-kit-assets` 0.11.0 | ISC; the icons derived from Feather also MIT | Lucide Icons and Contributors; Cole Bemis (Feather) | Icons of the window's standard controls (§10) | `kikulink.exe` |
@@ -77,16 +77,24 @@ The installer (`KikuLink-<version>-win64-setup.exe`) installs, and the portable 
 | `licenses/third-party/lhdcv5-enc-LICENSE.txt` | LHDC V5 encoder license (Apache-2.0 text, `extern/lhdcv5-enc/LICENSE`); its KISS FFT notice is in §8 of this document |
 | `licenses/third-party/opus-COPYING.txt` | libopus license (BSD-3-Clause, `extern/opus/COPYING`) |
 | `licenses/third-party/ssc-enc-LICENSE.txt` | SSC encoder license (BSD-3-Clause, with the notice of its parts from libopus 1.1; `extern/ssc-enc/LICENSE`) |
-| `licenses/third-party/aptx-adaptive-LICENSE.txt` | aptX Adaptive encoder MIT license (`app/src/crates/aptx-adaptive/LICENSE`) |
+| `licenses/third-party/aptx-adaptive-LICENSE.txt` | aptX Adaptive encoder MIT license (`crates/codecs/aptx-adaptive/LICENSE`) |
 | `licenses/third-party/fluentui-system-icons.txt` | Fluent UI System Icons MIT license (`app/src/ui/LICENSES/fluentui-system-icons.txt`) |
 | `licenses/third-party/lucide-LICENSE.txt` | Lucide ISC license, with the MIT license of the icons derived from Feather (`LICENSE-LUCIDE` of the `gpui-kit-assets` crate) |
 | `licenses/third-party/rust-crates.txt` | The license texts of all Rust crates in the programs, each followed by the crates it covers (generated by `cargo-about` from `Cargo.lock`) |
+
+The macOS app (`BlueCaster.app`, made by `packaging/macos/build-bundle.sh`) contains
+`bluecaster` and `bluecaster-core`. Its `licenses` folder is in `Contents/Resources`, and
+its `rust-crates.txt` lists the crates of the macOS build. The app does not contain the
+BTstack Bluetooth stack, rijndael, tinydir or micro-ecc: on macOS, BlueCaster uses its own
+Bluetooth stack. The headset microphone's voice codecs still include three BTstack files
+(`btstack_sbc_bluedroid.c`, `btstack_sbc_plc.c` and `btstack_cvsd_plc.c`), so BTstack's
+non-commercial condition still applies and `BTstack-LICENSE.txt` is included.
 
 The tinydir (§7) and KISS FFT (§8) notices have no file of their own; their
 license texts are reproduced in this document.
 
 The installer itself is built with Inno Setup (`installer/KikuLink.iss`,
-Inno Setup License, permissive). Its uninstaller removes the files above.
+Inno Setup License, permissive). Its uninstaller removes the installed files.
 
 Not distributed:
 
@@ -96,7 +104,7 @@ Not distributed:
   user downloads the files: through the download page KikuLink links to, or
   with **Download Firmware**, where the user's PC fetches them from
   kernel.org at a pinned linux-firmware commit after the user confirms
-  (`app/src/crates/core/src/firmware.rs`). See
+  (`crates/app/core/src/firmware.rs`). See
   [linux-firmware WHENCE](https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/tree/WHENCE).
 - **Zadig** — not bundled; the documentation only links to <https://zadig.akeo.ie/>.
   KikuLink assigns WinUSB with Windows' own SetupAPI and inbox `winusb.inf`, not
@@ -240,16 +248,17 @@ the NOTICE, or from the patent owners) is the user's responsibility.
 - **Source**: <https://github.com/bluekitchen/btstack>
 - **Version**: `v1.8.3-39-g9edb5d82e` (master, commit `9edb5d82e`)
 - **Path in project**: `extern/btstack/` (git submodule), built unmodified by
-  `app/src/crates/btstack-sys/build.rs`: `src/` (without the audio, LC3, HID,
+  `crates/stack/btstack-sys/build.rs`: `src/` (without the audio, LC3, HID,
   SLIP and UART transport files), the classic profiles A2DP / AVDTP / AVRCP / SDP
   from `src/classic/`, the LE part `src/ble/` (SM, ATT / GATT client and server,
   LE device database; for the experimental LE Audio support), the Windows run
   loop and TLV store (`platform/windows/btstack_tlv_windows.c`), the Realtek
   and Broadcom chipset drivers, and `3rd-party/rijndael` (§6),
-  `3rd-party/tinydir` (§7) and `3rd-party/micro-ecc` (§18); for the headset
-  microphone also the voice codec glue of `src/classic/` (`btstack_sbc_bluedroid.c`,
-  `btstack_sbc_plc.c`, `btstack_cvsd_plc.c`) and the Bluedroid SBC encoder and
-  decoder in `3rd-party/bluedroid` (§5).
+  `3rd-party/tinydir` (§7) and `3rd-party/micro-ecc` (§18). For the headset
+  microphone, `crates/codecs/sbc-voice-sys/build.rs` builds the voice codec glue of
+  `src/classic/` (`btstack_sbc_bluedroid.c`, `btstack_sbc_plc.c`,
+  `btstack_cvsd_plc.c`) and the Bluedroid SBC encoder and decoder in
+  `3rd-party/bluedroid` (§5), also unmodified.
   `btstack_config.h` and the C glue `csrc/shim.c` in that crate are KikuLink's own.
   BTstack's HCI transport is KikuLink's own Rust crate `hci-transport` (USB through
   `nusb`); BTstack's `hci_transport_h2_winusb.c` is not used
@@ -294,7 +303,7 @@ a commercial BTstack license from BlueKitchen GmbH.
 
 - **Source**: `extern/btstack/3rd-party/bluedroid/encoder/` (originally from AOSP
   Bluedroid), as contained in BTstack commit `9edb5d82e`
-- **Path in project**: `app/src/crates/codec/src/sbc/` — the fixed-point encoder
+- **Path in project**: `crates/codecs/codec-sbc/src/`, `crates/codecs/a2dp-caps/src/sbc.rs` — the fixed-point encoder
   translated from C to Rust. Each ported file carries the Broadcom copyright and
   the Apache-2.0 notice and states that it was ported
 - **License**: Apache License 2.0 (per the C file headers)
@@ -307,10 +316,10 @@ the BTstack license does not apply to it. The original C encoder
 (`3rd-party/bluedroid/encoder/srce/`) and the Bluedroid SBC **decoder**
 (`3rd-party/bluedroid/decoder/srce/`; Apache-2.0; Copyright (C) 2014 The
 Android Open Source Project and Copyright 2002-2007 Open Interface North
-America, Inc.) are compiled unmodified into `btstack-sys` as the mSBC voice
+America, Inc.) are compiled unmodified into `sbc-voice-sys` as the mSBC voice
 codec of the headset microphone (with BTstack's glue `btstack_sbc_bluedroid.c`
 and its packet loss concealment, §4), so they are in `kikulink-core.exe`.
-The test that compares the Rust port bit for bit (`btstack-sys` feature
+The test that compares the Rust port bit for bit (`sbc-voice-sys` feature
 `sbc-reference`) uses the same C encoder. `kikulink_decode` (§14) also uses the
 decoder. No NOTICE file is present in `3rd-party/bluedroid/`.
 
@@ -472,11 +481,11 @@ interoperability feature.
 ## 9. Rust Crates
 
 - **Where**: all three programs. The crates and their exact versions are in
-  `Cargo.lock`; KikuLink's own crates (`app/src/crates/*`, `app/src/core`,
+  `Cargo.lock`; KikuLink's own crates (`crates/*/*`, `app/src/core`,
   `app/src/ui`, `app/src/driver`) are `Apache-2.0 OR MIT` (§13),
-  except the vendored `app/src/crates/aptx-adaptive` (§19),
-  `app/src/crates/nusb`, `app/src/crates/gpui-pre-windows` and
-  `app/src/crates/accesskit-windows` (below)
+  except the vendored `crates/codecs/aptx-adaptive` (§19),
+  `crates/vendored/nusb`, `crates/vendored/gpui-pre-windows` and
+  `crates/vendored/accesskit-windows` (below)
 - **License texts**: `licenses/third-party/rust-crates.txt`, generated for each release by
   [cargo-about](https://github.com/EmbarkStudios/cargo-about)
   (`installer/build-release.ps1` with `about.toml` and `installer/about.hbs`):
@@ -495,19 +504,19 @@ tray-icon and muda (the tray), tokio, serde and serde_json, tracing, the
 `windows` crates (Microsoft's Win32 bindings), `nusb` (USB), `wasapi` (audio
 capture), rtrb (lock-free rings), ureq and rustls (the update check), reqwest
 and minisign-verify (in-app updates), semver, ts-rs. `nusb` 0.2.8 (Apache-2.0 OR MIT, Kevin Mehall) is built from a vendored copy,
-`app/src/crates/nusb`, with one added accessor (the WinUSB interface handle, for the
-isochronous SCO pipes); `app/src/crates/nusb/SOURCE.txt` says what was changed, and its
+`crates/vendored/nusb`, with one added accessor (the WinUSB interface handle, for the
+isochronous SCO pipes); `crates/vendored/nusb/SOURCE.txt` says what was changed, and its
 license files are unchanged. GPUI's Windows backend, `gpui-pre-windows` 0.3.14
 (Apache-2.0, Zed Industries), is also built from a vendored copy,
-`app/src/crates/gpui-pre-windows`, with one change (the drawing area matches the
+`crates/vendored/gpui-pre-windows`, with one change (the drawing area matches the
 window's size after a restore from the taskbar);
-`app/src/crates/gpui-pre-windows/SOURCE.txt` says what was changed, and the crate's
+`crates/vendored/gpui-pre-windows/SOURCE.txt` says what was changed, and the crate's
 license file is unchanged. AccessKit's Windows adapter, `accesskit_windows` 0.34.0
 (MIT OR Apache-2.0, the AccessKit contributors, with parts derived from Chromium
 under a BSD-3-Clause license), is built from a vendored copy,
-`app/src/crates/accesskit-windows`, with one change (a panic in a UI Automation
+`crates/vendored/accesskit-windows`, with one change (a panic in a UI Automation
 request fails that request instead of ending the window's process);
-`app/src/crates/accesskit-windows/SOURCE.txt` says what was changed, and the
+`crates/vendored/accesskit-windows/SOURCE.txt` says what was changed, and the
 license files beside it (`LICENSE-APACHE`, `LICENSE-MIT`, `LICENSE.chromium`)
 are the AccessKit repository's, unchanged. Crates under other licenses:
 
@@ -620,7 +629,7 @@ The KikuLink project code itself (excluding third-party libraries) is licensed
 under **either the Apache License 2.0 or the MIT License, at your option**
 (SPDX `Apache-2.0 OR MIT`). See [`LICENSE`](LICENSE),
 [`LICENSE-APACHE`](LICENSE-APACHE) and [`LICENSE-MIT`](LICENSE-MIT) in the
-project root. The Rust SBC encoder in `app/src/crates/codec/src/sbc/` is a port
+project root. The Rust SBC encoder in `crates/codecs/codec-sbc/src/` (and `crates/codecs/a2dp-caps/src/sbc.rs`) is a port
 of Apache-2.0 code and carries its notices (§5).
 
 Versions up to and including v1.0.18-beta.2 were released under the MIT
@@ -855,7 +864,7 @@ Bluetooth product is covered by Bluetooth qualification (§12).
 - **SPDX**: `BSD-2-Clause`
 - **Usage**: P-256 key generation and Diffie-Hellman for LE Secure
   Connections pairing (BTstack `ENABLE_MICRO_ECC_P256`), compiled unmodified by
-  `app/src/crates/btstack-sys/build.rs` into `kikulink-core.exe`; used only by
+  `crates/stack/btstack-sys/build.rs` into `kikulink-core.exe`; used only by
   the experimental LE Audio support
 
 ### Obligations
@@ -869,7 +878,7 @@ Bluetooth product is covered by Bluetooth qualification (§12).
 
 - **Source**: <https://github.com/AKS-Logic/aptx-adaptive-linux>
 - **Version**: upstream commit `25099004b2d3` (2026-10-22); crate version 0.1.0
-- **Path in project**: `app/src/crates/aptx-adaptive/` (vendored copy of the
+- **Path in project**: `crates/codecs/aptx-adaptive/` (vendored copy of the
   upstream Rust encoder, with upstream's `LICENSE` and `LEGAL.md`)
 - **License**: MIT (`LICENSE`, shipped as `licenses/third-party/aptx-adaptive-LICENSE.txt`)
 - **Copyright**: Copyright (c) 2026 Prateek Mittal (AKS-Logic)
@@ -923,7 +932,7 @@ says, users are responsible for whether its use is lawful where they are.
 
 - **Source**: <https://github.com/N2K02/HFreebuds>
 - **Version**: commit `dab1f7e`
-- **Path in project**: `app/src/crates/core/src/vendor/huawei.rs`: `Packets` is HFreebuds'
+- **Path in project**: `crates/profiles/vendor-control/src/huawei.rs`: `Packets` is HFreebuds'
   `FrameReader` ported to Rust, the rest is written in Rust from its description of the
   protocol; the test vectors are those of its `ProtocolTest`. `QUALITY_READ_CAPTURED` is
   the request the earbuds' official app sends, as HuaweiPods recorded it: a fixed message
@@ -957,7 +966,7 @@ SOFTWARE.
 
 - **Source**: <https://github.com/lldvm/LHDC-Switch>
 - **Version**: commit `b33a758`, `src/EarbudControl.cpp`
-- **Path in project**: `app/src/crates/core/src/vendor/oppo.rs`: `Packets` follows its
+- **Path in project**: `crates/profiles/vendor-control/src/oppo.rs`: `Packets` follows its
   `Framer`, the rest is written in Rust from how it uses the protocol (services, commands,
   feature and capability numbers, product IDs); `AA0700000001010000` is its self test's
   packet. Only that MIT-licensed file was used, none of the GPL projects it names as
@@ -1013,7 +1022,7 @@ where the original has one, and `src/bt_hci_iso.c` states what was changed
 ## 23. SpanDSP G.722 encoder (ported to Rust)
 
 - **Source**: `g722_encode.c` of SpanDSP (revision 1.14, 2006), ported to Rust in
-  `app/src/crates/codec/src/g722.rs`. `tools/emu/g722.py` is a decoder written
+  `crates/codecs/codec-g722/src/lib.rs`. `tools/emu/g722.py` is a decoder written
   after the same code, for the emulator checks only.
 - **License**: Public domain. The file's header says: "I place my own
   contributions to this code in the public domain for the benefit of all
@@ -1041,7 +1050,7 @@ No obligations. The authors are named here and in the source file.
   Maxwell, Mark Borgerding, Erik de Castro Lopo
 - **SPDX**: `BSD-3-Clause`
 - **Usage**: SSC (Samsung Scalable Codec / Samsung Seamless Codec) audio
-  encoding, offered in developer mode only. The crate `ssc-sys` compiles the
+  encoding. The crate `ssc-sys` compiles the
   9 C sources in `src/` unmodified and links them statically into
   `kikulink-core.exe`. `kikulink_decode` links the decoder copy in
   `tests/decoder` (§14).
@@ -1163,7 +1172,7 @@ is an interoperability feature.
 - **Source**: <https://github.com/ex1side/vivo-tws>
 - **Version**: commit `1394938`, `docs/superpowers/specs/2026-12-07-vivo-tws-design.md`
   and `crates/proto/src/frame.rs`
-- **Path in project**: `app/src/crates/core/src/vendor/vivo.rs`: `Packets` follows its
+- **Path in project**: `crates/profiles/vendor-control/src/vivo.rs`: `Packets` follows its
   `Decoder`; the service, channels, handshake, time answer and game mode commands come
   from its protocol description. The rest is written in Rust for BlueCaster
 - **License**: MIT
@@ -1195,7 +1204,7 @@ SOFTWARE.
 
 - **Source**: <https://github.com/mos9527/SonyHeadphonesClient>
 - **Version**: branch `v1-compat` (December 2026), its `libmdr` protocol description
-- **Path in project**: `app/src/crates/core/src/vendor/sony.rs`: the control services, the
+- **Path in project**: `crates/profiles/vendor-control/src/sony.rs`: the control services, the
   frame layout, escaping, checksum and acknowledgement rules, the two protocol generations,
   the function list and the connection mode and alert commands come from its protocol
   description. The code is written in Rust for BlueCaster
@@ -1229,7 +1238,7 @@ SOFTWARE.
 - **Source**: <https://github.com/chukfinley/nada> (its `docs/PROTOCOL.md`) and
   <https://github.com/ezvk/nadamas>
 - **Version**: as read in December 2026
-- **Path in project**: `app/src/crates/core/src/vendor/nothing.rs`: the control service, the
+- **Path in project**: `crates/profiles/vendor-control/src/nothing.rs`: the control service, the
   frame layout and CRC, the commands for the protocol version, session start, model code and
   hi-res codec setting, the setting's values, and that every frame must carry the CRC come from
   their protocol descriptions. The code is written in Rust for BlueCaster

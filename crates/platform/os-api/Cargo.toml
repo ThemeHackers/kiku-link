@@ -1,0 +1,18 @@
+[package]
+name = "os-api"
+description = "What the core takes from Windows, as one trait per role (secret files, USB adapters, Bluetooth radios, Wi-Fi, power, the system, this process, input, names) and their data types"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+# A stand-in for tests (fake.rs): dev-dependencies only
+fake = []
+
+[dependencies]
+# adapters.rs: USB devices and their drivers, as data
+driver-info.workspace = true
+
+[lints]
+workspace = true

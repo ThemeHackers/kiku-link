@@ -1,0 +1,24 @@
+[package]
+name = "bt-stack"
+description = "Runs KikuLink's own Bluetooth host stack (bt-engine) on a thread of its own: the transport, the capture, the timers and the media queue"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+bt-engine.workspace = true
+bt-proto.workspace = true
+# The transport, handed over at the start (TransportSource), and the capture
+bt-hci.workspace = true
+# The chip loaders, which run before the controller is set up
+bt-chips.workspace = true
+# What the encode threads hand over
+media-queue.workspace = true
+# Keys of LE devices
+getrandom.workspace = true
+tracing.workspace = true
+rtrb.workspace = true
+
+[lints]
+workspace = true

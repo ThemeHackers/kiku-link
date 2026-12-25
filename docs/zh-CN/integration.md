@@ -18,7 +18,7 @@ nav_order: 2.7
 实现了这些功能的工具列在[配合使用的工具](works-with)页面上。
 
 {: .warning }
-> 协议在不同版本之间仍可能变化。一切以 [`app/src/crates/ipc/src/protocol.rs`](https://github.com/ThemeHackers/kiku-link/blob/main/app/src/crates/ipc/src/protocol.rs) 以及由它生成、位于 [`app/src/crates/ipc/bindings`](https://github.com/ThemeHackers/kiku-link/tree/main/app/src/crates/ipc/bindings) 的 TypeScript 类型为准。本页说明如何使用它们，不会列出每个字段。
+> 协议在不同版本之间仍可能变化。一切以 [`crates/platform/ipc/src/protocol.rs`](https://github.com/ThemeHackers/kiku-link/blob/main/crates/platform/ipc/src/protocol.rs) 以及由它生成、位于 [`crates/platform/ipc/bindings`](https://github.com/ThemeHackers/kiku-link/tree/main/crates/platform/ipc/bindings) 的 TypeScript 类型为准。
 
 ## 目录
 {: .no_toc .text-delta }
@@ -28,7 +28,9 @@ nav_order: 2.7
 
 ## 连接 {#connecting}
 
-只要 KikuLink 在运行，核心（`kikulink-core.exe`）就在运行，无论窗口是否打开。核心在当前用户专属的命名管道上监听：
+只要 KikuLink 在运行，核心（`kikulink-core.exe`）就在运行，无论窗口是否打开。在 Windows 上，核心在运行它的用户专属的命名管道上监听。在 Linux 和 macOS 上，核心改为在 [Unix 域套接字](#socket)上监听。
+
+管道的名称为：
 
 ```
 \\.\pipe\kikulink-<user SID>
@@ -37,12 +39,28 @@ nav_order: 2.7
 - `<user SID>` 是已登录用户的 SID 字符串（`S-1-5-21-...`），例如可以通过 `whoami /user` 获得。
 - 每个用户都有自己的核心和管道。管道的 DACL 只允许该用户访问，远程客户端会被拒绝。
 - 管道为字节模式。
-- 可以同时连接多个客户端（KikuLink 窗口就是其中之一）。每个客户端都会收到相同的状态和事件。
+- 可以同时连接多个客户端（KikuLink 窗口就是其中之一）。
 - 要检查核心是否在运行，请查找管道，而不是核心的互斥体。管道不存在就说明核心没有运行。
 - 以 `KIKULINK_INSTANCE=<name>` 启动的开发版本改为在 `\\.\pipe\kikulink-<SID>-<name>` 上监听，以便与已安装的版本并行运行。
 
 {: .note }
 在 2.0.x 及更早版本中，管道名为 `\\.\pipe\a2dpwb-<user SID>`。KikuLink **同时**提供这两个名称，并在 3.0.0 之后至少 6 个月内继续提供旧名称。客户端应先尝试 `kikulink-<user SID>`，失败时再回退到旧名称。协议版本仍为 1。
+
+### Linux 和 macOS 上的套接字 {#socket}
+
+对 Linux 和 macOS 的支持是实验性的，Linux 上目前还没有窗口和托盘图标。使用 `kikulink-core` 启动核心，使用 `kikulink-core --quit` 停止核心。核心在 Unix 域流套接字上监听：
+
+| 系统 | 路径 |
+|:-------|:-----|
+| Linux | `$XDG_RUNTIME_DIR/kikulink/core.sock` |
+| 未设置 `XDG_RUNTIME_DIR` 的 Linux | `<settings folder>/run/core.sock` |
+| macOS | `<settings folder>/run/core.sock` |
+
+- 设置文件夹（`<settings folder>`）在 Linux 上是 `~/.config/kikulink`（或 `$XDG_CONFIG_HOME/kikulink`），在 macOS 上是 `~/Library/Application Support/KikuLink`。`KIKULINK_CONFIG_DIR` 优先于这两个位置。
+- 帧、握手和请求与 Windows 上相同。请求仅限 Windows 的功能时会返回错误。
+- 只有以同一用户身份运行的程序才能连接。文件夹的权限为 `0700`，套接字的权限为 `0600`。核心还会检查每个客户端的用户 ID。
+- 要检查核心是否在运行，请连接套接字。核心崩溃后可能会留下套接字文件，因此仅凭文件存在并不能说明核心正在运行。
+- 以 `KIKULINK_INSTANCE=<name>` 启动的核心在同一文件夹中的 `core-<name>.sock` 上监听。
 
 ### 服务管道 {#the-service-pipe}
 
@@ -52,7 +70,7 @@ KikuLink 服务是开发者模式中的一个原型功能，让用户可以在�
 \\.\pipe\kikulink-service
 ```
 
-#### 查找并打开管道
+#### 查找并打开管道 {#finding-and-opening-the-pipe}
 
 - 请先尝试 `kikulink-<user SID>`，再尝试 `kikulink-service`。
 - 服务不提供旧名称的管道。
@@ -62,11 +80,11 @@ KikuLink 服务是开发者模式中的一个原型功能，让用户可以在�
 {: .warning }
 服务管道会拒绝请求 `GENERIC_WRITE` 的客户端，因为该访问权限包含创建管道新实例的权限（`FILE_CREATE_PIPE_INSTANCE`）。Python 的 `open(..., "r+b")` 会请求 `GENERIC_WRITE`，因此请改用 `CreateFileW`（例如通过 `ctypes`）。
 
-#### 确认服务器
+#### 确认服务器 {#checking-the-server}
 
 要确认服务器确实是 KikuLink，请比较管道服务器的进程 ID（`GetNamedPipeServerProcessId`）和 `KikuLink` 服务的进程 ID（`QueryServiceStatusEx`）。服务停止期间，其他程序可能会创建同名管道。
 
-#### 行为不同的请求
+#### 行为不同的请求 {#requests-that-behave-differently}
 
 | 错误 | 何时返回 | 处理方法 |
 |:--|:--|:--|
@@ -91,7 +109,7 @@ KikuLink 服务是开发者模式中的一个原型功能，让用户可以在�
    `client` 可以是你自选的任意名称和版本，名称会出现在核心的日志中。
 2. 核心以 `welcome` 应答，或以 `reject` 应答并关闭管道（协议版本不符，或没有 hello）：
    ```json
-   {"type": "welcome", "protocol": 1, "server": "kikulink-core/2.0.2-beta.12", "features": ["rfcomm"]}
+   {"type": "welcome", "protocol": 1, "server": "kikulink-core/3.1.9", "features": ["rfcomm", "media_button", "tool_controls", ...]}
    {"type": "reject", "reason": "protocol 2 not supported (core speaks 1)"}
    ```
 3. 核心先发送包含全部状态的 `snapshot`，之后发送各个 `event`。
@@ -136,14 +154,15 @@ sequenceDiagram
 | `settings` | `settings` |
 | `update` | `update` |
 | `capture` | `capture` |
-| `v1_running`、`verbose`、`crashes` | 同名的字段 |
+| `hid_check` | `hid_checks` 和 `hid_rolled_back` |
+| `v1_running`、`verbose`、`crashes`、`hotkeys_failed`、`audio_endpoints`、`outputs`、`outputs_channel`、`sink`、`pc_link`、`gaia`、`rate_test`、`hid_devices`、`hid_candidates`、`hid_passkey`、`hid_health` | 同名的字段 |
 
 - `stream.state` 是 `idle`、`connecting`、`streaming`、`reconnecting`、`error` 之一。
 - `stream.message` 以[消息键](#errors-and-messages)说明原因。
 - 每个客户端无需订阅即可收到状态事件。
 - 只有在状态发生变化时才会发送事件，因此连接可能长时间收不到任何消息。
 
-### 正在使用的适配器
+### 正在使用的适配器 {#the-active-adapter}
 
 `adapter.active` 是 KikuLink 正在使用的 USB 适配器。没有打开任何适配器时（第一次扫描或连接之前，以及蓝牙重新启动期间），该字段为 `null`。
 
@@ -155,14 +174,30 @@ sequenceDiagram
 - `windows_name`、`chip` 和 `bt_version` 可能为 `null`。
 - 只有 Realtek 适配器才能获知 `chip`。
 
-### 修订号
+### 编解码器目录 {#codec-catalogue}
+
+`codec_catalogue` 列出核心的编解码器，KikuLink 中的每张编解码器卡片对应一项。核心运行期间该列表不会变化，因此没有对应的事件。旧版核心不会发送此字段。
+
+```json
+{"id": "lhdcv5", "codec": "lhdcv5", "name": "LHDC V5", "built_in": true, "developer": false, "auto": true, "qualities": [{"id": "hq", "kbps": "1000", ...}, ...], "abr": true, "rates": [0, 44100, 48000, 96000, 192000], "depths": [0, 16, 24], "options": [{"key": "lhdcv5_low_latency", "kind": "bool"}], ...}
+```
+
+- `id` 是卡片在配置文件的 `codec_settings` 和 `codec_order` 中使用的键。
+- `codec` 是配置文件的 `codec` 应使用的值。只有 aptX Adaptive 的低延迟模式 `aptxadll` 与 `id` 不同（`codec` 为 `aptxad`，配置文件的 `quality` 为 `ll`）。
+- 如果此构建无法传输某个编解码器，其 `built_in` 为 `false`。`developer` 表示该编解码器需要开发者模式。
+- 在 `rates` 和 `depths` 中，`0` 表示自动。
+- `options` 列出编解码器自身的设置。这些键用于配置文件及其 `codec_settings` 的各项。
+
+### 修订号 {#revisions}
 
 - 每个状态事件都带有下一个修订号（`rev` + 1）。
 - 出现跳号说明丢失了事件：请发送 `state.snapshot` 获取新快照。
 - 如果客户端读取太慢，核心也会主动向其发送新的 `snapshot`。
-- 非状态事件（`link`、`log`、`receiver`、`rfcomm_data`、`rfcomm_closed`、`media_button`）带有当前修订号，不会使其递增。
+- 非状态事件（`link`、`log`、`receiver`、`rfcomm_data`、`rfcomm_closed`、`gatt_notification`、`gatt_closed`、`media_button`、`ui_close`）带有当前修订号，不会使其递增。
 
 核心关闭时会发送事件 `bye` 并关闭管道。
+
+`ui_close` 要求 KikuLink 窗口关闭，而核心继续以服务形式运行。工具可以忽略此事件。
 
 ## 请求 {#requests}
 
@@ -208,13 +243,14 @@ sequenceDiagram
 | `diag.subscribe` | `logs`（级别或 `null`）、`link`（bool）、`receiver`（bool，可选） | `null`；为此连接启动或停止 `log` / `link` / `receiver` 事件 |
 | `diag.info` | `{"mask": bool}`（可选） | `DiagInfo`（“复制诊断信息”的文本） |
 | `rfcomm.open`、`rfcomm.send`、`rfcomm.close` | 请参阅 [RFCOMM 直通](#rfcomm-passthrough) | |
+| `gatt.devices`、`gatt.open`、`gatt.read`、`gatt.write`、`gatt.subscribe`、`gatt.close` | 请参阅 [GATT 直通](#gatt-passthrough) | |
 
 {: .note }
 每次调用 `diag.subscribe` 时，请同时传入 `logs` 和 `link`。每次调用都会同时设置两者，因此省略 `logs` 会关闭日志事件。
 
 只更改一项设置时，请使用[快捷控制](#quick-controls)，而不是 `profile.save` 或 `settings.set`。
 
-#### 谨慎使用
+#### 谨慎使用 {#use-with-care}
 
 以下方法供 KikuLink 窗口使用，工具使用时需谨慎：
 
@@ -222,27 +258,43 @@ sequenceDiagram
 - `settings.set`：替换**全部**设置。请发送包含你的更改的最新 `settings`，切勿只发送部分对象。
 - `device.forget` / `device.rename`
 - `adapter.*`：
-  - `adapter.assign_winusb` 和 `adapter.restore_driver` 会显示 UAC 提示。
+  - `adapter.assign_winusb`、`adapter.assign`、`adapter.restore_driver` 和 `adapter.repair` 会显示 UAC 提示。
   - 开发者模式的芯片工具 `adapter.probe` 和 `adapter.run_script` 会停止蓝牙堆栈。
 - `app.quit`
 
-#### 仅供窗口使用的方法
+#### 仅供窗口使用的方法 {#window-only-methods}
 
-以下方法服务于窗口自己的页面，可能随时更改，恕不另行通知：
+上面没有列出的方法都服务于窗口自己的页面，可能随时更改，恕不另行通知。例如：
 
-- `stream.start_custom`
+- 其他 `stream.*` 和 `settings.*` 方法
 - 其他 `device.*` 方法（`device.import_windows_pairings` 会显示 UAC 提示）
-- `audio.apps`、`audio.input_devices`、`audio.mixer` / `audio.mixer_set`
-- 上述两个以外的 `diag.*`
-- `receiver.*` 和 `app.*`
+- 其他 `audio.*`、`diag.*` 和 `app.*` 方法
+- `auracast.*`、`outputs.*`、`measure.*`、`hid.*` 和 `receiver.*`
 
 完整的方法列表（含参数和结果）见 `protocol.rs` 中的 `Method` 枚举。
 
 ## RFCOMM 直通 {#rfcomm-passthrough}
 
-当 `welcome.features` 包含 `"rfcomm"` 时可用（2.0.2-beta.10 及更高版本）。工具可以借此通过 KikuLink 现有的链路访问耳机自己的 RFCOMM 服务（厂商控制应用：电量、降噪、EQ）。通过 KikuLink 连接的耳机，Windows 本身是看不到的。
+当 `welcome.features` 包含 `"rfcomm"` 时可用（2.0.2-beta.10 及更高版本）。工具可以借此通过 KikuLink 现有的链路访问耳机自己的 RFCOMM 服务（厂商控制应用：电量、噪声控制、均衡器）。通过 KikuLink 连接的耳机，Windows 本身是看不到的。
 
-### 打开信道
+```mermaid
+sequenceDiagram
+    participant C as 客户端
+    participant B as kikulink-core
+    participant H as 耳机
+    C->>B: rfcomm.open (address, uuid)
+    B->>H: 打开 RFCOMM 信道
+    B-->>C: channel_id, mtu
+    loop 信道打开期间
+        C->>B: rfcomm.send (channel_id, data)
+        B->>H: 数据（每帧最多 mtu）
+        H-->>B: 数据
+        B-->>C: rfcomm_data (channel_id, data)
+    end
+    C->>B: rfcomm.close (channel_id)
+```
+
+### 打开信道 {#opening-a-channel}
 
 `rfcomm.open {address, uuid}` → `{channel_id, mtu}`
 
@@ -251,11 +303,11 @@ sequenceDiagram
 - 即使排在其他打开请求之后，应答也会在 20 秒内到达，因此请至少等待 25 秒。
 - 错误：`rfcomm.not_connected`、`rfcomm.service_not_found`、`rfcomm.service_reserved`、`rfcomm.open_failed`、`rfcomm.busy`。
 - 耳机和免提服务（`1108`、`1112`、`111E`、`111F`）无论使用哪种 UUID 形式，都会被拒绝并返回 `rfcomm.service_reserved`。KikuLink 将这些服务用于耳机麦克风。
-- RFCOMM 直通需要经典蓝牙（A2DP）连接。对于通过 LE Audio 连接的设备，`rfcomm.open` 始终返回 `rfcomm.not_connected`。
+- RFCOMM 直通需要经典蓝牙（A2DP）连接。对于通过 LE Audio 连接的设备，`rfcomm.open` 始终返回 `rfcomm.not_connected`。对于此类设备，请使用 [GATT 直通](#gatt-passthrough)。
 - 许多耳机的控制服务只接受一个客户端。客户端一旦打开到耳机的信道，KikuLink 就会关闭自己的控制信道。客户端的管道连接结束后，KikuLink 会重新打开该信道。
 - 在客户端控制耳机期间，KikuLink 显示耳机向该客户端报告的噪声控制、均衡器和多点连接设置。用户无法在 KikuLink 中更改这些设置。
 
-### 发送和接收
+### 发送和接收 {#sending-and-receiving}
 
 `rfcomm.send {channel_id, data}` → `null`
 
@@ -267,7 +319,7 @@ sequenceDiagram
 {: .warning }
 发送大量数据（例如固件更新）时，请放慢速度。信道与音频共用同一条无线链路，快速发送大量数据可能导致声音中断。
 
-### 关闭信道
+### 关闭信道 {#closing-a-channel}
 
 `rfcomm.close {channel_id}` → `null`，在此之前发送的数据全部发出后返回。之后不会再收到 `rfcomm_closed`。
 
@@ -279,6 +331,56 @@ sequenceDiagram
 | `disconnected` | A2DP 连接结束 |
 | `stopped` | 蓝牙堆栈停止 |
 | `overflow` | 客户端未读取的接收数据超过 1 MiB |
+
+## GATT 直通 {#gatt-passthrough}
+
+当 `welcome.features` 包含 `"gatt"` 时可用。GATT 直通之于 LE 设备，就如同 RFCOMM 直通之于经典蓝牙设备。工具可以通过 KikuLink 已有的 LE 链路访问耳机自己的 GATT 服务（例如 Qualcomm GAIA，`00001100-d102-11e1-9b23-00025b00a5a5`）。
+
+直通只适用于厂商服务，即使用 128 位 UUID 的服务，以及使用成员 UUID `FD00`-`FFFF` 的服务（例如 Fast Pair，`FE2C`）。标准的 Bluetooth SIG 服务（小于 `FD00` 的 16 位 UUID，例如 LE Audio、电量和设备信息）以及助听器服务（`FDF0`）由 KikuLink 保留。对于这些服务，`gatt.open` 会拒绝请求并返回 `gatt.service_reserved`。如果 KikuLink 自己的某个工具（例如**开发者 > 工具 > GAIA**）正在使用某个厂商服务，对该服务的请求也会被拒绝。
+
+UUID 的形式与 `rfcomm.open` 相同。核心在应答中使用小写的完整 128 位 UUID。
+
+### 查找设备及其服务 {#finding-the-device-and-its-services}
+
+`gatt.devices` → `GattDevice[]`：已连接到 KikuLink 的 LE 设备，每个设备为 `{address, name, services}`。`services` 列出 `gatt.open` 可以打开的服务，每个服务都附带其特征 `{uuid, properties}`。`properties` 包含 `read`、`write`、`write_without_response`、`notify`、`indicate` 中的任意几项。
+
+通过 LE Audio 连接的一对耳塞是两个设备，每只耳塞各为一个设备。厂商服务可能只在其中一只上，也可能两只都有。
+
+### 打开会话 {#opening-a-session}
+
+`gatt.open {address, service}` → `{session_id, characteristics}`
+
+- `address` 必须是已连接到 KikuLink 的 LE 设备（`gatt.devices`）。核心绝不会为此建立连接或配对（而是返回 `gatt.not_connected`）。
+- 错误：`gatt.not_connected`、`gatt.service_not_found`、`gatt.service_reserved`。
+
+### 读取、写入和通知 {#reading-writing-and-notifications}
+
+`characteristic` 是会话的 `characteristics` 中某个特征的 UUID。设备应答之后，核心才会应答相应的请求。同一连接的请求按顺序执行。
+
+| 方法 | 参数 | 结果 |
+|:--|:--|:--|
+| `gatt.read` | `session_id`、`characteristic` | `{data}`，base64；较长的值会完整读取 |
+| `gatt.write` | `session_id`、`characteristic`、`data`（base64，最多 512 字节）、`without_response`（bool，可选） | `null`。发送 Write Request，由设备应答。指定 `without_response` 时发送 Write Command（最多为 ATT MTU - 3 字节） |
+| `gatt.subscribe` | `session_id`、`characteristic` | `null`。打开通知；如果特征只支持指示（indication），则打开指示 |
+| `gatt.close` | `session_id` | `null`。之后不会再收到 `gatt_closed` |
+
+- 通知以 `gatt_notification` 事件 `{session_id, characteristic, data}` 到达，且只发给打开该会话的连接。
+- 错误：`gatt.no_session`、`gatt.no_characteristic`、`gatt.failed`（设备返回的 ATT 错误，例如 `0x03` 不允许写入）、`gatt.timeout`（未及时应答：请求可能已完成，也可能未完成）、`gatt.bad_request`。
+- 调用 `gatt.close` 之后，设备上的通知仍保持打开，但核心不再转发这些通知。
+- 如果两个客户端打开同一个服务，两者都会收到该服务的全部通知。
+
+{: .warning }
+与 RFCOMM 一样，LE 链路也用于传输音频。发送大量数据时，请放慢速度。
+
+### 会话结束 {#end-of-a-session}
+
+管道连接结束时，会话也会结束；会话还可能随 `gatt_closed` 事件 `{session_id, reason}` 结束：
+
+| `reason` | 含义 |
+|:--|:--|
+| `disconnected` | 与设备的 LE 链路断开 |
+| `stopped` | 蓝牙堆栈停止 |
+| `overflow` | 客户端未读取的通知超过 1 MiB |
 
 ## 耳机按钮 {#headphone-buttons}
 
@@ -301,17 +403,16 @@ sequenceDiagram
 
 当 `welcome.features` 包含 `"tool_controls"` 时可用。每个方法只更改一项设置，因此工具无需发送整个配置文件。
 
-{: .warning }
-**在 KikuLink 3.1 之前为实验性功能。** 方法名称和参数仍可能根据反馈调整。如有不兼容的更改，`"tool_controls"` 将替换为新的功能名称，以便工具判断核心支持哪个版本。
+如果这些方法出现不兼容的更改，`"tool_controls"` 将替换为新的功能名称，以便工具判断核心支持哪个版本。
 
-### 所有快捷控制通用
+### 所有快捷控制通用 {#for-every-quick-control}
 
 - `name` 是已保存配置文件的名称。省略 `name` 时，使用正在串流的配置文件；没有串流时，使用当前活动的配置文件。
 - 名称未知时返回 `profile.not_found`。
 - 更改会保存到配置文件，并像在 KikuLink 窗口中更改一样应用到串流。所有客户端都会收到 `profiles` 事件。
 - 发送当前值不会有任何变化。
 
-### 麦克风
+### 麦克风 {#microphone}
 
 - `profile.set_headset_mic` 的作用与窗口中的麦克风模式按钮相同：
   - `off` 将麦克风静音，但保留当前模式。
@@ -321,7 +422,7 @@ sequenceDiagram
 - 在为该设备设置好耳机麦克风之前，两个麦克风方法都返回 `profile.no_mic_output`。
 - 设备正在连接时，两个麦克风方法都返回 `stream.busy`。
 
-### 均衡器和音量
+### 均衡器和音量 {#eq-and-volume}
 
 - `profile.set_media_eq` 打开或关闭播放均衡器，串流不会重新连接。均衡器的各个点会保留。
 - `stream.volume_step` 将耳机音量调整 `delta`，并返回新的音量（0-127）。
@@ -338,8 +439,7 @@ sequenceDiagram
 - **新字段。** 核心会随时间向状态和事件中添加字段。
   - 请忽略不认识的字段，不要因为这些字段而拒绝消息。
   - 事件类型也会以同样的方式增加：遇到不认识的 `kind` 时，请跳过该事件。
-- **管道和互斥体名称**（upstream #193）：
-  - 管道为 `\\.\pipe\kikulink-<SID>`。请先尝试 `kikulink-<SID>`，失败时再回退到 `a2dpwb-<SID>`。
+- **3.0.0 中的改名**（[#193](https://github.com/ThemeHackers/kiku-link/issues/193)）：
   - 在 3.0.0 之后至少 6 个月内，核心仍会以相同的协议同时在 `\\.\pipe\a2dpwb-<SID>` 上监听。移除前会先在发布说明中公布。
   - 核心的互斥体为 `Local\KikuLink_Core`。同一期间核心也继续持有 `Local\A2DPWB_v2_Core`，两者的移除会一起公布。
 
@@ -385,4 +485,21 @@ while True:
         break
 ```
 
-要在不影响已安装的 KikuLink 的情况下试用工具，请设置 `KIKULINK_INSTANCE` 和 `KIKULINK_CONFIG_DIR` 运行开发版本（请参阅[构建](building)），并连接到其管道。
+在 Linux 和 macOS 上，请连接套接字，而不是打开管道。示例的其余部分保持不变：
+
+```python
+import os, socket, sys
+
+runtime = os.environ.get("XDG_RUNTIME_DIR", "")
+if sys.platform == "darwin":
+    path = os.path.expanduser("~/Library/Application Support/KikuLink/run/core.sock")
+elif os.path.isabs(runtime):
+    path = os.path.join(runtime, "kikulink", "core.sock")
+else:
+    path = os.path.expanduser("~/.config/kikulink/run/core.sock")
+sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+sock.connect(path)
+pipe = sock.makefile("rwb", buffering=0)
+```
+
+要在不影响已安装的 KikuLink 的情况下试用工具，请设置 `KIKULINK_INSTANCE` 和 `KIKULINK_CONFIG_DIR` 运行开发版本（请参阅[构建](building)），并连接到其管道或套接字。

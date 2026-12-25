@@ -1,0 +1,26 @@
+[package]
+name = "vendor-control"
+description = "Headphone makers' own control protocols: noise control, EQ, multipoint, battery and codec switches over RFCOMM, classic L2CAP and GATT, and how each maker's devices are told apart"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+# RFCOMM, L2CAP, GATT and SDP calls, Device ID and LE addresses (the stack
+# below implements them)
+link-api.workspace = true
+# The codecs a maker's switch brings
+a2dp-caps.workspace = true
+# lib.rs: developer mode's overrides as settings.json keeps them
+serde.workspace = true
+tracing.workspace = true
+# vivo.rs: the local time the earbuds ask for
+time = { version = "0.3", features = ["local-offset"] }
+
+[dev-dependencies]
+# lib.rs tests: the company names the core hands to device_id_text
+bt-chips.workspace = true
+
+[lints]
+workspace = true

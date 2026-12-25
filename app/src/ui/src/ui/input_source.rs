@@ -9,7 +9,7 @@
 //! side another one already names, with its own name added). Only the cables
 //! a microphone can use: not the 16-channel one, outputs without a recording
 //! side (under Monitoring) or the output source's cable, unless chosen or
-//! Developer > Show every audio device is on (the source's cable then listed
+//! Developer > Features > Show every audio device is on (the source's cable then listed
 //! but disabled, saying so; issue #86: the list read as chaos). A device
 //! that has no profile yet shows what its first one gets: VB-CABLE, else the
 //! Hi-Fi Cable, on Auto (Off for LE Audio, which takes Auto as On; the

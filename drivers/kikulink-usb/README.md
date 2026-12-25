@@ -12,6 +12,8 @@
 > service downloaded the Realtek firmware through the driver, and six voice
 > links closed under Driver Verifier with every pending transfer cancelled.
 > The driver has not been tried on a high-speed adapter or a physical PC yet.
+> The changes of 2026-12-24 (the `driver-logic` crate, protocol 1.2) build, but
+> have not been loaded in the VM yet.
 
 KikuLinkUsb is a Windows kernel-mode driver (KMDF, written in Rust with
 Microsoft's [windows-drivers-rs](https://github.com/microsoft/windows-drivers-rs))
@@ -21,11 +23,17 @@ pipes, alternate settings, pipe abort and reset, and isochronous streams. Every
 HCI rule, chip quirk and stream policy stays in the app.
 
 The contract between app and driver is the
-[`driver-proto`](../../app/src/crates/driver-proto/src/lib.rs) crate: device
+[`driver-proto`](../../crates/transport/driver-proto/src/lib.rs) crate: device
 interface GUID, version handshake, IOCTL codes, request layouts, completion
 statuses, and the `check` functions every request passes before the driver
 touches the device. This crate depends on it by path, so both sides always
 build from the same definitions.
+
+Everything the driver decides without calling Windows is in a second crate,
+[`driver-logic`](../../crates/transport/driver-logic/src/lib.rs): status
+mapping, descriptor parsing, pipe lookup, request admission, the layout of
+isochronous transfers, slot bookkeeping and the power state. That crate has
+no `unsafe` code, and its tests run without the WDK.
 
 The crate is its own Cargo workspace. The app's workspace does not include
 it, so building the app never needs the WDK.
@@ -81,19 +89,60 @@ stack is only 24 KB on x64.
 them with the test VM's own certificate. Without that flag, cargo-wdk signs
 them with its own self-signed test certificate.
 
+stampinf writes the INF's `DriverVer`: today's date and, by default, the
+time of day as the version. For a package that ships, use the crate version
+from `Cargo.toml` with `.0` added, which is also the version the driver
+reports in `GET_VERSION`:
+
+```powershell
+$env:STAMPINF_VERSION = "0.1.0.0"
+cargo wdk build --profile release --sign-mode off
+```
+
+The app compares `DriverVer` with the installed driver, the date first, and
+offers an update when the shipped package is newer. Ship the same package
+again until the driver changes.
+
 `cargo make` (the older flow, see `Makefile.toml`) builds the same package,
 but it needs permission to create symbolic links (Developer Mode or an
 elevated shell). With current Cargo, its scripts can also fail to link
 (LNK1104) because their paths exceed 260 characters.
 
+`Cargo.lock` names the versions of `driver-proto` and `driver-logic`, which are
+the app's version. After a version bump, `cargo update driver-proto driver-logic`
+brings both entries up to date. A build without `--locked` does the same.
+
+### CI
+
+The `driver` workflow (`.github/workflows/driver.yml`) builds the package for
+x64 and ARM64 on every pull request that touches the driver, `driver-proto` or
+`driver-logic`.
+The workflow also runs clippy, checks the crates' licences and checks the INF
+with InfVerif: `/u` (part of `cargo wdk build`), `/w` (Windows Driver rules) and
+`/h` (what a signature from Microsoft requires). The unsigned packages are
+attached to the run for 7 days.
+
+The runner image has no WDK, so the workflow takes WDK 10.0.26100 from
+Microsoft's NuGet packages. LLVM is 17.0.6, as in `setup-host.ps1`. Change the
+versions in both places. ARM64 is compiled on x64 and has never run on a
+device. The workflow also fails if `cargo fmt --all --check` finds a
+difference.
+
 ### Tests
 
-`status.rs` and `descriptors.rs` are pure and have unit tests. The tests
-compile (`cargo clippy --all-targets`), but they do not run yet: the test
-program links the kernel libraries too, and those clash with the user-mode
-C runtime (LNK2005). Running them requires moving the two modules into their
-own crate. The contract's own tests run anywhere:
-`cargo test -p driver-proto` from the repository root.
+The driver crate itself has no unit tests: a test program would link the
+kernel libraries, and those clash with the user-mode C runtime (LNK2005).
+The logic that needs no kernel is in `driver-logic`, and the contract is in
+`driver-proto`. Both belong to the app's workspace. Their tests need no WDK
+and also run in CI:
+
+```powershell
+# from the repository root
+cargo test -p driver-logic -p driver-proto
+```
+
+These tests do not cover the calls into WDF and the USB stack. Only a run on
+an adapter does (see "First hardware bring-up").
 
 ## Signing
 
@@ -117,7 +166,7 @@ The INF matches no real device (`USB\KIKULINK_USB_PASSTHROUGH`, plus
 Device Manager does not offer it. The app's binder (elevated, as
 `kikulink-driver.exe` is today) installs it on the one adapter the user
 chooses, the same way it installs `winusb.inf` now
-(`app/src/crates/win-sys/src/driver.rs`). The binding side and this
+(`crates/platform/win-sys/src/driver.rs`). The binding side and this
 package agree on these, kept in `driver_proto` (`SERVICE_NAME`,
 `INTERFACE_GUID`, `INF_NAME`):
 
@@ -130,12 +179,16 @@ package agree on these, kept in `driver_proto` (`SERVICE_NAME`,
   model section, so the placeholder ID below is all the INF needs
 - after a restore it removes the package from the driver store once no
   device uses it
+- `kikulink-driver.exe update` installs a newer package on an adapter that
+  is already on the driver, then removes the package it replaced (see
+  "Updating an installed driver" in
+  [docs/driver-method-dev.md](../../docs/driver-method-dev.md))
 
 The steps:
 
-1. Stage the package once: `DiInstallDriverW` (what `pnputil /add-driver`
-   does). Windows copies it into the driver store as `oemNN.inf`;
-   `SetupGetInfDriverStoreLocationW` gives its path.
+1. Find the package's INF in the `driver` folder beside
+   `kikulink-driver.exe`. No separate staging is needed: Windows copies the
+   package into the driver store as `oemNN.inf` when step 3 installs it.
 2. Open the chosen device by instance ID, point its install parameters at
    that one INF (`DI_ENUMSINGLEINF` + `DriverPath`, plus
    `DI_FLAGSEX_ALLOWEXCLUDEDDRVS`), build the **class** driver list
@@ -166,9 +219,9 @@ function), as WinUSB does on these adapters.
 
 | Object | Holds |
 |---|---|
-| `WDFDEVICE` + `DeviceContext` | USB device object; spin lock; `ops` wait lock; passive queue; `gone` flag; power `generation`; `open` flag; start-time facts (`Info`: speed, device descriptor, configuration descriptors in device-owned `WDFMEMORY`); interface table (`Locked`: per interface its `WDFUSBINTERFACE`, number, current alt, pipes of the current setting, `changing` flag; the open file); in-flight transfer counters per interface |
+| `WDFDEVICE` + `DeviceContext` | USB device object; spin lock; `ops` wait lock; passive queue; `gone` flag; power `generation`; `open` flag; start-time facts (`Info`: speed, device descriptor, configuration descriptors in device-owned `WDFMEMORY`); interface table (`Locked`: per interface its `WDFUSBINTERFACE`, number, current alt, pipes of the current setting, `changing` flag; the open file); in-flight transfer counters per interface; `GET_STATS` counters |
 | `WDFFILEOBJECT` + `FileContext` | generation at open; behind the device lock: claimed-interface bitmap, `closed` flag, stream table (up to 8), last stream number |
-| Stream (`WDFOBJECT` + `StreamContext`, parent = file) | interface index, `WDFUSBPIPE` and USBD pipe handle, pipe facts for `check`, packets / packet length / slot length, slot count, in-flight counter, per slot: preallocated isochronous URB (`WDFMEMORY`, child of the stream) and a busy flag |
+| Stream (`WDFOBJECT` + `StreamContext`, parent = file) | interface index, `WDFUSBPIPE` and USBD pipe handle, pipe facts for `check`, packets / packet length / slot length, slot count, in-flight counter, the frame the next transfer should start in, per slot: preallocated isochronous URB (`WDFMEMORY`, child of the stream) and a busy flag |
 | `WDFREQUEST` + `RequestContext` | kind, device, interface index, URB, stream and slot, partial MDL and results address (isochronous IN), lengths, send time and timeout |
 | Default queue | parallel, not power managed |
 | Passive queue | sequential, `WdfExecutionLevelPassive`, not power managed |
@@ -190,6 +243,7 @@ up (else `CANCELLED`). Input lengths must equal the structure's
 |---|---|---|---|
 | `GET_VERSION` | default | no input; output ≥ 24 | nothing: `VersionInfo::current(<crate version>)` |
 | `GET_DEVICE_INFO` | default | no input; output ≥ 24 | nothing: cached speed and device descriptor |
+| `GET_STATS` (protocol 1.2) | default | `check::stats`: no input; output ≥ 384 | nothing: `DriverStats`, the counters since device add; sets the longest completion back to 0 |
 | `GET_CONFIG_DESCRIPTOR` | default | `ConfigRequest`; `check::config_buffer`; index read at start | nothing: cached descriptor, cut to the output |
 | `GET_ALT_SETTING` | default | interface claimed | nothing: current alt from the table |
 | `QUERY_PIPES` | default | interface claimed; setting exists; output ≥ n × 12 | nothing: parsed from the cached descriptor (any setting) |
@@ -209,17 +263,37 @@ The driver never forwards a URB or SETUP packet bytes it did not check, and
 never trusts a length or offset from the app or the device: lengths come
 from the I/O manager, results are clamped to the buffers.
 
+### Counters
+
+`driver_logic::stats` holds the counters `GET_STATS` returns. The completion
+routines add to them with relaxed atomics, without a lock, just before they
+complete the request. Each transfer costs a few atomic additions and two
+clock reads. A request that the driver refused or could not send is not
+counted. The counters belong to the device object: they survive a close and
+a sleep, and start at 0 after a replug or `CYCLE_PORT`.
+
+`isoch_gaps` compares each URB's `StartFrame` with the frame after the
+stream's previous transfer. It has not been checked on hardware.
+
 ### Statuses
 
-`status.rs` maps every result to the contract's values: a stall
+`driver_logic::status` maps every result to the contract's values: a stall
 (`USBD_STATUS_STALL_PID` / `ENDPOINT_HALTED`) becomes `UNSUCCESSFUL`
 (`ERROR_GEN_FAILURE`, as WinUSB); cancel becomes `CANCELLED` (or
 `DEVICE_NOT_CONNECTED` once the adapter is gone, or `IO_TIMEOUT` when the
 transfer's own timeout ran out); `USBD_STATUS_TIMEOUT` becomes
 `IO_TIMEOUT`; device gone and stopped targets become `DEVICE_NOT_CONNECTED`;
 a transfer refused by a pipe that a setting change is replacing becomes
-`CANCELLED`; anything else is `ADAPTER_HARDWARE_ERROR`. Isochronous IN results carry each
-packet's raw USBD status, as WinUSB's packet descriptors do.
+`CANCELLED`; no memory in the USB stack becomes `INSUFFICIENT_RESOURCES`.
+Bus errors, requests the USB stack did not take and statuses `usb.h` does
+not list become `ADAPTER_HARDWARE_ERROR`. `status::outcome` names every
+status a transfer can end with.
+
+Isochronous IN results carry each packet's raw USBD status, as WinUSB's
+packet descriptors do. A read that lost every packet succeeds like a read
+that lost some, with every packet marked as failed (open point 10). A write
+has no packet results, so a write that lost every packet fails with
+`ADAPTER_HARDWARE_ERROR`.
 
 ### Isochronous streams
 
@@ -305,41 +379,59 @@ rest need a high-speed adapter, a physical PC or the app.
    on a physical PC.
 9. **Interfaces**: at most 16, claims by table index below 32; at most 4
    configurations are read at start.
-10. **Isochronous transfers that end with Win32 57.** In the bring-up, an
-    isochronous write ended by a setting change or a close sometimes
-    completed with `ADAPTER_HARDWARE_ERROR` (Win32 57). The app has not
-    seen this. On 2026-12-21, with Driver Verifier on, six real voice links
-    closed: four by `stream.stop` and two by ending the microphone test.
-    The core logged how each pending transfer ended. All 47 pending reads
-    and all 28 pending writes ended with `CANCELLED` (Win32 995).
-    While a link runs, a few isochronous reads fail with Win32 57. In 4 of
-    the 6 links, 1 to 5 reads failed in some 10 s windows. Writes never
-    failed. The driver maps any USBD status it does not know to 57. The most
-    likely cause is a read whose packets all came too late
-    (`USBD_STATUS_ISOCH_REQUEST_FAILED`), but this is not confirmed. For the
-    first failed reads in each window, the core now logs each packet's USBD
-    status ("packet statuses"). No voice link has run with that logging
-    yet. Once the status is known, decide whether such a read should
-    succeed with its failed packets marked, like a read with only some late
-    packets.
+10. **Isochronous reads that lose every packet: changed, not yet seen on
+    hardware.** On 2026-12-21, with Driver Verifier on, six real voice links
+    ran in the VM. In 4 of them, 1 to 5 reads failed with Win32 57 in some
+    10 s windows. Writes never failed. The driver gave 57 for any USBD
+    status it did not know, so the log does not show which status it was.
+    - **Most likely cause.** Microsoft's documentation of
+      `_URB_ISOCH_TRANSFER` says the USB stack reports success unless every
+      packet failed or the request was malformed. If every packet failed,
+      the URB ends with `USBD_STATUS_ISOCH_REQUEST_FAILED`, or with
+      `USBD_STATUS_ISO_NOT_ACCESSED_LATE` when all of them were too late.
+    - **The change.** Such a read now succeeds, and every packet carries its
+      failure status. The app already handles a read with some failed
+      packets this way. Cancelled reads, a removed adapter and requests the
+      USB stack did not take still fail.
+    - **Still to check.** This follows the documentation, not a captured
+      status. `driver_bringup sco` now reads after pauses, which should make
+      every packet late, and prints each packet status. Also run voice
+      links and look for "every packet failed" in the log. If reads still
+      fail with 57, the cause is another one.
+    - **WinUSB.** Its documentation does not say how `WinUsb_ReadIsochPipe`
+      reports a read that lost every packet. The app handles both an error
+      and a success with failed packets.
+
+    In the first bring-up, an isochronous write ended by a setting change or
+    a close sometimes completed with 57 too. The app has not seen this: when
+    the six voice links closed, all 47 pending reads and all 28 pending
+    writes ended with `CANCELLED` (Win32 995).
 11. **`CYCLE_PORT`** returns as soon as the hub has the request, and the
     removal follows later. In the VM, the old handle failed with
     `DEVICE_NOT_CONNECTED` 20 to 240 ms later. Transfers pending at the
     cycle ended with `CANCELLED`, not `DEVICE_NOT_CONNECTED`. A caller has
     to wait for the device to disappear and come back before opening it
-    again.
+    again. The app now does this to recover an adapter that hangs (see
+    "Replug recovery" in the
+    [developer note](../../docs/driver-method-dev.md#replug-recovery)). The
+    app's side has unit tests only and has not run on the driver. In the VM,
+    a Realtek adapter kept its firmware through `CYCLE_PORT`, so the reset
+    may not help an adapter that needs to lose power.
 12. **Unplugging** with transfers pending has not been deliberately
     tested. VMware cannot disconnect a USB device that the VM connected on
     its own, and disabling the device with a handle open only asks for a
     restart. `CYCLE_PORT` covered the surprise-removal path instead. On
     2026-12-21, with Driver Verifier on, the host lost the adapter's hub
-    while the service held the adapter open. The pending reads failed with
-    Win32 57 and then 1167. The driver unloaded with no Verifier stop. No
-    voice link was up at the time. When the adapter came back, the core
-    found it at its next adapter check. That check runs every 5 minutes
-    while no adapter is present. Windows registered the adapter 79 s before
-    the core opened it. On both the driver and WinUSB, the core gets no
-    notification when an adapter arrives.
+    while the service held the adapter open (see "Adapter lost with Driver
+    Verifier" under [Headphones](#headphones)). No voice link was up at the
+    time. When the adapter came back, the core
+    found it only at its next 5-minute check, 79 s after Windows had
+    registered it. Since then the core asks Windows to notify it when an
+    adapter arrives or leaves, on both the driver and WinUSB
+    (`CM_Register_Notification`). It checks the adapters about 0.3 s after
+    the last notification. The 5-minute check stays as a fallback. The
+    notifications have been tested with unit tests only, not with a real
+    unplug.
 
 ## First hardware bring-up
 

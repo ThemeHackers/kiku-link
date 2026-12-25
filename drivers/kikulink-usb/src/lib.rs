@@ -13,7 +13,9 @@
 //! - [`ioctl`]: dispatch, cached facts, interface and pipe operations
 //! - [`transfer`]: control and bulk / interrupt transfers, request context
 //! - [`isoch`]: isochronous streams
-//! - [`descriptors`], [`status`]: pure helpers (descriptor parsing, status mapping)
+//! - [`driver_logic`] (its own crate, tested without the WDK): status
+//!   mapping, descriptor parsing, pipe table, request admission, stream
+//!   layout, slot bookkeeping
 //! - [`wdf`]: small wrappers over WDF calls
 
 #![no_std]
@@ -32,18 +34,17 @@ use wdk_alloc::WdkAllocator;
 #[global_allocator]
 static GLOBAL_ALLOCATOR: WdkAllocator = WdkAllocator;
 
-mod descriptors;
 mod device;
 mod file;
 mod ioctl;
 mod isoch;
-mod status;
 mod transfer;
 mod wdf;
 
 use core::mem::size_of;
 use core::ptr::null_mut;
 
+use driver_logic::{descriptors, status};
 use wdk_sys::{
     DRIVER_OBJECT, NTSTATUS, PCUNICODE_STRING, ULONG, WDF_DRIVER_CONFIG, WDFDRIVER, call_unsafe_wdf_function_binding,
 };

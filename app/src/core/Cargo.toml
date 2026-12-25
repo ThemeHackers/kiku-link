@@ -1,6 +1,6 @@
 [package]
 name = "kikulink-core-exe"
-description = "kikulink-core.exe: the resident KikuLink process (tray, IPC) and the command line"
+description = "kikulink-core: the resident KikuLink process (IPC; the tray on Windows) and the command line"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -17,9 +17,17 @@ default = ["le-game-codec"]
 # (off by default). --no-default-features builds without it
 le-game-codec = ["kikulink-core/le-game-codec", "pipeline/le-game-codec"]
 
+# What the command line uses, on every system
 [dependencies]
 kikulink-core.workspace = true
-bt-host.workspace = true
+# The stack's API (roles, data types)
+bt-api.workspace = true
+# The HCI capture
+bt-hci.workspace = true
+# Chip loaders, tables, probe and scripts; the driver store
+bt-chips.workspace = true
+# The link statistics and the encode threads' ends of the stack's queues
+media-queue.workspace = true
 # cli.rs: --le-probe (advertising data, BASS receive states)
 le-audio.workspace = true
 # cli.rs: -u (UsbSelector)
@@ -30,35 +38,58 @@ dsp.workspace = true
 ipc.workspace = true
 # cli.rs: the PC audio link's identities and discovery (--pc-link-pair)
 lan-audio.workspace = true
-# state.rs: the pairing code wiped once it is in pc_link.pairing_open's answer
-zeroize = "1"
-win-sys.workspace = true
-input-helper.workspace = true
+# os.rs: what the core takes from the system, handed in at start
+os-host.workspace = true
 audio-capture.workspace = true
-# state.rs: Developer > Measurements (channel options, spectrum)
+# main.rs, cli.rs: the thread an audio path is built on (path_thread);
+# state.rs: Tools > Measurements (channel options, spectrum)
 pipeline.workspace = true
-# agent.rs: the session agent and the core's end of its pipe
-session-host.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
-serde.workspace = true
 serde_json.workspace = true
-ctrlc = "3"
+# "termination": SIGTERM and SIGHUP end the program as Ctrl+C does
+ctrlc = { version = "3", features = ["termination"] }
 # logging.rs: daily log files, local timestamps
 tracing-appender = "0.2"
 time = { version = "0.3", features = ["local-offset"] }
-# bundle.rs: the diagnostic bundle's .zip
+
+# os.rs, system.rs: the system's roles, and a USB device and its driver
+os-api.workspace = true
+driver-info.workspace = true
+# pairing.rs, driver.rs: the key files
+bt-store.workspace = true
+# state.rs: the pairing code wiped once it is in pc_link.pairing_open's answer
+zeroize = "1"
+# state.rs: the audio devices; agent.rs: the session agent and the core's end
+# of its pipe
+session-host.workspace = true
+serde.workspace = true
+# zip.rs: the diagnostic bundle's .zip
 flate2 = "1"
 crc32fast = "1"
+# rfcomm.rs, gatt.rs: the data in the messages
+base64 = "0.22"
+# server.rs: the IPC
+tokio = { version = "1", features = ["rt-multi-thread", "sync", "net", "time", "macros", "io-util"] }
+
+# What the tray, the session agent and the Windows service use
+[target.'cfg(windows)'.dependencies]
+# Whether the service's pipe is the service's
+service-trust.workspace = true
+win-sys.workspace = true
+input-helper.workspace = true
 # vb_cable.rs: VB-Audio's driver pack, fetched when the user installs it
 ureq = { version = "3.3", default-features = false, features = ["rustls", "win-system-proxy"] }
 sha2 = "0.10"
-base64 = "0.22"
-tokio = { version = "1", features = ["rt-multi-thread", "sync", "net", "time", "macros", "io-util"] }
 tray-icon = "0.26"
 tao = "0.37"
 
-[build-dependencies]
+# os.rs: off Windows the tests run on the stand-in
+[target.'cfg(not(windows))'.dev-dependencies]
+os-api = { workspace = true, features = ["fake"] }
+
+# build.rs: the program's resources
+[target.'cfg(windows)'.build-dependencies]
 embed-resource = "3"
 
 [lints]

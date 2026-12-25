@@ -19,22 +19,22 @@ Bu araçlar **KikuLink'ın parçası değildir**. KikuLink projesi bu araçları
 1. TOC
 {:toc}
 
-## Uygulamalar ve araçlar
+## Uygulamalar ve araçlar {#apps-and-tools}
 
 | Araç | KikuLink ile ne yapar | Gereksinimler | Lisans | Bildiren |
 |:--|:--|:--|:--|:--|
 | [EncoDeck](https://github.com/TIANLI0/EncoDeck) | OPPO, Sony, HUAWEI, Xiaomi ve diğer markaların kulak içi kulaklıklarını ve kulaklıklarını denetler ([ayrıntılar](#encodeck)) | EncoDeck 1.11.0 veya üzeri | GPL-3.0 | Aracın yazarı, [#194](https://github.com/ThemeHackers/kiku-link/issues/194) |
 
-### EncoDeck
+### EncoDeck {#encodeck}
 
 - KikuLink'ın Bluetooth bağlantısı üzerinden pil durumunu gösterir; gürültü denetimini, ekolayzeri ve hareketleri ayarlar.
 - Akış durumunu ve codec'i gösterir, profilleri başlatıp durdurur, ses düzeyini ayarlar ve WinUSB atamaya yardımcı olur.
 - Kulak içi kulaklık ayarları şimdiye kadar yalnızca öykünücüde denendi.
 
-## Araç ekleme
+## Araç ekleme {#adding-a-tool}
 
 KikuLink ile çalışan bir araç biliyor musunuz? Aracın adını, bağlantısını, lisansını, ne yaptığını ve denediğiniz sürümleri bir [issue](https://github.com/ThemeHackers/kiku-link/issues) açarak bize bildirin. Listede yer almak bir öneri anlamına gelmez.
 
-## Araç geliştiriciler için
+## Araç geliştiriciler için {#for-tool-authors}
 
 Araçlar, KikuLink penceresinin kullandığı adlandırılmış kanal üzerinden çekirdekle iletişim kurar. [Entegrasyon (IPC)](integration) sayfası protokolü, araçlar için yöntemleri, RFCOMM geçişini ve uyumluluk kurallarını açıklar. Protokol sürümler arasında hâlâ değişebilir.

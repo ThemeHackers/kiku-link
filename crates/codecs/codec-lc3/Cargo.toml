@@ -1,0 +1,14 @@
+[package]
+name = "codec-lc3"
+description = "The LC3 encoder for LE Audio (not an A2DP codec) on top of lc3-sys"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+lc3-sys.workspace = true
+tracing.workspace = true
+
+[lints]
+workspace = true

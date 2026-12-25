@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Weak, mpsc};
 use std::time::Duration;
 
-use bt_host::HciCapture;
+use bt_hci::capture::HciCapture;
 use ipc::{ErrorInfo, Event, Msg, SecondaryStream};
 use kikulink_core::{Service, ServiceEvent, ServiceOptions, StreamState, VolumeSync};
 use serde::{Deserialize, Serialize};

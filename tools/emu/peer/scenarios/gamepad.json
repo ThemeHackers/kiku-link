@@ -1,0 +1,18 @@
+{
+  "description": "A gamepad of the Rust peer, and another peer in the place of the PC",
+  "peers": ["gamepad", "pc"],
+  "steps": [
+    {"peer": "gamepad", "do": "start_role", "role": "gamepad", "save": "gamepad"},
+    {"peer": "pc", "do": "inquire", "seconds": 2, "expect": {"devices": [{"address": "${gamepad.address}", "class_of_device": "0x102508"}]}},
+    {"peer": "pc", "do": "open_classic_hid", "address": "${gamepad.address}", "expect": {"encrypted": true}},
+    {"peer": "gamepad", "wait": "ready", "match": {"role": "gamepad"}},
+    {"peer": "gamepad", "do": "gamepad", "buttons": [1, 16], "hat": 2, "expect": {"reports": ["04 01 80 02 00 00 00 00 00 00"]}},
+    {"peer": "gamepad", "do": "gamepad", "left": [-127, 127], "right": [1, -1], "triggers": [255, 128], "expect": {"reports": ["04 00 00 08 81 7f 01 ff ff 80"]}},
+    {"comment": "Everything released", "peer": "gamepad", "do": "gamepad", "expect": {"reports": ["04 00 00 08 00 00 00 00 00 00"]}},
+    {"peer": "gamepad", "do": "gamepad", "buttons": [17], "expect_error": "1 to 16"},
+    {"comment": "One thing or the other", "peer": "gamepad", "do": "start_role", "role": "hid", "expect_error": "stop the role"},
+    {"sleep": 0.2},
+    {"peer": "gamepad", "do": "stop_role", "role": "gamepad"},
+    {"peer": "gamepad", "do": "start_role", "role": "hid"}
+  ]
+}

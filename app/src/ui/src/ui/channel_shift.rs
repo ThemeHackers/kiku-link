@@ -1,4 +1,4 @@
-//! Developer > TWS: the shift between the left and the right earbud of the
+//! Tools > TWS: the shift between the left and the right earbud of the
 //! LE Audio stream that plays, set by ear. Not a setting: how far apart
 //! the earbuds start differs from one stream to the next, so it is back at
 //! 0 when the stream is set up again (the core's, which says so).

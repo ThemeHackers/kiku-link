@@ -1,4 +1,4 @@
-//! Developer > Tools > Bit rate test (issue #897): the A2DP stream that
+//! Tools > Bit rate test (issue #897): the A2DP stream that
 //! plays steps through bit rates (rate_test.start), each for a while, and
 //! the table shows the drops of each, the first seconds apart from steady
 //! playback (Snapshot.rate_test). The steps come from the core's plan for

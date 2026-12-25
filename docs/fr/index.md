@@ -32,9 +32,9 @@ KikuLink diffuse des codecs Hi-Fi comme **LDAC@96 kHz**, **LHDC V5@192 kHz** et 
 | LDAC | 330/660/990 kbps | 44.1--96 kHz | 16/24/32 bit | ~200 ms |
 | aptX Adaptive | 265/427 kbps (96 kHz : 646) | 48/96 kHz | 24 bit | -- |
 | Opus | 256 kbps | 48 kHz | 16 bit | -- |
-| aptX HD | 576 kbps | 44.1/48 kHz | 24 bit | ~150 ms |
+| aptX HD | 529/576 kbps | 44.1/48 kHz | 24 bit | ~150 ms |
 | aptX | 352/384 kbps | 44.1/48 kHz | 16 bit | -- |
-| aptX Low Latency | 352 kbps | 44.1/48 kHz | 16 bit | ~32 ms |
+| aptX Low Latency | 352/384 kbps | 44.1/48 kHz | 16 bit | ~32 ms |
 | AAC | jusqu'à 256 kbps | 44.1/48 kHz | 16 bit | ~150 ms |
 | SBC XQ | ~385/505/552 kbps | 44.1/48 kHz | 16 bit | ~150 ms |
 | SBC | jusqu'à ~345 kbps | 44.1/48 kHz | 16 bit | ~150 ms |
@@ -42,7 +42,7 @@ KikuLink diffuse des codecs Hi-Fi comme **LDAC@96 kHz**, **LHDC V5@192 kHz** et 
 | Opus 05 | 256 kbps | 48 kHz | 16 bit | -- |
 | SSC | 192 kbps (96 kHz : 584), l'ABR descend jusqu'à 88 (96 kHz : 152) | 44.1/48/96 kHz | 16/24 bit | -- |
 | LC3 (LE Audio) 🧪 | 32--124 kbps par canal | 16/24/32/48 kHz | 16 bit | ~140 ms |
-| LC3 LL (LE Audio GMAP) 🧪 | 64--96 kbps par canal | 32/48 kHz | 16 bit | ~30 ms |
+| LC3 LL (LE Audio GMAP) 🧪 | 64--124 kbps par canal | 32/48 kHz | 16 bit | ~30 ms |
 
 Les latences sont des valeurs typiques, non mesurées avec KikuLink.
 
@@ -70,7 +70,7 @@ Les latences sont des valeurs typiques, non mesurées avec KikuLink.
 {: .note }
 **Seul l'aptX classique vous intéresse ?** Windows prend déjà en charge l'aptX classique : KikuLink n'est donc pas nécessaire dans ce cas.
 
-### Remarques sur les codecs
+### Remarques sur les codecs {#codec-notes}
 
 | Codec | Remarques |
 |:--|:--|
@@ -88,11 +88,12 @@ Les latences sont des valeurs typiques, non mesurées avec KikuLink.
 
 | Mode | Ce que KikuLink envoie | Utilisation |
 |:-----|:------------|:---------|
-| **Périphérique par défaut** | Tout le son du périphérique de lecture par défaut | Configuration simple : tous les sons vont vers le casque |
+| **Sortie par défaut de Windows** | Tout le son du périphérique de lecture par défaut | Configuration simple. Le son continue aussi d'être joué sur les haut-parleurs du PC |
 | **Périphérique virtuel** | Un périphérique audio virtuel comme VB-CABLE ou VoiceMeeter | Envoyer certaines applications vers le Bluetooth et garder le reste sur les haut-parleurs |
+| **Sortie audio** | Tout le son d'un périphérique de sortie, comme l'audio HDMI d'un écran | Utiliser une sortie libre à la place d'un périphérique virtuel |
 | **Application** | Le son d'une seule application (Windows 11 / Windows 10 2004+) | Une seule application, ou la sortie d'une application d'égaliseur |
 
-Avec **Périphérique par défaut**, le son continue aussi d'être joué sur les haut-parleurs du PC. Voir [Modes de capture](usage#capture-modes).
+Voir [Modes de capture](usage#capture-modes).
 
 ## Fonctionnalités
 
@@ -102,7 +103,8 @@ Avec **Périphérique par défaut**, le son continue aussi d'être joué sur les
 - **Commandes du casque** : volume synchronisé, boutons lecture/pause et changement de piste ([Utilisation](usage#headphone-buttons))
 - **Réglages par appareil** : chaque appareil audio a son propre codec et sa propre source
 - **Qualité de liaison et évitement des canaux Wi-Fi** ([Utilisation](usage#link-quality))
-- **Mises à jour automatiques**, installées une fois l'appareil audio déconnecté ([Utilisation](usage#updates))
+- **Égaliseur** pour chaque appareil audio ([Utilisation](usage#equalizer))
+- **Mises à jour depuis l'application**, installées une fois l'appareil audio déconnecté ([Utilisation](usage#updates))
 - **Diagnostic** pour les rapports de bug
 - **12 langues** : anglais, japonais, chinois simplifié / traditionnel, coréen, allemand, français, espagnol, ukrainien, russe, turc et portugais du Brésil
 - **LE Audio** (expérimental) ([Utilisation](usage#le-audio))
@@ -117,17 +119,15 @@ config:
     rankSpacing: 30
 ---
 flowchart TD
-    s1["Bouclage système"]
+    s1["Sortie par défaut de Windows<br>ou une autre sortie audio"]
     s2["Périphérique virtuel"]
-    s3["Application (bouclage de processus)"]
-    s1 & s2 & s3 --> cap["Capture en bouclage WASAPI (PCM)"]
-    cap --> enc["Encodeur audio :<br>LDAC / famille aptX / LHDC V5 / Opus / AAC / SBC"]
-    enc --> bt["BTstack : A2DP Source → AVDTP → L2CAP → HCI"]
-    bt --> usb["WinUSB → adaptateur Bluetooth USB"]
-    usb -.-> hp["Casque"]
+    s3["Application"]
+    s1 & s2 & s3 --> app["KikuLink : capture le son et<br>l'encode (LDAC, LHDC V5, aptX, ...)"]
+    app -->|WinUSB| ad["Adaptateur Bluetooth USB"]
+    ad -. Bluetooth .-> hp["Casque"]
 ```
 
-KikuLink contourne la pile Bluetooth de Windows : [BTstack](https://github.com/bluekitchen/btstack) pilote directement l'adaptateur USB via WinUSB. Fermer la fenêtre n'interrompt pas l'audio ([Architecture](architecture)).
+KikuLink contourne la pile Bluetooth de Windows : [BTstack](https://github.com/bluekitchen/btstack) pilote directement l'adaptateur USB via WinUSB. Par défaut, l'audio continue quand vous fermez la fenêtre ([Architecture](architecture)).
 
 ## En savoir plus
 

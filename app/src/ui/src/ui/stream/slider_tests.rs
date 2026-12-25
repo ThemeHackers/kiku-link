@@ -108,7 +108,7 @@ fn the_wheel_moves_the_volume_two_percent_a_notch(cx: &mut TestAppContext) {
     let (mut h, w, v) = open(cx);
     let before = shown(&v, cx);
     let over = track_at(&mut h, cx, w, 0.5);
-    let lines = win_sys::window::wheel_scroll_lines().clamp(1, 100) as f32;
+    let lines = crate::system::wheel_scroll_lines().clamp(1, 100) as f32;
     h.on(cx, w, |window, cx| crate::testing::wheel_at(window, over, lines, cx));
     assert_eq!(shown(&v, cx), before + 2);
     h.on(cx, w, |window, cx| crate::testing::wheel_at(window, over, -lines * 3., cx));

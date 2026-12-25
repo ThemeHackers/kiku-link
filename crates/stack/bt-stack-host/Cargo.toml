@@ -1,0 +1,40 @@
+[package]
+name = "bt-stack-host"
+description = "KikuLink's own Bluetooth stack (bt-stack) as the Host the core programs against (bt-api): connection policy, link keys, events, log lines"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+# The traits implemented here
+bt-api.workspace = true
+# The media flush time, chosen and applied
+bt-config.workspace = true
+bt-stack.workspace = true
+# The link key files
+bt-store.workspace = true
+# The transport, handed over at the start (TransportSource), and the capture
+bt-hci.workspace = true
+# The chip maker's name for the log
+bt-chips.workspace = true
+# LE Audio itself, and the types of the HID calls (not supported yet)
+le-audio.workspace = true
+hid-types.workspace = true
+rtrb.workspace = true
+media-queue.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+# tests/: a controller and headphones made of its packets
+bt-proto.workspace = true
+# examples/host_smoke.rs: SBC over the virtual controller of tools/emu
+a2dp-caps.workspace = true
+codec-sbc.workspace = true
+# tests/usb_voice.rs: the voice link over an in-memory USB adapter
+hci-transport = { workspace = true, features = ["test-util"] }
+test-signal.workspace = true
+tracing-subscriber.workspace = true
+
+[lints]
+workspace = true

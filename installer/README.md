@@ -18,12 +18,24 @@ Output (`target/dist`):
 | `KikuLink-0.1.0-win64-symbols.7z` / `-arm64-…` | `.pdb` files, to read the crash reports' minidumps |
 | `latest.json` | Updater manifest of this release (both architectures) |
 
-Publish the completed `target/dist` folder to Supabase Storage (`kikulink-releases`) using the
+Publish the completed `target/dist` folder to Cloudflare R2 (`kikulink-releases`) using the
 root `pwsh ./release.ps1` script (which runs `build-release.ps1` for both x64 and arm64, then
-uploads and promotes channel pointers via `installer/publish-supabase.ps1`). The version comes from
+uploads and promotes channel pointers). The version comes from
 `version` in `Cargo.toml` (`[workspace.package]`), and the release tag/folder must be `v` + that
-version. Optional GitHub releases at `ThemeHackers/kiku-link` may mirror notes or download links,
-but in-app updates read from Supabase Storage.
+version. After changing the version, run `cargo update --workspace --offline`, because the release
+script builds with `--locked`. Optional GitHub releases at `ThemeHackers/kiku-link` may mirror
+notes or download links, but in-app updates read from the public R2 Worker.
+
+Prerequisites:
+
+- Rust via rustup. The first build installs the Rust version and the x64 and ARM64 targets set in `rust-toolchain.toml`.
+- The submodules (`git submodule update --init --recursive`).
+- cargo-about (`cargo install cargo-about`).
+- Inno Setup 7.1.0 (`winget install JRSoftware.InnoSetup.7 --version 7.1.0`). The script looks
+  for Inno Setup in its default folders, on PATH and in `$env:ISCC`.
+
+Build from a clean checkout of the release commit. `licenses\README.txt` in the package names the
+commit and notes any local changes.
 
 ### Fork identity check
 
@@ -54,25 +66,70 @@ Publish it through `pwsh ./release.ps1` from `main` (signed, Defender, VirusTota
 | With the alpha channel (developer mode + **Include Alphas in Update Checks**, `channels/alpha.json`) | Yes |
 | Beta channel only (`channels/beta.json`) | No: the beta channel skips alphas |
 
-The Supabase Edge Function (`supabase/functions/publish-release/logic.ts`) routes each version to
-its matching channel pointers (`alpha` only for alphas, `beta` + `alpha` for other pre-releases,
-all three for stable releases), rebuilds `channels/releases.json`, and prunes older unpinned
-version folders according to `-KeepVersions` (default 5).
+The Cloudflare R2 Worker (`cloudflare/publish-release/src/logic.js`; mirrored by legacy
+`supabase/functions/publish-release/logic.ts`) routes each version to its matching channel
+pointers (`alpha` only for alphas, `beta` + `alpha` for other pre-releases, all three for stable
+releases), rebuilds `channels/releases.json`, and prunes older unpinned version folders according
+to `-KeepVersions` (default `5`).
 
-Prerequisites:
+## macOS
 
-- Rust via rustup. The first build installs the Rust version and the x64 and ARM64 targets set in `rust-toolchain.toml`.
-- The submodules (`git submodule update --init --recursive`).
-- cargo-about (`cargo install cargo-about`).
-- Inno Setup 7.1.0 (`winget install JRSoftware.InnoSetup.7 --version 7.1.0`). The script looks
-  for Inno Setup in its default folders, on PATH and in `$env:ISCC`.
+`packaging/macos/build-bundle.sh` assembles `KikuLink.app` and packs it into
+`target/dist/KikuLink-<ver>-macos-<arch>.dmg`. The script runs only on a Mac. It needs Xcode's
+command line tools, Rust, the submodules and cargo-about.
 
 Node.js, pnpm and WebView2 are no longer needed. The window (`kikulink.exe`, package
 `kikulink-ui`) is a Rust program, built by the same `cargo build` as the core and the driver
 helper.
 
-Build from a clean checkout of the release commit. `licenses\README.txt` in the package names the
-commit and notes any local changes.
+To build one app for both Apple silicon and Intel, build for both targets and pass both folders:
+
+```bash
+rustup target add aarch64-apple-darwin x86_64-apple-darwin
+for t in aarch64-apple-darwin x86_64-apple-darwin; do
+  cargo build --release --locked --target $t -p kikulink-core-exe -p kikulink-ui
+done
+sh packaging/macos/build-bundle.sh --bin-dir target/aarch64-apple-darwin/release --bin-dir target/x86_64-apple-darwin/release
+```
+
+The `macos` workflow (**Actions > macos > Run workflow**) also builds a `.dmg` for each
+architecture and attaches them to the run as `KikuLink-macos-arm64` and `KikuLink-macos-x64`.
+
+- **macOS version**: the app requires macOS 14.6, the first version that lets KikuLink capture the
+  Mac's sound. `LSMinimumSystemVersion` in `packaging/macos/Info.plist.in` sets this. Use the same
+  number for `MACOSX_DEPLOYMENT_TARGET`.
+- **Version numbers**: macOS accepts only numbers. Version `3.2.0-beta.1.alpha.2` appears as `3.2.0`
+  with the build number `30200.1.2` (release, beta, alpha). A stable release uses `999` as its beta
+  number, so newer versions always have a higher build number. The `.dmg` name has the full version.
+- **Updates**: in-app updates work only on Windows. Mac users download the new `.dmg`.
+
+### What the ad-hoc signature means for users
+
+By default, the script signs the app without an Apple certificate (an ad-hoc signature).
+
+- **First start**: macOS blocks a downloaded copy. The user opens the app once and closes the
+  message, then goes to **System Settings > Privacy & Security** and clicks **Open Anyway**. On
+  macOS 14, the user can also Control-click the app and choose **Open**.
+- **After an update**: macOS treats each build as a different app. macOS asks again whether KikuLink
+  may use its Keychain key for pairing data; **Always Allow** lasts until the next update. macOS may
+  also ask again for permission to record system audio and use the microphone.
+
+### Signing with a Developer ID
+
+A Developer ID certificate (paid Apple Developer Program) and Apple's notarization remove both
+problems. The app opens after the usual "downloaded from the Internet" question, and permissions
+carry over to new versions. These steps have not been tested with KikuLink yet:
+
+```bash
+sh packaging/macos/build-bundle.sh --identity "Developer ID Application: <name> (<team ID>)"
+xcrun notarytool store-credentials <profile>   # once: saves the notarization login
+xcrun notarytool submit target/dist/KikuLink-<ver>-macos-<arch>.dmg --keychain-profile <profile> --wait
+xcrun stapler staple target/dist/KikuLink-<ver>-macos-<arch>.dmg
+```
+
+With `--identity`, the script turns on the hardened runtime, which notarization requires, and adds
+`packaging/macos/entitlements.plist`. That file allows audio input. USB access needs no entitlement
+because the app does not run in Apple's App Sandbox.
 
 ## Updater signing keys
 
@@ -83,7 +140,7 @@ signed, and the app rejects a signature made for a version other than the one in
 
 `tools/sign-update` signs the installer. It writes the same files as `tauri signer sign
 --app-version <ver>` did: the same key format, the same signature and the same `.sig` file. So
-the existing key keeps working, and BlueCaster copies that still have the Tauri window (3.0.4
+the existing key keeps working, and KikuLink copies that still have the Tauri window (3.0.4
 and earlier) accept the new installers. The tool reads the same environment variables as the
 Tauri CLI.
 
@@ -120,12 +177,12 @@ On the release machine:
 
 `release.ps1` stops when `latest.json` is missing, unsigned, made for another version, or pointing outside the
 bucket, and after publishing it reads the channel pointers and `v<version>/latest.json` back from
-the public bucket. Which channels it checks follows the version, as the Edge Function selects them
-(`channelsForVersion` in `supabase/functions/publish-release/logic.ts`): `alpha` only for an alpha
+the public bucket. Which channels it checks follows the version, as the Worker selects them
+(`channelsForVersion` in `cloudflare/publish-release/src/logic.js`): `alpha` only for an alpha
 pre-release, `beta` and `alpha` for any other pre-release, all three for a stable version.
 
 `build-release.ps1` passes the public key to the build in `KIKULINK_UPDATER_PUBKEY`, which
-`app/src/crates/ui-host/build.rs` builds into `kikulink.exe`. After signing, the script checks
+`crates/app/ui-host/build.rs` builds into `kikulink.exe`. After signing, the script checks
 the signature with that public key, the same check the app runs before it installs an update. If the
 private key does not match the public key, the build stops.
 
@@ -144,8 +201,7 @@ cargo run -p sign-update -- verify --app-version 3.0.5 target\dist\KikuLink-3.0.
 `verify` takes the public key from `KIKULINK_UPDATER_PUBKEY`, or from `--pubkey <path or
 content>`.
 
-A new key pair is only needed if the old one is lost. Every installed copy then needs a manual
-reinstall. To make one:
+A new key pair is only needed if the old one is lost. To make one:
 
 ```powershell
 $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = '<new password>'
@@ -186,6 +242,7 @@ The set-up tool copies these files from the per-user folder:
 | `kikulink-core.exe` | The service, the session agent, the input helper and the elevated helper |
 | `kikulink-driver.exe` | The driver helper (WinUSB assignment, VB-CABLE setup) |
 | `licenses\` | The licence files; data, so compared but not signed |
+| `driver\` | KikuLink driver's package, if the release has one; compared here, and Windows checks its signature when it installs the driver |
 
 `kikulink.exe` (the window) stays in the per-user folder only. The list is
 `SERVICE_PROGRAMS` and `SERVICE_DIRS` in `app/src/core/src/service_setup.rs`; a new program the
@@ -228,10 +285,10 @@ keyboard and a USB mouse. The detailed steps are in [docs/hid-host-dev.md](../do
       stops the uninstall with nothing removed; **Yes** removes the service, its folder and the
       app.
 
-## How updates find a release (Supabase Storage / S3)
+## How updates find a release (Cloudflare R2)
 
-- Releases are hosted on the public Supabase Storage bucket `kikulink-releases`
-  (`https://nkmtfozqyohlzzrqjzwt.supabase.co/storage/v1/object/public/kikulink-releases`,
+- Releases are hosted on the public Cloudflare R2 bucket `kikulink-releases` served by the
+  `kikulink-releases` Worker (`https://kikulink-releases.themehackers.workers.dev`,
   overridable at build time with `KIKULINK_UPDATE_BASE_URL`):
   - `channels/stable.json`, `channels/beta.json`, `channels/alpha.json` — lightweight per-channel
     pointers (`version`, `tag`, `url`, `manifest_url`, `prerelease`, `notes`).
@@ -242,55 +299,60 @@ keyboard and a USB mouse. The detailed steps are in [docs/hid-host-dev.md](../do
     `windows-aarch64` download URLs and Minisign signatures.
   - `v<ver>/KikuLink-<ver>-<arch>-setup.exe` (and `.sig`, portable `.7z`; the
     symbols `.7z` is kept locally or on the GitHub release instead).
-- The resident core checks the active channel JSON once a day (`crates/core/src/update.rs`), with
+  - `kikulink-icon/kikulink-icon.png` and `kikulink-icon/apple-touch-icon.png` — website/dashboard
+    icons.
+- **Transition note (as of 2026-12-25):** Keep `v0.4.0/`, `v0.5.0-beta.3/`, `channels/*.json`,
+  and `content/news.json` on the legacy Supabase Storage bucket (`nkmtfozqyohlzzrqjzwt`) until
+  existing `v0.4.0` clients (which enforce `same_origin` against the Supabase URL) update to an
+  R2-pointed stable release. `kikulink-icon/`, `nonces/`, and releases older than `v0.4.0` have
+  already been removed from Supabase Storage.
+- The resident core checks the active channel JSON once a day (`crates/app/core/src/update.rs`), with
   automatic fallback (`alpha` → `beta` → `stable`) if a pre-release channel file does not exist yet.
   It reports the manifest URL `<base>/<tag>/latest.json`.
 - "Update now" (Settings) in an installed copy downloads the installer from `<base>/<tag>/latest.json`
-  (`app/src/crates/ui-host/src/update.rs`), verifies its Minisign signature and signed version against
+  (`crates/app/ui-host/src/update.rs`), verifies its Minisign signature and signed version against
   the built-in `KIKULINK_UPDATER_PUBKEY`, waits until nothing streams, asks the core to exit
   (`app.quit_for_update`), runs the installer with `/UPDATE /SILENT /NORESTART`, and exits. The
   installer starts the window again, which starts the core.
-- To publish a local build via the secure Supabase Edge Function (`supabase/functions/publish-release`,
-  HMAC-SHA256 authenticated with short-lived Signed Upload URLs and zero S3/service keys on your PC):
+- To publish a local build via the Cloudflare R2 Worker (`cloudflare/publish-release`,
+  HMAC-SHA256 authenticated with short-lived signed upload tickets and zero R2 keys on your PC):
 
-  1. One-time setup: generate a 256-bit token (saved locally encrypted with Windows DPAPI), store it
-     as a Supabase Edge Function secret, and deploy the function:
+  1. One-time setup: generate a 256-bit token (saved locally encrypted with Windows DPAPI), deploy
+     the Worker, and store the secret:
 
      ```powershell
      pwsh ./release.ps1 -GeneratePublishToken
-     supabase link --project-ref nkmtfozqyohlzzrqjzwt
-     supabase secrets set KIKULINK_PUBLISH_TOKEN=<printed-token>
-     supabase functions deploy publish-release
+     cd cloudflare/publish-release
+     npx wrangler deploy
+     npx wrangler secret put KIKULINK_PUBLISH_TOKEN
      ```
 
   2. On every release, run `pwsh ./release.ps1` from a clean `main` checkout:
-     it builds both architectures, signs, publishes once, and verifies. To publish an
+     it builds both architectures, signs, publishes once to R2, and verifies. To publish an
      already-built `target/dist`:
 
      ```powershell
-     pwsh installer/publish-supabase.ps1 -DistDir target/dist
+     pwsh installer/publish-r2.ps1 -DistDir target/dist
      ```
 
-     On a Supabase Free project the bucket accepts 50 MB per file
-     (`KIKULINK_MAX_UPLOAD_BYTES` overrides that limit). `*-symbols.7z`
-     archives are kept locally in `-DistDir` and excluded from Supabase
-     Storage uploads (keep them locally or archive them separately). Add
-     `-NoPromote` to upload the artifacts without changing the
-     channel pointers; a build without `latest.json` is uploaded but never
-     promoted, because a channel must not point at a manifest that does not
-     exist.
+     Default `KIKULINK_MAX_UPLOAD_BYTES` on R2 is 256 MB (vs. 50 MB on Supabase Free).
+     `*-symbols.7z` archives are kept locally in `-DistDir` and excluded from uploads. Add
+     `-NoPromote` to upload the artifacts without changing the channel pointers; a build without
+     `latest.json` is uploaded but never promoted, because a channel must not point at a manifest
+     that does not exist.
 
-     The Free plan includes 1 GB of file storage. A dual-architecture release
-     (setup + portable `.7z` for x64 and arm64) is roughly 135–140 MB without
-     symbols, and the script prunes old `v<ver>/` folders after a successful
-     promote according to `-KeepVersions` (default `5`). Tags referenced by
-     `channels/*.json` and superseded pre-releases are handled automatically.
-     Use `-KeepVersions 2` to save more space, or `-KeepVersions 0` to
-     disable pruning.
+     Cloudflare R2's free tier includes 10 GB of storage per month (shared account-wide with
+     `kiku-media`) and zero egress fees. A dual-architecture release (setup + portable for x64
+     and arm64) is roughly 135–165 MB without symbols, and the script prunes old `v<ver>/`
+     folders after a successful promote according to `-KeepVersions` (default `5` in `release.ps1`
+     and `publish-r2.ps1`; `2` in legacy `publish-supabase.ps1`). Tags referenced by
+     `channels/*.json` and superseded pre-releases are handled automatically. Use
+     `-KeepVersions 0` to disable pruning.
   Releases are built and published from a local machine only (the GitHub Actions workflows were
   removed). `release.ps1` coordinates the full release; its child scripts read the updater key,
   password, and publish token from DPAPI files under `%USERPROFILE%\.kikulink` and publish
-  through the same Edge Function.
+  through the R2 Worker (`installer/publish-supabase.ps1` remains only for legacy Supabase
+  mirroring).
 - The portable copy (no `unins000.exe` next to `kikulink.exe`) and builds without a key only
   open the release page.
 
@@ -336,7 +398,7 @@ settings over at its first start. Settings from BlueCaster 3.0.x are not importe
 - Asks a running v1 to exit (its mutex `A2DPWB_SingleInstance`) and uninstalls v1 (Inno Setup,
   AppId `{4D8EA889-…}`, for the user or for all users). `%APPDATA%\A2DPWB` stays; the app takes
   it over at its first start (v1's settings: copied to `backup-v1\`, `schema_version` added to
-  `settings.json`, `crates/core/src/migrate.rs`).
+  `settings.json`, `crates/app/core/src/migrate.rs`).
 - Uninstalls an installation of 2.0.0 – 2.0.2-beta.5 (Tauri's NSIS installer, registered as
   `HKCU\…\Uninstall\A2DP Windows Bridge`) before installing the files: it runs that
   installation's `uninstall.exe /S /UPDATE`, which removes its files and registration, and then
@@ -446,11 +508,14 @@ folder as the installed copy. The portable copy's update check only opens the re
 
 ## First release with the GPUI window: update test
 
+The GPUI window first shipped in 3.0.5-beta.1 (2026-11-26). No result of this test is recorded.
+Copies of 3.0.4 and earlier can still update to a current release, so the procedure stays here.
+
 3.0.4 and earlier have the Tauri window. They check a new installer with tauri-plugin-updater
 2.14, which runs the same signature check as the new window (`verify_signature` in
-`app/src/crates/ui-host/src/update.rs` follows the plugin's). The tests of `tools/sign-update`
-check its signatures against that code. Before the first GPUI release, test the step from 3.0.4
-once anyway, as in step 6 of the 3.0.0 runbook below:
+`crates/app/ui-host/src/update.rs` follows the plugin's). The tests of `tools/sign-update`
+check its signatures against that code. To test the update from 3.0.4 on a
+real installation, follow these steps (as in step 6 of the 3.0.0 runbook below):
 
 1. Create a release under a tag that is not a version, for example `upgrade-test-<ver>`, with
    `--prerelease --latest=false`. Upload the setups, the `.sig` files and a copy of `latest.json`
@@ -479,8 +544,12 @@ target\release\kikulink-core.exe --quit
 ## 3.0.0, the rename release: runbook (historical)
 
 > Historical background from the upstream 3.0.0 rename. KikuLink now builds, signs, publishes
-> and verifies releases through `pwsh ./release.ps1` and Supabase Storage (see the sections
-> above); the old GitHub and Web UI steps below are kept only as background.
+> and verifies releases through `pwsh ./release.ps1` and Cloudflare R2 (`kikulink-releases`; see
+> the sections above); the old GitHub and Web UI steps below are kept only as background.
+
+Done, and kept as a record: 3.0.0-beta.1 came out on 2026-11-07, and the stable release followed as
+3.0.1 on 2026-11-17. There is no stable 3.0.0. The paths and versions below date from
+that time.
 
 What the old app does with a v3 release (read from 2.0.x's `update.rs` and the Tauri updater):
 
@@ -547,5 +616,5 @@ Steps, in order:
    the memory notes that the remote is `KikuLink` now.
 
 The compatibility code (old AppId, mutex, pipe name, Run value, settings folder, environment
-variables: `crates/core/src/compat.rs`) can go 6–12 months after 3.0.0; the old pipe name and the
+variables: `crates/app/core/src/compat.rs`) can go 6–12 months after 3.0.0; the old pipe name and the
 old mutex go together, announced in the release notes one release ahead (#194).

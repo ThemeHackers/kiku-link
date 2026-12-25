@@ -12,12 +12,14 @@
 
 use core::mem::size_of;
 use core::ptr::null_mut;
-use core::sync::atomic::Ordering;
 
-use driver_proto::{ControlRequest, PIPE_BULK, PIPE_INTERRUPT, PIPE_READ_TIME, PipeRequest, check};
+use driver_logic::request;
+use driver_logic::stats;
+use driver_logic::table::{Claims, Table};
+use driver_proto::{ControlRequest, PIPE_READ_TIME, PipeRequest, check};
 use wdk_sys::{
-    PMDL, PURB, PWDF_REQUEST_COMPLETION_PARAMS, WDFCONTEXT, WDFDEVICE, WDFIOTARGET, WDFMEMORY, WDFOBJECT,
-    WDFREQUEST, WDFUSBPIPE, call_unsafe_wdf_function_binding,
+    PMDL, PURB, PWDF_REQUEST_COMPLETION_PARAMS, WDFCONTEXT, WDFDEVICE, WDFIOTARGET, WDFMEMORY, WDFOBJECT, WDFREQUEST,
+    WDFUSBINTERFACE, WDFUSBPIPE, call_unsafe_wdf_function_binding,
 };
 
 use crate::device::{DeviceContext, Guard, Pipe};
@@ -103,34 +105,22 @@ pub unsafe fn request_context<'a>(request: WDFREQUEST) -> &'a mut RequestContext
 
 // ---- Lookup ----
 
-/// A pipe of a claimed interface's current setting, reserved for one
-/// transfer: the interface's in-flight count is raised (release with
-/// `DeviceContext::transfer_done`). DEVICE_BUSY while the interface's
-/// setting is changing.
+/// A pipe of a claimed interface's current setting, looked up by `find` (a
+/// method of the pipe table) and reserved for one transfer: the interface's
+/// in-flight count is raised (release with `DeviceContext::transfer_done`)
 pub fn reserve_pipe(
     g: &mut Guard<'_>,
     ctx: &DeviceContext,
     fctx: &FileContext,
-    address: u8,
+    find: impl FnOnce(&Table<WDFUSBINTERFACE, WDFUSBPIPE>, Claims) -> Result<(usize, Pipe), NtStatus>,
 ) -> Result<(usize, Pipe), NtStatus> {
     let (state, fstate) = g.with_file(fctx);
     if fstate.closed {
         return Err(status::CANCELLED);
     }
-    for index in 0..state.interface_count {
-        if !fstate.claims(index) {
-            continue;
-        }
-        let iface = &state.interfaces[index];
-        if let Some(pipe) = iface.pipe(address) {
-            if iface.changing {
-                return Err(status::DEVICE_BUSY);
-            }
-            ctx.pending[index].fetch_add(1, Ordering::AcqRel);
-            return Ok((index, *pipe));
-        }
-    }
-    Err(status::INVALID_PARAMETER)
+    let (index, pipe) = find(&state.table, fstate.claimed)?;
+    ctx.pending[index].add();
+    Ok((index, pipe))
 }
 
 // ---- URBs ----
@@ -245,22 +235,10 @@ pub fn pipe(
     read: bool,
 ) -> Result<(), NtStatus> {
     let req: PipeRequest = wdf::read_input(request, input_len)?;
-    if req.reserved != [0; 3] {
-        return Err(status::INVALID_PARAMETER);
-    }
-    let data_len = check::pipe_transfer(read, output_len, req.flags).map_err(status::invalid)?;
-    let is_in = req.pipe & 0x80 != 0;
-    if is_in != read {
-        return Err(status::INVALID_PARAMETER);
-    }
-    let (index, pipe) = reserve_pipe(&mut ctx.lock(), ctx, fctx, req.pipe)?;
-    let result = (|| {
-        if pipe.entry.kind != PIPE_BULK && pipe.entry.kind != PIPE_INTERRUPT {
-            return Err(status::INVALID_PARAMETER);
-        }
-        let shape = PipeShape { len: output_len, data_len, read, timed: req.flags & PIPE_READ_TIME != 0 };
-        send_pipe(ctx, request, index, pipe.handle, shape, req.timeout_ms)
-    })();
+    let data_len = request::pipe_transfer(&req, read, output_len)?;
+    let (index, pipe) = reserve_pipe(&mut ctx.lock(), ctx, fctx, |t, claims| t.data_pipe(claims, req.pipe))?;
+    let shape = PipeShape { len: output_len, data_len, read, timed: req.flags & PIPE_READ_TIME != 0 };
+    let result = send_pipe(ctx, request, index, pipe.handle, shape, req.timeout_ms);
     if result.is_err() {
         ctx.transfer_done(index);
     }
@@ -300,7 +278,7 @@ fn send_pipe(
         };
         // SAFETY: full is the request's locked output MDL of `len` bytes;
         // the data part, 0..data_len, lies inside it and is not empty.
-        let partial = unsafe { wdf::partial_mdl(full, data_len) }.ok_or(status::INSUFFICIENT_RESOURCES)?;
+        let partial = unsafe { wdf::partial_mdl(full, 0, data_len as u32) }.ok_or(status::INSUFFICIENT_RESOURCES)?;
         (Some(partial), partial, time_at)
     } else {
         (full, null_mut(), null_mut())
@@ -368,13 +346,7 @@ pub fn set_completion(request: WDFREQUEST, routine: Completion) {
 /// transfer's own timeout is a timeout
 pub fn finish_status(ctx: &DeviceContext, rctx: &RequestContext, nt: NtStatus, usbd: i32) -> NtStatus {
     let st = status::transfer(nt, usbd, ctx.is_gone());
-    if st == status::CANCELLED && rctx.timeout_ms != 0 {
-        let elapsed_ms = wdf::now_100ns().saturating_sub(rctx.sent_at) / 10_000;
-        if elapsed_ms >= rctx.timeout_ms as u64 {
-            return status::IO_TIMEOUT;
-        }
-    }
-    st
+    status::timed(st, wdf::now_100ns().saturating_sub(rctx.sent_at), rctx.timeout_ms)
 }
 
 /// Completion of control and bulk / interrupt transfers (any IRQL up to
@@ -385,6 +357,7 @@ unsafe extern "C" fn completed(
     _params: PWDF_REQUEST_COMPLETION_PARAMS,
     _context: WDFCONTEXT,
 ) {
+    let returned_at = wdf::interrupt_time_precise();
     // SAFETY: WDF returns the request we sent, ours again; its context was
     // filled before sending.
     let rctx = unsafe { request_context(request) };
@@ -394,15 +367,18 @@ unsafe extern "C" fn completed(
     let nt = unsafe { call_unsafe_wdf_function_binding!(WdfRequestGetStatus, request) };
     // SAFETY: rctx.urb is the request's URB (memory parented to the request,
     // alive until it completes); the USB stack is done with it.
-    let (usbd, transferred) = unsafe {
+    let (usbd, transferred, kind) = unsafe {
         match rctx.kind {
             Kind::Control => {
+                // Both directions are one kind
                 let t = &(*rctx.urb).__bindgen_anon_1.UrbControlTransferEx;
-                (t.Hdr.Status, t.TransferBufferLength as usize)
+                (t.Hdr.Status, t.TransferBufferLength as usize, stats::Kind::Control)
             }
             _ => {
                 let t = &(*rctx.urb).__bindgen_anon_1.UrbBulkOrInterruptTransfer;
-                (t.Hdr.Status, t.TransferBufferLength as usize)
+                let read = t.TransferFlags & urb::TRANSFER_DIRECTION_IN != 0;
+                let kind = if read { stats::Kind::PipeIn } else { stats::Kind::PipeOut };
+                (t.Hdr.Status, t.TransferBufferLength as usize, kind)
             }
         }
     };
@@ -428,5 +404,6 @@ unsafe extern "C" fn completed(
     }
     // Never report more than the app's buffer holds
     let transferred = transferred.min(rctx.length);
+    ctx.stats.transfer(kind, st, transferred, wdf::interrupt_time_precise().saturating_sub(returned_at));
     wdf::complete(request, st, if status::succeeded(st) { transferred } else { 0 });
 }

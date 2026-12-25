@@ -32,9 +32,9 @@ O KikuLink transmite codecs Hi-Fi como **LDAC@96 kHz**, **LHDC V5@192 kHz** e **
 | LDAC | 330/660/990 kbps | 44.1--96 kHz | 16/24/32 bits | ~200 ms |
 | aptX Adaptive | 265/427 kbps (96 kHz: 646) | 48/96 kHz | 24 bits | -- |
 | Opus | 256 kbps | 48 kHz | 16 bits | -- |
-| aptX HD | 576 kbps | 44.1/48 kHz | 24 bits | ~150 ms |
+| aptX HD | 529/576 kbps | 44.1/48 kHz | 24 bits | ~150 ms |
 | aptX | 352/384 kbps | 44.1/48 kHz | 16 bits | -- |
-| aptX Low Latency | 352 kbps | 44.1/48 kHz | 16 bits | ~32 ms |
+| aptX Low Latency | 352/384 kbps | 44.1/48 kHz | 16 bits | ~32 ms |
 | AAC | até 256 kbps | 44.1/48 kHz | 16 bits | ~150 ms |
 | SBC XQ | ~385/505/552 kbps | 44.1/48 kHz | 16 bits | ~150 ms |
 | SBC | até ~345 kbps | 44.1/48 kHz | 16 bits | ~150 ms |
@@ -42,7 +42,7 @@ O KikuLink transmite codecs Hi-Fi como **LDAC@96 kHz**, **LHDC V5@192 kHz** e **
 | Opus 05 | 256 kbps | 48 kHz | 16 bits | -- |
 | SSC | 192 kbps (96 kHz: 584), com ABR desce até 88 (96 kHz: 152) | 44.1/48/96 kHz | 16/24 bits | -- |
 | LC3 (LE Audio) 🧪 | 32--124 kbps por canal | 16/24/32/48 kHz | 16 bits | ~140 ms |
-| LC3 LL (LE Audio GMAP) 🧪 | 64--96 kbps por canal | 32/48 kHz | 16 bits | ~30 ms |
+| LC3 LL (LE Audio GMAP) 🧪 | 64--124 kbps por canal | 32/48 kHz | 16 bits | ~30 ms |
 
 Os valores de latência são típicos e não foram medidos com o KikuLink.
 
@@ -88,11 +88,12 @@ Os valores de latência são típicos e não foram medidos com o KikuLink.
 
 | Modo | O que o KikuLink envia | Caso de uso |
 |:-----|:------------|:---------|
-| **Dispositivo padrão** | Todo o som do dispositivo de reprodução padrão | Configuração simples: todos os sons vão para os fones |
+| **Padrão do Windows** | Todo o som do dispositivo de reprodução padrão | Configuração simples. O som também continua tocando nos alto-falantes do PC |
 | **Dispositivo virtual** | Um dispositivo de áudio virtual, como VB-CABLE ou VoiceMeeter | Enviar alguns aplicativos para o Bluetooth e manter o resto nos alto-falantes |
+| **Dispositivo de som** | Todo o som de um dispositivo de saída, como o áudio HDMI de um monitor | Usar uma saída livre no lugar de um dispositivo virtual |
 | **Aplicativo** | O som de um aplicativo (Windows 11 / Windows 10 2004+) | Um único aplicativo ou a saída de um equalizador |
 
-Com **Dispositivo padrão**, o som também continua tocando nos alto-falantes do PC. Consulte [Modos de captura](usage#capture-modes).
+Consulte [Modos de captura](usage#capture-modes).
 
 ## Recursos
 
@@ -102,7 +103,8 @@ Com **Dispositivo padrão**, o som também continua tocando nos alto-falantes do
 - **Controles dos fones**: volume sincronizado e botões de reproduzir/pausar e de faixa ([Uso](usage#headphone-buttons))
 - **Configurações por dispositivo**: cada dispositivo de áudio tem o próprio codec e a própria origem
 - **Qualidade da conexão e opção para evitar canais Wi-Fi** ([Uso](usage#link-quality))
-- **Atualizações automáticas** que aguardam a desconexão do dispositivo de áudio ([Uso](usage#updates))
+- **Equalizador** para cada dispositivo de áudio ([Uso](usage#equalizer))
+- **Atualizações pelo aplicativo**, instaladas quando o dispositivo de áudio é desconectado ([Uso](usage#updates))
 - **Diagnóstico** para relatórios de bugs
 - **12 idiomas**: inglês, japonês, chinês simplificado / tradicional, coreano, alemão, francês, espanhol, ucraniano, russo, turco e português do Brasil
 - **LE Audio** (experimental) ([Uso](usage#le-audio))
@@ -117,17 +119,15 @@ config:
     rankSpacing: 30
 ---
 flowchart TD
-    s1["Loopback do sistema"]
+    s1["Padrão do Windows ou<br>um dispositivo de som"]
     s2["Dispositivo virtual"]
-    s3["Aplicativo (loopback de processo)"]
-    s1 & s2 & s3 --> cap["Captura de loopback WASAPI (PCM)"]
-    cap --> enc["Codificador de áudio:<br>LDAC / família aptX / LHDC V5 / Opus / AAC / SBC"]
-    enc --> bt["BTstack: A2DP Source → AVDTP → L2CAP → HCI"]
-    bt --> usb["WinUSB → adaptador Bluetooth USB"]
-    usb -.-> hp["Fones de ouvido"]
+    s3["Aplicativo"]
+    s1 & s2 & s3 --> app["KikuLink: captura o som e<br>o codifica (LDAC, LHDC V5, aptX, ...)"]
+    app -->|WinUSB| ad["Adaptador Bluetooth USB"]
+    ad -. Bluetooth .-> hp["Fones de ouvido"]
 ```
 
-O KikuLink não usa a pilha Bluetooth do Windows: o [BTstack](https://github.com/bluekitchen/btstack) controla o adaptador USB diretamente pelo WinUSB. Fechar a janela não interrompe o áudio ([Arquitetura](architecture)).
+O KikuLink não usa a pilha Bluetooth do Windows: o [BTstack](https://github.com/bluekitchen/btstack) controla o adaptador USB diretamente pelo WinUSB. Por padrão, o áudio continua quando você fecha a janela ([Arquitetura](architecture)).
 
 ## Mais informações
 

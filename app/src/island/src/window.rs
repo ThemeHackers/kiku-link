@@ -970,7 +970,7 @@ fn sync_island_priority(cx: &mut App) {
         ipc::ProcessPriority::BelowNormal => win_sys::process::PriorityClass::BelowNormal,
         ipc::ProcessPriority::Normal => win_sys::process::PriorityClass::Normal,
         ipc::ProcessPriority::AboveNormal => win_sys::process::PriorityClass::AboveNormal,
-        ipc::ProcessPriority::High => win_sys::process::PriorityClass::High,
+        ipc::ProcessPriority::High | ipc::ProcessPriority::Realtime => win_sys::process::PriorityClass::High,
     };
     if win_sys::process::set_current_priority(class).is_ok() {
         island(cx).proc_priority = Some(eff);

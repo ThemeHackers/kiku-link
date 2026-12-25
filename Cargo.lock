@@ -3,14 +3,23 @@
 version = 4
 
 [[package]]
-name = "a2dp-sink"
-version = "0.5.0-beta.3"
+name = "a2dp-caps"
+version = "0.5.0-beta.4"
 dependencies = [
- "btstack-sys",
+ "serde",
+ "thiserror 2.0.21",
+ "tracing",
+]
+
+[[package]]
+name = "a2dp-sink"
+version = "0.5.0-beta.4"
+dependencies = [
  "codec",
  "fdkaac-sys",
  "openaptx-sys",
  "opus-sys",
+ "sbc-voice-sys",
  "ssc-sys",
  "tracing",
 ]
@@ -173,6 +182,28 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "57b212daf2e827b1ccdd778b7eb48ba433e58cb0e4f27b43cd6b7a608425a014"
 
 [[package]]
+name = "alsa"
+version = "0.11.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "812947049edcd670a82cd5c73c3661d2e58468577ba8489de58e1a73c04cbd5d"
+dependencies = [
+ "alsa-sys",
+ "bitflags 2.13.2",
+ "cfg-if",
+ "libc",
+]
+
+[[package]]
+name = "alsa-sys"
+version = "0.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ad7569085a265dd3f607ebecce7458eaab2132a84393534c95b18dcbc3f31e04"
+dependencies = [
+ "libc",
+ "pkg-config",
+]
+
+[[package]]
 name = "android_system_properties"
 version = "0.1.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -186,6 +217,16 @@ name = "anes"
 version = "0.1.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4b46cbb362ab8752921c97e041f5e366ee6297bd428a31275b9fcf1e380f7299"
+
+[[package]]
+name = "annotate-snippets"
+version = "0.11.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "710e8eae58854cdc1790fcb56cca04d712a17be849eeb81da2a724bf4bae2bc4"
+dependencies = [
+ "anstyle",
+ "unicode-width",
+]
 
 [[package]]
 name = "annotate-snippets"
@@ -479,7 +520,7 @@ dependencies = [
  "glib-sys",
  "gobject-sys",
  "libc",
- "system-deps",
+ "system-deps 6.2.2",
 ]
 
 [[package]]
@@ -533,17 +574,67 @@ dependencies = [
 
 [[package]]
 name = "audio-capture"
-version = "0.5.0-beta.3"
+version = "0.5.0-beta.4"
 dependencies = [
+ "audio-devices",
+ "cpal",
+ "mac-sys",
  "pcm-link",
+ "pipewire",
+ "resample",
  "serde",
  "serde_json",
  "test-signal",
- "thiserror 2.0.21",
  "tracing",
  "tracing-subscriber",
  "wasapi",
  "win-sys",
+]
+
+[[package]]
+name = "audio-devices"
+version = "0.5.0-beta.4"
+dependencies = [
+ "cpal",
+ "mac-sys",
+ "pipewire",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tracing",
+ "wasapi",
+ "win-sys",
+]
+
+[[package]]
+name = "audio-driver-proto"
+version = "0.5.0-beta.4"
+
+[[package]]
+name = "audio-render"
+version = "0.5.0-beta.4"
+dependencies = [
+ "cpal",
+ "dsp",
+ "resample",
+ "rtrb",
+ "test-signal",
+ "thiserror 2.0.21",
+ "tracing",
+ "wasapi",
+ "win-sys",
+]
+
+[[package]]
+name = "auracast"
+version = "0.5.0-beta.4"
+dependencies = [
+ "bt-api",
+ "le-audio",
+ "pipeline",
+ "serde",
+ "serde_json",
+ "tracing",
 ]
 
 [[package]]
@@ -581,7 +672,7 @@ dependencies = [
  "anyhow",
  "arrayvec",
  "log",
- "nom",
+ "nom 8.0.0",
  "num-rational",
  "v_frame",
 ]
@@ -611,6 +702,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "base16ct"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fd307490d624467aa6f74b0eabb77633d1f758a7b25f12bceb0b22e08d9726f6"
+
+[[package]]
 name = "base62"
 version = "2.2.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -627,6 +724,25 @@ name = "base64"
 version = "0.23.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ac07cdecf99051d9a5238b80f35af32cdeba5b336e55d957b318b50137e18da5"
+
+[[package]]
+name = "bindgen"
+version = "0.72.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "993776b509cfb49c750f11b8f07a46fa23e0a1386ffc01fb1e7d343efc387895"
+dependencies = [
+ "annotate-snippets 0.11.5",
+ "bitflags 2.13.2",
+ "cexpr",
+ "clang-sys",
+ "itertools 0.13.0",
+ "proc-macro2",
+ "quote",
+ "regex",
+ "rustc-hash 2.1.3",
+ "shlex 1.3.0",
+ "syn 2.0.119",
+]
 
 [[package]]
 name = "bit-set"
@@ -789,26 +905,137 @@ dependencies = [
 ]
 
 [[package]]
-name = "bt-host"
-version = "0.5.0-beta.3"
+name = "bt-api"
+version = "0.5.0-beta.4"
 dependencies = [
+ "hid-types",
+ "le-audio",
+ "link-api",
+ "media-queue",
+]
+
+[[package]]
+name = "bt-chips"
+version = "0.5.0-beta.4"
+dependencies = [
+ "bt-hci",
+ "driver-info",
+ "serde_json",
+ "tracing",
+]
+
+[[package]]
+name = "bt-config"
+version = "0.5.0-beta.4"
+dependencies = [
+ "bt-api",
+ "bt-chips",
+ "bt-hci",
+ "hid-types",
+ "le-audio",
+ "media-queue",
+ "tracing",
+]
+
+[[package]]
+name = "bt-engine"
+version = "0.5.0-beta.4"
+dependencies = [
+ "aes",
+ "bt-proto",
+ "cmac",
+ "p256",
+]
+
+[[package]]
+name = "bt-hci"
+version = "0.5.0-beta.4"
+dependencies = [
+ "tracing",
+]
+
+[[package]]
+name = "bt-host"
+version = "0.5.0-beta.4"
+dependencies = [
+ "a2dp-caps",
+ "bt-api",
+ "bt-chips",
+ "bt-config",
+ "bt-hci",
+ "bt-store",
  "btstack-sys",
- "codec",
- "hci-transport",
  "hid-input",
  "le-audio",
+ "media-queue",
  "rtrb",
- "serde_json",
+ "tracing",
+]
+
+[[package]]
+name = "bt-proto"
+version = "0.5.0-beta.4"
+
+[[package]]
+name = "bt-stack"
+version = "0.5.0-beta.4"
+dependencies = [
+ "bt-chips",
+ "bt-engine",
+ "bt-hci",
+ "bt-proto",
+ "getrandom 0.3.4",
+ "media-queue",
+ "rtrb",
+ "tracing",
+]
+
+[[package]]
+name = "bt-stack-host"
+version = "0.5.0-beta.4"
+dependencies = [
+ "a2dp-caps",
+ "bt-api",
+ "bt-chips",
+ "bt-config",
+ "bt-hci",
+ "bt-proto",
+ "bt-stack",
+ "bt-store",
+ "codec-sbc",
+ "hci-transport",
+ "hid-types",
+ "le-audio",
+ "media-queue",
+ "rtrb",
+ "test-signal",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
+name = "bt-store"
+version = "0.5.0-beta.4"
+dependencies = [
+ "bt-api",
+ "os-api",
  "tracing",
  "win-sys",
 ]
 
 [[package]]
+name = "bt-virtual-controller"
+version = "0.5.0-beta.4"
+
+[[package]]
 name = "btstack-sys"
-version = "0.5.0-beta.3"
+version = "0.5.0-beta.4"
 dependencies = [
+ "bt-api",
+ "bt-hci",
  "cc",
  "extern-version",
+ "sbc-voice-sys",
  "tracing",
 ]
 
@@ -890,7 +1117,7 @@ checksum = "685c9fa8e590b8b3d678873528d83411db17242a73fccaed827770ea0fedda51"
 dependencies = [
  "glib-sys",
  "libc",
- "system-deps",
+ "system-deps 6.2.2",
 ]
 
 [[package]]
@@ -959,7 +1186,7 @@ dependencies = [
  "find-msvc-tools",
  "jobserver",
  "libc",
- "shlex",
+ "shlex 2.0.1",
 ]
 
 [[package]]
@@ -969,13 +1196,32 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6d43a04d8753f35258c91f8ec639f792891f748a1edbd759cf1dcea3382ad83c"
 
 [[package]]
+name = "cexpr"
+version = "0.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6fac387a98bb7c37292057cffc56d62ecb629900026402633ae9160df93a8766"
+dependencies = [
+ "nom 7.1.3",
+]
+
+[[package]]
 name = "cfg-expr"
 version = "0.15.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d067ad48b8650848b989a59a86c6c36a995d02d2bf778d45c3c5d57bc2718f02"
 dependencies = [
  "smallvec",
- "target-lexicon",
+ "target-lexicon 0.12.16",
+]
+
+[[package]]
+name = "cfg-expr"
+version = "0.20.11"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "edd44d82755fb9210fb10d9daf8dd7e522da0efe1d5f263cffc5db07725663ff"
+dependencies = [
+ "smallvec",
+ "target-lexicon 0.13.5",
 ]
 
 [[package]]
@@ -1014,6 +1260,13 @@ dependencies = [
  "cipher 0.5.2",
  "poly1305",
  "zeroize",
+]
+
+[[package]]
+name = "chain-api"
+version = "0.5.0-beta.4"
+dependencies = [
+ "speaker-layout",
 ]
 
 [[package]]
@@ -1080,6 +1333,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "clang-sys"
+version = "1.9.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "157a8ba7b480713b56f4c09fd13fc3e0a22a5dfab8097ba61cbc5feef950788a"
+dependencies = [
+ "glob",
+ "libc",
+ "libloading 0.8.9",
+]
+
+[[package]]
 name = "clap"
 version = "4.6.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1103,6 +1367,17 @@ name = "clap_lex"
 version = "1.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e0921b3876b3a1df8a1c9f912e7f94342458022c2e84288015893d83c4d62a79"
+
+[[package]]
+name = "cmac"
+version = "0.7.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8543454e3c3f5126effff9cd44d562af4e31fb8ce1cc0d3dcd8f084515dbc1aa"
+dependencies = [
+ "cipher 0.4.4",
+ "dbl",
+ "digest 0.10.7",
+]
 
 [[package]]
 name = "cmov"
@@ -1142,20 +1417,129 @@ dependencies = [
 
 [[package]]
 name = "codec"
-version = "0.5.0-beta.3"
+version = "0.5.0-beta.4"
 dependencies = [
- "aptx-adaptive",
- "btstack-sys",
+ "a2dp-caps",
+ "codec-aac",
+ "codec-api",
+ "codec-aptx",
+ "codec-aptx-adaptive",
+ "codec-g722",
+ "codec-lc3",
+ "codec-ldac",
+ "codec-lhdcv5",
+ "codec-opus",
+ "codec-sbc",
+ "codec-ssc",
+ "tracing",
+]
+
+[[package]]
+name = "codec-aac"
+version = "0.5.0-beta.4"
+dependencies = [
+ "a2dp-caps",
+ "codec",
+ "codec-api",
  "fdkaac-sys",
- "lc3-sys",
- "ldac-sys",
- "lhdcv5-sys",
- "openaptx-sys",
- "opus-sys",
- "proptest",
- "serde",
- "ssc-sys",
+ "tracing",
+]
+
+[[package]]
+name = "codec-api"
+version = "0.5.0-beta.4"
+dependencies = [
+ "a2dp-caps",
  "thiserror 2.0.21",
+ "tracing",
+]
+
+[[package]]
+name = "codec-aptx"
+version = "0.5.0-beta.4"
+dependencies = [
+ "a2dp-caps",
+ "codec",
+ "codec-api",
+ "openaptx-sys",
+ "tracing",
+]
+
+[[package]]
+name = "codec-aptx-adaptive"
+version = "0.5.0-beta.4"
+dependencies = [
+ "a2dp-caps",
+ "aptx-adaptive",
+ "codec-api",
+ "tracing",
+]
+
+[[package]]
+name = "codec-g722"
+version = "0.5.0-beta.4"
+
+[[package]]
+name = "codec-lc3"
+version = "0.5.0-beta.4"
+dependencies = [
+ "lc3-sys",
+ "tracing",
+]
+
+[[package]]
+name = "codec-ldac"
+version = "0.5.0-beta.4"
+dependencies = [
+ "a2dp-caps",
+ "codec",
+ "codec-api",
+ "ldac-sys",
+ "tracing",
+]
+
+[[package]]
+name = "codec-lhdcv5"
+version = "0.5.0-beta.4"
+dependencies = [
+ "a2dp-caps",
+ "codec",
+ "codec-api",
+ "lhdcv5-sys",
+ "tracing",
+]
+
+[[package]]
+name = "codec-opus"
+version = "0.5.0-beta.4"
+dependencies = [
+ "a2dp-caps",
+ "codec",
+ "codec-api",
+ "opus-sys",
+ "tracing",
+]
+
+[[package]]
+name = "codec-sbc"
+version = "0.5.0-beta.4"
+dependencies = [
+ "a2dp-caps",
+ "codec",
+ "codec-api",
+ "proptest",
+ "sbc-voice-sys",
+ "tracing",
+]
+
+[[package]]
+name = "codec-ssc"
+version = "0.5.0-beta.4"
+dependencies = [
+ "a2dp-caps",
+ "codec",
+ "codec-api",
+ "ssc-sys",
  "tracing",
 ]
 
@@ -1228,6 +1612,12 @@ checksum = "affbf0190ed2caf063e3def54ff444b449371d55c58e513a95ab98eca50adb49"
 dependencies = [
  "unicode-segmentation",
 ]
+
+[[package]]
+name = "cookie-factory"
+version = "0.3.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9885fa71e26b8ab7855e2ec7cae6e9b380edff76cd052e07c683a0319d51b3a2"
 
 [[package]]
 name = "core-foundation"
@@ -1357,6 +1747,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "coreaudio-rs"
+version = "0.14.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7d5d7dca3ebcf65a035582c9ad4385371a9d9ee6537474d2a278f4e1e475bb58"
+dependencies = [
+ "bitflags 2.13.2",
+ "libc",
+ "objc2-audio-toolbox",
+ "objc2-core-audio",
+ "objc2-core-audio-types",
+ "objc2-core-foundation",
+]
+
+[[package]]
 name = "cosmic-text"
 version = "0.19.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1379,6 +1783,42 @@ dependencies = [
  "unicode-script",
  "unicode-segmentation",
 ]
+
+[[package]]
+name = "cpal"
+version = "0.18.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6f02e8d0327b42d3e2e4ab2119af397344eb9fc54a34bf0ddeaa1277af8681f1"
+dependencies = [
+ "alsa",
+ "block2 0.6.2",
+ "coreaudio-rs",
+ "dasp_sample",
+ "jni 0.22.4",
+ "js-sys",
+ "libc",
+ "mach2 0.6.0",
+ "ndk",
+ "ndk-context",
+ "num-derive",
+ "num-traits",
+ "objc2 0.6.5",
+ "objc2-audio-toolbox",
+ "objc2-avf-audio",
+ "objc2-core-audio",
+ "objc2-core-audio-types",
+ "objc2-core-foundation",
+ "objc2-foundation 0.3.2",
+ "web-sys",
+ "windows 0.62.2",
+ "windows-core 0.62.2",
+]
+
+[[package]]
+name = "cpubits"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "15b85f9c39137c3a891689859392b1bd49812121d0d61c9caf00d46ed5ce06ae"
 
 [[package]]
 name = "cpufeatures"
@@ -1492,6 +1932,21 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "460fbee9c2c2f33933d720630a6a0bac33ba7053db5344fac858d4b8952d77d5"
 
 [[package]]
+name = "crypto-bigint"
+version = "0.7.12"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c20ddcb723ddbfd26159cd407e040dcfd3b07b1021a0d9548a8a63d3bdd47ddd"
+dependencies = [
+ "cpubits",
+ "ctutils",
+ "hybrid-array",
+ "num-traits",
+ "rand_core 0.10.1",
+ "subtle",
+ "zeroize",
+]
+
+[[package]]
 name = "crypto-common"
 version = "0.1.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1508,6 +1963,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ce6e4c961d6cd6c9a86db418387425e8bdeaf05b3c8bc1411e6dca4c252f1453"
 dependencies = [
  "hybrid-array",
+ "rand_core 0.10.1",
 ]
 
 [[package]]
@@ -1544,6 +2000,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "46e5308b8efe0682b61acf9a49226e64aadfad52dfe9d6e21566550b0bc3ae13"
 dependencies = [
  "cmov",
+ "subtle",
 ]
 
 [[package]]
@@ -1573,10 +2030,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "dasp_sample"
+version = "0.11.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0c87e182de0887fd5361989c677c4e8f5000cd9491d6d563161a8f3a5519fc7f"
+
+[[package]]
 name = "data-url"
 version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "be1e0bca6c3637f992fc1cc7cbc52a78c1ef6db076dbf1059c4323d6a2048376"
+
+[[package]]
+name = "dbl"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bd2735a791158376708f9347fe8faba9667589d82427ef3aed6794a8981de3d9"
+dependencies = [
+ "generic-array",
+]
 
 [[package]]
 name = "dbus"
@@ -1587,6 +2059,16 @@ dependencies = [
  "libc",
  "libdbus-sys",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "der"
+version = "0.8.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6a996a108feb8b427a6e12fcf6af4aa83409b79d72c15337d7741368131ee004"
+dependencies = [
+ "const-oid",
+ "zeroize",
 ]
 
 [[package]]
@@ -1637,6 +2119,7 @@ dependencies = [
  "block-buffer 0.12.1",
  "const-oid",
  "crypto-common 0.2.2",
+ "ctutils",
 ]
 
 [[package]]
@@ -1773,12 +2256,26 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d8b14ccef22fc6f5a8f4d7d768562a182c04ce9a3b3157b91390b52ddfdf1a76"
 
 [[package]]
+name = "driver-info"
+version = "0.5.0-beta.4"
+dependencies = [
+ "driver-proto",
+]
+
+[[package]]
+name = "driver-logic"
+version = "0.5.0-beta.4"
+dependencies = [
+ "driver-proto",
+]
+
+[[package]]
 name = "driver-proto"
-version = "0.5.0-beta.3"
+version = "0.5.0-beta.4"
 
 [[package]]
 name = "dsp"
-version = "0.5.0-beta.3"
+version = "0.5.0-beta.4"
 dependencies = [
  "nnnoiseless",
  "serde",
@@ -1826,6 +2323,26 @@ name = "either"
 version = "1.19.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0e9c71c2167ca323c882b99918929403426e2373ea17242ff5653e0d5e1058be"
+
+[[package]]
+name = "elliptic-curve"
+version = "0.14.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "900f37e7e18d74a2347389af6cd69e3a30d5cc9e697f40004865679aa75e9c7c"
+dependencies = [
+ "base16ct",
+ "crypto-bigint",
+ "crypto-common 0.2.2",
+ "digest 0.11.3",
+ "ff",
+ "group",
+ "hkdf 0.13.0",
+ "hybrid-array",
+ "rand_core 0.10.1",
+ "sec1",
+ "subtle",
+ "zeroize",
+]
 
 [[package]]
 name = "embed-resource"
@@ -2015,7 +2532,7 @@ dependencies = [
 
 [[package]]
 name = "extern-version"
-version = "0.5.0-beta.3"
+version = "0.5.0-beta.4"
 
 [[package]]
 name = "fastrand"
@@ -2040,11 +2557,21 @@ dependencies = [
 
 [[package]]
 name = "fdkaac-sys"
-version = "0.5.0-beta.3"
+version = "0.5.0-beta.4"
 dependencies = [
  "cc",
  "codec",
  "extern-version",
+]
+
+[[package]]
+name = "ff"
+version = "0.14.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a1f686ab92a9fb0eaf188f6c6c87b89490baa6fdb0db4544ba4dc47f7942489f"
+dependencies = [
+ "rand_core 0.10.1",
+ "subtle",
 ]
 
 [[package]]
@@ -2391,7 +2918,7 @@ dependencies = [
  "glib-sys",
  "gobject-sys",
  "libc",
- "system-deps",
+ "system-deps 6.2.2",
 ]
 
 [[package]]
@@ -2408,7 +2935,7 @@ dependencies = [
  "libc",
  "pango-sys",
  "pkg-config",
- "system-deps",
+ "system-deps 6.2.2",
 ]
 
 [[package]]
@@ -2422,7 +2949,7 @@ dependencies = [
  "gobject-sys",
  "libc",
  "pkg-config",
- "system-deps",
+ "system-deps 6.2.2",
 ]
 
 [[package]]
@@ -2434,7 +2961,7 @@ dependencies = [
  "gdk-sys",
  "glib-sys",
  "libc",
- "system-deps",
+ "system-deps 6.2.2",
  "x11",
 ]
 
@@ -2553,7 +3080,7 @@ dependencies = [
  "glib-sys",
  "gobject-sys",
  "libc",
- "system-deps",
+ "system-deps 6.2.2",
  "winapi",
 ]
 
@@ -2612,7 +3139,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "063ce2eb6a8d0ea93d2bf8ba1957e78dbab6be1c2220dd3daca57d5a9d869898"
 dependencies = [
  "libc",
- "system-deps",
+ "system-deps 6.2.2",
 ]
 
 [[package]]
@@ -2674,7 +3201,7 @@ checksum = "0850127b514d1c4a4654ead6dedadb18198999985908e6ffe4436f53c785ce44"
 dependencies = [
  "glib-sys",
  "libc",
- "system-deps",
+ "system-deps 6.2.2",
 ]
 
 [[package]]
@@ -3679,6 +4206,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "group"
+version = "0.14.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7fd1a1c7a5206c5b7a3f5a0d7ccd3ff85d0c8f5133d62a02680255b0004af5f4"
+dependencies = [
+ "ff",
+ "rand_core 0.10.1",
+ "subtle",
+]
+
+[[package]]
 name = "gtk"
 version = "0.18.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3714,7 +4252,7 @@ dependencies = [
  "gobject-sys",
  "libc",
  "pango-sys",
- "system-deps",
+ "system-deps 6.2.2",
 ]
 
 [[package]]
@@ -3804,12 +4342,27 @@ dependencies = [
 ]
 
 [[package]]
-name = "hci-transport"
-version = "0.5.0-beta.3"
+name = "hci-open-proto"
+version = "0.5.0-beta.4"
+
+[[package]]
+name = "hci-socket-sys"
+version = "0.5.0-beta.4"
 dependencies = [
- "btstack-sys",
+ "rustix",
+]
+
+[[package]]
+name = "hci-transport"
+version = "0.5.0-beta.4"
+dependencies = [
+ "aes",
+ "bt-hci",
+ "driver-logic",
  "driver-proto",
+ "hci-open-proto",
  "nusb",
+ "rustix",
  "tracing",
  "win-sys",
 ]
@@ -3850,12 +4403,15 @@ checksum = "7f24254aa9a54b5c858eaee2f5bccdb46aaf0e486a595ed5fd8f86ba55232a70"
 
 [[package]]
 name = "hid-input"
-version = "0.5.0-beta.3"
+version = "0.5.0-beta.4"
 dependencies = [
+ "hid-types",
  "thiserror 2.0.21",
- "tracing",
- "win-sys",
 ]
+
+[[package]]
+name = "hid-types"
+version = "0.5.0-beta.4"
 
 [[package]]
 name = "hkdf"
@@ -3863,7 +4419,16 @@ version = "0.12.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7b5f8eb2ad728638ea2c7d47a21db23b7b58a72ed6a38256b8a1849f15fbbdf7"
 dependencies = [
- "hmac",
+ "hmac 0.12.1",
+]
+
+[[package]]
+name = "hkdf"
+version = "0.13.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4aaa26c720c68b866f2c96ef5c1264b3e6f473fe5d4ce61cd44bbe913e553018"
+dependencies = [
+ "hmac 0.13.0",
 ]
 
 [[package]]
@@ -3873,6 +4438,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6c49c37c09c17a53d937dfbb742eb3a961d65a994e6bcdcf37e7399d0cc8ab5e"
 dependencies = [
  "digest 0.10.7",
+]
+
+[[package]]
+name = "hmac"
+version = "0.13.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6303bc9732ae41b04cb554b844a762b4115a61bfaa81e3e83050991eeb56863f"
+dependencies = [
+ "digest 0.11.3",
 ]
 
 [[package]]
@@ -3934,7 +4508,9 @@ version = "0.4.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "27f864f10dfb56725ce5ce5472bc52252c8f93a4ab86327122cebf62c5f59a17"
 dependencies = [
+ "subtle",
  "typenum",
+ "zeroize",
 ]
 
 [[package]]
@@ -4306,9 +4882,10 @@ dependencies = [
 
 [[package]]
 name = "input-helper"
-version = "0.5.0-beta.3"
+version = "0.5.0-beta.4"
 dependencies = [
  "hid-input",
+ "hid-types",
  "tokio",
  "tracing",
  "win-sys",
@@ -4358,14 +4935,13 @@ dependencies = [
 
 [[package]]
 name = "ipc"
-version = "0.5.0-beta.3"
+version = "0.5.0-beta.4"
 dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.21",
  "tokio",
  "ts-rs",
- "win-sys",
 ]
 
 [[package]]
@@ -4604,12 +5180,20 @@ checksum = "e2db585e1d738fc771bf08a151420d3ed193d9d895a36df7f6f8a9456b911ddc"
 
 [[package]]
 name = "kikulink-core"
-version = "0.5.0-beta.3"
+version = "0.5.0-beta.4"
 dependencies = [
  "a2dp-sink",
  "audio-capture",
+ "auracast",
+ "bt-api",
+ "bt-chips",
+ "bt-config",
+ "bt-hci",
  "bt-host",
+ "bt-stack-host",
+ "bt-store",
  "codec",
+ "driver-info",
  "driver-proto",
  "dsp",
  "hci-transport",
@@ -4619,6 +5203,10 @@ dependencies = [
  "ipc",
  "lan-audio",
  "le-audio",
+ "media-queue",
+ "multi-output",
+ "os-api",
+ "os-host",
  "pipeline",
  "rtrb",
  "semver",
@@ -4631,21 +5219,25 @@ dependencies = [
  "time",
  "tracing",
  "ureq",
+ "vendor-control",
  "voice-link",
- "win-sys",
  "zeroize",
 ]
 
 [[package]]
 name = "kikulink-core-exe"
-version = "0.5.0-beta.3"
+version = "0.5.0-beta.4"
 dependencies = [
  "audio-capture",
  "base64 0.22.1",
- "bt-host",
+ "bt-api",
+ "bt-chips",
+ "bt-hci",
+ "bt-store",
  "codec",
  "crc32fast",
  "ctrlc",
+ "driver-info",
  "dsp",
  "embed-resource",
  "flate2",
@@ -4655,9 +5247,13 @@ dependencies = [
  "kikulink-core",
  "lan-audio",
  "le-audio",
+ "media-queue",
+ "os-api",
+ "os-host",
  "pipeline",
  "serde",
  "serde_json",
+ "service-trust",
  "session-host",
  "sha2 0.10.9",
  "tao",
@@ -4674,7 +5270,7 @@ dependencies = [
 
 [[package]]
 name = "kikulink-driver"
-version = "0.5.0-beta.3"
+version = "0.5.0-beta.4"
 dependencies = [
  "embed-resource",
  "serde",
@@ -4685,8 +5281,55 @@ dependencies = [
 ]
 
 [[package]]
+name = "kikulink-emu"
+version = "0.5.0-beta.4"
+dependencies = [
+ "bt-hci",
+ "bt-virtual-controller",
+ "serde_json",
+]
+
+[[package]]
+name = "kikulink-emu-host"
+version = "0.5.0-beta.4"
+dependencies = [
+ "aes",
+ "bt-virtual-controller",
+ "cmac",
+ "getrandom 0.3.4",
+ "p256",
+ "serde_json",
+]
+
+[[package]]
+name = "kikulink-emu-peer"
+version = "0.5.0-beta.4"
+dependencies = [
+ "kikulink-emu-host",
+ "serde_json",
+ "sha2 0.10.9",
+]
+
+[[package]]
+name = "kikulink-emu-test"
+version = "0.5.0-beta.4"
+dependencies = [
+ "regex",
+ "serde_json",
+]
+
+[[package]]
+name = "kikulink-hci-open"
+version = "0.5.0-beta.4"
+dependencies = [
+ "hci-open-proto",
+ "hci-socket-sys",
+ "rustix",
+]
+
+[[package]]
 name = "kikulink-island"
-version = "0.5.0-beta.3"
+version = "0.5.0-beta.4"
 dependencies = [
  "embed-resource",
  "gpui-kit",
@@ -4703,13 +5346,16 @@ dependencies = [
 
 [[package]]
 name = "kikulink-ui"
-version = "0.5.0-beta.3"
+version = "0.5.0-beta.4"
 dependencies = [
  "base64 0.22.1",
  "embed-resource",
  "gpui-kit",
  "icu_segmenter",
  "ipc",
+ "mac-sys",
+ "os-api",
+ "os-host",
  "raw-window-handle",
  "serde",
  "serde_json",
@@ -4767,13 +5413,13 @@ dependencies = [
 
 [[package]]
 name = "lan-audio"
-version = "0.5.0-beta.3"
+version = "0.5.0-beta.4"
 dependencies = [
  "audio-capture",
  "chacha20poly1305",
  "getrandom 0.3.4",
- "hkdf",
- "hmac",
+ "hkdf 0.12.4",
+ "hmac 0.12.1",
  "if-addrs",
  "rtrb",
  "sha2 0.10.9",
@@ -4793,14 +5439,15 @@ checksum = "20870f649af7073d53e38067b2a84312175d56ea15217e1b15bc83506ec50afb"
 
 [[package]]
 name = "lc3-sys"
-version = "0.5.0-beta.3"
+version = "0.5.0-beta.4"
 dependencies = [
  "cc",
+ "extern-version",
 ]
 
 [[package]]
 name = "ldac-sys"
-version = "0.5.0-beta.3"
+version = "0.5.0-beta.4"
 dependencies = [
  "cc",
  "extern-version",
@@ -4808,14 +5455,22 @@ dependencies = [
 
 [[package]]
 name = "le-audio"
-version = "0.5.0-beta.3"
+version = "0.5.0-beta.4"
 dependencies = [
+ "le-stream",
  "tracing",
 ]
 
 [[package]]
 name = "le-game-codec"
-version = "0.5.0-beta.3"
+version = "0.5.0-beta.4"
+
+[[package]]
+name = "le-stream"
+version = "0.5.0-beta.4"
+dependencies = [
+ "tracing",
+]
 
 [[package]]
 name = "lebe"
@@ -4825,7 +5480,7 @@ checksum = "7a79a3332a6609480d7d0c9eab957bca6b455b91bb84e66d19f5ff66294b85b8"
 
 [[package]]
 name = "lhdcv5-sys"
-version = "0.5.0-beta.3"
+version = "0.5.0-beta.4"
 dependencies = [
  "cc",
  "extern-version",
@@ -4916,10 +5571,44 @@ dependencies = [
 ]
 
 [[package]]
+name = "libspa"
+version = "0.10.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "882f7427e7989dcc9d388b7f05c4630390a1d7696f9ffa469cd4a7a48f0b4c40"
+dependencies = [
+ "bitflags 2.13.2",
+ "cc",
+ "cookie-factory",
+ "libc",
+ "libspa-sys",
+ "nom 8.0.0",
+ "rustix",
+ "system-deps 7.0.8",
+]
+
+[[package]]
+name = "libspa-sys"
+version = "0.10.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3b6e17bdaf63ed0d5e4144022624032b41fd9733112e8c74ac26fc9bf1291924"
+dependencies = [
+ "bindgen",
+ "cc",
+ "system-deps 7.0.8",
+]
+
+[[package]]
 name = "linebender_resource_handle"
 version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d4a5ff6bcca6c4867b1c4fd4ef63e4db7436ef363e0ad7531d1558856bae64f4"
+
+[[package]]
+name = "link-api"
+version = "0.5.0-beta.4"
+dependencies = [
+ "media-queue",
+]
 
 [[package]]
 name = "link-section"
@@ -5039,6 +5728,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "mac-sys"
+version = "0.5.0-beta.4"
+dependencies = [
+ "block2 0.6.2",
+ "core-foundation 0.10.1",
+ "dispatch2",
+ "io-kit-sys",
+ "libc",
+ "mach2 0.6.0",
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "objc2-core-audio",
+ "objc2-core-foundation",
+ "objc2-foundation 0.3.2",
+]
+
+[[package]]
 name = "mach2"
 version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5128,6 +5834,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "media-queue"
+version = "0.5.0-beta.4"
+dependencies = [
+ "le-stream",
+ "rtrb",
+ "tracing",
+]
+
+[[package]]
 name = "memchr"
 version = "2.8.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5166,6 +5881,12 @@ dependencies = [
  "mime",
  "unicase",
 ]
+
+[[package]]
+name = "minimal-lexical"
+version = "0.2.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "68354c5c6bd36d73ff3feceb05efa59b6acb7626617f4962be322a825e61f79a"
 
 [[package]]
 name = "minisign"
@@ -5245,6 +5966,19 @@ dependencies = [
  "png 0.18.1",
  "thiserror 2.0.21",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "multi-output"
+version = "0.5.0-beta.4"
+dependencies = [
+ "chain-api",
+ "codec",
+ "dsp",
+ "media-queue",
+ "pipeline",
+ "speaker-layout",
+ "tracing",
 ]
 
 [[package]]
@@ -5385,6 +6119,16 @@ name = "nohash-hasher"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2bf50223579dc7cdcfb3bfcacf7069ff68243f8c363f62ffa99cf000a6b9c451"
+
+[[package]]
+name = "nom"
+version = "7.1.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d273983c5a657a70a3e8f2a01329822f3b8c8172b73826411a55751e404a0a4a"
+dependencies = [
+ "memchr",
+ "minimal-lexical",
+]
 
 [[package]]
 name = "nom"
@@ -5724,6 +6468,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "objc2-audio-toolbox"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6948501a91121d6399b79abaa33a8aa4ea7857fe019f341b8c23ad6e81b79b08"
+dependencies = [
+ "bitflags 2.13.2",
+ "libc",
+ "objc2 0.6.5",
+ "objc2-core-audio",
+ "objc2-core-audio-types",
+ "objc2-core-foundation",
+ "objc2-foundation 0.3.2",
+]
+
+[[package]]
+name = "objc2-avf-audio"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "13a380031deed8e99db00065c45937da434ca987c034e13b87e4441f9e4090be"
+dependencies = [
+ "bitflags 2.13.2",
+ "objc2 0.6.5",
+ "objc2-foundation 0.3.2",
+]
+
+[[package]]
 name = "objc2-cloud-kit"
 version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5732,6 +6502,30 @@ dependencies = [
  "bitflags 2.13.2",
  "objc2 0.6.5",
  "objc2-foundation 0.3.2",
+]
+
+[[package]]
+name = "objc2-core-audio"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e1eebcea8b0dbff5f7c8504f3107c68fc061a3eb44932051c8cf8a68d969c3b2"
+dependencies = [
+ "block2 0.6.2",
+ "dispatch2",
+ "objc2 0.6.5",
+ "objc2-core-audio-types",
+ "objc2-core-foundation",
+ "objc2-foundation 0.3.2",
+]
+
+[[package]]
+name = "objc2-core-audio-types"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5a89f2ec274a0cf4a32642b2991e8b351a404d290da87bb6a9a9d8632490bd1c"
+dependencies = [
+ "bitflags 2.13.2",
+ "objc2 0.6.5",
 ]
 
 [[package]]
@@ -6049,8 +6843,8 @@ dependencies = [
  "futures-lite",
  "futures-util",
  "getrandom 0.4.3",
- "hkdf",
- "hmac",
+ "hkdf 0.12.4",
+ "hmac 0.12.1",
  "md-5",
  "num",
  "num-bigint-dig",
@@ -6083,7 +6877,7 @@ dependencies = [
 
 [[package]]
 name = "openaptx-sys"
-version = "0.5.0-beta.3"
+version = "0.5.0-beta.4"
 dependencies = [
  "cc",
  "extern-version",
@@ -6103,7 +6897,7 @@ checksum = "04744f49eae99ab78e0d5c0b603ab218f515ea8cfe5a456d7629ad883a3b6e7d"
 
 [[package]]
 name = "opus-sys"
-version = "0.5.0-beta.3"
+version = "0.5.0-beta.4"
 dependencies = [
  "cc",
  "extern-version",
@@ -6126,6 +6920,48 @@ checksum = "9aa2b01e1d916879f73a53d01d1d6cee68adbb31d6d9177a8cfce093cced1d50"
 dependencies = [
  "futures-core",
  "pin-project-lite",
+]
+
+[[package]]
+name = "os-api"
+version = "0.5.0-beta.4"
+dependencies = [
+ "driver-info",
+]
+
+[[package]]
+name = "os-host"
+version = "0.5.0-beta.4"
+dependencies = [
+ "async-io",
+ "chacha20poly1305",
+ "core-foundation 0.10.1",
+ "driver-info",
+ "futures-lite",
+ "getrandom 0.3.4",
+ "ipc",
+ "mac-sys",
+ "nusb",
+ "oo7",
+ "os-api",
+ "rustix",
+ "security-framework",
+ "tracing",
+ "tracing-subscriber",
+ "win-sys",
+ "windows-core 0.62.2",
+ "zeroize",
+]
+
+[[package]]
+name = "p256"
+version = "0.14.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d2c9239b2dbc807adbbe147e8cf72ea7450c3a0aabe62cb8e75ff4ec22e1f72a"
+dependencies = [
+ "elliptic-curve",
+ "primefield",
+ "primeorder",
 ]
 
 [[package]]
@@ -6160,7 +6996,7 @@ dependencies = [
  "glib-sys",
  "gobject-sys",
  "libc",
- "system-deps",
+ "system-deps 6.2.2",
 ]
 
 [[package]]
@@ -6230,12 +7066,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f8ed6a7761f76e3b9f92dfb0a60a6a6477c61024b775147ff0973a02653abaf2"
 dependencies = [
  "digest 0.10.7",
- "hmac",
+ "hmac 0.12.1",
 ]
 
 [[package]]
 name = "pcm-link"
-version = "0.5.0-beta.3"
+version = "0.5.0-beta.4"
 dependencies = [
  "serde",
  "serde_json",
@@ -6398,18 +7234,19 @@ checksum = "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe"
 
 [[package]]
 name = "pipeline"
-version = "0.5.0-beta.3"
+version = "0.5.0-beta.4"
 dependencies = [
- "bt-host",
+ "chain-api",
  "codec",
  "dsp",
- "le-audio",
  "le-game-codec",
+ "le-stream",
+ "media-queue",
  "proptest",
  "rtrb",
+ "spatial-matrix",
  "speaker-layout",
  "tracing",
- "win-sys",
 ]
 
 [[package]]
@@ -6421,6 +7258,31 @@ dependencies = [
  "atomic-waker",
  "fastrand",
  "futures-io",
+]
+
+[[package]]
+name = "pipewire"
+version = "0.10.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bde71084c4e25959d68f1ea54daa75e5ecdb338e5caf0b5510143b79baa32d5c"
+dependencies = [
+ "bitflags 2.13.2",
+ "libc",
+ "libspa",
+ "libspa-sys",
+ "pipewire-sys",
+ "rustix",
+]
+
+[[package]]
+name = "pipewire-sys"
+version = "0.10.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9ce653f53e63e5b93853218092ee9a8906a5d082c92f3f1db26316955dd63ce0"
+dependencies = [
+ "bindgen",
+ "libspa-sys",
+ "system-deps 7.0.8",
 ]
 
 [[package]]
@@ -6603,6 +7465,31 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "dc0d895b311e3af9902528fbb8f928688abbd95872819320517cc24ca6b2bd08"
 dependencies = [
  "num-integer",
+]
+
+[[package]]
+name = "primefield"
+version = "0.14.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c555a6e4eb7d4e158fcb028c835c3b8642206ddc279b5c6b202ef9a8bdb592f4"
+dependencies = [
+ "crypto-bigint",
+ "crypto-common 0.2.2",
+ "ff",
+ "rand_core 0.10.1",
+ "subtle",
+ "zeroize",
+]
+
+[[package]]
+name = "primeorder"
+version = "0.14.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5c9f42978c78a00e3d68f69fc03e57a234debae69da4020a4fb588fcdcd07b06"
+dependencies = [
+ "elliptic-curve",
+ "primefield",
+ "wnaf",
 ]
 
 [[package]]
@@ -7176,6 +8063,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "resample"
+version = "0.5.0-beta.4"
+
+[[package]]
 name = "resvg"
 version = "0.45.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7567,6 +8458,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "sbc-voice-sys"
+version = "0.5.0-beta.4"
+dependencies = [
+ "cc",
+ "extern-version",
+]
+
+[[package]]
 name = "schannel"
 version = "0.1.30"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7654,6 +8553,20 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1c107b6f4780854c8b126e228ea8869f4d7b71260f962fefb57b996b8959ba6b"
 
 [[package]]
+name = "sec1"
+version = "0.8.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d56d437c2f19203ce5f7122e507831de96f3d2d4d3be5af44a0b0a09d8a80e4d"
+dependencies = [
+ "base16ct",
+ "ctutils",
+ "der",
+ "hybrid-array",
+ "subtle",
+ "zeroize",
+]
+
+[[package]]
 name = "security-framework"
 version = "3.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7708,7 +8621,7 @@ version = "1.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b8050abb251097357e24aff63ba2c52a6309ecb7d23a5474023df960a02694d8"
 dependencies = [
- "annotate-snippets",
+ "annotate-snippets 0.12.18",
  "base64 0.23.1",
  "encoding_rs_io",
  "granit-parser",
@@ -7817,21 +8730,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "service-trust"
+version = "0.5.0-beta.4"
+dependencies = [
+ "ipc",
+ "win-sys",
+]
+
+[[package]]
 name = "session-host"
-version = "0.5.0-beta.3"
+version = "0.5.0-beta.4"
 dependencies = [
  "audio-capture",
+ "audio-render",
  "ipc",
  "le-audio",
+ "mac-sys",
  "pcm-link",
  "serde",
  "serde_json",
+ "service-trust",
  "thiserror 2.0.21",
  "time",
  "tokio",
  "tracing",
  "tracing-subscriber",
- "voice-link",
  "win-sys",
  "windows 0.62.2",
 ]
@@ -7884,13 +8807,19 @@ dependencies = [
 
 [[package]]
 name = "shlex"
+version = "1.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0fda2ff0d084019ba4d7c6f371c95d8fd75ce3524c3cb8fb653a3023f6323e64"
+
+[[package]]
+name = "shlex"
 version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
 
 [[package]]
 name = "sign-update"
-version = "0.5.0-beta.3"
+version = "0.5.0-beta.4"
 dependencies = [
  "base64 0.22.1",
  "minisign",
@@ -8045,14 +8974,24 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c5482afe85a0b6ce956c945401598dbc527593c77ba51d0a87a586938b1b893a"
 dependencies = [
  "curve25519-dalek",
- "hkdf",
+ "hkdf 0.12.4",
  "rand_core 0.6.4",
  "sha2 0.10.9",
 ]
 
 [[package]]
+name = "spatial-matrix"
+version = "0.5.0-beta.4"
+dependencies = [
+ "chain-api",
+ "dsp",
+ "speaker-layout",
+ "tracing",
+]
+
+[[package]]
 name = "speaker-layout"
-version = "0.5.0-beta.3"
+version = "0.5.0-beta.4"
 
 [[package]]
 name = "spin"
@@ -8083,7 +9022,7 @@ dependencies = [
 
 [[package]]
 name = "ssc-sys"
-version = "0.5.0-beta.3"
+version = "0.5.0-beta.4"
 dependencies = [
  "cc",
  "extern-version",
@@ -8330,10 +9269,23 @@ version = "6.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a3e535eb8dded36d55ec13eddacd30dec501792ff23a0b1682c38601b8cf2349"
 dependencies = [
- "cfg-expr",
+ "cfg-expr 0.15.8",
  "heck 0.5.0",
  "pkg-config",
  "toml 0.8.23",
+ "version-compare",
+]
+
+[[package]]
+name = "system-deps"
+version = "7.0.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "396a35feb67335377e0251fcbc1092fc85c484bd4e3a7a54319399da127796e7"
+dependencies = [
+ "cfg-expr 0.20.11",
+ "heck 0.5.0",
+ "pkg-config",
+ "toml 1.2.3+spec-1.1.0",
  "version-compare",
 ]
 
@@ -8424,6 +9376,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "61c41af27dd6d1e27b1b16b489db798443478cef1f06a660c96db617ba5de3b1"
 
 [[package]]
+name = "target-lexicon"
+version = "0.13.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "adb6935a6f5c20170eeceb1a3835a49e12e19d792f6dd344ccc76a985ca5a6ca"
+
+[[package]]
 name = "tauri-winrt-notification"
 version = "0.8.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -8469,7 +9427,7 @@ dependencies = [
 
 [[package]]
 name = "test-signal"
-version = "0.5.0-beta.3"
+version = "0.5.0-beta.4"
 
 [[package]]
 name = "thiserror"
@@ -9014,7 +9972,7 @@ dependencies = [
 
 [[package]]
 name = "ui-host"
-version = "0.5.0-beta.3"
+version = "0.5.0-beta.4"
 dependencies = [
  "accesskit_windows",
  "base64 0.22.1",
@@ -9025,6 +9983,7 @@ dependencies = [
  "semver",
  "serde",
  "serde_json",
+ "service-trust",
  "tempfile",
  "time",
  "tokio",
@@ -9036,7 +9995,7 @@ dependencies = [
 
 [[package]]
 name = "ui-model"
-version = "0.5.0-beta.3"
+version = "0.5.0-beta.4"
 dependencies = [
  "chrono",
  "ipc",
@@ -9292,6 +10251,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ba73ea9cf16a25df0c8caa16c51acb937d5712a8429db78a3ee29d5dcacd3a65"
 
 [[package]]
+name = "vendor-control"
+version = "0.5.0-beta.4"
+dependencies = [
+ "a2dp-caps",
+ "bt-chips",
+ "link-api",
+ "serde",
+ "time",
+ "tracing",
+]
+
+[[package]]
 name = "version-compare"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -9305,17 +10276,16 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "voice-link"
-version = "0.5.0-beta.3"
+version = "0.5.0-beta.4"
 dependencies = [
  "audio-capture",
- "btstack-sys",
+ "audio-render",
  "dsp",
  "lc3-sys",
  "rtrb",
+ "sbc-voice-sys",
  "thiserror 2.0.21",
  "tracing",
- "wasapi",
- "win-sys",
 ]
 
 [[package]]
@@ -9817,10 +10787,13 @@ dependencies = [
 
 [[package]]
 name = "win-sys"
-version = "0.5.0-beta.3"
+version = "0.5.0-beta.4"
 dependencies = [
+ "driver-info",
  "driver-proto",
+ "hid-types",
  "nusb",
+ "os-api",
  "thiserror 2.0.21",
  "tokio",
  "tracing",
@@ -10558,6 +11531,18 @@ name = "wit-bindgen"
 version = "0.57.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1ebf944e87a7c253233ad6766e082e3cd714b5d03812acc24c318f549614536e"
+
+[[package]]
+name = "wnaf"
+version = "0.14.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "795ca18b3fdb5e62bf982199278341ddcf7ebf7d32e25e212ad05d496e95f6fa"
+dependencies = [
+ "ff",
+ "group",
+ "hybrid-array",
+ "primefield",
+]
 
 [[package]]
 name = "writeable"

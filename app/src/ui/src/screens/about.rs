@@ -414,10 +414,12 @@ impl Render for About {
                                     .icon(icon(IconName::Open))
                                     .on_click(|_, _, cx| open_licenses(cx)),
                             )
-                            .child(
-                                ui::button("cables", t("cables.title"), ButtonKind::Subtle)
-                                    .on_click(cx.listener(|this, _, window, cx| this.open_cables(window, cx))),
-                            ),
+                            .when(host::offers(cx).cables, |d| {
+                                d.child(
+                                    ui::button("cables", t("cables.title"), ButtonKind::Subtle)
+                                        .on_click(cx.listener(|this, _, window, cx| this.open_cables(window, cx))),
+                                )
+                            }),
                     ),
             )
     }
@@ -474,7 +476,7 @@ mod tests {
                 "version": "0.4.0-beta.4",
                 "url": "https://dashsecurity.kpltgroup.com/kikulink?version=0.4.0-beta.4&channel=beta#downloads",
                 "prerelease": true,
-                "manifest_url": "https://nkmtfozqyohlzzrqjzwt.supabase.co/storage/v1/object/public/kikulink-releases/v0.4.0-beta.4/latest.json",
+                "manifest_url": "https://kikulink-releases.themehackers.workers.dev/v0.4.0-beta.4/latest.json",
                 "notes": "- Faster AVDTP startup\n- Complete About portal integration"
             }
         });

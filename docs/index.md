@@ -36,9 +36,9 @@ KikuLink streams Hi-Fi codecs like **LDAC@96 kHz**, **LHDC V5@192 kHz** and **ap
 | LDAC | 330/660/990 kbps | 44.1--96 kHz | 16/24/32 bit | ~200 ms |
 | aptX Adaptive | 265/427 kbps (96 kHz: 646) | 48/96 kHz | 24 bit | -- |
 | Opus | 256 kbps | 48 kHz | 16 bit | -- |
-| aptX HD | 576 kbps | 44.1/48 kHz | 24 bit | ~150 ms |
+| aptX HD | 529/576 kbps | 44.1/48 kHz | 24 bit | ~150 ms |
 | aptX | 352/384 kbps | 44.1/48 kHz | 16 bit | -- |
-| aptX Low Latency | 352 kbps | 44.1/48 kHz | 16 bit | ~32 ms |
+| aptX Low Latency | 352/384 kbps | 44.1/48 kHz | 16 bit | ~32 ms |
 | AAC | up to 256 kbps | 44.1/48 kHz | 16 bit | ~150 ms |
 | SBC XQ | ~385/505/552 kbps | 44.1/48 kHz | 16 bit | ~150 ms |
 | SBC | up to ~345 kbps | 44.1/48 kHz | 16 bit | ~150 ms |
@@ -46,7 +46,7 @@ KikuLink streams Hi-Fi codecs like **LDAC@96 kHz**, **LHDC V5@192 kHz** and **ap
 | Opus 05 | 256 kbps | 48 kHz | 16 bit | -- |
 | SSC | 192 kbps (96 kHz: 584), ABR down to 88 (96 kHz: 152) | 44.1/48/96 kHz | 16/24 bit | -- |
 | LC3 (LE Audio) 🧪 | 32--124 kbps per channel | 16/24/32/48 kHz | 16 bit | ~140 ms |
-| LC3 LL (LE Audio GMAP) 🧪 | 64--96 kbps per channel | 32/48 kHz | 16 bit | ~30 ms |
+| LC3 LL (LE Audio GMAP) 🧪 | 64--124 kbps per channel | 32/48 kHz | 16 bit | ~30 ms |
 
 Latency values are typical figures, not measured with KikuLink.
 
@@ -74,7 +74,7 @@ Latency values are typical figures, not measured with KikuLink.
 {: .note }
 **Only need classic aptX?** Windows already supports classic aptX, so you don't need KikuLink for it.
 
-### Codec notes
+### Codec notes {#codec-notes}
 
 | Codec | Notes |
 |:--|:--|
@@ -92,11 +92,12 @@ Latency values are typical figures, not measured with KikuLink.
 
 | Mode | What KikuLink sends | Use Case |
 |:-----|:------------|:---------|
-| **Default device** | All sound from the default playback device | Simple setup: every sound goes to the headphones |
+| **Windows default** | All sound from the default playback device | Simple setup. The sound also keeps playing on the PC's speakers |
 | **Virtual Device** | A virtual audio device such as VB-CABLE or VoiceMeeter | Send some apps to Bluetooth and keep the rest on speakers |
+| **Sound device** | All sound from one output device, such as a monitor's HDMI audio | Use a spare output instead of a virtual device |
 | **Application** | One app's sound (Windows 11 / Windows 10 2004+) | One app, or the output of an equalizer app |
 
-With **Default device**, the sound also keeps playing on the PC's speakers. See [Capture Modes](usage#capture-modes).
+See [Capture Modes](usage#capture-modes).
 
 ## Features
 
@@ -106,7 +107,8 @@ With **Default device**, the sound also keeps playing on the PC's speakers. See 
 - **Headphone controls**: synced volume, and play/pause and track buttons ([Usage](usage#headphone-buttons))
 - **Per-device settings**: each audio device has its own codec and source
 - **Link quality and Wi-Fi channel avoidance** ([Usage](usage#link-quality))
-- **Automatic updates** that wait until the audio device disconnects ([Usage](usage#updates))
+- **Equalizer** for each audio device ([Usage](usage#equalizer))
+- **In-app updates** that install once the audio device disconnects ([Usage](usage#updates))
 - **Diagnostics** for bug reports
 - **13 languages**: English, Japanese, Simplified / Traditional Chinese, Korean, German, French, Spanish, Ukrainian, Russian, Thai, Turkish and Brazilian Portuguese
 - **LE Audio** (experimental) ([Usage](usage#le-audio))
@@ -121,17 +123,15 @@ config:
     rankSpacing: 30
 ---
 flowchart TD
-    s1["System loopback"]
-    s2["Virtual device"]
-    s3["Application (process loopback)"]
-    s1 & s2 & s3 --> cap["WASAPI loopback capture (PCM)"]
-    cap --> enc["Audio encoder:<br>LDAC / aptX family / LHDC V5 / Opus / AAC / SBC"]
-    enc --> bt["BTstack: A2DP Source → AVDTP → L2CAP → HCI"]
-    bt --> usb["WinUSB → USB Bluetooth adapter"]
-    usb -.-> hp["Headphones"]
+    s1["Windows default or<br>a sound device"]
+    s2["Virtual Device"]
+    s3["Application"]
+    s1 & s2 & s3 --> app["KikuLink: captures the sound and<br>encodes it (LDAC, LHDC V5, aptX, ...)"]
+    app -->|WinUSB| ad["USB Bluetooth adapter"]
+    ad -. Bluetooth .-> hp["Headphones"]
 ```
 
-KikuLink bypasses the Windows Bluetooth stack: [BTstack](https://github.com/bluekitchen/btstack) controls the USB adapter directly through WinUSB. Closing the window does not stop the audio ([Architecture](architecture)).
+KikuLink bypasses the Windows Bluetooth stack: [BTstack](https://github.com/bluekitchen/btstack) controls the USB adapter directly through WinUSB. By default, the audio continues when you close the window ([Architecture](architecture)).
 
 ## More
 

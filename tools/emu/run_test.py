@@ -64,6 +64,9 @@ not decoded):
   - every BIS delivered SDUs of its length for the whole duration, without
     a sequence gap and none too late; left and right differ, and BIS with
     the same audio and configuration carry the same SDU
+  - assist-adapter2: KikuLink's assistants, in a process of their own on a
+    second virtual controller (--assist-hci-tcp), give two receivers a BIS
+    each; each plays that BIS alone and is taken off it at the end
 Outputs go to tools/emu/out/auracast-<case>/.
 
     python tools/emu/run_test.py --scan [case ...]
@@ -233,6 +236,12 @@ instead of the app's 30 s):
     KikuLink closes its link
 Outputs go to tools/emu/out/hid-<case>/.
 
+    python tools/emu/run_test.py --peer [peer-typing peer-push ...]
+
+runs the debug peer cases instead (docs/debug-peer.md): debug_peer.py is a
+keyboard, mouse and file transfer counterpart driven by commands. The cases
+are described in peer_tests.py.
+
     python tools/emu/run_test.py --jobs 4 [...]
 
 runs up to 4 cases at a time (default: 1). Each case gets its own ports,
@@ -241,6 +250,14 @@ is printed in full when that case ends. The keyboard and mouse cases always
 run one at a time. With more than one job, any case that fails runs once
 more on its own after the others. If the rerun passes, the case is listed
 as "Passed only when run again" and does not fail the run.
+
+On Linux and macOS the same commands apply, with a core built there. Cases
+that need the session agent or the input helper are skipped (emu_platform.py).
+The two cases with the system sound (sbc-system-sound, sbc-own-device:
+SYSTEM_SOUND) run on Linux only: another program plays the tones in a PipeWire
+session of its own (pipewire_session.py). They are skipped where PipeWire is
+not installed. The decoder is expected where a Makefile or Ninja build puts
+it, build/a2dp_decode/kikulink_decode.
 """
 
 import argparse
@@ -250,6 +267,7 @@ import math
 import os
 import queue
 import re
+import select
 import shutil
 import signal
 import socket
@@ -262,13 +280,18 @@ import wave
 
 import asha_tests
 import multi_tests
+import peer_tests
 import sink_tests
 import le_audio_tests
 import le_audio_tests.auracast
+import pipewire_session
+from emu_platform import (WINDOWS, decoder_path, exe, ipc_config_dir, needs_windows, remove_config_link, socket_path,
+                          venv_python)
+from rust_controllers import RustControllers
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
-VENV_PYTHON = os.path.join(HERE, '.venv', 'Scripts', 'python.exe')
+VENV_PYTHON = venv_python()
 if not os.path.exists(VENV_PYTHON) and sys.prefix != sys.base_prefix:
     # No .venv here (e.g. a git worktree): run the sink with the virtual
     # environment this script runs in (one with bumble installed)
@@ -277,6 +300,9 @@ SINK_ADDRESS = '00:A2:D0:00:00:02'
 BASE_PORT = 9101  # A2DP cases; LE Audio cases use BASE_PORT + 100
 
 CODECS = ['sbc', 'sbcxq', 'aac', 'aptx', 'aptxhd', 'aptxll', 'ldac', 'lhdcv5', 'faststream', 'opus', 'opus05']
+# NEGOTIATION cases without --test-tone: the default output device, and
+# KikuLink's own output device, which becomes the default while it streams
+SYSTEM_SOUND = {'sbc-system-sound', 'sbc-own-device'}
 CONFIG_PATTERN = {  # kikulink_decode's "Configuration :" line
     'sbc': r'SBC \d+ Hz, joint stereo, 16 blocks, 8 subbands, loudness, bitpool 2-53$',
     # SBC XQ: dual channel up to bitpool 47 (44.1 kHz) / 43 (48 kHz)
@@ -370,7 +396,7 @@ LE_GATT_SINK = ['--codecs', 'sbc', '--ctkd', '--ctkd-public-identity', '--dual-m
 # Further cases: name -> (KikuLink -c, emu_sink.py arguments, the codec expected,
 # more KikuLink arguments)
 NEGOTIATION = {
-    # Developer > Tools > Bit rate test (issue #897): each codec's own steps,
+    # Tools > Bit rate test (issue #897): each codec's own steps,
     # 10 s each (the first 5 s counted as startup), the best two again (LHDC
     # V5), and the stream's own encoder back at the end. The test ends the
     # run; --duration is only a limit.
@@ -387,6 +413,9 @@ NEGOTIATION = {
     'aac-eq': ('aac', [], 'aac', ['--eq', '1000:6:4']),
     'aptxhd-eq': ('aptxhd', [], 'aptxhd', ['--eq', '1000:6:4']),  # 24-bit
     'sbcxq-44k': ('sbcxq', [], 'sbcxq', ['--rate', '44100']),            # bitpool 47
+    # What another program plays, instead of --test-tone (SYSTEM_SOUND)
+    'sbc-system-sound': ('sbc', [], 'sbc', []),
+    'sbc-own-device': ('sbc', [], 'sbc', ['-m', 'virtual']),
     # A codec chosen on its card that the sink does not list (the profile's
     # codec_forced, issue #86): LDAC to a sink that lists SBC only
     'force-ldac': ('ldac', ['--codecs', 'sbc'], 'ldac', ['--force-codec']),
@@ -1389,6 +1418,11 @@ def free_port(port):
             if p in _ports_taken:
                 continue
             with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+                if not WINDOWS:
+                    # As the sink's server: a port whose last connection is
+                    # in TIME_WAIT is free (on Windows the option would
+                    # allow a port in use)
+                    s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
                 try:
                     s.bind(('127.0.0.1', p))
                 except OSError:
@@ -1442,6 +1476,18 @@ def _run_one(body, index, item, buffered):
                 sys.stdout.real.flush()
 
 
+def skip_windows_only(body, kikulink_args):
+    """body for run_cases that skips the cases this system cannot run:
+    kikulink_args(item) are the case's kikulink-core arguments"""
+    def run(index, item):
+        reason = needs_windows(kikulink_args(item))
+        if reason is None:
+            return body(index, item)
+        print(f'--- {getattr(item, "name", item)} ...\n    SKIP  {reason}', flush=True)
+        return None
+    return run
+
+
 def run_cases(args, items, body, jobs=None, out_dir=None):
     """body(index, item) for every item, `jobs` (default --jobs) at a time;
     returns its results ((name, failures) or None) in the order of items and
@@ -1486,6 +1532,7 @@ def finish(run, what, args):
     run: run_cases' results ((name, failures) or None for a skipped case)
     and the cases that passed only when run again"""
     results, flaky = run
+    skipped = results.count(None)
     results = [r for r in results if r is not None]
     passed = sum(1 for _, f in results if not f)
     failed = [name for name, f in results if f]
@@ -1497,6 +1544,8 @@ def finish(run, what, args):
         # flaky case stays visible although the step passes
         if os.environ.get('GITHUB_ACTIONS') == 'true':
             print(f'::warning title=Emulator {what}::Passed only when run again: {" ".join(flaky)}')
+    if skipped and not WINDOWS:
+        print(f'\nSkipped: {skipped} {what}')
     print(f'\n{passed}/{len(results)} {what} passed. Details: {args.out}')
     sys.exit(0 if passed == len(results) else 1)
 
@@ -1696,6 +1745,28 @@ def run_codec(args, codec, port):
     out = os.path.join(args.out, codec)
     shutil.rmtree(out, ignore_errors=True)
     os.makedirs(out)
+    if codec not in SYSTEM_SOUND:
+        return stream_codec(args, codec, port, out)
+    with pipewire_session.PipeWireSession(out) as session:
+        tones = os.path.join(out, 'played.wav')
+        pipewire_session.write_tones(tones, TONES, args.duration + 60)
+        player = session.play(tones)
+        try:
+            failures, detail = stream_codec(args, codec, port, out, session.env)
+            if player.poll() is not None:
+                failures.append(f'the player ended early ({player.returncode})')
+        finally:
+            player.terminate()
+            player.wait(10)
+        default = session.default_sink()
+        if default != pipewire_session.SINK:
+            failures.append(f'the default output device is {default or "none"} afterwards')
+        return failures, detail
+
+
+def stream_codec(args, codec, port, out, base_env=None):
+    """One stream; base_env: with the system sound of that environment instead
+    of the test tone"""
     src_capture = os.path.join(out, 'kikulink.pklg')
     sink_capture = os.path.join(out, 'sink.pklg')
     failures = []
@@ -1705,7 +1776,7 @@ def run_codec(args, codec, port):
     sink = start_sink(port, sink_capture, os.path.join(out, 'sink.log'), extra=sink_args)
     hand_agent = None
     try:
-        env = dict(os.environ, KIKULINK_CONFIG_DIR=os.path.join(out, 'config'))  # isolated link keys
+        env = dict(base_env or os.environ, KIKULINK_CONFIG_DIR=os.path.join(out, 'config'))  # isolated link keys
         if any(a in kikulink_args for a in ('--session-agent', '--capture-agent')) or codec in OWN_INSTANCE:
             env['KIKULINK_INSTANCE'] = f'emu-{codec}-{port}'  # its own agent pipe
         if codec in AGENT_FIRST:
@@ -1729,8 +1800,9 @@ def run_codec(args, codec, port):
             try:
                 rc = subprocess.run(
                     [args.kikulink, '--cli', '--hci-tcp', f'127.0.0.1:{port}', '-d', SINK_ADDRESS,
-                     '-c', cli_codec, '--test-tone', '--duration', str(args.duration),
-                     '--hci-capture-keep', 'audio', '--hci-capture', src_capture] + kikulink_args
+                     '-c', cli_codec, '--duration', str(args.duration),
+                     '--hci-capture-keep', 'audio', '--hci-capture', src_capture]
+                    + ([] if base_env else ['--test-tone']) + kikulink_args
                     + (['--max-packet', str(args.max_packet)] if args.max_packet else []),
                     stdout=log, stderr=subprocess.STDOUT, env=env, timeout=case_duration(args, kikulink_args) + 90).returncode
             except subprocess.TimeoutExpired:
@@ -2030,7 +2102,8 @@ def main_le(args):
         print_result(failures, detail)
         return case.name, failures
 
-    finish(run_cases(args, cases, one, out_dir=lambda c: os.path.join(args.out, 'le-' + c.name)),
+    finish(run_cases(args, cases, skip_windows_only(one, lambda c: c.kikulink_args),
+                     out_dir=lambda c: os.path.join(args.out, 'le-' + c.name)),
            'LE Audio cases', args)
 
 
@@ -2041,11 +2114,13 @@ def run_auracast_case(args, case, port):
     failures = []
     port = free_port(port)
     follow = [b.suffix for b in case.broadcasts if b.suffix]
+    port2 = free_port(port + 1) if case.assisted else None
     sink = start_sink(port, os.path.join(out, 'sink.pklg'), os.path.join(out, 'sink.log'), 'emu_le_audio_sink.py',
-                      ['--layout', 'auracast', '--log-level', 'INFO']
+                      ['--layout', 'auracast', '--log-level', 'INFO', '--digest-seq', str(case.digest_seq)]
                       + (['--follow'] + follow if follow else [])
-                      + (['--broadcast-code', case.code] if case.code else []))
-    duration = max(args.duration, 5)   # the SDU compared across the BIS is 3 s in
+                      + (['--broadcast-code', case.code] if case.code else [])
+                      + (['--second-port', str(port2), '--assisted', str(len(case.assisted))] if case.assisted else []))
+    duration = max(args.duration, case.duration)
     try:
         # Its own settings folder: the mixer's defaults, and LE Audio on in
         # developer mode (a broadcast goes through the service, which asks)
@@ -2060,6 +2135,11 @@ def run_auracast_case(args, case, port):
                '--hci-capture-keep', 'audio', '--hci-capture', os.path.join(out, 'kikulink.pklg')] + case.kikulink_args
         if case.code:
             cmd += ['--auracast-code', case.code]
+        if case.assisted:
+            receivers = sink.ready_line.split('sinks=')[1].split(',')[-len(case.assisted):]
+            cmd += ['--assist-hci-tcp', f'127.0.0.1:{port2}']
+            for address, bis in zip(receivers, case.assisted):
+                cmd += ['--assist', f'{address}={bis}']
         with open(os.path.join(out, 'kikulink.log'), 'w', encoding='utf-8', errors='replace') as log:
             try:
                 rc = subprocess.run(cmd, stdout=log, stderr=subprocess.STDOUT, env=env,
@@ -2127,10 +2207,15 @@ LINK_CASES = {
     # and the link goes down only after the sink answered the close of
     # RFCOMM's L2CAP channel, which BTstack sends after the last DLC (#602).
     # The sink answers at once: the order is checked, not the wait.
+    # KikuLink's own stack says "dropping the ACL link" once every channel
+    # is closed, and has no lines about RFCOMM's.
     'disconnect-hfp': (['--hfp'], ['--duration', '12', '--sessions', '2'], [
         ('kikulink.log', r'Disconnecting \(session 1.*disconnect: suspend answered.*disconnecting A2DP'
                            r'.*HFP: service level connection released.*shut-down multiplexer'
-                           r'.*rfcomm\.c\.\d+: channel closed cid.*dropping the ACL link.*Connecting again', True),
+                           r'.*rfcomm\.c\.\d+: channel closed cid.*dropping the ACL link.*Connecting again'
+                           r"|Bluetooth stack: KikuLink's own.*Disconnecting \(session 1.*stream suspended"
+                           r'.*disconnecting A2DP.*HFP: service level connection released'
+                           r'.*dropping the ACL link.*Connecting again', True),
         ('kikulink.log', r'not confirmed|suspend not answered', False),
     ]),
     # The hands-free unit sends AT+BRSF in the frame with its first credits,
@@ -2138,10 +2223,13 @@ LINK_CASES = {
     # channel counts as open (a vivo TWS 5 Pro, #899): the command reaches
     # its HFP connection and is answered once the channel is open. It is
     # neither a failed check nor a channel closed for having no connection.
+    # KikuLink's own stack gives 7 credits as it asks for the channel, the
+    # others once it counts as open.
     'hfp-early-at': (['--hfp', '--hfp-early-at'], ['--duration', '6'], [
-        ('sink.log', r'HFP: AT\+BRSF=\d+ sent with \d+ credits, 0 credits from the AG', True),
+        ('sink.log', r'HFP: AT\+BRSF=\d+ sent with \d+ credits, [07] credits from the AG', True),
         ('kikulink.log', r"HFP_AG_RX: 'AT\+BRSF=.*RFCOMM_EVENT_CHANNEL_OPENED status 0x0 "
-                           r'.*HFP: service level connection established', True),
+                           r'.*HFP: service level connection established'
+                           r"|Bluetooth stack: KikuLink's own.*HFP: service level connection established", True),
         ('sink.log', r'HFP: battery sent with AT\+XAPL: OK OK', True),
         ('kikulink.log', r'check failed|without an HFP connection|service level connection failed', False),
         ('sink.log', r'HFP-HF protocol failed', False),
@@ -2191,11 +2279,70 @@ LINK_CASES = {
         ('sink.log', r'paged the PC by itself', True),
         ('kikulink.log', r'state Error|did not connect by itself', False),
     ]),
+    # ...with aptX Adaptive, whose stream may be source-timed: KikuLink,
+    # the peripheral of their link, becomes its central before reading the
+    # piconet clock (MOMENTUM True Wireless 5 played nothing as the
+    # peripheral's, issue #671)
+    'device-back-central': (['--pages-first', '2'] + APTXAD_SINK,
+                            ['-c', 'aptxad', '--duration', '6', '--listen-idle'], [
+        ('kikulink.log', r'a device connected to the PC while nothing streams'
+                           r'.*role switch: asking to be the central of the A2DP link'
+                           r'.*role change: central.*state Streaming', True),
+        ('sink.log', r'paged the PC by itself', True),
+        ('kikulink.log', r'role switch to central .*(failed|not taken|no answer)', False),
+    ]),
+    # ...and when the controller never answers the role switch, KikuLink
+    # reads the clock on the link as it is after a second and streams
+    'device-back-central-silent': (['--pages-first', '2', '--role-switch-silent'] + APTXAD_SINK,
+                                   ['-c', 'aptxad', '--duration', '6', '--listen-idle'], [
+        ('kikulink.log', r'role switch: asking to be the central of the A2DP link'
+                           r'.*role switch to central: no answer within 1000 ms.*state Streaming', True),
+        ('sink.log', r'role switch: accepted, never answered', True),
+    ]),
     'device-link-collision': (['--turn-off-after', '4', '--ssp-host', '--auth-collision'],
-                              ['--duration', '16', '--wait-off'], [
+                              ['--duration', '18', '--wait-off'], [
         ('sink.log', r'turned on.*collision \(0x2A\)', True),
         ('kikulink.log', r'authentication collided with ours \(0x2A\): reconnecting over a new link'
                            r'.*reconnected on attempt 1', True),
+    ]),
+    # ...or KikuLink's encryption collides with the device's own (MOMENTUM
+    # True Wireless 5, issue #671): the device encrypts the link a moment
+    # later, and KikuLink reconnects over it with the stored key
+    'device-encryption-collision': (['--turn-off-after', '4', '--ssp-host', '--encryption-collision', '3'],
+                                    ['--duration', '18', '--wait-off'], [
+        ('sink.log', r'turned on.*encryption .*collision \(0x2A\).*the sink encrypted the link itself', True),
+        ('kikulink.log', r'encryption collided with ours \(0x2A\)'
+                           r'.*the device encrypted the link itself: reconnecting over it'
+                           r'.*reconnected on attempt 1', True),
+        ('kikulink.log', r'dropping the stored link key', False),
+    ]),
+    # ...or never does: a new link
+    'device-encryption-collision-only': (['--turn-off-after', '4', '--ssp-host', '--encryption-collision', '60'],
+                                         ['--duration', '24', '--wait-off'], [
+        ('sink.log', r'the sink encrypted the link itself', False),
+        ('kikulink.log', r'the device did not encrypt the link: reconnecting over a new link'
+                           r'.*reconnected on attempt 1', True),
+        ('kikulink.log', r'dropping the stored link key', False),
+    ]),
+    # The same as Connect meets the link the device opened: the device sets
+    # up A2DP once it has encrypted the link. KikuLink dropped the good
+    # key, ended the link and showed an error.
+    'connect-encryption-collision': (['--pages-after-disconnect', '1', '--ssp-host', '--encryption-collision', '3'],
+                                     ['--duration', '6', '--sessions', '2'], [
+        ('sink.log', r'paged the PC after its disconnect.*encryption .*collision \(0x2A\)'
+                     r'.*the sink encrypted the link itself', True),
+        ('kikulink.log', r"Connecting again.*encryption collided with the device's own \(0x2A\)"
+                           r'.*the device encrypted the link itself: connecting over it.*state Streaming', True),
+        ('kikulink.log', r'dropping the stored link key|state Error', False),
+    ]),
+    # The connect on the device's link fails, and the device opens A2DP on
+    # it a moment later (issue #671): the stream starts over that
+    # connection instead of staying in the error
+    'device-a2dp-after-error': (['--pages-first', '2', '--refuses-a2dp-then-opens', '3'],
+                                ['--duration', '6', '--listen-idle', '--sessions', '2'], [
+        ('sink.log', r"the PC's A2DP connection refused.*A2DP opened", True),
+        ('kikulink.log', r'state Error.*the device opened A2DP itself after the connect failed'
+                           r'.*connected A2DP itself, connecting over it.*state Streaming', True),
     ]),
     'device-a2dp': (['--turn-off-after', '4', '--opens-a2dp'], ['--duration', '16', '--wait-off'], [
         ('kikulink.log', r'connected A2DP itself.*reconnected on attempt 1', True),
@@ -2691,60 +2838,100 @@ ECHO_UUID = '5D6A7B8C-0E1F-4A2B-9C3D-4E5F60718293'   # emu_sink.py EchoService.U
 SONY_V2_UUID = '956C7B26-D49A-4BA8-B03F-B17D393CB6E2'  # emu_sink.py SonyHeadphones.UUIDS
 
 
-class IpcClient:
-    """A client of the core's named pipe (docs/integration.md): frames of a
-    u32 length and JSON. Reads only what has arrived (PeekNamedPipe), so a
-    write never waits behind a blocking read on the same handle."""
+class PipeConnection:
+    """The core's named pipe on Windows. waiting() looks without reading
+    (PeekNamedPipe), so a write never waits behind a blocking read on the
+    same handle."""
 
-    def __init__(self, instance, name, log):
+    def __init__(self, path):
         import ctypes
         import msvcrt
-        sid = subprocess.run(['whoami', '/user', '/fo', 'csv', '/nh'], capture_output=True,
-                             text=True).stdout.strip().split(',')[1].strip('"')
-        path = rf'\\.\pipe\kikulink-{sid}-{instance}'
-        deadline = time.time() + 30
-        while True:
-            try:
-                self.pipe = open(path, 'r+b', buffering=0)
-                break
-            except OSError:
-                if time.time() > deadline:
-                    raise RuntimeError('the IPC pipe never appeared') from None
-                time.sleep(0.2)
+        self.ctypes = ctypes
+        self.pipe = open(path, 'r+b', buffering=0)
         self.handle = msvcrt.get_osfhandle(self.pipe.fileno())
         self.peek = ctypes.windll.kernel32.PeekNamedPipe
         self.peek.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_ulong, ctypes.c_void_p,
                               ctypes.POINTER(ctypes.c_ulong), ctypes.c_void_p]
         self.available = ctypes.c_ulong()
+        self.read, self.write, self.close = self.pipe.read, self.pipe.write, self.pipe.close
+
+    def waiting(self):
+        """Whether a message has arrived"""
+        if not self.peek(self.handle, None, 0, None, self.ctypes.byref(self.available), None):
+            raise EOFError('the core closed the pipe')
+        return self.available.value >= 4
+
+
+class SocketConnection:
+    """The core's Unix domain socket on Linux and macOS"""
+
+    def __init__(self, path):
+        self.socket = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        try:
+            self.socket.connect(path)
+        except OSError:
+            self.socket.close()
+            raise
+        self.write, self.close = self.socket.sendall, self.socket.close
+
+    def read(self, n):
+        try:
+            return self.socket.recv(n)
+        except ConnectionResetError:
+            return b''
+
+    def waiting(self):
+        """Whether a message, or the end of the connection, has arrived"""
+        return bool(select.select([self.socket], [], [], 0)[0])
+
+
+class IpcClient:
+    """A client of the core's IPC (docs/integration.md): frames of a u32
+    length and JSON. The log is a file in the case's output folder."""
+
+    def __init__(self, instance, name, log):
+        if WINDOWS:
+            sid = subprocess.run(['whoami', '/user', '/fo', 'csv', '/nh'], capture_output=True,
+                                 text=True).stdout.strip().split(',')[1].strip('"')
+            connect, path = PipeConnection, rf'\\.\pipe\kikulink-{sid}-{instance}'
+        else:
+            config = ipc_config_dir(os.path.dirname(log.name), instance)
+            connect, path = SocketConnection, socket_path(config, instance)
+        deadline = time.time() + 30
+        while True:
+            try:
+                self.connection = connect(path)
+                break
+            except OSError:
+                if time.time() > deadline:
+                    raise RuntimeError('the core never served its IPC') from None
+                time.sleep(0.2)
         self.log, self.next_id, self.events = log, 0, []
         self.send({'type': 'hello', 'protocol': 1, 'client': name})
         self.welcome = self.recv(5)
         self.snapshot = self.recv(5)
 
     def close(self):
-        self.pipe.close()
+        self.connection.close()
 
     def send(self, msg):
         data = json.dumps(msg).encode()
-        self.pipe.write(struct.pack('<I', len(data)) + data)
+        self.connection.write(struct.pack('<I', len(data)) + data)
 
     def _read(self, n):
         buf = b''
         while len(buf) < n:
-            chunk = self.pipe.read(n - len(buf))
+            chunk = self.connection.read(n - len(buf))
             if not chunk:
-                raise EOFError('the core closed the pipe')
+                raise EOFError('the core closed the connection')
             buf += chunk
         return buf
 
     def recv(self, timeout):
         """The next message, or None after timeout seconds"""
-        import ctypes
         deadline = time.time() + timeout
         while True:
-            if not self.peek(self.handle, None, 0, None, ctypes.byref(self.available), None):
-                raise EOFError('the core closed the pipe')
-            if self.available.value >= 4:
+            if self.connection.waiting():
                 msg = json.loads(self._read(struct.unpack('<I', self._read(4))[0]))
                 if msg.get('type') == 'event' and msg['event']['kind'] in ('rfcomm_data', 'rfcomm_closed'):
                     self.log.write(f'{time.strftime("%H:%M:%S")} {json.dumps(msg["event"])}\n')
@@ -3030,13 +3217,14 @@ def run_link_case(args, case, port):
     sink = start_sink(port, os.path.join(out, 'sink.pklg'), os.path.join(out, 'sink.log'), extra=sink_args)
     client = LINK_CLIENTS.get(case)
     client_failures = []
+    instance = f'emu-{case}-{port}'
+    config = ipc_config_dir(out, instance)
     try:
-        # A test instance of its own (--ipc serves its pipe): never the
-        # installed core's, nor another run's
-        env = dict(os.environ, KIKULINK_CONFIG_DIR=os.path.join(out, 'config'), KIKULINK_LOG='debug',
-                   KIKULINK_INSTANCE=f'emu-{case}-{port}')
+        # A test instance of its own (--ipc serves its pipe or socket): never
+        # the installed core's, nor another run's
+        env = dict(os.environ, KIKULINK_CONFIG_DIR=config, KIKULINK_LOG='debug', KIKULINK_INSTANCE=instance)
         if case in LINK_SETTINGS:
-            os.makedirs(env['KIKULINK_CONFIG_DIR'])
+            os.makedirs(env['KIKULINK_CONFIG_DIR'], exist_ok=True)
             with open(os.path.join(env['KIKULINK_CONFIG_DIR'], 'settings.json'), 'w', encoding='utf-8') as f:
                 json.dump(LINK_SETTINGS[case], f)
         with open(os.path.join(out, 'kikulink.log'), 'w', encoding='utf-8', errors='replace') as log:
@@ -3068,6 +3256,7 @@ def run_link_case(args, case, port):
     finally:
         sink.terminate()
         sink.wait(10)
+        remove_config_link(config)
     if rc != 0:
         failures.append(f'KikuLink exited with {rc} (see kikulink.log)')
     failures += client_failures
@@ -3194,8 +3383,9 @@ def start_voice_agent_killer(log_path, delay):
     return thread
 
 
-def run_voice_case(args, case, port):
-    """kikulink-core --headset-mic against emu_sink.py --hfp <codec>"""
+def run_voice_case(args, case, port, plug_in=None):
+    """kikulink-core --headset-mic against emu_sink.py --hfp <codec>. `plug_in`: called with the sink's
+    port, the core's arguments for another way to its controller (usb_voice_test.py)"""
     codec, rate = VOICE_CASES[case]
     hf_case = case.split('-')[0]
     reopen = case.endswith('-reopen')
@@ -3232,7 +3422,10 @@ def run_voice_case(args, case, port):
         sink_extra += ['--link-policy-delay', str(REOPEN_LINK_POLICY_DELAY)]
     sink = start_sink(port, sink_capture, os.path.join(out, 'sink.log'), extra=sink_extra)
     try:
-        env = dict(os.environ, KIKULINK_CONFIG_DIR=os.path.join(out, 'config'), KIKULINK_LOG='debug')
+        transport = plug_in(port) if plug_in else ['--hci-tcp', f'127.0.0.1:{port}']
+        env = dict(os.environ, KIKULINK_CONFIG_DIR=os.path.join(out, 'config'),
+                   # nusb logs every transfer, on the threads that keep the audio's pace
+                   KIKULINK_LOG='debug,nusb=info' if plug_in else 'debug')
         if agent or pc_link:
             env['KIKULINK_INSTANCE'] = f'emu-voice-{case}-{port}'  # its own agent pipe
         if pc_link:
@@ -3242,7 +3435,7 @@ def run_voice_case(args, case, port):
         with open(os.path.join(out, 'kikulink.log'), 'w', encoding='utf-8', errors='replace') as log:
             try:
                 rc = subprocess.run(
-                    [args.kikulink, '--cli', '--hci-tcp', f'127.0.0.1:{port}', '-d', SINK_ADDRESS, '-c', 'sbc']
+                    [args.kikulink, '--cli'] + transport + ['-d', SINK_ADDRESS, '-c', 'sbc']
                     + source + ['--duration', str(duration), '--hci-capture-keep', 'audio', '--hci-capture', src_capture]
                     + headset + ['--mic-output', mic_wav],
                     stdout=log, stderr=subprocess.STDOUT, env=env, timeout=duration + 90).returncode
@@ -3456,7 +3649,8 @@ def main_voice(args):
         print_result(failures, detail)
         return case, failures
 
-    finish(run_cases(args, wanted, one, out_dir=lambda c: os.path.join(args.out, 'voice-' + c)), 'voice cases', args)
+    finish(run_cases(args, wanted, skip_windows_only(one, lambda c: ['--session-agent'] if c in VOICE_AGENT else []),
+                     out_dir=lambda c: os.path.join(args.out, 'voice-' + c)), 'voice cases', args)
 
 
 def main_link(args):
@@ -3470,7 +3664,8 @@ def main_link(args):
         print_result(failures, detail)
         return case, failures
 
-    finish(run_cases(args, wanted, one, out_dir=lambda c: os.path.join(args.out, 'link-' + c)), 'link cases', args)
+    finish(run_cases(args, wanted, skip_windows_only(one, lambda c: LINK_CASES[c][1]),
+                     out_dir=lambda c: os.path.join(args.out, 'link-' + c)), 'link cases', args)
 
 
 HID_ADDRESS = '00:A2:D0:00:00:03'
@@ -3827,6 +4022,7 @@ def run_hid_case(args, case, port, out=None, config=None):
 
 
 HID_LE_ADDRESS = '00:A2:D0:00:00:05'
+KIKULINK_ADDRESS = '00:A2:D0:00:00:01'     # its controller's, as in emu_sink.py
 HID_LE_OTHER_ADDRESS = '00:A2:D0:00:00:0A'
 HID_LE_SECONDS = 16
 # case: (emu_hid_le.py options, kikulink-core options)
@@ -3917,8 +4113,19 @@ def run_core(args, out, port, mode, emu_args, seconds, settings=None):
     port = free_port(port)
     emu_log = os.path.join(out, 'hid.log')
     emu_args, passkey_file = with_passkey_file(emu_args, out)
-    emu = start_sink(port, os.path.join(out, 'hid.pklg'), emu_log, script='emu_hid_le.py',
-                     extra=['--address', HID_LE_ADDRESS] + emu_args)
+    controllers = None
+    if args.rust_controller:
+        controllers = RustControllers(args.rust_controller, [(port, KIKULINK_ADDRESS, None, '--le'),
+                                                             (0, HID_LE_ADDRESS, None, '--le')],
+                                      os.path.join(out, 'controllers.log'))
+        emu_args = emu_args + ['--rust-controller', str(controllers.ports[1])]
+    try:
+        emu = start_sink(port, os.path.join(out, 'hid.pklg'), emu_log, script='emu_hid_le.py',
+                         extra=['--address', HID_LE_ADDRESS] + emu_args)
+    except RuntimeError:
+        if controllers:
+            controllers.stop()
+        raise
     # {rpa}: the first private address the device advertises with
     rpa = re.search(r'\brpa=(\S+)', emu.ready_line)
     mode = [m.replace('{rpa}', rpa.group(1) if rpa else '') for m in mode]
@@ -3932,6 +4139,8 @@ def run_core(args, out, port, mode, emu_args, seconds, settings=None):
     finally:
         emu.terminate()
         emu.wait(10)
+        if controllers:
+            controllers.stop()
     return rc, text, read_text(emu_log)
 
 
@@ -4178,7 +4387,9 @@ def main_hid(args):
 
     # One at a time whatever --jobs says: not checked side by side (the
     # input helper cases start a helper process of their own), and not in CI
-    finish(run_cases(args, wanted, one, jobs=1), 'HID cases', args)
+    cli_args = {**HID_CASES, **HID_LE_CASES}   # case -> (device options, core options or None)
+    finish(run_cases(args, wanted, skip_windows_only(one, lambda c: cli_args.get(c, ([], None))[1] or []), jobs=1),
+           'HID cases', args)
 
 
 def main():
@@ -4203,6 +4414,9 @@ def main():
                         help='run the keyboard and mouse cases instead '
                              f'({", ".join(list(HID_CASES) + list(HID_LE_CASES) + list(HID_CONFIRM_CASES))}; '
                              'default: all of them)')
+    parser.add_argument('--peer', nargs='*', metavar='CASE',
+                        help=f'run the debug peer cases instead ({", ".join(peer_tests.CASES)}; '
+                             'default: all of them)')
     parser.add_argument('--asha', nargs='*', metavar='CASE',
                         help=f'run the hearing aid cases instead ({", ".join(asha_tests.CASES)}; '
                              'default: all of them)')
@@ -4217,24 +4431,38 @@ def main():
     parser.add_argument('--build-dir', default=os.path.join(REPO, 'build'),
                         help="the decoder tool's CMake builds (cmake -S tools/a2dp_decode -B build/a2dp_decode)")
     parser.add_argument('--config', default='Release', help='build configuration (Release / Debug)')
-    parser.add_argument('--kikulink', help='KikuLink core executable to test (default: target/release/kikulink-core.exe)')
+    parser.add_argument('--kikulink', help='KikuLink core executable to test '
+                                           f'(default: target/release/{exe("kikulink-core")})')
     parser.add_argument('--decoder', help='kikulink_decode executable (default: <build-dir>/a2dp_decode/<config>)')
+    parser.add_argument('--rust-controller', metavar='PROGRAM',
+                        help='run the cases on the controllers of this kikulink-emu instead of Bumble\'s: '
+                             '--sink b2b-*, --hid hid-le-*, --peer '
+                             + ' '.join(peer_tests.RUST_CONTROLLER_CASES))
     parser.add_argument('--out', default=os.path.join(HERE, 'out'))
     parser.add_argument('--base-port', type=int, default=BASE_PORT,
                         help='first TCP port (LE Audio cases use +100); change it to run several tests at once')
     parser.add_argument('--jobs', '-j', type=int, default=1,
                         help='cases to run at a time (default: %(default)s; keyboard and mouse cases: always 1)')
     args = parser.parse_args()
-    args.kikulink = args.kikulink or os.path.join(REPO, 'target', args.config.lower(), 'kikulink-core.exe')
-    args.decoder = args.decoder or os.path.join(args.build_dir, 'a2dp_decode', args.config, 'kikulink_decode.exe')
+    if args.rust_controller:
+        sinks = args.sink and all(c in sink_tests.B2B_CASES for c in args.sink)
+        keyboards = args.hid and all(c.startswith('hid-le-') for c in args.hid)
+        peers = args.peer and all(c in peer_tests.RUST_CONTROLLER_CASES for c in args.peer)
+        if not (sinks or keyboards or peers):
+            parser.error('--rust-controller runs only the cases --sink ' + ' '.join(sink_tests.B2B_CASES)
+                         + ', --hid hid-le-* and --peer ' + ' '.join(peer_tests.RUST_CONTROLLER_CASES))
+    args.kikulink = args.kikulink or os.path.join(REPO, 'target', args.config.lower(), exe('kikulink-core'))
+    args.decoder = args.decoder or decoder_path(args.build_dir, args.config)
     for path, hint in ((VENV_PYTHON, 'run: python tools/emu/setup_env.py'),
                        (args.kikulink, 'build KikuLink'), (args.decoder, 'build kikulink_decode')):
         voice_decodes = args.voice is not None and any(c.endswith('-roundtrip') for c in args.voice or VOICE_CASES)
         if path == args.decoder and (args.scan is not None or args.link is not None or args.le_pairing is not None
                                      or args.hid is not None or args.auracast is not None
-                                     or args.asha is not None
+                                     or args.asha is not None or args.peer is not None
                                      or (args.voice is not None and not voice_decodes)):
             continue  # a scan or HID case streams nothing, a link or voice case decodes nothing (but a round trip)
+        if path == args.kikulink and args.peer is not None:
+            continue  # two debug peers need no core; the other cases say so
         if not os.path.exists(path):
             sys.exit(f'Missing {path} ({hint})')
     if args.le_audio is not None:
@@ -4251,6 +4479,8 @@ def main():
         main_le_pairing(args)
     if args.hid is not None:
         main_hid(args)
+    if args.peer is not None:
+        peer_tests.main(sys.modules[__name__], args)
     if args.asha is not None:
         asha_tests.main(sys.modules[__name__], args)
     if args.sink is not None:
@@ -4260,11 +4490,16 @@ def main():
 
     def one(index, codec):
         print(f'--- {codec} ...', flush=True)
+        reason = pipewire_session.missing() if codec in SYSTEM_SOUND else None
+        if reason:
+            print(f'    SKIP  {reason}', flush=True)
+            return None
         failures, detail = run_codec(args, codec, args.base_port + index)
         print_result(failures, detail)
         return codec, failures
 
-    finish(run_cases(args, args.codecs, one, out_dir=lambda c: os.path.join(args.out, c)), 'codecs', args)
+    finish(run_cases(args, args.codecs, skip_windows_only(one, lambda c: NEGOTIATION[c][3] if c in NEGOTIATION else []),
+                     out_dir=lambda c: os.path.join(args.out, c)), 'codecs', args)
 
 
 if __name__ == '__main__':

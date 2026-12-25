@@ -1,0 +1,68 @@
+;
+; kikulinkaudio.inx: KikuLink's virtual audio cable (KMDF + ACX)
+;
+; The .inx goes through stampinf (DriverVer, $ARCH$, $KMDFVERSION$) when the
+; package is built. The device has no hardware: the installer creates one
+; for every cable, under the ROOT enumerator with the hardware ID below.
+;
+
+[Version]
+Signature   = "$WINDOWS NT$"
+Class       = MEDIA
+ClassGuid   = {4D36E96C-E325-11CE-BFC1-08002BE10318}
+Provider    = %ProviderName%
+CatalogFile = kikulinkaudio.cat
+DriverVer   =
+PnpLockdown = 1
+
+[DestinationDirs]
+; Run from the driver store
+DefaultDestDir = 13
+
+[SourceDisksNames]
+1 = %DiskName%,,,""
+
+[SourceDisksFiles]
+kikulinkaudio.sys = 1,,
+
+; ---- Models ----
+
+[Manufacturer]
+%ProviderName% = KikuLink, NT$ARCH$.10.0...19041
+
+[KikuLink.NT$ARCH$.10.0...19041]
+%DeviceDesc% = KikuLinkAudio_Install, ROOT\KikuLinkAudio
+
+; ---- Install ----
+
+[KikuLinkAudio_Install.NT]
+CopyFiles = KikuLinkAudio_CopyFiles
+
+[KikuLinkAudio_CopyFiles]
+kikulinkaudio.sys
+
+[KikuLinkAudio_Install.NT.Services]
+AddService = KikuLinkAudio, 0x00000002, KikuLinkAudio_Service
+
+[KikuLinkAudio_Service]
+DisplayName   = %ServiceDesc%
+ServiceType   = 1               ; SERVICE_KERNEL_DRIVER
+StartType     = 3               ; SERVICE_DEMAND_START
+ErrorControl  = 1               ; SERVICE_ERROR_NORMAL
+ServiceBinary = %13%\kikulinkaudio.sys
+
+; ---- KMDF and ACX (both part of Windows, no coinstaller) ----
+
+[KikuLinkAudio_Install.NT.Wdf]
+KmdfService = KikuLinkAudio, KikuLinkAudio_WdfSection
+
+[KikuLinkAudio_WdfSection]
+KmdfLibraryVersion = $KMDFVERSION$
+
+; The driver registers the audio interfaces itself (src/interface.rs)
+
+[Strings]
+ProviderName = "KikuLink"
+DiskName     = "KikuLink Audio Driver Disk"
+DeviceDesc   = "KikuLink"
+ServiceDesc  = "KikuLink virtual audio device driver"

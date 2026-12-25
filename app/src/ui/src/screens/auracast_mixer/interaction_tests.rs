@@ -60,7 +60,7 @@ fn shown(mixer: &Entity<AuracastMixer>, cx: &TestAppContext, kind: MixField) -> 
 /// Focuses the field and types `text` over what it shows
 fn type_into(h: &mut Harness, cx: &mut TestAppContext, w: AnyWindowHandle, input: &Entity<InputState>, text: &str) {
     h.on(cx, w, |window, cx| input.update(cx, |s, cx| s.focus(window, cx)));
-    h.key(cx, w, "ctrl-a");
+    h.key(cx, w, "secondary-a");
     h.key(cx, w, "backspace");
     h.type_text(cx, w, text);
 }
@@ -118,7 +118,7 @@ fn a_field_being_typed_into_keeps_its_text_when_the_state_comes_again(cx: &mut T
     assert_eq!(mixes.last().map(|m| m["center_db"].clone()), Some(json!(-1.0)));
 }
 
-/// The earbuds' mixer (Developer > TWS), off until turned on
+/// The earbuds' mixer (Tools > TWS), off until turned on
 fn open_tws(cx: &mut TestAppContext) -> (Harness, AnyWindowHandle, Entity<AuracastMixer>) {
     let mut h = Harness::start(cx, snapshot());
     let mut st = mix_state(true, -3.0);
@@ -159,7 +159,7 @@ fn the_earbuds_mixer_reads_and_saves_through_tws_and_turns_on_from_its_switch(cx
     assert!(h.calls("auracast.mix_set").is_empty());
 }
 
-/// The mixer on a page, as the Developer screen shows it
+/// The mixer on a page, as the Tools screen shows it
 struct PageHost {
     mixer: Entity<AuracastMixer>,
 }

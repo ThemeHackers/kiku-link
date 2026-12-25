@@ -171,13 +171,19 @@ class BroadcastSink:
         self.device.le_enabled = True
         self.device.classic_enabled = False
         self.address = address
+        self.forget()
+
+    def forget(self):
+        """Follows no broadcast (any more)"""
         self.broadcast = None      # (address, SID) being followed
         self.pa_sync = None
+        self.pa_synced = False
         self.base = None
         self.base_raw = None
         self.biginfo = None
         self.big_sync = None
         self.syncing = False
+        self.playing = []          # BIS indexes synced to
         self.sdus = {}             # BIS index -> SDUs received
         self.seq = {}              # BIS index -> last sequence number
         self.gaps = {}
@@ -193,6 +199,20 @@ class BroadcastSink:
         log.info('%s: scanning for broadcasts (%s)', self.name,
                  'Broadcast_Code ' + repr(self.code.rstrip(b'\0').decode()) if self.code else 'no Broadcast_Code')
 
+    # What a receiver told by an assistant does its own way (bass.py)
+
+    def follows(self, _advertisement, structures):
+        """This broadcast is the one to play"""
+        return self.name_suffix is None or any(v.endswith(self.name_suffix.encode('utf-8'))
+                                               for t, v in structures if t == BROADCAST_NAME)
+
+    def wanted_bis(self):
+        """The BIS indexes to sync to: all of the BASE"""
+        return [bis.index for subgroup in self.base.subgroups for bis in subgroup.bis]
+
+    def state_changed(self):
+        """The periodic advertising or the BIG was synced to or lost"""
+
     def on_advertisement(self, advertisement):
         if self.broadcast is not None:
             return
@@ -204,8 +224,7 @@ class BroadcastSink:
         announcement = service_data(structures, BROADCAST_AUDIO_ANNOUNCEMENT)
         if announcement is None:
             return
-        if self.name_suffix is not None and not any(v.endswith(self.name_suffix.encode('utf-8'))
-                                                    for t, v in structures if t == BROADCAST_NAME):
+        if not self.follows(advertisement, structures):
             return
         self.broadcast = (advertisement.address, advertisement.sid)
         if len(announcement) != 3:
@@ -246,12 +265,16 @@ class BroadcastSink:
     async def sync(self, advertisement):
         self.pa_sync = await self.device.create_periodic_advertising_sync(
             advertiser_address=advertisement.address, sid=advertisement.sid, sync_timeout=1.0)
-        self.pa_sync.on('establishment', lambda: log.info('%s: periodic advertising sync established',
-                                                          self.name))
-        self.pa_sync.on('loss', lambda: log.info('%s: periodic advertising sync lost', self.name))
+        self.pa_sync.on('establishment', lambda: self.on_pa_sync(True))
+        self.pa_sync.on('loss', lambda: self.on_pa_sync(False))
         self.pa_sync.on('periodic_advertisement', self.on_periodic_advertisement)
         self.pa_sync.on('biginfo_advertisement', self.on_biginfo)
         await self.device.stop_scanning()
+
+    def on_pa_sync(self, synced):
+        log.info('%s: periodic advertising sync %s', self.name, 'established' if synced else 'lost')
+        self.pa_synced = synced
+        self.state_changed()
 
     def on_periodic_advertisement(self, advertisement):
         data = advertisement.data_bytes
@@ -304,13 +327,13 @@ class BroadcastSink:
         self.maybe_sync_big()
 
     def maybe_sync_big(self):
-        if self.syncing or self.base is None or self.biginfo is None:
+        if self.syncing or self.base is None or self.biginfo is None or not self.wanted_bis():
             return
         self.syncing = True
         asyncio.get_running_loop().create_task(self.sync_big())
 
     async def sync_big(self):
-        indices = [bis.index for subgroup in self.base.subgroups for bis in subgroup.bis]
+        indices = self.wanted_bis()
         try:
             self.big_sync = await self.device.create_big_sync(
                 self.pa_sync, BigSyncParameters(big_sync_timeout=0x4000, bis=indices, broadcast_code=self.code))
@@ -325,6 +348,8 @@ class BroadcastSink:
             self.sdus[index] = 0
             bis_link.sink = lambda packet, index=index: self.on_sdu(index, packet)
             await bis_link.setup_data_path(direction=bis_link.Direction.CONTROLLER_TO_HOST)
+        self.playing = indices
+        self.state_changed()
 
     def on_sdu(self, index, packet):
         self.sdus[index] += 1
@@ -338,11 +363,15 @@ class BroadcastSink:
             self.gaps[index] = self.gaps.get(index, 0) + 1
         self.seq[index] = seq
 
+    def counts_text(self):
+        return ', '.join(f'BIS {i}: {n} SDUs of {"/".join(str(x) for x in sorted(self.lengths.get(i, [])))} octets'
+                         + (f' ({self.gaps[i]} sequence gaps)' if self.gaps.get(i) else '')
+                         for i, n in sorted(self.sdus.items()))
+
     def on_big_sync_lost(self, reason):
-        log.info('%s: BIG sync lost (reason 0x%02X): %s', self.name, reason,
-                 ', '.join(f'BIS {i}: {n} SDUs of {"/".join(str(x) for x in sorted(self.lengths.get(i, [])))} octets'
-                           + (f' ({self.gaps[i]} sequence gaps)' if self.gaps.get(i) else '')
-                           for i, n in sorted(self.sdus.items())))
+        log.info('%s: BIG sync lost (reason 0x%02X): %s', self.name, reason, self.counts_text())
+        self.playing = []
+        self.state_changed()
 
 
 async def start(link, address, capture, broadcast_code, name_suffix=None):

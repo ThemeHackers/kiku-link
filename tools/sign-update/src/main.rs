@@ -31,7 +31,7 @@ use base64::engine::general_purpose::STANDARD;
 const KEY_VAR: &str = "TAURI_SIGNING_PRIVATE_KEY";
 const KEY_PATH_VAR: &str = "TAURI_SIGNING_PRIVATE_KEY_PATH";
 const PASSWORD_VAR: &str = "TAURI_SIGNING_PRIVATE_KEY_PASSWORD";
-/// The key kikulink.exe is built with (app/src/crates/ui-host/build.rs)
+/// The key kikulink.exe is built with (crates/app/ui-host/build.rs)
 const PUBKEY_VAR: &str = "KIKULINK_UPDATER_PUBKEY";
 /// The Tauri CLI's untrusted comment
 const UNTRUSTED_COMMENT: &str = "signature from tauri secret key";

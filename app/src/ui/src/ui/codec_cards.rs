@@ -102,7 +102,7 @@ pub struct CardState {
     pub dragging: bool,
     /// It has the keyboard focus
     pub focused: bool,
-    /// Hidden by the user (its settings' "Hide this codec"), shown anyway
+    /// Hidden by the user (its settings' "Hide on Home"), shown anyway
     /// (every codec shown, or the one chosen)
     pub hidden: bool,
     /// One of its developer overrides is set: its settings button in the
@@ -622,7 +622,7 @@ impl Render for CodecSettings {
             // here as worked out (issue #86); one quality: shown, not a choice
             .child(super::field(
                 t("connection.quality"),
-                hint_of("tooltip.quality"),
+                None,
                 None,
                 field_control(
                     "codec-quality",
@@ -636,7 +636,7 @@ impl Render for CodecSettings {
             // One rate the device takes: shown as a value, without Auto
             .child(super::field(
                 t("connection.sample_rate"),
-                hint_of("tooltip.sample_rate"),
+                None,
                 None,
                 field_control(
                     "codec-rate",
@@ -650,7 +650,7 @@ impl Render for CodecSettings {
             // One bit depth: shown as a value, not as a list to open (issue #86)
             .child(super::field(
                 t("connection.bit_depth"),
-                hint_of("tooltip.bit_depth"),
+                None,
                 None,
                 field_control(
                     "codec-depth",
@@ -742,13 +742,7 @@ impl Render for CodecSettings {
             })
             // Fixed for each codec, unless chosen above (issue #86)
             .when_some(view.channel_mode.clone(), |d, mode| {
-                d.child(super::field(
-                    t("ui.diag.cd_channel_mode"),
-                    hint_of("tooltip.channel_mode"),
-                    None,
-                    value_box(mode, cx),
-                    cx,
-                ))
+                d.child(super::field(t("ui.diag.cd_channel_mode"), None, None, value_box(mode, cx), cx))
             })
             // OPPO's Hi-Res request: niche, so developer mode (issue #86)
             .when(view.ask_hi_res, |d| {
@@ -765,14 +759,14 @@ impl Render for CodecSettings {
     }
 }
 
-/// A codec's "Hide this codec" (DeviceModes.codecs_off, for the device at
+/// A codec's "Hide on Home" (DeviceModes.codecs_off, for the device at
 /// `address`): Home's codec list leaves it out; Codecs shows it tagged
 pub fn hide_toggle(address: &str, card: &'static str, hidden: bool, cx: &App) -> Div {
     let address = address.trim().to_uppercase();
     super::toggle(
         "codec-hide",
         t("ui.codecs.hide_codec"),
-        Some(t("ui.codecs.hide_codec_hint").into()),
+        None,
         hidden,
         false,
         move |v: &bool, _, cx| {

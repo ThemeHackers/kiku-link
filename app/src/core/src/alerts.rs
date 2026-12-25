@@ -491,6 +491,7 @@ mod tests {
 
     #[test]
     fn the_settings_allow_each_notification() {
+        crate::os::install();
         let mut s = Settings::default();
         assert!(s.notifications_enabled);
         for kind in [

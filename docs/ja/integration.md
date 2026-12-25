@@ -18,7 +18,7 @@ nav_order: 2.7
 こうしたツールは[連携するツール](works-with)に載せています。
 
 {: .warning }
-> プロトコルは、バージョン間で変わる可能性があります。仕様の正となるのは [`app/src/crates/ipc/src/protocol.rs`](https://github.com/ThemeHackers/kiku-link/blob/main/app/src/crates/ipc/src/protocol.rs) と、そこから生成した [`app/src/crates/ipc/bindings`](https://github.com/ThemeHackers/kiku-link/tree/main/app/src/crates/ipc/bindings) の TypeScript の型です。このページではその使い方を説明しており、すべてのフィールドは挙げていません。
+> プロトコルは、バージョン間で変わる可能性があります。仕様の正となるのは [`crates/platform/ipc/src/protocol.rs`](https://github.com/ThemeHackers/kiku-link/blob/main/crates/platform/ipc/src/protocol.rs) と、そこから生成した [`crates/platform/ipc/bindings`](https://github.com/ThemeHackers/kiku-link/tree/main/crates/platform/ipc/bindings) の TypeScript の型です。
 
 ## 目次
 {: .no_toc .text-delta }
@@ -28,7 +28,9 @@ nav_order: 2.7
 
 ## 接続 {#connecting}
 
-コア（`kikulink-core.exe`）は、ウィンドウを開いているかどうかにかかわらず、KikuLink の実行中は常に動いています。コアは、実行しているユーザー用の名前付きパイプで待ち受けます。
+コア（`kikulink-core.exe`）は、ウィンドウを開いているかどうかにかかわらず、KikuLink の実行中は常に動いています。Windows では、コアは実行しているユーザー用の名前付きパイプで待ち受けます。Linux と macOS では、代わりに [Unix ドメインソケット](#socket)で待ち受けます。
+
+パイプの名前は次のとおりです。
 
 ```
 \\.\pipe\kikulink-<user SID>
@@ -37,12 +39,28 @@ nav_order: 2.7
 - `<user SID>` はログオンしているユーザーの SID 文字列（`S-1-5-21-...`）で、`whoami /user` などで確認できます。
 - コアとパイプはユーザーごとにあります。パイプの DACL はそのユーザーだけを許可し、リモートのクライアントは拒否します。
 - パイプはバイトモードです。
-- 複数のクライアントが同時に接続できます（KikuLink のウィンドウもその 1 つです）。どのクライアントも同じ状態とイベントを受け取ります。
+- 複数のクライアントが同時に接続できます（KikuLink のウィンドウもその 1 つです）。
 - コアが動いているかどうかは、コアの mutex ではなくパイプで確認してください。パイプがなければ、コアは動いていません。
 - `KIKULINK_INSTANCE=<name>` を付けて起動した開発ビルドは、代わりに `\\.\pipe\kikulink-<SID>-<name>` で待ち受けます。そのため、インストール済みの KikuLink と同時に動かせます。
 
 {: .note }
 2.0.x までは、パイプの名前は `\\.\pipe\a2dpwb-<user SID>` でした。KikuLink は **両方** の名前で待ち受け、古い名前でも 3.0.0 のリリース後少なくとも 6 か月は待ち受けます。クライアントはまず `kikulink-<user SID>` を試し、見つからなければ古い名前を使ってください。プロトコルのバージョンは 1 のままです。
+
+### Linux と macOS のソケット {#socket}
+
+Linux と macOS への対応は実験的なもので、Linux にはウィンドウとトレイアイコンがまだありません。コアは `kikulink-core` で起動し、`kikulink-core --quit` で終了します。コアは、Unix ドメインのストリームソケットで待ち受けます。
+
+| システム | パス |
+|:-------|:-----|
+| Linux | `$XDG_RUNTIME_DIR/kikulink/core.sock` |
+| `XDG_RUNTIME_DIR` がない Linux | `<settings folder>/run/core.sock` |
+| macOS | `<settings folder>/run/core.sock` |
+
+- 設定フォルダー（settings folder）は、Linux では `~/.config/kikulink`（または `$XDG_CONFIG_HOME/kikulink`）、macOS では `~/Library/Application Support/KikuLink` です。`KIKULINK_CONFIG_DIR` を設定すると、どちらのシステムでもその値が優先されます。
+- フレーム、ハンドシェイク、リクエストは Windows と同じです。Windows 専用の機能のリクエストにはエラーが返ります。
+- 接続できるのは、同じユーザーとして動いているプログラムだけです。フォルダーのモードは `0700`、ソケットのモードは `0600` です。コアは、各クライアントのユーザー ID も確認します。
+- コアが動いているかどうかは、ソケットに接続して確認してください。コアがクラッシュするとソケットファイルが残ることがあるため、ファイルがあるだけではコアが動いているとは限りません。
+- `KIKULINK_INSTANCE=<name>` を付けて起動したコアは、同じフォルダーの `core-<name>.sock` で待ち受けます。
 
 ### サービスのパイプ {#the-service-pipe}
 
@@ -91,7 +109,7 @@ KikuLink サービスは、サインイン画面で Bluetooth のキーボード
    `client` には任意の名前とバージョンを指定します。この値はコアのログに記録されます。
 2. コアは `welcome` で応答します。プロトコルのバージョンが違う場合や hello がない場合は、`reject` で応答してパイプを閉じます。
    ```json
-   {"type": "welcome", "protocol": 1, "server": "kikulink-core/2.0.2-beta.12", "features": ["rfcomm"]}
+   {"type": "welcome", "protocol": 1, "server": "kikulink-core/3.1.9", "features": ["rfcomm", "media_button", "tool_controls", ...]}
    {"type": "reject", "reason": "protocol 2 not supported (core speaks 1)"}
    ```
 3. コアは状態全体を含む `snapshot` を送り、その後は `event` を送ります。
@@ -136,7 +154,8 @@ sequenceDiagram
 | `settings` | `settings` |
 | `update` | `update` |
 | `capture` | `capture` |
-| `v1_running`、`verbose`、`crashes` | 同じ名前のフィールド |
+| `hid_check` | `hid_checks` と `hid_rolled_back` |
+| `v1_running`、`verbose`、`crashes`、`hotkeys_failed`、`audio_endpoints`、`outputs`、`outputs_channel`、`sink`、`pc_link`、`gaia`、`rate_test`、`hid_devices`、`hid_candidates`、`hid_passkey`、`hid_health` | 同じ名前のフィールド |
 
 - `stream.state` は `idle`、`connecting`、`streaming`、`reconnecting`、`error` のいずれかです。
 - その理由は、`stream.message` が[メッセージキー](#errors-and-messages)で示します。
@@ -155,14 +174,30 @@ sequenceDiagram
 - `windows_name`、`chip`、`bt_version` は `null` になることがあります。
 - `chip` がわかるのは Realtek のアダプターだけです。
 
+### コーデックの一覧 {#codec-catalogue}
+
+`codec_catalogue` は、コアが持つコーデックの一覧です。KikuLink のコーデックカード 1 枚につき 1 件あります。コアの実行中に変わることはないため、イベントはありません。古いコアはこのフィールドを送りません。
+
+```json
+{"id": "lhdcv5", "codec": "lhdcv5", "name": "LHDC V5", "built_in": true, "developer": false, "auto": true, "qualities": [{"id": "hq", "kbps": "1000", ...}, ...], "abr": true, "rates": [0, 44100, 48000, 96000, 192000], "depths": [0, 16, 24], "options": [{"key": "lhdcv5_low_latency", "kind": "bool"}], ...}
+```
+
+- `id` は、プロファイルの `codec_settings` と `codec_order` で使うカードのキーです。
+- `codec` は、プロファイルの `codec` に指定する値です。`id` と異なるのは、aptX Adaptive の低遅延モードである `aptxadll` だけです（`codec` は `aptxad`、プロファイルの `quality` は `ll`）。
+- このビルドで送信できないコーデックは、`built_in` が `false` になります。`developer` は、開発者モードが必要なコーデックを示します。
+- `rates` と `depths` の `0` は「自動」を表します。
+- `options` は、そのコーデック固有の設定の一覧です。キーは、プロファイルとその `codec_settings` の各項目で使われます。
+
 ### リビジョン {#revisions}
 
 - 状態のイベントは、どれも次のリビジョン（`rev` + 1）を持ちます。
 - 番号が飛んだ場合はイベントを取りこぼしています。`state.snapshot` を送って新しいスナップショットを取得してください。
 - クライアントの読み取りが遅すぎる場合も、コアは要求を待たずに新しい `snapshot` を送ります。
-- 状態以外のイベント（`link`、`log`、`receiver`、`rfcomm_data`、`rfcomm_closed`、`media_button`）は現在のリビジョンを持ち、リビジョンを進めません。
+- 状態以外のイベント（`link`、`log`、`receiver`、`rfcomm_data`、`rfcomm_closed`、`gatt_notification`、`gatt_closed`、`media_button`、`ui_close`）は現在のリビジョンを持ち、リビジョンを進めません。
 
 コアは終了時にイベント `bye` を送り、パイプを閉じます。
+
+`ui_close` は、KikuLink のウィンドウに閉じるよう求めるイベントです。コアはサービスとして動き続けます。ツールはこのイベントを無視して構いません。
 
 ## リクエスト {#requests}
 
@@ -208,6 +243,7 @@ sequenceDiagram
 | `diag.subscribe` | `logs`（レベルまたは `null`）、`link`（bool）、`receiver`（bool、省略可） | `null`。この接続への `log` / `link` / `receiver` イベントの送信を開始または停止する |
 | `diag.info` | `{"mask": bool}`（省略可） | `DiagInfo`（「診断情報をコピー」のテキスト） |
 | `rfcomm.open`、`rfcomm.send`、`rfcomm.close` | [RFCOMM パススルー](#rfcomm-passthrough)を参照 | |
+| `gatt.devices`、`gatt.open`、`gatt.read`、`gatt.write`、`gatt.subscribe`、`gatt.close` | [GATT パススルー](#gatt-passthrough)を参照 | |
 
 {: .note }
 `diag.subscribe` では毎回 `logs` と `link` の両方を送ってください。呼び出すたびに両方が設定されるため、`logs` を省くとログのイベントはオフになります。
@@ -222,25 +258,41 @@ KikuLink のウィンドウが使う次のメソッドは、ツールでは注�
 - `settings.set`: 設定を **すべて** 置き換えます。最新の `settings` に変更を加えて送ってください。一部だけのオブジェクトは決して送らないでください。
 - `device.forget` / `device.rename`
 - `adapter.*`:
-  - `adapter.assign_winusb` と `adapter.restore_driver` は UAC の確認を出します。
+  - `adapter.assign_winusb`、`adapter.assign`、`adapter.restore_driver`、`adapter.repair` は UAC の確認を出します。
   - 開発者モードのチップのツールである `adapter.probe` と `adapter.run_script` は、Bluetooth スタックを止めます。
 - `app.quit`
 
 #### ウィンドウ専用のメソッド {#window-only-methods}
 
-次のメソッドはウィンドウ自身の画面のためのもので、予告なく変わることがあります。
+上に挙げていないメソッドは、すべてウィンドウ自身の画面のためのもので、予告なく変わることがあります。たとえば、次のメソッドです。
 
-- `stream.start_custom`
+- ほかの `stream.*` と `settings.*`
 - ほかの `device.*`（`device.import_windows_pairings` は UAC の確認を出します）
-- `audio.apps`、`audio.input_devices`、`audio.mixer` / `audio.mixer_set`
-- 上の 2 つ以外の `diag.*`
-- `receiver.*` と `app.*`
+- ほかの `audio.*`、`diag.*`、`app.*`
+- `auracast.*`、`outputs.*`、`measure.*`、`hid.*`、`receiver.*`
 
 パラメーターと結果を含む全一覧は、`protocol.rs` の `Method` 列挙型にあります。
 
 ## RFCOMM パススルー {#rfcomm-passthrough}
 
 `welcome.features` に `"rfcomm"` があるとき（2.0.2-beta.10 以降）に使えます。RFCOMM パススルーを使うと、ツールは KikuLink の既存のリンクを通して、ヘッドホン自身の RFCOMM サービス（メーカーの操作アプリ: バッテリー、ノイズコントロール、EQ）を利用できます。KikuLink 経由で接続したヘッドホンは、Windows 自身からは見えません。
+
+```mermaid
+sequenceDiagram
+    participant C as クライアント
+    participant B as kikulink-core
+    participant H as ヘッドホン
+    C->>B: rfcomm.open (address, uuid)
+    B->>H: RFCOMM チャネルを開く
+    B-->>C: channel_id, mtu
+    loop チャネルが開いている間
+        C->>B: rfcomm.send (channel_id, data)
+        B->>H: データ（1 フレーム最大 mtu）
+        H-->>B: データ
+        B-->>C: rfcomm_data (channel_id, data)
+    end
+    C->>B: rfcomm.close (channel_id)
+```
 
 ### チャネルを開く {#opening-a-channel}
 
@@ -251,7 +303,7 @@ KikuLink のウィンドウが使う次のメソッドは、ツールでは注�
 - ほかの open の処理を待つ場合も、応答は 20 秒以内に返ります。少なくとも 25 秒は待ってください。
 - エラー: `rfcomm.not_connected`、`rfcomm.service_not_found`、`rfcomm.service_reserved`、`rfcomm.open_failed`、`rfcomm.busy`。
 - ヘッドセットとハンズフリーのサービス（`1108`、`1112`、`111E`、`111F`）は、どちらの UUID の形式で指定しても `rfcomm.service_reserved` で拒否されます。KikuLink がヘッドセットマイクに使うためです。
-- RFCOMM パススルーには Classic（A2DP）の接続が必要です。LE Audio で接続したデバイスでは、`rfcomm.open` は常に `rfcomm.not_connected` を返します。
+- RFCOMM パススルーには Classic（A2DP）の接続が必要です。LE Audio で接続したデバイスでは、`rfcomm.open` は常に `rfcomm.not_connected` を返します。こうしたデバイスには [GATT パススルー](#gatt-passthrough)を使ってください。
 - 多くのヘッドホンは、制御用のサービスに 1 つのクライアントしか接続できません。クライアントがヘッドホンへのチャネルを開くと、KikuLink は自身の制御用チャネルを閉じます。クライアントのパイプ接続が終わると、KikuLink はこのチャネルを開き直します。
 - クライアントがヘッドホンを制御している間、KikuLink には、ヘッドホンがクライアントに報告したノイズコントロール、イコライザー、マルチポイントの設定が表示されます。ユーザーは KikuLink でこれらの設定を変更できません。
 
@@ -280,6 +332,56 @@ KikuLink のウィンドウが使う次のメソッドは、ツールでは注�
 | `stopped` | Bluetooth スタックが停止した |
 | `overflow` | クライアントが 1 MiB を超える受信データを読まずに残した |
 
+## GATT パススルー {#gatt-passthrough}
+
+`welcome.features` に `"gatt"` があるときに使えます。RFCOMM パススルーが Classic のデバイスで行うことを、GATT パススルーは LE のデバイスで行います。ツールは、KikuLink がすでに持っている LE リンクを通して、ヘッドホン自身の GATT サービス（例: Qualcomm GAIA、`00001100-d102-11e1-9b23-00025b00a5a5`）を利用できます。
+
+利用できるのは、ベンダーのサービスだけです。128 ビットの UUID と、`FD00`～`FFFF` のメンバー UUID（例: Fast Pair、`FE2C`）が該当します。Bluetooth SIG の標準サービス（LE Audio、バッテリー、デバイス情報など、`FD00` 未満の 16 ビット UUID）と補聴器のサービス（`FDF0`）は、KikuLink 専用です。これらを指定すると、`gatt.open` は `gatt.service_reserved` で拒否します。**開発者 > ツール > GAIA** など、KikuLink 自身のツールがその時点で使っているベンダーのサービスも、同じように拒否されます。
+
+UUID は `rfcomm.open` と同じ形式で指定します。コアは、小文字の 128 ビットの完全な UUID で応答します。
+
+### デバイスとサービスを見つける {#finding-the-device-and-its-services}
+
+`gatt.devices` → `GattDevice[]`: KikuLink に接続している LE デバイスの一覧です。各デバイスは `{address, name, services}` の形式です。`services` には `gatt.open` で開けるサービスが入り、サービスごとにキャラクタリスティック `{uuid, properties}` が含まれます。`properties` の値は、`read`、`write`、`write_without_response`、`notify`、`indicate` の組み合わせです。
+
+LE Audio で接続したイヤホンは、左右で 1 台ずつ、2 台のデバイスになります。ベンダーのサービスは、片方だけにある場合も、両方にある場合もあります。
+
+### セッションを開く {#opening-a-session}
+
+`gatt.open {address, service}` → `{session_id, characteristics}`
+
+- `address` は、KikuLink に接続している LE デバイス（`gatt.devices`）である必要があります。コアがこのために接続やペアリングを行うことはありません（`gatt.not_connected`）。
+- エラー: `gatt.not_connected`、`gatt.service_not_found`、`gatt.service_reserved`。
+
+### 読み取り、書き込み、通知 {#reading-writing-and-notifications}
+
+`characteristic` には、セッションの `characteristics` にあるキャラクタリスティックの UUID を指定します。各リクエストには、デバイスが応答してから応答します。同じ接続のリクエストは、順番に処理されます。
+
+| メソッド | パラメーター | 結果 |
+|:--|:--|:--|
+| `gatt.read` | `session_id`、`characteristic` | `{data}`（base64）。長い値も全体を読み取る |
+| `gatt.write` | `session_id`、`characteristic`、`data`（base64、最大 512 バイト）、`without_response`（bool、省略可） | `null`。デバイスが応答する Write Request を送る。`without_response` を指定すると Write Command を送る（最大で ATT MTU - 3 バイト） |
+| `gatt.subscribe` | `session_id`、`characteristic` | `null`。通知（notification）をオンにする。indication だけに対応するキャラクタリスティックでは、indication をオンにする |
+| `gatt.close` | `session_id` | `null`。`gatt_closed` は届かない |
+
+- 通知は、`gatt_notification` イベント `{session_id, characteristic, data}` として、そのセッションを開いた接続にだけ届きます。
+- エラー: `gatt.no_session`、`gatt.no_characteristic`、`gatt.failed`（デバイスの ATT エラー。例: `0x03` 書き込み不可）、`gatt.timeout`（時間内に応答がなく、リクエストが完了したかどうか不明）、`gatt.bad_request`。
+- `gatt.close` のあとも、デバイス側の通知はオンのままです。コアがクライアントへの転送を止めます。
+- 2 つのクライアントが同じサービスを開いた場合は、どちらにもそのサービスの通知がすべて届きます。
+
+{: .warning }
+RFCOMM と同じく、LE リンクは音声も運びます。大量のデータはゆっくり送ってください。
+
+### セッションの終了 {#end-of-a-session}
+
+セッションは、パイプの接続が終わったときにも終了します。また、`gatt_closed` イベント `{session_id, reason}` とともに終了することもあります。
+
+| `reason` | 意味 |
+|:--|:--|
+| `disconnected` | デバイスとの LE リンクが切れた |
+| `stopped` | Bluetooth スタックが停止した |
+| `overflow` | クライアントが 1 MiB を超える通知を読まずに残した |
+
 ## ヘッドホンのボタン {#headphone-buttons}
 
 `welcome.features` に `"media_button"` があるときに使えます。ヘッドホンのボタンが押されたときと離されたときに、すべてのクライアントに `media_button` イベントが届きます。購読は不要です。
@@ -301,8 +403,7 @@ KikuLink のウィンドウが使う次のメソッドは、ツールでは注�
 
 `welcome.features` に `"tool_controls"` があるときに使えます。どのメソッドも設定を 1 つだけ変えるので、ツールがプロファイル全体を送る必要はありません。
 
-{: .warning }
-**KikuLink 3.1 までは試験的な機能です。** フィードバックに応じて、メソッド名やパラメーターが変わることがあります。互換性のない変更では、`"tool_controls"` を新しい機能名に置き換えます。これにより、ツールはコアが対応しているバージョンを判別できます。
+これらのメソッドに互換性のない変更を加えるときは、`"tool_controls"` を新しい機能名に置き換えます。これにより、ツールはコアが対応しているバージョンを判別できます。
 
 ### すべての簡易操作に共通 {#for-every-quick-control}
 
@@ -338,8 +439,7 @@ KikuLink のウィンドウが使う次のメソッドは、ツールでは注�
 - **新しいフィールド。** コアは、状態やイベントに今後もフィールドを追加します。
   - 不明なフィールドは無視し、それを理由にメッセージを拒否しないでください。
   - イベントの種類も同じように追加されます。知らない `kind` のイベントは読み飛ばしてください。
-- **パイプと mutex の名前**（upstream #193）:
-  - パイプは `\\.\pipe\kikulink-<SID>` です。まず `kikulink-<SID>` を試し、見つからなければ `a2dpwb-<SID>` を使ってください。
+- **3.0.0 での名前の変更**（[#193](https://github.com/ThemeHackers/kiku-link/issues/193)）:
   - コアは 3.0.0 のリリース後も少なくとも 6 か月は、同じプロトコルで `\\.\pipe\a2dpwb-<SID>` でも待ち受けます。廃止する際は、事前にリリースノートで告知します。
   - コアの mutex は `Local\KikuLink_Core` です。同じ期間は `Local\A2DPWB_v2_Core` も保持し、両方の廃止は同時に告知します。
 
@@ -385,4 +485,21 @@ while True:
         break
 ```
 
-インストール済みの KikuLink に影響を与えずにツールを試すには、`KIKULINK_INSTANCE` と `KIKULINK_CONFIG_DIR` を設定して開発ビルドを実行し（[ビルド](building)を参照）、そのパイプに接続してください。
+Linux と macOS では、パイプを開く代わりにソケットに接続します。例のほかの部分は同じです。
+
+```python
+import os, socket, sys
+
+runtime = os.environ.get("XDG_RUNTIME_DIR", "")
+if sys.platform == "darwin":
+    path = os.path.expanduser("~/Library/Application Support/KikuLink/run/core.sock")
+elif os.path.isabs(runtime):
+    path = os.path.join(runtime, "kikulink", "core.sock")
+else:
+    path = os.path.expanduser("~/.config/kikulink/run/core.sock")
+sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+sock.connect(path)
+pipe = sock.makefile("rwb", buffering=0)
+```
+
+インストール済みの KikuLink に影響を与えずにツールを試すには、`KIKULINK_INSTANCE` と `KIKULINK_CONFIG_DIR` を設定して開発ビルドを実行し（[ビルド](building)を参照）、そのパイプまたはソケットに接続してください。

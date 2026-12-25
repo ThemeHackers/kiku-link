@@ -159,5 +159,78 @@ mod tests {
         let mut out = [PipeEntry::default(); MAX_PIPES];
         assert_eq!(pipes_of(&c, 0, 0, Speed::Full, &mut out), None);
         assert_eq!(pipes_of(&c[..5], 0, 0, Speed::Full, &mut out), None);
+        // Every cut and every single changed byte: an answer, no panic
+        let good = config();
+        for n in 0..good.len() {
+            let _ = pipes_of(&good[..n], 1, 1, Speed::Super, &mut out);
+            for value in [0, 1, 2, 5, 0x30, 0x31, 0x7F, 0xFF] {
+                let mut c = good;
+                c[n] = value;
+                let _ = pipes_of(&c, 1, 1, Speed::Super, &mut out);
+            }
+        }
+    }
+
+    /// A configuration of one interface with these descriptors after it
+    fn with(descriptors: &[&[u8]]) -> std::vec::Vec<u8> {
+        let mut c = std::vec![9, 2, 0, 0, 1, 1, 0, 0xE0, 50, 9, 4, 0, 0, 1, 0xE0, 1, 1, 0];
+        descriptors.iter().for_each(|d| c.extend_from_slice(d));
+        let total = (c.len() as u16).to_le_bytes();
+        c[2..4].copy_from_slice(&total);
+        c
+    }
+
+    #[test]
+    fn bytes_per_interval_by_speed() {
+        let mut out = [PipeEntry::default(); MAX_PIPES];
+        // High bandwidth: 3 x 1024 bytes per microframe
+        let c = with(&[&[7, 5, 0x83, 1, 0x00, 0x14, 1]]);
+        assert_eq!(pipes_of(&c, 0, 0, Speed::High, &mut out), Some(1));
+        assert_eq!((out[0].max_packet_size, out[0].max_bytes_per_interval), (1024, 3072));
+        assert_eq!(pipes_of(&c, 0, 0, Speed::Full, &mut out), Some(1));
+        assert_eq!(out[0].max_bytes_per_interval, 1024);
+        // SuperSpeed: the companion's wBytesPerInterval; without one, the
+        // packet size
+        let c = with(&[&[7, 5, 0x83, 1, 0x00, 0x04, 1], &[6, 0x30, 2, 0, 0x00, 0x0C]]);
+        assert_eq!(pipes_of(&c, 0, 0, Speed::Super, &mut out), Some(1));
+        assert_eq!(out[0].max_bytes_per_interval, 3072);
+        let c = with(&[&[7, 5, 0x83, 1, 0x00, 0x04, 1]]);
+        assert_eq!(pipes_of(&c, 0, 0, Speed::Super, &mut out), Some(1));
+        assert_eq!(out[0].max_bytes_per_interval, 1024);
+        // SuperSpeedPlus: the second companion's dwBytesPerInterval
+        let c = with(&[
+            &[7, 5, 0x83, 1, 0x00, 0x04, 1],
+            &[6, 0x30, 2, 0x80, 1, 0],
+            &[8, 0x31, 0, 0, 0x00, 0x00, 0x01, 0x00],
+        ]);
+        assert_eq!(pipes_of(&c, 0, 0, Speed::Super, &mut out), Some(1));
+        assert_eq!(out[0].max_bytes_per_interval, 65536);
+        // Bulk pipes have no interval
+        let c = with(&[&[7, 5, 0x82, 2, 0x00, 0x1A, 0]]);
+        assert_eq!(pipes_of(&c, 0, 0, Speed::High, &mut out), Some(1));
+        assert_eq!(out[0].max_bytes_per_interval, 512);
+    }
+
+    #[test]
+    fn more_endpoints_than_the_table_holds_are_refused() {
+        let mut out = [PipeEntry::default(); MAX_PIPES];
+        let endpoint: &[u8] = &[7, 5, 0x81, 2, 64, 0, 0];
+        let full = with(&[endpoint; MAX_PIPES]);
+        assert_eq!(pipes_of(&full, 0, 0, Speed::Full, &mut out), Some(MAX_PIPES));
+        let over = with(&[endpoint; MAX_PIPES + 1]);
+        assert_eq!(pipes_of(&over, 0, 0, Speed::Full, &mut out), None);
+        assert!(!has_setting(&over, 0, 0));
+    }
+
+    #[test]
+    fn w_total_length_bounds_the_walk() {
+        let mut c = with(&[&[7, 5, 0x81, 3, 16, 0, 1], &[7, 5, 0x82, 2, 64, 0, 0]]);
+        // The descriptor claims to end after the first endpoint
+        c[2] = 9 + 9 + 7;
+        let mut out = [PipeEntry::default(); MAX_PIPES];
+        assert_eq!(pipes_of(&c, 0, 0, Speed::Full, &mut out), Some(1));
+        // It claims more than was read: only what is there counts
+        c[2..4].copy_from_slice(&[0xFF, 0xFF]);
+        assert_eq!(pipes_of(&c, 0, 0, Speed::Full, &mut out), Some(2));
     }
 }

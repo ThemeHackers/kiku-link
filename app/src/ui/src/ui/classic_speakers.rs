@@ -105,7 +105,7 @@ pub fn say(i: usize, cx: &mut App) {
     use base64::Engine as _;
     let lang = ui_model::i18n::lang().to_string();
     let text = t(FULL[i]);
-    let spoken = cx.background_spawn(async move { win_sys::speech::speak(&text, &lang) });
+    let spoken = cx.background_spawn(async move { crate::system::speak(&text, &lang) });
     cx.spawn(async move |cx: &mut gpui_kit::AsyncApp| match spoken.await {
         Ok(s) => {
             let bytes: Vec<u8> = s.samples.iter().flat_map(|v| v.to_le_bytes()).collect();
@@ -122,9 +122,13 @@ pub fn say(i: usize, cx: &mut App) {
 }
 
 /// Speaker `i`'s channel as a button that says it: its full name (`full`,
-/// the tab's, all as wide) or its short one in a square (the tray's)
-pub fn say_button(id: &str, i: usize, full: bool, on: bool) -> gpui_kit::AnyElement {
+/// the tab's, all as wide) or its short one in a square (the tray's). The
+/// name alone, as wide, on a system without a voice
+pub fn say_button(id: &str, i: usize, full: bool, on: bool, cx: &App) -> gpui_kit::AnyElement {
     let label = if full { t(FULL[i]) } else { SPEAKERS[i].to_string() };
+    if !crate::host::offers(cx).voice {
+        return div().w(px(if full { SAY_W } else { SAY_SQUARE })).child(label).into_any_element();
+    }
     let b = ui::button(SharedString::from(format!("{id}-say-{i}")), label, ButtonKind::Default)
         .disabled(!on)
         .when(!full, |b| b.compact())
@@ -390,7 +394,7 @@ impl gpui_kit::Render for ClassicTray {
             } else {
                 state_parts("fly-classic", i, sp, Some(&self.names[i]), true, cx)
             };
-            let label = div().flex_none().w(px(SAY_SQUARE)).child(say_button("fly-classic", i, false, true));
+            let label = div().flex_none().w(px(SAY_SQUARE)).child(say_button("fly-classic", i, false, true, cx));
             // Under FL and RL: the pair's link, between its two buttons
             let link = (i % 2 == 0).then(|| {
                 let rear = i == 2;
