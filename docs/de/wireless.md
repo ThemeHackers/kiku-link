@@ -47,7 +47,7 @@ Das integrierte Bluetooth des PCs sendet direkt neben dem Adapter von BlueCaster
 
 ### 2. Die Kopfhörer nur mit einem Gerät verbinden {#2-give-the-headphones-one-connection-only}
 
-Jede Verbindung belegt Sendezeit. Bei eingeschaltetem Multipoint (Doppelverbindung) bieten manche Kopfhörer außerdem weniger Codecs oder eine niedrigere Bitrate an. Sony-Kopfhörer schalten LDAC ab. Auch die Begleit-App der Kopfhörer zählt, selbst wenn Sie sie nur für Akkustand oder Equalizer verwenden.
+Jede Verbindung belegt Sendezeit. Bei eingeschaltetem Multipoint (Doppelverbindung) bieten manche Kopfhörer außerdem weniger Codecs oder eine niedrigere Bitrate an. Viele Sony-Kopfhörer schalten LDAC ab. Auch die Begleit-App der Kopfhörer zählt, selbst wenn Sie sie nur für Akkustand oder Equalizer verwenden.
 
 **Was Sie tun können**, für den Test:
 
@@ -90,7 +90,7 @@ Mehrere Ruckler, die nach Funkproblemen klangen, waren Fehler in der App und sin
 
 ## Die Verbindungsqualität lesen {#link-quality}
 
-**Diagnose > Verbindungsqualität** (und das Diagramm auf Start) zeigt, ob das Problem beim Funk, beim PC oder bei der App liegt.
+**Diagnose** (und das Diagramm auf Start) zeigt, ob das Problem beim Funk, beim PC oder bei der App liegt.
 
 | Was Sie sehen | Was es bedeutet | Deutet auf |
 |:--|:--|:--|

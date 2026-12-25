@@ -67,7 +67,7 @@ fn find(options: &Options, name: &str) -> Case {
 fn plan(case: &mut Case) -> &mut Plan {
     match &mut case.steps {
         Steps::Plan(plan) => plan,
-        Steps::Peer(_) => panic!("{}: has no plan", case.name),
+        Steps::Peer(_) | Steps::Hid(_) => panic!("{}: has no plan", case.name),
     }
 }
 
@@ -152,7 +152,9 @@ fn a_process_left_behind_fails_and_is_ended() {
     let sender = [SENDER, &["leave"]].concat();
     let failures = core_to_core(RECEIVER, &sender).failures;
     let [failure] = &failures[..] else { panic!("{failures:?}") };
-    assert!(failure.starts_with("still running after the case: stand-in"), "{failure}");
+    // macOS has no /proc to name the process from: there it is the group
+    let left = if cfg!(target_os = "macos") { "process group " } else { "stand-in" };
+    assert!(failure.starts_with(&format!("still running after the case: {left}")), "{failure}");
 }
 
 #[test]

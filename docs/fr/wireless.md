@@ -47,7 +47,7 @@ Le Bluetooth intégré du PC continue d'émettre à côté de l'adaptateur de Bl
 
 ### 2. Ne laissez au casque qu'une seule connexion {#2-give-the-headphones-one-connection-only}
 
-Chaque connexion consomme du temps d'antenne. Tant que le multipoint (double connexion) est activé, certains casques proposent aussi moins de codecs ou un débit plus bas. Les casques Sony désactivent le LDAC. L'application du casque compte aussi, même si vous ne l'utilisez que pour la batterie ou l'égaliseur.
+Chaque connexion consomme du temps d'antenne. Tant que le multipoint (double connexion) est activé, certains casques proposent aussi moins de codecs ou un débit plus bas. De nombreux casques Sony désactivent le LDAC. L'application du casque compte aussi, même si vous ne l'utilisez que pour la batterie ou l'égaliseur.
 
 **Que faire**, pour le test :
 
@@ -90,7 +90,7 @@ Plusieurs saccades qui semblaient venir de la radio étaient des bogues de l'app
 
 ## Lire la Qualité de liaison {#link-quality}
 
-**Diagnostic > Qualité de liaison** (et le graphique de l'Accueil) indique si le problème vient de la radio, du PC ou de l'application.
+**Diagnostic** (et le graphique de l'Accueil) indique si le problème vient de la radio, du PC ou de l'application.
 
 | Ce que vous voyez | Ce que cela signifie | Cause probable |
 |:--|:--|:--|

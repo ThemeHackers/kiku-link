@@ -47,7 +47,7 @@ Bilgisayarın yerleşik Bluetooth'u, BlueCaster'ın bağdaştırıcısının yan
 
 ### 2. Kulaklığa yalnızca tek bir bağlantı bırakın {#2-give-the-headphones-one-connection-only}
 
-Her bağlantı, radyo kanalında süre kaplar. Çoklu nokta (çift bağlantı) açıkken bazı kulaklıklar daha az codec veya daha düşük bir bit hızı da sunar. Sony kulaklıklar LDAC'ı kapatır. Kulaklığın yardımcı uygulamasını yalnızca pil veya ekolayzer için kullansanız bile bu uygulama da bir bağlantı sayılır.
+Her bağlantı, radyo kanalında süre kaplar. Çoklu nokta (çift bağlantı) açıkken bazı kulaklıklar daha az codec veya daha düşük bir bit hızı da sunar. Birçok Sony kulaklık LDAC'ı kapatır. Kulaklığın yardımcı uygulamasını yalnızca pil veya ekolayzer için kullansanız bile bu uygulama da bir bağlantı sayılır.
 
 **Yapılacaklar** (test için):
 
@@ -90,7 +90,7 @@ Radyo sorunu gibi görünen birkaç takılma aslında uygulama hatasıydı ve ge
 
 ## Bağlantı kalitesini okuma {#link-quality}
 
-**Tanılama > Bağlantı kalitesi** (ve Giriş ekranındaki grafik), sorunun radyoda mı, bilgisayarda mı yoksa uygulamada mı olduğunu gösterir.
+**Tanılama** (ve Giriş ekranındaki grafik), sorunun radyoda mı, bilgisayarda mı yoksa uygulamada mı olduğunu gösterir.
 
 | Gördüğünüz | Anlamı | İşaret ettiği |
 |:--|:--|:--|

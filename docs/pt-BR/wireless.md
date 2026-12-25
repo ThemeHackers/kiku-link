@@ -47,7 +47,7 @@ O Bluetooth integrado do PC continua transmitindo ao lado do adaptador do BlueCa
 
 ### 2. Deixe os fones com uma única conexão {#2-give-the-headphones-one-connection-only}
 
-Cada conexão ocupa tempo de rádio. Com o multiponto (conexão dupla) ativado, alguns fones também oferecem menos codecs ou uma taxa de bits menor. Os fones Sony desativam o LDAC. O app complementar dos fones também conta, mesmo que você só o use para ver a bateria ou ajustar o EQ.
+Cada conexão ocupa tempo de rádio. Com o multiponto (conexão dupla) ativado, alguns fones também oferecem menos codecs ou uma taxa de bits menor. Muitos fones Sony desativam o LDAC. O app complementar dos fones também conta, mesmo que você só o use para ver a bateria ou ajustar o EQ.
 
 **O que fazer**, durante o teste:
 
@@ -90,7 +90,7 @@ Várias travadas que pareciam problemas de rádio eram bugs do app, já corrigid
 
 ## Como ler a Qualidade da conexão {#link-quality}
 
-**Diagnóstico > Qualidade da conexão** (e o gráfico da tela Início) mostra se o problema está no rádio, no PC ou no app.
+**Diagnóstico** (e o gráfico da tela Início) mostra se o problema está no rádio, no PC ou no app.
 
 | O que você vê | O que significa | Aponta para |
 |:--|:--|:--|

@@ -406,6 +406,7 @@ impl Runner {
                 self.probes.push(reply);
                 self.engine.probe();
             }
+            Message::Command(opcode, params) => self.engine.send_command(opcode, params),
             Message::AfhChannels(map) => self.engine.set_afh_channels(map),
             Message::FollowClock(addr) => {
                 if self.engine.follow_clock(now, addr) {

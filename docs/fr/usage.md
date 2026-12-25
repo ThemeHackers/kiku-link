@@ -78,7 +78,7 @@ Sélection automatique désactivée, cliquez sur une carte pour choisir le codec
 
 - Faites glisser les cartes d'un appareil pour classer ses codecs dans votre propre ordre. Sélection automatique désactivée, vous pouvez aussi appuyer sur Alt et une touche fléchée sur une carte.
 - BlueCaster utilise la première carte prise en charge pour la sélection automatique, pour un appareil sans codec choisi, et à la place d'un codec choisi que l'appareil ne prend pas en charge.
-- FastStream ne sert que si vous le choisissez, quelle que soit sa place.
+- FastStream et SSC ne servent que si vous les choisissez, quelle que soit leur place.
 
 #### Réglages par codec {#codec-settings}
 
@@ -86,7 +86,7 @@ Sélection automatique désactivée, cliquez sur une carte pour choisir le codec
 
 - Modifier un réglage du codec utilisé reconnecte l'appareil. Seul le **Bitpool** change sans reconnexion.
 - Chaque codec garde ses propres réglages. aptX Adaptive et aptX Adaptive LL gardent eux aussi des réglages distincts.
-- Seules sont proposées les options que le codec prend en charge et que l'appareil a annoncées. Désactivez **Afficher seulement les options prises en charge par *appareil*** pour tout voir, marqué *(non pris en charge)*. L'appareil peut refuser ces options supplémentaires. Quand vous réactivez l'interrupteur, tout ce que l'appareil n'a pas annoncé revient à Auto.
+- Seules sont proposées les options que le codec prend en charge et que l'appareil a annoncées. Désactivez **Afficher seulement les options prises en charge** pour tout voir, marqué *(non pris en charge)*. L'appareil peut refuser ces options supplémentaires. Quand vous réactivez l'interrupteur, tout ce que l'appareil n'a pas annoncé revient à Auto.
   - Quand l'interrupteur est désactivé, le bitpool SBC et SBC XQ peut monter jusqu'à 250 au lieu de 53. Cela permet de tester le comportement de l'appareil à des débits élevés. Si une trame SBC ne tient pas dans un paquet multimédia, BlueCaster baisse le bitpool jusqu'à ce qu'elle tienne. Un bitpool supérieur à 53 peut entraîner la reconnexion de l'appareil.
 
 | Réglage | Codecs | Choix |
@@ -95,11 +95,12 @@ Sélection automatique désactivée, cliquez sur une carte pour choisir le codec
 | | LHDC V5 | **Haute** / **Moyenne-haute** / **Moyenne** / **Basse** (1000 / 900 / 500 / 400 kbps). Grisée quand l'ABR est activé : l'ABR reste à 400 kbps ou moins |
 | | aptX Adaptive | **Haute**. **aptX Adaptive LL** : 265 kbps, 48 kHz, sans ABR (voir [aptX Adaptive](#aptx-adaptive)) |
 | | AAC, Opus, SBC, SBC XQ | **Haute** uniquement : le débit le plus élevé que l'appareil accepte. L'ABR ou le VBR le font encore varier |
+| | SSC | **Haute** uniquement : 192 kbps, ou 584 kbps à 96 kHz (voir [SSC](advanced#ssc)) |
 | | aptX, aptX HD, aptX LL, FastStream | Fixée par le codec |
-| **ABR** | LDAC, LHDC V5, aptX Adaptive, SBC, SBC XQ | Baisse le débit sur une liaison faible (voir [ABR](#abr)). AAC a le **VBR** à la place |
+| **ABR** | LDAC, LHDC V5, aptX Adaptive, SBC, SBC XQ, SSC | Baisse le débit sur une liaison faible (voir [ABR](#abr)). AAC a le **VBR** à la place |
 | **Faible latence** | LHDC V5, sur les appareils qui l'annoncent | Voir ci-dessous |
 | **Fréquence d'échantillonnage** | Tous | Uniquement les fréquences que l'appareil annonce. Auto : 48 kHz, sinon une autre fréquence annoncée (44,1 kHz en premier). Auto ne choisit jamais 96 kHz, qui ajoute de la latence sans gain audible (Windows mixe en 48 kHz) |
-| **Profondeur de bits** | LDAC, LHDC V5 | 16 ou 24 bits, selon ce que l'appareil annonce. Auto : 24 bits |
+| **Profondeur de bits** | LDAC, LHDC V5, SSC | 16 ou 24 bits, selon ce que l'appareil annonce. Auto : 24 bits |
 | | aptX HD, aptX Adaptive | 24 bits |
 | | Les autres | 16 bits |
 | **Bitpool** | SBC, SBC XQ | Un curseur à deux poignées : le maximum est le bitpool utilisé, le minimum la limite jusqu'où l'ABR peut descendre. **Auto** rétablit les deux. Le bitpool de SBC XQ va jusqu'à 47 à 44,1 kHz et 43 à 48 kHz |
@@ -132,7 +133,7 @@ Tant que le micro d'un appareil LE Audio est ouvert, une carte **Micro** (LC3, m
 #### Ajouter un appareil {#adding-a-device}
 
 1. Mettez le casque en mode d'association.
-2. Sous **Ajouter un appareil audio**, cliquez sur **Rechercher**. BlueCaster cherche les appareils à proximité pendant 30 secondes.
+2. Dans **Périphériques audio**, cliquez sur **Ajouter un appareil**, puis sur **Rechercher**. BlueCaster cherche les appareils à proximité pendant 30 secondes.
 3. Cliquez sur **Ajouter** à côté de l'appareil. BlueCaster enregistre l'appareil et le connecte.
 
 - Si la recherche ne trouve pas un appareil, saisissez son adresse sous **Manuel :** et cliquez sur **Ajouter**.
@@ -265,8 +266,9 @@ En mode développeur, **Tous les appareils audio** comporte aussi un onglet **D�
 
 | Onglet ou outil | Ce qu'il affiche |
 |:----------------|:-----------------|
-| **Qualité de liaison** | Pendant la diffusion : débit, paquets abandonnés, file d'envoi, délai signalé, temps radio, signal et canaux AFH (voir [Qualité de liaison et AFH](#link-quality)). Avec le micro du casque ouvert, aussi la liaison d'appel et une carte **Micro** |
-| **Radio** | Les canaux Bluetooth, sur 79, que la liaison utilise, avec les canaux Wi-Fi et des conseils pour une liaison plus propre (voir [L'onglet Radio](advanced#radio-tab)) |
+| **Flux** | Pendant la diffusion : débit, paquets abandonnés, file d'envoi et délai signalé (voir [Qualité de liaison et AFH](#link-quality)). Avec le micro du casque ouvert, aussi la liaison d'appel et une carte **Micro** |
+| **Radio** | Le signal, le temps radio et les canaux AFH pendant la diffusion. Affiche aussi les canaux Bluetooth, sur 79, que la liaison utilise, avec les canaux Wi-Fi et des conseils pour une liaison plus propre (voir [L'onglet Radio](advanced#radio-tab)) |
+| **Capture audio** | Pendant la diffusion : la **Source de sortie**, son format et l'audio perdu parce que le PC n'a pas suivi |
 | **Détails du codec** | En mode développeur, pendant la diffusion : la charge utile média et les trames du codec, et ce que l'appareil annonce à côté de ce qui est utilisé |
 | **Micro** | Teste le micro du casque d'un appareil classique : **Enregistrer** enregistre jusqu'à 10 secondes, **Écouter** lit l'enregistrement dans le casque. Pas encore pour LE Audio |
 | **Déroulement de la connexion** | Les onze étapes de la dernière tentative de connexion, chacune marquée OK, Avertissement ou Échec |
@@ -333,7 +335,7 @@ Un adaptateur que BlueCaster ne peut pas utiliser (certains modèles MediaTek, Q
 
 | Onglet | Paramètres |
 |:--------|:-----------|
-| Général | Apparence: Langue, thème (Système / Clair / Sombre)<br>Démarrage: **Démarrer avec Windows** et **Démarrer dans la zone de notification** (voir [Démarrer avec Windows](#autostart)), **Réduire dans la zone de notification** et **Ouvrir la petite fenêtre depuis** (voir [Zone de notification et volet](#tray))<br>Notifications: **Notifier lorsqu'un appareil se connecte** (activé par défaut) ; **Prévenir quand la batterie est faible** : **Sous 20%** (par défaut), **Sous 10%**, **Sous 5%** ou **Jamais**, une fois par connexion |
+| Général | Apparence: Langue, thème (Système / Clair / Sombre), ordre des appareils (Par nom / Par date d'ajout)<br>Démarrage: **Démarrer avec Windows** et **Démarrer dans la zone de notification** (voir [Démarrer avec Windows](#autostart)), **Réduire dans la zone de notification** et **Ouvrir la petite fenêtre depuis** (voir [Zone de notification et volet](#tray))<br>Notifications: **Notifier lorsqu'un appareil se connecte** (activé par défaut) ; **Prévenir quand la batterie est faible** : **Sous 20%** (par défaut), **Sous 10%**, **Sous 5%** ou **Jamais**, une fois par connexion |
 | Raccourcis | Raccourcis pour **Connecter ou déconnecter**, **Passer à l’appareil suivant**, **Activer ou désactiver le micro** et **Réinitialiser le retard audio** (voir [Délai qui augmente](#growing-delay)). |
 | Mises à jour | **Rechercher des mises à jour**, **Rechercher les mises à jour au démarrage**, **Inclure les préversions dans les mises à jour**, **Mettre à jour maintenant** (voir [Mises à jour](#updates)) |
 | Avancé | **Mode développeur** (voir [Options avancées et mode développeur](advanced#developer-mode)), **Ouvrir le dossier des paramètres**, **Lancer la configuration**, **Sauvegarder**, **Restaurer**, **Réinitialiser tous les paramètres** |
@@ -459,9 +461,10 @@ L'ABR baisse le débit quand la connexion Bluetooth est instable, et le remonte 
 | LDAC | Passe d'un mode de qualité à l'autre |
 | LHDC V5 | Reste entre 160 et 400 kbps. Descend au palier le plus bas dès que la connexion faiblit, puis remonte d'un palier toutes les 5 s |
 | aptX Adaptive | Passe d'un niveau à l'autre en Haute (voir [aptX Adaptive](#aptx-adaptive)) |
+| SSC | Descend de 192 à 128, puis 88 kbps (à 96 kHz : de 584 à 291, puis 152 kbps) |
 | SBC, SBC XQ | Baisse le bitpool de 2, et le remonte de 1 chaque seconde |
 
-Avec SBC, SBC XQ, LHDC V5 et aptX Adaptive, un appareil qui tient un cran plus bas s'y stabilise. L'ABR réessaie un palier dont il a dû redescendre après 10 s, puis après un délai deux fois plus long à chaque fois, jusqu'à 2 minutes.
+Avec SBC, SBC XQ, LHDC V5, aptX Adaptive et SSC, un appareil qui tient un cran plus bas s'y stabilise. L'ABR réessaie un palier dont il a dû redescendre après 10 s, puis après un délai deux fois plus long à chaque fois, jusqu'à 2 minutes.
 
 ### Découverte des appareils
 
@@ -635,10 +638,11 @@ Faire apparaître le casque Bluetooth comme périphérique de sortie de Windows 
 | LDAC (ABR) | Qualité + stabilité | Le débit varie selon la connexion |
 | aptX Adaptive | Haute qualité avec un mode faible latence, sur les appareils à base de Qualcomm | Le débit varie selon la liaison |
 | Opus | Efficace, bonne qualité à 256 kbps | Peu de récepteurs (Opus A2DP d'Android, PipeWire) |
-| aptX HD | Haute qualité, plus large compatibilité | 576 kbps fixe |
+| aptX HD | Haute qualité, plus large compatibilité | 529/576 kbps fixe |
 | aptX | La plus large compatibilité aptX | 16 bits, 352/384 kbps |
 | aptX LL | Jeux, vidéo (faible latence) | Qualité audio moindre (16 bits) |
 | AAC | Appareils Apple, bonne efficacité | Qualité moyenne |
+| SSC | Samsung Galaxy Buds | La sélection automatique ne le choisit jamais |
 | SBC XQ | Bien meilleur que SBC sur tout appareil dont le SBC le permet | Nécessite le double canal et un bitpool ≥ 29 ; ~385-552 kbps |
 | SBC | Compatibilité maximale | Qualité audio la plus faible |
 
@@ -652,9 +656,9 @@ BlueCaster encode trois codecs aptX avec [libopenaptx](https://github.com/pali/l
 | Codec | Vendor ID / Codec ID | En-tête RTP | État |
 |:------|:---------------------|:------------|:-----|
 | aptX Adaptive | 0x000000D7 / 0x00AD | Oui | Pris en charge (265-646 kbps, 48 / 96 kHz, 24 bits) |
-| aptX HD | 0x000000D7 / 0x0024 | Oui | Pris en charge (576 kbps, entrée 24 bits) |
+| aptX HD | 0x000000D7 / 0x0024 | Oui | Pris en charge (529/576 kbps, entrée 24 bits) |
 | aptX | 0x0000004F / 0x0001 | Non | Pris en charge (352/384 kbps à 44,1/48 kHz) |
-| aptX Low Latency | 0x0000000A ou 0x000000D7 / 0x0002 | Non | Pris en charge (352 kbps) |
+| aptX Low Latency | 0x0000000A ou 0x000000D7 / 0x0002 | Non | Pris en charge (352/384 kbps) |
 
 ### aptX Adaptive {#aptx-adaptive}
 
@@ -738,7 +742,7 @@ Les fichiers journaux du dossier des paramètres ne sont pas masqués. Vérifiez
 
 ## Qualité de liaison et AFH {#link-quality}
 
-**Diagnostic > Qualité de liaison** affiche ce que BlueCaster envoie pendant la diffusion. L'Accueil et le volet de la zone de notification résument tout cela par Bonne, Moyenne ou Faible, ou par PC occupé quand la liaison est bonne mais que le PC a perdu de l'audio.
+**Diagnostic > Flux** affiche ce que BlueCaster envoie pendant la diffusion. Le signal et l'AFH se trouvent dans l'onglet **Radio**, et l'audio perdu par le PC dans l'onglet **Capture audio**. L'Accueil et le volet de la zone de notification résument tout cela par Bonne, Moyenne ou Faible, ou par PC occupé quand la liaison est bonne mais que le PC a perdu de l'audio.
 
 | Valeur | Signification |
 |:-------|:--------------|
@@ -777,7 +781,7 @@ Ce que vous entendez est en retard sur le PC de la somme de plusieurs délais. L
 
 ### Délai signalé et synchronisation labiale {#lip-sync}
 
-- **Diagnostic > Qualité de liaison** affiche le délai que signale un appareil sous **Délai de l'appareil (signalé)**. Un appareil sans Delay Reporting affiche un tiret.
+- **Diagnostic > Flux** affiche le délai que signale un appareil sous **Délai de l'appareil (signalé)**. Un appareil sans Delay Reporting affiche un tiret.
 - Android et le Bluetooth intégré à Windows retardent la vidéo de cette valeur. Avec BlueCaster, les applications jouent dans un câble ou un autre périphérique de sortie qui ne connaît pas le délai du casque. Un lecteur vidéo affiche donc l'image en avance sur le son.
 - Dans un lecteur vidéo, réglez le retard ou le décalage audio sur le délai signalé, ou essayez des valeurs jusqu'à ce que la synchronisation labiale soit bonne.
 - Pour les jeux, cette solution ne marche pas. Un débit plus bas permet à certains appareils de réduire leur mémoire tampon : LDAC Moyenne ou Basse, aptX Adaptive LL, aptX LL.
@@ -859,9 +863,7 @@ Pour un son qui se coupe ou saccade, une connexion qui échoue ou un débit plus
 
 - « L'invite d'administrateur a été refusée » : cliquez de nouveau sur le bouton et acceptez l'invite.
 - « La modification du pilote a échoué » : consultez **Diagnostic > Journal** pour plus de détails.
-- « L'adaptateur n'est pas revenu à son pilote précédent » : si l'adaptateur a été configuré avec Zadig, Windows peut choisir de nouveau le pilote de Zadig.
-  1. Dans le Gestionnaire de périphériques, désinstallez l'adaptateur avec « Tenter de supprimer le pilote de cet appareil ».
-  2. Débranchez et rebranchez l'adaptateur.
+- « Pour rendre cet adaptateur à Windows, supprimez le package de pilotes de l'autre programme » : l'adaptateur a été configuré avec Zadig, et Windows a de nouveau choisi le pilote de Zadig. Dans **Adaptateur**, cliquez sur **Supprimer le package de pilotes** sur la carte de l'adaptateur.
 - « Le pilote est restauré, mais Windows n'utilise qu'un adaptateur Bluetooth à la fois » : un autre adaptateur Bluetooth est en service dans Windows. Pour utiliser plutôt celui-ci :
   1. Désactivez l'autre adaptateur dans le Gestionnaire de périphériques.
   2. Débranchez et rebranchez celui-ci.

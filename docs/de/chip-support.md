@@ -60,8 +60,9 @@ Das Konzept dahinter und die offenen Punkte stehen in der [Entwicklernotiz](../c
 ## Schritt 1: Den Adapter an BlueCaster übergeben {#step-1-give-the-adapter-to-bluecaster}
 
 1. **Einstellungen > Erweitert > Entwicklermodus**: einschalten
-2. **Adapter**: Klicken Sie auf der Karte des Adapters auf **Durch WinUSB-Treiber ersetzen** (Windows fragt nach Administratorrechten). Bei einem Chip, den BlueCaster noch nicht verwenden kann, ist diese Schaltfläche nur im Entwicklermodus aktiv.
-3. Steht auf der Karte **Neu einstecken oder Windows neu starten**, folgen Sie diesem Hinweis.
+2. **Tools > Tools auswählen > Chip-Tools und nicht unterstützte Adapter**: einschalten
+3. **Adapter**: Klicken Sie auf der Karte des Adapters auf **Durch WinUSB-Treiber ersetzen** (Windows fragt nach Administratorrechten). Bei einem Chip, den BlueCaster noch nicht verwenden kann, ist diese Schaltfläche nur aktiv, wenn **Chip-Tools und nicht unterstützte Adapter** eingeschaltet ist.
+4. Steht auf der Karte **Neu einstecken oder Windows neu starten**, folgen Sie diesem Hinweis.
 
 {: .warning }
 Solange der Adapter WinUSB verwendet, kann das Windows-Bluetooth den Adapter nicht nutzen. Ist dieser Chip das einzige Bluetooth eines Notebooks, funktionieren über Windows verbundene Tastaturen, Mäuse und Headsets nicht mehr. Um sie zurückzubekommen, klicken Sie auf derselben Karte auf **Originaltreiber wiederherstellen**.
@@ -107,7 +108,7 @@ Nach **Chip-Infos lesen** zeigt die Karte des Adapters die gelesenen Daten und e
 1. Klicken Sie auf **Auf GitHub melden**. Ein neues Issue öffnet sich, in dem bereits eingetragen sind: Version, Adapter, Zusammenfassung, Ihr Windows-Build und der Bericht selbst.
 2. Ergänzen Sie, woher der Adapter stammt. Bei einem eingebauten Adapter nennen Sie das Notebookmodell.
 
-Ist der Bericht für das Issue zu lang, bleibt das Feld **Probe report** leer, und der Explorer zeigt stattdessen die Datei. Ziehen Sie die Datei in dieses Feld; ohne sie erstellt GitHub das Issue nicht.
+Ist der Bericht für das Issue zu lang, bleibt das Feld **Probe report** leer. BlueCaster kopiert den Bericht in die Zwischenablage, und der Explorer zeigt die Datei. Fügen Sie den Bericht in dieses Feld ein, oder ziehen Sie die Datei dorthin. Ohne den Bericht erstellt GitHub das Issue nicht.
 
 - Ein Bericht enthält die Bluetooth-Adresse und den Namen des Adapters. Über Ihre Kopfhörer enthält er nichts.
 - Ein **Diagnosepaket** (Seite **Diagnose**) mit eingeschlossenen HCI-Mitschnitten enthält die Abfrageberichte ebenfalls, unter `probe/`.
@@ -245,6 +246,7 @@ Alles steht in `crates/transport/bt-chips/src/bringup.rs`.
 | `on_control(result)` | Mit dem Ergebnis des letzten `UsbControl`: die gelesenen Bytes oder der Grund des Fehlschlags |
 | `on_timeout()` | Wenn der Timer des letzten `Timer` abläuft |
 | `missing_file_hint(file)` | Für das Protokoll, wenn der Loader mit `MissingFile` endete: was wohin gehört („x.bin from linux-firmware (mediatek/)“) |
+| `missing_files(file)` | Für die Fehlermeldung im Fenster, wenn eine Datei fehlt: die Namen aller zusammengehörigen Dateien |
 | `step()`, `progress()` | Nach jedem Stapel von Aktionen: der Name des Schritts („download“) und wie weit er ist (gesendete von allen Befehlen), für die Seite Adapter, während der Adapter startet |
 
 Nach `Done` verwirft die App den Loader. Eine verspätete Antwort erreicht ihn also nie.
@@ -257,7 +259,7 @@ Nach `Done` verwirft die App den Loader. Eine verspätete Antwort erreicht ihn a
 | `Bootloader(on)` | Für einen Chip, dessen Loader über die Bulk-IN-Pipe antwortet oder kein HCI Reset bekommen darf (manche hängen sich dabei auf); siehe die Muster. Ein ROM-Chip, der normal auf HCI antwortet, braucht es nicht |
 | `Timer(ms)` | Startet den einzigen Timer des Loaders oder startet ihn neu |
 | `Done(Ok(outcome))` | Fertig: Die HCI-Initialisierung folgt. `AlreadyRunning`, `Loaded { firmware, detail }`, `Rom` (`Probed` gehört der Abfrage) |
-| `Done(Err(error))` | Der Adapter kann nicht verwendet werden: `MissingFile(name)`, `BadFile { file, why }`, `Command { opcode, status }`, `Timeout(step)`, `Rejected(code)`, `BadVersion`, `UnsupportedVariant(v)`, `Unsupported(why)`, `Host(why)` |
+| `Done(Err(error))` | Der Adapter kann nicht verwendet werden: `MissingFile(name)`, `BadFile { file, why }`, `Command { opcode, status }`, `Timeout(step)`, `Rejected(code)`, `BadVersion`, `UnsupportedVariant(v)`, `Unsupported(why)`, `Host(why)`, `Replug(error)` (der Adapter muss erst stromlos gemacht werden) |
 
 Hilfsfunktionen, damit ein Loader keine Bytes von Hand zerlegen muss:
 
@@ -386,7 +388,7 @@ Gehen Sie wie bei Intel vor (suchen Sie nach `intel_loader`):
 6. `crates/stack/bt-host/src/lib.rs`:
    - Fügen Sie in `crates/stack/bt-config/src/lib.rs` ein `HostConfig`-Feld wie `intel_loader` hinzu, mit Standardwert in `HostConfig::new`. Ergänzen Sie das Feld in `bt-host` in der Destrukturierung in `BtHost::launch` und in der Debug-Zeile.
    - Tragen Sie den Loader in `FirmwareLoader` und `firmware_loader()` in `crates/stack/bt-host/src/chip_setup.rs` ein, und starten Sie ihn in `start_firmware_loader` (`app.rs`). Er läuft dann bei normaler Audiowiedergabe und beim Teilen mit Windows, aber nie auf dem Controller des Emulators, der kein echter Chip ist.
-   - Pro Start läuft nur ein Loader. Sind die Flags zweier Hersteller gesetzt (beide Adapter auf WinUSB), gewinnt der erste Zweig. Testen Sie daher nur mit Ihrem Adapter auf WinUSB.
+   - Pro Start läuft nur ein Loader. Sind die Flags zweier Hersteller gesetzt (beide Adapter auf WinUSB), gewinnt der erste Zweig. Geben Sie Ihren Adapter daher mit `-u` an, oder testen Sie nur mit Ihrem Adapter auf WinUSB.
 7. Die Startfunktion, eine für jeden Stack:
    - `crates/stack/bt-host/src/app.rs`: ein `start_<vendor>_loader` wie `start_mediatek_loader` (tragen Sie `<vendor>` in die Zeile `use crate::{...}` mit den Loadern ein). Die Funktion übergibt dem Loader `firmware_pick::reader(dir, adapter, <vendor>::SOURCE)` und ruft `start_loader` auf.
    - `crates/stack/bt-stack-host/src/firmware.rs`: eine Variante von `ChipFirmware` und ihr Zweig in `Firmware::loader`. `chip_firmware()` in `crates/app/core/src/stack.rs` wählt die Variante anhand des neuen Felds in `HostConfig`.
@@ -431,7 +433,7 @@ Gehen Sie wie bei Intel vor (suchen Sie nach `intel_loader`):
 5. Ziehen Sie den Adapter ab (oder fahren Sie den PC herunter) und versuchen Sie es erneut. Der Download muss bei einem kalten Chip funktionieren und darf nichts tun, wenn die Firmware bereits läuft.
 
 {: .note }
-Sind mehrere Adapter auf WinUSB, bevorzugt BlueCaster einen Realtek-Adapter und wendet dessen Chip-Einrichtung an, selbst mit `-u`. Stellen Sie **Adapter > Bluetooth-Chip** auf **Nicht Realtek** oder testen Sie nur mit Ihrem Adapter auf WinUSB.
+Sind mehrere Adapter auf WinUSB, bevorzugt BlueCaster einen Realtek-Adapter und wendet dessen Chip-Einrichtung an. In der Befehlszeile beschränkt `-u` BlueCaster auf den angegebenen Adapter. Im Fenster klicken Sie auf der Karte Ihres Adapters auf **Diesen Adapter verwenden**.
 
 Testen Sie dann mit dem Fenster:
 

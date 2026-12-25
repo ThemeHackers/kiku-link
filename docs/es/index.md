@@ -32,9 +32,9 @@ BlueCaster transmite códecs Hi-Fi como **LDAC@96 kHz**, **LHDC V5@192 kHz** y *
 | LDAC | 330/660/990 kbps | 44.1--96 kHz | 16/24/32 bits | ~200 ms |
 | aptX Adaptive | 265/427 kbps (96 kHz: 646) | 48/96 kHz | 24 bits | -- |
 | Opus | 256 kbps | 48 kHz | 16 bits | -- |
-| aptX HD | 576 kbps | 44.1/48 kHz | 24 bits | ~150 ms |
+| aptX HD | 529/576 kbps | 44.1/48 kHz | 24 bits | ~150 ms |
 | aptX | 352/384 kbps | 44.1/48 kHz | 16 bits | -- |
-| aptX Low Latency | 352 kbps | 44.1/48 kHz | 16 bits | ~32 ms |
+| aptX Low Latency | 352/384 kbps | 44.1/48 kHz | 16 bits | ~32 ms |
 | AAC | hasta 256 kbps | 44.1/48 kHz | 16 bits | ~150 ms |
 | SBC XQ | ~385/505/552 kbps | 44.1/48 kHz | 16 bits | ~150 ms |
 | SBC | hasta ~345 kbps | 44.1/48 kHz | 16 bits | ~150 ms |
@@ -42,7 +42,7 @@ BlueCaster transmite códecs Hi-Fi como **LDAC@96 kHz**, **LHDC V5@192 kHz** y *
 | Opus 05 | 256 kbps | 48 kHz | 16 bits | -- |
 | SSC | 192 kbps (96 kHz: 584), con ABR baja hasta 88 (96 kHz: 152) | 44.1/48/96 kHz | 16/24 bits | -- |
 | LC3 (LE Audio) 🧪 | 32--124 kbps por canal | 16/24/32/48 kHz | 16 bits | ~140 ms |
-| LC3 LL (LE Audio GMAP) 🧪 | 64--96 kbps por canal | 32/48 kHz | 16 bits | ~30 ms |
+| LC3 LL (LE Audio GMAP) 🧪 | 64--124 kbps por canal | 32/48 kHz | 16 bits | ~30 ms |
 
 Los valores de latencia son cifras típicas, no medidas con BlueCaster.
 
@@ -88,8 +88,9 @@ Los valores de latencia son cifras típicas, no medidas con BlueCaster.
 
 | Modo | Qué envía BlueCaster | Caso de uso |
 |:-----|:------------|:---------|
-| **Dispositivo predeterminado** | Todo el sonido del dispositivo de reproducción predeterminado | Configuración sencilla. El sonido también se sigue oyendo por los altavoces del PC |
+| **Predeterminado de Windows** | Todo el sonido del dispositivo de reproducción predeterminado | Configuración sencilla. El sonido también se sigue oyendo por los altavoces del PC |
 | **Dispositivo virtual** | Un dispositivo de audio virtual como VB-CABLE o VoiceMeeter | Enviar algunas aplicaciones a Bluetooth y dejar el resto en los altavoces |
+| **Dispositivo de sonido** | Todo el sonido de un dispositivo de salida, como el audio HDMI de un monitor | Usar una salida libre en lugar de un dispositivo virtual |
 | **Aplicación** | El sonido de una aplicación (Windows 11 / Windows 10 2004+) | Una aplicación, o la salida de una aplicación de ecualizador |
 
 Consulte [Modos de captura](usage#capture-modes).
@@ -102,7 +103,8 @@ Consulte [Modos de captura](usage#capture-modes).
 - **Controles de los auriculares**: volumen sincronizado y botones de reproducir/pausar y de pista ([Uso](usage#headphone-buttons))
 - **Ajustes por dispositivo**: cada dispositivo de audio tiene su propio códec y su propio origen
 - **Calidad del enlace y opción para evitar canales Wi-Fi** ([Uso](usage#link-quality))
-- **Actualizaciones automáticas** que esperan a que se desconecte el dispositivo de audio ([Uso](usage#updates))
+- **Ecualizador** para cada dispositivo de audio ([Uso](usage#equalizer))
+- **Actualizaciones desde la aplicación**, que se instalan cuando se desconecta el dispositivo de audio ([Uso](usage#updates))
 - **Diagnóstico** para informes de errores
 - **12 idiomas**: inglés, japonés, chino simplificado / tradicional, coreano, alemán, francés, español, ucraniano, ruso, turco y portugués de Brasil
 - **LE Audio** (experimental) ([Uso](usage#le-audio))
@@ -117,7 +119,7 @@ config:
     rankSpacing: 30
 ---
 flowchart TD
-    s1["Dispositivo predeterminado"]
+    s1["Predeterminado de Windows<br>o un dispositivo de sonido"]
     s2["Dispositivo virtual"]
     s3["Aplicación"]
     s1 & s2 & s3 --> app["BlueCaster: captura el sonido y<br>lo codifica (LDAC, LHDC V5, aptX, ...)"]

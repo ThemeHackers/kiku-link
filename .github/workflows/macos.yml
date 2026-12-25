@@ -63,6 +63,14 @@ jobs:
         run: cargo nextest run --workspace $NOT_ON_MACOS --exclude bt-store --locked --profile ci
       # The steps below run after a failed test too: each shows something
       # the unit tests do not
+      - name: nusb's isochronous transfers (vendored, outside the workspace)
+        if: ${{ !cancelled() }}
+        # With the workspace's versions. The output says how many USB
+        # interfaces of the runner IOKit was asked about
+        run: |
+          cp Cargo.lock crates/vendored/nusb/Cargo.lock
+          cargo test --manifest-path crates/vendored/nusb/Cargo.toml --lib isoch -- --nocapture
+          rm crates/vendored/nusb/Cargo.lock
       - name: The Keychain test, with its output
         if: ${{ !cancelled() }}
         # It passes without a keychain it can use, and says so: nextest shows

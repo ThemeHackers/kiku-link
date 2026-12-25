@@ -18,9 +18,9 @@
 | LDAC | 330/660/990 kbps | 44.1–96 kHz | 16/24/32 bit |
 | aptX Adaptive | 265/427 kbps (96 kHz: 646) | 48/96 kHz | 24 bit |
 | Opus (Android) | 256 kbps | 48 kHz | 16 bit |
-| aptX HD | 576 kbps | 44.1/48 kHz | 24 bit |
+| aptX HD | 529/576 kbps | 44.1/48 kHz | 24 bit |
 | aptX | 352/384 kbps | 44.1/48 kHz | 16 bit |
-| aptX Low Latency | 352 kbps | 44.1/48 kHz | 16 bit |
+| aptX Low Latency | 352/384 kbps | 44.1/48 kHz | 16 bit |
 | AAC | up to 256 kbps | 44.1/48 kHz | 16 bit |
 | SBC XQ | up to 552 kbps | 44.1/48 kHz | 16 bit |
 | SBC | up to ~345 kbps | 44.1/48 kHz | 16 bit |
@@ -59,13 +59,14 @@ See the [Setup guide](https://seiyafunaokajp.github.io/BlueCaster/setup) and the
 - **Codec choice**: uses the best codec your headphones support, or the one you choose; ABR for LHDC V5, LDAC and aptX Adaptive
 - **LE Audio (experimental)**: LC3 to LE Audio headphones and earbuds with a Bluetooth 5.2 adapter. LE Audio works on some adapters, but is not reliable on the MediaTek MT7925 yet ([details](https://seiyafunaokajp.github.io/BlueCaster/usage#le-audio))
 - **Auracast broadcast (experimental, developer mode only)**: LC3 to any number of Auracast receivers, as stereo, mono, left / right as two broadcasts, or a **matrix** of four speakers (front and rear, each stereo or one broadcast per speaker) from a multichannel source, with a live mixer (gains, presets, delay, polarity) and front and rear rates of their own. One broadcast per speaker needs an adapter that runs more than two BIGs: the ASUS BT600 runs two; an **nRF5340 DK** with the firmware in [tools/nrf5340-hci](tools/nrf5340-hci/README.md) runs four ([details](docs/le-audio-dev.md))
-- **Capture**: all system audio, a virtual audio device (e.g. VB-CABLE), or one application
+- **Capture**: all system audio, a virtual audio device (e.g. VB-CABLE), another sound device, or one application
 - **Runs in the tray**: keeps streaming when the window is closed, and reconnects after a dropped link or sleep
 - **Keeps Windows pairings**: headphones that Windows paired through the adapter connect without pairing again
 - **Headphone controls**: volume sync and play / pause / next / previous
+- **Equalizer**: up to 16 points for each device, with presets and Equalizer APO / AutoEq import ([details](https://seiyafunaokajp.github.io/BlueCaster/usage#equalizer))
 - **Diagnostics**: link quality, AFH (avoids your Wi-Fi channels), connection flow, log, HCI capture
 - **Command line**: `bluecaster-core.exe --cli` ([CLI Mode](https://seiyafunaokajp.github.io/BlueCaster/usage#cli-mode))
-- **Updates**: checks daily and installs updates automatically
+- **Updates**: checks for updates daily. **Update now** downloads the new version and installs it once the audio device disconnects
 - **12 languages**: English, Japanese, Chinese (Simplified / Traditional), Korean, German, French, Spanish, Ukrainian, Russian, Turkish, Brazilian Portuguese
 - **Headset microphone**: use your headphones' microphone in Windows apps through a virtual audio cable such as VB-CABLE, with gain, noise suppression, a noise gate and a compressor. While the microphone is on, classic Bluetooth headphones drop to call quality, and LE Audio headphones play at the microphone's sample rate, usually 32 kHz ([details](https://seiyafunaokajp.github.io/BlueCaster/usage#codecs))
 - **Works with** third-party apps such as earbud control apps: [Works With](https://seiyafunaokajp.github.io/BlueCaster/works-with) (not supported by this project)

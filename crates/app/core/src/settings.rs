@@ -488,7 +488,7 @@ pub const LOG_DAY_CAP_MB: u32 = 100;
 /// Developer > Debug (issue #86): LE Audio on a MediaTek adapter kept on
 /// the bulk pipe instead of its interrupt interface (hci_transport::
 /// iso_intr), another padding or queue, and one HCI command sent after
-/// init (bt_host::debug_command);
+/// init (bt_chips::mtk_command);
 /// the driver restore handing Windows the LE keys too
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -512,7 +512,7 @@ pub struct DevDebug {
     /// instead of after it
     pub mtk_command_before_reset: bool,
     /// "40 02 12345678 9ABCDEF0": request type, request, register, value in
-    /// hex, written once the firmware is loaded (bt_host::debug_command::
+    /// hex, written once the firmware is loaded (bt_chips::mtk_command::
     /// parse_register); empty: none
     pub mtk_register: String,
     /// Restore original driver writes BlueCaster's LE keys to Windows too

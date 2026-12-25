@@ -154,6 +154,7 @@ BTstack has a fixed number of endpoints. One more codec needs more of them:
 
 - `MAX_NR_AVDTP_STREAM_ENDPOINTS` in `crates/stack/btstack-sys/csrc/btstack_config.h`
 - `SLOTS_PER_OUTPUT` and `FIRST_SLOT` in `crates/stack/bt-host/src/outputs.rs`
+- `FIRST_SLOT` in `crates/stack/bt-host/src/sink.rs`
 
 The comments there show how the numbers add up. AVDTP allows at most 62 endpoints per device.
 An endpoint beyond BTstack's limit fails to register.

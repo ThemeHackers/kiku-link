@@ -15,6 +15,7 @@ mod device;
 pub(crate) use device::MacDevice as Device;
 pub(crate) use device::MacEndpoint as Endpoint;
 pub(crate) use device::MacInterface as Interface;
+pub(crate) use device::{isoch_is_disconnected, MacIsochEndpoint as IsochEndpoint};
 
 mod hotplug;
 pub(crate) use hotplug::MacHotplugWatch as HotplugWatch;

@@ -351,6 +351,13 @@ fn usb_without_room_for_voice() {
     assert_eq!(s.host.voice_check(), Err(HostError::Refused(NO_SCO_PATH)));
     assert_eq!(sco_log(&usb), Vec::<String>::new());
     drop(s);
+    // The same for a link that cannot serve the adapter's endpoints (macOS)
+    let usb = UsbFake::new(headset("1,2"));
+    *usb.state.refused_interval.lock().unwrap() = Some(1);
+    let s = Session::new(Box::new(usb.clone()));
+    assert_eq!(s.host.voice_check(), Err(HostError::Refused(NO_SCO_PATH)));
+    assert_eq!(sco_log(&usb), Vec::<String>::new());
+    drop(s);
     // The bus has no bandwidth left: the voice link is closed again
     let usb = UsbFake::new(headset("1,2"));
     let s = Session::new(Box::new(usb.clone()));

@@ -1,5 +1,5 @@
 //! The Linux link: nusb's usbfs backend for control, bulk and interrupt
-//! transfers, and the isochronous ones ([`isoch`]) our copy of nusb adds for
+//! transfers, and the isochronous ones ([`nusb_isoch`]) our copy of nusb adds for
 //! SCO audio. No control transfers to reserved recipients.
 //!
 //! The adapter normally belongs to the system's own Bluetooth: a claim takes
@@ -17,10 +17,9 @@ use nusb::{Device, DeviceInfo, Endpoint, Interface, MaybeFuture, Speed};
 
 use super::{
     FoundDevice, LinkDevice, LinkError, LinkInterface, LinkMethod, NOT_SUPPORTED, PipeInfo, UsbLink, Win32Error,
+    nusb_isoch,
 };
 use crate::usb::{OpenRefusal, UsbCandidate};
-
-mod isoch;
 
 /// errno EPERM and EACCES
 const NOT_ALLOWED: [u32; 2] = [1, 13];
@@ -138,8 +137,8 @@ impl LinkInterface for Interface {
     type InterruptOut = Endpoint<Interrupt, Out>;
     type BulkIn = Endpoint<Bulk, In>;
     type BulkOut = Endpoint<Bulk, Out>;
-    type IsochIn = isoch::IsochIn;
-    type IsochOut = isoch::IsochOut;
+    type IsochIn = nusb_isoch::IsochIn;
+    type IsochOut = nusb_isoch::IsochOut;
 
     fn descriptors(&self) -> Vec<InterfaceDescriptor<'_>> {
         Interface::descriptors(self).collect()
@@ -193,12 +192,12 @@ impl LinkInterface for Interface {
         transfers: usize,
         packets: usize,
         packet_len: usize,
-    ) -> Result<isoch::IsochIn, Win32Error> {
-        isoch::IsochIn::open(self, pipe, transfers, packets, packet_len)
+    ) -> Result<nusb_isoch::IsochIn, Win32Error> {
+        nusb_isoch::IsochIn::open(self, pipe, transfers, packets, packet_len)
     }
 
-    fn isoch_out(&self, pipe: u8, slots: usize, _slot_len: usize) -> Result<isoch::IsochOut, Win32Error> {
-        isoch::IsochOut::open(self, pipe, slots)
+    fn isoch_out(&self, pipe: u8, slots: usize, _slot_len: usize) -> Result<nusb_isoch::IsochOut, Win32Error> {
+        nusb_isoch::IsochOut::open(self, pipe, slots)
     }
 }
 

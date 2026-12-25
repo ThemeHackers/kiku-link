@@ -385,7 +385,7 @@ flowchart TD
 - Seul l'audio est abandonné : les messages de contrôle, l'AVRCP et les appels arrivent toujours. Un adaptateur qui ne peut pas abandonner les paquets en retard les garde tous.
 - La variable d'environnement `BLUECASTER_MEDIA_FLUSH_MS` fixe une autre limite pour l'adaptateur, jusqu'à 1279 ms. `0` désactive l'abandon, et la limite de la file d'envoi revient à 350 ms (100 ms avec la faible latence LHDC V5).
 - Le flux redémarre automatiquement au plus une fois toutes les 30 s. `BLUECASTER_RESYNC_LOSS_PCT` fixe un autre seuil, et `0` désactive le redémarrage.
-- **Paquets abandonnés** dans **Diagnostic > Qualité de liaison** inclut les paquets abandonnés par l'adaptateur.
+- **Paquets abandonnés** dans **Diagnostic > Flux** inclut les paquets abandonnés par l'adaptateur.
 
 ## Vérifier le flux média (bluecaster_decode) {#verify-stream}
 
@@ -760,13 +760,14 @@ Toute personne qui possède ces clés peut se faire passer pour l'appareil. Ne l
 | **BlueCaster** (fenêtre, zone de notification) | ✅ (pas encore essayé sur du vrai matériel) | ✅ | ❌ |
 | `bluecaster-core --cli` (ligne de commande) | ✅ (pas encore essayé sur du vrai matériel) | ✅ | Expérimental, pas encore de version publiée (voir [Linux](setup#linux)) |
 | [Compilation depuis les sources](building) | ✅ (Rust, Visual Studio 2022+) | ✅ (Rust, Visual Studio 2022+) | Ligne de commande uniquement (voir [Compiler sous Linux](building#linux)) |
-| `bluecaster_decode` (vérificateur de flux) | ✅ | ✅ | ❌ |
-| Test de bout en bout `tools/emu/run_test.py` | ✅ | ✅ | ❌ |
+| `bluecaster_decode` (vérificateur de flux) | ✅ | ✅ | ✅ |
+| Test de bout en bout `tools/emu/run_test.py` | ✅ | ✅ | ✅ (certains cas nécessitent Windows) |
 | Adaptateur virtuel `tools/emu/emu_vhci.py` | ❌ | ❌ | ✅ |
 | [Récepteur de mesure](#receiver) `tools/linux_sink` | ❌ | ❌ | ✅ |
 
 - Les outils Linux nécessitent Python 3.11 ou ultérieur (vérifié sur Ubuntu 26.04).
 - `setup.sh` cible Ubuntu / Debian. Sur les autres distributions, installez les paquets à la main.
+- Aucune version n'est encore publiée pour macOS. Vous pouvez compiler l'application depuis les sources (voir [Compilation](building#macos)).
 
 ## Détails sur les adaptateurs {#adapter-details}
 

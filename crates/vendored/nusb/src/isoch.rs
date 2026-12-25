@@ -1,4 +1,6 @@
-//! BlueCaster patch (see SOURCE.txt): isochronous transfers, on Linux only.
+//! BlueCaster patch (see SOURCE.txt): isochronous transfers, on Linux and
+//! macOS only. Error codes are the system's: errno on Linux, IOReturn on
+//! macOS.
 //!
 //! Open an endpoint of the current alternate setting with
 //! [`Interface::isoch_endpoint`](crate::Interface::isoch_endpoint). Its
@@ -20,14 +22,14 @@ pub struct IsochPacket {
     pub length: usize,
     /// How much of it was transferred
     pub actual_length: usize,
-    /// 0, or the error as a negative errno
+    /// 0, or the error (Linux: a negative errno)
     pub status: i32,
 }
 
 /// A completed transfer
 #[derive(Debug)]
 pub struct IsochCompletion {
-    /// Whether the transfer as a whole ran (errno). Single packets can still
+    /// Whether the transfer as a whole ran. Single packets can still
     /// have failed.
     pub status: Result<(), u32>,
     /// The packets, in order
@@ -55,7 +57,7 @@ impl IsochEndpoint {
     }
 
     /// Submits a transfer of one packet for each of `lengths`, which add up
-    /// to the length of `buffer`. `Err`: it was not submitted (errno).
+    /// to the length of `buffer`. `Err`: it was not submitted.
     ///
     /// ### Panics
     /// * If the lengths do not add up to the buffer's.
@@ -79,7 +81,7 @@ impl IsochEndpoint {
     }
 }
 
-/// Whether an errno from here says that the device is gone
-pub fn is_disconnected(errno: u32) -> bool {
-    platform::isoch_is_disconnected(errno)
+/// Whether an error code from here says that the device is gone
+pub fn is_disconnected(code: u32) -> bool {
+    platform::isoch_is_disconnected(code)
 }

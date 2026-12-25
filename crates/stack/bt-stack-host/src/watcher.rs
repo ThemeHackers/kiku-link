@@ -422,6 +422,10 @@ impl bt_stack::Observer for Watcher {
                 }
             }
             Event::CommandMissing { opcode, status } => self.shared.on_command_missing(*opcode, *status),
+            Event::CommandAnswered { opcode, status: Some(status) } => {
+                tracing::info!("command 0x{opcode:04X}: status 0x{status:02X}");
+            }
+            Event::CommandAnswered { opcode, status: None } => tracing::warn!("command 0x{opcode:04X}: no answer"),
             // The link's end was told, the others are not told here
             Event::Disconnected { .. }
             | Event::KeyNeeded { .. }

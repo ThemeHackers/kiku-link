@@ -60,8 +60,9 @@ Linux では、BlueCaster は別のローダー（`bt-chips` の `realtek_common
 ## 手順 1: アダプターを BlueCaster に渡す {#step-1-give-the-adapter-to-bluecaster}
 
 1. **設定 > 詳細設定 > 開発者モード**: オン
-2. **アダプター**: そのアダプターのカードで **WinUSB ドライバーに置き換える** をクリックします（Windows が管理者の許可を求めます）。BlueCaster がまだ対応していないチップでは、このボタンは開発者モードのときだけ押せます。
-3. カードに **挿し直すか Windows を再起動** と表示されたら、そのとおりにします。
+2. **ツール > ツールの選択 > チップツールと非対応アダプター**: オン
+3. **アダプター**: そのアダプターのカードで **WinUSB ドライバーに置き換える** をクリックします（Windows が管理者の許可を求めます）。BlueCaster がまだ対応していないチップでは、このボタンは **チップツールと非対応アダプター** がオンのときだけ押せます。
+4. カードに **挿し直すか Windows を再起動** と表示されたら、そのとおりにします。
 
 {: .warning }
 アダプターが WinUSB を使っている間は、Windows 自身の Bluetooth はそのアダプターを使えません。Bluetooth がそのチップしかないノート PC では、Windows で接続しているキーボード、マウス、ヘッドセットが使えなくなります。元に戻すには、同じカードの **元のドライバーに戻す** をクリックします。
@@ -107,7 +108,7 @@ Linux では、BlueCaster は別のローダー（`bt-chips` の `realtek_common
 1. **GitHub で報告** をクリックします。バージョン、アダプター、読み取った内容の概要、Windows のビルド、レポート本体が記入された新しい issue が開きます。
 2. アダプターの入手元を書き足します。ノート PC 内蔵のアダプターなら、ノート PC の機種を書いてください。
 
-レポートが長すぎて issue に入りきらない場合は、**Probe report** 欄が空のままになり、代わりにエクスプローラーにファイルが表示されます。そのファイルをこの欄にドラッグしてください。ファイルがないと GitHub は issue を作成しません。
+レポートが長すぎて issue に入りきらない場合は、**Probe report** 欄は空のままになります。その場合、BlueCaster がレポートをクリップボードにコピーし、エクスプローラーにファイルが表示されます。レポートをこの欄に貼り付けるか、ファイルをドラッグしてください。レポートがないと GitHub は issue を作成しません。
 
 - レポートにはアダプターの Bluetooth アドレスと名前が含まれます。ヘッドホンの情報は含まれません。
 - HCI キャプチャを含めた **診断パッケージ**（診断画面）にも、プローブのレポートが `probe/` に入ります。
@@ -245,6 +246,7 @@ sequenceDiagram
 | `on_control(result)` | 最後の `UsbControl` の結果（読んだバイト、または失敗の理由）を渡すとき |
 | `on_timeout()` | 最後の `Timer` のタイマーが切れたとき |
 | `missing_file_hint(file)` | ローダーが `MissingFile` で終わったときのログ用: 何をどこに置くか（"x.bin from linux-firmware (mediatek/)"） |
+| `missing_files(file)` | ファイルがないときにウィンドウに表示するエラー用: セットで必要なファイルすべての名前 |
 | `step()`、`progress()` | アクションをまとめて返すたび: 手順の名前（"download"）と進捗（全体のうち送信済みのコマンドの数）。アダプターの起動中、アダプター画面に表示されます |
 
 `Done` のあと、アプリはローダーを破棄します。遅れて届いた応答がローダーに渡されることはありません。
@@ -257,7 +259,7 @@ sequenceDiagram
 | `Bootloader(on)` | ローダーが Bulk IN パイプで応答するチップや、HCI Reset を送ってはいけないチップ（受け取ると停止するものがあります）のためのアクションです。「パターン」を参照してください。HCI に普通に応答する ROM のチップには不要です |
 | `Timer(ms)` | ローダーのただ 1 つのタイマーを開始、または開始し直します |
 | `Done(Ok(outcome))` | 完了。続いて HCI の初期化が行われます。`AlreadyRunning`、`Loaded { firmware, detail }`、`Rom`（`Probed` はプローブ専用） |
-| `Done(Err(error))` | アダプターは使えません: `MissingFile(name)`、`BadFile { file, why }`、`Command { opcode, status }`、`Timeout(step)`、`Rejected(code)`、`BadVersion`、`UnsupportedVariant(v)`、`Unsupported(why)`、`Host(why)` |
+| `Done(Err(error))` | アダプターは使えません: `MissingFile(name)`、`BadFile { file, why }`、`Command { opcode, status }`、`Timeout(step)`、`Rejected(code)`、`BadVersion`、`UnsupportedVariant(v)`、`Unsupported(why)`、`Host(why)`、`Replug(error)`（アダプターの電源を入れ直すまで復旧しない） |
 
 バイトを手で解析しなくて済むように、ヘルパーが用意されています。
 
@@ -386,7 +388,7 @@ Intel と同じように行います（`intel_loader` で検索してくださ�
 6. `crates/stack/bt-host/src/lib.rs`:
    - `intel_loader` のような `HostConfig` のフィールドを `crates/stack/bt-config/src/lib.rs` に追加し、既定値を `HostConfig::new` に設定します。`bt-host` では、`BtHost::launch` の分割代入と debug の行にもこのフィールドを追加します。
    - `crates/stack/bt-host/src/chip_setup.rs` の `FirmwareLoader` と `firmware_loader()` にローダーを追加し、`start_firmware_loader`（`app.rs`）から起動します。これで、通常の音声でも Windows との共有でもローダーが動きます。エミュレーターのコントローラーは実際のチップではないため、そこでは動きません。
-   - 1 回の起動で動くローダーは 1 つだけです。2 つのベンダーのフラグが立っているとき（両方のアダプターが WinUSB）は最初の分岐が優先されるので、自分のアダプターだけを WinUSB にしてテストしてください。
+   - 1 回の起動で動くローダーは 1 つだけです。2 つのベンダーのフラグが立っているとき（両方のアダプターが WinUSB）は最初の分岐が優先されるので、`-u` で自分のアダプターを指定するか、自分のアダプターだけを WinUSB にしてテストしてください。
 7. ローダーの起動関数（スタックごとに 1 つ）:
    - `crates/stack/bt-host/src/app.rs`: `start_mediatek_loader` のような `start_<vendor>_loader` を追加します（ローダーを並べた `use crate::{...}` の行に `<vendor>` も追加）。この関数は、ローダーに `firmware_pick::reader(dir, adapter, <vendor>::SOURCE)` を渡して `start_loader` を呼びます。
    - `crates/stack/bt-stack-host/src/firmware.rs`: `ChipFirmware` のバリアントと、`Firmware::loader` のアームを追加します。`crates/app/core/src/stack.rs` の `chip_firmware()` は、新しい `HostConfig` のフィールドをもとにバリアントを選びます。
@@ -431,7 +433,7 @@ Intel と同じように行います（`intel_loader` で検索してくださ�
 5. アダプターを抜いて（またはシャットダウンして）、もう一度試します。電源が切れていたチップではダウンロードが成功し、ファームウェアがすでに動いているときは何もしないことを確認してください。
 
 {: .note }
-WinUSB のアダプターが複数あると、`-u` を指定しても Realtek のアダプターが優先され、そのチップの設定が適用されます。**アダプター > Bluetooth チップ** を **Realtek 以外** にするか、自分のアダプターだけを WinUSB にしてテストしてください。
+WinUSB のアダプターが複数あると、Realtek のアダプターが優先され、そのチップの設定が適用されます。コマンドラインでは、`-u` を指定すると、そのアダプターだけが使われます。ウィンドウでは、自分のアダプターのカードで **このアダプターを使う** をクリックしてください。
 
 そのあと、ウィンドウからテストします。
 

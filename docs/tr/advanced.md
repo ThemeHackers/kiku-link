@@ -385,7 +385,7 @@ flowchart TD
 - Yalnızca ses atılır: Denetim iletileri, AVRCP ve aramalar her zaman ulaşır. Geciken paketleri atamayan bir bağdaştırıcı tüm paketleri tutar.
 - `BLUECASTER_MEDIA_FLUSH_MS` ortam değişkeni, bağdaştırıcı için 1279 ms'ye kadar farklı bir sınır belirler. `0` atmayı kapatır ve gönderim kuyruğu sınırı 350 ms'ye döner (LHDC V5 düşük gecikmede 100 ms).
 - Akış en fazla 30 saniyede bir otomatik olarak yeniden başlar. `BLUECASTER_RESYNC_LOSS_PCT` farklı bir eşik belirler, `0` ise yeniden başlatmayı kapatır.
-- **Tanılama > Bağlantı kalitesi** ekranındaki **Atılan paketler**, bağdaştırıcının attığı paketleri de içerir.
+- **Tanılama > Akış** ekranındaki **Atılan paketler**, bağdaştırıcının attığı paketleri de içerir.
 
 ## Medya akışını doğrulama (bluecaster_decode) {#verify-stream}
 
@@ -760,13 +760,14 @@ Bu anahtarlara sahip olan herkes cihazın kimliğine bürünebilir. Anahtarları
 | **BlueCaster** (pencere, bildirim alanı) | ✅ (gerçek donanımda henüz denenmedi) | ✅ | ❌ |
 | `bluecaster-core --cli` (komut satırı) | ✅ (gerçek donanımda henüz denenmedi) | ✅ | Deneysel, henüz sürüm yok (bkz. [Linux](setup#linux)) |
 | [Kaynaktan derleme](building) | ✅ (Rust, Visual Studio 2022+) | ✅ (Rust, Visual Studio 2022+) | Yalnızca komut satırı (bkz. [Linux'ta derleme](building#linux)) |
-| `bluecaster_decode` (akış denetleyicisi) | ✅ | ✅ | ❌ |
-| Uçtan uca test `tools/emu/run_test.py` | ✅ | ✅ | ❌ |
+| `bluecaster_decode` (akış denetleyicisi) | ✅ | ✅ | ✅ |
+| Uçtan uca test `tools/emu/run_test.py` | ✅ | ✅ | ✅ (bazı testler Windows gerektirir) |
 | Sanal bağdaştırıcı `tools/emu/emu_vhci.py` | ❌ | ❌ | ✅ |
 | [Ölçüm alıcısı](#receiver) `tools/linux_sink` | ❌ | ❌ | ✅ |
 
 - Linux araçları Python 3.11 veya sonraki bir sürümü gerektirir (Ubuntu 26.04'te doğrulandı).
 - `setup.sh`, Ubuntu / Debian için hazırlanmıştır. Diğer dağıtımlarda paketlerin elle yüklenmesi gerekir.
+- macOS için henüz bir sürüm yayımlanmadı. Uygulamayı kaynaktan derleyebilirsiniz (bkz. [Derleme](building#macos)).
 
 ## Bağdaştırıcı ayrıntıları {#adapter-details}
 

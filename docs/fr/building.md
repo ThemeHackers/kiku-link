@@ -81,6 +81,24 @@ python3 tools/emu/pipewire_session.py cargo test -p audio-capture --test pipewir
 
 Démarrez le programme avec `target/release/bluecaster-core --cli`. Le [guide d'installation](setup#linux) explique comment configurer l'accès à l'adaptateur et choisir ce qui est envoyé.
 
+## Compiler sous macOS {#macos}
+
+L'application nécessite macOS 14.6 ou une version ultérieure. Installez les outils en ligne de commande de Xcode (`xcode-select --install`) et Rust, puis compilez :
+
+```bash
+export MACOSX_DEPLOYMENT_TARGET=14.6
+cargo build --release -p bluecaster-core-exe -p bluecaster-ui
+```
+
+Pour placer `BlueCaster.app` dans un fichier `.dmg`, installez cargo-about et lancez le script de création du paquet :
+
+```bash
+cargo install cargo-about --locked
+sh packaging/macos/build-bundle.sh
+```
+
+Le fichier `.dmg` est enregistré dans `target/dist`. `installer/README.md` explique la signature et ce que voient les utilisateurs à la première ouverture de l'application.
+
 ## Si vous avez déjà cloné sans `--recursive` {#if-you-already-cloned-without---recursive}
 
 ```bash
@@ -118,7 +136,7 @@ BlueCaster/
 │   ├── bluecaster-usb/     USB driver for the Bluetooth adapter
 │   └── bluecaster-audio/   Virtual audio cable
 ├── installer/              Release script, Inno Setup script, updater notes (installer/README.md)
-├── packaging/              Linux: udev rule and scripts for adapter access
+├── packaging/              Linux: udev rule and scripts for adapter access; macOS: app bundle script
 ├── compat/                 MSVC compatibility headers for the AOSP code
 ├── docs/                   Documentation (this site)
 ├── extern/                 Third-party C libraries (git submodules)
@@ -131,6 +149,9 @@ BlueCaster/
 │   └── ssc-enc/            SSC encoder (Samsung Scalable Codec)
 └── tools/
     ├── a2dp_decode/        bluecaster_decode: checks / decodes the media stream in an HCI capture (.pklg)
+    ├── bluecaster-emu/     Virtual Bluetooth adapters for tests without hardware
+    ├── bluecaster-emu-test/ Test runner that replaces emu/run_test.py step by step
+    ├── bt-virtual-controller/ Virtual Bluetooth controllers, the library behind bluecaster-emu
     ├── emu/                End-to-end test against a virtual Bluetooth sink (Python)
     ├── linux_sink/         bluecaster_sink: measuring A2DP receiver on Linux (Python, Bumble)
     ├── nrf5340-hci/        Firmware that turns an nRF5340 DK into an adapter for Auracast
@@ -183,7 +204,7 @@ La signature des mises à jour intégrées à l'application et les autres détai
 
 `tools/emu` diffuse chaque codec depuis BlueCaster vers un récepteur Bluetooth virtuel sur le même PC, sans adaptateur ni casque.
 
-- Fonctionne sous Windows, Linux et macOS. Les commandes ci-dessous sont celles de Windows. Sous Linux et macOS, la CI n'exécute que des cas SBC.
+- Fonctionne sous Windows, Linux et macOS. Les commandes ci-dessous sont celles de Windows. Sous Linux, la CI n'exécute que quelques cas SBC et quelques cas du [pair de débogage](../debug-peer) ; sous macOS, un seul cas SBC.
 - Nécessite **CMake** (fourni avec Visual Studio) pour l'outil de décodage.
 
 ```bash
@@ -248,6 +269,7 @@ Un codec réussit le test lorsque toutes ces conditions sont remplies :
 | `--max-packet <bytes>` | Transmis à BlueCaster (taille max. des paquets média, voir [Utilisation](usage)) |
 | `--bluecaster <exe>` | Le cœur à tester (par défaut `target/release/bluecaster-core.exe`) |
 | `--decoder <exe>` | L'outil de décodage (par défaut `<build-dir>/a2dp_decode/<config>/bluecaster_decode.exe`) |
+| `--rust-controller <program>` | Exécuter les cas sur les adaptateurs virtuels de ce `bluecaster-emu` au lieu de ceux de Bumble (certains cas seulement ; `-h` en donne la liste) |
 | `--build-dir <dir>`, `--config <cfg>` | Où l'outil de décodage a été compilé (par défaut `build`, `Release`) |
 | `--base-port <port>` | Premier port TCP (9101 par défaut ; les cas LE Audio utilisent +100) ; changez-le pour lancer plusieurs tests à la fois |
 | `--out <dir>` | Dossier de sortie (par défaut `tools/emu/out`) |
@@ -278,7 +300,7 @@ Cargo récupère les crates Rust. Leurs versions sont figées dans `Cargo.lock`,
 | Bibliothèque | Méthode | Version figée | Licence |
 |:--------|:-------|:---------------|:--------|
 | BTstack | sous-module git | v1.8.3-39-g9edb5d82e | BTstack License (de type BSD-3-Clause avec une clause non commerciale) |
-| Codec SBC Bluedroid | encodeur porté en Rust ; le décodeur (tests, outils) provient de la copie de BTstack | celle de BTstack | Apache-2.0 |
+| Codec SBC Bluedroid | encodeur porté en Rust ; le décodeur et le codec mSBC du micro proviennent de la copie de BTstack | celle de BTstack | Apache-2.0 |
 | rijndael | inclus dans BTstack (`3rd-party/rijndael`) | celle de BTstack | Domaine public |
 | liblc3 (lc3-google) | inclus dans BTstack (`3rd-party/lc3-google`) | celle de BTstack | Apache-2.0 |
 | micro-ecc | inclus dans BTstack (`3rd-party/micro-ecc`) | celle de BTstack | BSD-2-Clause |

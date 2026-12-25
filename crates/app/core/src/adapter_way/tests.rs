@@ -48,15 +48,18 @@ fn table(setting: WaySetting, access: bool, chip: Chip, expected: [Way; 5]) {
 }
 
 #[test]
-fn automatic_takes_direct_first_then_the_systems_driver() {
+fn automatic_takes_direct_first_for_a_chip_that_runs_as_it_is() {
     use Way::Direct;
     let auto = WaySetting::Auto;
     table(auto, true, Chip::Runs, [Direct, Direct, Direct, Direct, Direct]);
     // Its firmware file is missing: the system's driver has its own
     table(auto, true, Chip::NoFirmware, [Direct, Direct, Direct, SYSTEM, Direct]);
+    // The system's driver has loaded the firmware already
+    table(auto, true, Chip::Loads, [Direct, Direct, Direct, SYSTEM, Direct]);
     table(auto, true, Chip::Unsupported, [NOT_SUPPORTED, MISSING, PERMISSION, SYSTEM, BLOCKED]);
     table(auto, false, Chip::Runs, [NO_ACCESS, NO_ACCESS, PERMISSION, SYSTEM, BLOCKED]);
     table(auto, false, Chip::NoFirmware, [NO_ACCESS, NO_ACCESS, PERMISSION, SYSTEM, BLOCKED]);
+    table(auto, false, Chip::Loads, [NO_ACCESS, NO_ACCESS, PERMISSION, SYSTEM, BLOCKED]);
     table(auto, false, Chip::Unsupported, [NOT_SUPPORTED, MISSING, PERMISSION, SYSTEM, BLOCKED]);
 }
 
@@ -70,7 +73,7 @@ fn a_setting_forces_one_way() {
     table(direct, false, Chip::Runs, all(NO_ACCESS));
     table(direct, false, Chip::Unsupported, all(NOT_SUPPORTED));
     for access in [true, false] {
-        for chip in [Chip::Runs, Chip::NoFirmware, Chip::Unsupported] {
+        for chip in [Chip::Runs, Chip::Loads, Chip::NoFirmware, Chip::Unsupported] {
             table(WaySetting::System, access, chip, [NOT_SUPPORTED, MISSING, PERMISSION, SYSTEM, BLOCKED]);
         }
     }

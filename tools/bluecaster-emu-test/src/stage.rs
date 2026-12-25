@@ -8,7 +8,7 @@ use crate::args::Options;
 use crate::case::{After, AgentKill, Case, Core, Counterpart, ExitCheck, Plan, Steps, Until};
 use crate::process::{Command, Exit, Programs, Running, kill, wait_for};
 use crate::runner::Console;
-use crate::{checks, peer, read_text, regex};
+use crate::{checks, hid, peer, read_text, regex};
 
 /// How long an emulated device may take to start. A cold start of the Python
 /// ones takes seconds
@@ -82,9 +82,19 @@ impl<'a> Stage<'a> {
         self.programs.start_ready(&command, &self.out.join(format!("{name}.log")), DEVICE_START)
     }
 
-    /// Starts virtual adapters; returns their ports
-    fn controllers(&self, addresses: &[&str]) -> Result<(Running, Vec<u16>), String> {
-        let each = addresses.iter().flat_map(|a| ["--controller", "0", a]);
+    /// Starts the debug peer on one of the virtual adapters
+    pub fn peer(&self, name: &str, link: &str, args: &[String]) -> Result<(Running, String), String> {
+        let command = Command::new(&self.options.peer)
+            .args(["--transport", link, "--capture"])
+            .args([self.out.join(format!("{name}.pklg"))])
+            .args(args);
+        self.programs.start_ready(&command, &self.out.join(format!("{name}.log")), DEVICE_START)
+    }
+
+    /// Starts virtual adapters, each an address and its options; returns their
+    /// ports
+    pub fn controllers(&self, addresses: &[&str]) -> Result<(Running, Vec<u16>), String> {
+        let each = addresses.iter().flat_map(|a| ["--controller", "0"].into_iter().chain(a.split(' ')));
         let command = Command::new(&self.options.controllers).args(each);
         let (running, ready) = self.programs.start_ready(&command, &self.out.join("controllers.log"), DEVICE_START)?;
         let ports: Vec<u16> = ready.split(' ').skip(1).filter_map(|a| a.rsplit(':').next()?.parse().ok()).collect();
@@ -120,6 +130,7 @@ pub fn run(options: &Options, case: &Case, console: &Console) -> Outcome {
         let result = match &case.steps {
             Steps::Plan(plan) => run_plan(&stage, port, plan),
             Steps::Peer(case) => peer::cases::run(&stage, *case, port),
+            Steps::Hid(case) => hid::run(&stage, case),
         };
         // Also after an error: nothing of the case may go on
         let left = stage.programs.end();

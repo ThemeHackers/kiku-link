@@ -55,7 +55,8 @@ maintainers do not have every chip. So BlueCaster provides the tools:
 ## 1. Common loader interface
 
 A new loader implements one trait, `ChipLoader`. The runner does all I/O.
-The trait and the loaders are in `bt-chips`, which has no Bluetooth stack in it. The runner is in `bt-host`.
+The trait and the loaders are in `bt-chips`, which has no Bluetooth stack in it. The runner is in `bt-host`. BlueCaster's own
+Rust stack has a runner of its own (`bt-stack/src/loader.rs`).
 
 ```mermaid
 sequenceDiagram
@@ -91,7 +92,7 @@ sequenceDiagram
 ### USB control transfers
 
 - `Action::UsbControl` is the only action with an immediate result. The runner
-  performs the transfer (`HciBackend::control`, nusb on the USB transport; H4
+  performs the transfer (`HciBackend::control`, on the USB transport only; H4
   refuses it) and passes the result to `on_control` before the next action.
 - Control transfers are not HCI packets. `Stack::raw_control` writes each
   transfer and its result to the HCI capture as a log line, which keeps the
@@ -153,8 +154,9 @@ The probe sends no vendor commands:
 
 ### How to run it
 
-- **App**: in developer mode, open Adapters and click **Read chip info** on an
-  adapter with WinUSB. Developer mode also offers WinUSB for an unsupported adapter.
+- **App**: in developer mode, turn on **Chip tools and unsupported adapters**
+  under **Tools > Choose tools**. Then open Adapters and click **Read chip info**
+  on an adapter with WinUSB. The same switch offers WinUSB for an unsupported adapter.
 - **CLI**: `bluecaster-core --cli -u <adapter> --probe`
 - **Emulator**: add `--hci-tcp` (tools/emu).
 
@@ -167,8 +169,9 @@ prefilled `chip_report.yml` issue (`chip_report_url` in `crates/app/ui-model/src
 
 - The issue gets the summary, the version and the Windows build.
 - The report itself goes into the issue as a JSON block (`ProbeResult.report`).
-- If the report is too long for the URL, the required field stays empty and
-  Explorer shows the file for attaching (#518).
+- If the report is too long for the URL, the required field stays empty. The app
+  copies the report to the clipboard for pasting, and Explorer shows the file for
+  attaching (#498, #518).
 
 ### Chip scripts
 

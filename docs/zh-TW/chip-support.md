@@ -60,8 +60,9 @@ CSR、Barrot 與 Actions 晶片直接從 ROM 執行，因此不需要載入程�
 ## 步驟 1：將介面卡交給 BlueCaster {#step-1-give-the-adapter-to-bluecaster}
 
 1. **設定 > 進階 > 開發人員模式**：開啟
-2. **介面卡**：在該介面卡的卡片上按 **替換為 WinUSB 驅動程式**（Windows 會要求系統管理員權限）。對於 BlueCaster 尚無法使用的晶片，這個按鈕只有在開發人員模式下才能使用。
-3. 如果卡片顯示 **請重新插拔或重新啟動 Windows**，請照著做。
+2. **工具 > 選擇工具 > 晶片工具與不支援的介面卡**：開啟
+3. **介面卡**：在該介面卡的卡片上按 **替換為 WinUSB 驅動程式**（Windows 會要求系統管理員權限）。對於 BlueCaster 尚無法使用的晶片，這個按鈕只有在開啟 **晶片工具與不支援的介面卡** 時才能使用。
+4. 如果卡片顯示 **請重新插拔或重新啟動 Windows**，請照著做。
 
 {: .warning }
 介面卡使用 WinUSB 期間，Windows 本身的藍牙無法使用這張介面卡。如果筆電唯一的藍牙就是這顆晶片，透過 Windows 連線的鍵盤、滑鼠與耳機都會停止運作。若要恢復，請在同一張卡片上按 **還原原始驅動程式**。
@@ -107,7 +108,7 @@ CSR、Barrot 與 Actions 晶片直接從 ROM 執行，因此不需要載入程�
 1. 按 **在 GitHub 上回報**。這會開啟新的 issue，並預先填入版本、介面卡、摘要、您的 Windows 組建以及報告內容。
 2. 補充說明介面卡的來源。筆電內建的介面卡請註明筆電型號。
 
-如果報告太長，無法填入 issue，**Probe report** 欄位會保持空白，檔案總管則會顯示報告檔案。請將檔案拖曳到這個欄位；沒有這個檔案，GitHub 不會建立 issue。
+如果報告太長，無法填入 issue，**Probe report** 欄位會保持空白。BlueCaster 會將報告複製到剪貼簿，檔案總管則會顯示報告檔案。請將報告貼到這個欄位，或將檔案拖曳到這個欄位。沒有報告，GitHub 不會建立 issue。
 
 - 報告包含介面卡的藍牙位址與名稱。報告不含任何與您耳機有關的資訊。
 - 開啟 HCI 擷取的 **診斷套件**（**診斷** 畫面）也會在 `probe/` 下附上探測報告。
@@ -245,6 +246,7 @@ sequenceDiagram
 | `on_control(result)` | 傳入最後一個 `UsbControl` 的結果：讀到的位元組，或失敗原因 |
 | `on_timeout()` | 最後一個 `Timer` 的計時器到期時 |
 | `missing_file_hint(file)` | 載入程式以 `MissingFile` 結束時寫入記錄：該把什麼檔案放到哪裡（"x.bin from linux-firmware (mediatek/)"） |
+| `missing_files(file)` | 缺少檔案時，供視窗中的錯誤訊息使用：需要一起使用的所有檔案名稱 |
 | `step()`, `progress()` | 每批動作之後：步驟名稱（"download"）與進度（已傳送的命令數 / 總數），供介面卡啟動期間的介面卡畫面顯示 |
 
 `Done` 之後，應用程式會捨棄載入程式：遲到的回應不會再送到載入程式。
@@ -257,7 +259,7 @@ sequenceDiagram
 | `Bootloader(on)` | 適用於載入程式在 bulk IN 管道上回應，或不能收到 HCI Reset 的晶片（有些晶片收到後會當住）；請參閱「模式」。能正常回應 HCI 的 ROM 晶片不需要 |
 | `Timer(ms)` | 啟動或重新啟動載入程式唯一的計時器 |
 | `Done(Ok(outcome))` | 完成，接著進行 HCI 初始化。`AlreadyRunning`、`Loaded { firmware, detail }`、`Rom`（`Probed` 為探測專用） |
-| `Done(Err(error))` | 介面卡無法使用：`MissingFile(name)`、`BadFile { file, why }`、`Command { opcode, status }`、`Timeout(step)`、`Rejected(code)`、`BadVersion`、`UnsupportedVariant(v)`、`Unsupported(why)`、`Host(why)` |
+| `Done(Err(error))` | 介面卡無法使用：`MissingFile(name)`、`BadFile { file, why }`、`Command { opcode, status }`、`Timeout(step)`、`Rejected(code)`、`BadVersion`、`UnsupportedVariant(v)`、`Unsupported(why)`、`Host(why)`、`Replug(error)`（只有將介面卡斷電再通電才能恢復） |
 
 以下輔助函式讓載入程式不必手動解析位元組：
 
@@ -386,7 +388,7 @@ cargo test -p bt-chips
 6. `crates/stack/bt-host/src/lib.rs`：
    - 在 `crates/stack/bt-config/src/lib.rs` 中，加入一個類似 `intel_loader` 的 `HostConfig` 欄位，並在 `HostConfig::new` 中設定預設值。在 `bt-host` 中，把這個欄位加入 `BtHost::launch` 的解構與除錯記錄行。
    - 在 `crates/stack/bt-host/src/chip_setup.rs` 的 `FirmwareLoader` 和 `firmware_loader()` 中加入這個載入程式，並在 `start_firmware_loader`（`app.rs`）中啟動。這樣，播放一般音訊或與 Windows 共用時都會執行載入程式。模擬器的控制器並非真正的晶片，因此不會執行載入程式。
-   - 每次啟動只會執行一個載入程式。如果兩個廠商的旗標都已設定（兩張介面卡都使用 WinUSB），會由前面的分支優先，因此測試時請只讓您的介面卡使用 WinUSB。
+   - 每次啟動只會執行一個載入程式。如果兩個廠商的旗標都已設定（兩張介面卡都使用 WinUSB），會由前面的分支優先，因此測試時請用 `-u` 指定您的介面卡，或只讓您的介面卡使用 WinUSB。
 7. 啟動函式，每個協定堆疊各一個：
    - `crates/stack/bt-host/src/app.rs`：一個類似 `start_mediatek_loader` 的 `start_<vendor>_loader`（在列出載入程式的 `use crate::{...}` 這一行加入 `<vendor>`）。這個函式會把 `firmware_pick::reader(dir, adapter, <vendor>::SOURCE)` 交給載入程式，並呼叫 `start_loader`。
    - `crates/stack/bt-stack-host/src/firmware.rs`：一個 `ChipFirmware` 變體，以及 `Firmware::loader` 中的對應分支。`crates/app/core/src/stack.rs` 中的 `chip_firmware()` 會依新的 `HostConfig` 欄位選擇變體。
@@ -431,7 +433,7 @@ cargo test -p bt-chips
 5. 拔下介面卡（或關機）後再試一次。晶片冷啟動時下載必須成功，韌體已在執行時則不做任何事。
 
 {: .note }
-如果有多張介面卡使用 WinUSB，即使指定了 `-u`，BlueCaster 也會優先使用 Realtek 介面卡並套用其晶片設定。請將 **介面卡 > 藍牙晶片** 設為 **非 Realtek**，或測試時只讓您的介面卡使用 WinUSB。
+如果有多張介面卡使用 WinUSB，BlueCaster 會優先使用 Realtek 介面卡並套用其晶片設定。在命令列中，用 `-u` 指定介面卡後，BlueCaster 只會使用該介面卡。在視窗中，請在您的介面卡的卡片上按 **使用此介面卡**。
 
 接著透過視窗測試：
 

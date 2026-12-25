@@ -14,7 +14,7 @@ with you on when to make the problem public.
 
 A useful report includes:
 
-- the BlueCaster version (Settings → About BlueCaster) and your Windows version
+- the BlueCaster version (shown on the **About** screen) and your Windows version
 - what an attacker can do, and what access they need (for example, a local
   account or a Bluetooth device in range)
 - steps to reproduce, or a proof of concept

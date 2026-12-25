@@ -32,9 +32,9 @@ BlueCaster, **LDAC@96 kHz**, **LHDC V5@192 kHz** ve **aptX Adaptive** gibi Hi-Fi
 | LDAC | 330/660/990 kbps | 44,1--96 kHz | 16/24/32 bit | ~200 ms |
 | aptX Adaptive | 265/427 kbps (96 kHz: 646) | 48/96 kHz | 24 bit | -- |
 | Opus | 256 kbps | 48 kHz | 16 bit | -- |
-| aptX HD | 576 kbps | 44,1/48 kHz | 24 bit | ~150 ms |
+| aptX HD | 529/576 kbps | 44,1/48 kHz | 24 bit | ~150 ms |
 | aptX | 352/384 kbps | 44,1/48 kHz | 16 bit | -- |
-| aptX Low Latency | 352 kbps | 44,1/48 kHz | 16 bit | ~32 ms |
+| aptX Low Latency | 352/384 kbps | 44,1/48 kHz | 16 bit | ~32 ms |
 | AAC | 256 kbps'ye kadar | 44,1/48 kHz | 16 bit | ~150 ms |
 | SBC XQ | ~385/505/552 kbps | 44,1/48 kHz | 16 bit | ~150 ms |
 | SBC | ~345 kbps'ye kadar | 44,1/48 kHz | 16 bit | ~150 ms |
@@ -42,7 +42,7 @@ BlueCaster, **LDAC@96 kHz**, **LHDC V5@192 kHz** ve **aptX Adaptive** gibi Hi-Fi
 | Opus 05 | 256 kbps | 48 kHz | 16 bit | -- |
 | SSC | 192 kbps (96 kHz: 584), ABR ile 88'e kadar (96 kHz: 152) | 44,1/48/96 kHz | 16/24 bit | -- |
 | LC3 (LE Audio) 🧪 | Kanal başına 32--124 kbps | 16/24/32/48 kHz | 16 bit | ~140 ms |
-| LC3 LL (LE Audio GMAP) 🧪 | Kanal başına 64--96 kbps | 32/48 kHz | 16 bit | ~30 ms |
+| LC3 LL (LE Audio GMAP) 🧪 | Kanal başına 64--124 kbps | 32/48 kHz | 16 bit | ~30 ms |
 
 Gecikme değerleri tipik değerlerdir, BlueCaster ile ölçülmemiştir.
 
@@ -88,8 +88,9 @@ Gecikme değerleri tipik değerlerdir, BlueCaster ile ölçülmemiştir.
 
 | Mod | BlueCaster'ın gönderdiği | Kullanım alanı |
 |:-----|:------------|:---------|
-| **Varsayılan cihaz** | Varsayılan kayıttan yürütme cihazındaki tüm sesler | Basit kurulum. Ses, bilgisayarın hoparlörlerinden de çalmaya devam eder |
+| **Windows varsayılanı** | Varsayılan kayıttan yürütme cihazındaki tüm sesler | Basit kurulum. Ses, bilgisayarın hoparlörlerinden de çalmaya devam eder |
 | **Sanal cihaz** | VB-CABLE veya VoiceMeeter gibi bir sanal ses cihazı | Bazı uygulamaları Bluetooth'a gönderip diğerlerini hoparlörlerde tutmak |
+| **Ses cihazı** | Monitörün HDMI sesi gibi tek bir çıkış cihazındaki tüm sesler | Sanal cihaz yerine boşta bir çıkışı kullanmak |
 | **Uygulama** | Tek bir uygulamanın sesi (Windows 11 / Windows 10 2004+) | Tek bir uygulama veya bir ekolayzer uygulamasının çıkışı |
 
 Bkz. [Yakalama modları](usage#capture-modes).
@@ -102,7 +103,8 @@ Bkz. [Yakalama modları](usage#capture-modes).
 - **Kulaklık denetimleri**: eşitlenmiş ses düzeyi, yürüt/duraklat ve parça düğmeleri ([Kulaklık düğmeleri](usage#headphone-buttons))
 - **Cihaz başına ayarlar**: her ses cihazının kendi codec'i ve kaynağı vardır
 - **Bağlantı kalitesi ve Wi-Fi kanallarından kaçınma** ([Bağlantı kalitesi ve AFH](usage#link-quality))
-- Ses cihazının bağlantısı kesilene kadar bekleyen **otomatik güncelleştirmeler** ([Güncelleştirmeler](usage#updates))
+- Her ses cihazı için **ekolayzer** ([Ekolayzer](usage#equalizer))
+- Ses cihazının bağlantısı kesildiğinde yüklenen **uygulama içi güncelleştirmeler** ([Güncelleştirmeler](usage#updates))
 - Hata raporları için **Tanılama**
 - **12 dil**: İngilizce, Japonca, Basitleştirilmiş / Geleneksel Çince, Korece, Almanca, Fransızca, İspanyolca, Ukraynaca, Rusça, Türkçe ve Brezilya Portekizcesi
 - **LE Audio** (deneysel) ([LE Audio](usage#le-audio))
@@ -117,7 +119,7 @@ config:
     rankSpacing: 30
 ---
 flowchart TD
-    s1["Varsayılan cihaz"]
+    s1["Windows varsayılanı veya<br>bir ses cihazı"]
     s2["Sanal cihaz"]
     s3["Uygulama"]
     s1 & s2 & s3 --> app["BlueCaster: sesi yakalar ve<br>kodlar (LDAC, LHDC V5, aptX, ...)"]

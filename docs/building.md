@@ -148,6 +148,9 @@ BlueCaster/
 │   └── ssc-enc/            SSC encoder (Samsung Scalable Codec)
 └── tools/
     ├── a2dp_decode/        bluecaster_decode: checks / decodes the media stream in an HCI capture (.pklg)
+    ├── bluecaster-emu/     Virtual Bluetooth adapters for tests without hardware
+    ├── bluecaster-emu-test/ Test runner that replaces emu/run_test.py step by step
+    ├── bt-virtual-controller/ Virtual Bluetooth controllers, the library behind bluecaster-emu
     ├── emu/                End-to-end test against a virtual Bluetooth sink (Python)
     ├── linux_sink/         bluecaster_sink: measuring A2DP receiver on Linux (Python, Bumble)
     ├── nrf5340-hci/        Firmware that turns an nRF5340 DK into an adapter for Auracast
@@ -200,7 +203,7 @@ The script writes these files to `target/dist`:
 
 `tools/emu` streams every codec from BlueCaster to a virtual Bluetooth sink on the same PC, with no adapter or headphones.
 
-- Runs on Windows, Linux and macOS. The commands below are for Windows. On Linux and macOS, CI runs only SBC cases.
+- Runs on Windows, Linux and macOS. The commands below are for Windows. CI runs only a few SBC and [debug peer](debug-peer) cases on Linux, and only one SBC case on macOS.
 - Needs **CMake** (bundled with Visual Studio) for the decoder tool.
 
 ```bash
@@ -265,6 +268,7 @@ A codec passes when all of these hold:
 | `--max-packet <bytes>` | Passed to BlueCaster (max media packet size, see [Usage](usage)) |
 | `--bluecaster <exe>` | The core to test (default `target/release/bluecaster-core.exe`) |
 | `--decoder <exe>` | The decoder tool (default `<build-dir>/a2dp_decode/<config>/bluecaster_decode.exe`) |
+| `--rust-controller <program>` | Run the cases on the virtual adapters of this `bluecaster-emu` instead of Bumble's (only some cases; `-h` lists them) |
 | `--build-dir <dir>`, `--config <cfg>` | Where the decoder tool was built (default `build`, `Release`) |
 | `--base-port <port>` | First TCP port (default 9101; LE Audio cases use +100); change it to run several tests at once |
 | `--out <dir>` | Output folder (default `tools/emu/out`) |
@@ -295,7 +299,7 @@ Cargo fetches the Rust crates. Their versions are pinned in `Cargo.lock`, and `c
 | Library | Method | Pinned version | License |
 |:--------|:-------|:---------------|:--------|
 | BTstack | git submodule | v1.8.3-39-g9edb5d82e | BTstack License (BSD-3-Clause-style with a non-commercial clause) |
-| Bluedroid SBC codec | encoder ported to Rust; the decoder (tests, tools) from BTstack's copy | as in BTstack | Apache-2.0 |
+| Bluedroid SBC codec | encoder ported to Rust; the decoder and the microphone's mSBC codec from BTstack's copy | as in BTstack | Apache-2.0 |
 | rijndael | bundled in BTstack (`3rd-party/rijndael`) | as in BTstack | Public domain |
 | liblc3 (lc3-google) | bundled in BTstack (`3rd-party/lc3-google`) | as in BTstack | Apache-2.0 |
 | micro-ecc | bundled in BTstack (`3rd-party/micro-ecc`) | as in BTstack | BSD-2-Clause |

@@ -14,6 +14,8 @@ any text (\"huawei-*\"). SUITE/CASE selects from one suite only (\"b2b/*\").
   --list               list the cases by suite and exit
   --bluecaster FILE    the bluecaster-core to test (default: this program's folder, then target/release)
   --controllers FILE   bluecaster-emu, the virtual adapters (default: this program's folder, then target/release)
+  --peer FILE          bluecaster-emu-peer, the debug peer (default: this program's folder, then target/release)
+  --python-peer        the peer cases with the debug peer written in Python
   --decoder FILE       bluecaster_decode (default: build/a2dp_decode, as CMake builds it)
   --python FILE        Python with Bumble, for the devices still written in Python
                        (default: tools/emu/.venv, or the environment in BLUECASTER_EMU_VENV)
@@ -29,6 +31,9 @@ Exit codes: 0 if no case failed, 1 if any case failed, 2 if the run could not st
 pub struct Options {
     pub bluecaster: PathBuf,
     pub controllers: PathBuf,
+    pub peer: PathBuf,
+    /// `tools/emu/debug_peer.py` instead of `peer`
+    pub python_peer: bool,
     pub decoder: PathBuf,
     pub python: PathBuf,
     /// `tools/emu`
@@ -85,6 +90,8 @@ impl Default for Options {
         Options {
             bluecaster: workspace_program(&repository, "bluecaster-core"),
             controllers: workspace_program(&repository, "bluecaster-emu"),
+            peer: workspace_program(&repository, "bluecaster-emu-peer"),
+            python_peer: false,
             decoder: decoder(&repository),
             python: python(&emu),
             out: emu.join("out"),
@@ -114,6 +121,8 @@ pub fn parse(args: impl Iterator<Item = String>) -> Result<Request, String> {
             "--list" => return Ok(Request::List),
             "--bluecaster" => options.bluecaster = path(&value()?)?,
             "--controllers" => options.controllers = path(&value()?)?,
+            "--peer" => options.peer = path(&value()?)?,
+            "--python-peer" => options.python_peer = true,
             "--decoder" => options.decoder = path(&value()?)?,
             "--python" => options.python = path(&value()?)?,
             "--out" => options.out = path(&value()?)?,

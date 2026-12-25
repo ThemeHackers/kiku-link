@@ -81,6 +81,24 @@ python3 tools/emu/pipewire_session.py cargo test -p audio-capture --test pipewir
 
 プログラムは `target/release/bluecaster-core --cli` で起動します。アダプターへのアクセスの設定と、送る音声の選び方は、[セットアップ](setup#linux)で説明しています。
 
+## macOS でのビルド {#macos}
+
+アプリには macOS 14.6 以降が必要です。Xcode のコマンドラインツール（`xcode-select --install`）と Rust をインストールしてからビルドします。
+
+```bash
+export MACOSX_DEPLOYMENT_TARGET=14.6
+cargo build --release -p bluecaster-core-exe -p bluecaster-ui
+```
+
+`BlueCaster.app` を `.dmg` にまとめるには、cargo-about をインストールしてバンドル用スクリプトを実行します。
+
+```bash
+cargo install cargo-about --locked
+sh packaging/macos/build-bundle.sh
+```
+
+`.dmg` は `target/dist` に保存されます。署名と、アプリを初めて開いたときの表示については、`installer/README.md` を参照してください。
+
 ## `--recursive` なしでクローン済みの場合 {#if-you-already-cloned-without---recursive}
 
 ```bash
@@ -118,7 +136,7 @@ BlueCaster/
 │   ├── bluecaster-usb/     USB driver for the Bluetooth adapter
 │   └── bluecaster-audio/   Virtual audio cable
 ├── installer/              Release script, Inno Setup script, updater notes (installer/README.md)
-├── packaging/              Linux: udev rule and scripts for adapter access
+├── packaging/              Linux: udev rule and scripts for adapter access; macOS: app bundle script
 ├── compat/                 MSVC compatibility headers for the AOSP code
 ├── docs/                   Documentation (this site)
 ├── extern/                 Third-party C libraries (git submodules)
@@ -131,6 +149,9 @@ BlueCaster/
 │   └── ssc-enc/            SSC encoder (Samsung Scalable Codec)
 └── tools/
     ├── a2dp_decode/        bluecaster_decode: checks / decodes the media stream in an HCI capture (.pklg)
+    ├── bluecaster-emu/     Virtual Bluetooth adapters for tests without hardware
+    ├── bluecaster-emu-test/ Test runner that replaces emu/run_test.py step by step
+    ├── bt-virtual-controller/ Virtual Bluetooth controllers, the library behind bluecaster-emu
     ├── emu/                End-to-end test against a virtual Bluetooth sink (Python)
     ├── linux_sink/         bluecaster_sink: measuring A2DP receiver on Linux (Python, Bumble)
     ├── nrf5340-hci/        Firmware that turns an nRF5340 DK into an adapter for Auracast
@@ -183,7 +204,7 @@ pwsh installer/build-release.ps1 -Arch x64
 
 `tools/emu` は、BlueCaster からすべてのコーデックを同じ PC 上の仮想 Bluetooth シンクに配信します。アダプターもヘッドホンも不要です。
 
-- Windows、Linux、macOS で動作します。以下のコマンドは Windows 用です。Linux と macOS では、CI が実行するのは SBC のケースだけです。
+- Windows、Linux、macOS で動作します。以下のコマンドは Windows 用です。CI が実行するのは、Linux では SBC と[デバッグピア](../debug-peer)の一部のケース、macOS では SBC のケース 1 つだけです。
 - デコーダーツール用に **CMake**（Visual Studio に同梱）が必要です。
 
 ```bash
@@ -248,6 +269,7 @@ flowchart LR
 | `--max-packet <bytes>` | BlueCaster に渡す値（最大メディアパケットサイズ。[使い方](usage)を参照） |
 | `--bluecaster <exe>` | テストするコア（既定 `target/release/bluecaster-core.exe`） |
 | `--decoder <exe>` | デコーダーツール（既定 `<build-dir>/a2dp_decode/<config>/bluecaster_decode.exe`） |
+| `--rust-controller <program>` | Bumble の代わりに、指定した `bluecaster-emu` の仮想アダプターでケースを実行（一部のケースのみ。一覧は `-h` で表示） |
 | `--build-dir <dir>`、`--config <cfg>` | デコーダーツールをビルドした場所（既定 `build`、`Release`） |
 | `--base-port <port>` | 最初の TCP ポート（既定 9101。LE Audio のケースは +100）。複数のテストを同時に実行するときに変更する |
 | `--out <dir>` | 出力先のフォルダー（既定 `tools/emu/out`） |
@@ -278,7 +300,7 @@ Rust のクレートは Cargo が取得します。バージョンは `Cargo.loc
 | ライブラリ | 取得方法 | 固定バージョン | ライセンス |
 |:--------|:-------|:---------------|:--------|
 | BTstack | git サブモジュール | v1.8.3-39-g9edb5d82e | BTstack License（非商用条項付きの BSD-3-Clause 類似ライセンス） |
-| Bluedroid SBC コーデック | エンコーダーは Rust に移植。デコーダー（テスト、ツール）は BTstack 同梱のもの | BTstack に準拠 | Apache-2.0 |
+| Bluedroid SBC コーデック | エンコーダーは Rust に移植。デコーダーとマイク用の mSBC コーデックは BTstack 同梱のもの | BTstack に準拠 | Apache-2.0 |
 | rijndael | BTstack に同梱（`3rd-party/rijndael`） | BTstack に準拠 | パブリックドメイン |
 | liblc3 (lc3-google) | BTstack に同梱（`3rd-party/lc3-google`） | BTstack に準拠 | Apache-2.0 |
 | micro-ecc | BTstack に同梱（`3rd-party/micro-ecc`） | BTstack に準拠 | BSD-2-Clause |

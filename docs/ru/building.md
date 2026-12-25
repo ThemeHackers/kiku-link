@@ -81,6 +81,24 @@ python3 tools/emu/pipewire_session.py cargo test -p audio-capture --test pipewir
 
 Программа запускается командой `target/release/bluecaster-core --cli`. Как настроить доступ к адаптеру и выбрать звук для передачи, описано в [руководстве по настройке](setup#linux).
 
+## Сборка в macOS {#macos}
+
+Для приложения нужна macOS 14.6 или новее. Установите инструменты командной строки Xcode (`xcode-select --install`) и Rust, затем запустите сборку:
+
+```bash
+export MACOSX_DEPLOYMENT_TARGET=14.6
+cargo build --release -p bluecaster-core-exe -p bluecaster-ui
+```
+
+Чтобы упаковать `BlueCaster.app` в файл `.dmg`, установите cargo-about и запустите скрипт упаковки:
+
+```bash
+cargo install cargo-about --locked
+sh packaging/macos/build-bundle.sh
+```
+
+Файл `.dmg` сохраняется в `target/dist`. О подписи и о том, что пользователи видят при первом запуске приложения, рассказано в `installer/README.md`.
+
 ## Если вы уже клонировали без `--recursive` {#if-you-already-cloned-without---recursive}
 
 ```bash
@@ -118,7 +136,7 @@ BlueCaster/
 │   ├── bluecaster-usb/     USB driver for the Bluetooth adapter
 │   └── bluecaster-audio/   Virtual audio cable
 ├── installer/              Release script, Inno Setup script, updater notes (installer/README.md)
-├── packaging/              Linux: udev rule and scripts for adapter access
+├── packaging/              Linux: udev rule and scripts for adapter access; macOS: app bundle script
 ├── compat/                 MSVC compatibility headers for the AOSP code
 ├── docs/                   Documentation (this site)
 ├── extern/                 Third-party C libraries (git submodules)
@@ -131,6 +149,9 @@ BlueCaster/
 │   └── ssc-enc/            SSC encoder (Samsung Scalable Codec)
 └── tools/
     ├── a2dp_decode/        bluecaster_decode: checks / decodes the media stream in an HCI capture (.pklg)
+    ├── bluecaster-emu/     Virtual Bluetooth adapters for tests without hardware
+    ├── bluecaster-emu-test/ Test runner that replaces emu/run_test.py step by step
+    ├── bt-virtual-controller/ Virtual Bluetooth controllers, the library behind bluecaster-emu
     ├── emu/                End-to-end test against a virtual Bluetooth sink (Python)
     ├── linux_sink/         bluecaster_sink: measuring A2DP receiver on Linux (Python, Bumble)
     ├── nrf5340-hci/        Firmware that turns an nRF5340 DK into an adapter for Auracast
@@ -183,7 +204,7 @@ pwsh installer/build-release.ps1 -Arch x64
 
 `tools/emu` передаёт звук из BlueCaster всеми кодеками на виртуальный приёмник Bluetooth на том же компьютере, без адаптера и наушников.
 
-- Работает в Windows, Linux и macOS. Команды ниже приведены для Windows. В Linux и macOS CI запускает только случаи SBC.
+- Работает в Windows, Linux и macOS. Команды ниже приведены для Windows. В Linux CI запускает только некоторые случаи SBC и [отладочного узла (debug peer)](../debug-peer), а в macOS — только один случай SBC.
 - Для инструмента декодирования нужен **CMake** (входит в Visual Studio).
 
 ```bash
@@ -248,6 +269,7 @@ flowchart LR
 | `--max-packet <bytes>` | Передаётся в BlueCaster (максимальный размер медиапакета, см. [Использование](usage)) |
 | `--bluecaster <exe>` | Проверяемое ядро (по умолчанию `target/release/bluecaster-core.exe`) |
 | `--decoder <exe>` | Инструмент декодирования (по умолчанию `<build-dir>/a2dp_decode/<config>/bluecaster_decode.exe`) |
+| `--rust-controller <program>` | Выполнить случаи на виртуальных адаптерах указанного `bluecaster-emu` вместо адаптеров Bumble (только некоторые случаи; список выводит `-h`) |
 | `--build-dir <dir>`, `--config <cfg>` | Где собран инструмент декодирования (по умолчанию `build`, `Release`) |
 | `--base-port <port>` | Первый порт TCP (по умолчанию 9101; случаи LE Audio используют +100). Измените его, чтобы запускать несколько тестов одновременно |
 | `--out <dir>` | Папка результатов (по умолчанию `tools/emu/out`) |
@@ -278,7 +300,7 @@ flowchart LR
 | Библиотека | Способ | Зафиксированная версия | Лицензия |
 |:--------|:-------|:---------------|:--------|
 | BTstack | подмодуль git | v1.8.3-39-g9edb5d82e | BTstack License (в духе BSD-3-Clause с условием о некоммерческом использовании) |
-| Кодек SBC из Bluedroid | кодировщик перенесён на Rust; декодер (тесты, инструменты) — из копии в BTstack | как в BTstack | Apache-2.0 |
+| Кодек SBC из Bluedroid | кодировщик перенесён на Rust; декодер и кодек mSBC для микрофона — из копии в BTstack | как в BTstack | Apache-2.0 |
 | rijndael | входит в BTstack (`3rd-party/rijndael`) | как в BTstack | Общественное достояние (Public Domain) |
 | liblc3 (lc3-google) | входит в BTstack (`3rd-party/lc3-google`) | как в BTstack | Apache-2.0 |
 | micro-ecc | входит в BTstack (`3rd-party/micro-ecc`) | как в BTstack | BSD-2-Clause |

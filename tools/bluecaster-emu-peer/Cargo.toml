@@ -1,0 +1,16 @@
+[package]
+name = "bluecaster-emu-peer"
+description = "The other side of BlueCaster's keyboard, mouse and file sharing: an emulated device, or the operating system on the shared adapter, run by commands"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+bluecaster-emu-host.workspace = true
+serde_json.workspace = true
+# The checksums of the files sent and received
+sha2 = "0.10"
+
+[lints]
+workspace = true

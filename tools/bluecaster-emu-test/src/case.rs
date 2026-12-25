@@ -7,6 +7,7 @@
 
 use std::time::Duration;
 
+use crate::hid::HidCase;
 use crate::pairing::Look;
 use crate::peer::cases::PeerCase;
 use crate::tone::EqPoint;
@@ -30,7 +31,8 @@ pub struct LogCheck {
 
 #[derive(Debug, Clone)]
 pub enum Counterpart {
-    /// `bluecaster-emu` with an adapter for each address
+    /// `bluecaster-emu` with an adapter for each address (and its options
+    /// behind it)
     Controllers(&'static [&'static str]),
     /// `tools/emu/emu_sink.py`: emulated headphones, with their own adapter
     /// and the one for BlueCaster. Log `sink.log`, capture `sink.pklg`
@@ -140,6 +142,8 @@ pub enum Steps {
     Plan(Box<Plan>),
     /// Driven by commands to a debug peer (`crate::peer::cases`)
     Peer(PeerCase),
+    /// A keyboard and mouse against BlueCaster's own support for them
+    Hid(HidCase),
 }
 
 #[derive(Debug, Clone)]

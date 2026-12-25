@@ -27,7 +27,7 @@ use super::{
     },
     iokit_c::{
         kIOCFPlugInInterfaceID, kIOUSBFindInterfaceDontCare, kIOUsbDeviceUserClientTypeID,
-        IOCFPlugInInterface, IOCreatePlugInInterfaceForService, IOUSBConfigurationDescriptor,
+        AbsoluteTime, IOCFPlugInInterface, IOCreatePlugInInterfaceForService, IOUSBConfigurationDescriptor,
         IOUSBFindInterfaceRequest,
     },
 };
@@ -316,6 +316,54 @@ impl IoKitInterface {
             }
             None
         }
+    }
+
+    /// BlueCaster patch (see SOURCE.txt): the room of a pipe's packets as
+    /// IOKit has it. 0: the bus has no bandwidth left for an isochronous one.
+    pub(crate) fn pipe_max_packet_size(&self, pipe_ref: u8) -> Result<u16, IOReturn> {
+        let (mut direction, mut number, mut transfer_type, mut interval) = (0u8, 0u8, 0u8, 0u8);
+        let mut max_packet_size: u16 = 0;
+        unsafe {
+            check_iokit_return(call_iokit_function!(
+                self.raw,
+                GetPipeProperties(
+                    pipe_ref,
+                    &mut direction,
+                    &mut number,
+                    &mut transfer_type,
+                    &mut max_packet_size,
+                    &mut interval
+                )
+            ))?;
+        }
+        Ok(max_packet_size)
+    }
+
+    /// BlueCaster patch: microseconds in an entry of an isochronous frame
+    /// list, 1000 at full speed and 125 at high speed
+    pub(crate) fn frame_list_time(&self) -> Result<u32, IOReturn> {
+        let mut microseconds = 0;
+        unsafe {
+            check_iokit_return(call_iokit_function!(
+                self.raw,
+                GetFrameListTime(&mut microseconds)
+            ))?;
+        }
+        Ok(microseconds)
+    }
+
+    /// BlueCaster patch: the number of the current bus frame (1 ms, at every
+    /// speed)
+    pub(crate) fn bus_frame(&self) -> Result<u64, IOReturn> {
+        let mut frame = 0;
+        let mut at_time = AbsoluteTime { lo: 0, hi: 0 };
+        unsafe {
+            check_iokit_return(call_iokit_function!(
+                self.raw,
+                GetBusFrameNumber(&mut frame, &mut at_time)
+            ))?;
+        }
+        Ok(frame)
     }
 
     pub(crate) fn set_alternate_interface(&self, alt_setting: u8) -> Result<(), IOReturn> {

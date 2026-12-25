@@ -78,7 +78,7 @@ Otomatik seçim kapalıyken o cihazın codec'ini seçmek için bir karta tıklay
 
 - Codec'leri kendi sıranıza koymak için cihazın kartlarını sürükleyin. Otomatik seçim kapalıyken bir kartta Alt tuşuyla birlikte bir ok tuşuna da basabilirsiniz.
 - BlueCaster desteklenen ilk kartı otomatik seçim için, henüz codec seçilmemiş bir cihaz için ve cihazın desteklemediği seçili bir codec'in yerine kullanır.
-- BlueCaster FastStream'i, kartı nerede olursa olsun yalnızca siz seçtiğinizde kullanır.
+- BlueCaster FastStream ve SSC'yi, kartları nerede olursa olsun yalnızca siz seçtiğinizde kullanır.
 
 #### Codec ayarları {#codec-settings}
 
@@ -86,7 +86,7 @@ Karttaki **...** o codec'in ayarlarını açar. Otomatik seçim bu ayarları hi�
 
 - Kullanılan codec'in bir ayarını değiştirdiğinizde cihaz yeniden bağlanır. Yalnızca **Bitpool** yeniden bağlanmadan değişir.
 - Her codec kendi ayarlarını saklar. aptX Adaptive ve aptX Adaptive LL de ayarlarını ayrı saklar.
-- Ayarlar yalnızca codec'in desteklediği ve cihazın listelediği seçenekleri sunar. Tüm seçenekleri *(desteklenmiyor)* işaretiyle görmek için **Yalnızca *cihaz adı* cihazının desteklediği seçenekleri göster** anahtarını kapatın. Cihaz bu ek seçenekleri reddedebilir. Anahtarı yeniden açtığınızda cihazın listelemediği her şey Otomatik'e döner.
+- Ayarlar yalnızca codec'in desteklediği ve cihazın listelediği seçenekleri sunar. Tüm seçenekleri *(desteklenmiyor)* işaretiyle görmek için **Yalnızca desteklenen seçenekleri göster** anahtarını kapatın. Cihaz bu ek seçenekleri reddedebilir. Anahtarı yeniden açtığınızda cihazın listelemediği her şey Otomatik'e döner.
   - Anahtar kapalıyken SBC ve SBC XQ için bitpool 53 yerine 250'ye kadar çıkar. Böylece cihazın yüksek bit hızlarıyla nasıl başa çıktığını test edebilirsiniz. Bir SBC çerçevesi medya paketine sığmazsa BlueCaster, çerçeve sığana kadar bitpool'u düşürür. Bitpool'u 53'ün üzerine çıkarmak cihazın yeniden bağlanmasına neden olabilir.
 
 | Ayar | Codec'ler | Seçenekler |
@@ -95,11 +95,12 @@ Karttaki **...** o codec'in ayarlarını açar. Otomatik seçim bu ayarları hi�
 | | LHDC V5 | **Yüksek** / **Orta-yüksek** / **Orta** / **Düşük** (1000 / 900 / 500 / 400 kbps). ABR açıkken devre dışıdır: ABR 400 kbps veya altında kalır |
 | | aptX Adaptive | **Yüksek**. **aptX Adaptive LL** 265 kbps, 48 kHz'dir ve ABR içermez (bkz. [aptX Adaptive](#aptx-adaptive)) |
 | | AAC, Opus, SBC, SBC XQ | Yalnızca **Yüksek**: Cihazın kabul ettiği en yüksek bit hızı. ABR veya VBR bu hızı yine de değiştirir |
+| | SSC | Yalnızca **Yüksek**: 192 kbps, 96 kHz'te 584 kbps (bkz. [SSC](advanced#ssc)) |
 | | aptX, aptX HD, aptX LL, FastStream | Codec tarafından sabitlenir |
-| **ABR** | LDAC, LHDC V5, aptX Adaptive, SBC, SBC XQ | Bağlantı zayıfken bit hızını düşürür (bkz. [ABR](#abr)). AAC'de bunun yerine **VBR** vardır |
+| **ABR** | LDAC, LHDC V5, aptX Adaptive, SBC, SBC XQ, SSC | Bağlantı zayıfken bit hızını düşürür (bkz. [ABR](#abr)). AAC'de bunun yerine **VBR** vardır |
 | **Düşük gecikme** | LHDC V5, listeleyen cihazlarda | Aşağıya bakın |
 | **Örnekleme hızı** | Tümü | Yalnızca cihazın listelediği hızlar. Otomatik: 48 kHz, yoksa listelenen başka bir hız (öncelikle 44,1 kHz). Otomatik hiçbir zaman 96 kHz seçmez: 96 kHz duyulabilir bir kazanç sağlamadan gecikme ekler (Windows sesi 48 kHz'de karıştırır) |
-| **Bit derinliği** | LDAC, LHDC V5 | Cihazın listelediğine göre 16 veya 24 bit. Otomatik: 24 bit |
+| **Bit derinliği** | LDAC, LHDC V5, SSC | Cihazın listelediğine göre 16 veya 24 bit. Otomatik: 24 bit |
 | | aptX HD, aptX Adaptive | 24 bit |
 | | Diğerleri | 16 bit |
 | **Bitpool** | SBC, SBC XQ | İki tutamaçlı bir kaydırıcı: En yüksek değer kullanılan bitpool'dur, en düşük değer ABR'nin inebileceği sınırdır. **Otomatik** ikisini de sıfırlar. SBC XQ, 44,1 kHz'de 47'ye, 48 kHz'de 43'e kadar çıkar |
@@ -132,7 +133,7 @@ Bir LE Audio cihazının mikrofonu açıkken **Mikrofon** kartı (LC3, mono) gö
 #### Cihaz ekleme {#adding-a-device}
 
 1. Kulaklığı eşleştirme moduna alın.
-2. **Ses cihazı ekle** bölümünde **Cihazları tara**'ya tıklayın. BlueCaster 30 saniye boyunca yakındaki cihazları arar.
+2. **Ses cihazları** ekranında **Cihaz ekle**'ye, ardından **Cihazları tara**'ya tıklayın. BlueCaster 30 saniye boyunca yakındaki cihazları arar.
 3. Cihazın yanındaki **Ekle**'ye tıklayın. BlueCaster cihazı kaydeder ve bağlar.
 
 - Tarama cihazı bulamazsa cihazın adresini **Elle:** alanına girip **Ekle**'ye tıklayın.
@@ -265,8 +266,9 @@ Geliştirici modunda **Tüm ses cihazları** bölümünde bir de **Geliştirici*
 
 | Sekme veya araç | Gösterdiği bilgiler |
 |:----------------|:--------------------|
-| **Bağlantı kalitesi** | Akış sırasında: bit hızı, kayıplar, gönderim kuyruğu, bildirilen gecikme, radyo süresi, sinyal ve AFH kanalları (bkz. [Bağlantı kalitesi ve AFH](#link-quality)). Kulaklık setinin mikrofonu açıkken arama bağlantısı ve bir **Mikrofon** kartı da gösterilir |
-| **Radyo** | Bağlantının 79 Bluetooth kanalından hangilerini kullandığı, Wi-Fi kanalları ve daha temiz bir bağlantı için ipuçları (bkz. [Radyo sekmesi](advanced#radio-tab)) |
+| **Akış** | Akış sırasında: bit hızı, kayıplar, gönderim kuyruğu ve bildirilen gecikme (bkz. [Bağlantı kalitesi ve AFH](#link-quality)). Kulaklık setinin mikrofonu açıkken arama bağlantısı ve bir **Mikrofon** kartı da gösterilir |
+| **Radyo** | Akış sırasında sinyal, radyo süresi ve AFH kanalları. Ayrıca bağlantının 79 Bluetooth kanalından hangilerini kullandığı, Wi-Fi kanalları ve daha temiz bir bağlantı için ipuçları (bkz. [Radyo sekmesi](advanced#radio-tab)) |
+| **Ses yakalama** | Akış sırasında: **Çıkış kaynağı**, biçimi ve bilgisayar yetişemediği için atılan ses |
 | **Codec ayrıntıları** | Geliştirici modunda, akış sırasında: medya yükü ve codec çerçeveleri, ayrıca cihazın listeledikleri ile kullanılanlar yan yana |
 | **Mikrofon** | Klasik bir cihazın kulaklık seti mikrofonunu test eder: **Kayıt yap** en fazla 10 saniye kaydeder, **Çal** kaydı kulaklıkta çalar. Henüz LE Audio için kullanılamaz |
 | **Bağlantı akışı** | Son bağlantı denemesinin on bir aşaması; her aşama Tamam, Uyarı veya Başarısız olarak işaretlenir |
@@ -333,7 +335,7 @@ BlueCaster'ın kullanamadığı bir bağdaştırıcı (bazı MediaTek, Qualcomm 
 
 | Sekme | Ayarlar |
 |:------|:--------|
-| Genel | Görünüm: Dil, tema (Sistem / Açık / Koyu)<br>Başlangıç: **Windows ile başlat** ve **Bildirim alanında başlat** (bkz. [Windows ile başlatma](#autostart)), **Bildirim alanına küçült** ve **Bildirim alanı penceresini açan yer** (bkz. [Bildirim alanı ve pencere](#tray))<br>Bildirimler: **Bir cihaz bağlandığında bildir** (varsayılan olarak açık); **Pil azaldığında bildir**: **%20 altında** (varsayılan), **%10 altında**, **%5 altında** veya **Hiçbir zaman**, her bağlantıda bir kez |
+| Genel | Görünüm: Dil, tema (Sistem / Açık / Koyu), cihaz sırası (Ada göre / Eklenme tarihine göre)<br>Başlangıç: **Windows ile başlat** ve **Bildirim alanında başlat** (bkz. [Windows ile başlatma](#autostart)), **Bildirim alanına küçült** ve **Bildirim alanı penceresini açan yer** (bkz. [Bildirim alanı ve pencere](#tray))<br>Bildirimler: **Bir cihaz bağlandığında bildir** (varsayılan olarak açık); **Pil azaldığında bildir**: **%20 altında** (varsayılan), **%10 altında**, **%5 altında** veya **Hiçbir zaman**, her bağlantıda bir kez |
 | Kısayollar | **Bağlan veya bağlantıyı kes**, **Sonraki cihaza geç**, **Mikrofonu sessize al veya sesini aç** ve **Ses gecikmesini sıfırla** (bkz. [Artan gecikme](#growing-delay)) için kısayollar. |
 | Güncelleştirmeler | **Güncelleştirmeleri denetle**, **Başlangıçta güncelleştirmeleri denetle**, **Güncelleştirme denetimine ön sürümleri dahil et**, **Şimdi güncelleştir** (bkz. [Güncelleştirmeler](#updates)) |
 | Gelişmiş | **Geliştirici modu** (bkz. [Gelişmiş özellikler ve geliştirici modu](advanced#developer-mode)), **Ayarlar klasörünü aç**, **Kurulumu başlat**, **Yedekle**, **Geri yükle**, **Tüm ayarları sıfırla** |
@@ -459,9 +461,10 @@ ABR, Bluetooth bağlantısı kararsız olduğunda bit hızını düşürür ve k
 | LDAC | Kalite modları arasında geçiş yapar |
 | LHDC V5 | 160 ile 400 kbps arasında kalır. Bağlantı zorlanır zorlanmaz en alt kademeye iner, ardından her 5 s'de bir kademe yükselir |
 | aptX Adaptive | Yüksek modu içindeki düzeyleri arasında kademeli geçiş yapar (bkz. [aptX Adaptive](#aptx-adaptive)) |
+| SSC | Bit hızını 192'den 128'e, ardından 88 kbps'ye düşürür (96 kHz'te 584'ten 291'e, ardından 152 kbps'ye) |
 | SBC, SBC XQ | Bitpool'u 2 düşürür ve her saniye 1 yükseltir |
 
-SBC, SBC XQ, LHDC V5 ve aptX Adaptive ile bir kademe aşağıda sorunsuz çalışan bir cihaz o kademede kalır. ABR, geri çekilmek zorunda kaldığı kademeyi 10 s sonra, ardından her seferinde iki kat daha uzun aralıklarla, en fazla 2 dakikaya kadar yeniden dener.
+SBC, SBC XQ, LHDC V5, aptX Adaptive ve SSC ile bir kademe aşağıda sorunsuz çalışan bir cihaz o kademede kalır. ABR, geri çekilmek zorunda kaldığı kademeyi 10 s sonra, ardından her seferinde iki kat daha uzun aralıklarla, en fazla 2 dakikaya kadar yeniden dener.
 
 ### Cihaz bulma
 
@@ -635,10 +638,11 @@ Bluetooth kulaklığı Windows'ta bir çıkış cihazı olarak listelemek için 
 | LDAC (ABR) | Kalite + kararlılık | Bit hızı bağlantıya göre değişir |
 | aptX Adaptive | Qualcomm tabanlı cihazlarda düşük gecikme moduyla yüksek kalite | Bit hızı bağlantıya göre değişir |
 | Opus | Verimli, 256 kbps'de iyi kalite | Az sayıda alıcı (Android'in A2DP Opus'u, PipeWire) |
-| aptX HD | Yüksek kalite, daha geniş cihaz desteği | Sabit 576 kbps |
+| aptX HD | Yüksek kalite, daha geniş cihaz desteği | Sabit 529/576 kbps |
 | aptX | En geniş aptX cihaz desteği | 16 bit, 352/384 kbps |
 | aptX LL | Oyun, video (düşük gecikme) | Daha düşük ses kalitesi (16 bit) |
 | AAC | Apple cihazları, iyi verimlilik | Orta düzey kalite |
+| SSC | Samsung Galaxy Buds | Otomatik seçim bu codec'i hiçbir zaman seçmez |
 | SBC XQ | SBC'si izin veren her cihazda SBC'den çok daha iyi | Dual channel ve bitpool ≥ 29 gerekir; ~385-552 kbps |
 | SBC | En yüksek uyumluluk | En düşük ses kalitesi |
 
@@ -652,9 +656,9 @@ BlueCaster üç aptX codec'ini [libopenaptx](https://github.com/pali/libopenaptx
 | Codec | Vendor ID / Codec ID | RTP üst bilgisi | Durum |
 |:------|:---------------------|:----------------|:------|
 | aptX Adaptive | 0x000000D7 / 0x00AD | Evet | Destekleniyor (265-646 kbps, 48 / 96 kHz, 24 bit) |
-| aptX HD | 0x000000D7 / 0x0024 | Evet | Destekleniyor (576 kbps, 24 bit giriş) |
+| aptX HD | 0x000000D7 / 0x0024 | Evet | Destekleniyor (529/576 kbps, 24 bit giriş) |
 | aptX | 0x0000004F / 0x0001 | Hayır | Destekleniyor (44,1/48 kHz'de 352/384 kbps) |
-| aptX Low Latency | 0x0000000A veya 0x000000D7 / 0x0002 | Hayır | Destekleniyor (352 kbps) |
+| aptX Low Latency | 0x0000000A veya 0x000000D7 / 0x0002 | Hayır | Destekleniyor (352/384 kbps) |
 
 ### aptX Adaptive {#aptx-adaptive}
 
@@ -738,7 +742,7 @@ Ayarlar klasöründeki günlük dosyaları maskelenmez. Bir günlük dosyasını
 
 ## Bağlantı kalitesi ve AFH {#link-quality}
 
-**Tanılama > Bağlantı kalitesi**, BlueCaster'ın akış sırasında gönderdiklerini gösterir. Giriş ekranı ve bildirim alanı penceresi bu bilgileri İyi, Orta veya Zayıf olarak ya da bağlantı iyi olduğu hâlde bilgisayar sesi düşürdüyse Bilgisayar meşgul olarak özetler.
+**Tanılama > Akış**, BlueCaster'ın akış sırasında gönderdiklerini gösterir. Sinyal ve AFH **Radyo** sekmesinde, bilgisayarın attığı ses ise **Ses yakalama** sekmesindedir. Giriş ekranı ve bildirim alanı penceresi bu bilgileri İyi, Orta veya Zayıf olarak ya da bağlantı iyi olduğu hâlde bilgisayar sesi düşürdüyse Bilgisayar meşgul olarak özetler.
 
 | Değer | Anlamı |
 |:------|:-------|
@@ -777,7 +781,7 @@ Duyduğunuz ses, birkaç gecikmenin toplamı kadar bilgisayarın gerisinde kalı
 
 ### Bildirilen gecikme ve dudak senkronizasyonu {#lip-sync}
 
-- **Tanılama > Bağlantı kalitesi**, cihazın bildirdiği gecikmeyi **Cihaz gecikmesi (bildirilen)** olarak gösterir. Delay Reporting desteği olmayan bir cihazda kısa çizgi gösterilir.
+- **Tanılama > Akış**, cihazın bildirdiği gecikmeyi **Cihaz gecikmesi (bildirilen)** olarak gösterir. Delay Reporting desteği olmayan bir cihazda kısa çizgi gösterilir.
 - Android ve Windows'un kendi Bluetooth'u videoyu bu süre kadar geciktirir. BlueCaster ile uygulamalar, kulaklığın gecikmesini bilmeyen bir kabloya veya başka bir çıkış cihazına çalar. Bu nedenle video oynatıcı görüntüyü sesten önce gösterir.
 - Video oynatıcıda ses gecikmesini veya ses kaydırmasını bildirilen gecikmeye ayarlayın ya da dudak senkronizasyonu doğru olana kadar farklı değerler deneyin.
 - Oyunlarda bu yöntem işe yaramaz. Daha düşük bir bit hızı, bazı cihazların daha az arabelleğe almasını sağlar: LDAC Orta veya Düşük, aptX Adaptive LL, aptX LL.
@@ -859,9 +863,7 @@ Kesilen veya takılan ses, başarısız olan bağlantı ya da beklenenden düş�
 
 - "Yönetici istemi reddedildi": Düğmeye yeniden tıklayın ve isteme izin verin.
 - "Sürücü değiştirilemedi": Ayrıntılar için **Tanılama > Günlük**'e bakın.
-- "Bağdaştırıcı önceki sürücüsüne dönmedi": Bağdaştırıcı Zadig ile kurulduysa Windows Zadig'in sürücüsünü yeniden seçebilir.
-  1. Aygıt Yöneticisi'nde bağdaştırıcıyı "Bu aygıtın sürücüsünü kaldırmayı dene" seçeneğiyle kaldırın.
-  2. Bağdaştırıcıyı çıkarıp yeniden takın.
+- "Bu bağdaştırıcıyı Windows'a geri vermek için diğer programın sürücü paketini kaldırın": Bağdaştırıcı Zadig ile kurulmuştur ve Windows yeniden Zadig'in sürücüsünü seçmiştir. **Bağdaştırıcılar** ekranında, bağdaştırıcının kartındaki **Sürücü paketini kaldır**'a tıklayın.
 - "Sürücü geri yüklendi, ancak Windows aynı anda yalnızca bir Bluetooth bağdaştırıcısı kullanabilir": Windows'ta başka bir Bluetooth bağdaştırıcısı kullanımda. Bunun yerine bu bağdaştırıcıyı kullanmak için:
   1. Diğer bağdaştırıcıyı Aygıt Yöneticisi'nde devre dışı bırakın.
   2. Bu bağdaştırıcıyı çıkarıp yeniden takın.

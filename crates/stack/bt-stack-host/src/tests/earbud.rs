@@ -50,7 +50,22 @@ impl World {
         match opcode {
             0x2002 => self.complete(opcode, &[0, 251, 0, 4]),
             0x2003 => self.complete(opcode, &[0, 1, 0, 0, 0, 0, 0, 0, 0]),
-            0x2060 => self.complete(opcode, &[0, 251, 0, 4, 0x78, 0, 6]),
+            0x2060 => {
+                let iso = if self.how.iso_packets == 0 { 6 } else { self.how.iso_packets };
+                self.complete(opcode, &[0, 251, 0, 4, 0x78, 0, iso]);
+            }
+            // Create BIG: up at once, its streams from 0x70 on
+            0x2068 => {
+                self.status(opcode);
+                let (big, streams) = (params[0], params[2]);
+                let handles: Vec<u8> = (0..streams).flat_map(|i| [0x70 + i, 0]).collect();
+                self.le(&[&[0x1B, 0, big], &[0; 6], &[2, 1, 1, 1, 1, 60, 0, 8, 0, streams], &handles]);
+            }
+            // Terminate BIG
+            0x206A => {
+                self.status(opcode);
+                self.le(&[&[0x1C, params[0], status::LOCAL_HOST_TERMINATED]]);
+            }
             // Scan Enable: ASCS and a name, RSSI -60
             0x200C => {
                 self.complete(opcode, &[0]);

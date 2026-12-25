@@ -385,7 +385,7 @@ flowchart TD
 - Verworfen wird nur Audio: Steuernachrichten, AVRCP und Anrufe kommen immer an. Ein Adapter, der verspätete Pakete nicht verwerfen kann, behält jedes Paket.
 - Die Umgebungsvariable `BLUECASTER_MEDIA_FLUSH_MS` legt für den Adapter ein anderes Limit fest, bis 1279 ms. `0` schaltet das Verwerfen aus, und das Limit der Sendewarteschlange liegt wieder bei 350 ms (100 ms bei LHDC V5 mit niedriger Latenz).
 - Der Stream startet höchstens einmal alle 30 s automatisch neu. `BLUECASTER_RESYNC_LOSS_PCT` legt eine andere Schwelle fest, `0` schaltet den Neustart aus.
-- **Verworfene Pakete** unter **Diagnose > Verbindungsqualität** enthält auch die Pakete, die der Adapter verworfen hat.
+- **Verworfene Pakete** unter **Diagnose > Stream** enthält auch die Pakete, die der Adapter verworfen hat.
 
 ## Den Medienstream prüfen (bluecaster_decode) {#verify-stream}
 
@@ -760,13 +760,14 @@ Wer diese Schlüssel hat, kann sich als das Gerät ausgeben. Geben Sie sie nicht
 | **BlueCaster** (Fenster, Infobereich) | ✅ (noch nicht auf echter Hardware ausprobiert) | ✅ | ❌ |
 | `bluecaster-core --cli` (Befehlszeile) | ✅ (noch nicht auf echter Hardware ausprobiert) | ✅ | Experimentell, noch keine Veröffentlichung (siehe [Linux](setup#linux)) |
 | [Aus dem Quellcode bauen](building) | ✅ (Rust, Visual Studio 2022+) | ✅ (Rust, Visual Studio 2022+) | Nur Befehlszeile (siehe [Unter Linux bauen](building#linux)) |
-| `bluecaster_decode` (Stream-Prüfer) | ✅ | ✅ | ❌ |
-| End-to-End-Test `tools/emu/run_test.py` | ✅ | ✅ | ❌ |
+| `bluecaster_decode` (Stream-Prüfer) | ✅ | ✅ | ✅ |
+| End-to-End-Test `tools/emu/run_test.py` | ✅ | ✅ | ✅ (einige Testfälle erfordern Windows) |
 | Virtueller Adapter `tools/emu/emu_vhci.py` | ❌ | ❌ | ✅ |
 | [Messender Empfänger](#receiver) `tools/linux_sink` | ❌ | ❌ | ✅ |
 
 - Die Linux-Werkzeuge erfordern Python 3.11 oder neuer (geprüft unter Ubuntu 26.04).
 - `setup.sh` ist für Ubuntu / Debian gedacht. Unter anderen Distributionen müssen Sie die Pakete von Hand installieren.
+- Für macOS gibt es noch keine Veröffentlichung. Sie können die App aus dem Quellcode bauen (siehe [Bauen](building#macos)).
 
 ## Adapterdetails {#adapter-details}
 

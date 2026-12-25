@@ -59,8 +59,9 @@ The [developer note](chip-bringup-dev) covers the design behind this and what is
 ## Step 1: Give the adapter to BlueCaster
 
 1. **Settings > Advanced > Developer mode**: on
-2. **Adapters**: on the adapter's card, click **Replace with WinUSB driver** (Windows asks for administrator permission). For a chip BlueCaster cannot use yet, this button is only enabled in developer mode.
-3. If the card says **Replug or restart Windows**, do that.
+2. **Tools > Choose tools > Chip tools and unsupported adapters**: on
+3. **Adapters**: on the adapter's card, click **Replace with WinUSB driver** (Windows asks for administrator permission). For a chip BlueCaster cannot use yet, this button is only enabled while **Chip tools and unsupported adapters** is on.
+4. If the card says **Replug or restart Windows**, do that.
 
 {: .warning }
 While the adapter uses WinUSB, Windows' own Bluetooth cannot use the adapter. On a laptop whose only Bluetooth is that chip, keyboards, mice and headsets connected through Windows stop working. To get them back, click **Restore original driver** on the same card.
@@ -106,7 +107,7 @@ After **Read chip info**, the adapter's card shows what was read and a **Report 
 1. Click **Report on GitHub**. A new issue opens with these already filled in: the version, the adapter, the summary, your Windows build and the report itself.
 2. Add where the adapter came from. For a laptop's built-in adapter, add the laptop model.
 
-If the report is too long for the issue, the **Probe report** field stays empty and Explorer shows the file instead. Drag the file into that field; GitHub won't create the issue without it.
+If the report is too long for the issue, the **Probe report** field stays empty. BlueCaster copies the report to the clipboard, and Explorer shows the file. Paste the report into that field, or drag the file there. GitHub won't create the issue without it.
 
 - A report contains the adapter's Bluetooth address and name. A report contains nothing about your headphones.
 - A **diagnostic bundle** (Diagnostics screen) with HCI captures included also contains the probe reports, under `probe/`.
@@ -244,6 +245,7 @@ Everything is in `crates/transport/bt-chips/src/bringup.rs`.
 | `on_control(result)` | With the result of the last `UsbControl`: the bytes read, or why it failed |
 | `on_timeout()` | When the timer of the last `Timer` fires |
 | `missing_file_hint(file)` | For the log when the loader ended with `MissingFile`: what to put where ("x.bin from linux-firmware (mediatek/)") |
+| `missing_files(file)` | For the error in the window when a file is missing: the names of all files that belong together |
 | `step()`, `progress()` | After each batch of actions: the step's name ("download") and how far along it is (commands sent out of the total), for the Adapters screen while the adapter starts |
 
 After `Done` the app drops the loader: a late answer never reaches it.
@@ -256,7 +258,7 @@ After `Done` the app drops the loader: a late answer never reaches it.
 | `Bootloader(on)` | For a chip whose loader answers on the bulk IN pipe, or must not get an HCI Reset (some hang on one); see the patterns. A ROM chip that answers HCI normally does not need it |
 | `Timer(ms)` | Starts or restarts the loader's single timer |
 | `Done(Ok(outcome))` | Finished: HCI init follows. `AlreadyRunning`, `Loaded { firmware, detail }`, `Rom` (`Probed` is the probe's own) |
-| `Done(Err(error))` | The adapter cannot be used: `MissingFile(name)`, `BadFile { file, why }`, `Command { opcode, status }`, `Timeout(step)`, `Rejected(code)`, `BadVersion`, `UnsupportedVariant(v)`, `Unsupported(why)`, `Host(why)` |
+| `Done(Err(error))` | The adapter cannot be used: `MissingFile(name)`, `BadFile { file, why }`, `Command { opcode, status }`, `Timeout(step)`, `Rejected(code)`, `BadVersion`, `UnsupportedVariant(v)`, `Unsupported(why)`, `Host(why)`, `Replug(error)` (only a power cycle helps) |
 
 Helpers, so a loader does not parse bytes by hand:
 
@@ -385,7 +387,7 @@ Do this as Intel does (search for `intel_loader`):
 6. `crates/stack/bt-host/src/lib.rs`:
    - Add a `HostConfig` field like `intel_loader` in `crates/stack/bt-config/src/lib.rs`, with its default in `HostConfig::new`. In `bt-host`, add the field to the destructuring in `BtHost::launch` and to the debug line.
    - Add the loader to `FirmwareLoader` and `firmware_loader()` in `crates/stack/bt-host/src/chip_setup.rs`, and start it in `start_firmware_loader` (`app.rs`). It then runs for ordinary audio and for Share with Windows, but never on the emulator's controller, which is not a real chip.
-   - Only one loader runs per start. When two vendors' flags are set (both adapters on WinUSB), the first branch wins, so test with only your adapter on WinUSB.
+   - Only one loader runs per start. When two vendors' flags are set (both adapters on WinUSB), the first branch wins, so name your adapter with `-u` or test with only your adapter on WinUSB.
 7. The start function, one for each stack:
    - `crates/stack/bt-host/src/app.rs`: a `start_<vendor>_loader` like `start_mediatek_loader` (add `<vendor>` to the `use crate::{...}` line that lists the loaders). It gives the loader `firmware_pick::reader(dir, adapter, <vendor>::SOURCE)` and calls `start_loader`.
    - `crates/stack/bt-stack-host/src/firmware.rs`: a `ChipFirmware` variant and its arm in `Firmware::loader`. `chip_firmware()` in `crates/app/core/src/stack.rs` picks the variant from the new `HostConfig` field.
@@ -430,7 +432,7 @@ Do this as Intel does (search for `intel_loader`):
 5. Unplug the adapter (or shut down) and try again. The download must work on a cold chip and do nothing when the firmware is already running.
 
 {: .note }
-With several adapters on WinUSB, BlueCaster prefers a Realtek one and applies its chip setup, even with `-u`. Set **Adapters > Bluetooth Chip** to **Not Realtek**, or test with only your adapter on WinUSB.
+With several adapters on WinUSB, BlueCaster prefers a Realtek one and applies its chip setup. On the command line, `-u` limits BlueCaster to the adapter you name. In the window, click **Use this adapter** on your adapter's card.
 
 Then test with the window:
 

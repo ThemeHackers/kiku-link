@@ -385,7 +385,7 @@ flowchart TD
 - 破棄するのは音声だけで、制御メッセージ、AVRCP、通話は必ず届きます。遅れたパケットを破棄できないアダプターは、すべてのパケットを保持します。
 - 環境変数 `BLUECASTER_MEDIA_FLUSH_MS` で、アダプターの上限を 1279 ms まで変更できます。`0` にすると破棄しなくなり、送信キューの上限は 350 ms（LHDC V5 の低遅延では 100 ms）に戻ります。
 - ストリームの自動再起動は 30 秒に 1 回までです。`BLUECASTER_RESYNC_LOSS_PCT` で別のしきい値を設定でき、`0` にすると再起動しません。
-- **診断 > 通信品質** の **破棄したパケット** には、アダプターが破棄したパケットも含まれます。
+- **診断 > ストリーム** の **破棄したパケット** には、アダプターが破棄したパケットも含まれます。
 
 ## 送信ストリームの検証（bluecaster_decode） {#verify-stream}
 
@@ -760,13 +760,14 @@ LE のキーの入手元:
 | **BlueCaster**（ウィンドウ、トレイ） | ✅（実機では未確認） | ✅ | ❌ |
 | `bluecaster-core --cli`（コマンドライン） | ✅（実機では未確認） | ✅ | 実験的、未リリース（[Linux](setup#linux)を参照） |
 | [ソースからのビルド](building) | ✅（Rust、Visual Studio 2022 以降） | ✅（Rust、Visual Studio 2022 以降） | コマンドラインのみ（[Linux でのビルド](building#linux)を参照） |
-| `bluecaster_decode`（ストリーム検査ツール） | ✅ | ✅ | ❌ |
-| エンドツーエンドテスト `tools/emu/run_test.py` | ✅ | ✅ | ❌ |
+| `bluecaster_decode`（ストリーム検査ツール） | ✅ | ✅ | ✅ |
+| エンドツーエンドテスト `tools/emu/run_test.py` | ✅ | ✅ | ✅（一部のテストは Windows が必要） |
 | 仮想アダプター `tools/emu/emu_vhci.py` | ❌ | ❌ | ✅ |
 | [測定用受信機](#receiver) `tools/linux_sink` | ❌ | ❌ | ✅ |
 
 - Linux 側のツールには Python 3.11 以降が必要です（Ubuntu 26.04 で確認済み）。
 - `setup.sh` は Ubuntu / Debian 向けです。ほかのディストリビューションでは、パッケージを手動でインストールしてください。
+- macOS 版はまだリリースされていません。アプリをソースからビルドすることはできます（[ビルド](building#macos)を参照）。
 
 ## アダプターの詳細 {#adapter-details}
 

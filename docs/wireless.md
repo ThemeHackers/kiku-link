@@ -46,7 +46,7 @@ The PC's built-in Bluetooth keeps transmitting next to BlueCaster's adapter. The
 
 ### 2. Give the headphones one connection only {#2-give-the-headphones-one-connection-only}
 
-Every connection uses air time. While multipoint (dual connection) is on, some headphones also offer fewer codecs or a lower bit rate. Sony headphones turn LDAC off. The headphones' companion app counts too, even if you only use it for battery or EQ.
+Every connection uses air time. While multipoint (dual connection) is on, some headphones also offer fewer codecs or a lower bit rate. Many Sony headphones turn LDAC off. The headphones' companion app counts too, even if you only use it for battery or EQ.
 
 **What to do**, for the test:
 
@@ -89,7 +89,7 @@ Several stutters that sounded like radio problems were app bugs, fixed in the cu
 
 ## Reading Link Quality {#link-quality}
 
-**Diagnostics > Link Quality** (and the graph on Home) shows whether the problem lies in the radio, the PC or the app.
+**Diagnostics** (and the graph on Home) shows whether the problem lies in the radio, the PC or the app.
 
 | What you see | What it means | Points to |
 |:--|:--|:--|

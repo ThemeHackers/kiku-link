@@ -76,7 +76,9 @@ flowchart TB
   - ウィンドウは、コアの状態のスナップショットを受け取り、その後は変化だけを受け取ります。
   - ウィンドウを閉じても、ウィンドウがクラッシュしても、音は止まりません。
   - 閉じたウィンドウは非表示になるだけなので、トレイからすぐに開き直せます。
-- **Linux と macOS には、まだウィンドウもトレイアイコンもありません。**
+- **Linux と macOS では、Windows と異なる点があります。**
+  - Linux には、まだウィンドウもトレイアイコンもありません。
+  - macOS では、トレイアイコンの代わりにメニューバーの項目があります。そこから BlueCaster を終了すると、コアも終了します。
   - `bluecaster-core` を `--cli` なしで起動すると、コアは動き続けます。ほかのプログラムは、ソケットを通してコアを操作します。
   - ソケットを使えるコアは 1 つだけです。2 つ目のコアを起動すると、BlueCaster がすでに実行中であることが表示されます。
   - `bluecaster-core --quit`、Ctrl+C、`SIGTERM` のいずれかで、コアはストリームを停止し、アダプターを解放して、ソケットを削除します。
@@ -97,7 +99,7 @@ BlueCaster は Windows の Bluetooth スタックをまったく使わず、USB 
 
 **トレードオフ**:
 - 専用の USB Bluetooth アダプターが必要（Windows の内蔵 Bluetooth とは別）
-- アダプターが WinUSB を使っている間、Windows 自身の Bluetooth はそのアダプターを使えない
+- アダプターが WinUSB を使っている間、Windows 自身の Bluetooth はそのアダプターを使えない（[Windows との共有](../shared-radio-dev)を使う場合を除く。実験的、開発者モードのみ）
 - デバイスは USB アダプターでの検索（GAP inquiry）で見つけるか、ユーザーがアドレスを手入力する
 
 **動作の流れ**:
@@ -152,13 +154,13 @@ BlueCaster 独自のスタック（`bt-stack-host`）も、同じ USB トラン�
 - **非対応**: 音声リンク。カーネルはパケットを受け付けますが、アダプターには送りません。
 - **返却**: ソケットが閉じると、クラッシュの後でも、カーネルがコントローラーをオフの状態でシステムに返します。通常の終了では、BlueCaster が先にコントローラーをリセットします。クラッシュの後は、コントローラーが再びオンになるまで、接続中のヘッドホンは接続されたままです。
 
-`tools/emu/hci_socket_test.py` は、カーネル内の仮想 USB アダプターでこの経路をテストします。
+`tools/emu/hci_socket_test.py` は、カーネル内の仮想 USB アダプターでこの経路をテストします。`tools/emu/usb_voice_test.py` は、同じ仮想アダプターを使って usbfs 経由の音声リンクをテストします。
 
 ### 2 つの経路の選択（Linux） {#choosing-between-the-two-paths-linux}
 
 `bluecaster-core` の `adapter_way` は、物理的なアダプターを 1 台につき 1 回だけ一覧に載せ、アダプターを開く方法を決めます。カーネルのコントローラーと USB デバイスは、インスタンス ID で対応付けます。USB 接続でない内蔵コントローラーでは、カーネルのドライバーしか使えません。
 
-- **自動**: BlueCaster が USB デバイスにアクセスでき、そのチップを起動できる場合は、アダプターを直接開きます。それ以外の場合は、カーネルのドライバーを使います。
+- **自動**: BlueCaster が USB デバイスにアクセスでき、チップにファームウェアが不要な場合は、アダプターを直接開きます。ファームウェアが必要なチップでは、ファームウェアを読み込み済みの、カーネルのドライバーを使います。BlueCaster 自身のローダーは、実機ではまだ確認していません。片方の経路しか使えない場合は、その経路を使います。
 - **固定**: 設定 `adapter_way`（`direct` または `system`）またはオプション `--adapter-way` で、どちらかの経路に固定できます。`--hci-socket hci0` を指定すると、この選択を行わず、カーネルのドライバーを通して指定のコントローラーを開きます。
 - **どちらの経路も使えない場合**: アダプターの一覧に理由が表示されます。ストリームの開始も、同じメッセージで失敗します。
 - **挿し直し**: BlueCaster は、スタックが起動するたびに経路を選び直します。カーネルがコントローラーに別の番号を割り当てることがあるため、アダプターはインスタンス ID で記憶します。
@@ -171,7 +173,7 @@ BlueCaster 独自のスタック（`bt-stack-host`）も、同じ USB トラン�
 - **ライブラリ**: `crates/<layer>/<crate>`。層ごとに 1 つのフォルダーです。
 - **プログラム**: `app/src/core`、`app/src/ui`、`app/src/driver`、`app/src/hci-open`。
 - 取り込んだ `aptx-adaptive` クレートは `codec-aptx-adaptive` のパス依存で、workspace には含めていません。
-- `unsafe` コードを含められるのは `*-sys` クレートと `win-sys` だけです。それ以外のクレートには `#![forbid(unsafe_code)]` が付いています。
+- `unsafe` コードを含められるのは、`*-sys` クレート（`win-sys` を含む）と、`crates/vendored` にあるサードパーティのクレートだけです。この規則は CI が確認します。
 
 音声は audio → codecs → processing → profiles → stack → transport の順に層を通ります。現在、`cargo tree` で次の決まりを確認できます。
 
@@ -217,8 +219,8 @@ OS を呼び出すコードは、その機能を受け持つ層に置きます�
 
 | フォルダー | クレート | 役割 |
 |:--|:--|:--|
-| `crates/audio` | `audio-capture` | `wasapi` クレートによる WASAPI キャプチャ: システムループバック、仮想デバイス、アプリ単位（プロセスループバック）。Linux では `pipewire` クレートによる PipeWire キャプチャ: 既定の出力デバイス、BlueCaster 独自の出力デバイス。アプリの一覧、テストトーン、止まったソースの開き直し（`supervise`） |
-| `crates/audio` | `audio-render` | Windows への音声出力: ヘッドセットマイクと A2DP シンクツールの音楽を出力デバイスで再生（WASAPI）、WAV ファイル、2 台目の出力でのテスト信号 |
+| `crates/audio` | `audio-capture` | `wasapi` クレートによる WASAPI キャプチャ: システムループバック、仮想デバイス、アプリ単位（プロセスループバック）。Linux では `pipewire` クレートによる PipeWire キャプチャ: 既定の出力デバイス、BlueCaster 独自の出力デバイス。macOS では `cpal` クレートによる Core Audio キャプチャ: 出力デバイスまたは入力デバイス。アプリの一覧、テストトーン、止まったソースの開き直し（`supervise`） |
+| `crates/audio` | `audio-render` | Windows と macOS での音声出力: ヘッドセットマイクと A2DP シンクツールの音楽を出力デバイスで再生（WASAPI または Core Audio）、WAV ファイル、2 台目の出力でのテスト信号 |
 | `crates/audio` | `audio-devices` | システムのオーディオデバイス: デバイスの一覧、既定のデバイス、出力の音量、アプリごとの音量（音量ミキサー、Windows のみ） |
 | `crates/audio` | `audio-driver-proto` | アプリと BlueCaster 独自の仮想オーディオドライバーの間のメッセージ |
 | `crates/audio` | `pcm-link` | 2 つのプロセス間での PCM の受け渡し: 共有メモリ上のロックフリーのリングと、起床用のイベント |
@@ -242,7 +244,7 @@ OS を呼び出すコードは、その機能を受け持つ層に置きます�
 | `crates/processing` | `dsp`、`speaker-layout` | イコライザー、ノイズゲート、リミッター。各チャンネルのスピーカー配置とステレオへのダウンミックス |
 | `crates/profiles` | `le-audio` | LE Audio: BTstack にも Windows にも依存しないロジック（Assigned Numbers、LTV、PACS / ASCS の PDU、プリセット、CSIP / VCP / MCP / CCP のモデル） |
 | `crates/profiles` | `auracast` | Auracast のブロードキャスト: 構成と音量、2 台のアダプターを使った 5.1 の送信、受信機にブロードキャストの再生を指示するアシスタント |
-| `crates/profiles` | `voice-link` | ヘッドセットマイクの音声（開発者モード）: 上り方向のためのキャプチャのモノラル化、SCO ペイロード上の音声コーデック CVSD / mSBC / LC3-SWB。マイクの再生は `audio-render` が担当 |
+| `crates/profiles` | `voice-link` | ヘッドセットマイクの音声: 上り方向のためのキャプチャのモノラル化、SCO ペイロード上の音声コーデック CVSD / mSBC / LC3-SWB。マイクの再生は `audio-render` が担当 |
 | `crates/profiles` | `lan-audio` | PC オーディオリンク: ローカルネットワーク経由で PC から別の PC へ PCM を送る。ペアリングと暗号化あり |
 | `crates/profiles` | `hid-types`、`hid-input`、`input-helper` | キーボードとマウス: HID レポートをキーとマウスのイベントにデコードする。ユーザーのセッションで動くヘルパープロセスが、それを Windows に渡す。`hid-types` は `bt-api` が使う入力の型 |
 | `crates/profiles` | `link-api` | スタックの上のコードが、接続中のデバイスと通信するための API。RFCOMM、L2CAP、GATT、SDP それぞれのトレイトと、そのデータ型。`bt-api` にもすべて含まれる |
@@ -254,10 +256,10 @@ OS を呼び出すコードは、その機能を受け持つ層に置きます�
 | `crates/stack` | `bt-store` | ペアリングのファイル: リンクキー、LE のボンディング情報、Windows から引き継いだ LE のキー、コーディネートセット、GATT キャッシュ、HID ディスクリプター。動作中はスタックが使い、スタックの停止中はコアが変更する |
 | `crates/stack` | `bt-stack-host` | `bt-api` を実装する、BlueCaster 独自のスタックの窓口: 接続ポリシー、リンクキー、イベント、ログの行。キーボードとマウスは未実装（`src/missing`） |
 | `crates/stack` | `bt-stack` | `bt-engine` を専用スレッドで動かし、トランスポート、HCI キャプチャ、タイマー、メディアキューをつなぐ。最初に `bt-chips` のチップローダーを実行する |
-| `crates/stack` | `bt-engine` | BlueCaster 独自のスタックの状態機械。I/O、スレッド、時計は持たない: HCI、ACL リンク、L2CAP、SDP、AVDTP ソース、AVRCP、RFCOMM、HFP、LE（GATT クライアント、ペアリング、ISO ストリームを含む） |
+| `crates/stack` | `bt-engine` | BlueCaster 独自のスタックの状態機械。I/O、スレッド、時計は持たない: HCI、ACL リンク、L2CAP、SDP、AVDTP ソースとシンク、AVRCP、RFCOMM、HFP、LE（GATT クライアント、ペアリング、ISO ストリームを含む） |
 | `crates/stack` | `bt-proto` | `bt-engine` のために Bluetooth のパケットを組み立て、解析する: HCI、L2CAP、SDP、AVDTP、AVRCP、RFCOMM、HFP、ATT、SMP、RTP。状態は持たない |
 | `crates/transport` | `bt-hci` | スタックと HCI トランスポートの間の取り決め: パケット、USB のコントロール要求、スタックへ戻る経路。HCI キャプチャ（`.pklg`） |
-| `crates/transport` | `hci-transport` | HCI over USB（"H2"。`nusb` を使用: WinUSB、macOS では IOKit、Linux では usbfs。または BlueCaster 独自の Windows ドライバーを使用）、仮想コントローラー（`tools/emu`）への H4 over TCP、Linux では `bluecaster-hci-open` が開く生のソケット上の HCI |
+| `crates/transport` | `hci-transport` | HCI over USB（"H2"。`nusb` を使用: WinUSB、macOS では IOKit、Linux では usbfs。または BlueCaster 独自の Windows ドライバーを使用）、仮想コントローラー（`tools/emu`）への H4 over TCP、Linux では `bluecaster-hci-open` が開く生のソケット上の HCI。アダプターをシステム自身の Bluetooth スタックと共有する機能もある（`shared`、実験的） |
 | `crates/transport` | `bt-chips` | HCI の初期化前のコントローラーの準備: チップのローダー（`bringup`）、ファームウェアの検索、チップのプローブとチップスクリプト、チップの検出 |
 | `crates/transport` | `hci-socket-sys` | カーネルの Bluetooth ドライバーからコントローラーを引き継ぐ Linux のシステムコール: ソケットを開く、コントローラーをオフにする、バインドする。`bluecaster-hci-open` だけが使う |
 | `crates/transport` | `hci-open-proto` | コアが `bluecaster-hci-open` に渡す引数と、ヘルパーの応答 |
@@ -277,9 +279,9 @@ OS を呼び出すコードは、その機能を受け持つ層に置きます�
 | `crates/app` | `ui-host` | ウィンドウのプロセスの、UI 以外の処理: コアとの接続、アプリ内の更新（署名は `minisign-verify` で確認）、サービスのアドオン、多重起動の防止、ログ。Windows 以外では、コアとの接続、多重起動の防止、ログだけが動く |
 | `crates/vendored` | `nusb`、`gpui-pre-windows`、`accesskit-windows` | BlueCaster が変更を加えたサードパーティのクレート。crates.io 版の代わりに使う |
 | `app/src` | `bluecaster-core-exe`（`app/src/core`） | `bluecaster-core.exe`: コア、トレイ（`tao` のイベントループ上の `tray-icon`）、IPC サーバー、`--cli` |
-| `app/src` | `bluecaster-ui`（`app/src/ui`） | `bluecaster.exe`: GPUI（`gpui-kit`）で作った画面、コントロール、テーマと、トレイのフライアウトのウィンドウ。ウィンドウは macOS でもビルドできるが、フライアウトは含まれない。システムごとに異なるコードは `os/windows` と `os/portable` にある |
+| `app/src` | `bluecaster-ui`（`app/src/ui`） | `bluecaster.exe`: GPUI（`gpui-kit`）で作った画面、コントロール、テーマと、トレイのフライアウトのウィンドウ。macOS ではメニューバーの項目（`os/macos`）があり、フライアウトはない。システムごとに異なるコードは `os/windows` と `os/portable` にある |
 | `app/src` | `bluecaster-driver`（`app/src/driver`） | `bluecaster-driver.exe`: 昇格ヘルパー |
-| `app/src` | `bluecaster-hci-open`（`app/src/hci-open`） | コアのために、カーネルの Bluetooth ドライバーからコントローラーを引き継ぐ Linux 用ヘルパー |
+| `app/src` | `bluecaster-hci-open`（`app/src/hci-open`） | コアのために、カーネルの Bluetooth ドライバーからコントローラーを引き継ぐ Linux 用ヘルパー。アダプターを共有するときは、仮想コントローラー用のカーネルのデバイスノードも開く |
 
 ## 音声の経路とスレッド {#audio-path-and-threads}
 
@@ -485,6 +487,7 @@ Windows では、`audio-capture` は Windows Audio Session API（WASAPI）を使
 - **ソース**: 既定の出力デバイスのシステムループバック、選んだ（仮想）デバイスのループバック、またはアプリとその子プロセスのプロセスループバック（Windows 10 build 19041 以降）
 - **形式**: デバイスの共有モードのミックスフォーマット（通常は float32）で渡します。エンコーダー向けの変換は pipeline が行います。
 - **アプリのモード**: アプリの起動を待ち、アプリが再起動しても取り込みを再開します。
+- **macOS**（`src/macos/`）: `cpal` クレートを使い、Core Audio を通して取り込みます。アプリ単位のソースはありません。出力デバイスの取り込みには macOS 14.6 以降が必要です。
 - **Linux**（`src/linux/`）: `pipewire` クレートを使い、PipeWire を通して取り込みます。アプリ単位のソースはありません。
   - システムループバックは既定の出力デバイスの音声を取り込み、既定のデバイスが変わると新しいデバイスに切り替えます。
   - 仮想デバイスは、BlueCaster 独自の仮想オーディオデバイス（スピーカーのみ）です。このデバイスはキャプチャストリームそのものなので、取り込み中にだけ存在し、ドライバーは不要です。同じ目的の [Windows ドライバー](../virtual-audio-driver-dev)は開発中です。
@@ -576,9 +579,9 @@ LE Audio に対応していても、それをアドバタイズしないイヤ�
 | aptX Adaptive | aptx-adaptive（AKS-Logic/aptx-adaptive-linux の純 Rust のエンコーダー、MIT） | High 427 kbps、Low Latency 265 kbps（R2 のシンク: 270）。ABR で 364/318 に下がる（R2: 270/204） | 48 kHz ステレオ（選んだときは、96 kHz を通知する R2 のシンクへ High で 96 kHz: 646/340/255 kbps）、24 bit。メディアパケット 1 つにコーデックのパケット 1 つ、BlueCaster 自身の RTP ヘッダー付き。High で ABR。自動では LHDC V5 と LDAC の次に選ぶ |
 | Opus | libopus 1.6.1 | 256 kbps（ステレオ。モノラルは半分） | Android の A2DP Opus: 48 kHz、20 ms フレーム（シンクが 10 ms だけならそれ）、メディアペイロードに収まる上限付きの制約付き VBR、1 パケットに 1 フレーム、1 バイトのメディアペイロードヘッダー、RTP ヘッダー |
 | SSC | ssc-enc（オープンソースの SSC エンコーダー。libopus 1.1 の CELT がベース） | 192 kbps（96 kHz: 584）。ABR で 128/88 に下がる（96 kHz: 291/152）。無制限フラグのないシンクへは最大 128 | Samsung Scalable / Seamless Codec: 44.1/48 kHz 16 bit、48 kHz 24 bit、96 kHz 24 bit、ステレオ。864 サンプルのフレームで、4 バイトのヘッダーがビットレートを示す。1 パケットに 1 フレーム（291 kbps と 152 kbps では 2 フレーム）、メディアペイロードヘッダーなし、RTP ヘッダー（タイムスタンプはパケット数を数える） |
-| aptX HD | libopenaptx | 576 kbps | 24 bit 入力、固定レート、RTP ヘッダー |
+| aptX HD | libopenaptx | 529/576 kbps | 24 bit 入力、固定レート、RTP ヘッダー |
 | aptX | libopenaptx | 352/384 kbps（44.1/48 kHz） | 16 bit ステレオ、RTP ヘッダーなし |
-| aptX LL | libopenaptx | 352 kbps | 約 32 ms の遅延、RTP ヘッダーなし、パケットは約 7.5 ms 以下 |
+| aptX LL | libopenaptx | 352/384 kbps | 約 32 ms の遅延、RTP ヘッダーなし、パケットは約 7.5 ms 以下 |
 | AAC | fdk-aac | 最大 256 kbps（シンクが通知するビットレート以下） | AAC-LC、LATM トランスポート |
 | SBC XQ | 同じ SBC エンコーダー | 約 385/505/552 kbps | デュアルチャネル、bitpool 47 / 43（44.1 / 48 kHz、High）。シンクの SBC がデュアルチャネルと 29 以上の bitpool を許すときだけ（bitpool は PipeWire と同じくシンクの最大で抑える）。SBC のストリームエンドポイント、メディアペイロードヘッダー、RTP ヘッダーを共用 |
 | SBC | Bluedroid エンコーダーの Rust 移植 | 最大約 345 kbps | A2DP の必須のベースライン。C 版とビット単位で一致（すべての設定でテスト） |
@@ -692,7 +695,7 @@ AAC と SBC は、A2DP の仕様で定義された標準のコーデック ID �
 
 ## 設定とファイル {#settings-and-files}
 
-すべてのファイルは、設定フォルダー `%APPDATA%\BlueCaster`（または環境変数 `BLUECASTER_CONFIG_DIR` で指定したフォルダー）に保存します。
+すべてのファイルは設定フォルダーに保存します。場所は、Windows では `%APPDATA%\BlueCaster`、Linux では `~/.config/bluecaster`（または `$XDG_CONFIG_HOME/bluecaster`）、macOS では `~/Library/Application Support/BlueCaster` です。環境変数 `BLUECASTER_CONFIG_DIR` で別のフォルダーを指定できます。
 
 | パス | 内容 |
 |:-----|:---------|
@@ -737,7 +740,7 @@ AAC と SBC は、A2DP の仕様で定義された標準のコーデック ID �
   - CMake でビルドするのは、開発者向けツールの `tools/a2dp_decode` だけです。
 - **TypeScript の型**（サードパーティのツール向け）: `cargo test -p ipc export_bindings` が Rust の型から IPC プロトコルの TypeScript の型を生成し、`crates/platform/ipc/bindings` に出力します。
 - **言語ファイル**（`app/lang/*.json`）: ウィンドウとコアのトレイメニューの両方で使います。
-- **リリース**: `installer/build-release.ps1` が、インストーラー（Inno Setup、`installer/BlueCaster.iss`）、ポータブル zip、シンボルの zip、更新用のマニフェストを作成します。[ビルド](building)を参照してください。
+- **リリース**: `installer/build-release.ps1` が、インストーラー（Inno Setup、`installer/BlueCaster.iss`）、ポータブル zip、シンボルの zip、更新用のマニフェストを作成します。macOS では、`packaging/macos/build-bundle.sh` がアプリバンドルと `.dmg` を作成します。[ビルド](building)を参照してください。
 
 ## 重要な注意事項 {#important-considerations}
 

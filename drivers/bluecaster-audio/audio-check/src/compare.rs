@@ -146,11 +146,93 @@ pub fn through_the_cable(options: &Options, seconds: u32, headroom: u32, reader:
         println!("the driver counted {missed} frames written too late and {lost} lost");
         println!("the cable waited {} ms for late programs", after.held_ms - before.held_ms);
     }
+    recorded.explain_skips(begin);
     let played = played?;
     let read = reader.map_or(Ok(()), |reader| examine(&reader.finish()?, &played, &mut Vec::new()));
     let mut losses = Vec::new();
     let result = examine_recording(&recorded, &played, &options.format, &mut losses).and(read);
     watch.map_or(Ok(()), |w| w.explain(&losses, begin)).and(result)
+}
+
+/// Starts and stops a player `times` times during one recording, and compares
+/// each round. A stream that started in the past would set the cable's time
+/// back, and the recording would stand still or repeat audio.
+pub fn restarts(options: &Options, times: u32) -> Outcome {
+    let (watch, begin) = (Watch::wanted(), now());
+    let status = || Device::open().and_then(|d| d.status());
+    let before = status()?;
+    let stop = Arc::new(AtomicBool::new(false));
+    let (started, ready) = std::sync::mpsc::channel();
+    let (on_stop, on_options) = (stop.clone(), *options);
+    // A round takes its second of audio, half a second of silence and the time
+    // to open the stream
+    let thread = std::thread::spawn(move || record(&on_options, times * 3, &on_stop, &started));
+    let rounds = match ready.recv() {
+        Ok(()) => (0..times).map(|_| play_pattern(options, 1, 0, false)).collect::<Result<Vec<_>, _>>(),
+        Err(_) => Err("no recording".into()),
+    };
+    stop.store(true, Ordering::Release);
+    let recorded = thread.join().map_err(|_| "the recording thread panicked")??;
+    let after = status()?;
+    println!(
+        "the driver counted {} frames written too late and {} lost",
+        after.missed - before.missed,
+        after.lost - before.lost
+    );
+    let waited = (after.held_ms - before.held_ms) as f64 / 1e3;
+    recorded.explain_skips(begin);
+    let (Some(first), Some(last)) = (recorded.arrivals.first(), recorded.arrivals.last()) else {
+        return Err("nothing was recorded".into());
+    };
+    let took = (last.1 - first.1) as f64 / 1e7;
+    let block = options.format.block();
+    let length = (last.0 - first.0) as f64 / block as f64 / f64::from(options.format.rate);
+    println!("recorded {length:.3} s in {took:.3} s; the cable waited {waited:.3} s");
+    let mut losses = Vec::new();
+    let good = compare_rounds(&recorded, &rounds?, &options.format, &mut losses);
+    println!("rounds: {good} of {times} bit-perfect");
+    watch.map_or(Ok(()), |w| w.explain(&losses, begin))?;
+    if good < times as usize || !recorded.skips.is_empty() || recorded.breaks > 0 {
+        return Err("not bit-perfect".into());
+    }
+    if (length + waited - took).abs() > 0.05 {
+        return Err("the recording does not keep its pace".into());
+    }
+    println!("PASS: bit-perfect");
+    Ok(())
+}
+
+/// How many rounds came through unchanged, one after the other with nothing
+/// but silence in between
+fn compare_rounds(recorded: &Recorded, rounds: &[Played], format: &Format, losses: &mut Vec<u64>) -> usize {
+    let block = format.block();
+    let arrived = |frame: usize| {
+        let piece = recorded.arrivals.partition_point(|a| a.0 <= frame * block).checked_sub(1)?;
+        Some(recorded.arrivals[piece].1)
+    };
+    let (mut at, mut good) = (0, 0);
+    let frames = recorded.audio.len() / block;
+    for (round, played) in rounds.iter().enumerate() {
+        let frame = |n: usize| read(&recorded.audio[n * block..][..block], format, played.valid);
+        let Some(first) = (at..frames).find(|&n| frame(n) != [0; 2]) else {
+            println!("round {round}: nothing was recorded");
+            continue;
+        };
+        let mut wrong = Differences::default();
+        let end = (first + played.total as usize).min(frames);
+        for n in first..end {
+            wrong.add(frame(n), (n - first) as u32, played.bits);
+        }
+        // What is left of a round that lost its place
+        at = (end..frames).find(|&n| frame(n) == [0; 2]).unwrap_or(frames);
+        if wrong.total() > 0 || end - first < played.total as usize || at > end {
+            println!("round {round}: {} frames, {wrong}, {} frames too many", end - first, at - end);
+            losses.extend(arrived(first));
+        } else {
+            good += 1;
+        }
+    }
+    good
 }
 
 /// Records without playing anything: how loud it is, and whether the
@@ -216,6 +298,27 @@ struct Recorded {
     arrivals: Vec<(usize, u64)>,
     /// How often Windows said that audio is missing
     breaks: usize,
+    /// Pieces whose place Windows gives does not follow on the last one: when
+    /// they arrived, how long after the last piece, and how many frames are
+    /// missing
+    skips: Vec<(u64, u64, i64)>,
+}
+
+impl Recorded {
+    /// How late the program was when packets were missing
+    fn explain_skips(&self, begin: u64) {
+        let missing: i64 = self.skips.iter().map(|s| s.2).sum();
+        println!("missing according to Windows: {missing} frames in {} places", self.skips.len());
+        for &(at, gap, frames) in self.skips.iter().take(40) {
+            println!(
+                "missing at {:.3} s: {frames} frames; {:.1} ms passed since the previous read",
+                at.saturating_sub(begin) as f64 / 1e7,
+                gap as f64 / 1e4
+            );
+        }
+        let gaps = self.arrivals.windows(2).map(|w| w[1].1 - w[0].1).collect();
+        println!("time between reads: {} (median / 99 % / largest)", spread(gaps));
+    }
 }
 
 /// `seconds`: how long the pattern is
@@ -226,7 +329,8 @@ fn record(options: &Options, seconds: u32, stop: &AtomicBool, started: &Sender<(
     // would be lost. The cable may wait, so there is room for more.
     let room = (seconds as usize * 3 / 2 + 10) * options.format.rate as usize * options.format.block();
     let mut recorded =
-        Recorded { audio: Vec::with_capacity(room), arrivals: Vec::with_capacity(room / 1024), breaks: 0 };
+        Recorded { audio: Vec::with_capacity(room), arrivals: Vec::with_capacity(room / 1024), ..Default::default() };
+    let mut due = None;
     at("start of the recording", stream.start())?;
     let _ = started.send(());
     while !stop.load(Ordering::Acquire) {
@@ -234,7 +338,12 @@ fn record(options: &Options, seconds: u32, stop: &AtomicBool, started: &Sender<(
             return Err("no event for the recording for a second".into());
         }
         let time = now();
-        let read = stream.read(|audio, lost, _| {
+        let read = stream.read(|audio, lost, place| {
+            if let Some(due) = due.filter(|due| *due != place) {
+                let gap = recorded.arrivals.last().map_or(0, |last| time - last.1);
+                recorded.skips.push((time, gap, place.wrapping_sub(due).cast_signed()));
+            }
+            due = Some(place + (audio.len() / options.format.block()) as u64);
             // The first piece always counts as a break
             recorded.breaks += usize::from(lost && !recorded.arrivals.is_empty());
             recorded.arrivals.push((recorded.audio.len(), time));
@@ -504,7 +613,7 @@ mod tests {
         }
         let piece = 480 * format.block();
         let arrivals = (0..audio.len().div_ceil(piece)).map(|i| (i * piece, 100_000 * i as u64)).collect();
-        Recorded { audio, arrivals, breaks: 0 }
+        Recorded { audio, arrivals, ..Default::default() }
     }
 
     #[test]
@@ -535,6 +644,29 @@ mod tests {
             broken.breaks = 1;
             assert!(examine_recording(&broken, &played, &format, &mut Vec::new()).is_err());
         }
+    }
+
+    #[test]
+    fn every_round_is_judged_on_its_own() {
+        let format = Format { rate: 48_000, container: 32, valid: 24, float: false };
+        let rounds: Vec<_> = (0..3).map(|_| Played { writes: Vec::new(), total: 4000, valid: 24, bits: 24 }).collect();
+        let block = format.block();
+        let one = recording(&format, 24, 24, 4000);
+        let mut all = Recorded { arrivals: one.arrivals.clone(), ..Default::default() };
+        for _ in 0..3 {
+            all.audio.extend_from_slice(&one.audio);
+        }
+        all.audio.resize(all.audio.len() + 100 * block, 0);
+        assert_eq!(compare_rounds(&all, &rounds, &format, &mut Vec::new()), 3);
+        // The second round repeats a packet
+        let from = (5000 + 1000 + 960) * block;
+        let packet = all.audio[from..from + 480 * block].to_vec();
+        all.audio.splice(from..from, packet);
+        let mut losses = Vec::new();
+        assert_eq!((compare_rounds(&all, &rounds, &format, &mut losses), losses.len()), (2, 1));
+        // The third one is missing
+        all.audio.truncate((10_000 + 480) * block);
+        assert_eq!(compare_rounds(&all, &rounds, &format, &mut Vec::new()), 1);
     }
 
     #[test]

@@ -579,7 +579,7 @@ impl Interface {
 
     /// BlueCaster patch (see SOURCE.txt): open an isochronous endpoint of the
     /// current alternate setting.
-    #[cfg(any(target_os = "linux", target_os = "android"))]
+    #[cfg(any(target_os = "linux", target_os = "android", target_os = "macos"))]
     pub fn isoch_endpoint(&self, address: u8) -> Result<crate::isoch::IsochEndpoint, Error> {
         let intf_desc = self.descriptor();
         let ep_desc =

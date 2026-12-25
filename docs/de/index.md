@@ -32,9 +32,9 @@ BlueCaster streamt Hi-Fi-Codecs wie **LDAC@96 kHz**, **LHDC V5@192 kHz** und **a
 | LDAC | 330/660/990 kbps | 44,1--96 kHz | 16/24/32 Bit | ~200 ms |
 | aptX Adaptive | 265/427 kbps (96 kHz: 646) | 48/96 kHz | 24 Bit | -- |
 | Opus | 256 kbps | 48 kHz | 16 Bit | -- |
-| aptX HD | 576 kbps | 44,1/48 kHz | 24 Bit | ~150 ms |
+| aptX HD | 529/576 kbps | 44,1/48 kHz | 24 Bit | ~150 ms |
 | aptX | 352/384 kbps | 44,1/48 kHz | 16 Bit | -- |
-| aptX Low Latency | 352 kbps | 44,1/48 kHz | 16 Bit | ~32 ms |
+| aptX Low Latency | 352/384 kbps | 44,1/48 kHz | 16 Bit | ~32 ms |
 | AAC | bis 256 kbps | 44,1/48 kHz | 16 Bit | ~150 ms |
 | SBC XQ | ca. 385/505/552 kbps | 44,1/48 kHz | 16 Bit | ~150 ms |
 | SBC | bis ca. 345 kbps | 44,1/48 kHz | 16 Bit | ~150 ms |
@@ -42,7 +42,7 @@ BlueCaster streamt Hi-Fi-Codecs wie **LDAC@96 kHz**, **LHDC V5@192 kHz** und **a
 | Opus 05 | 256 kbps | 48 kHz | 16 Bit | -- |
 | SSC | 192 kbps (96 kHz: 584), mit ABR herunter bis 88 (96 kHz: 152) | 44,1/48/96 kHz | 16/24 Bit | -- |
 | LC3 (LE Audio) 🧪 | 32--124 kbps pro Kanal | 16/24/32/48 kHz | 16 Bit | ~140 ms |
-| LC3 LL (LE Audio GMAP) 🧪 | 64--96 kbps pro Kanal | 32/48 kHz | 16 Bit | ~30 ms |
+| LC3 LL (LE Audio GMAP) 🧪 | 64--124 kbps pro Kanal | 32/48 kHz | 16 Bit | ~30 ms |
 
 Die Latenzwerte sind typische Werte und wurden nicht mit BlueCaster gemessen.
 
@@ -88,8 +88,9 @@ Die Latenzwerte sind typische Werte und wurden nicht mit BlueCaster gemessen.
 
 | Modus | Was BlueCaster sendet | Anwendungsfall |
 |:------|:-------------|:---------------|
-| **Standardgerät** | Den gesamten Ton des Standardwiedergabegeräts | Einfache Einrichtung. Der Ton läuft auch über die Lautsprecher des PCs weiter |
+| **Windows-Standard** | Den gesamten Ton des Standardwiedergabegeräts | Einfache Einrichtung. Der Ton läuft auch über die Lautsprecher des PCs weiter |
 | **Virtuelles Gerät** | Ein virtuelles Audiogerät wie VB-CABLE oder VoiceMeeter | Einige Apps an Bluetooth senden, den übrigen Ton auf den Lautsprechern lassen |
+| **Soundgerät** | Den gesamten Ton eines Ausgabegeräts, etwa den HDMI-Ton eines Monitors | Einen freien Ausgang anstelle eines virtuellen Geräts verwenden |
 | **Anwendung** | Den Ton einer einzelnen App (Windows 11 / Windows 10 2004+) | Eine einzelne App oder die Ausgabe einer Equalizer-App |
 
 Siehe [Aufnahmemodi](usage#capture-modes).
@@ -102,7 +103,8 @@ Siehe [Aufnahmemodi](usage#capture-modes).
 - **Kopfhörersteuerung**: synchrone Lautstärke sowie Tasten für Wiedergabe/Pause und Titelwechsel ([Verwendung](usage#headphone-buttons))
 - **Einstellungen pro Gerät**: Jedes Audiogerät hat einen eigenen Codec und eine eigene Quelle
 - **Verbindungsqualität und Meiden von WLAN-Kanälen** ([Verwendung](usage#link-quality))
-- **Automatische Updates**, die warten, bis das Audiogerät getrennt ist ([Verwendung](usage#updates))
+- **Equalizer** für jedes Audiogerät ([Verwendung](usage#equalizer))
+- **Updates in der App**, die installiert werden, sobald das Audiogerät getrennt ist ([Verwendung](usage#updates))
 - **Diagnose** für Fehlerberichte
 - **12 Sprachen**: Englisch, Japanisch, vereinfachtes / traditionelles Chinesisch, Koreanisch, Deutsch, Französisch, Spanisch, Ukrainisch, Russisch, Türkisch und brasilianisches Portugiesisch
 - **LE Audio** (experimentell) ([Verwendung](usage#le-audio))
@@ -117,7 +119,7 @@ config:
     rankSpacing: 30
 ---
 flowchart TD
-    s1["Standardgerät"]
+    s1["Windows-Standard oder<br>ein Soundgerät"]
     s2["Virtuelles Gerät"]
     s3["Anwendung"]
     s1 & s2 & s3 --> app["BlueCaster: nimmt den Ton auf und<br>codiert ihn (LDAC, LHDC V5, aptX, ...)"]

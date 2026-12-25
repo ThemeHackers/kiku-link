@@ -4,7 +4,10 @@
 //! ([`hci_transport::hci_socket`]). [`decide`] picks one for an adapter from
 //! plain values, [`pick`] the adapter a stack opens.
 //!
-//! Direct comes first: that way can carry a voice link, the other cannot.
+//! Direct comes first for a chip that runs as it is: that way can carry a
+//! voice link, the other cannot. A chip that needs firmware takes the
+//! system's driver first, which has loaded it already: BlueCaster's own
+//! loaders have not run on hardware yet.
 //! Other systems have one way, and nothing here changes what they list.
 
 use std::path::{Path, PathBuf};
@@ -77,6 +80,9 @@ enum Chip {
     Unsupported,
     /// Its loader finds no firmware file
     NoFirmware,
+    /// Runs once BlueCaster's loader has given it its firmware
+    Loads,
+    /// Runs as it is
     Runs,
 }
 
@@ -114,7 +120,7 @@ fn decide(setting: WaySetting, f: Facts) -> Way {
         WaySetting::Auto => {
             let (direct, system) = (direct(usb), system(f));
             match (&direct, &system) {
-                (Way::Direct, Way::System(_)) if usb.chip == Chip::NoFirmware => system,
+                (Way::Direct, Way::System(_)) if usb.chip != Chip::Runs => system,
                 (Way::Direct, _) => direct,
                 (_, Way::System(_)) => system,
                 // Neither. A chip that would run needs only the access;
@@ -218,10 +224,12 @@ fn join_with(
         let controller = controllers.iter().position(of_this).map(|i| controllers.remove(i));
         let chip = if !crate::stack::runs_chip(a.vendor, a.device.vid, a.device.pid) {
             Chip::Unsupported
-        } else if firmware_there(a) {
-            Chip::Runs
-        } else {
+        } else if !firmware_there(a) {
             Chip::NoFirmware
+        } else if crate::stack::needs_firmware(a.vendor, a.device.vid, a.device.pid) {
+            Chip::Loads
+        } else {
+            Chip::Runs
         };
         let usb = Usb { may_open: os.may_open(id), chip, in_use: a.device.in_use() };
         set_way(a, decide(setting, Facts { usb: Some(usb), controller: controller.as_ref(), helper }));

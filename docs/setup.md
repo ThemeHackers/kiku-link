@@ -161,7 +161,7 @@ Use Device Manager (right-click **Start**) if the adapter is missing from BlueCa
 
 ## Step 3: Find Your Headphones {#headphones}
 
-Put the headphones into pairing mode, then press **Scan Devices** on **Audio Devices**. The scan runs for 30 seconds. In the wizard, the scan continues until a device connects.
+Put the headphones into pairing mode, then press **Add a device > Scan Devices** on **Audio Devices**. The scan runs for 30 seconds. In the wizard, the scan continues until a device connects.
 
 ### Entering the address by hand {#entering-the-address-by-hand}
 
@@ -296,9 +296,12 @@ You do not need to install a driver on Linux. BlueCaster can use an adapter in t
 | Setup | Install a small helper program | Install a udev rule |
 | Option to always use it | `--adapter-way system` | `--adapter-way direct` |
 
-Start with the system's driver, which works with the most adapters. If you set up both, BlueCaster uses the adapter directly when possible. Otherwise, BlueCaster uses the system's driver.
+Start with the system's driver, which works with the most adapters. If you set up both, BlueCaster chooses based on the adapter's chip:
 
-Neither way supports LE Audio yet.
+- **The chip needs no firmware:** BlueCaster uses the adapter directly.
+- **The chip needs firmware:** BlueCaster uses the system's driver, which has already loaded the firmware. To use the headset microphone with such an adapter, add `--adapter-way direct`.
+
+Neither way has been tested with LE Audio on real adapters yet.
 
 {: .warning }
 While BlueCaster is using an adapter, the system's own Bluetooth cannot use that adapter. Keyboards, mice and other devices connected through that adapter are disconnected.
@@ -323,7 +326,7 @@ While BlueCaster is using an adapter, the system's own Bluetooth cannot use that
    target/release/bluecaster-core --cli -d XX:XX:XX:XX:XX:XX
    ```
 
-   If you also installed the udev rule, add `--adapter-way system`.
+   If you also installed the udev rule and your adapter's chip needs no firmware, add `--adapter-way system`.
 
 - **Permission:** The helper opens the adapter for BlueCaster, so you can run BlueCaster without `sudo`. Every user of this computer can use the helper.
 - **Updates:** Run the install script again after you update BlueCaster.

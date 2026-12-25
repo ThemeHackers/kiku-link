@@ -60,8 +60,9 @@ Linux에서는 BlueCaster가 다른 로더(`bt-chips`의 `realtek_common`)로 Re
 ## 1단계: 어댑터를 BlueCaster에 맡기기 {#step-1-give-the-adapter-to-bluecaster}
 
 1. **설정 > 고급 > 개발자 모드**: 켬
-2. **어댑터**: 해당 어댑터 카드에서 **WinUSB 드라이버로 교체**를 클릭합니다(Windows가 관리자 권한을 요청합니다). BlueCaster가 아직 사용할 수 없는 칩에서는 이 버튼이 개발자 모드에서만 활성화됩니다.
-3. 카드에 **다시 꽂거나 Windows 다시 시작**이 표시되면 안내대로 합니다.
+2. **도구 > 도구 선택 > 칩 도구 및 미지원 어댑터**: 켬
+3. **어댑터**: 해당 어댑터 카드에서 **WinUSB 드라이버로 교체**를 클릭합니다(Windows가 관리자 권한을 요청합니다). BlueCaster가 아직 사용할 수 없는 칩에서는 **칩 도구 및 미지원 어댑터**가 켜져 있을 때만 이 버튼이 활성화됩니다.
+4. 카드에 **다시 꽂거나 Windows 다시 시작**이 표시되면 안내대로 합니다.
 
 {: .warning }
 어댑터에 WinUSB가 할당되어 있는 동안에는 Windows의 Bluetooth에서 이 어댑터를 쓸 수 없습니다. Bluetooth가 이 칩 하나뿐인 노트북이라면, Windows로 연결한 키보드, 마우스, 헤드셋이 작동하지 않습니다. 다시 쓰려면 같은 카드의 **원래 드라이버 복원**을 클릭하세요.
@@ -107,7 +108,7 @@ Linux에서는 BlueCaster가 다른 로더(`bt-chips`의 `realtek_common`)로 Re
 1. **GitHub에 보고**를 클릭합니다. 버전, 어댑터, 요약, Windows 빌드와 보고서 내용이 미리 채워진 새 이슈가 열립니다.
 2. 어댑터를 어디서 구했는지 적어 주세요. 노트북 내장 어댑터라면 노트북 모델을 적어 주세요.
 
-보고서가 너무 길어 이슈에 들어가지 않으면 **Probe report** 칸이 비어 있고, 대신 탐색기에 파일이 표시됩니다. 파일을 이 칸에 끌어다 놓으세요. 파일이 없으면 GitHub에서 이슈를 만들 수 없습니다.
+보고서가 너무 길어 이슈에 들어가지 않으면 **Probe report** 칸이 비어 있습니다. 이때 BlueCaster가 보고서를 클립보드에 복사하고, 탐색기에 파일이 표시됩니다. 보고서를 이 칸에 붙여 넣거나 파일을 끌어다 놓으세요. 보고서가 없으면 GitHub에서 이슈를 만들 수 없습니다.
 
 - 보고서에는 어댑터의 Bluetooth 주소와 이름이 들어 있습니다. 헤드폰에 관한 정보는 들어 있지 않습니다.
 - HCI 캡처를 포함한 **진단 패키지**(**진단** 화면)에도 프로브 보고서가 `probe/` 아래에 들어 있습니다.
@@ -245,6 +246,7 @@ sequenceDiagram
 | `on_control(result)` | 마지막 `UsbControl`의 결과와 함께: 읽은 바이트 또는 실패 이유 |
 | `on_timeout()` | 마지막 `Timer`의 타이머가 만료되었을 때 |
 | `missing_file_hint(file)` | 로더가 `MissingFile`로 끝났을 때 로그용: 무엇을 어디에 둘지("x.bin from linux-firmware (mediatek/)") |
+| `missing_files(file)` | 파일이 없을 때 창에 표시할 오류용: 함께 필요한 모든 파일의 이름 |
 | `step()`, `progress()` | 각 동작 묶음 뒤에: 단계 이름("download")과 진행 정도(전체 중 보낸 명령 수). 어댑터가 시작하는 동안 어댑터 화면에 표시됩니다 |
 
 `Done` 이후 앱은 로더를 폐기합니다. 늦게 도착한 응답은 로더에 전달되지 않습니다.
@@ -257,7 +259,7 @@ sequenceDiagram
 | `Bootloader(on)` | 로더가 bulk IN 파이프로 응답하거나, HCI Reset을 받으면 안 되는 칩용(일부는 멈춥니다). 패턴 참고. HCI에 정상적으로 응답하는 ROM 칩에는 필요 없습니다 |
 | `Timer(ms)` | 로더의 단일 타이머를 시작하거나 다시 시작합니다 |
 | `Done(Ok(outcome))` | 완료: 이어서 HCI 초기화. `AlreadyRunning`, `Loaded { firmware, detail }`, `Rom`(`Probed`는 프로브 전용) |
-| `Done(Err(error))` | 어댑터를 사용할 수 없음: `MissingFile(name)`, `BadFile { file, why }`, `Command { opcode, status }`, `Timeout(step)`, `Rejected(code)`, `BadVersion`, `UnsupportedVariant(v)`, `Unsupported(why)`, `Host(why)` |
+| `Done(Err(error))` | 어댑터를 사용할 수 없음: `MissingFile(name)`, `BadFile { file, why }`, `Command { opcode, status }`, `Timeout(step)`, `Rejected(code)`, `BadVersion`, `UnsupportedVariant(v)`, `Unsupported(why)`, `Host(why)`, `Replug(error)`(어댑터의 전원을 껐다 켜야만 복구됨) |
 
 바이트를 직접 해석하지 않아도 되도록 도우미 함수가 있습니다.
 
@@ -386,7 +388,7 @@ Intel과 같은 방식으로 합니다(`intel_loader`로 검색).
 6. `crates/stack/bt-host/src/lib.rs`:
    - `crates/stack/bt-config/src/lib.rs`에 `intel_loader` 같은 `HostConfig` 필드를 추가하고, `HostConfig::new`에 기본값을 넣습니다. `bt-host`에서는 `BtHost::launch`의 구조 분해와 디버그 줄에 이 필드를 추가합니다.
    - `crates/stack/bt-host/src/chip_setup.rs`의 `FirmwareLoader`와 `firmware_loader()`에 로더를 추가하고 `start_firmware_loader`(`app.rs`)에서 시작합니다. 그러면 일반 오디오와 Windows 공유에서 모두 로더가 실행됩니다. 에뮬레이터의 컨트롤러는 실제 칩이 아니므로 로더가 실행되지 않습니다.
-   - 시작할 때마다 로더는 하나만 실행됩니다. 두 벤더의 플래그가 모두 설정되면(두 어댑터 모두 WinUSB) 첫 번째 분기가 우선합니다. 그러니 테스트할 때는 자신의 어댑터에만 WinUSB를 할당하세요.
+   - 시작할 때마다 로더는 하나만 실행됩니다. 두 벤더의 플래그가 모두 설정되면(두 어댑터 모두 WinUSB) 첫 번째 분기가 우선합니다. 그러니 테스트할 때는 `-u`로 자신의 어댑터를 지정하거나 자신의 어댑터에만 WinUSB를 할당하세요.
 7. 스택마다 하나씩 있는 시작 함수:
    - `crates/stack/bt-host/src/app.rs`: `start_mediatek_loader` 같은 `start_<vendor>_loader`를 추가합니다(로더를 나열한 `use crate::{...}` 줄에 `<vendor>` 추가). 이 함수는 로더에 `firmware_pick::reader(dir, adapter, <vendor>::SOURCE)`를 넘기고 `start_loader`를 호출합니다.
    - `crates/stack/bt-stack-host/src/firmware.rs`: `ChipFirmware`의 variant와 `Firmware::loader`의 arm을 추가합니다. `crates/app/core/src/stack.rs`의 `chip_firmware()`가 새 `HostConfig` 필드를 보고 variant를 고릅니다.
@@ -431,7 +433,7 @@ Intel과 같은 방식으로 합니다(`intel_loader`로 검색).
 5. 어댑터를 뽑고(또는 PC를 종료하고) 다시 시도합니다. 다운로드는 콜드 상태의 칩에서 성공해야 하고, 펌웨어가 이미 실행 중일 때는 아무것도 하지 않아야 합니다.
 
 {: .note }
-WinUSB가 할당된 어댑터가 여러 개이면 `-u`를 지정해도 Realtek 어댑터가 우선되어 그 칩 설정이 적용됩니다. **어댑터 > Bluetooth 칩**을 **Realtek 아님**으로 설정하거나, 자신의 어댑터에만 WinUSB를 할당해 테스트하세요.
+WinUSB가 할당된 어댑터가 여러 개이면 Realtek 어댑터가 우선되어 그 칩 설정이 적용됩니다. 명령줄에서 `-u`로 어댑터를 지정하면 BlueCaster가 그 어댑터만 사용합니다. 창에서는 자신의 어댑터 카드에서 **이 어댑터 사용**을 클릭하세요.
 
 그다음 창에서 테스트합니다.
 

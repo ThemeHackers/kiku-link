@@ -48,7 +48,7 @@ nav_order: 2.7
 
 ### Linux 和 macOS 上的套接字 {#socket}
 
-对 Linux 和 macOS 的支持是实验性的，目前还没有窗口和托盘图标。使用 `bluecaster-core` 启动核心，使用 `bluecaster-core --quit` 停止核心。核心在 Unix 域流套接字上监听：
+对 Linux 和 macOS 的支持是实验性的，Linux 上目前还没有窗口和托盘图标。使用 `bluecaster-core` 启动核心，使用 `bluecaster-core --quit` 停止核心。核心在 Unix 域流套接字上监听：
 
 | 系统 | 路径 |
 |:-------|:-----|

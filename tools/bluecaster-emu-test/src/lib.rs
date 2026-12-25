@@ -11,10 +11,12 @@
 //! - [`report`], [`wav`], [`tone`], [`pklg`], [`pairing`]: reading what a case
 //!   leaves
 //! - [`peer`]: a client of the debug peer, and its scenarios
+//! - [`hid`]: BlueCaster's keyboards and mice against that peer
 
 pub mod args;
 pub mod case;
 pub mod checks;
+pub mod hid;
 mod os;
 pub mod pairing;
 pub mod peer;
@@ -29,6 +31,8 @@ pub mod wav;
 
 /// The address of the emulated headphones (`emu_sink.py`)
 pub const SINK_ADDRESS: &str = "00:A2:D0:00:00:02";
+/// The address of BlueCaster's own adapter
+pub const BLUECASTER_ADDRESS: &str = "00:A2:D0:00:00:01";
 
 /// A log or report as text, with `\n` line ends; empty if there is none
 pub fn read_text(path: &std::path::Path) -> String {

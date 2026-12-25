@@ -85,6 +85,7 @@ Turning the feature off:
 | Keyboard lights | `hid-input/src/leds.rs`, `bt-host/src/hid.rs`, `hogp.rs` |
 | Guard against held keys | `input-helper/src/windows/guard.rs`, `win-sys/src/hid_guard.rs`, `crates/app/core/src/hid.rs` |
 | Where input goes (this process, the input helper, or counted only) | `hid-types/src/lib.rs`, `crates/profiles/input-helper`, `win-sys/src/input_desktop.rs` |
+| Magic Keyboard shown in Windows as a USB keyboard (separate switch, one model only, needs usbip-win2) | `hci-transport/src/usb_hid.rs`, `crates/app/core/src/hid.rs` |
 | Setting, device list, confirmation, keeping the stack up | `crates/app/core/src/hid.rs` |
 | IPC (`hid.*`), settings rules | `crates/platform/ipc/src/protocol.rs`, `core/src/state.rs` |
 | UI | `ui/src/screens/hid_host.rs`, `hid_enable_dialog.rs` |
@@ -323,6 +324,8 @@ Other tests:
 
 ## Known limitations
 
+- BlueCaster's own Bluetooth stack does not support keyboards and mice yet
+  (`bt-stack-host/src/missing/hid.rs`). The feature needs BTstack.
 - Address resolution by the adapter is untested.
   - The emulator does not resolve addresses, so the tests covered only the
     background scan.
@@ -520,8 +523,8 @@ Adding a request without a class breaks the build.
 | Class | Requests |
 | --- | --- |
 | Open | Streaming, scanning, profiles, ordinary settings, developer mode's codec and stream overrides (codec settings, LE Audio presets and stream parameters, crossfeed, TWS, Measure, Services), the Volume Mixer, turning this feature off, the code for turning it on (`hid.code`), Exit (`app.close`) |
-| Needs an administrator | Turning this feature on, adding or removing a keyboard or mouse, developer mode itself and its settings that reach past the stream (logging, vendor protocols, MediaTek commands, LE keys for Windows, Peripherals, pairing keys, chip tools, AFH, Windows sharing), raw adapter commands, driver changes, VB-CABLE setup, reading pairing keys, captures and bundles |
-| Refused | Quitting the core, and any file path from the client |
+| Needs an administrator | Turning this feature on, adding or removing a keyboard or mouse, developer mode itself and its settings that reach past the stream (logging, vendor protocols, MediaTek commands, LE keys for Windows, Peripherals, pairing keys, chip tools, AFH, Windows sharing), raw adapter commands, driver changes, VB-CABLE setup, reading pairing keys, captures and bundles, turning on the A2DP sink tool, pairing another PC for the PC audio link, adding more headphones to a stream, connecting to a network receiver |
+| Refused | Quitting the core, backing up, restoring or resetting the settings, and any file path from the client |
 
 When a request needs an administrator:
 

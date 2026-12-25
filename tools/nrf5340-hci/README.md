@@ -47,7 +47,7 @@ PowerShell.)
 With the DK on its J-Link USB port (the one marked "IMCU"/debugger):
 `west flash -d <build dir>` (both cores). Then connect the nRF5340 USB
 port (marked "nRF5340 USB"): it appears as 2FE3:000B and needs WinUSB
-(Zadig) like any other BlueCaster adapter.
+like any other BlueCaster adapter (**Adapters > Replace with WinUSB driver**).
 
 ## Results (2026-11-21, two JBL GO 4 class receivers)
 

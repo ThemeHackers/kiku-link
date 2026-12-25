@@ -32,9 +32,9 @@ BlueCaster 能以 **LDAC@96 kHz**、**LHDC V5@192 kHz** 和 **aptX Adaptive** �
 | LDAC | 330/660/990 kbps | 44.1--96 kHz | 16/24/32 bit | 约 200 ms |
 | aptX Adaptive | 265/427 kbps（96 kHz：646） | 48/96 kHz | 24 bit | -- |
 | Opus | 256 kbps | 48 kHz | 16 bit | -- |
-| aptX HD | 576 kbps | 44.1/48 kHz | 24 bit | 约 150 ms |
+| aptX HD | 529/576 kbps | 44.1/48 kHz | 24 bit | 约 150 ms |
 | aptX | 352/384 kbps | 44.1/48 kHz | 16 bit | -- |
-| aptX Low Latency | 352 kbps | 44.1/48 kHz | 16 bit | 约 32 ms |
+| aptX Low Latency | 352/384 kbps | 44.1/48 kHz | 16 bit | 约 32 ms |
 | AAC | 最高 256 kbps | 44.1/48 kHz | 16 bit | 约 150 ms |
 | SBC XQ | 约 385/505/552 kbps | 44.1/48 kHz | 16 bit | 约 150 ms |
 | SBC | 最高约 345 kbps | 44.1/48 kHz | 16 bit | 约 150 ms |
@@ -42,7 +42,7 @@ BlueCaster 能以 **LDAC@96 kHz**、**LHDC V5@192 kHz** 和 **aptX Adaptive** �
 | Opus 05 | 256 kbps | 48 kHz | 16 bit | -- |
 | SSC | 192 kbps（96 kHz：584），ABR 最低降至 88（96 kHz：152） | 44.1/48/96 kHz | 16/24 bit | -- |
 | LC3（LE Audio） 🧪 | 每声道 32--124 kbps | 16/24/32/48 kHz | 16 bit | 约 140 ms |
-| LC3 LL（LE Audio GMAP） 🧪 | 每声道 64--96 kbps | 32/48 kHz | 16 bit | 约 30 ms |
+| LC3 LL（LE Audio GMAP） 🧪 | 每声道 64--124 kbps | 32/48 kHz | 16 bit | 约 30 ms |
 
 延迟为典型值，并非使用 BlueCaster 实测。
 
@@ -88,8 +88,9 @@ BlueCaster 能以 **LDAC@96 kHz**、**LHDC V5@192 kHz** 和 **aptX Adaptive** �
 
 | 模式 | BlueCaster 发送的内容 | 用途 |
 |:-----|:------------|:---------|
-| **默认设备** | 默认播放设备的全部声音 | 设置简单。PC 的扬声器也会继续播放声音 |
+| **Windows 默认** | 默认播放设备的全部声音 | 设置简单。PC 的扬声器也会继续播放声音 |
 | **虚拟设备** | VB-CABLE 或 VoiceMeeter 等虚拟音频设备 | 把部分应用送到蓝牙，其余仍从扬声器播放 |
+| **声音设备** | 某一个输出设备（如显示器的 HDMI 音频）的全部声音 | 用闲置的输出设备代替虚拟设备 |
 | **应用程序** | 单个应用的声音（Windows 11 / Windows 10 2004+） | 单个应用，或均衡器应用的输出 |
 
 请参阅[捕获模式](usage#capture-modes)。
@@ -102,7 +103,8 @@ BlueCaster 能以 **LDAC@96 kHz**、**LHDC V5@192 kHz** 和 **aptX Adaptive** �
 - **耳机控制**：音量同步，以及播放/暂停和切换曲目按键（[使用方法](usage#headphone-buttons)）
 - **按设备设置**：每个音频设备都有自己的编解码器和输出源
 - **链路质量与避开 Wi-Fi 信道**（[使用方法](usage#link-quality)）
-- **自动更新**，等音频设备断开连接后再进行（[使用方法](usage#updates)）
+- **均衡器**，可为每个音频设备单独设置（[使用方法](usage#equalizer)）
+- **应用内更新**，在音频设备断开连接后安装（[使用方法](usage#updates)）
 - **诊断**，用于错误报告
 - **12 种语言**：英语、日语、简体中文、繁体中文、韩语、德语、法语、西班牙语、乌克兰语、俄语、土耳其语和巴西葡萄牙语
 - **LE Audio**（实验性）（[使用方法](usage#le-audio)）
@@ -117,7 +119,7 @@ config:
     rankSpacing: 30
 ---
 flowchart TD
-    s1["默认设备"]
+    s1["Windows 默认或<br>某个声音设备"]
     s2["虚拟设备"]
     s3["应用程序"]
     s1 & s2 & s3 --> app["BlueCaster：捕获声音并编码<br>（LDAC、LHDC V5、aptX 等）"]

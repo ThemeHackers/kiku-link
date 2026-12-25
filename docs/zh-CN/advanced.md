@@ -385,7 +385,7 @@ flowchart TD
 - 只有音频会被丢弃：控制消息、AVRCP 和通话始终会送达。无法丢弃迟到数据包的适配器会保留所有数据包。
 - 环境变量 `BLUECASTER_MEDIA_FLUSH_MS` 可为适配器设置其他上限，最大 1279 ms。设为 `0` 则不再丢弃，发送队列上限恢复为 350 ms（LHDC V5 低延迟时为 100 ms）。
 - 音频流最多每 30 秒自动重启一次。`BLUECASTER_RESYNC_LOSS_PCT` 可设置其他阈值，设为 `0` 则不再重启。
-- **诊断 > 链路质量**中的**丢弃的数据包**也包含适配器丢弃的数据包。
+- **诊断 > 流**中的**丢弃的数据包**也包含适配器丢弃的数据包。
 
 ## 验证媒体流（bluecaster_decode） {#verify-stream}
 
@@ -760,13 +760,14 @@ LE 密钥的来源：
 | **BlueCaster**（窗口、托盘） | ✅（尚未在真实硬件上试用） | ✅ | ❌ |
 | `bluecaster-core --cli`（命令行） | ✅（尚未在真实硬件上试用） | ✅ | 实验性，尚未发布（请参阅 [Linux](setup#linux)） |
 | [从源代码构建](building) | ✅（Rust、Visual Studio 2022+） | ✅（Rust、Visual Studio 2022+） | 仅命令行程序（请参阅[在 Linux 上构建](building#linux)） |
-| `bluecaster_decode`（媒体流检查工具） | ✅ | ✅ | ❌ |
-| 端到端测试 `tools/emu/run_test.py` | ✅ | ✅ | ❌ |
+| `bluecaster_decode`（媒体流检查工具） | ✅ | ✅ | ✅ |
+| 端到端测试 `tools/emu/run_test.py` | ✅ | ✅ | ✅（部分测试需要 Windows） |
 | 虚拟适配器 `tools/emu/emu_vhci.py` | ❌ | ❌ | ✅ |
 | [测量用接收器](#receiver) `tools/linux_sink` | ❌ | ❌ | ✅ |
 
 - Linux 工具需要 Python 3.11 或更高版本（已在 Ubuntu 26.04 上验证）。
 - `setup.sh` 面向 Ubuntu / Debian。其他发行版需要手动安装所需的软件包。
+- macOS 版尚未发布。你可以从源代码构建应用（请参阅[构建](building#macos)）。
 
 ## 适配器详情 {#adapter-details}
 

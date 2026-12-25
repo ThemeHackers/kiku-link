@@ -83,7 +83,7 @@ The core decides per adapter, from what the adapter is bound to
 
 - An adapter on WinUSB opens through `WinUsbLink`.
 - An adapter on BlueCaster driver opens through `DriverLink`, but only while
-  **Developer > Adapters > BlueCaster driver** is on (`Settings::own_driver`,
+  **Adapters > Developer > BlueCaster driver** is on (`Settings::own_driver`,
   which also needs developer mode).
 - The link of the chosen (or command-line) adapter wins. With no adapter
   chosen, WinUSB wins whenever any adapter is on it, as before BlueCaster
@@ -259,7 +259,7 @@ On WinUSB nothing changes: only the helper can reset the port.
 
 ## Safety model
 
-- **Developer mode only.** The switch sits in **Developer > Adapters**. Turning
+- **Developer mode only.** The switch sits in **Adapters > Developer**. Turning
   developer mode off turns the switch off for good (`merge_settings`).
 - **A strong warning first.** Turning the switch on opens a dialog that
   says Windows can crash with a blue screen at any time, and that unsaved
@@ -373,7 +373,7 @@ What the driver method adds over WinUSB to keep delay low:
 
 The same numbers are in the app while the adapter is open:
 
-- **Diagnostics > Link Quality** has a **BlueCaster driver** card with the
+- **Diagnostics > Stream** has a **BlueCaster driver** card with the
   driver's version and protocol, how late event and ACL reads were picked
   up, and the driver's counters. Everything counts from when the adapter was
   opened. The card is there without a stream too.
@@ -484,8 +484,10 @@ proven itself. This is a direction, not a plan with dates.
    device.** A second driver on the same install and signing base, once
    signing exists. The cable works in the test VM. The design and the stages are in
    the [virtual audio device note](virtual-audio-driver-dev.md).
-3. **BTstack to BlueCaster's own Rust stack.** The first steps are done.
-   `HciBackend` and `ControlRequest` are in the stack-neutral `bt-hci`
-   crate, so transports no longer depend on BTstack. Controller bring-up
-   (`bt-chips`) and the handover from the encoders to the stack
-   (`media-queue`) contain no BTstack code either.
+3. **BTstack to BlueCaster's own Rust stack.** The Rust stack (`bt-stack-host`)
+   exists and uses the same transports, chip loaders (`bt-chips`) and media
+   queue (`media-queue`). It is the only stack outside Windows. On Windows,
+   BTstack is still the default, and the environment variable
+   `BLUECASTER_STACK=rust` selects the Rust stack for development. The Rust
+   stack does not support keyboards and mice yet, and it cannot share an
+   adapter with Windows. The [architecture page](architecture.md) describes it.

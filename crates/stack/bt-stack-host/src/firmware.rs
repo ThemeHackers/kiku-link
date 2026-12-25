@@ -7,8 +7,8 @@ use std::sync::{Arc, Mutex};
 use bt_api::{FirmwareFailure, InitFailure};
 use bt_chips::bringup::{ChipLoader, LoadError, LoaderHook};
 use bt_chips::{
-    atheros, broadcom, driver_facts, driver_files, firmware_pick, intel, mediatek, qualcomm, realtek_btnic,
-    realtek_common,
+    atheros, broadcom, driver_facts, driver_files, firmware_pick, intel, mediatek, mtk_command, mtk_debug_steps,
+    qualcomm, realtek_btnic, realtek_common,
 };
 use bt_stack::{LoadFailure, LoaderSetup};
 
@@ -65,7 +65,11 @@ impl Firmware {
                 intel::Loader::new(files(intel::SOURCE))
                     .with_driver(Box::new(move |req| intel::driver::from_windows_driver_for(req, adapter))),
             ),
-            ChipFirmware::MediaTek => Box::new(mediatek::Loader::new(files(mediatek::SOURCE))),
+            ChipFirmware::MediaTek => {
+                let command = mtk_command::get().filter(|_| mtk_command::before_reset());
+                let loader = Box::new(mediatek::Loader::new(files(mediatek::SOURCE)));
+                mtk_debug_steps::DebugSteps::wrap(loader, mtk_command::register(), command)
+            }
             ChipFirmware::Qualcomm => Box::new(qualcomm::Loader::new(files(qualcomm::SOURCE))),
             ChipFirmware::Atheros => Box::new(atheros::Loader::new(files(atheros::SOURCE))),
             ChipFirmware::RealtekDriver { chip, file } => {

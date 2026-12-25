@@ -76,8 +76,9 @@ On the BlueCaster PC (same network segment - the discovery is a broadcast):
   rate and bit depth given by `-c`, `-q`, `--rate` and `--bits` and a steady
   test tone (without `--test-tone`: the system audio), and prints its
   statistics every 5 seconds and at the end.
-- **Window**: with **Settings > Developer mode**, open **Developer > Peer
-  Receiver Test** (BlueCaster keeps running). It finds the receiver (or takes
+- **Window**: turn on **Settings > Advanced > Developer mode**, then **Peer
+  Receiver Test** under **Tools > Choose tools**. Open **Tools > Peer Receiver
+  Test** (BlueCaster keeps running). The test finds the receiver (or takes
   its address), streams to it with the codec, quality and source chosen
   there (test tone or system audio), checks each step and shows what was
   sent beside what the receiver counted.

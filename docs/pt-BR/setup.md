@@ -162,7 +162,7 @@ Use o Gerenciador de Dispositivos (clique com o botão direito em **Iniciar**) s
 
 ## Etapa 3: Encontrar seus fones de ouvido {#headphones}
 
-Coloque os fones no modo de pareamento e clique em **Buscar dispositivos** em **Dispositivos de áudio**. A busca dura 30 segundos. No assistente, a busca continua até que um dispositivo se conecte.
+Coloque os fones no modo de pareamento e clique em **Adicionar um dispositivo > Buscar dispositivos** em **Dispositivos de áudio**. A busca dura 30 segundos. No assistente, a busca continua até que um dispositivo se conecte.
 
 ### Digitar o endereço manualmente {#entering-the-address-by-hand}
 
@@ -297,9 +297,12 @@ No Linux, você não precisa instalar nenhum driver. O BlueCaster pode usar um a
 | Preparação | Instalar um pequeno programa auxiliar | Instalar uma regra do udev |
 | Opção para sempre usar esta maneira | `--adapter-way system` | `--adapter-way direct` |
 
-Comece pelo driver do sistema, que funciona com a maioria dos adaptadores. Se você preparar as duas maneiras, o BlueCaster usa o adaptador diretamente quando possível. Caso contrário, ele usa o driver do sistema.
+Comece pelo driver do sistema, que funciona com a maioria dos adaptadores. Se você preparar as duas maneiras, o BlueCaster escolhe de acordo com o chip do adaptador:
 
-Nenhuma das duas maneiras oferece suporte ao LE Audio por enquanto.
+- **O chip não precisa de firmware:** O BlueCaster usa o adaptador diretamente.
+- **O chip precisa de firmware:** O BlueCaster usa o driver do sistema, que já carregou o firmware. Para usar o microfone dos fones de ouvido com um adaptador desse tipo, adicione `--adapter-way direct`.
+
+Nenhuma das duas maneiras foi testada ainda com LE Audio em adaptadores reais.
 
 {: .warning }
 Enquanto o BlueCaster usa um adaptador, o Bluetooth do próprio sistema não pode usar esse adaptador. Teclados, mouses e outros dispositivos conectados por esse adaptador são desconectados.
@@ -324,7 +327,7 @@ Enquanto o BlueCaster usa um adaptador, o Bluetooth do próprio sistema não pod
    target/release/bluecaster-core --cli -d XX:XX:XX:XX:XX:XX
    ```
 
-   Se você também instalou a regra do udev, adicione `--adapter-way system`.
+   Se você também instalou a regra do udev e o chip do seu adaptador não precisa de firmware, adicione `--adapter-way system`.
 
 - **Permissão:** O programa auxiliar abre o adaptador para o BlueCaster, então você pode executar o BlueCaster sem `sudo`. Todos os usuários deste computador podem usar o programa auxiliar.
 - **Atualizações:** Execute o script de instalação novamente depois de atualizar o BlueCaster.

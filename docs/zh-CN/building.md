@@ -81,6 +81,24 @@ python3 tools/emu/pipewire_session.py cargo test -p audio-capture --test pipewir
 
 使用 `target/release/bluecaster-core --cli` 启动程序。如何设置适配器的访问权限、如何选择要发送的声音，请参阅[安装与设置](setup#linux)。
 
+## 在 macOS 上构建 {#macos}
+
+应用需要 macOS 14.6 或更高版本。先安装 Xcode 命令行工具（`xcode-select --install`）和 Rust，再构建：
+
+```bash
+export MACOSX_DEPLOYMENT_TARGET=14.6
+cargo build --release -p bluecaster-core-exe -p bluecaster-ui
+```
+
+要把 `BlueCaster.app` 打包成 `.dmg`，请安装 cargo-about 并运行打包脚本：
+
+```bash
+cargo install cargo-about --locked
+sh packaging/macos/build-bundle.sh
+```
+
+`.dmg` 保存在 `target/dist` 中。关于签名以及用户首次打开应用时看到的内容，请参阅 `installer/README.md`。
+
 ## 如果克隆时没有使用 `--recursive` {#if-you-already-cloned-without---recursive}
 
 ```bash
@@ -118,7 +136,7 @@ BlueCaster/
 │   ├── bluecaster-usb/     USB driver for the Bluetooth adapter
 │   └── bluecaster-audio/   Virtual audio cable
 ├── installer/              Release script, Inno Setup script, updater notes (installer/README.md)
-├── packaging/              Linux: udev rule and scripts for adapter access
+├── packaging/              Linux: udev rule and scripts for adapter access; macOS: app bundle script
 ├── compat/                 MSVC compatibility headers for the AOSP code
 ├── docs/                   Documentation (this site)
 ├── extern/                 Third-party C libraries (git submodules)
@@ -131,6 +149,9 @@ BlueCaster/
 │   └── ssc-enc/            SSC encoder (Samsung Scalable Codec)
 └── tools/
     ├── a2dp_decode/        bluecaster_decode: checks / decodes the media stream in an HCI capture (.pklg)
+    ├── bluecaster-emu/     Virtual Bluetooth adapters for tests without hardware
+    ├── bluecaster-emu-test/ Test runner that replaces emu/run_test.py step by step
+    ├── bt-virtual-controller/ Virtual Bluetooth controllers, the library behind bluecaster-emu
     ├── emu/                End-to-end test against a virtual Bluetooth sink (Python)
     ├── linux_sink/         bluecaster_sink: measuring A2DP receiver on Linux (Python, Bumble)
     ├── nrf5340-hci/        Firmware that turns an nRF5340 DK into an adapter for Auracast
@@ -183,7 +204,7 @@ pwsh installer/build-release.ps1 -Arch x64
 
 `tools/emu` 在同一台 PC 上把 BlueCaster 的每种编解码器串流到虚拟蓝牙接收端，无需适配器或耳机。
 
-- 可在 Windows、Linux 和 macOS 上运行。以下命令适用于 Windows。在 Linux 和 macOS 上，CI 只运行 SBC 用例。
+- 可在 Windows、Linux 和 macOS 上运行。以下命令适用于 Windows。在 Linux 上，CI 只运行部分 SBC 用例和[调试对端](../debug-peer)用例；在 macOS 上，只运行一个 SBC 用例。
 - 构建解码工具需要 **CMake**（随 Visual Studio 附带）。
 
 ```bash
@@ -248,6 +269,7 @@ flowchart LR
 | `--max-packet <bytes>` | 传递给 BlueCaster（最大媒体数据包大小，请参阅[使用方法](usage)） |
 | `--bluecaster <exe>` | 要测试的核心（默认 `target/release/bluecaster-core.exe`） |
 | `--decoder <exe>` | 解码工具（默认 `<build-dir>/a2dp_decode/<config>/bluecaster_decode.exe`） |
+| `--rust-controller <program>` | 使用指定的 `bluecaster-emu` 的虚拟适配器代替 Bumble 的虚拟适配器运行用例（仅部分用例；`-h` 可列出） |
 | `--build-dir <dir>`、`--config <cfg>` | 解码工具的构建位置（默认 `build`、`Release`） |
 | `--base-port <port>` | 第一个 TCP 端口（默认 9101；LE Audio 用例使用 +100）；同时运行多个测试时请更改此端口 |
 | `--out <dir>` | 输出文件夹（默认 `tools/emu/out`） |
@@ -278,7 +300,7 @@ Rust crate 由 Cargo 获取。版本固定在 `Cargo.lock` 中，`cargo deny che
 | 库 | 方式 | 固定版本 | 许可证 |
 |:--------|:-------|:---------------|:--------|
 | BTstack | git 子模块 | v1.8.3-39-g9edb5d82e | BTstack License（BSD-3-Clause 风格，附带非商业条款） |
-| Bluedroid SBC 编解码器 | 编码器已移植为 Rust；解码器（测试、工具用）取自 BTstack 附带的副本 | 与 BTstack 相同 | Apache-2.0 |
+| Bluedroid SBC 编解码器 | 编码器已移植为 Rust；解码器和麦克风使用的 mSBC 编解码器取自 BTstack 附带的副本 | 与 BTstack 相同 | Apache-2.0 |
 | rijndael | 随 BTstack 附带（`3rd-party/rijndael`） | 与 BTstack 相同 | 公有领域 |
 | liblc3 (lc3-google) | 随 BTstack 附带（`3rd-party/lc3-google`） | 与 BTstack 相同 | Apache-2.0 |
 | micro-ecc | 随 BTstack 附带（`3rd-party/micro-ecc`） | 与 BTstack 相同 | BSD-2-Clause |

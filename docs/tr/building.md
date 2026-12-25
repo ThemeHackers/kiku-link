@@ -81,6 +81,24 @@ python3 tools/emu/pipewire_session.py cargo test -p audio-capture --test pipewir
 
 Programı `target/release/bluecaster-core --cli` komutuyla başlatın. Bağdaştırıcı erişiminin nasıl ayarlanacağı ve gönderilecek sesin nasıl seçileceği [kurulum kılavuzunda](setup#linux) açıklanır.
 
+## macOS'ta derleme {#macos}
+
+Uygulama için macOS 14.6 veya üzeri gerekir. Xcode'un komut satırı araçlarını (`xcode-select --install`) ve Rust'ı yükleyin, ardından derleyin:
+
+```bash
+export MACOSX_DEPLOYMENT_TARGET=14.6
+cargo build --release -p bluecaster-core-exe -p bluecaster-ui
+```
+
+`BlueCaster.app`'i bir `.dmg` dosyasında paketlemek için cargo-about'u yükleyin ve paketleme betiğini çalıştırın:
+
+```bash
+cargo install cargo-about --locked
+sh packaging/macos/build-bundle.sh
+```
+
+`.dmg` dosyası `target/dist` klasörüne kaydedilir. İmzalama ve kullanıcıların uygulamayı ilk açtıklarında ne gördükleri `installer/README.md` dosyasında açıklanır.
+
 ## Depoyu `--recursive` olmadan kopyaladıysanız {#if-you-already-cloned-without---recursive}
 
 ```bash
@@ -118,7 +136,7 @@ BlueCaster/
 │   ├── bluecaster-usb/     USB driver for the Bluetooth adapter
 │   └── bluecaster-audio/   Virtual audio cable
 ├── installer/              Release script, Inno Setup script, updater notes (installer/README.md)
-├── packaging/              Linux: udev rule and scripts for adapter access
+├── packaging/              Linux: udev rule and scripts for adapter access; macOS: app bundle script
 ├── compat/                 MSVC compatibility headers for the AOSP code
 ├── docs/                   Documentation (this site)
 ├── extern/                 Third-party C libraries (git submodules)
@@ -131,6 +149,9 @@ BlueCaster/
 │   └── ssc-enc/            SSC encoder (Samsung Scalable Codec)
 └── tools/
     ├── a2dp_decode/        bluecaster_decode: checks / decodes the media stream in an HCI capture (.pklg)
+    ├── bluecaster-emu/     Virtual Bluetooth adapters for tests without hardware
+    ├── bluecaster-emu-test/ Test runner that replaces emu/run_test.py step by step
+    ├── bt-virtual-controller/ Virtual Bluetooth controllers, the library behind bluecaster-emu
     ├── emu/                End-to-end test against a virtual Bluetooth sink (Python)
     ├── linux_sink/         bluecaster_sink: measuring A2DP receiver on Linux (Python, Bumble)
     ├── nrf5340-hci/        Firmware that turns an nRF5340 DK into an adapter for Auracast
@@ -183,7 +204,7 @@ Uygulama içi güncelleştirmelerin imzalanması ve diğer ayrıntılar `install
 
 `tools/emu`, BlueCaster'dan her codec ile aynı bilgisayardaki sanal bir Bluetooth alıcısına akış yapar. Bağdaştırıcı veya kulaklık gerekmez.
 
-- Windows, Linux ve macOS'ta çalışır. Aşağıdaki komutlar Windows içindir. CI, Linux ve macOS'ta yalnızca SBC senaryolarını çalıştırır.
+- Windows, Linux ve macOS'ta çalışır. Aşağıdaki komutlar Windows içindir. CI, Linux'ta yalnızca birkaç SBC ve [hata ayıklama eşi](../debug-peer) senaryosunu, macOS'ta ise yalnızca bir SBC senaryosunu çalıştırır.
 - Kod çözücü aracı için **CMake** gerekir (Visual Studio ile birlikte gelir).
 
 ```bash
@@ -248,6 +269,7 @@ Aşağıdaki koşulların tümü sağlandığında codec testi geçer:
 | `--max-packet <bytes>` | BlueCaster'a aktarılır (en büyük medya paketi boyutu, bkz. [Kullanım](usage)) |
 | `--bluecaster <exe>` | Test edilecek çekirdek (varsayılan `target/release/bluecaster-core.exe`) |
 | `--decoder <exe>` | Kod çözücü aracı (varsayılan `<build-dir>/a2dp_decode/<config>/bluecaster_decode.exe`) |
+| `--rust-controller <program>` | Senaryoları Bumble'ınkiler yerine bu `bluecaster-emu`'nun sanal bağdaştırıcılarında çalıştırır (yalnızca bazı senaryolar; `-h` bunları listeler) |
 | `--build-dir <dir>`, `--config <cfg>` | Kod çözücü aracının derlendiği yer (varsayılan `build`, `Release`) |
 | `--base-port <port>` | İlk TCP bağlantı noktası (varsayılan 9101; LE Audio senaryoları +100 kullanır). Birden çok testi aynı anda çalıştırmak için değiştirin |
 | `--out <dir>` | Çıktı klasörü (varsayılan `tools/emu/out`) |
@@ -278,7 +300,7 @@ Rust crate'lerini Cargo indirir. Crate sürümleri `Cargo.lock` içinde sabitlen
 | Kitaplık | Yöntem | Sabitlenen sürüm | Lisans |
 |:--------|:-------|:---------------|:--------|
 | BTstack | git alt modülü | v1.8.3-39-g9edb5d82e | BTstack License (ticari olmayan kullanım koşulu içeren, BSD-3-Clause benzeri) |
-| Bluedroid SBC codec'i | kodlayıcı Rust'a taşındı; kod çözücü (testler, araçlar) BTstack'teki kopyadan | BTstack'teki gibi | Apache-2.0 |
+| Bluedroid SBC codec'i | kodlayıcı Rust'a taşındı; kod çözücü ve mikrofonun mSBC codec'i BTstack'teki kopyadan | BTstack'teki gibi | Apache-2.0 |
 | rijndael | BTstack ile birlikte gelir (`3rd-party/rijndael`) | BTstack'teki gibi | Kamu malı (Public domain) |
 | liblc3 (lc3-google) | BTstack ile birlikte gelir (`3rd-party/lc3-google`) | BTstack'teki gibi | Apache-2.0 |
 | micro-ecc | BTstack ile birlikte gelir (`3rd-party/micro-ecc`) | BTstack'teki gibi | BSD-2-Clause |

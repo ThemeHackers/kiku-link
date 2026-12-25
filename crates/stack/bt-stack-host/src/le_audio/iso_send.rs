@@ -29,7 +29,7 @@
 //! Depth per CIS: the CIS's share of the controller's ISO buffers
 //! ([`cis_queue_share`]), within what the flush timeout of LE CIS
 //! Established says the controller may hold ([`depth_for_flush`]).
-//! MediaTek controllers keep [`MEDIATEK_QUEUE_DEPTH`].
+//! MediaTek controllers keep [`MEDIATEK_QUEUE_DEPTH`] or the Debug setting.
 //!
 //! Alignment: SDUs go without a time stamp, so the controller puts each
 //! one in the next event of its CIS. When one CIS's first SDUs (or those
@@ -92,7 +92,7 @@
 //! the CIS, whose SDU buffers are reused.
 
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
 
 use bt_stack::CisEstablished;
@@ -237,20 +237,40 @@ const LINKS_MAX: usize = 8;
 /// with 12 it played; hci_transport's iso_intr has the rest)
 pub const MEDIATEK_QUEUE_DEPTH: u8 = 12;
 
+/// Developer > Debug: SDUs queued per CIS on a MediaTek controller instead
+/// of [`MEDIATEK_QUEUE_DEPTH`]; 0: that default
+static DEBUG_DEPTH: AtomicU8 = AtomicU8::new(0);
 /// Whether the open controller is MediaTek's (set after HCI init)
 static MEDIATEK: AtomicBool = AtomicBool::new(false);
+
+/// The setting, for the next streams; 0: the default
+pub fn set_debug_depth(depth: u8) {
+    DEBUG_DEPTH.store(depth, Ordering::Relaxed);
+}
 
 /// Once the controller is known
 pub(crate) fn depth_for_controller(mediatek: bool) {
     MEDIATEK.store(mediatek, Ordering::Relaxed);
+    let depth = DEBUG_DEPTH.load(Ordering::Relaxed);
+    if mediatek && depth > 0 {
+        tracing::info!("LE Audio: Developer > Debug: up to {depth} SDUs queued per CIS");
+    }
 }
 
 fn depth_limit() -> u8 {
-    if MEDIATEK.load(Ordering::Relaxed) { MEDIATEK_QUEUE_DEPTH } else { QUEUE_DEPTH }
+    depth_limit_for(MEDIATEK.load(Ordering::Relaxed), DEBUG_DEPTH.load(Ordering::Relaxed))
+}
+
+fn depth_limit_for(mediatek: bool, debug: u8) -> u8 {
+    match (mediatek, debug) {
+        (false, _) => QUEUE_DEPTH,
+        (true, 0) => MEDIATEK_QUEUE_DEPTH,
+        (true, d) => d,
+    }
 }
 
 /// SDUs queued per BIS (and the jitter buffer's prefill base):
-/// [`QUEUE_DEPTH`] ([`MEDIATEK_QUEUE_DEPTH`] on
+/// [`QUEUE_DEPTH`] ([`MEDIATEK_QUEUE_DEPTH`] or the Debug setting on
 /// MediaTek's), fewer when the controller has fewer ISO buffers than that
 /// for every stream (queue x streams must stay within
 /// Total_Num_ISO_Data_Packets, which Number Of Completed Packets frees
@@ -4032,6 +4052,20 @@ mod tests {
         let line = c.health(0.1, 10);
         assert_eq!(line, "CIS 0x0060: 100.0 SDUs/s, 0 late, completion p50 10 ms p90 14 ms, queue peak 10 of 10");
         assert_eq!(c.health(1.0, 10), "CIS 0x0060: 0.0 SDUs/s, 0 late, no completion, queue peak 0 of 10");
+    }
+
+    #[test]
+    fn mediatek_queues_more_unless_debug_says_otherwise() {
+        assert_eq!(depth_limit_for(false, 0), QUEUE_DEPTH);
+        assert_eq!(depth_limit_for(false, 6), QUEUE_DEPTH);
+        assert_eq!(depth_limit_for(true, 0), MEDIATEK_QUEUE_DEPTH);
+        assert_eq!(depth_limit_for(true, 2), 2);
+    }
+
+    #[test]
+    fn mediatek_has_longer_for_the_first_completion_only() {
+        assert_eq!(stall_ms(true, 0), 10_000);
+        assert_eq!([stall_ms(true, 1), stall_ms(false, 0), stall_ms(false, 1)], [STALL_MS; 3]);
     }
 
     /// Issue #828: a MediaTek controller queues 12 SDUs per CIS, the sender

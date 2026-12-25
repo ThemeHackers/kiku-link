@@ -278,6 +278,14 @@ jobs:
           share-classic-keyboard share-classic-push share-classic-audio
           --bluecaster target/debug/bluecaster-core
           --out emu-out-peer
+      - name: bluecaster-emu-test peer
+        # The same with the devices written in Rust. Only the headset of
+        # share-audio and share-classic-audio is Python
+        if: ${{ !cancelled() }}
+        run: |
+          cargo build --release --locked -p bluecaster-emu -p bluecaster-emu-peer -p bluecaster-emu-test
+          target/release/bluecaster-emu-test "peer/*" \
+            --bluecaster target/debug/bluecaster-core --out emu-out-peer-rust
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
@@ -336,6 +344,13 @@ jobs:
         run: |
           cargo build --release --locked -p bluecaster-emu -p bluecaster-emu-test
           target/release/bluecaster-emu-test.exe "b2b/*" --out emu-out-b2b
+      - name: bluecaster-emu-test hid, peer
+        # Emulated keyboards, mice and file transfer, without Python. Cases
+        # that need a debug build of the core skip themselves
+        if: ${{ !cancelled() }}
+        run: |
+          cargo build --release --locked -p bluecaster-emu -p bluecaster-emu-peer -p bluecaster-emu-test
+          target/release/bluecaster-emu-test.exe "hid/*" "peer/*" --out emu-out-hid
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:

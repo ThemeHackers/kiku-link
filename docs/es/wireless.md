@@ -47,7 +47,7 @@ El Bluetooth integrado del PC sigue transmitiendo junto al adaptador de BlueCast
 
 ### 2. Deje a los auriculares una sola conexión {#2-give-the-headphones-one-connection-only}
 
-Cada conexión consume tiempo de radio. Mientras el multipunto (conexión doble) está activado, algunos auriculares también ofrecen menos códecs o una tasa de bits menor. Los auriculares Sony desactivan LDAC. La app complementaria de los auriculares también cuenta, aunque solo la use para la batería o el ecualizador.
+Cada conexión consume tiempo de radio. Mientras el multipunto (conexión doble) está activado, algunos auriculares también ofrecen menos códecs o una tasa de bits menor. Muchos auriculares Sony desactivan LDAC. La app complementaria de los auriculares también cuenta, aunque solo la use para la batería o el ecualizador.
 
 **Qué hacer**, para la prueba:
 
@@ -90,7 +90,7 @@ Varios tirones que parecían problemas de radio eran errores de la aplicación, 
 
 ## Cómo leer Calidad del enlace {#link-quality}
 
-**Diagnóstico > Calidad del enlace** (y el gráfico de Inicio) muestra si el problema está en la radio, en el PC o en la aplicación.
+**Diagnóstico** (y el gráfico de Inicio) muestra si el problema está en la radio, en el PC o en la aplicación.
 
 | Qué ve | Qué significa | Apunta a |
 |:--|:--|:--|

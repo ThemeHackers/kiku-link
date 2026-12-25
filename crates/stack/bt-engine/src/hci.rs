@@ -21,7 +21,7 @@ use crate::details::is_optional;
 /// A controller answers within milliseconds; CSR adapters took up to 2 s for
 /// a link policy command
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(5);
-/// For a reading nothing depends on ([`is_optional`])
+/// For a command nothing depends on ([`may_go_unanswered`])
 pub const OPTIONAL_TIMEOUT: Duration = Duration::from_millis(1500);
 /// HCI Reset is sent again after this: an adapter just plugged in may miss
 /// the first
@@ -29,6 +29,12 @@ const RESET_RETRY: Duration = Duration::from_secs(1);
 const RESET_TRIES: u32 = 5;
 /// Commands in a row without an answer: the controller is gone
 const MAX_UNANSWERED: u32 = 3;
+
+/// Whether a command left unanswered says nothing about the controller: a
+/// reading ([`is_optional`]), or a command of the chip maker's own (OGF 0x3F)
+fn may_go_unanswered(opcode: u16) -> bool {
+    is_optional(opcode) || opcode >> 10 == 0x3F
+}
 
 /// The events the stack reads: all of a BR/EDR controller's up to version
 /// 2.0 (bits 0 to 44), Extended Inquiry Result, Encryption Key Refresh
@@ -362,7 +368,7 @@ impl Hci {
         let packet = command.encode();
         let wait = match command.opcode() {
             opcode::RESET => RESET_RETRY,
-            op if is_optional(op) => OPTIONAL_TIMEOUT,
+            op if may_go_unanswered(op) => OPTIONAL_TIMEOUT,
             _ => COMMAND_TIMEOUT,
         };
         self.sent.push(Sent { command, deadline: now + wait });
@@ -574,7 +580,7 @@ impl Hci {
                 self.queue.push_front(Command::Reset);
                 continue;
             }
-            if is_optional(command.opcode()) {
+            if may_go_unanswered(command.opcode()) {
                 self.out.push_back(Output::Unanswered(command));
                 continue;
             }
@@ -804,10 +810,11 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_reading_without_an_answer_holds_nothing_up() {
+    fn a_reading_or_chip_command_without_an_answer_holds_nothing_up() {
         let mut h = ready();
         let read = Command::Raw { opcode: 0x041D, params: vec![1, 0] };
-        for _ in 0..MAX_UNANSWERED {
+        let chip = Command::Raw { opcode: 0xFD98, params: vec![0x56, 1] };
+        for read in [read, chip].iter().cycle().take(2 * MAX_UNANSWERED as usize) {
             h.send(read.clone());
             h.send(Command::ReadBdAddr);
             assert!(h.next_command(T0).is_some() && h.next_command(T0).is_none());

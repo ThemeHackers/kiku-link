@@ -535,6 +535,31 @@ fn the_link_is_told_of_step_by_step() {
 }
 
 #[test]
+fn a_chip_makers_command_is_sent_and_its_end_told() {
+    let ended = |status| Event::CommandAnswered { opcode: 0xFD98, status };
+    let mut s = Sim::new(Traits::default());
+    s.e.send_command(0xFD98, vec![0x56, 1]);
+    s.run();
+    assert_eq!((s.take(), s.commands.last()), (vec![ended(Some(0))], Some(&0xFD98)));
+    // Refused, then left unanswered, more often than a dead controller's
+    // commands are
+    s.e.send_command(0xFD98, vec![0x56, 1]);
+    assert_eq!(s.e.next_command(s.now), Some(vec![0x98, 0xFD, 2, 0x56, 1]));
+    s.status(0xFD98, status::UNKNOWN_COMMAND);
+    s.run();
+    assert_eq!(s.take(), [ended(Some(1))]);
+    for _ in 0..4 {
+        s.e.send_command(0xFD98, vec![0x56, 1]);
+        assert!(s.e.next_command(s.now).is_some());
+        s.wait();
+        assert_eq!(s.take(), [ended(None)]);
+    }
+    s.e.probe();
+    s.run();
+    assert_eq!(s.take(), [Event::Probed]);
+}
+
+#[test]
 fn a_link_the_device_does_not_use_can_be_ended() {
     let mut s = Sim::new(Traits::default());
     s.link_up(0x03);

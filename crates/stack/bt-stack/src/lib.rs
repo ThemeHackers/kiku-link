@@ -228,6 +228,8 @@ enum Message {
     Request(BdAddr, Request, Reply),
     Cancel,
     Probe(Sender<()>),
+    /// Opcode and parameters
+    Command(u16, Vec<u8>),
     AfhChannels([u8; 10]),
     FollowClock(BdAddr),
     Inquire(u8),
@@ -460,6 +462,13 @@ impl Stack {
     pub fn probe(&self, timeout: Duration) -> bool {
         let (reply, answer) = mpsc::channel();
         self.messages.send(Message::Probe(reply)).is_ok() && answer.recv_timeout(timeout).is_ok()
+    }
+
+    /// Sends an HCI command as it is, such as a chip maker's own, before
+    /// anything asked for after this. The observer is told how it ended
+    /// ([`Event::CommandAnswered`]).
+    pub fn send_command(&self, opcode: u16, params: Vec<u8>) {
+        let _ = self.messages.send(Message::Command(opcode, params));
     }
 
     /// Which of the 79 channels the controller may use (bit n: channel n)

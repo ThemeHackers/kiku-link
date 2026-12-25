@@ -77,7 +77,7 @@ With Auto-select off, click a card to choose that device's codec.
 
 - Drag a device's cards to put its codecs in your own order. With Auto-select off, you can also press Alt with an arrow key on a card.
 - BlueCaster uses the first supported card for Auto-select, for a device with no codec chosen yet, and in place of a chosen codec the device does not support.
-- BlueCaster uses FastStream only when you choose it, wherever its card is.
+- BlueCaster uses FastStream and SSC only when you choose them, wherever their cards are.
 
 #### Settings per codec {#codec-settings}
 
@@ -85,7 +85,7 @@ With Auto-select off, click a card to choose that device's codec.
 
 - Changing a setting of the codec in use reconnects the device. Only **Bitpool** changes without reconnecting.
 - Each codec keeps its own settings. aptX Adaptive and aptX Adaptive LL keep separate settings, too.
-- The settings offer only what the codec supports and the device listed. Turn off **Show only options *device* supports** to see everything, marked *(unsupported)*. The device may refuse these extra options. When you turn the switch back on, anything the device did not list returns to Auto.
+- The settings offer only what the codec supports and the device listed. Turn off **Show only supported options** to see everything, marked *(unsupported)*. The device may refuse these extra options. When you turn the switch back on, anything the device did not list returns to Auto.
   - With the switch off, the SBC and SBC XQ bitpool goes up to 250 instead of 53, for testing how the device handles high bit rates. If one SBC frame would not fit in a media packet, BlueCaster lowers the bitpool until it fits. Raising the bitpool above 53 may reconnect the device.
 
 | Setting | Codecs | Choices |
@@ -94,11 +94,12 @@ With Auto-select off, click a card to choose that device's codec.
 | | LHDC V5 | **High** / **Medium-High** / **Medium** / **Low** (1000 / 900 / 500 / 400 kbps). Greyed out while ABR is on: ABR stays at or below 400 kbps |
 | | aptX Adaptive | **High**. **aptX Adaptive LL** is 265 kbps, 48 kHz, no ABR (see [aptX Adaptive](#aptx-adaptive)) |
 | | AAC, Opus, SBC, SBC XQ | **High** only: the highest bit rate the device accepts. ABR or VBR still varies it |
+| | SSC | **High** only: 192 kbps, or 584 kbps at 96 kHz (see [SSC](advanced#ssc)) |
 | | aptX, aptX HD, aptX LL, FastStream | Fixed by the codec |
-| **ABR** | LDAC, LHDC V5, aptX Adaptive, SBC, SBC XQ | Lowers the bit rate on a weak link (see [ABR](#abr)). AAC has **VBR** instead |
+| **ABR** | LDAC, LHDC V5, aptX Adaptive, SBC, SBC XQ, SSC | Lowers the bit rate on a weak link (see [ABR](#abr)). AAC has **VBR** instead |
 | **Low latency** | LHDC V5, on devices that list it | See below |
 | **Sample Rate** | All | Only the rates the device lists. Auto: 48 kHz, else another listed rate (44.1 kHz first). Auto never picks 96 kHz, which adds latency with no audible gain (Windows mixes at 48 kHz) |
-| **Bit Depth** | LDAC, LHDC V5 | 16 or 24 bit, as the device lists them. Auto: 24 bit |
+| **Bit Depth** | LDAC, LHDC V5, SSC | 16 or 24 bit, as the device lists them. Auto: 24 bit |
 | | aptX HD, aptX Adaptive | 24 bit |
 | | The others | 16 bit |
 | **Bitpool** | SBC, SBC XQ | A slider with two handles: the maximum is the bitpool in use, the minimum is how far ABR may go down. **Auto** resets both. SBC XQ goes up to 47 at 44.1 kHz and 43 at 48 kHz |
@@ -131,7 +132,7 @@ While the microphone of an LE Audio device is open, a **Microphone** card (LC3, 
 #### Adding a device {#adding-a-device}
 
 1. Put the headphones into pairing mode.
-2. Under **Add an audio device**, click **Scan Devices**. BlueCaster looks for nearby devices for 30 seconds.
+2. On **Audio Devices**, click **Add a device**, then **Scan Devices**. BlueCaster looks for nearby devices for 30 seconds.
 3. Click **Add** beside the device. BlueCaster saves the device and connects it.
 
 - If the scan does not find a device, enter its address under **Manual:** and click **Add**.
@@ -264,8 +265,9 @@ In developer mode, **All audio devices** also has a **Developer** tab, where you
 
 | Tab or tool | What it shows |
 |:------------|:--------------|
-| **Link Quality** | While streaming: bitrate, drops, send queue, reported delay, radio time, signal and AFH channels (see [Link Quality and AFH](#link-quality)). With the headset microphone open, also the call link and a **Microphone** card |
-| **Radio** | Which of the 79 Bluetooth channels the link uses, with the Wi-Fi channels and tips for a cleaner link (see [The Radio tab](advanced#radio-tab)) |
+| **Stream** | While streaming: bitrate, drops, send queue and reported delay (see [Link Quality and AFH](#link-quality)). With the headset microphone open, also the call link and a **Microphone** card |
+| **Radio** | Signal, radio time and AFH channels while streaming. Also which of the 79 Bluetooth channels the link uses, with the Wi-Fi channels and tips for a cleaner link (see [The Radio tab](advanced#radio-tab)) |
+| **Audio capture** | While streaming: the **Output Source**, its format, and the audio dropped because the PC fell behind |
 | **Codec details** | In developer mode, while streaming: the media payload and codec frames, and what the device lists next to what is in use |
 | **Microphone** | Tests a classic device's headset microphone: **Record** records up to 10 seconds, **Play** plays the recording on the headphones. Not for LE Audio yet |
 | **Connection Flow** | The eleven stages of the latest connection attempt, each marked OK, Warning or Failed |
@@ -332,7 +334,7 @@ An adapter BlueCaster cannot use (some MediaTek, Qualcomm and Realtek models) ke
 
 | Tab | Settings |
 |:--------|:---------|
-| General | Appearance: Language, theme (System / Light / Dark)<br>Startup: **Start with Windows** and **Start in the tray** (see [Start with Windows](#autostart)), **Minimize to System Tray** and **Open the tray window from** (see [Tray and Flyout](#tray))<br>Notifications: **Notify when a device connects** (on by default); **Notify when the battery is low**: **Below 20%** (the default), **Below 10%**, **Below 5%** or **Never**, once per connection |
+| General | Appearance: Language, theme (System / Light / Dark), device order (By name / By date added)<br>Startup: **Start with Windows** and **Start in the tray** (see [Start with Windows](#autostart)), **Minimize to System Tray** and **Open the tray window from** (see [Tray and Flyout](#tray))<br>Notifications: **Notify when a device connects** (on by default); **Notify when the battery is low**: **Below 20%** (the default), **Below 10%**, **Below 5%** or **Never**, once per connection |
 | Shortcuts | Shortcuts for **Connect or disconnect**, **Switch to the next device**, **Mute or unmute the microphone** and **Reset audio delay** (see [Delay that grows](#growing-delay)). |
 | Updates | **Check for Updates**, **Check for Updates on Startup**, **Include Pre-releases in Update Checks**, **Update now** (see [Updates](#updates)) |
 | Advanced | **Developer mode** (see [Advanced and Developer Mode](advanced#developer-mode)), **Open Settings Folder**, **Run setup**, **Back up**, **Restore**, **Reset all settings** |
@@ -458,9 +460,10 @@ ABR lowers the bitrate when the Bluetooth connection is unstable, and raises it 
 | LDAC | Moves between its quality modes |
 | LHDC V5 | Stays between 160 and 400 kbps. Drops to the lowest step as soon as the connection struggles, then climbs back up one step every 5 s |
 | aptX Adaptive | Steps between its levels within High (see [aptX Adaptive](#aptx-adaptive)) |
+| SSC | Steps down from 192 to 128, then 88 kbps (at 96 kHz: from 584 to 291, then 152 kbps) |
 | SBC, SBC XQ | Lowers the bitpool by 2, and raises it by 1 each second |
 
-With SBC, SBC XQ, LHDC V5 and aptX Adaptive, a device that copes one step lower settles there. ABR retries a step it had to back off from after 10 s, then after twice as long each time, up to 2 minutes.
+With SBC, SBC XQ, LHDC V5, aptX Adaptive and SSC, a device that copes one step lower settles there. ABR retries a step it had to back off from after 10 s, then after twice as long each time, up to 2 minutes.
 
 ### Device Discovery
 
@@ -634,10 +637,11 @@ Listing Bluetooth headphones as a Windows output device would need a kernel-mode
 | LDAC (ABR) | Quality + stability | Bitrate fluctuates with connection |
 | aptX Adaptive | High quality with a low-latency mode, on Qualcomm-based devices | Bit rate varies with the link |
 | Opus | Efficient, good quality at 256 kbps | Few sinks (Android's A2DP Opus, PipeWire) |
-| aptX HD | High quality, wider device support | Fixed 576 kbps |
+| aptX HD | High quality, wider device support | Fixed 529/576 kbps |
 | aptX | Widest aptX device support | 16-bit, 352/384 kbps |
 | aptX LL | Gaming, video (low latency) | Lower audio quality (16-bit) |
 | AAC | Apple devices, good efficiency | Moderate quality |
+| SSC | Samsung Galaxy Buds | Auto never picks it |
 | SBC XQ | Much better than SBC on any device whose SBC allows it | Needs dual channel and bitpool ≥ 29; ~385-552 kbps |
 | SBC | Maximum compatibility | Lowest audio quality |
 
@@ -651,9 +655,9 @@ BlueCaster encodes three aptX codecs with [libopenaptx](https://github.com/pali/
 | Codec | Vendor ID / Codec ID | RTP header | Status |
 |:------|:---------------------|:-----------|:-------|
 | aptX Adaptive | 0x000000D7 / 0x00AD | Yes | Supported (265-646 kbps, 48 / 96 kHz, 24-bit) |
-| aptX HD | 0x000000D7 / 0x0024 | Yes | Supported (576 kbps, 24-bit input) |
+| aptX HD | 0x000000D7 / 0x0024 | Yes | Supported (529/576 kbps, 24-bit input) |
 | aptX | 0x0000004F / 0x0001 | No | Supported (352/384 kbps at 44.1/48 kHz) |
-| aptX Low Latency | 0x0000000A or 0x000000D7 / 0x0002 | No | Supported (352 kbps) |
+| aptX Low Latency | 0x0000000A or 0x000000D7 / 0x0002 | No | Supported (352/384 kbps) |
 
 ### aptX Adaptive {#aptx-adaptive}
 
@@ -737,7 +741,7 @@ The log files in the settings folder are not masked. Check them before attaching
 
 ## Link Quality and AFH {#link-quality}
 
-**Diagnostics > Link Quality** shows what BlueCaster sends while streaming. Home and the tray flyout summarize it as Good, Fair or Poor, or as PC busy when the link is fine but the PC dropped audio.
+**Diagnostics > Stream** shows what BlueCaster sends while streaming. Signal and AFH are on the **Radio** tab, and audio dropped by the PC is on the **Audio capture** tab. Home and the tray flyout summarize the link quality as Good, Fair or Poor, or as PC busy when the link is fine but the PC dropped audio.
 
 | Value | Meaning |
 |:------|:--------|
@@ -776,7 +780,7 @@ What you hear lags behind the PC by the sum of several delays. The largest part 
 
 ### Reported delay and lip sync {#lip-sync}
 
-- **Diagnostics > Link Quality** shows the delay a device reports as **Device delay (reported)**. A device without Delay Reporting shows a dash.
+- **Diagnostics > Stream** shows the delay a device reports as **Device delay (reported)**. A device without Delay Reporting shows a dash.
 - Android and Windows' own Bluetooth delay video by that amount. With BlueCaster, apps play into a cable or another output device that doesn't know the headphones' delay. A video player therefore shows the picture ahead of the sound.
 - In a video player, set the audio delay or audio offset to the reported delay, or try values until lip sync is right.
 - Games cannot be fixed that way. A lower bit rate lets some devices buffer less: LDAC Medium or Low, aptX Adaptive LL, aptX LL.
@@ -858,17 +862,15 @@ For sound that drops out or stutters, a connection that fails, or a lower bit ra
 
 - "The administrator prompt was declined": click the button again and allow the prompt.
 - "Changing the driver failed": see **Diagnostics > Log** for the details.
-- "The adapter did not return to its previous driver": if the adapter was set up with Zadig, Windows may pick Zadig's driver again.
-  1. In Device Manager, uninstall the adapter with "Attempt to remove the driver for this device".
-  2. Unplug and replug the adapter.
-- "The driver is back, but Windows runs one Bluetooth adapter at a time": another Bluetooth adapter is in use in Windows. To use this one instead:
+- "To return this adapter to Windows, remove the driver package from another program": the adapter was set up with Zadig, and Windows picked Zadig's driver again. Click **Remove driver package** on the adapter's card on **Adapters**.
+- "The driver is back, but Windows can only use one Bluetooth adapter at a time": another Bluetooth adapter is in use in Windows. To use this one instead:
   1. Disable the other adapter in Device Manager.
   2. Unplug and replug this one.
 - A device does not connect in Windows after the adapter is back on its driver: remove the device in Windows' settings and pair it again.
 
 ### The Bluetooth Adapter Does Not Respond {#adapter-no-answer}
 
-If the adapter still does not answer after a second try, BlueCaster shows "The Bluetooth adapter does not respond".
+If the adapter still does not answer after a second try, BlueCaster shows "The Bluetooth adapter is not responding".
 
 1. Unplug the adapter and plug it back in.
 2. Try again, or click **Restart Bluetooth**. You do not need to restart BlueCaster.

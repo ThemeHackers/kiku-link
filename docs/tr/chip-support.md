@@ -60,8 +60,9 @@ Bu yapının ardındaki tasarım ve açık konular [geliştirici notunda](../chi
 ## Adım 1: Bağdaştırıcıyı BlueCaster'a verin {#step-1-give-the-adapter-to-bluecaster}
 
 1. **Ayarlar > Gelişmiş > Geliştirici modu** seçeneğini açın.
-2. **Bağdaştırıcılar** ekranında bağdaştırıcının kartındaki **WinUSB sürücüsüyle değiştir** düğmesine tıklayın (Windows yönetici izni ister). BlueCaster'ın henüz kullanamadığı bir yongada bu düğme yalnızca geliştirici modunda etkindir.
-3. Kartta **Yeniden takın veya Windows'u yeniden başlatın** yazıyorsa bunu yapın.
+2. **Araçlar > Araçları seçin > Yonga araçları ve desteklenmeyen bağdaştırıcılar** seçeneğini açın.
+3. **Bağdaştırıcılar** ekranında bağdaştırıcının kartındaki **WinUSB sürücüsüyle değiştir** düğmesine tıklayın (Windows yönetici izni ister). BlueCaster'ın henüz kullanamadığı bir yongada bu düğme yalnızca **Yonga araçları ve desteklenmeyen bağdaştırıcılar** açıkken etkindir.
+4. Kartta **Yeniden takın veya Windows'u yeniden başlatın** yazıyorsa bunu yapın.
 
 {: .warning }
 Bağdaştırıcı WinUSB kullandığı sürece Windows'un kendi Bluetooth'u bu bağdaştırıcıyı kullanamaz. Tek Bluetooth'u bu yonga olan bir dizüstü bilgisayarda, Windows üzerinden bağlanan klavyeler, fareler ve kulaklık setleri çalışmayı bırakır. Bunları geri getirmek için aynı karttaki **Orijinal sürücüyü geri yükle** düğmesine tıklayın.
@@ -107,7 +108,7 @@ Bağdaştırıcının VID:PID değerini veya örnek kimliğini kullanın (ikisi 
 1. **GitHub'da bildir** düğmesine tıklayın. Şu bilgilerin önceden doldurulduğu yeni bir issue açılır: sürüm, bağdaştırıcı, özet, Windows derlemeniz ve raporun kendisi.
 2. Bağdaştırıcıyı nereden edindiğinizi ekleyin. Dizüstü bilgisayarın yerleşik bağdaştırıcısı için dizüstü bilgisayarın modelini yazın.
 
-Rapor issue için fazla uzunsa **Probe report** alanı boş kalır ve Dosya Gezgini rapor dosyasını gösterir. Dosyayı bu alana sürükleyin; dosya olmadan GitHub issue'yu oluşturmaz.
+Rapor issue için fazla uzunsa **Probe report** alanı boş kalır. BlueCaster raporu panoya kopyalar ve Dosya Gezgini rapor dosyasını gösterir. Raporu bu alana yapıştırın veya dosyayı buraya sürükleyin. Rapor olmadan GitHub issue'yu oluşturmaz.
 
 - Rapor, bağdaştırıcının Bluetooth adresini ve adını içerir. Rapor, kulaklıklarınız hakkında hiçbir bilgi içermez.
 - HCI kayıtlarını içeren bir **tanılama paketi** (**Tanılama** ekranı), yoklama raporlarını da `probe/` altında içerir.
@@ -245,6 +246,7 @@ Her şey `crates/transport/bt-chips/src/bringup.rs` dosyasındadır.
 | `on_control(result)` | Son `UsbControl` isteğinin sonucuyla: okunan baytlar veya başarısızlık nedeni |
 | `on_timeout()` | Son `Timer` ile kurulan zamanlayıcı dolduğunda |
 | `missing_file_hint(file)` | Yükleyici `MissingFile` ile bittiğinde günlük için: hangi dosyanın nereye konacağı ("x.bin from linux-firmware (mediatek/)") |
+| `missing_files(file)` | Bir dosya eksik olduğunda pencerede gösterilen hata için: birlikte gereken tüm dosyaların adları |
 | `step()`, `progress()` | Her eylem grubundan sonra: adımın adı ("download") ve ilerleme durumu (toplam komutlardan kaçının gönderildiği). Bağdaştırıcı başlarken Bağdaştırıcılar ekranında gösterilir |
 
 `Done` sonrasında uygulama yükleyiciyi bırakır: geç gelen bir yanıt yükleyiciye hiç ulaşmaz.
@@ -257,7 +259,7 @@ Her şey `crates/transport/bt-chips/src/bringup.rs` dosyasındadır.
 | `Bootloader(on)` | Yükleyicisi bulk IN kanalı üzerinden yanıt veren veya HCI Reset almaması gereken yongalar için (bazıları HCI Reset alınca takılır); kalıplara bakın. HCI'ye normal yanıt veren ROM'lu bir yongaya gerekmez |
 | `Timer(ms)` | Yükleyicinin tek zamanlayıcısını başlatır veya yeniden başlatır |
 | `Done(Ok(outcome))` | Tamamlandı: ardından HCI başlatılır. `AlreadyRunning`, `Loaded { firmware, detail }`, `Rom` (`Probed` yalnızca yoklamaya aittir) |
-| `Done(Err(error))` | Bağdaştırıcı kullanılamaz: `MissingFile(name)`, `BadFile { file, why }`, `Command { opcode, status }`, `Timeout(step)`, `Rejected(code)`, `BadVersion`, `UnsupportedVariant(v)`, `Unsupported(why)`, `Host(why)` |
+| `Done(Err(error))` | Bağdaştırıcı kullanılamaz: `MissingFile(name)`, `BadFile { file, why }`, `Command { opcode, status }`, `Timeout(step)`, `Rejected(code)`, `BadVersion`, `UnsupportedVariant(v)`, `Unsupported(why)`, `Host(why)`, `Replug(error)` (yalnızca bağdaştırıcının gücünü kesip yeniden vermek çözer) |
 
 Yükleyicinin baytları elle ayrıştırması gerekmesin diye yardımcı işlevler vardır:
 
@@ -386,7 +388,7 @@ Bunu Intel'in yaptığı gibi yapın (kodda `intel_loader` arayın):
 6. `crates/stack/bt-host/src/lib.rs`:
    - `crates/stack/bt-config/src/lib.rs` dosyasına `intel_loader` gibi bir `HostConfig` alanı ekleyin ve varsayılan değerini `HostConfig::new` içinde verin. `bt-host` içinde alanı `BtHost::launch` işlevindeki ayrıştırmaya ve hata ayıklama satırına ekleyin.
    - Yükleyiciyi `crates/stack/bt-host/src/chip_setup.rs` içindeki `FirmwareLoader` ve `firmware_loader()` öğelerine ekleyin ve `start_firmware_loader` (`app.rs`) içinde başlatın. Böylece yükleyici hem normal ses çalınırken hem de Windows ile paylaşım sırasında çalışır. Gerçek bir yonga olmayan öykünücü denetleyicisinde ise hiç çalışmaz.
-   - Her başlangıçta yalnızca bir yükleyici çalışır. İki üreticinin bayrakları ayarlıysa (iki bağdaştırıcı da WinUSB kullanıyorsa) ilk dal kazanır. Bu nedenle test sırasında yalnızca sizin bağdaştırıcınız WinUSB kullanmalıdır.
+   - Her başlangıçta yalnızca bir yükleyici çalışır. İki üreticinin bayrakları ayarlıysa (iki bağdaştırıcı da WinUSB kullanıyorsa) ilk dal kazanır. Bu nedenle test sırasında bağdaştırıcınızı `-u` ile belirtin veya WinUSB'yi yalnızca kendi bağdaştırıcınızda bırakın.
 7. Her yığın için bir başlatma işlevi:
    - `crates/stack/bt-host/src/app.rs`: `start_mediatek_loader` gibi bir `start_<vendor>_loader` (yükleyicileri listeleyen `use crate::{...}` satırına `<vendor>` ekleyin). Bu işlev yükleyiciye `firmware_pick::reader(dir, adapter, <vendor>::SOURCE)` verir ve `start_loader` işlevini çağırır.
    - `crates/stack/bt-stack-host/src/firmware.rs`: bir `ChipFirmware` varyantı ve bu varyantın `Firmware::loader` içindeki kolu. Varyantı, yeni `HostConfig` alanına göre `crates/app/core/src/stack.rs` içindeki `chip_firmware()` seçer.
@@ -431,7 +433,7 @@ Bunu Intel'in yaptığı gibi yapın (kodda `intel_loader` arayın):
 5. Bağdaştırıcıyı çıkarın (veya bilgisayarı kapatın) ve yeniden deneyin. İndirme soğuk bir yongada çalışmalı, üretici yazılımı zaten çalışıyorsa hiçbir şey yapmamalıdır.
 
 {: .note }
-Birden çok bağdaştırıcı WinUSB kullanıyorsa BlueCaster, `-u` ile bile bir Realtek bağdaştırıcısını tercih eder ve onun yonga kurulumunu uygular. **Bağdaştırıcılar > Bluetooth yongası** ayarını **Realtek değil** olarak belirleyin veya test sırasında WinUSB'yi yalnızca kendi bağdaştırıcınızda bırakın.
+Birden çok bağdaştırıcı WinUSB kullanıyorsa BlueCaster bir Realtek bağdaştırıcısını tercih eder ve onun yonga kurulumunu uygular. Komut satırında `-u`, BlueCaster'ı belirttiğiniz bağdaştırıcıyla sınırlar. Pencerede, kendi bağdaştırıcınızın kartındaki **Bu bağdaştırıcıyı kullan** düğmesine tıklayın.
 
 Ardından pencereyle test edin:
 

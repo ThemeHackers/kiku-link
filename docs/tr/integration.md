@@ -48,7 +48,7 @@ Kanalın adı şöyledir:
 
 ### Linux ve macOS'taki yuva {#socket}
 
-Linux ve macOS desteği deneyseldir ve henüz pencere veya bildirim alanı simgesi yoktur. Çekirdeği `bluecaster-core` ile başlatın ve `bluecaster-core --quit` ile durdurun. Çekirdek, akış türünde bir Unix etki alanı yuvasını dinler:
+Linux ve macOS desteği deneyseldir ve Linux'ta henüz pencere veya bildirim alanı simgesi yoktur. Çekirdeği `bluecaster-core` ile başlatın ve `bluecaster-core --quit` ile durdurun. Çekirdek, akış türünde bir Unix etki alanı yuvasını dinler:
 
 | Sistem | Yol |
 |:-------|:-----|

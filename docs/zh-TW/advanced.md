@@ -385,7 +385,7 @@ flowchart TD
 - 只有音訊會被捨棄：控制訊息、AVRCP 與通話一律會送達。無法捨棄遲到封包的介面卡會保留所有封包。
 - 環境變數 `BLUECASTER_MEDIA_FLUSH_MS` 可為介面卡設定其他上限，最多 1279 ms。設為 `0` 即不再捨棄，傳送佇列上限會恢復為 350 ms（LHDC V5 低延遲時為 100 ms）。
 - 串流最多每 30 秒自動重新啟動一次。`BLUECASTER_RESYNC_LOSS_PCT` 可設定其他門檻，設為 `0` 即不再重新啟動。
-- **診斷 > 連線品質** 中的 **捨棄的封包** 也包含介面卡捨棄的封包。
+- **診斷 > 串流** 中的 **捨棄的封包** 也包含介面卡捨棄的封包。
 
 ## 驗證媒體串流 (bluecaster_decode) {#verify-stream}
 
@@ -760,13 +760,14 @@ LE 金鑰的來源：
 | **BlueCaster**（視窗、系統匣） | ✅（尚未在實機上試過） | ✅ | ❌ |
 | `bluecaster-core --cli`（命令列） | ✅（尚未在實機上試過） | ✅ | 實驗性，尚未發行（請參閱 [Linux](setup#linux)） |
 | [從原始碼建置](building) | ✅（Rust、Visual Studio 2022 以上） | ✅（Rust、Visual Studio 2022 以上） | 僅命令列程式（請參閱 [在 Linux 上建置](building#linux)） |
-| `bluecaster_decode`（串流檢查工具） | ✅ | ✅ | ❌ |
-| 端對端測試 `tools/emu/run_test.py` | ✅ | ✅ | ❌ |
+| `bluecaster_decode`（串流檢查工具） | ✅ | ✅ | ✅ |
+| 端對端測試 `tools/emu/run_test.py` | ✅ | ✅ | ✅（部分測試需要 Windows） |
 | 虛擬介面卡 `tools/emu/emu_vhci.py` | ❌ | ❌ | ✅ |
 | [測量用接收器](#receiver) `tools/linux_sink` | ❌ | ❌ | ✅ |
 
 - Linux 工具需要 Python 3.11 以上（已在 Ubuntu 26.04 驗證）。
 - `setup.sh` 適用於 Ubuntu / Debian。其他發行版需手動安裝套件。
+- macOS 版尚未發行。您可以從原始碼建置應用程式（請參閱[建置](building#macos)）。
 
 ## 介面卡細節 {#adapter-details}
 

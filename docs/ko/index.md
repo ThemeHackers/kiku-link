@@ -32,9 +32,9 @@ BlueCaster는 **LDAC@96 kHz**, **LHDC V5@192 kHz**, **aptX Adaptive** 같은 Hi-
 | LDAC | 330/660/990 kbps | 44.1--96 kHz | 16/24/32 bit | 약 200 ms |
 | aptX Adaptive | 265/427 kbps (96 kHz: 646) | 48/96 kHz | 24 bit | -- |
 | Opus | 256 kbps | 48 kHz | 16 bit | -- |
-| aptX HD | 576 kbps | 44.1/48 kHz | 24 bit | 약 150 ms |
+| aptX HD | 529/576 kbps | 44.1/48 kHz | 24 bit | 약 150 ms |
 | aptX | 352/384 kbps | 44.1/48 kHz | 16 bit | -- |
-| aptX Low Latency | 352 kbps | 44.1/48 kHz | 16 bit | 약 32 ms |
+| aptX Low Latency | 352/384 kbps | 44.1/48 kHz | 16 bit | 약 32 ms |
 | AAC | 최대 256 kbps | 44.1/48 kHz | 16 bit | 약 150 ms |
 | SBC XQ | 약 385/505/552 kbps | 44.1/48 kHz | 16 bit | 약 150 ms |
 | SBC | 최대 약 345 kbps | 44.1/48 kHz | 16 bit | 약 150 ms |
@@ -42,7 +42,7 @@ BlueCaster는 **LDAC@96 kHz**, **LHDC V5@192 kHz**, **aptX Adaptive** 같은 Hi-
 | Opus 05 | 256 kbps | 48 kHz | 16 bit | -- |
 | SSC | 192 kbps (96 kHz: 584), ABR은 88까지 (96 kHz: 152) | 44.1/48/96 kHz | 16/24 bit | -- |
 | LC3 (LE Audio) 🧪 | 채널당 32--124 kbps | 16/24/32/48 kHz | 16 bit | 약 140 ms |
-| LC3 LL (LE Audio GMAP) 🧪 | 채널당 64--96 kbps | 32/48 kHz | 16 bit | 약 30 ms |
+| LC3 LL (LE Audio GMAP) 🧪 | 채널당 64--124 kbps | 32/48 kHz | 16 bit | 약 30 ms |
 
 지연 시간은 일반적인 수치이며 BlueCaster로 측정한 값이 아닙니다.
 
@@ -88,8 +88,9 @@ BlueCaster는 **LDAC@96 kHz**, **LHDC V5@192 kHz**, **aptX Adaptive** 같은 Hi-
 
 | 모드 | BlueCaster가 보내는 소리 | 용도 |
 |:-----|:-----|:-----|
-| **기본 장치** | 기본 재생 장치의 모든 소리 | 간단한 구성. PC 스피커에서도 소리가 계속 재생됨 |
+| **Windows 기본값** | 기본 재생 장치의 모든 소리 | 간단한 구성. PC 스피커에서도 소리가 계속 재생됨 |
 | **가상 장치** | VB-CABLE이나 VoiceMeeter 같은 가상 오디오 장치 | 일부 앱만 Bluetooth로 보내고 나머지는 스피커로 출력 |
+| **사운드 장치** | 모니터의 HDMI 오디오 등 한 출력 장치의 모든 소리 | 쓰지 않는 출력을 가상 장치 대신 사용 |
 | **응용 프로그램** | 한 앱의 소리 (Windows 11 / Windows 10 2004 이상) | 한 앱만, 또는 이퀄라이저 앱의 출력 |
 
 [캡처 모드](usage#capture-modes)를 참고하세요.
@@ -102,7 +103,8 @@ BlueCaster는 **LDAC@96 kHz**, **LHDC V5@192 kHz**, **aptX Adaptive** 같은 Hi-
 - **헤드폰 제어**: 동기화되는 볼륨, 재생/일시 정지와 곡 이동 버튼 ([사용법](usage#headphone-buttons))
 - **장치별 설정**: 오디오 장치마다 코덱과 소스를 따로 저장
 - **연결 품질과 Wi-Fi 채널 회피** ([사용법](usage#link-quality))
-- 오디오 장치 연결이 끊길 때까지 기다리는 **자동 업데이트** ([사용법](usage#updates))
+- 오디오 장치별 **이퀄라이저** ([사용법](usage#equalizer))
+- 오디오 장치 연결이 끊기면 설치되는 **앱 내 업데이트** ([사용법](usage#updates))
 - 버그 보고용 **진단**
 - **12개 언어**: 영어, 일본어, 중국어 간체, 중국어 번체, 한국어, 독일어, 프랑스어, 스페인어, 우크라이나어, 러시아어, 튀르키예어, 포르투갈어(브라질)
 - **LE Audio** (실험적) ([사용법](usage#le-audio))
@@ -117,7 +119,7 @@ config:
     rankSpacing: 30
 ---
 flowchart TD
-    s1["기본 장치"]
+    s1["Windows 기본값 또는<br>사운드 장치"]
     s2["가상 장치"]
     s3["응용 프로그램"]
     s1 & s2 & s3 --> app["BlueCaster: 소리를 캡처해<br>LDAC, LHDC V5, aptX 등으로 인코딩"]

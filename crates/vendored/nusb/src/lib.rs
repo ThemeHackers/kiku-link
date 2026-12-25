@@ -247,7 +247,7 @@ pub mod transfer;
 pub mod hotplug;
 pub mod timing;
 pub mod io_pool;
-#[cfg(any(target_os = "linux", target_os = "android"))]
+#[cfg(any(target_os = "linux", target_os = "android", target_os = "macos"))]
 pub mod isoch;
 
 mod maybe_future;

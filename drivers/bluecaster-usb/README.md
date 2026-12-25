@@ -115,7 +115,8 @@ brings both entries up to date. A build without `--locked` does the same.
 ### CI
 
 The `driver` workflow (`.github/workflows/driver.yml`) builds the package for
-x64 and ARM64 on every pull request that touches the driver or `driver-proto`.
+x64 and ARM64 on every pull request that touches the driver, `driver-proto` or
+`driver-logic`.
 The workflow also runs clippy, checks the crates' licences and checks the INF
 with InfVerif: `/u` (part of `cargo wdk build`), `/w` (Windows Driver rules) and
 `/h` (what a signature from Microsoft requires). The unsigned packages are

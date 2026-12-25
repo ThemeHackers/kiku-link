@@ -60,8 +60,9 @@ CSR、Barrot 和 Actions 芯片从 ROM 运行，因此不需要加载程序。Ma
 ## 第 1 步：把适配器交给 BlueCaster {#step-1-give-the-adapter-to-bluecaster}
 
 1. **设置 > 高级 > 开发者模式**：开启
-2. **适配器**：在该适配器的卡片上单击**替换为 WinUSB 驱动程序**（Windows 会请求管理员权限）。对于 BlueCaster 尚不能使用的芯片，此按钮只在开发者模式下可用。
-3. 如果卡片上显示**请重新插拔或重启 Windows**，请照做。
+2. **工具 > 选择工具 > 芯片工具和不支持的适配器**：开启
+3. **适配器**：在该适配器的卡片上单击**替换为 WinUSB 驱动程序**（Windows 会请求管理员权限）。对于 BlueCaster 尚不能使用的芯片，此按钮只在**芯片工具和不支持的适配器**开启时可用。
+4. 如果卡片上显示**请重新插拔或重启 Windows**，请照做。
 
 {: .warning }
 适配器使用 WinUSB 期间，Windows 自带的蓝牙无法使用该适配器。如果笔记本电脑只有这一个蓝牙芯片，通过 Windows 连接的键盘、鼠标和耳机都会无法使用。要恢复它们，请在同一张卡片上单击**恢复原始驱动程序**。
@@ -107,7 +108,7 @@ CSR、Barrot 和 Actions 芯片从 ROM 运行，因此不需要加载程序。Ma
 1. 单击**在 GitHub 上报告**。新建的 issue 中已自动填入版本、适配器、摘要、你的 Windows 版本号以及报告本身。
 2. 补充说明适配器的来源。笔记本电脑内置的适配器请写明电脑型号。
 
-如果报告太长，无法填入 issue，**Probe report** 一栏会留空，资源管理器会显示报告文件。请把该文件拖到这一栏中；没有这个文件，GitHub 不会创建 issue。
+如果报告太长，无法填入 issue，**Probe report** 一栏会留空。BlueCaster 会把报告复制到剪贴板，资源管理器会显示报告文件。请把报告粘贴到这一栏，或把文件拖到这一栏中。没有报告，GitHub 不会创建 issue。
 
 - 报告中包含适配器的蓝牙地址和名称，不包含任何与你的耳机有关的信息。
 - 包含 HCI 抓包的**诊断包**（**诊断**页面）也会在 `probe/` 下附带探测报告。
@@ -245,6 +246,7 @@ sequenceDiagram
 | `on_control(result)` | 上一个 `UsbControl` 的结果：读到的字节，或失败原因 |
 | `on_timeout()` | 上一个 `Timer` 的计时器到期时 |
 | `missing_file_hint(file)` | 加载程序以 `MissingFile` 结束时，用于日志：把什么文件放到哪里（"x.bin from linux-firmware (mediatek/)"） |
+| `missing_files(file)` | 缺少文件时，用于窗口中显示的错误：需要一起使用的所有文件的名称 |
 | `step()`、`progress()` | 每批动作之后：当前步骤的名称（"download"）及其进度（已发送的命令数 / 总数），用于适配器启动期间的**适配器**页面 |
 
 `Done` 之后应用会丢弃加载程序：迟到的应答不会再传给它。
@@ -257,7 +259,7 @@ sequenceDiagram
 | `Bootloader(on)` | 用于 bootloader 在 bulk IN 管道上应答、或不能收到 HCI Reset（有些会因此卡死）的芯片；请参阅下面的模式。能正常应答 HCI 的 ROM 芯片不需要它 |
 | `Timer(ms)` | 启动或重新启动加载程序唯一的计时器 |
 | `Done(Ok(outcome))` | 完成：接着进行 HCI 初始化。`AlreadyRunning`、`Loaded { firmware, detail }`、`Rom`（`Probed` 为探测专用） |
-| `Done(Err(error))` | 适配器无法使用：`MissingFile(name)`、`BadFile { file, why }`、`Command { opcode, status }`、`Timeout(step)`、`Rejected(code)`、`BadVersion`、`UnsupportedVariant(v)`、`Unsupported(why)`、`Host(why)` |
+| `Done(Err(error))` | 适配器无法使用：`MissingFile(name)`、`BadFile { file, why }`、`Command { opcode, status }`、`Timeout(step)`、`Rejected(code)`、`BadVersion`、`UnsupportedVariant(v)`、`Unsupported(why)`、`Host(why)`、`Replug(error)`（只有给适配器断电再通电才能恢复） |
 
 以下辅助函数让加载程序不必手动解析字节：
 
@@ -386,7 +388,7 @@ cargo test -p bt-chips
 6. `crates/stack/bt-host/src/lib.rs`：
    - 在 `crates/stack/bt-config/src/lib.rs` 中添加一个类似 `intel_loader` 的 `HostConfig` 字段，并在 `HostConfig::new` 中设置默认值。在 `bt-host` 中，把该字段加入 `BtHost::launch` 的解构和调试行。
    - 在 `crates/stack/bt-host/src/chip_setup.rs` 的 `FirmwareLoader` 和 `firmware_loader()` 中加入该加载程序，并在 `start_firmware_loader`（`app.rs`）中启动它。这样，播放普通音频或与 Windows 共享时都会运行加载程序。模拟器的控制器不是真实芯片，因此不会运行加载程序。
-   - 每次启动只运行一个加载程序。如果两个厂商的标志都被设置（两个适配器都使用 WinUSB），先出现的分支生效，因此测试时请只让你的适配器使用 WinUSB。
+   - 每次启动只运行一个加载程序。如果两个厂商的标志都被设置（两个适配器都使用 WinUSB），先出现的分支生效，因此测试时请用 `-u` 指定你的适配器，或只让你的适配器使用 WinUSB。
 7. 启动函数，每个协议栈各一个：
    - `crates/stack/bt-host/src/app.rs`：一个类似 `start_mediatek_loader` 的 `start_<vendor>_loader`（在列出加载程序的 `use crate::{...}` 行中加入 `<vendor>`）。它把 `firmware_pick::reader(dir, adapter, <vendor>::SOURCE)` 交给加载程序，并调用 `start_loader`。
    - `crates/stack/bt-stack-host/src/firmware.rs`：一个 `ChipFirmware` 变体，以及它在 `Firmware::loader` 中的分支。`crates/app/core/src/stack.rs` 中的 `chip_firmware()` 根据新的 `HostConfig` 字段选择该变体。
@@ -431,7 +433,7 @@ cargo test -p bt-chips
 5. 拔下适配器（或关机）后再试一次。下载必须在冷启动的芯片上成功完成，而在固件已运行时什么都不做。
 
 {: .note }
-有多个适配器使用 WinUSB 时，即使指定了 `-u`，BlueCaster 也会优先使用 Realtek 适配器并应用其芯片设置。请把**适配器 > 蓝牙芯片**设为**非 Realtek**，或者测试时只让你的适配器使用 WinUSB。
+有多个适配器使用 WinUSB 时，BlueCaster 会优先使用 Realtek 适配器并应用其芯片设置。在命令行中，用 `-u` 指定适配器后，BlueCaster 只使用该适配器。在窗口中，请在你的适配器的卡片上单击**使用此适配器**。
 
 然后用窗口测试：
 

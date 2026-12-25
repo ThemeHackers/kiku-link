@@ -83,6 +83,8 @@ members = [
     "tools/sign-update",
     "tools/bt-virtual-controller",
     "tools/bluecaster-emu",
+    "tools/bluecaster-emu-host",
+    "tools/bluecaster-emu-peer",
     "tools/bluecaster-emu-test",
 ]
 # Vendored aptX Adaptive encoder: a path dependency of codec-aptx-adaptive,
@@ -177,6 +179,7 @@ session-host = { path = "crates/platform/session-host" }
 ui-model = { path = "crates/app/ui-model" }
 ui-host = { path = "crates/app/ui-host" }
 bt-virtual-controller = { path = "tools/bt-virtual-controller" }
+bluecaster-emu-host = { path = "tools/bluecaster-emu-host" }
 
 cc = "1.2"
 tracing = "0.1"

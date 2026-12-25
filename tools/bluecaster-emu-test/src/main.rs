@@ -47,6 +47,7 @@ fn check_programs(options: &Options, chosen: &[Chosen]) -> Result<(), String> {
     let programs = [
         (true, &options.bluecaster, "cargo build --release -p bluecaster-core-exe"),
         (used(|n| n.controllers), &options.controllers, "cargo build --release -p bluecaster-emu"),
+        (used(|n| n.peer), &options.peer, "cargo build --release -p bluecaster-emu-peer"),
         (used(|n| n.decoder), &options.decoder, "cmake -S tools/a2dp_decode -B build/a2dp_decode, then --build"),
         (used(|n| n.python), &options.python, "python tools/emu/setup_env.py"),
     ];

@@ -126,6 +126,7 @@ that is paired with a phone may need to be put in pairing mode.
 |------|------|
 | LE credit based channels in BTstack | `crates/stack/btstack-sys/csrc/shim.c`, `src/le.rs` |
 | The audio channel of each hearing aid and its send queue | `crates/stack/bt-host/src/le/modules/asha.rs` |
+| The same two parts on BlueCaster's own stack | `crates/stack/bt-engine/src/le/coc.rs`, `crates/stack/bt-stack-host/src/le_audio/modules/asha.rs` |
 | G.722 encoder | `crates/codecs/codec-g722/src/lib.rs` |
 | Downmix, low-pass, 16 kHz, 20 ms frames, delay | `crates/processing/pipeline/src/asha.rs` |
 | Connecting, starting, stopping; the hearing aid beside an A2DP stream | `crates/app/core/src/asha.rs` |
@@ -134,7 +135,7 @@ that is paired with a phone may need to be put in pairing mode.
 | Hearing aids in a scan (`hearing_aid_entries`) | `crates/app/core/src/service.rs` |
 | The hearing aid for the other ear on a device's card | `app/src/ui/src/ui/hearing_aid.rs` |
 | `--asha` options | `app/src/core/src/cli.rs` |
-| When hearing aids are on: developer mode, no Windows sharing (`Settings::hearing_aids()`, `HostConfig::asha`) | `crates/app/core/src/settings.rs`, `crates/stack/bt-host/src/lib.rs` |
+| When hearing aids are on: developer mode, no Windows sharing (`Settings::hearing_aids()`, `HostConfig::asha`) | `crates/app/core/src/settings.rs`, `crates/stack/bt-config/src/lib.rs` |
 
 ### Saved settings
 

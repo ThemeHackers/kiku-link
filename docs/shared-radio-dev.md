@@ -45,8 +45,8 @@ on the list: Windows finds and connects to them as usual (see
 - **Turning developer mode off** turns sharing off and hides the section. The list
   and the switch are kept for when developer mode is on again.
 
-The scan (`shared_radio.scan`) is a plain LE scan on BTstack, independent of LE
-Audio. Beside a stream, it uses a short scan window. Peripherals with a changing
+The scan (`shared_radio.scan`) is a plain LE scan on the running stack, independent of
+LE Audio. Beside a stream, it uses a short scan window. Peripherals with a changing
 random address (resolvable or non-resolvable private) cannot be added, because the
 broker matches peripherals by address.
 
@@ -64,7 +64,7 @@ broker matches peripherals by address.
 - **Adapter**: any adapter that BlueCaster can play audio through. BlueCaster checks
   whether the adapter can share each time the adapter starts (see
   [Which adapters can share](#which-adapters-can-share)).
-- **Driver**: WinUSB, or BlueCaster's own driver while **Developer > Adapters >
+- **Driver**: WinUSB, or BlueCaster's own driver while **Adapters > Developer >
   BlueCaster driver** is on (see [the driver method note](driver-method-dev.md)).
 - **usbip-win2**: the signed virtual host controller and its client, in the default
   USBip installation directory. Installing BlueCaster does not change the Windows
@@ -107,6 +107,7 @@ as `AdapterState::shared_radio`:
 | Waiting for Windows | The virtual controller is not attached yet |
 | Ready | Pair or connect the peripherals in Windows |
 | Connected | |
+| Paused | BlueCaster's own keyboard and mouse support is on. The window derives this state from the setting |
 | Stopped, with its error | Usually usbip-win2 is missing, or the adapter cannot share. Classic audio continues |
 
 Once a second, the core also reports:

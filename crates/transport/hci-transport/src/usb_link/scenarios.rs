@@ -457,7 +457,7 @@ fn shared_radio_waits_for_an_adapter_that_restarts<H: Harness>() {
     back.close();
 }
 
-/// As on macOS: voice was asked for, but interface 1 is left alone and
+/// Voice was asked for, but interface 1 is left alone and
 /// never reported ready, and everything else works
 #[test]
 fn a_link_without_isochronous_streams_offers_no_sco() {

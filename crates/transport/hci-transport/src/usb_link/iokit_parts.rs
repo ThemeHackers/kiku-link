@@ -34,6 +34,13 @@ pub(super) fn refusal(code: u32) -> Option<OpenRefusal> {
     }
 }
 
+/// Whether nusb's isochronous transfers work on an endpoint with this
+/// bInterval. At high speed Apple documents what a transfer's packets are
+/// only for an endpoint served in every microframe.
+pub(super) fn isoch_interval(high_speed: bool, interval: u8) -> bool {
+    !high_speed || interval <= 1
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -53,5 +60,11 @@ mod tests {
         assert_eq!(refusal(0xE000_02E2), Some(OpenRefusal::PermissionDenied));
         // kIOReturnError
         assert_eq!(refusal(0xE000_02BC), None);
+    }
+
+    #[test]
+    fn voice_needs_an_interval_apple_documents() {
+        assert!(isoch_interval(false, 1) && isoch_interval(true, 1));
+        assert!(!isoch_interval(true, 4));
     }
 }

@@ -385,7 +385,7 @@ flowchart TD
 - 버리는 것은 오디오뿐이며, 제어 메시지, AVRCP, 통화는 항상 전달됩니다. 늦은 패킷을 버릴 수 없는 어댑터는 모든 패킷을 유지합니다.
 - 환경 변수 `BLUECASTER_MEDIA_FLUSH_MS`로 어댑터의 상한을 최대 1279 ms까지 다르게 정할 수 있습니다. `0`이면 패킷을 버리지 않으며, 전송 대기열 상한은 350 ms(LHDC V5 저지연에서는 100 ms)로 돌아갑니다.
 - 스트림은 최대 30초에 한 번만 자동으로 다시 시작됩니다. `BLUECASTER_RESYNC_LOSS_PCT`로 다른 임계값을 정할 수 있으며, `0`이면 재시작하지 않습니다.
-- **진단 > 연결 품질**의 **버린 패킷**에는 어댑터가 버린 패킷도 포함됩니다.
+- **진단 > 스트림**의 **버린 패킷**에는 어댑터가 버린 패킷도 포함됩니다.
 
 ## 미디어 스트림 검증 (bluecaster_decode) {#verify-stream}
 
@@ -760,13 +760,14 @@ LE 키를 얻는 방법:
 | **BlueCaster** (창, 트레이) | ✅ (실제 하드웨어에서는 아직 미확인) | ✅ | ❌ |
 | `bluecaster-core --cli` (명령줄) | ✅ (실제 하드웨어에서는 아직 미확인) | ✅ | 실험적, 아직 릴리스 없음([Linux](setup#linux) 참조) |
 | [소스에서 빌드](building) | ✅ (Rust, Visual Studio 2022 이상) | ✅ (Rust, Visual Studio 2022 이상) | 명령줄 프로그램만([Linux에서 빌드하기](building#linux) 참조) |
-| `bluecaster_decode` (스트림 검사 도구) | ✅ | ✅ | ❌ |
-| 엔드투엔드 테스트 `tools/emu/run_test.py` | ✅ | ✅ | ❌ |
+| `bluecaster_decode` (스트림 검사 도구) | ✅ | ✅ | ✅ |
+| 엔드투엔드 테스트 `tools/emu/run_test.py` | ✅ | ✅ | ✅ (일부 테스트에는 Windows 필요) |
 | 가상 어댑터 `tools/emu/emu_vhci.py` | ❌ | ❌ | ✅ |
 | [측정용 수신기](#receiver) `tools/linux_sink` | ❌ | ❌ | ✅ |
 
 - Linux 도구에는 Python 3.11 이상이 필요합니다(Ubuntu 26.04에서 확인).
 - `setup.sh`는 Ubuntu / Debian용입니다. 다른 배포판에서는 패키지를 직접 설치해야 합니다.
+- macOS용 릴리스는 아직 없습니다. 앱을 소스에서 직접 빌드할 수 있습니다([빌드](building#macos) 참조).
 
 ## 어댑터 세부 정보 {#adapter-details}
 

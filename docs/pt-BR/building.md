@@ -81,6 +81,24 @@ python3 tools/emu/pipewire_session.py cargo test -p audio-capture --test pipewir
 
 Inicie o programa com `target/release/bluecaster-core --cli`. O [guia de instalação](setup#linux) explica como configurar o acesso ao adaptador e escolher o que enviar.
 
+## Compilar no macOS {#macos}
+
+O aplicativo requer o macOS 14.6 ou posterior. Instale as ferramentas de linha de comando do Xcode (`xcode-select --install`) e o Rust e depois compile:
+
+```bash
+export MACOSX_DEPLOYMENT_TARGET=14.6
+cargo build --release -p bluecaster-core-exe -p bluecaster-ui
+```
+
+Para empacotar o `BlueCaster.app` em um arquivo `.dmg`, instale o cargo-about e execute o script de empacotamento:
+
+```bash
+cargo install cargo-about --locked
+sh packaging/macos/build-bundle.sh
+```
+
+O arquivo `.dmg` é salvo em `target/dist`. O `installer/README.md` explica a assinatura e o que os usuários veem ao abrir o aplicativo pela primeira vez.
+
 ## Se você já clonou sem `--recursive` {#if-you-already-cloned-without---recursive}
 
 ```bash
@@ -118,7 +136,7 @@ BlueCaster/
 │   ├── bluecaster-usb/     Driver USB para o adaptador Bluetooth
 │   └── bluecaster-audio/   Cabo de áudio virtual
 ├── installer/              Script de lançamento, script do Inno Setup, notas do atualizador (installer/README.md)
-├── packaging/              Linux: regra do udev e scripts para o acesso ao adaptador
+├── packaging/              Linux: regra do udev e scripts para o acesso ao adaptador; macOS: script para empacotar o aplicativo
 ├── compat/                 Cabeçalhos de compatibilidade MSVC para o código do AOSP
 ├── docs/                   Documentação (este site)
 ├── extern/                 Bibliotecas de terceiros em C (submódulos do git)
@@ -131,6 +149,9 @@ BlueCaster/
 │   └── ssc-enc/            Codificador SSC (Samsung Scalable Codec)
 └── tools/
     ├── a2dp_decode/        bluecaster_decode: verifica / decodifica o fluxo de mídia de uma captura HCI (.pklg)
+    ├── bluecaster-emu/     Adaptadores Bluetooth virtuais para testes sem hardware
+    ├── bluecaster-emu-test/ Executor de testes que substitui aos poucos o emu/run_test.py
+    ├── bt-virtual-controller/ Controladores Bluetooth virtuais, a biblioteca usada pelo bluecaster-emu
     ├── emu/                Teste de ponta a ponta com um receptor Bluetooth virtual (Python)
     ├── linux_sink/         bluecaster_sink: receptor A2DP de medição no Linux (Python, Bumble)
     ├── nrf5340-hci/        Firmware que transforma um nRF5340 DK em um adaptador para Auracast
@@ -183,7 +204,7 @@ O `installer/README.md` explica a assinatura das atualizações no aplicativo e 
 
 O `tools/emu` transmite todos os codecs do BlueCaster para um receptor Bluetooth virtual no mesmo PC, sem adaptador nem fones de ouvido.
 
-- Funciona no Windows, no Linux e no macOS. Os comandos abaixo são para o Windows. No Linux e no macOS, a CI executa somente casos de SBC.
+- Funciona no Windows, no Linux e no macOS. Os comandos abaixo são para o Windows. No Linux, a CI executa somente alguns casos de SBC e do [dispositivo de depuração](../debug-peer); no macOS, somente um caso de SBC.
 - Requer o **CMake** (incluído no Visual Studio) para a ferramenta de decodificação.
 
 ```bash
@@ -248,6 +269,7 @@ Um codec é aprovado quando todas estas condições são atendidas:
 | `--max-packet <bytes>` | Repassado ao BlueCaster (tamanho máximo do pacote de mídia, consulte [Uso](usage)) |
 | `--bluecaster <exe>` | O núcleo a ser testado (padrão `target/release/bluecaster-core.exe`) |
 | `--decoder <exe>` | A ferramenta de decodificação (padrão `<build-dir>/a2dp_decode/<config>/bluecaster_decode.exe`) |
+| `--rust-controller <program>` | Executar os casos nos adaptadores virtuais deste `bluecaster-emu` em vez dos do Bumble (somente alguns casos; `-h` mostra a lista) |
 | `--build-dir <dir>`, `--config <cfg>` | Onde a ferramenta de decodificação foi compilada (padrão `build`, `Release`) |
 | `--base-port <port>` | Primeira porta TCP (padrão 9101; os casos de LE Audio usam +100); altere-a para executar vários testes ao mesmo tempo |
 | `--out <dir>` | Pasta de saída (padrão `tools/emu/out`) |
@@ -278,7 +300,7 @@ O Cargo baixa os crates do Rust. As versões dos crates são fixadas no `Cargo.l
 | Biblioteca | Método | Versão fixada | Licença |
 |:--------|:-------|:---------------|:--------|
 | BTstack | submódulo do git | v1.8.3-39-g9edb5d82e | Licença do BTstack (no estilo BSD-3-Clause, com uma cláusula não comercial) |
-| Codec SBC do Bluedroid | codificador portado para Rust; o decodificador (testes, ferramentas) vem da cópia incluída no BTstack | a mesma do BTstack | Apache-2.0 |
+| Codec SBC do Bluedroid | codificador portado para Rust; o decodificador e o codec mSBC do microfone vêm da cópia incluída no BTstack | a mesma do BTstack | Apache-2.0 |
 | rijndael | incluído no BTstack (`3rd-party/rijndael`) | a mesma do BTstack | Domínio público |
 | liblc3 (lc3-google) | incluído no BTstack (`3rd-party/lc3-google`) | a mesma do BTstack | Apache-2.0 |
 | micro-ecc | incluído no BTstack (`3rd-party/micro-ecc`) | a mesma do BTstack | BSD-2-Clause |

@@ -3,6 +3,7 @@
 pub mod b2b;
 pub mod codec_table;
 pub mod codecs;
+pub mod hid;
 pub mod peer;
 
 use crate::args::Options;
@@ -12,6 +13,7 @@ use crate::case::Case;
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Needs {
     pub controllers: bool,
+    pub peer: bool,
     pub decoder: bool,
     pub python: bool,
 }
@@ -35,7 +37,7 @@ pub struct Chosen {
 }
 
 pub fn all(options: &Options) -> Vec<Suite> {
-    vec![b2b::suite(options), codecs::suite(options), peer::suite()]
+    vec![b2b::suite(options), codecs::suite(options), peer::suite(options), hid::suite()]
 }
 
 /// The cases with these names; all without a name. Every name must fit a case

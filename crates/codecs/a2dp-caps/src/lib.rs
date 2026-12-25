@@ -284,8 +284,8 @@ codecs! {
         },
         /// Samsung Scalable Codec, in its 24-bit modes the Samsung Seamless
         /// Codec (vendor 0x00000075 / codec 0x0103): Galaxy Buds. 44.1 / 48 kHz
-        /// 16-bit, 48 kHz 24-bit, 96 kHz 24-bit, stereo. Only in developer mode
-        /// and never Auto's choice: not verified with Galaxy Buds (issue #700)
+        /// 16-bit, 48 kHz 24-bit, 96 kHz 24-bit, stereo. Never Auto's
+        /// choice (issue #700)
         Ssc {
             key: "ssc",
             name: "SSC",

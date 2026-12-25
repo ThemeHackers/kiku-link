@@ -162,7 +162,7 @@ Bağdaştırıcı BlueCaster'ın listesinde yoksa veya **Bağdaştırıcılar** 
 
 ## Adım 3: Kulaklığınızı bulun {#headphones}
 
-Kulaklığı eşleştirme moduna alın, ardından **Ses cihazları** ekranında **Cihazları tara** düğmesine basın. Tarama 30 saniye sürer. Sihirbazda tarama, bir cihaz bağlanana kadar devam eder.
+Kulaklığı eşleştirme moduna alın, ardından **Ses cihazları** ekranında **Cihaz ekle > Cihazları tara** düğmesine basın. Tarama 30 saniye sürer. Sihirbazda tarama, bir cihaz bağlanana kadar devam eder.
 
 ### Adresi el ile girme {#entering-the-address-by-hand}
 
@@ -297,9 +297,12 @@ Linux'ta sürücü yüklemeniz gerekmez. BlueCaster bir bağdaştırıcıyı iki
 | Kurulum | Küçük bir yardımcı program yükleyin | Bir udev kuralı yükleyin |
 | Her zaman bu yolu kullanma seçeneği | `--adapter-way system` | `--adapter-way direct` |
 
-En çok bağdaştırıcıyla çalışan sistem sürücüsüyle başlayın. İki yolu da kurarsanız BlueCaster mümkün olduğunda bağdaştırıcıyı doğrudan kullanır. Mümkün değilse sistemin sürücüsünü kullanır.
+En çok bağdaştırıcıyla çalışan sistem sürücüsüyle başlayın. İki yolu da kurarsanız BlueCaster, bağdaştırıcının yongasına göre seçim yapar:
 
-İki yol da henüz LE Audio'yu desteklemiyor.
+- **Yonga üretici yazılımı gerektirmiyorsa:** BlueCaster bağdaştırıcıyı doğrudan kullanır.
+- **Yonga üretici yazılımı gerektiriyorsa:** BlueCaster, üretici yazılımını zaten yüklemiş olan sistem sürücüsünü kullanır. Böyle bir bağdaştırıcıyla kulaklık seti mikrofonunu kullanmak için `--adapter-way direct` seçeneğini ekleyin.
+
+İki yol da henüz gerçek bağdaştırıcılarda LE Audio ile test edilmedi.
 
 {: .warning }
 BlueCaster bir bağdaştırıcıyı kullanırken sistemin kendi Bluetooth'u o bağdaştırıcıyı kullanamaz. O bağdaştırıcı üzerinden bağlı klavyelerin, farelerin ve diğer cihazların bağlantısı kesilir.
@@ -324,7 +327,7 @@ BlueCaster bir bağdaştırıcıyı kullanırken sistemin kendi Bluetooth'u o ba
    target/release/bluecaster-core --cli -d XX:XX:XX:XX:XX:XX
    ```
 
-   udev kuralını da yüklediyseniz `--adapter-way system` seçeneğini ekleyin.
+   udev kuralını da yüklediyseniz ve bağdaştırıcınızın yongası üretici yazılımı gerektirmiyorsa `--adapter-way system` seçeneğini ekleyin.
 
 - **İzin:** Yardımcı program bağdaştırıcıyı BlueCaster için açar. Bu nedenle BlueCaster'ı `sudo` olmadan çalıştırabilirsiniz. Bu bilgisayarın tüm kullanıcıları yardımcı programı kullanabilir.
 - **Güncelleştirmeler:** BlueCaster'ı güncelleştirdikten sonra yükleme betiğini yeniden çalıştırın.

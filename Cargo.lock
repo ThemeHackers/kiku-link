@@ -981,6 +981,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "bluecaster-emu-host"
+version = "3.2.0-beta.1.alpha.1"
+dependencies = [
+ "aes",
+ "bt-virtual-controller",
+ "cmac",
+ "getrandom 0.3.4",
+ "p256",
+ "serde_json",
+]
+
+[[package]]
+name = "bluecaster-emu-peer"
+version = "3.2.0-beta.1.alpha.1"
+dependencies = [
+ "bluecaster-emu-host",
+ "serde_json",
+ "sha2 0.10.9",
+]
+
+[[package]]
 name = "bluecaster-emu-test"
 version = "3.2.0-beta.1.alpha.1"
 dependencies = [

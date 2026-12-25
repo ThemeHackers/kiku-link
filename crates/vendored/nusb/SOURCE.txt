@@ -50,7 +50,18 @@ Changed:
   does not have. A transfer's URB is allocated with room for its packet
   descriptors behind it; submitting, reaping and cancelling are nusb's own.
   hci-transport uses it for the SCO pipes of a Bluetooth adapter
-  (usb_link::usbfs::isoch).
+  (usb_link::nusb_isoch).
+- src/platform/macos_iokit/device/isoch.rs and device/isoch/tests.rs (new),
+  src/lib.rs, src/device.rs, src/isoch.rs, and in src/platform/macos_iokit
+  mod.rs, device.rs and iokit_usb.rs (pipe_max_packet_size,
+  frame_list_time, bus_frame): the same isochronous transfers on macOS, with
+  ReadIsochPipeAsync and WriteIsochPipeAsync of the IOUSBInterfaceInterface700
+  nusb opens anyway. iokit_c.rs is unchanged: it declared the calls already.
+  Written from Apple's headers (IOUSBLib.h, USB.h, IOReturn.h,
+  IOUSBHostDefinitions.h) and its USB Device Interface Guide, and from no
+  other implementation. Not tried on a device yet.
+  The crate is outside the workspace, so its tests run in a step of
+  .github/workflows/macos.yml.
 
 To update: copy the new release the same way and apply these changes again
 (or drop the vendored copy once nusb has isochronous transfers and what else

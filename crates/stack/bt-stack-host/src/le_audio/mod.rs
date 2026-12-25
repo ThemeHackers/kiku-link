@@ -36,6 +36,7 @@ use std::time::Instant;
 
 pub(crate) use bt_api::le::{LeAddr, LeDeviceId, LeDeviceInfo, LeScanResult};
 pub(crate) use bt_api::le_stream::{LeStreamRequest, LeStreamStarted, LeStreamStats, LeStreamStatus};
+use bt_chips::mtk_command;
 use bt_hci::capture::HciCapture;
 use bt_stack::{GattAnswer, IsoEvent, LeChannelEvent, Stack, ThreadPriority};
 use media_queue::LinkStats;
@@ -45,10 +46,8 @@ use self::core::{CoreSetup, LeCore, LeCtx, LeShared};
 use crate::bonds::Bonds;
 use crate::config::LeAudio;
 
+pub use iso_send::set_debug_depth;
 pub(crate) use roles::RUN_TIMEOUT;
-
-/// Bluetooth SIG company ID
-const MEDIATEK: u16 = 0x0046;
 
 /// What the thread is told
 pub(crate) enum Input {
@@ -128,7 +127,7 @@ impl Profiles {
             },
         };
         let c = s.stack.controller();
-        iso_send::depth_for_controller(c.manufacturer == MEDIATEK);
+        iso_send::depth_for_controller(c.manufacturer == mtk_command::COMPANY_ID);
         let iso = c.le.as_ref().map_or((0, 0), |le| (le.iso_len, le.iso_packets));
         shared.iso_len.store(iso.0.into(), Ordering::Release);
         shared.iso_count.store(iso.1.into(), Ordering::Release);

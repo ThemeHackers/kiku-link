@@ -32,9 +32,9 @@ BlueCaster は、**LDAC@96 kHz**、**LHDC V5@192 kHz**、**aptX Adaptive** な�
 | LDAC | 330/660/990 kbps | 44.1--96 kHz | 16/24/32 bit | 約 200 ms |
 | aptX Adaptive | 265/427 kbps（96 kHz: 646） | 48/96 kHz | 24 bit | -- |
 | Opus | 256 kbps | 48 kHz | 16 bit | -- |
-| aptX HD | 576 kbps | 44.1/48 kHz | 24 bit | 約 150 ms |
+| aptX HD | 529/576 kbps | 44.1/48 kHz | 24 bit | 約 150 ms |
 | aptX | 352/384 kbps | 44.1/48 kHz | 16 bit | -- |
-| aptX Low Latency | 352 kbps | 44.1/48 kHz | 16 bit | 約 32 ms |
+| aptX Low Latency | 352/384 kbps | 44.1/48 kHz | 16 bit | 約 32 ms |
 | AAC | 最大 256 kbps | 44.1/48 kHz | 16 bit | 約 150 ms |
 | SBC XQ | 約 385/505/552 kbps | 44.1/48 kHz | 16 bit | 約 150 ms |
 | SBC | 最大約 345 kbps | 44.1/48 kHz | 16 bit | 約 150 ms |
@@ -42,7 +42,7 @@ BlueCaster は、**LDAC@96 kHz**、**LHDC V5@192 kHz**、**aptX Adaptive** な�
 | Opus 05 | 256 kbps | 48 kHz | 16 bit | -- |
 | SSC | 192 kbps（96 kHz: 584）、ABR で 88 まで（96 kHz: 152） | 44.1/48/96 kHz | 16/24 bit | -- |
 | LC3（LE Audio） 🧪 | 1 チャネルあたり 32--124 kbps | 16/24/32/48 kHz | 16 bit | 約 140 ms |
-| LC3 LL（LE Audio GMAP） 🧪 | 1 チャネルあたり 64--96 kbps | 32/48 kHz | 16 bit | 約 30 ms |
+| LC3 LL（LE Audio GMAP） 🧪 | 1 チャネルあたり 64--124 kbps | 32/48 kHz | 16 bit | 約 30 ms |
 
 レイテンシーは一般的な目安で、BlueCaster で測定した値ではありません。
 
@@ -88,8 +88,9 @@ BlueCaster は、**LDAC@96 kHz**、**LHDC V5@192 kHz**、**aptX Adaptive** な�
 
 | モード | BlueCaster が送る音 | 用途 |
 |:-------|:-----|:-----|
-| **既定のデバイス** | 既定の再生デバイスのすべての音 | シンプルな構成。PC のスピーカーからも音が出続ける |
+| **Windows の既定** | 既定の再生デバイスのすべての音 | シンプルな構成。PC のスピーカーからも音が出続ける |
 | **仮想デバイス** | VB-CABLE や VoiceMeeter などの仮想オーディオデバイス | 一部のアプリだけを Bluetooth に送り、ほかの音はスピーカーから出す |
+| **サウンドデバイス** | モニターの HDMI 音声など、1 つの出力デバイスのすべての音 | 使っていない出力を仮想デバイスの代わりに使う |
 | **アプリ** | 1 つのアプリの音（Windows 11 / Windows 10 2004 以降） | 1 つのアプリ、またはイコライザーアプリの出力を送る |
 
 詳しくは[キャプチャモード](usage#capture-modes)を参照してください。
@@ -102,7 +103,8 @@ BlueCaster は、**LDAC@96 kHz**、**LHDC V5@192 kHz**、**aptX Adaptive** な�
 - **ヘッドホン操作**: 音量の連動、再生/一時停止と曲送り・曲戻しのボタン（[使い方](usage#headphone-buttons)）
 - **デバイスごとの設定**: オーディオデバイスごとにコーデックとソースを保存
 - **通信品質と Wi-Fi チャネルの回避**（[使い方](usage#link-quality)）
-- **自動更新**: オーディオデバイスが切断されるまで待ってから更新（[使い方](usage#updates)）
+- **イコライザー**: オーディオデバイスごとに設定（[使い方](usage#equalizer)）
+- **アプリ内での更新**: オーディオデバイスが切断されるとインストール（[使い方](usage#updates)）
 - **診断**: 不具合報告用
 - **12 言語**: 英語、日本語、中国語（簡体字 / 繁体字）、韓国語、ドイツ語、フランス語、スペイン語、ウクライナ語、ロシア語、トルコ語、ポルトガル語（ブラジル）
 - **LE Audio**（実験的）（[使い方](usage#le-audio)）
@@ -117,7 +119,7 @@ config:
     rankSpacing: 30
 ---
 flowchart TD
-    s1["既定のデバイス"]
+    s1["Windows の既定または<br>サウンドデバイス"]
     s2["仮想デバイス"]
     s3["アプリ"]
     s1 & s2 & s3 --> app["BlueCaster: 音声を取り込み、<br>LDAC / LHDC V5 / aptX などに変換"]

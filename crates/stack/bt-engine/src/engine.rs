@@ -172,6 +172,12 @@ pub enum Event {
         opcode: u16,
         status: Option<u8>,
     },
+    /// The end of [`Engine::send_command`]: the HCI status, or None without
+    /// an answer
+    CommandAnswered {
+        opcode: u16,
+        status: Option<u8>,
+    },
     /// A channel of the application's own
     Channel(AppEvent),
     /// The answer to [`Engine::query`]
@@ -216,6 +222,8 @@ pub struct Engine {
     iso: Iso,
     hfp: Hfp,
     sink: Sink,
+    /// Opcodes of [`Engine::send_command`] not answered yet
+    asked: Vec<u16>,
     flushed: u64,
     malformed: u64,
     events: VecDeque<Event>,
@@ -265,6 +273,7 @@ impl Engine {
             iso: Iso::default(),
             hfp: Hfp::new(config.battery, config.voice),
             sink: Sink::default(),
+            asked: Vec::new(),
             flushed: 0,
             malformed: 0,
             events: VecDeque::new(),
@@ -363,6 +372,21 @@ impl Engine {
     /// nothing
     pub fn probe(&mut self) {
         self.hci.send(Command::ReadBdAddr);
+    }
+
+    /// Sends a command the stack itself has no use for, such as a chip
+    /// maker's own: [`Event::CommandAnswered`] follows
+    pub fn send_command(&mut self, opcode: u16, params: Vec<u8>) {
+        self.asked.push(opcode);
+        self.hci.send(Command::Raw { opcode, params });
+    }
+
+    fn command_ended(&mut self, command: &Command, status: Option<u8>) {
+        let Command::Raw { opcode, .. } = *command else { return };
+        if let Some(i) = self.asked.iter().position(|&o| o == opcode) {
+            self.asked.remove(i);
+            self.events.push_back(Event::CommandAnswered { opcode, status });
+        }
     }
 
     /// Tells the controller which of the 79 channels may be used (bit n:
@@ -1145,6 +1169,7 @@ impl Engine {
             hci::Output::Failed(why) => self.events.push_back(Event::Failed(why)),
             hci::Output::Answered(Command::ReadBdAddr, _) => self.events.push_back(Event::Probed),
             hci::Output::Answered(command, params) => {
+                self.command_ended(&command, Some(status::SUCCESS));
                 self.inquiry.on_answered(&command);
                 self.details.on_answered(&command, &params);
                 self.core.links.on_answered(now, &command, &params);
@@ -1155,6 +1180,7 @@ impl Engine {
                 if let Command::SwitchRole { addr, .. } = command {
                     self.central_refused(addr, status);
                 }
+                self.command_ended(&command, Some(status));
                 self.inquiry.on_refused(&command, status);
                 self.details.on_refused(&command, Some(status));
                 self.core.links.on_refused(now, &command, status);
@@ -1162,7 +1188,10 @@ impl Engine {
                 self.le.on_refused(&command, status);
                 self.iso.on_refused(now, &command, status);
             }
-            hci::Output::Unanswered(command) => self.details.on_refused(&command, None),
+            hci::Output::Unanswered(command) => {
+                self.command_ended(&command, None);
+                self.details.on_refused(&command, None);
+            }
         }
     }
 

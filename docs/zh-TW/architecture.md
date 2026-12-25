@@ -76,7 +76,9 @@ flowchart TB
   - 視窗會先收到核心狀態的快照，之後再收到每一項變更。
   - 關閉視窗或視窗當機，都不會停止音訊。
   - 關閉視窗只是將視窗隱藏，因此從系統匣重新開啟時會立即出現。
-- **Linux 與 macOS 上目前沒有視窗，也沒有系統匣圖示。**
+- **Linux 和 macOS 與 Windows 有所不同。**
+  - Linux 上目前沒有視窗，也沒有系統匣圖示。
+  - 在 macOS 上，選單列圖示取代了系統匣圖示。從選單列圖示結束 BlueCaster 時，核心也會停止。
   - 不加 `--cli` 啟動的 `bluecaster-core` 會持續執行，其他程式可以透過核心的 socket 控制核心。
   - 只有一個核心能擁有這個 socket。啟動第二個核心時，會顯示 BlueCaster 已在執行。
   - `bluecaster-core --quit`、Ctrl+C 與 `SIGTERM` 會停止串流、釋放介面卡並移除 socket。
@@ -97,7 +99,7 @@ BlueCaster 完全不經過 Windows 藍牙堆疊，而是直接與 USB 藍牙介�
 
 **取捨**：
 - 需要一張專用的 USB 藍牙介面卡（與 Windows 內建藍牙分開）
-- 介面卡使用 WinUSB 期間，Windows 本身的藍牙無法使用這張介面卡
+- 介面卡使用 WinUSB 期間，Windows 本身的藍牙無法使用這張介面卡，除非[與 Windows 共用](../shared-radio-dev)（實驗性，開發人員模式）
 - 裝置需透過 USB 介面卡掃描（GAP inquiry）找到，或由使用者手動輸入位址
 
 **運作方式**：
@@ -152,13 +154,13 @@ BlueCaster 自有的協定堆疊（`bt-stack-host`）使用同一個 USB 傳輸�
 - **不支援**：語音連結。Linux 核心會接受封包，但不會把封包傳送給介面卡。
 - **交還**：socket 關閉後，Linux 核心會把處於關閉狀態的控制器交還給系統，當機後也一樣。正常結束時，BlueCaster 會先重設控制器。當機後，已連線的耳機會維持連線，直到控制器再次開啟。
 
-`tools/emu/hci_socket_test.py` 會以 Linux 核心中的虛擬 USB 介面卡測試這條路徑。
+`tools/emu/hci_socket_test.py` 會以 Linux 核心中的虛擬 USB 介面卡測試這條路徑。`tools/emu/usb_voice_test.py` 會以同一張虛擬介面卡測試透過 usbfs 的語音連結。
 
 ### 在兩條路徑之間選擇（Linux） {#choosing-between-the-two-paths-linux}
 
 `bluecaster-core` 中的 `adapter_way` 會將每張實體介面卡列出一次，並決定開啟的方式。它以執行個體 ID 判斷 Linux 核心的控制器對應到哪個 USB 裝置。不是接在 USB 上的內建控制器，只能透過 Linux 核心的驅動程式使用。
 
-- **自動**：如果 BlueCaster 有權存取該 USB 裝置，而且能讓晶片開始運作，就會直接開啟介面卡。否則會使用 Linux 核心的驅動程式。
+- **自動**：如果 BlueCaster 有權存取該 USB 裝置，而且晶片不需要韌體，就會直接開啟介面卡。如果晶片需要韌體，則會使用 Linux 核心的驅動程式，因為它已經載入韌體。BlueCaster 本身的載入程式尚未在實際硬體上測試。如果只有一條路徑可用，BlueCaster 就會使用該路徑。
 - **指定**：設定 `adapter_way`（`direct` 或 `system`）或選項 `--adapter-way` 可以指定其中一條路徑。`--hci-socket hci0` 會略過這項選擇，透過 Linux 核心的驅動程式開啟該控制器。
 - **兩條路徑都不可用**：介面卡清單會顯示原因。開始串流時也會失敗，並顯示相同的訊息。
 - **重新插拔**：每次啟動協定堆疊時，BlueCaster 都會重新選擇。BlueCaster 以執行個體 ID 記住介面卡，因為 Linux 核心可能會給控制器不同的編號。
@@ -171,7 +173,7 @@ BlueCaster 自有的協定堆疊（`bt-stack-host`）使用同一個 USB 傳輸�
 - **程式庫**：`crates/<layer>/<crate>`，每一層一個資料夾。
 - **程式**：`app/src/core`、`app/src/ui`、`app/src/driver` 與 `app/src/hci-open`。
 - 內含於專案的 `aptx-adaptive` crate 是 `codec-aptx-adaptive` 的路徑相依項目，不屬於工作區。
-- 只有 `*-sys` crate 與 `win-sys` 可以包含 `unsafe` 程式碼。其他所有 crate 都標有 `#![forbid(unsafe_code)]`。
+- 只有 `*-sys` crate（包括 `win-sys`）與 `crates/vendored` 中的第三方 crate 可以包含 `unsafe` 程式碼。CI 會檢查這條規則。
 
 音訊依下列順序經過各層：audio → codecs → processing → profiles → stack → transport。目前 `cargo tree` 可以確認下列規則：
 
@@ -217,8 +219,8 @@ flowchart LR
 
 | 資料夾 | Crate | 工作內容 |
 |:--|:--|:--|
-| `crates/audio` | `audio-capture` | WASAPI 擷取（`wasapi` crate）：系統回送、虛擬裝置、單一應用程式（處理程序回送）；在 Linux 上則是 PipeWire 擷取（`pipewire` crate）：預設輸出裝置、BlueCaster 自有的輸出裝置；應用程式清單、測試音、重新開啟已停止的音源（`supervise`） |
-| `crates/audio` | `audio-render` | 輸出到 Windows 的音訊：在輸出裝置上播放耳機麥克風與 A2DP 接收工具的音樂（WASAPI）、WAV 檔案、在第二個輸出上播放測試訊號 |
+| `crates/audio` | `audio-capture` | WASAPI 擷取（`wasapi` crate）：系統回送、虛擬裝置、單一應用程式（處理程序回送）；在 Linux 上則是 PipeWire 擷取（`pipewire` crate）：預設輸出裝置、BlueCaster 自有的輸出裝置；在 macOS 上則是 Core Audio 擷取（`cpal` crate）：輸出裝置或輸入裝置；應用程式清單、測試音、重新開啟已停止的音源（`supervise`） |
+| `crates/audio` | `audio-render` | Windows 與 macOS 上的播放：在輸出裝置上播放耳機麥克風與 A2DP 接收工具的音樂（WASAPI 或 Core Audio）、WAV 檔案、在第二個輸出上播放測試訊號 |
 | `crates/audio` | `audio-devices` | 系統的音訊裝置：裝置清單、預設裝置、輸出音量、各應用程式的音量（音量混音程式，僅限 Windows） |
 | `crates/audio` | `audio-driver-proto` | 應用程式與 BlueCaster 自有虛擬音訊驅動程式之間的訊息 |
 | `crates/audio` | `pcm-link` | 在兩個處理程序之間傳遞 PCM：共用記憶體中的無鎖環形緩衝區，以及喚醒事件 |
@@ -242,7 +244,7 @@ flowchart LR
 | `crates/processing` | `dsp`、`speaker-layout` | 等化器、雜訊閘與限幅器；各聲道對應的喇叭以及立體聲降混 |
 | `crates/profiles` | `le-audio` | LE Audio：不依賴 BTstack 或 Windows 的邏輯（assigned numbers、LTV、PACS / ASCS PDU、預設組合、CSIP / VCP / MCP / CCP 模型） |
 | `crates/profiles` | `auracast` | Auracast 廣播：廣播的設定與音量、透過兩張介面卡傳送 5.1、指示接收器播放廣播的助理 |
-| `crates/profiles` | `voice-link` | 耳機麥克風的音訊（開發人員模式）：將擷取的音訊降混為單聲道供上行使用，以及透過 SCO 酬載傳送的 CVSD / mSBC / LC3-SWB 語音編解碼器。麥克風的播放由 `audio-render` 負責 |
+| `crates/profiles` | `voice-link` | 耳機麥克風的音訊：將擷取的音訊降混為單聲道供上行使用，以及透過 SCO 酬載傳送的 CVSD / mSBC / LC3-SWB 語音編解碼器。麥克風的播放由 `audio-render` 負責 |
 | `crates/profiles` | `lan-audio` | PC 音訊連結：透過區域網路將 PCM 從一台 PC 傳到另一台 PC，經過配對與加密 |
 | `crates/profiles` | `hid-types`、`hid-input`、`input-helper` | 鍵盤與滑鼠：將 HID 報告解碼為按鍵與滑鼠事件，再由使用者工作階段中的協助程式傳給 Windows。`hid-types` 提供 `bt-api` 使用的輸入型別 |
 | `crates/profiles` | `link-api` | 協定堆疊之上的程式碼與已連線裝置通訊所用的 API：RFCOMM、L2CAP、GATT 與 SDP 各一個 trait，以及其資料型別。`bt-api` 也包含這些內容 |
@@ -254,10 +256,10 @@ flowchart LR
 | `crates/stack` | `bt-store` | 配對檔案：連結金鑰、LE 繫結、從 Windows 取得的 LE 金鑰、協調集、GATT 快取和 HID 描述元。協定堆疊執行時由協定堆疊使用，停止時由核心修改 |
 | `crates/stack` | `bt-stack-host` | 以 `bt-api` 提供的 BlueCaster 自有協定堆疊：連線原則、連結金鑰、事件與記錄行。鍵盤和滑鼠尚未實作（`src/missing`） |
 | `crates/stack` | `bt-stack` | 在專用執行緒上執行 `bt-engine`，並負責傳輸層、HCI 擷取、計時器與媒體佇列。會先執行 `bt-chips` 的晶片載入程式 |
-| `crates/stack` | `bt-engine` | BlueCaster 自有協定堆疊的狀態機，不含 I/O、執行緒或時鐘：HCI、ACL 連結、L2CAP、SDP、AVDTP source、AVRCP、RFCOMM、HFP，以及含 GATT 用戶端、配對與 ISO 串流的 LE |
+| `crates/stack` | `bt-engine` | BlueCaster 自有協定堆疊的狀態機，不含 I/O、執行緒或時鐘：HCI、ACL 連結、L2CAP、SDP、AVDTP source 與 sink、AVRCP、RFCOMM、HFP，以及含 GATT 用戶端、配對與 ISO 串流的 LE |
 | `crates/stack` | `bt-proto` | 為 `bt-engine` 編碼與解析藍牙封包：HCI、L2CAP、SDP、AVDTP、AVRCP、RFCOMM、HFP、ATT、SMP、RTP。不保存任何狀態 |
 | `crates/transport` | `bt-hci` | 協定堆疊與其 HCI 傳輸之間的約定：封包、USB 控制要求、回到協定堆疊的路徑；HCI 擷取（`.pklg`） |
-| `crates/transport` | `hci-transport` | HCI over USB（「H2」），以 `nusb`（WinUSB、macOS 的 IOKit、Linux 的 usbfs）或 BlueCaster 自有的 Windows 驅動程式傳輸；透過 TCP 以 H4 連線到虛擬控制器（`tools/emu`）；以及在 Linux 上，透過 `bluecaster-hci-open` 開啟的原始 socket 傳輸 HCI |
+| `crates/transport` | `hci-transport` | HCI over USB（「H2」），以 `nusb`（WinUSB、macOS 的 IOKit、Linux 的 usbfs）或 BlueCaster 自有的 Windows 驅動程式傳輸；透過 TCP 以 H4 連線到虛擬控制器（`tools/emu`）；以及在 Linux 上，透過 `bluecaster-hci-open` 開啟的原始 socket 傳輸 HCI。也能與系統本身的藍牙協定堆疊共用介面卡（`shared`，實驗性） |
 | `crates/transport` | `bt-chips` | HCI 初始化之前的控制器準備：晶片載入程式（`bringup`）、韌體搜尋、晶片探測與晶片指令碼、晶片偵測 |
 | `crates/transport` | `hci-socket-sys` | 從 Linux 核心的藍牙驅動程式接手控制器的 Linux 系統呼叫：開啟 socket、關閉控制器、繫結。只有 `bluecaster-hci-open` 使用 |
 | `crates/transport` | `hci-open-proto` | BlueCaster 的核心傳給 `bluecaster-hci-open` 的引數，以及輔助程式的回覆 |
@@ -277,9 +279,9 @@ flowchart LR
 | `crates/app` | `ui-host` | 視窗處理程序中與 UI 無關的工作：與核心的連線、應用程式內更新（以 `minisign-verify` 驗證簽章）、服務附加元件、單一執行個體處理與記錄。在 Windows 以外的系統上，只有與核心的連線、單一執行個體處理與記錄可以運作 |
 | `crates/vendored` | `nusb`、`gpui-pre-windows`、`accesskit-windows` | 經 BlueCaster 修改的第三方 crate，用來取代其 crates.io 版本 |
 | `app/src` | `bluecaster-core-exe`（`app/src/core`） | `bluecaster-core.exe`：核心、系統匣（在 `tao` 事件迴圈上使用 `tray-icon`）、IPC 伺服器、`--cli` |
-| `app/src` | `bluecaster-ui`（`app/src/ui`） | `bluecaster.exe`：以 GPUI（`gpui-kit`）建構的畫面、控制項與佈景主題，以及系統匣視窗。視窗也能在 macOS 上建置，但沒有系統匣視窗；`os/windows` 與 `os/portable` 包含各系統不同的程式碼 |
+| `app/src` | `bluecaster-ui`（`app/src/ui`） | `bluecaster.exe`：以 GPUI（`gpui-kit`）建構的畫面、控制項與佈景主題，以及系統匣視窗。在 macOS 上有選單列圖示（`os/macos`），沒有系統匣視窗；`os/windows` 與 `os/portable` 包含各系統不同的程式碼 |
 | `app/src` | `bluecaster-driver`（`app/src/driver`） | `bluecaster-driver.exe`：提高權限的輔助程式 |
-| `app/src` | `bluecaster-hci-open`（`app/src/hci-open`） | Linux 上的輔助程式，替 BlueCaster 的核心從 Linux 核心的藍牙驅動程式接手控制器 |
+| `app/src` | `bluecaster-hci-open`（`app/src/hci-open`） | Linux 上的輔助程式，替 BlueCaster 的核心從 Linux 核心的藍牙驅動程式接手控制器。共用介面卡時，也會開啟 Linux 核心中用於虛擬控制器的裝置節點 |
 
 ## 音訊路徑與執行緒 {#audio-path-and-threads}
 
@@ -485,6 +487,7 @@ flowchart TD
 - **來源**：預設輸出裝置的系統回送、所選（虛擬）裝置的回送，或單一應用程式及其子處理程序的處理程序回送（Windows 10 組建 19041 以上）
 - **格式**：提供裝置共用模式的混音格式（通常為 float32）。管線會將這個格式轉換為編碼器所需的格式。
 - **應用程式模式**：等待應用程式啟動，並在應用程式重新啟動後繼續擷取
+- **在 macOS 上**（`src/macos/`）：透過 Core Audio（`cpal` crate）擷取，沒有單一應用程式的音源。擷取輸出裝置需要 macOS 14.6 或更新版本。
 - **在 Linux 上**（`src/linux/`）：透過 PipeWire（`pipewire` crate）擷取，沒有單一應用程式的音源。
   - 系統回送會錄製預設輸出裝置，預設裝置變更時也會跟著切換。
   - 虛擬裝置是 BlueCaster 自有的虛擬音訊裝置（僅喇叭）。這個裝置就是擷取串流本身，因此只在擷取期間存在，也不需要驅動程式。用途相同的 [Windows 驅動程式](../virtual-audio-driver-dev) 正在開發中。
@@ -576,9 +579,9 @@ flowchart TD
 | aptX Adaptive | aptx-adaptive（AKS-Logic/aptx-adaptive-linux 的純 Rust 編碼器，MIT） | 高 427 kbps、低延遲 265 kbps（R2 接收端：270）；ABR 降至 364/318（R2：270/204） | 48 kHz 立體聲（選擇 96 kHz 時，對列出 96 kHz 的 R2 接收端於高品質使用 96 kHz：646/340/255 kbps）、24 位元；每個媒體封包一個編解碼器封包，前面加上 BlueCaster 自己的 RTP 標頭；高品質時使用 ABR；「自動」將它排在 LHDC V5 與 LDAC 之後 |
 | Opus | libopus 1.6.1 | 256 kbps（立體聲；單聲道為一半） | Android 的 A2DP Opus：48 kHz、20 ms 訊框（接收端只支援 10 ms 時使用 10 ms）、以媒體酬載大小為上限的受限 VBR、每個封包一個訊框、1 位元組媒體酬載標頭、RTP 標頭 |
 | SSC | ssc-enc（開放原始碼的 SSC 編碼器，以 libopus 1.1 的 CELT 為基礎） | 192 kbps（96 kHz：584）；ABR 降至 128/88（96 kHz：291/152）；接收端未設定「不限位元率」旗標時，最高 128 | Samsung Scalable / Seamless Codec：44.1/48 kHz 16 位元、48 kHz 24 位元、96 kHz 24 位元，立體聲；每個訊框 864 個樣本，帶有標示位元率的 4 位元組標頭；每個封包一個訊框（291 與 152 kbps 時為兩個）、沒有媒體酬載標頭、RTP 標頭的時間戳記以封包為單位計數 |
-| aptX HD | libopenaptx | 576 kbps | 24 位元輸入、固定位元率、RTP 標頭 |
+| aptX HD | libopenaptx | 529/576 kbps | 24 位元輸入、固定位元率、RTP 標頭 |
 | aptX | libopenaptx | 352/384 kbps (44.1/48 kHz) | 16 位元立體聲、無 RTP 標頭 |
-| aptX LL | libopenaptx | 352 kbps | 約 32 ms 延遲、無 RTP 標頭、封包 ≤ 約 7.5 ms |
+| aptX LL | libopenaptx | 352/384 kbps | 約 32 ms 延遲、無 RTP 標頭、封包 ≤ 約 7.5 ms |
 | AAC | fdk-aac | 最高 256 kbps（不超過接收端列出的位元率） | AAC-LC、LATM 傳輸 |
 | SBC XQ | 同一個 SBC 編碼器 | 約 385/505/552 kbps | 雙聲道（dual channel），44.1 / 48 kHz 時 bitpool 47 / 43（高）；只在接收端的 SBC 允許雙聲道且 bitpool 至少為 29 時使用（之後與 PipeWire 一樣，將 bitpool 限制在接收端的最大值）；與 SBC 共用串流端點、媒體酬載標頭與 RTP 標頭 |
 | SBC | Bluedroid 編碼器的 Rust 移植版 | 最高約 345 kbps | A2DP 必備的基本編解碼器；輸出與 C 編碼器位元完全一致（已測試所有設定組合） |
@@ -692,7 +695,7 @@ AAC 與 SBC 使用 A2DP 規格中定義的標準 Codec ID。
 
 ## 設定與檔案 {#settings-and-files}
 
-所有內容都保存在設定資料夾 `%APPDATA%\BlueCaster`，或環境變數 `BLUECASTER_CONFIG_DIR` 指定的資料夾中。
+所有內容都保存在設定資料夾中：Windows 上是 `%APPDATA%\BlueCaster`，Linux 上是 `~/.config/bluecaster`（或 `$XDG_CONFIG_HOME/bluecaster`），macOS 上是 `~/Library/Application Support/BlueCaster`。可以用環境變數 `BLUECASTER_CONFIG_DIR` 指定其他資料夾。
 
 | 路徑 | 內容 |
 |:-----|:---------|
@@ -737,7 +740,7 @@ AAC 與 SBC 使用 A2DP 規格中定義的標準 Codec ID。
   - 只有開發者工具 `tools/a2dp_decode` 以 CMake 建置。
 - **供第三方工具使用的 TypeScript 型別**：`cargo test -p ipc export_bindings` 會從 Rust 型別產生 IPC 通訊協定的 TypeScript 型別，輸出到 `crates/platform/ipc/bindings`。
 - **語言檔**（`app/lang/*.json`）：由視窗與核心的系統匣選單共同使用。
-- **發行**：`installer/build-release.ps1` 會產生安裝程式（Inno Setup，`installer/BlueCaster.iss`）、免安裝版 zip、符號 zip 與更新程式資訊清單。請參閱 [建置](building)。
+- **發行**：`installer/build-release.ps1` 會產生安裝程式（Inno Setup，`installer/BlueCaster.iss`）、免安裝版 zip、符號 zip 與更新程式資訊清單。在 macOS 上，`packaging/macos/build-bundle.sh` 會產生應用程式套件與 `.dmg`。請參閱 [建置](building)。
 
 ## 重要注意事項 {#important-considerations}
 

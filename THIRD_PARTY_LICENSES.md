@@ -1,6 +1,6 @@
 # Third-Party Licenses
 
-This document lists all third-party components in BlueCaster 2.x,
+This document lists all third-party components in BlueCaster,
 along with their license information and compliance obligations.
 
 > **Important — non-commercial use only for the binaries**
@@ -31,8 +31,8 @@ repository. The Rust crates are pinned in `Cargo.lock`.
 | micro-ecc (bundled in BTstack) | as in BTstack `9edb5d82e` (`3rd-party/micro-ecc/`) | BSD-2-Clause | Kenneth MacKay | P-256 for LE Secure Connections (experimental LE Audio), §18 | `bluecaster-core.exe` |
 | LHDC-V5-Encoder (C port of the AOSP LHDC V5 encoder) | commit `3f9d198` | Apache-2.0; `src/lhdcv5_fft.c` BSD-3-Clause | The Android Open Source Project; Mark Borgerding (KISS FFT) | LHDC V5 audio encoding, §8 | `bluecaster-core.exe` |
 | libopus | 1.6.1 (tag `v1.6.1`, commit `22244de`) | BSD-3-Clause | Xiph.Org, Skype Limited, Octasic, Jean-Marc Valin, Timothy B. Terriberry, CSIRO, Gregory Maxwell, Mark Borgerding, Erik de Castro Lopo, Mozilla, Amazon | Opus audio encoding, and decoding for the A2DP sink tool (developer mode; also in `bluecaster_decode`, §14), §16 | `bluecaster-core.exe` |
-| SSC encoder (samsung-ssc-encoder) | commit `94f1896` | BSD-3-Clause | William Ho; Xiph.Org, Skype Limited, Octasic, Jean-Marc Valin, Timothy B. Terriberry, CSIRO, Gregory Maxwell, Mark Borgerding, Erik de Castro Lopo (parts from libopus 1.1) | SSC (Samsung Scalable / Seamless Codec) audio encoding, developer mode only, and decoding for the A2DP sink tool (developer mode; also in `bluecaster_decode`, §14), §24 | `bluecaster-core.exe` |
-| aptx-adaptive (AKS-Logic/aptx-adaptive-linux, vendored) | upstream commit `25099004b2d3` (2026-10-22), crate 0.1.0 | MIT | Prateek Mittal (AKS-Logic) | aptX Adaptive encoding (experimental), §19 | `bluecaster-core.exe` |
+| SSC encoder (samsung-ssc-encoder) | commit `94f1896` | BSD-3-Clause | William Ho; Xiph.Org, Skype Limited, Octasic, Jean-Marc Valin, Timothy B. Terriberry, CSIRO, Gregory Maxwell, Mark Borgerding, Erik de Castro Lopo (parts from libopus 1.1) | SSC (Samsung Scalable / Seamless Codec) audio encoding, and decoding for the A2DP sink tool (developer mode; also in `bluecaster_decode`, §14), §24 | `bluecaster-core.exe` |
+| aptx-adaptive (AKS-Logic/aptx-adaptive-linux, vendored) | upstream commit `25099004b2d3` (2026-10-22), crate 0.1.0 | MIT | Prateek Mittal (AKS-Logic) | aptX Adaptive encoding, §19 | `bluecaster-core.exe` |
 | HFreebuds (protocol description, packet cutting and test vectors) | commit `dab1f7e` | MIT | N2K02 | Huawei earbuds' sound quality and low latency modes (`crates/profiles/vendor-control/src/huawei.rs`), §20 | `bluecaster-core.exe` |
 | LHDC-Switch (protocol use, packet cutting and test vector) | commit `b33a758` | MIT | LHDC Switch contributors | OPPO earbuds' Hi-Res mode (`crates/profiles/vendor-control/src/oppo.rs`), §21 | `bluecaster-core.exe` |
 | vivo-tws (protocol description and packet cutting) | commit `1394938` | MIT | ex1side | vivo earbuds' game mode (`crates/profiles/vendor-control/src/vivo.rs`), §25 | `bluecaster-core.exe` |
@@ -832,8 +832,8 @@ no terms of its own.
 - **License**: Apache License 2.0 (`LICENSE`, and the header of every source file)
 - **Copyright**: Copyright 2022 Google LLC
 - **SPDX**: `Apache-2.0`
-- **Usage**: LC3 encoding for the experimental LE Audio support (off by
-  default). The crate `lc3-sys` compiles all of `src/*.c` unmodified and links
+- **Usage**: LC3 encoding for the experimental LE Audio support.
+  The crate `lc3-sys` compiles all of `src/*.c` unmodified and links
   them statically into `bluecaster-core.exe`; `src/lc3.c` is compiled through a
   generated wrapper that only drops its `dllexport` (so that the executable
   exports no `lc3_*` functions). BTstack's `btstack_lc3_google.c` glue is not
@@ -881,7 +881,7 @@ Bluetooth product is covered by Bluetooth qualification (§12).
 - **License**: MIT (`LICENSE`, shipped as `licenses/third-party/aptx-adaptive-LICENSE.txt`)
 - **Copyright**: Copyright (c) 2026 Prateek Mittal (AKS-Logic)
 - **SPDX**: `MIT`
-- **Usage**: aptX Adaptive encoding (experimental; R1 and R2 sinks, 48 kHz
+- **Usage**: aptX Adaptive encoding (R1 and R2 sinks, 48 kHz
   stereo), compiled as a Rust crate into `bluecaster-core.exe`
 
 ### License Text
@@ -1048,7 +1048,7 @@ No obligations. The authors are named here and in the source file.
   Maxwell, Mark Borgerding, Erik de Castro Lopo
 - **SPDX**: `BSD-3-Clause`
 - **Usage**: SSC (Samsung Scalable Codec / Samsung Seamless Codec) audio
-  encoding, offered in developer mode only. The crate `ssc-sys` compiles the
+  encoding. The crate `ssc-sys` compiles the
   9 C sources in `src/` unmodified and links them statically into
   `bluecaster-core.exe`. `bluecaster_decode` links the decoder copy in
   `tests/decoder` (§14).
