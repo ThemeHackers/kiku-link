@@ -37,8 +37,16 @@ curl.exe -s -r 0-1 -D - -o NUL https://kikulink-releases.themehackers.workers.de
 1. Point `KIKULINK_UPDATE_BASE_URL` / `KIKULINK_PUBLISH_URL` (or update defaults on `dev-main` -> `main`):
    - `KIKULINK_UPDATE_BASE_URL=https://kikulink-releases.themehackers.workers.dev`
    - `KIKULINK_PUBLISH_URL=https://kikulink-releases.themehackers.workers.dev/publish-release`
-2. Publish future releases with `pwsh installer/publish-r2.ps1 -DistDir target/dist` (or `release.ps1` once switched over).
-3. Keep Supabase `channels/*.json` live during transition for existing `v0.4.0` clients (which enforce `same_origin` against the Supabase URL).
+2. Publish future releases with `pwsh ./release.ps1` (or `pwsh installer/publish-r2.ps1 -DistDir target/dist`). Default `KeepVersions` is `5` (~135–165 MB per dual-arch release; shares the 10 GB R2 free pool with `kiku-media`).
+3. Website/dashboard icons live in R2 under `kikulink-icon/kikulink-icon.png` and `kikulink-icon/apple-touch-icon.png` (already removed from Supabase Storage).
+4. **Transition state (2026-12-25):** Keep `v0.4.0/`, `v0.5.0-beta.3/`, `channels/*.json`, and `content/news.json` live on Supabase Storage (`nkmtfozqyohlzzrqjzwt`) until existing `v0.4.0` clients (which enforce `same_origin` against the Supabase URL) migrate to an R2-pointed stable release. `kikulink-icon/`, `nonces/`, and releases older than `v0.4.0` are already removed from Supabase Storage.
+5. `jujingyi_kikuuu` (`emkfjbhdfcnekkqadisc`) media migration is **complete** (`kiku-media.themehackers.workers.dev`; Supabase `kiku-media/` is empty). Dashboard parity probe reports those rows as `R2-only`.
+
+## Bindings & Admin Infra Probe
+
+- `RELEASES_BUCKET` → R2 bucket `kikulink-releases` (read/write for publish & serving).
+- `KIKU_MEDIA` → read-only Service Binding to Worker `kiku-media`.
+- `GET /admin/infra/probe` reads `kikulinkReleases` directly from `env.RELEASES_BUCKET` and `kikuMedia` through `env.KIKU_MEDIA.fetch(...)`. Do **not** `fetch()` same-account `*.workers.dev` URLs from inside the Worker (Cloudflare returns `404`).
 
 ## Tests
 

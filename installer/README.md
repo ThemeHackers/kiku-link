@@ -66,10 +66,11 @@ Publish it through `pwsh ./release.ps1` from `main` (signed, Defender, VirusTota
 | With the alpha channel (developer mode + **Include Alphas in Update Checks**, `channels/alpha.json`) | Yes |
 | Beta channel only (`channels/beta.json`) | No: the beta channel skips alphas |
 
-The Supabase Edge Function (`supabase/functions/publish-release/logic.ts`) routes each version to
-its matching channel pointers (`alpha` only for alphas, `beta` + `alpha` for other pre-releases,
-all three for stable releases), rebuilds `channels/releases.json`, and prunes older unpinned
-version folders according to `-KeepVersions` (default 5).
+The Cloudflare R2 Worker (`cloudflare/publish-release/src/logic.js`; mirrored by legacy
+`supabase/functions/publish-release/logic.ts`) routes each version to its matching channel
+pointers (`alpha` only for alphas, `beta` + `alpha` for other pre-releases, all three for stable
+releases), rebuilds `channels/releases.json`, and prunes older unpinned version folders according
+to `-KeepVersions` (default `5`).
 
 ## macOS
 
@@ -284,10 +285,10 @@ keyboard and a USB mouse. The detailed steps are in [docs/hid-host-dev.md](../do
       stops the uninstall with nothing removed; **Yes** removes the service, its folder and the
       app.
 
-## How updates find a release (Supabase Storage / S3)
+## How updates find a release (Cloudflare R2)
 
-- Releases are hosted on the public Supabase Storage bucket `kikulink-releases`
-  (`https://nkmtfozqyohlzzrqjzwt.supabase.co/storage/v1/object/public/kikulink-releases`,
+- Releases are hosted on the public Cloudflare R2 bucket `kikulink-releases` served by the
+  `kikulink-releases` Worker (`https://kikulink-releases.themehackers.workers.dev`,
   overridable at build time with `KIKULINK_UPDATE_BASE_URL`):
   - `channels/stable.json`, `channels/beta.json`, `channels/alpha.json` — lightweight per-channel
     pointers (`version`, `tag`, `url`, `manifest_url`, `prerelease`, `notes`).
@@ -298,6 +299,13 @@ keyboard and a USB mouse. The detailed steps are in [docs/hid-host-dev.md](../do
     `windows-aarch64` download URLs and Minisign signatures.
   - `v<ver>/KikuLink-<ver>-<arch>-setup.exe` (and `.sig`, portable `.7z`; the
     symbols `.7z` is kept locally or on the GitHub release instead).
+  - `kikulink-icon/kikulink-icon.png` and `kikulink-icon/apple-touch-icon.png` — website/dashboard
+    icons.
+- **Transition note (as of 2026-12-25):** Keep `v0.4.0/`, `v0.5.0-beta.3/`, `channels/*.json`,
+  and `content/news.json` on the legacy Supabase Storage bucket (`nkmtfozqyohlzzrqjzwt`) until
+  existing `v0.4.0` clients (which enforce `same_origin` against the Supabase URL) update to an
+  R2-pointed stable release. `kikulink-icon/`, `nonces/`, and releases older than `v0.4.0` have
+  already been removed from Supabase Storage.
 - The resident core checks the active channel JSON once a day (`crates/app/core/src/update.rs`), with
   automatic fallback (`alpha` → `beta` → `stable`) if a pre-release channel file does not exist yet.
   It reports the manifest URL `<base>/<tag>/latest.json`.
@@ -306,47 +314,45 @@ keyboard and a USB mouse. The detailed steps are in [docs/hid-host-dev.md](../do
   the built-in `KIKULINK_UPDATER_PUBKEY`, waits until nothing streams, asks the core to exit
   (`app.quit_for_update`), runs the installer with `/UPDATE /SILENT /NORESTART`, and exits. The
   installer starts the window again, which starts the core.
-- To publish a local build via the secure Supabase Edge Function (`supabase/functions/publish-release`,
-  HMAC-SHA256 authenticated with short-lived Signed Upload URLs and zero S3/service keys on your PC):
+- To publish a local build via the Cloudflare R2 Worker (`cloudflare/publish-release`,
+  HMAC-SHA256 authenticated with short-lived signed upload tickets and zero R2 keys on your PC):
 
-  1. One-time setup: generate a 256-bit token (saved locally encrypted with Windows DPAPI), store it
-     as a Supabase Edge Function secret, and deploy the function:
+  1. One-time setup: generate a 256-bit token (saved locally encrypted with Windows DPAPI), deploy
+     the Worker, and store the secret:
 
      ```powershell
      pwsh ./release.ps1 -GeneratePublishToken
-     supabase link --project-ref nkmtfozqyohlzzrqjzwt
-     supabase secrets set KIKULINK_PUBLISH_TOKEN=<printed-token>
-     supabase functions deploy publish-release
+     cd cloudflare/publish-release
+     npx wrangler deploy
+     npx wrangler secret put KIKULINK_PUBLISH_TOKEN
      ```
 
   2. On every release, run `pwsh ./release.ps1` from a clean `main` checkout:
-     it builds both architectures, signs, publishes once, and verifies. To publish an
+     it builds both architectures, signs, publishes once to R2, and verifies. To publish an
      already-built `target/dist`:
 
      ```powershell
-     pwsh installer/publish-supabase.ps1 -DistDir target/dist
+     pwsh installer/publish-r2.ps1 -DistDir target/dist
      ```
 
-     On a Supabase Free project the bucket accepts 50 MB per file
-     (`KIKULINK_MAX_UPLOAD_BYTES` overrides that limit). `*-symbols.7z`
-     archives are kept locally in `-DistDir` and excluded from Supabase
-     Storage uploads (keep them locally or archive them separately). Add
-     `-NoPromote` to upload the artifacts without changing the
-     channel pointers; a build without `latest.json` is uploaded but never
-     promoted, because a channel must not point at a manifest that does not
-     exist.
+     Default `KIKULINK_MAX_UPLOAD_BYTES` on R2 is 256 MB (vs. 50 MB on Supabase Free).
+     `*-symbols.7z` archives are kept locally in `-DistDir` and excluded from uploads. Add
+     `-NoPromote` to upload the artifacts without changing the channel pointers; a build without
+     `latest.json` is uploaded but never promoted, because a channel must not point at a manifest
+     that does not exist.
 
-     The Free plan includes 1 GB of file storage. A dual-architecture release
-     (setup + portable `.7z` for x64 and arm64) is roughly 135–140 MB without
-     symbols, and the script prunes old `v<ver>/` folders after a successful
-     promote according to `-KeepVersions` (default `5`). Tags referenced by
-     `channels/*.json` and superseded pre-releases are handled automatically.
-     Use `-KeepVersions 2` to save more space, or `-KeepVersions 0` to
-     disable pruning.
+     Cloudflare R2's free tier includes 10 GB of storage per month (shared account-wide with
+     `kiku-media`) and zero egress fees. A dual-architecture release (setup + portable for x64
+     and arm64) is roughly 135–165 MB without symbols, and the script prunes old `v<ver>/`
+     folders after a successful promote according to `-KeepVersions` (default `5` in `release.ps1`
+     and `publish-r2.ps1`; `2` in legacy `publish-supabase.ps1`). Tags referenced by
+     `channels/*.json` and superseded pre-releases are handled automatically. Use
+     `-KeepVersions 0` to disable pruning.
   Releases are built and published from a local machine only (the GitHub Actions workflows were
   removed). `release.ps1` coordinates the full release; its child scripts read the updater key,
   password, and publish token from DPAPI files under `%USERPROFILE%\.kikulink` and publish
-  through the same Edge Function.
+  through the R2 Worker (`installer/publish-supabase.ps1` remains only for legacy Supabase
+  mirroring).
 - The portable copy (no `unins000.exe` next to `kikulink.exe`) and builds without a key only
   open the release page.
 
