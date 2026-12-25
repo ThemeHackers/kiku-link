@@ -1,5 +1,8 @@
 import {
   ALL_CHANNELS,
+  INFRA_CANONICAL,
+  INFRA_PUBLIC_CACHE_SECONDS,
+  INFRA_STATE_KEY,
   MANIFEST_PLATFORMS,
   MAX_HASH_VERIFY_BYTES,
   MAX_PRUNE_KEEP,
@@ -12,6 +15,7 @@ import {
   isPrerelease,
   isReleaseTag,
   isSafePublicKey,
+  normalizeInfraState,
   parseExpectedBinding,
   parseRangeHeader,
   parseSemVer,
@@ -22,6 +26,8 @@ import {
   selectTagsToDelete,
   signUploadTicket,
   sortReleaseIndexEntries,
+  toPublicInfraSnapshot,
+  validateInfraUpdatePayload,
   validateManifestPlatform,
   validateReleaseFileList,
   validateVersionAndTag,
@@ -33,15 +39,245 @@ const RELEASE_INDEX_PATH = "channels/releases.json";
 const MAX_BODY_BYTES = 65_536;
 const DELETE_BATCH_SIZE = 100;
 const NONCE_TTL_MS = 10 * 60 * 1000;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const ALLOWED_ADMIN_ORIGINS = new Set([
+  "https://dashsecurity.kpltgroup.com",
+  "https://dashsecurity.netlify.app",
+  "https://themehackers.github.io",
+]);
+const DEFAULT_SUPABASE_URL = "https://nkmtfozqyohlzzrqjzwt.supabase.co";
+const DEFAULT_SUPABASE_PUBLISHABLE_KEY = "sb_publishable_BExUCtSplUaCXBzJeE3AmQ_h5UfB3HX";
 
-function jsonResponse(body, status = 200) {
-  return new Response(JSON.stringify(body), {
-    status,
+function adminCorsHeaders(req) {
+  const origin = req.headers.get("Origin") || "";
+  if (!ALLOWED_ADMIN_ORIGINS.has(origin)) return {};
+  return {
+    "Access-Control-Allow-Origin": origin,
+    "Access-Control-Allow-Methods": "GET, PUT, OPTIONS",
+    "Access-Control-Allow-Headers": "Authorization, Content-Type",
+    "Access-Control-Max-Age": "86400",
+    "Vary": "Origin",
+  };
+}
+
+async function loadInfraState(bucket) {
+  const raw = await downloadJson(bucket, INFRA_STATE_KEY);
+  return normalizeInfraState(raw);
+}
+
+async function verifyDashboardAdmin(req, env) {
+  const authHeader = req.headers.get("Authorization") || "";
+  const match = /^Bearer\s+(\S+)$/i.exec(authHeader.trim());
+  if (!match) return { ok: false, status: 401, error: "Missing bearer token" };
+  const token = match[1];
+  const supabaseUrl = (env.KIKULINK_SUPABASE_URL || DEFAULT_SUPABASE_URL).replace(/\/+$/, "");
+  const apiKey = env.KIKULINK_SUPABASE_PUBLISHABLE_KEY || DEFAULT_SUPABASE_PUBLISHABLE_KEY;
+
+  let userRes;
+  try {
+    userRes = await fetch(`${supabaseUrl}/auth/v1/user`, {
+      method: "GET",
+      headers: { apikey: apiKey, Authorization: `Bearer ${token}`, Accept: "application/json" },
+    });
+  } catch {
+    return { ok: false, status: 503, error: "Auth verifier unreachable" };
+  }
+  if (!userRes.ok) return { ok: false, status: 401, error: "Invalid or expired session" };
+  const userData = await userRes.json().catch(() => null);
+  const userId = userData?.id;
+  if (typeof userId !== "string" || !UUID_RE.test(userId)) {
+    return { ok: false, status: 401, error: "Invalid authenticated user" };
+  }
+
+  let adminRes;
+  try {
+    adminRes = await fetch(
+      `${supabaseUrl}/rest/v1/dashboard_admins?select=username,active&user_id=eq.${encodeURIComponent(userId)}&active=eq.true&limit=1`,
+      {
+        method: "GET",
+        headers: { apikey: apiKey, Authorization: `Bearer ${token}`, Accept: "application/json" },
+      },
+    );
+  } catch {
+    return { ok: false, status: 503, error: "Admin lookup unreachable" };
+  }
+  if (!adminRes.ok) return { ok: false, status: 403, error: "Admin verification failed" };
+  const rows = await adminRes.json().catch(() => []);
+  if (!Array.isArray(rows) || rows.length === 0 || rows[0]?.active !== true) {
+    return { ok: false, status: 403, error: "Account is not an active dashboard admin" };
+  }
+  return {
+    ok: true,
+    userId,
+    username: typeof rows[0].username === "string" ? rows[0].username : "admin",
+  };
+}
+
+async function probeJsonTarget(url) {
+  const start = Date.now();
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8000);
+  try {
+    const res = await fetch(url, {
+      method: "GET",
+      signal: controller.signal,
+      headers: { "Cache-Control": "no-cache" },
+    });
+    const latencyMs = Date.now() - start;
+    if (!res.ok) {
+      return { ok: false, status: res.status, latencyMs };
+    }
+    const json = await res.json().catch(() => null);
+    const marker = json?.version || json?.revision || json?.updatedAt || json?.generated_at || (Array.isArray(json?.releases) ? `${json.releases.length} releases` : null);
+    return {
+      ok: true,
+      status: res.status,
+      latencyMs,
+      marker: marker ? String(marker) : null,
+      count: Array.isArray(json?.clips)
+        ? json.clips.length
+        : Array.isArray(json?.releases)
+          ? json.releases.length
+          : Array.isArray(json?.items)
+            ? json.items.length
+            : null,
+    };
+  } catch (e) {
+    return {
+      ok: false,
+      status: 0,
+      latencyMs: Date.now() - start,
+      error: e?.name === "AbortError" ? "timeout" : "fetch_error",
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function handlePublicInfra(req, env) {
+  const state = await loadInfraState(env.RELEASES_BUCKET);
+  const snapshot = toPublicInfraSnapshot(state);
+  return new Response(`${JSON.stringify(snapshot, null, 2)}\n`, {
+    status: 200,
     headers: {
       "Content-Type": "application/json; charset=utf-8",
-      "Cache-Control": "no-store",
+      "Cache-Control": `public, max-age=${INFRA_PUBLIC_CACHE_SECONDS}`,
+      "X-Content-Type-Options": "nosniff",
+      ...CORS_HEADERS,
     },
   });
+}
+
+async function handleAdminInfraProbe(req, env) {
+  const cors = adminCorsHeaders(req);
+  if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
+  if (req.method !== "GET") return jsonResponse({ error: "Method not allowed" }, 405, cors);
+  const auth = await verifyDashboardAdmin(req, env);
+  if (!auth.ok) return jsonResponse({ error: auth.error }, auth.status, cors);
+
+  const checks = [
+    { group: "kikulinkReleases", key: "channels/stable.json", label: "Stable Channel" },
+    { group: "kikulinkReleases", key: "channels/beta.json", label: "Beta Channel" },
+    { group: "kikulinkReleases", key: "channels/releases.json", label: "Release Index" },
+    { group: "kikulinkReleases", key: "content/news.json", label: "Site News JSON" },
+    { group: "kikuMedia", key: "douyin-update/manifest.json", label: "Douyin Manifest" },
+    { group: "kikuMedia", key: "xiaoju-update/updates.json", label: "XiaoJu Updates" },
+  ];
+
+  const results = await Promise.all(checks.map(async (item) => {
+    const origins = INFRA_CANONICAL[item.group];
+    const [r2, supabase] = await Promise.all([
+      probeJsonTarget(`${origins.r2}/${item.key}`),
+      probeJsonTarget(`${origins.supabase}/${item.key}`),
+    ]);
+    const parity = r2.ok && supabase.ok && (
+      (r2.marker && supabase.marker && r2.marker === supabase.marker)
+      || (r2.count !== null && supabase.count !== null && r2.count === supabase.count)
+    );
+    return {
+      group: item.group,
+      key: item.key,
+      label: item.label,
+      r2,
+      supabase,
+      parity: Boolean(parity),
+    };
+  }));
+
+  return jsonResponse({
+    ok: true,
+    checked_at: new Date().toISOString(),
+    results,
+  }, 200, cors);
+}
+
+async function handleAdminInfra(req, env) {
+  const cors = adminCorsHeaders(req);
+  if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
+  if (req.method !== "GET" && req.method !== "PUT") {
+    return jsonResponse({ error: "Method not allowed" }, 405, cors);
+  }
+  const auth = await verifyDashboardAdmin(req, env);
+  if (!auth.ok) return jsonResponse({ error: auth.error }, auth.status, cors);
+
+  if (req.method === "GET") {
+    const state = await loadInfraState(env.RELEASES_BUCKET);
+    return jsonResponse({ ok: true, state, admin: auth.username }, 200, cors);
+  }
+
+  const rawBytes = await readBodyLimited(req, MAX_BODY_BYTES);
+  if (!rawBytes) return jsonResponse({ error: "Payload too large" }, 413, cors);
+  let parsed;
+  try {
+    parsed = JSON.parse(new TextDecoder().decode(rawBytes));
+  } catch {
+    return jsonResponse({ error: "Invalid JSON body" }, 400, cors);
+  }
+
+  const current = await loadInfraState(env.RELEASES_BUCKET);
+  const validated = validateInfraUpdatePayload(parsed, current, auth.username);
+  if (!validated.ok) return jsonResponse({ error: validated.error }, 400, cors);
+
+  await env.RELEASES_BUCKET.put(
+    INFRA_STATE_KEY,
+    `${JSON.stringify(validated.value, null, 2)}\n`,
+    {
+      httpMetadata: {
+        contentType: "application/json; charset=utf-8",
+        cacheControl: "no-store",
+      },
+    },
+  );
+  console.log(JSON.stringify({
+    event: "infra_state_updated",
+    revision: validated.value.revision,
+    by: auth.username,
+    changes: validated.value.audit[0]?.changes || [],
+  }));
+  return jsonResponse({ ok: true, state: validated.value }, 200, cors);
+}
+
+const CORS_HEADERS = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Expose-Headers": "ETag, Content-Length, Content-Range, Accept-Ranges",
+};
+
+function withCors(headers) {
+  for (const [k, v] of Object.entries(CORS_HEADERS)) {
+    headers.set(k, v);
+  }
+  return headers;
+}
+
+function jsonResponse(body, status = 200, extraHeaders = null) {
+  const headers = new Headers({
+    "Content-Type": "application/json; charset=utf-8",
+    "Cache-Control": "no-store",
+  });
+  if (extraHeaders) {
+    for (const [k, v] of Object.entries(extraHeaders)) headers.set(k, v);
+  }
+  return new Response(JSON.stringify(body), { status, headers });
 }
 
 function isPlainObject(value) {
@@ -451,12 +687,12 @@ async function handlePublicRead(req, env, ctx) {
     return jsonResponse({
       service: "kikulink-releases",
       channels: `${getPublicBase(env, req)}/channels/releases.json`,
-    });
+    }, 200, CORS_HEADERS);
   }
-  if (!isSafePublicKey(key)) return jsonResponse({ error: "Not found" }, 404);
+  if (!isSafePublicKey(key)) return jsonResponse({ error: "Not found" }, 404, CORS_HEADERS);
 
   const head = await env.RELEASES_BUCKET.head(key);
-  if (!head) return jsonResponse({ error: "not_found" }, 404);
+  if (!head) return jsonResponse({ error: "not_found" }, 404, CORS_HEADERS);
 
   const headers = new Headers();
   head.writeHttpMetadata(headers);
@@ -465,6 +701,7 @@ async function handlePublicRead(req, env, ctx) {
   headers.set("ETag", head.httpEtag);
   headers.set("Accept-Ranges", "bytes");
   headers.set("X-Content-Type-Options", "nosniff");
+  withCors(headers);
 
   const ifNoneMatch = req.headers.get("If-None-Match");
   if (ifNoneMatch && etagMatches(ifNoneMatch, head.httpEtag)) {
@@ -503,6 +740,25 @@ async function handlePublicRead(req, env, ctx) {
 export default {
   async fetch(req, env, ctx) {
     const url = new URL(req.url);
+    if (url.pathname === "/infra/active.json") {
+      if (req.method === "OPTIONS") {
+        return new Response(null, {
+          status: 204,
+          headers: { ...CORS_HEADERS, "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS", "Access-Control-Max-Age": "86400" },
+        });
+      }
+      if (req.method === "GET" || req.method === "HEAD") {
+        const resp = await handlePublicInfra(req, env);
+        return req.method === "HEAD" ? new Response(null, { status: resp.status, headers: resp.headers }) : resp;
+      }
+      return jsonResponse({ error: "Method not allowed" }, 405, CORS_HEADERS);
+    }
+    if (url.pathname === "/admin/infra") {
+      return handleAdminInfra(req, env);
+    }
+    if (url.pathname === "/admin/infra/probe") {
+      return handleAdminInfraProbe(req, env);
+    }
     if (url.pathname === "/publish-release/upload") {
       return handleUpload(req, env);
     }
@@ -550,6 +806,16 @@ export default {
         default:
           return jsonResponse({ error: `Unknown action: ${String(parsed.action)}` }, 400);
       }
+    }
+    if (req.method === "OPTIONS") {
+      return new Response(null, {
+        status: 204,
+        headers: {
+          ...CORS_HEADERS,
+          "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS",
+          "Access-Control-Max-Age": "86400",
+        },
+      });
     }
     if (req.method === "GET" || req.method === "HEAD") {
       return handlePublicRead(req, env, ctx);

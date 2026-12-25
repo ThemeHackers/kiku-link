@@ -58,8 +58,8 @@ param(
     [string]$NotesFile,
     # GitHub repository (owner/name) recorded in licenses/README.txt and release page links
     [string]$Repo = 'ThemeHackers/kiku-link',
-    # Public HTTPS base URL of the Supabase Storage bucket hosting releases (no trailing slash)
-    [string]$UpdateBaseUrl = $(if ($env:KIKULINK_UPDATE_BASE_URL) { $env:KIKULINK_UPDATE_BASE_URL } else { 'https://nkmtfozqyohlzzrqjzwt.supabase.co/storage/v1/object/public/kikulink-releases' })
+    # Public HTTPS base URL of the Cloudflare R2 release Worker hosting releases (no trailing slash)
+    [string]$UpdateBaseUrl = $(if ($env:KIKULINK_UPDATE_BASE_URL) { $env:KIKULINK_UPDATE_BASE_URL } else { 'https://kikulink-releases.themehackers.workers.dev' })
 )
 
 $ErrorActionPreference = 'Stop'

@@ -73,6 +73,7 @@ Desktop.ini
 
 # Local deployment and database state
 .netlify/
+.wrangler/
 
 # Local-only nested checkout for learning (not part of KikuLink)
 /windows-dynamic-island/

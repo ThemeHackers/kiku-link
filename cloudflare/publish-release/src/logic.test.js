@@ -9,6 +9,9 @@ import {
   parseRangeHeader,
   signHmacHex,
   signUploadTicket,
+  toPublicInfraSnapshot,
+  validateHttpsOriginUrl,
+  validateInfraUpdatePayload,
   verifySignedRequest,
   verifyUploadTicket,
 } from "./logic.js";
@@ -22,6 +25,8 @@ test("isSafePublicKey rejects traversal, control chars, and nonces", () => {
   assert.equal(isSafePublicKey("v0.4.0\\setup.exe"), false);
   assert.equal(isSafePublicKey("nonces/abc"), false);
   assert.equal(isSafePublicKey("nonces"), false);
+  assert.equal(isSafePublicKey("config/infra-state.json"), false);
+  assert.equal(isSafePublicKey("config"), false);
   assert.equal(isSafePublicKey("channels/stable.json\n"), false);
 });
 
@@ -34,8 +39,9 @@ test("isAllowedObjectPath only permits valid release artifacts", () => {
   assert.equal(isAllowedObjectPath("v0.4.0/sub/latest.json"), false);
 });
 
-test("cacheControlForKey matches channel, manifest, and immutable artifact TTLs", () => {
+test("cacheControlForKey matches channel, content, manifest, and immutable artifact TTLs", () => {
   assert.equal(cacheControlForKey("channels/stable.json"), "public, max-age=300");
+  assert.equal(cacheControlForKey("content/news.json"), "public, max-age=60");
   assert.equal(cacheControlForKey("v0.4.0/latest.json"), "public, max-age=300");
   assert.equal(cacheControlForKey("v0.4.0/KikuLink-0.4.0-win64-setup.exe"), "public, max-age=31536000, immutable");
 });
@@ -81,4 +87,37 @@ test("semver comparison and channel selection match Edge Function", () => {
   assert.deepEqual(channelsForVersion("0.4.0"), ["stable", "beta", "alpha"]);
   assert.deepEqual(channelsForVersion("0.5.0-beta.3"), ["beta", "alpha"]);
   assert.deepEqual(channelsForVersion("0.5.0-alpha.1"), ["alpha"]);
+});
+
+test("validateHttpsOriginUrl enforces public HTTPS endpoints", () => {
+  assert.deepEqual(validateHttpsOriginUrl("https://db.example.com/api/"), { ok: true, value: "https://db.example.com/api" });
+  assert.equal(validateHttpsOriginUrl("http://db.example.com").ok, false);
+  assert.equal(validateHttpsOriginUrl("https://localhost:8080").ok, false);
+  assert.equal(validateHttpsOriginUrl("https://127.0.0.1/").ok, false);
+  assert.equal(validateHttpsOriginUrl("https://user:pass@db.example.com").ok, false);
+  assert.equal(validateHttpsOriginUrl("https://db.example.com?token=1").ok, false);
+  assert.deepEqual(validateHttpsOriginUrl("", { allowEmpty: true }), { ok: true, value: "" });
+});
+
+test("validateInfraUpdatePayload switches targets and strips private fields in public snapshot", () => {
+  const res = validateInfraUpdatePayload(
+    {
+      kikulinkReleases: { mode: "supabase" },
+      kikuMedia: { mode: "r2" },
+      kikulinkDb: { mode: "custom", standbyUrl: "https://standby-db.example.com/" },
+      note: "Failover drill",
+    },
+    null,
+    "admin",
+    "2026-12-25T08:00:00Z",
+  );
+  assert.equal(res.ok, true);
+  assert.equal(res.value.revision, 1);
+  assert.equal(res.value.kikulinkReleases.activeBaseUrl, res.value.kikulinkReleases.backupUrl);
+  assert.equal(res.value.kikulinkDb.activeEndpoint, "https://standby-db.example.com");
+  assert.equal(res.value.audit.length, 1);
+  const pub = toPublicInfraSnapshot(res.value);
+  assert.equal("audit" in pub, false);
+  assert.equal("updated_by" in pub, false);
+  assert.equal(validateInfraUpdatePayload({ kikulinkReleases: { mode: "evil" } }, res.value).ok, false);
 });

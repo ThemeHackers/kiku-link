@@ -20,6 +20,8 @@
   ],
   "vars": {
     "KIKULINK_RELEASE_BUCKET": "kikulink-releases",
-    "KIKULINK_UPDATE_BASE_URL": "https://kikulink-releases.themehackers.workers.dev"
+    "KIKULINK_UPDATE_BASE_URL": "https://kikulink-releases.themehackers.workers.dev",
+    "KIKULINK_SUPABASE_URL": "https://nkmtfozqyohlzzrqjzwt.supabase.co",
+    "KIKULINK_SUPABASE_PUBLISHABLE_KEY": "sb_publishable_BExUCtSplUaCXBzJeE3AmQ_h5UfB3HX"
   }
 }

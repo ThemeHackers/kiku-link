@@ -33,6 +33,7 @@ function contentTypeFor(key) {
 
 function cacheControlFor(key) {
   if (key.startsWith("channels/")) return "public, max-age=300";
+  if (key.startsWith("content/")) return "public, max-age=60";
   if (key.endsWith("/latest.json")) return "public, max-age=300";
   return "public, max-age=31536000, immutable";
 }

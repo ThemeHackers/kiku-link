@@ -5,7 +5,216 @@ export const MAX_PRUNE_KEEP = 20;
 export const MAX_UPLOAD_TICKET_TTL_SECONDS = 900;
 export const MAX_HASH_VERIFY_BYTES = 256 * 1024 * 1024;
 export const CHANNEL_CACHE_SECONDS = 300;
+export const CONTENT_CACHE_SECONDS = 60;
+export const INFRA_PUBLIC_CACHE_SECONDS = 60;
 export const MANIFEST_CACHE_SECONDS = 300;
+export const MAX_INFRA_AUDIT_ENTRIES = 50;
+export const INFRA_STATE_KEY = "config/infra-state.json";
+
+export const INFRA_CANONICAL = {
+  kikulinkReleases: {
+    r2: "https://kikulink-releases.themehackers.workers.dev",
+    supabase: "https://nkmtfozqyohlzzrqjzwt.supabase.co/storage/v1/object/public/kikulink-releases",
+  },
+  kikuMedia: {
+    r2: "https://kiku-media.themehackers.workers.dev",
+    supabase: "https://emkfjbhdfcnekkqadisc.storage.supabase.co/storage/v1/object/public/kiku-media",
+  },
+  kikulinkDb: {
+    supabase: "https://nkmtfozqyohlzzrqjzwt.supabase.co",
+  },
+};
+
+export function createDefaultInfraState() {
+  return {
+    schema: 1,
+    revision: 0,
+    updated_at: null,
+    updated_by: "system",
+    kikulinkReleases: {
+      mode: "r2",
+      primaryUrl: INFRA_CANONICAL.kikulinkReleases.r2,
+      backupUrl: INFRA_CANONICAL.kikulinkReleases.supabase,
+      activeBaseUrl: INFRA_CANONICAL.kikulinkReleases.r2,
+    },
+    kikuMedia: {
+      mode: "r2",
+      primaryUrl: INFRA_CANONICAL.kikuMedia.r2,
+      backupUrl: INFRA_CANONICAL.kikuMedia.supabase,
+      activeBaseUrl: INFRA_CANONICAL.kikuMedia.r2,
+    },
+    kikulinkDb: {
+      mode: "supabase",
+      primaryUrl: INFRA_CANONICAL.kikulinkDb.supabase,
+      standbyUrl: "",
+      activeEndpoint: INFRA_CANONICAL.kikulinkDb.supabase,
+    },
+    audit: [],
+  };
+}
+
+export function validateHttpsOriginUrl(raw, { allowEmpty = false } = {}) {
+  const trimmed = typeof raw === "string" ? raw.trim() : "";
+  if (!trimmed) {
+    return allowEmpty ? { ok: true, value: "" } : { ok: false, error: "URL is required" };
+  }
+  let parsed;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return { ok: false, error: "Invalid URL format" };
+  }
+  if (parsed.protocol !== "https:") {
+    return { ok: false, error: "Only HTTPS URLs are allowed" };
+  }
+  if (parsed.username || parsed.password || parsed.search || parsed.hash) {
+    return { ok: false, error: "URL must not include credentials, query params, or hash" };
+  }
+  const host = parsed.hostname.toLowerCase();
+  if (
+    !host
+    || host === "localhost"
+    || host.endsWith(".local")
+    || host.endsWith(".internal")
+    || host.endsWith(".localhost")
+    || /^\d{1,3}(?:\.\d{1,3}){3}$/.test(host)
+    || host.includes(":")
+  ) {
+    return { ok: false, error: "URL host must be a public domain name" };
+  }
+  const cleanPath = parsed.pathname.replace(/\/+$/, "");
+  return { ok: true, value: `${parsed.origin}${cleanPath}` };
+}
+
+export function normalizeInfraState(raw) {
+  const base = createDefaultInfraState();
+  if (!isPlainRecord(raw)) return base;
+  const relMode = raw.kikulinkReleases?.mode === "supabase" ? "supabase" : "r2";
+  const mediaMode = raw.kikuMedia?.mode === "supabase" ? "supabase" : "r2";
+  const standbyCheck = validateHttpsOriginUrl(raw.kikulinkDb?.standbyUrl || "", { allowEmpty: true });
+  const standbyUrl = standbyCheck.ok ? standbyCheck.value : "";
+  const dbMode = raw.kikulinkDb?.mode === "custom" && standbyUrl ? "custom" : "supabase";
+  return {
+    schema: 1,
+    revision: Number.isSafeInteger(raw.revision) && raw.revision >= 0 ? raw.revision : 0,
+    updated_at: typeof raw.updated_at === "string" ? raw.updated_at : null,
+    updated_by: typeof raw.updated_by === "string" && raw.updated_by.trim() ? raw.updated_by.trim() : "system",
+    kikulinkReleases: {
+      mode: relMode,
+      primaryUrl: INFRA_CANONICAL.kikulinkReleases.r2,
+      backupUrl: INFRA_CANONICAL.kikulinkReleases.supabase,
+      activeBaseUrl: INFRA_CANONICAL.kikulinkReleases[relMode],
+    },
+    kikuMedia: {
+      mode: mediaMode,
+      primaryUrl: INFRA_CANONICAL.kikuMedia.r2,
+      backupUrl: INFRA_CANONICAL.kikuMedia.supabase,
+      activeBaseUrl: INFRA_CANONICAL.kikuMedia[mediaMode],
+    },
+    kikulinkDb: {
+      mode: dbMode,
+      primaryUrl: INFRA_CANONICAL.kikulinkDb.supabase,
+      standbyUrl,
+      activeEndpoint: dbMode === "custom" ? standbyUrl : INFRA_CANONICAL.kikulinkDb.supabase,
+    },
+    audit: Array.isArray(raw.audit) ? raw.audit.slice(0, MAX_INFRA_AUDIT_ENTRIES) : [],
+  };
+}
+
+export function validateInfraUpdatePayload(payload, currentRaw, actor = "admin", nowIso = new Date().toISOString()) {
+  if (!isPlainRecord(payload)) return { ok: false, error: "Request body must be a JSON object" };
+  const current = normalizeInfraState(currentRaw);
+
+  const relMode = payload.kikulinkReleases?.mode ?? current.kikulinkReleases.mode;
+  if (relMode !== "r2" && relMode !== "supabase") {
+    return { ok: false, error: "kikulinkReleases.mode must be 'r2' or 'supabase'" };
+  }
+
+  const mediaMode = payload.kikuMedia?.mode ?? current.kikuMedia.mode;
+  if (mediaMode !== "r2" && mediaMode !== "supabase") {
+    return { ok: false, error: "kikuMedia.mode must be 'r2' or 'supabase'" };
+  }
+
+  const dbMode = payload.kikulinkDb?.mode ?? current.kikulinkDb.mode;
+  if (dbMode !== "supabase" && dbMode !== "custom") {
+    return { ok: false, error: "kikulinkDb.mode must be 'supabase' or 'custom'" };
+  }
+
+  const rawStandby = payload.kikulinkDb?.standbyUrl !== undefined
+    ? payload.kikulinkDb.standbyUrl
+    : current.kikulinkDb.standbyUrl;
+  const standbyCheck = validateHttpsOriginUrl(rawStandby, { allowEmpty: dbMode !== "custom" });
+  if (!standbyCheck.ok) {
+    return { ok: false, error: `kikulinkDb.standbyUrl: ${standbyCheck.error}` };
+  }
+
+  const rawNote = typeof payload.note === "string" ? payload.note.trim().replace(/\s+/g, " ") : "";
+  const note = rawNote.slice(0, 240);
+
+  const changes = [];
+  if (relMode !== current.kikulinkReleases.mode) {
+    changes.push(`kikulinkReleases: ${current.kikulinkReleases.mode} -> ${relMode}`);
+  }
+  if (mediaMode !== current.kikuMedia.mode) {
+    changes.push(`kikuMedia: ${current.kikuMedia.mode} -> ${mediaMode}`);
+  }
+  if (dbMode !== current.kikulinkDb.mode) {
+    changes.push(`kikulinkDb: ${current.kikulinkDb.mode} -> ${dbMode}`);
+  }
+  if (standbyCheck.value !== current.kikulinkDb.standbyUrl) {
+    changes.push("kikulinkDb.standbyUrl updated");
+  }
+
+  const nextRevision = current.revision + 1;
+  const auditEntry = {
+    revision: nextRevision,
+    at: nowIso,
+    by: String(actor || "admin").slice(0, 40),
+    changes: changes.length > 0 ? changes : ["no-op config confirmation"],
+    ...(note ? { note } : {}),
+  };
+
+  return {
+    ok: true,
+    value: {
+      schema: 1,
+      revision: nextRevision,
+      updated_at: nowIso,
+      updated_by: auditEntry.by,
+      kikulinkReleases: {
+        mode: relMode,
+        primaryUrl: INFRA_CANONICAL.kikulinkReleases.r2,
+        backupUrl: INFRA_CANONICAL.kikulinkReleases.supabase,
+        activeBaseUrl: INFRA_CANONICAL.kikulinkReleases[relMode],
+      },
+      kikuMedia: {
+        mode: mediaMode,
+        primaryUrl: INFRA_CANONICAL.kikuMedia.r2,
+        backupUrl: INFRA_CANONICAL.kikuMedia.supabase,
+        activeBaseUrl: INFRA_CANONICAL.kikuMedia[mediaMode],
+      },
+      kikulinkDb: {
+        mode: dbMode,
+        primaryUrl: INFRA_CANONICAL.kikulinkDb.supabase,
+        standbyUrl: standbyCheck.value,
+        activeEndpoint: dbMode === "custom" ? standbyCheck.value : INFRA_CANONICAL.kikulinkDb.supabase,
+      },
+      audit: [auditEntry, ...current.audit].slice(0, MAX_INFRA_AUDIT_ENTRIES),
+    },
+  };
+}
+
+export function toPublicInfraSnapshot(raw) {
+  const s = normalizeInfraState(raw);
+  return {
+    schema: s.schema,
+    revision: s.revision,
+    updated_at: s.updated_at,
+    kikulinkReleases: s.kikulinkReleases,
+    kikuMedia: s.kikuMedia,
+    kikulinkDb: s.kikulinkDb,
+  };
+}
 export const ARTIFACT_CACHE_SECONDS = 31536000;
 export const MANIFEST_PLATFORMS = ["windows-x86_64", "windows-aarch64"];
 export const ALL_CHANNELS = ["stable", "beta", "alpha"];
@@ -27,6 +236,7 @@ export function isSafePublicKey(key) {
   if (!key || typeof key !== "string") return false;
   if (key.startsWith("/") || key.includes("\\") || key.includes("..") || key.includes("\0")) return false;
   if (key.startsWith("nonces/") || key === "nonces") return false;
+  if (key.startsWith("config/") || key === "config") return false;
   if (/[\x00-\x1f\x7f]/.test(key)) return false;
   return true;
 }
@@ -230,6 +440,7 @@ export function contentTypeForFile(fileName) {
 
 export function cacheControlForKey(key) {
   if (key.startsWith("channels/")) return `public, max-age=${CHANNEL_CACHE_SECONDS}`;
+  if (key.startsWith("content/")) return `public, max-age=${CONTENT_CACHE_SECONDS}`;
   if (key.endsWith("/latest.json")) return `public, max-age=${MANIFEST_CACHE_SECONDS}`;
   return `public, max-age=${ARTIFACT_CACHE_SECONDS}, immutable`;
 }
