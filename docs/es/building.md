@@ -30,7 +30,7 @@ nav_order: 3
 ## Compilación rápida {#quick-build}
 
 ```bash
-git clone --recursive https://github.com/SeiyaFunaokaJP/BlueCaster.git
+git clone --recursive https://github.com/ThemeHackers/kiku-link.git
 cd KikuLink
 pwsh ./build.ps1
 ```
@@ -315,4 +315,4 @@ Cargo descarga los crates de Rust. Sus versiones están fijadas en `Cargo.lock`,
 {: .warning }
 Como BTstack se enlaza en el programa, cualquier KikuLink que compile solo puede usarse y redistribuirse con fines personales y no comerciales, aunque el código fuente de KikuLink en sí tenga licencia dual Apache-2.0 o MIT.
 
-Encontrará todos los detalles de las licencias en [THIRD_PARTY_LICENSES.md](https://github.com/SeiyaFunaokaJP/BlueCaster/blob/main/THIRD_PARTY_LICENSES.md).
+Encontrará todos los detalles de las licencias en [THIRD_PARTY_LICENSES.md](https://github.com/ThemeHackers/kiku-link/blob/main/THIRD_PARTY_LICENSES.md).

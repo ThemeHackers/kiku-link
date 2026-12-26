@@ -30,7 +30,7 @@ nav_order: 3
 ## Schnellstart {#quick-build}
 
 ```bash
-git clone --recursive https://github.com/SeiyaFunaokaJP/BlueCaster.git
+git clone --recursive https://github.com/ThemeHackers/kiku-link.git
 cd KikuLink
 pwsh ./build.ps1
 ```
@@ -315,4 +315,4 @@ Die Rust-Crates lädt Cargo herunter. Ihre Versionen sind in `Cargo.lock` festge
 {: .warning }
 Da BTstack eingebunden ist, darf jeder KikuLink-Build, den Sie erstellen, nur für private, nicht kommerzielle Zwecke verwendet und weitergegeben werden. Das gilt, obwohl der Quellcode von KikuLink selbst wahlweise unter Apache-2.0 oder MIT steht.
 
-Die vollständigen Lizenzangaben finden Sie in [THIRD_PARTY_LICENSES.md](https://github.com/SeiyaFunaokaJP/BlueCaster/blob/main/THIRD_PARTY_LICENSES.md).
+Die vollständigen Lizenzangaben finden Sie in [THIRD_PARTY_LICENSES.md](https://github.com/ThemeHackers/kiku-link/blob/main/THIRD_PARTY_LICENSES.md).

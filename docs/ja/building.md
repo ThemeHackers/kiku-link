@@ -30,7 +30,7 @@ nav_order: 3
 ## クイックビルド {#quick-build}
 
 ```bash
-git clone --recursive https://github.com/SeiyaFunaokaJP/BlueCaster.git
+git clone --recursive https://github.com/ThemeHackers/kiku-link.git
 cd KikuLink
 pwsh ./build.ps1
 ```
@@ -315,4 +315,4 @@ Rust のクレートは Cargo が取得します。バージョンは `Cargo.loc
 {: .warning }
 BTstack をリンクしているため、自分でビルドした KikuLink も、個人的かつ非商用の目的でのみ使用・再配布できます。KikuLink のソースコード自体が Apache-2.0 / MIT のデュアルライセンスであっても同じです。
 
-ライセンスの詳細は [THIRD_PARTY_LICENSES.md](https://github.com/SeiyaFunaokaJP/BlueCaster/blob/main/THIRD_PARTY_LICENSES.md) を参照してください。
+ライセンスの詳細は [THIRD_PARTY_LICENSES.md](https://github.com/ThemeHackers/kiku-link/blob/main/THIRD_PARTY_LICENSES.md) を参照してください。

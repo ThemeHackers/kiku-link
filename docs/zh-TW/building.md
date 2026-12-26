@@ -30,7 +30,7 @@ nav_order: 3
 ## 快速建置 {#quick-build}
 
 ```bash
-git clone --recursive https://github.com/SeiyaFunaokaJP/BlueCaster.git
+git clone --recursive https://github.com/ThemeHackers/kiku-link.git
 cd KikuLink
 pwsh ./build.ps1
 ```
@@ -315,4 +315,4 @@ Rust crate 由 Cargo 取得。版本固定在 `Cargo.lock`，`cargo deny check` 
 {: .warning }
 由於連結了 BTstack，即使 KikuLink 原始碼本身採用 Apache-2.0 或 MIT 雙重授權，您自行建置的 KikuLink 也只能為個人、非商業目的使用與再散布。
 
-完整的授權細節請參閱 [THIRD_PARTY_LICENSES.md](https://github.com/SeiyaFunaokaJP/BlueCaster/blob/main/THIRD_PARTY_LICENSES.md)。
+完整的授權細節請參閱 [THIRD_PARTY_LICENSES.md](https://github.com/ThemeHackers/kiku-link/blob/main/THIRD_PARTY_LICENSES.md)。

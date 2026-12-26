@@ -27,7 +27,7 @@ Sie verwenden Linux oder einen Mac? Lesen Sie [Linux](#linux) oder [macOS](#maco
 
 ## KikuLink installieren {#installing-kikulink}
 
-Jedes [Release](https://github.com/SeiyaFunaokaJP/BlueCaster/releases) gibt es in zwei Varianten mit denselben Dateien.
+Jedes [Release](https://github.com/ThemeHackers/kiku-link/releases) gibt es in zwei Varianten mit denselben Dateien.
 
 | | Installationsprogramm | Portabel |
 |:--|:--|:--|

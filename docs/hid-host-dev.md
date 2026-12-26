@@ -12,7 +12,7 @@ Status: prototype for issue #413. Developer mode only, off by default.
 Verified on the emulator only. No real keyboard or mouse has been tested.
 The Windows service has run in a virtual machine with a real adapter and
 headphones, but without Bluetooth keyboards or mice (2026-12-20 and 2026-12-21,
-see [the driver's README](https://github.com/SeiyaFunaokaJP/BlueCaster/blob/develop-v3.x/drivers/bluecaster-usb/README.md#headphones)).
+see [the driver's README](https://github.com/ThemeHackers/kiku-link/blob/main/drivers/kikulink-usb/README.md#headphones)).
 
 ## What the feature does
 

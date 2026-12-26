@@ -27,7 +27,7 @@ KikuLink 會自動為介面卡指派 WinUSB 驅動程式，因此不需要 [Zadi
 
 ## 安裝 KikuLink {#installing-kikulink}
 
-每個 [發行版本](https://github.com/SeiyaFunaokaJP/BlueCaster/releases) 都提供兩種形式，內含的檔案相同。
+每個 [發行版本](https://github.com/ThemeHackers/kiku-link/releases) 都提供兩種形式，內含的檔案相同。
 
 | | 安裝程式 | 免安裝版 |
 |:--|:--|:--|

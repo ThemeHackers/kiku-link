@@ -30,7 +30,7 @@ nav_order: 3
 ## Быстрая сборка {#quick-build}
 
 ```bash
-git clone --recursive https://github.com/SeiyaFunaokaJP/BlueCaster.git
+git clone --recursive https://github.com/ThemeHackers/kiku-link.git
 cd KikuLink
 pwsh ./build.ps1
 ```
@@ -315,4 +315,4 @@ flowchart LR
 {: .warning }
 BTstack компонуется в программу, поэтому любую собранную вами копию KikuLink можно использовать и распространять только в личных некоммерческих целях. Это так, хотя сам исходный код KikuLink распространяется по двойной лицензии Apache-2.0 или MIT.
 
-Полные сведения о лицензиях см. в [THIRD_PARTY_LICENSES.md](https://github.com/SeiyaFunaokaJP/BlueCaster/blob/main/THIRD_PARTY_LICENSES.md).
+Полные сведения о лицензиях см. в [THIRD_PARTY_LICENSES.md](https://github.com/ThemeHackers/kiku-link/blob/main/THIRD_PARTY_LICENSES.md).

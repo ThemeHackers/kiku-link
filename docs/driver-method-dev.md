@@ -22,7 +22,7 @@ Status:
   without Driver Verifier. On 2026-12-20 and 2026-12-21 the KikuLink service
   streamed LDAC 990 kbps to Sony headphones and ran mSBC voice links through
   the driver. See "The app on the driver" in
-  [drivers/kikulink-usb/README.md](https://github.com/SeiyaFunaokaJP/BlueCaster/blob/develop-v3.x/drivers/bluecaster-usb/README.md).
+  [drivers/kikulink-usb/README.md](https://github.com/ThemeHackers/kiku-link/blob/main/drivers/kikulink-usb/README.md).
 - **Not tested yet**: a physical PC and a high-speed adapter. The driver's
   code changed on 2026-12-24 (the `driver-logic` crate and protocol 1.2), and
   that version has not been loaded in the VM yet.
@@ -455,13 +455,13 @@ and not kept: it gave no gain, and its maximum under load was worse.
    x64 and ARM64. The remaining open points need hardware.
 3. **Hardware bring-up** on a separate test PC with Driver Verifier and a
    kernel debugger: follow "First hardware bring-up" in
-   [drivers/kikulink-usb/README.md](https://github.com/SeiyaFunaokaJP/BlueCaster/blob/develop-v3.x/drivers/bluecaster-usb/README.md).
+   [drivers/kikulink-usb/README.md](https://github.com/ThemeHackers/kiku-link/blob/main/drivers/kikulink-usb/README.md).
 4. **Release pipeline.** The packaging is ready and waits for a signed
    package. `build-release.ps1 -DriverPackageDir <folder>` takes the package
    that the Hardware Dev Center returned for that architecture, checks it
    offline, and puts it into a `driver` folder beside `kikulink-driver.exe`
    in the installer and the portable zip. See
-   [installer/README.md](https://github.com/SeiyaFunaokaJP/BlueCaster/blob/develop-v3.x/installer/README.md#bluecaster-driver-signed-package).
+   [installer/README.md](https://github.com/ThemeHackers/kiku-link/blob/main/installer/README.md#kikulink-driver-signed-package).
    Without the parameter, a release has no `driver` folder.
    Service setup copies the `driver` folder into the service folder
    (`SERVICE_DIRS`), because in service mode the agent runs the helper from

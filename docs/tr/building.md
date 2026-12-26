@@ -30,7 +30,7 @@ nav_order: 3
 ## Hızlı derleme {#quick-build}
 
 ```bash
-git clone --recursive https://github.com/SeiyaFunaokaJP/BlueCaster.git
+git clone --recursive https://github.com/ThemeHackers/kiku-link.git
 cd KikuLink
 pwsh ./build.ps1
 ```
@@ -315,4 +315,4 @@ Rust crate'lerini Cargo indirir. Crate sürümleri `Cargo.lock` içinde sabitlen
 {: .warning }
 BTstack programa bağlandığından, derlediğiniz her KikuLink kopyası yalnızca kişisel ve ticari olmayan amaçlarla kullanılabilir ve yeniden dağıtılabilir. KikuLink'ın kaynak kodunun kendisi Apache-2.0 veya MIT çift lisansıyla sunulsa da bu kısıtlama geçerlidir.
 
-Lisansların tüm ayrıntıları için [THIRD_PARTY_LICENSES.md](https://github.com/SeiyaFunaokaJP/BlueCaster/blob/main/THIRD_PARTY_LICENSES.md) dosyasına bakın.
+Lisansların tüm ayrıntıları için [THIRD_PARTY_LICENSES.md](https://github.com/ThemeHackers/kiku-link/blob/main/THIRD_PARTY_LICENSES.md) dosyasına bakın.

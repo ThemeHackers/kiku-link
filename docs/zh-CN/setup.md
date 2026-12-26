@@ -27,7 +27,7 @@ KikuLink 会自动为适配器分配 WinUSB 驱动程序，因此不需要 [Zadi
 
 ## 安装 KikuLink {#installing-kikulink}
 
-每个[发布版本](https://github.com/SeiyaFunaokaJP/BlueCaster/releases)提供两种形式，内含文件相同。
+每个[发布版本](https://github.com/ThemeHackers/kiku-link/releases)提供两种形式，内含文件相同。
 
 | | 安装程序 | 便携版 |
 |:--|:--|:--|

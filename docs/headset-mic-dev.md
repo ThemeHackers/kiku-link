@@ -1541,7 +1541,7 @@ headset microphone and plays it back to the headphones.
   - the emulator run of the test (only unit tests and the UI test).
 - **On hardware**: the test recorded Sony headphones over mSBC with the UB500 in
   the driver's test VM (2026-12-20 and 2026-12-21, see
-  [the driver's README](https://github.com/SeiyaFunaokaJP/BlueCaster/blob/develop-v3.x/drivers/bluecaster-usb/README.md#headphones)).
+  [the driver's README](https://github.com/ThemeHackers/kiku-link/blob/main/drivers/kikulink-usb/README.md#headphones)).
 
 ## Microphone processing (gain, noise suppression, gate, compressor)
 

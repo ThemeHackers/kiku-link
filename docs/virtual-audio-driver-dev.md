@@ -19,7 +19,7 @@ Status:
 
 - **The cable works in a test VM on Windows 11**, also with 64 cables. In
   exclusive mode, the samples arrive unchanged in all 12 formats. The
-  [driver's README](https://github.com/SeiyaFunaokaJP/BlueCaster/blob/develop-v3.x/drivers/bluecaster-audio/README.md#test-results)
+  [driver's README](https://github.com/ThemeHackers/kiku-link/blob/main/drivers/kikulink-audio/README.md#test-results)
   lists the test results.
 - **An hour of audio arrives complete in the VM**, although the VM often stalls for
   a few milliseconds. The cable [waits](#cable-time) when the VM stalls. A
@@ -711,7 +711,7 @@ stays in developer mode until the release.
 ## VM checklist
 
 Run with Driver Verifier on, as in the
-[driver's README](https://github.com/SeiyaFunaokaJP/BlueCaster/blob/develop-v3.x/drivers/bluecaster-audio/README.md#testing-in-the-vm).
+[driver's README](https://github.com/ThemeHackers/kiku-link/blob/main/drivers/kikulink-audio/README.md#testing-in-the-vm).
 
 **Still open:**
 

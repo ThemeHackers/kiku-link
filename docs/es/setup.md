@@ -27,7 +27,7 @@ KikuLink asigna el controlador WinUSB desde la propia aplicación, así que no n
 
 ## Instalar KikuLink {#installing-kikulink}
 
-Cada [versión](https://github.com/SeiyaFunaokaJP/BlueCaster/releases) se publica en dos formatos con los mismos archivos.
+Cada [versión](https://github.com/ThemeHackers/kiku-link/releases) se publica en dos formatos con los mismos archivos.
 
 | | Instalador | Portable |
 |:--|:--|:--|

@@ -27,7 +27,7 @@ Linux veya Mac mi kullanıyorsunuz? [Linux](#linux) veya [macOS](#macos) bölüm
 
 ## KikuLink'ı yükleme {#installing-kikulink}
 
-Her [sürüm](https://github.com/SeiyaFunaokaJP/BlueCaster/releases), aynı dosyaları içeren iki biçimde sunulur.
+Her [sürüm](https://github.com/ThemeHackers/kiku-link/releases), aynı dosyaları içeren iki biçimde sunulur.
 
 | | Kurulum programı | Taşınabilir sürüm |
 |:--|:--|:--|

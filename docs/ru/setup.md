@@ -27,7 +27,7 @@ KikuLink сам назначает адаптеру драйвер WinUSB, по�
 
 ## Установка KikuLink {#installing-kikulink}
 
-Каждый [выпуск](https://github.com/SeiyaFunaokaJP/BlueCaster/releases) выходит в двух вариантах с одинаковыми файлами.
+Каждый [выпуск](https://github.com/ThemeHackers/kiku-link/releases) выходит в двух вариантах с одинаковыми файлами.
 
 | | Установщик | Портативная версия |
 |:--|:--|:--|
