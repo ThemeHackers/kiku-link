@@ -79,6 +79,7 @@ Desktop.ini
 /windows-dynamic-island/
 
 # AI assistants (local only)
+.mimosa/
 .claude/
 CLAUDE.md
 .cursor/
