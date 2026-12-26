@@ -433,10 +433,8 @@ impl ChildKind {
         for dir in [&own, &args.config] {
             crate::os_hooks::unlock_secrets(dir);
         }
-        let c = StackConfig {
-            host: c,
-            transport: Transport { config: transport, on_shared_radio: None, audio_devices: None },
-        };
+        let c =
+            StackConfig { host: c, transport: Transport { config: transport, on_shared_radio: None, devices: None } };
         let own_driver = crate::port_cycle::on_own_driver(&c.transport.config);
         let stack = crate::stack::start(c, Arc::new(media_queue::stats::LinkStats::default()));
         if let Err(f) = &stack {

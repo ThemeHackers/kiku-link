@@ -3,17 +3,19 @@
 
 use std::collections::BTreeMap;
 
+use crate::classic_smp::LeKeys;
 use crate::hci::{command as cmd, error, event as ev};
 use crate::host::Then;
 use crate::keys::PeerKeys;
 use crate::wire::Reader;
-use crate::{Address, Event, Failure, Host, Link, Reply, Ticket};
+use crate::{Address, Event, Failure, Host, Link, Reply, Ticket, data};
 
 #[derive(Default)]
 pub(crate) struct Classic {
     pub(crate) connecting: BTreeMap<Address, Ticket>,
     pub(crate) names: BTreeMap<Address, Ticket>,
     connectable: bool,
+    pub(crate) le_keys: LeKeys,
 }
 
 /// General inquiry (Assigned Numbers, 2.2)
@@ -25,8 +27,32 @@ const LINK_TYPE_ACL: u8 = 1;
 impl Host {
     /// Whether others find this device and can connect to it
     pub fn set_visible(&mut self, on: bool) {
-        self.classic.connectable = on;
-        self.command(cmd::WRITE_SCAN_ENABLE, &[if on { 3 } else { 0 }], Then::Nothing);
+        self.set_scan(on, on);
+    }
+
+    /// The same, one by one
+    pub fn set_scan(&mut self, connectable: bool, discoverable: bool) {
+        self.classic.connectable = connectable;
+        let scans = u8::from(connectable) << 1 | u8::from(discoverable);
+        self.command(cmd::WRITE_SCAN_ENABLE, &[scans], Then::Nothing);
+    }
+
+    /// What an inquiry finds: the name, and these services (16-bit UUIDs)
+    pub fn set_inquiry_response(&mut self, services: &[u16]) {
+        // The first byte: no error correction needed
+        let mut response = [&[0][..], &data::field(data::NAME, self.config.name.as_bytes())].concat();
+        if !services.is_empty() {
+            let uuids: Vec<u8> = services.iter().flat_map(|uuid| uuid.to_le_bytes()).collect();
+            response.extend(data::field(data::ALL_16_BIT_SERVICES, &uuids));
+        }
+        response.resize(241, 0);
+        self.command(cmd::WRITE_EXTENDED_INQUIRY_RESPONSE, &response, Then::Nothing);
+    }
+
+    /// Lets others switch roles and use sniff mode on the links from now on
+    pub fn allow_switch_and_sniff(&mut self) {
+        const SWITCH_AND_SNIFF: u16 = 0x0005;
+        self.command(cmd::WRITE_DEFAULT_LINK_POLICY, &SWITCH_AND_SNIFF.to_le_bytes(), Then::Nothing);
     }
 
     /// How long a page lasts without an answer

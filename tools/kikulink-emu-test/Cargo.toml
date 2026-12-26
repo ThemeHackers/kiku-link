@@ -7,8 +7,12 @@ license.workspace = true
 publish.workspace = true
 default-run = "kikulink-emu-test"
 
-# No crate of KikuLink: it starts the programs and reads their files
+# No crate of KikuLink: it starts the programs and reads their files. Of the
+# headset it only has the description that it writes for it, of the host the
+# control channel of the virtual adapters
 [dependencies]
+kikulink-emu-headset.workspace = true
+kikulink-emu-host.workspace = true
 regex.workspace = true
 serde_json.workspace = true
 

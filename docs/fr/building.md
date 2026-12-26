@@ -30,7 +30,7 @@ nav_order: 3
 ## Compilation rapide {#quick-build}
 
 ```bash
-git clone --recursive https://github.com/ThemeHackers/kiku-link.git
+git clone --recursive https://github.com/SeiyaFunaokaJP/BlueCaster.git
 cd KikuLink
 pwsh ./build.ps1
 ```
@@ -128,7 +128,7 @@ KikuLink/
 │   ├── profiles/           le-audio, auracast, voice-link, lan-audio, hid-types, hid-input, input-helper, link-api, vendor-control
 │   ├── stack/              bt-api, bt-config, bt-store, bt-host, btstack-sys, bt-stack-host, bt-stack, bt-engine, bt-proto
 │   ├── transport/          bt-hci, bt-chips, hci-transport, driver-proto, driver-logic, driver-info, hci-open-proto, hci-socket-sys
-│   ├── platform/           win-sys, mac-sys, os-api, os-host, ipc, service-trust, session-host, extern-version
+│   ├── platform/           win-sys, mac-sys, linux-sys, os-api, os-host, ipc, service-trust, session-host, extern-version
 │   ├── app/                core (kikulink-core), ui-model and ui-host (the window's logic)
 │   └── vendored/           nusb, gpui-pre-windows, accesskit-windows (patched third-party crates)
 ├── Cargo.toml              Cargo workspace
@@ -192,8 +192,8 @@ pwsh installer/build-release.ps1 -Arch x64
 Le script écrit ces fichiers dans `target/dist` :
 
 - Le programme d'installation (`KikuLink-<version>-win64-setup.exe`)
-- L'archive .7z portable
-- L'archive .7z des symboles (fichiers `.pdb`, pour les vidages sur plantage)
+- Le zip portable
+- Le zip des symboles (fichiers `.pdb`, pour les vidages sur plantage)
 - Le manifeste de mise à jour
 
 **Nécessite** Inno Setup 7.1.0 (`winget install JRSoftware.InnoSetup.7 --version 7.1.0`).
@@ -315,4 +315,4 @@ Cargo récupère les crates Rust. Leurs versions sont figées dans `Cargo.lock`,
 {: .warning }
 Comme BTstack est lié au programme, tout KikuLink que vous compilez ne peut être utilisé et redistribué qu'à des fins personnelles et non commerciales, même si le code source de KikuLink lui-même est sous double licence Apache-2.0 ou MIT.
 
-Voir [THIRD_PARTY_LICENSES.md](https://github.com/ThemeHackers/kiku-link/blob/main/THIRD_PARTY_LICENSES.md) pour le détail complet des licences.
+Voir [THIRD_PARTY_LICENSES.md](https://github.com/SeiyaFunaokaJP/BlueCaster/blob/main/THIRD_PARTY_LICENSES.md) pour le détail complet des licences.

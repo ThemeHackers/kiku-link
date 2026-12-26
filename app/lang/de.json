@@ -1254,6 +1254,7 @@
   "ui.adapter.shared_adapter_own": "Adapter",
   "ui.adapter.shared_add": "Hinzufügen",
   "ui.adapter.shared_added": "Hinzugefügt",
+  "ui.adapter.shared_all": "Alle Peripheriegeräte in der Nähe für Windows sichtbar machen",
   "ui.adapter.shared_attached": "Koppeln oder verbinden Sie die Geräte unter Windows-Einstellungen > Bluetooth und Geräte.",
   "ui.adapter.shared_blocked_hid": "Schalten Sie die Unterstützung für Bluetooth-Tastatur und -Maus unter „Tools > Peripheriegeräte“ aus, um diesen Adapter mit Windows zu teilen.",
   "ui.adapter.shared_connected": "Mit Windows verbunden: %s.",

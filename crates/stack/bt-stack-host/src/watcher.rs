@@ -16,6 +16,7 @@ use media_queue::media::RTP_HEADER_SIZE;
 use media_queue::stats::{LinkDetails, LinkMode};
 
 use crate::bonds::Bonds;
+use crate::hid::HidWatcher;
 use crate::keys::Keys;
 use crate::le::Devices;
 use crate::le_audio::LePoster;
@@ -28,6 +29,8 @@ pub struct Watcher {
     devices: Arc<Devices>,
     /// The LE Audio thread, if there is one
     profiles: Option<LePoster>,
+    /// Keyboards and mice, if they may connect
+    hid: Option<HidWatcher>,
     caps: Arc<dyn CapsObserver>,
 }
 
@@ -38,9 +41,10 @@ impl Watcher {
         bonds: Bonds,
         devices: Arc<Devices>,
         profiles: Option<LePoster>,
+        hid: Option<HidWatcher>,
         caps: Arc<dyn CapsObserver>,
     ) -> Watcher {
-        Watcher { shared, keys, bonds, devices, profiles, caps }
+        Watcher { shared, keys, bonds, devices, profiles, hid, caps }
     }
 
     fn on_ready(&self, info: &ControllerInfo) {
@@ -347,6 +351,9 @@ fn log_failure(failure: Failed, config_stalled: bool) {
 
 impl bt_stack::Observer for Watcher {
     fn event(&mut self, event: &Event) {
+        if self.hid.as_ref().is_some_and(|h| h.on_event(event)) {
+            return;
+        }
         // Whatever the link is for
         match event {
             Event::Le(LeEvent::CrossKeys { addr, result, .. }) => self.bonds.on_cross_keys(addr.0, result),
@@ -426,8 +433,12 @@ impl bt_stack::Observer for Watcher {
                 tracing::info!("command 0x{opcode:04X}: status 0x{status:02X}");
             }
             Event::CommandAnswered { opcode, status: None } => tracing::warn!("command 0x{opcode:04X}: no answer"),
-            // The link's end was told, the others are not told here
+            // The link's end was told, the others are not told here. Those of
+            // keyboards and mice come only with a HID host, which took them.
             Event::Disconnected { .. }
+            | Event::Hid { .. }
+            | Event::Passkey { .. }
+            | Event::DisplayEnded { .. }
             | Event::KeyNeeded { .. }
             | Event::KeyCreated { .. }
             | Event::Channel(_)
@@ -443,6 +454,9 @@ impl bt_stack::Observer for Watcher {
     }
 
     fn ended(&mut self, why: &str, asked: bool) {
+        if let Some(hid) = &self.hid {
+            hid.ended();
+        }
         let failed = self.shared.update(|s| {
             s.links.clear();
             s.end_stream();

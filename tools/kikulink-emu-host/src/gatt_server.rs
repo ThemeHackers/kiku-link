@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use crate::wire::Reader;
-use crate::{Event, Failure, Host, Reply, Ticket};
+use crate::{Event, Failure, Host, Reply, Ticket, Uuid};
 
 pub(crate) mod code {
     pub const ERROR: u8 = 0x01;
@@ -49,14 +49,15 @@ pub mod property {
     pub const NOTIFY: u8 = 0x10;
 }
 
-/// A service to be offered. All UUIDs here have 16 bits.
-pub struct Service {
-    pub uuid: u16,
-    pub characteristics: Vec<Characteristic>,
+/// A service to be offered. `U`: what its UUIDs are written as. One with long
+/// ones has [`Uuid`] everywhere.
+pub struct Service<U = u16> {
+    pub uuid: U,
+    pub characteristics: Vec<Characteristic<U>>,
 }
 
-pub struct Characteristic {
-    pub uuid: u16,
+pub struct Characteristic<U = u16> {
+    pub uuid: U,
     pub properties: u8,
     /// Only over an encrypted link
     pub protected: bool,
@@ -75,7 +76,7 @@ enum Access {
 }
 
 struct Attribute {
-    kind: u16,
+    kind: Uuid,
     value: Vec<u8>,
     access: Access,
     protected: bool,
@@ -93,30 +94,46 @@ pub(crate) struct Database {
 
 impl Database {
     /// Returns the handles of the characteristics' values
-    fn add(&mut self, service: Service) -> Vec<u16> {
+    fn add<U: Into<Uuid>>(&mut self, service: Service<U>) -> Vec<u16> {
         let plain =
-            |kind, value| Attribute { kind, value, access: Access::ReadOnly, protected: false, group_end: None };
+            |kind: Uuid, value| Attribute { kind, value, access: Access::ReadOnly, protected: false, group_end: None };
         let start = self.attributes.len();
-        self.attributes.push(plain(PRIMARY_SERVICE, service.uuid.to_le_bytes().into()));
+        self.attributes.push(plain(PRIMARY_SERVICE.into(), service.uuid.into().to_wire()));
         let mut handles = Vec::new();
         for c in service.characteristics {
             let handle = self.attributes.len() as u16 + 2;
             handles.push(handle);
-            let [[a, b], [d, e]] = [handle.to_le_bytes(), c.uuid.to_le_bytes()];
-            self.attributes.push(plain(CHARACTERISTIC, vec![c.properties, a, b, d, e]));
+            let uuid: Uuid = c.uuid.into();
+            let declaration = [&[c.properties][..], &handle.to_le_bytes(), &uuid.to_wire()].concat();
+            self.attributes.push(plain(CHARACTERISTIC.into(), declaration));
             let protected = c.protected;
             let access = Access::Value(c.properties);
-            self.attributes.push(Attribute { access, protected, ..plain(c.uuid, c.value) });
+            self.attributes.push(Attribute { access, protected, ..plain(uuid, c.value) });
             for (kind, value) in c.descriptors {
-                self.attributes.push(Attribute { protected, ..plain(kind, value) });
+                self.attributes.push(Attribute { protected, ..plain(kind.into(), value) });
             }
             if c.properties & property::NOTIFY != 0 {
                 let access = Access::ClientConfiguration;
-                self.attributes.push(Attribute { access, protected, ..plain(CLIENT_CONFIGURATION, Vec::new()) });
+                self.attributes.push(Attribute { access, protected, ..plain(CLIENT_CONFIGURATION.into(), Vec::new()) });
             }
         }
         self.attributes[start].group_end = Some(self.attributes.len() as u16);
         handles
+    }
+
+    /// Changes a characteristic's value. Returns the links that want to know.
+    fn set(&mut self, handle: u16, value: &[u8]) -> Vec<u16> {
+        let Some(attribute) = usize::from(handle).checked_sub(1).and_then(|i| self.attributes.get_mut(i)) else {
+            return Vec::new();
+        };
+        attribute.value = value.to_vec();
+        let told = |(link, at): &(u16, u16)| (self.value_of_configuration(*at) == Some(handle)).then_some(*link);
+        self.subscriptions.iter().filter(|(_, bits)| **bits & 1 != 0).filter_map(|(key, _)| told(key)).collect()
+    }
+
+    /// The handle of the value that a client configuration belongs to
+    fn value_of_configuration(&self, handle: u16) -> Option<u16> {
+        (1..handle).rev().find(|h| self.at(*h).is_some_and(|a| matches!(a.access, Access::Value(_))))
     }
 
     pub fn forget_link(&mut self, link: u16) {
@@ -149,16 +166,24 @@ impl Database {
     }
 }
 
-fn uuid(bytes: &[u8]) -> Option<u16> {
-    // One of 128 bits is none of this server's
-    bytes.try_into().ok().map(u16::from_le_bytes)
-}
-
 impl Host {
     /// Offers a service to GATT clients. Returns the handles of its
     /// characteristics' values.
     pub fn add_service(&mut self, service: Service) -> Vec<u16> {
         self.database.add(service)
+    }
+
+    /// The same for a service with UUIDs of 128 bits
+    pub fn add_long_service(&mut self, service: Service<Uuid>) -> Vec<u16> {
+        self.database.add(service)
+    }
+
+    /// Changes the value of a characteristic, and tells the clients that
+    /// asked for it
+    pub fn set_value(&mut self, handle: u16, value: &[u8]) {
+        for link in self.database.set(handle, value) {
+            self.notify(link, handle, value);
+        }
     }
 
     /// Sends a new value, whether or not the client asked for it
@@ -265,29 +290,36 @@ impl Host {
                 let mut answer = vec![code + 1];
                 match code {
                     code::FIND_INFORMATION => {
-                        answer.push(1); // UUIDs of 16 bits
+                        // Those that follow with UUIDs of the same length: 1
+                        // stands for 16 bits, 2 for 128
                         let entries = self.database.within(first, last);
-                        let entries = entries.map(|(handle, a)| [handle.to_le_bytes(), a.kind.to_le_bytes()].concat());
-                        answer.extend(entries.take((mtu - 2) / 4).flatten());
+                        let entries: Vec<Vec<u8>> = entries
+                            .map(|(handle, a)| [&handle.to_le_bytes(), &a.kind.to_wire()[..]].concat())
+                            .collect();
+                        let length = entries.first().map_or(4, Vec::len);
+                        answer.push(if length == 4 { 1 } else { 2 });
+                        let same = entries.into_iter().take_while(|e| e.len() == length);
+                        answer.extend(same.take((mtu - 2) / length).flatten());
                     }
                     code::FIND_BY_VALUE => {
                         let (kind, value) = wanted.split_at_checked(2).ok_or(CUT_SHORT)?;
                         let found = self.database.within(first, last);
-                        let found = found.filter(|(_, a)| uuid(kind) == Some(a.kind) && a.value == value);
+                        let found = found.filter(|(_, a)| Uuid::from_wire(kind) == Some(a.kind) && a.value == value);
                         let entries =
                             found.map(|(h, a)| [h.to_le_bytes(), a.group_end.unwrap_or(h).to_le_bytes()].concat());
                         answer.extend(entries.take((mtu - 1) / 4).flatten());
                     }
                     _ => {
                         let groups = code == code::READ_BY_GROUP;
-                        if groups && uuid(wanted) != Some(PRIMARY_SERVICE) {
+                        let wanted = Uuid::from_wire(wanted);
+                        if groups && wanted != Some(PRIMARY_SERVICE.into()) {
                             return Err((first, error::UNSUPPORTED_GROUP));
                         }
                         // The length of an entry goes first
                         let mut entries: Vec<u8> = Vec::new();
                         let mut length = 0;
                         for (handle, a) in self.database.within(first, last) {
-                            if uuid(wanted) != Some(a.kind) {
+                            if wanted != Some(a.kind) {
                                 continue;
                             }
                             let value = match read(handle) {
@@ -338,9 +370,7 @@ impl Host {
             let bits = value.try_into().map(u16::from_le_bytes).map_err(|_| error::INVALID_PDU)?;
             self.database.subscriptions.insert((link.handle, handle), bits);
             // Told with the handle of the value it belongs to
-            let value =
-                (1..handle).rev().find(|h| self.database.at(*h).is_some_and(|a| matches!(a.access, Access::Value(_))));
-            if let Some(handle) = value {
+            if let Some(handle) = self.database.value_of_configuration(handle) {
                 self.tell(Event::Subscribed { link, handle, on: bits & 1 != 0 });
             }
         } else {

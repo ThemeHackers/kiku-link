@@ -44,6 +44,8 @@ const EVENT_MASK: u64 = 0x003F_DFFF_FFFF_FFFF;
 /// controller starts with (Core Vol 4 Part E, 7.3.1)
 const BASIC_EVENT_MASK: u64 = 0x0000_1FFF_FFFF_FFFF;
 
+/// A number to show the user (58): only a stack that shows some asks for it
+const PASSKEY_EVENT: u64 = 1 << 58;
 /// With it, all events of LE
 const LE_META_EVENT: u64 = 1 << 61;
 /// Connections (0, 9), reports (1, 12), new parameters (2, 5), a device's
@@ -236,6 +238,8 @@ pub struct Setup {
     pub le: bool,
     /// Secure Connections on BR/EDR links: only their keys give LE ones
     pub secure_connections: bool,
+    /// Some devices pair with a number the user is shown
+    pub passkeys: bool,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -534,9 +538,10 @@ impl Hci {
     }
 
     fn event_mask(&self) -> u64 {
+        let passkeys = if self.setup.passkeys { PASSKEY_EVENT } else { 0 };
         match (self.info.may_pair_simply(), self.uses_le()) {
-            (true, true) => EVENT_MASK | LE_META_EVENT,
-            (true, false) => EVENT_MASK,
+            (true, true) => EVENT_MASK | passkeys | LE_META_EVENT,
+            (true, false) => EVENT_MASK | passkeys,
             (false, _) => BASIC_EVENT_MASK,
         }
     }
@@ -611,6 +616,7 @@ pub(crate) mod tests {
             page_timeout: Duration::from_millis(20_480),
             le: true,
             secure_connections: true,
+            passkeys: false,
         }
     }
 
@@ -696,6 +702,8 @@ pub(crate) mod tests {
         let mut h = Hci::new(Setup { le: false, secure_connections: false, ..setup() });
         let sent = bring_up_with(&mut h, |p| le_answer(opcode(p)));
         assert_eq!((sent.len(), sent_of(&sent, 0x0C01)[0][7], h.info().le.clone()), (13, 0, None));
+        let mut h = Hci::new(Setup { passkeys: true, ..setup() });
+        assert_eq!(sent_of(&bring_up_with(&mut h, |p| le_answer(opcode(p))), 0x0C01)[0][7], 0x24);
     }
 
     #[test]

@@ -477,6 +477,17 @@ class EmuController(Controller):
             lmp.LmpNotAccepted(lmp.Opcode.LMP_HOST_CONNECTION_REQ, hci.HCI_ErrorCode.PAGE_TIMEOUT_ERROR)))
         return None
 
+    def on_hci_reject_connection_request_command(self, command):
+        # Bumble's controller has no such command: the device that paged gets
+        # the reason, and both hosts a Connection Complete with it
+        if self.classic_connections.pop(command.bd_addr, None) is None:
+            self._send_hci_command_status(hci.HCI_ErrorCode.UNKNOWN_CONNECTION_IDENTIFIER_ERROR, command.op_code)
+            return
+        self._send_hci_command_status(hci.HCI_COMMAND_STATUS_PENDING, command.op_code)
+        self.link.send_lmp_packet(self, command.bd_addr, lmp.LmpNotAccepted(
+            lmp.Opcode.LMP_HOST_CONNECTION_REQ, hci.HCI_ErrorCode(command.reason)))
+        self.on_classic_connection_complete(command.bd_addr, command.reason)
+
     def on_classic_connection_complete(self, peer_address, status):
         super().on_classic_connection_complete(peer_address, status)
         if status != hci.HCI_ErrorCode.SUCCESS:

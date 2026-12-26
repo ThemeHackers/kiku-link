@@ -30,7 +30,7 @@ nav_order: 3
 ## Швидке збирання {#quick-build}
 
 ```bash
-git clone --recursive https://github.com/ThemeHackers/kiku-link.git
+git clone --recursive https://github.com/SeiyaFunaokaJP/BlueCaster.git
 cd KikuLink
 pwsh ./build.ps1
 ```
@@ -128,7 +128,7 @@ KikuLink/
 │   ├── profiles/           le-audio, auracast, voice-link, lan-audio, hid-types, hid-input, input-helper, link-api, vendor-control
 │   ├── stack/              bt-api, bt-config, bt-store, bt-host, btstack-sys, bt-stack-host, bt-stack, bt-engine, bt-proto
 │   ├── transport/          bt-hci, bt-chips, hci-transport, driver-proto, driver-logic, driver-info, hci-open-proto, hci-socket-sys
-│   ├── platform/           win-sys, mac-sys, os-api, os-host, ipc, service-trust, session-host, extern-version
+│   ├── platform/           win-sys, mac-sys, linux-sys, os-api, os-host, ipc, service-trust, session-host, extern-version
 │   ├── app/                core (kikulink-core), ui-model and ui-host (the window's logic)
 │   └── vendored/           nusb, gpui-pre-windows, accesskit-windows (patched third-party crates)
 ├── Cargo.toml              Cargo workspace
@@ -192,8 +192,8 @@ pwsh installer/build-release.ps1 -Arch x64
 Скрипт записує в `target/dist` такі файли:
 
 - Інсталятор (`KikuLink-<version>-win64-setup.exe`)
-- Портативний архів `.7z`
-- Архів `.7z` символів (файли `.pdb` для аварійних дампів)
+- Портативний ZIP-архів
+- ZIP-архів символів (файли `.pdb` для аварійних дампів)
 - Маніфест оновлювача
 
 **Потрібен** Inno Setup 7.1.0 (`winget install JRSoftware.InnoSetup.7 --version 7.1.0`).
@@ -315,4 +315,4 @@ Rust-крейти завантажує Cargo. Їхні версії зафікс
 {: .warning }
 Оскільки BTstack скомпоновано з програмою, будь-яку зібрану вами копію KikuLink можна використовувати й поширювати лише в особистих некомерційних цілях, хоча сам вихідний код KikuLink поширюється за подвійною ліцензією Apache-2.0 або MIT.
 
-Повні відомості про ліцензії див. у [THIRD_PARTY_LICENSES.md](https://github.com/ThemeHackers/kiku-link/blob/main/THIRD_PARTY_LICENSES.md).
+Повні відомості про ліцензії див. у [THIRD_PARTY_LICENSES.md](https://github.com/SeiyaFunaokaJP/BlueCaster/blob/main/THIRD_PARTY_LICENSES.md).

@@ -1067,6 +1067,7 @@ fn to_ipc_settings(s: &CoreSettings) -> Settings {
             .iter()
             .map(|p| SharedRadioPeer { address: p.address.clone(), name: p.name.clone() })
             .collect(),
+        shared_radio_all: s.shared_radio_all,
         dev_overrides: DevOverrides {
             rtp_marker: s.dev_overrides.rtp_marker,
             packet_dump: s.dev_overrides.packet_dump,
@@ -1244,6 +1245,7 @@ pub(crate) fn admin_settings_change(base: &CoreSettings, s: &Settings) -> bool {
         || m.disable_power_throttling != base.disable_power_throttling
         || m.dynamic_streaming_boost != base.dynamic_streaming_boost
         || m.battery_eco_mode != base.battery_eco_mode
+        || m.shared_radio_all != base.shared_radio_all
         || m.pc_link.role != base.pc_link.role
         || m.pc_link.send_to != base.pc_link.send_to
         || m.pc_link.host != base.pc_link.host
@@ -1480,6 +1482,7 @@ fn merge_settings(base: &CoreSettings, s: &Settings) -> CoreSettings {
     c.shared_radio_enabled = s.shared_radio_enabled;
     c.shared_radio_adapter.clone_from(&s.shared_radio_adapter);
     c.shared_radio_peers = shared_radio_peers(&s.shared_radio_peers);
+    c.shared_radio_all = s.shared_radio_all;
     c.dev_overrides = codec::dev::DevOverrides {
         rtp_marker: s.dev_overrides.rtp_marker,
         packet_dump: s.dev_overrides.packet_dump,

@@ -47,6 +47,8 @@ pub mod uuid {
     pub const ADVANCED_AUDIO: Uuid = Uuid::short(0x110D);
     pub const AV_REMOTE_CONTROL: Uuid = Uuid::short(0x110E);
     pub const AV_REMOTE_CONTROL_CONTROLLER: Uuid = Uuid::short(0x110F);
+    /// Keyboards, mice and the like
+    pub const HUMAN_INTERFACE_DEVICE: Uuid = Uuid::short(0x1124);
 }
 
 pub mod attribute {
@@ -61,6 +63,8 @@ pub mod attribute {
     pub const VENDOR_ID: u16 = 0x0201;
     pub const PRODUCT_ID: u16 = 0x0202;
     pub const VENDOR_ID_SOURCE: u16 = 0x0205;
+    /// Of a keyboard's or mouse's record: its class descriptors
+    pub const HID_DESCRIPTOR_LIST: u16 = 0x0206;
     /// Of an audio gateway's record: whether it can reject calls
     pub const NETWORK: u16 = 0x0301;
     pub const SUPPORTED_FEATURES: u16 = 0x0311;

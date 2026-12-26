@@ -391,6 +391,11 @@ pub fn le_devices_file(config: &Path) -> PathBuf {
     devices_dir(config).join("le_audio_devices.txt")
 }
 
+/// The classic devices paired with Windows through the shared radio
+pub fn shared_radio_paired_file(config: &Path) -> PathBuf {
+    devices_dir(config).join("shared_radio_paired.txt")
+}
+
 /// The coordinated sets of the saved LE Audio devices (member addresses)
 pub fn le_sets_file(config: &Path) -> PathBuf {
     devices_dir(config).join("le_audio_sets.txt")

@@ -36,14 +36,14 @@ fn peripherals_to_share_are_found_typed_and_removed(cx: &mut TestAppContext) {
     let found = json!([
         {"address": "AC:8E:BD:28:83:A3", "name": "Xbox Wireless Controller", "rssi": -52, "appearance": 964,
          "random": false, "connectable": true},
-        {"address": "5A:01:02:03:04:05", "name": "", "rssi": -80, "appearance": 0, "random": true, "connectable": true},
+        {"address": "1A:01:02:03:04:05", "name": "", "rssi": -80, "appearance": 0, "random": true, "connectable": true},
         {"address": "11:22:33:44:55:66", "name": "", "rssi": -90, "appearance": 0, "random": false, "connectable": false}
     ]);
     h.release(cx, "shared_radio.scan", Ok(found));
     assert!(!cx.read(|cx| a.read(cx).shared_scanning));
     assert_eq!(cx.read(|cx| a.read(cx).shared_found.as_ref().map(Vec::len)), Some(2));
     // A changing address cannot be added
-    assert_eq!(h.on(cx, w, |window, _| window.find(id("shared-add-5A:01:02:03:04:05")).disabled()), Some(true));
+    assert_eq!(h.on(cx, w, |window, _| window.find(id("shared-add-1A:01:02:03:04:05")).disabled()), Some(true));
     h.on(cx, w, |window, cx| window.click(id("shared-add-AC:8E:BD:28:83:A3"), cx));
     assert_eq!(peers(&h), json!([{"address": "AC:8E:BD:28:83:A3", "name": "Xbox Wireless Controller"}]));
     assert_eq!(saved(&h)["shared_radio_adapter"], json!("8087:0033"));
@@ -64,6 +64,10 @@ fn peripherals_to_share_are_found_typed_and_removed(cx: &mut TestAppContext) {
         (&saved(&h)["shared_radio_enabled"], &saved(&h)["shared_radio_adapter"]),
         (&json!(true), &json!("8087:0033"))
     );
+
+    // All of them, not only the listed ones
+    h.on(cx, w, |window, cx| window.click("shared-all", cx));
+    assert_eq!(saved(&h)["shared_radio_all"], json!(true));
 
     // Removed
     h.on(cx, w, |window, cx| window.click(id("shared-remove-AC:8E:BD:28:83:A3"), cx));

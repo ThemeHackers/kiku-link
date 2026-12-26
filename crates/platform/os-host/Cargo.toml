@@ -27,6 +27,7 @@ tracing.workspace = true
 ipc.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
+linux-sys.workspace = true
 # linux_keystore.rs: the Secret Service over D-Bus, with the features the
 # window's toolkit uses it with
 oo7 = { version = "0.6", default-features = false, features = ["async-std", "native_crypto"] }

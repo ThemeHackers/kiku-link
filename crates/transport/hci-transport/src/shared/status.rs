@@ -94,5 +94,21 @@ impl SharedRadioStatus {
 /// Called when the shared radio's state changes (on the thread that saw it)
 pub type SharedRadioHook = Arc<dyn Fn(&SharedRadioStatus) + Send + Sync>;
 
-/// The addresses ("XX:XX:XX:XX:XX:XX") of this host's audio devices
-pub type AudioDevices = Arc<dyn Fn() -> Vec<String> + Send + Sync>;
+/// This host's own devices, by address ("XX:XX:XX:XX:XX:XX")
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct HostDevices {
+    /// The saved audio devices: never Windows'
+    pub audio: Vec<String>,
+    /// Those with a link key: their own connections are this host's
+    pub paired: Vec<String>,
+}
+
+/// Whose device an address is: what the core has saved. Asked and told
+/// outside the radio's lock, as it reads and writes files. Addresses only,
+/// and never in a log.
+pub trait DeviceBook: Send + Sync {
+    fn host(&self) -> HostDevices;
+    /// The classic devices Windows paired with through the shared radio
+    fn windows(&self) -> Vec<String>;
+    fn save_windows(&self, addresses: &[String]);
+}

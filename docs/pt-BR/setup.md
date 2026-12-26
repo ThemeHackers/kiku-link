@@ -25,14 +25,14 @@ O próprio KikuLink atribui o driver WinUSB, então você não precisa do [Zadig
 
 Usa Linux ou um Mac? Consulte [Linux](#linux) ou [macOS](#macos). O suporte a ambos é experimental.
 
-## Instalar o KikuLink {#installing-KikuLink}
+## Instalar o KikuLink {#installing-kikulink}
 
-Cada [versão](https://github.com/ThemeHackers/kiku-link/releases) é publicada em dois formatos, com os mesmos arquivos.
+Cada [versão](https://github.com/SeiyaFunaokaJP/BlueCaster/releases) é publicada em dois formatos, com os mesmos arquivos.
 
 | | Instalador | Portátil |
 |:--|:--|:--|
-| Arquivo (x64) | `KikuLink-<version>-win64-setup.exe` | `KikuLink-<version>-win64-portable.7z` |
-| Arquivo (ARM64) | `KikuLink-<version>-arm64-setup.exe` | `KikuLink-<version>-arm64-portable.7z` |
+| Arquivo (x64) | `KikuLink-<version>-win64-setup.exe` | `KikuLink-<version>-win64-portable.zip` |
+| Arquivo (ARM64) | `KikuLink-<version>-arm64-setup.exe` | `KikuLink-<version>-arm64-portable.zip` |
 | Como iniciar | Atalho **KikuLink** no menu Iniciar | Extraia em qualquer pasta e execute `kikulink.exe` |
 | Atualizações | **Configurações > Atualizações > Atualizar agora** | O aplicativo apenas avisa |
 | Local do programa | `%LOCALAPPDATA%\KikuLink\` | A pasta onde você extraiu |
@@ -379,6 +379,7 @@ Para capturar o som, o KikuLink precisa do [PipeWire](https://pipewire.org) com 
 - **Sem nenhuma opção**, os alto-falantes também continuam tocando. Se você silenciar os alto-falantes, os fones de ouvido continuam tocando.
 - Se você mudar o dispositivo de saída padrão durante a transmissão, o KikuLink passa a usar o novo dispositivo.
 - No Linux, o KikuLink ainda não consegue capturar um único aplicativo.
+- **Se o som falhar quando o computador estiver sobrecarregado**, procure `normal priority` no registro do KikuLink. Se encontrar esse texto, instale o pacote `rtkit` e reinicie o KikuLink.
 
 ## macOS (experimental) {#macos}
 

@@ -15,7 +15,11 @@ any text (\"huawei-*\"). SUITE/CASE selects from one suite only (\"b2b/*\").
   --kikulink FILE    the kikulink-core to test (default: this program's folder, then target/release)
   --controllers FILE   kikulink-emu, the virtual adapters (default: this program's folder, then target/release)
   --peer FILE          kikulink-emu-peer, the debug peer (default: this program's folder, then target/release)
+  --headset FILE       kikulink-emu-headset, the emulated headphones (default: like the others)
+  --hearing-aid FILE   kikulink-emu-hearing-aid (default: like the others)
+  --le-headset FILE    kikulink-emu-le-headset, LE Audio headphones (default: like the others)
   --python-peer        the peer cases with the debug peer written in Python
+  --python-headset     the cases with headphones use those written in Python
   --decoder FILE       kikulink_decode (default: build/a2dp_decode, as CMake builds it)
   --python FILE        Python with Bumble, for the devices still written in Python
                        (default: tools/emu/.venv, or the environment in KIKULINK_EMU_VENV)
@@ -34,6 +38,11 @@ pub struct Options {
     pub peer: PathBuf,
     /// `tools/emu/debug_peer.py` instead of `peer`
     pub python_peer: bool,
+    pub headset: PathBuf,
+    /// `tools/emu/emu_sink.py` instead of `headset`
+    pub python_headset: bool,
+    pub hearing_aid: PathBuf,
+    pub le_headset: PathBuf,
     pub decoder: PathBuf,
     pub python: PathBuf,
     /// `tools/emu`
@@ -92,6 +101,10 @@ impl Default for Options {
             controllers: workspace_program(&repository, "kikulink-emu"),
             peer: workspace_program(&repository, "kikulink-emu-peer"),
             python_peer: false,
+            headset: workspace_program(&repository, "kikulink-emu-headset"),
+            python_headset: false,
+            hearing_aid: workspace_program(&repository, "kikulink-emu-hearing-aid"),
+            le_headset: workspace_program(&repository, "kikulink-emu-le-headset"),
             decoder: decoder(&repository),
             python: python(&emu),
             out: emu.join("out"),
@@ -122,6 +135,10 @@ pub fn parse(args: impl Iterator<Item = String>) -> Result<Request, String> {
             "--kikulink" => options.kikulink = path(&value()?)?,
             "--controllers" => options.controllers = path(&value()?)?,
             "--peer" => options.peer = path(&value()?)?,
+            "--headset" => options.headset = path(&value()?)?,
+            "--hearing-aid" => options.hearing_aid = path(&value()?)?,
+            "--le-headset" => options.le_headset = path(&value()?)?,
+            "--python-headset" => options.python_headset = true,
             "--python-peer" => options.python_peer = true,
             "--decoder" => options.decoder = path(&value()?)?,
             "--python" => options.python = path(&value()?)?,

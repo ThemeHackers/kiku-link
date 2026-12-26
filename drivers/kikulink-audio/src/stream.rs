@@ -15,6 +15,7 @@ use core::ptr::null_mut;
 
 use audio_driver_proto::{FLAG_END, FLAG_PROTECTED, Format, PacketHeader, check};
 use packet_clock::cable::{Buffer, Player};
+use packet_clock::rights::Protection;
 use packet_clock::{PacketClock, PacketWrite, check_write};
 use wdk_sys::{
     NTSTATUS, STATUS_DATA_LATE_ERROR, STATUS_DATA_OVERRUN, STATUS_INVALID_DEVICE_STATE, STATUS_INVALID_PARAMETER,
@@ -69,24 +70,32 @@ struct State {
     ended: bool,
     /// Where the audio the app was not offered yet starts, in bytes
     sent: u64,
-    /// Copy-protected audio: the app gets silence
-    protected: bool,
+    /// The app gets silence in place of copy-protected audio
+    protection: Protection,
     /// Up to where the cable has the audio, in bytes; known while paused
     copied: u64,
 }
 
-const IDLE: State = State {
-    clock: None,
-    packet_bytes: 0,
-    packets: [null_mut(); 2],
-    completed: 0,
-    ended: false,
-    sent: 0,
-    protected: false,
-    copied: 0,
-};
-
 impl State {
+    /// Without a buffer
+    const fn idle(protection: Protection) -> Self {
+        Self {
+            clock: None,
+            packet_bytes: 0,
+            packets: [null_mut(); 2],
+            completed: 0,
+            ended: false,
+            sent: 0,
+            protection,
+            copied: 0,
+        }
+    }
+
+    /// Up to where the audio is known to be written or played
+    fn reached(&self, now: u64) -> u64 {
+        self.sent.max(self.clock.map_or(0, |clock| clock.position(now)))
+    }
+
     fn timer_driven(&self) -> bool {
         self.packets[1].is_null()
     }
@@ -130,10 +139,10 @@ impl StreamContext {
         } else {
             Buffer::Announced
         };
-        let player = Player::new(self.number, clock, self.format, buffer, state.copied, now);
+        let player = Player::new(self.number, clock, self.format, buffer, state.protection, state.copied, now);
         self.cable().start(player, state.packets.map(|p| p.cast_const()));
         // The first packet is written before the stream starts
-        self.cable().announce(self.number, state.sent.max(packet), state.ended, state.protected);
+        self.cable().announce(self.number, state.sent.max(packet), state.ended, state.protection);
     }
 }
 
@@ -171,13 +180,13 @@ impl StreamContext {
         let packet_bytes = u64::from(state.packet_bytes);
         let offset = from % packet_bytes;
         let source = if state.timer_driven() { 0 } else { (from / packet_bytes % 2) as usize };
-        let left = left.min(packet_bytes - offset) as usize;
-        let bytes = check::portion(read.length, left, self.format.block());
+        let (silent, left) = state.protection.part(from, left.min(packet_bytes - offset));
+        let bytes = check::portion(read.length, left as usize, self.format.block());
         // SAFETY: the packet holds `packet_bytes` bytes, offset + bytes is at
         // most that, and the lock keeps evt_free_packets from freeing it. The
         // read has room for `bytes` bytes behind its header.
         unsafe {
-            if state.protected {
+            if silent {
                 read.audio().write_bytes(0, bytes);
             } else {
                 read.audio().copy_from_nonoverlapping(state.packets[source].add(offset as usize), bytes);
@@ -186,12 +195,13 @@ impl StreamContext {
         bytes as u32
     }
 
+    /// The header of `bytes` bytes from `from` on, which copy() has copied
     fn header(&self, state: &State, from: u64, written: u64, bytes: u32) -> PacketHeader {
         PacketHeader {
             position: from / self.format.block() as u64,
             written,
             stream: self.number,
-            flags: if state.protected { FLAG_PROTECTED } else { 0 },
+            flags: if state.protection.part(from, u64::from(bytes)).0 { FLAG_PROTECTED } else { 0 },
             format: self.format,
             bytes,
         }
@@ -280,7 +290,7 @@ pub unsafe fn create(
             number: reader.next_stream(),
             frequency: packets::frequency(),
             format,
-            state: UnsafeCell::new(IDLE),
+            state: UnsafeCell::new(State::idle(Protection::default())),
         }
     };
     // SAFETY: the stream has a StreamContext of this type, which nothing
@@ -310,6 +320,8 @@ unsafe extern "C" fn evt_release_hardware(stream: ACXSTREAM) -> NTSTATUS {
     // SAFETY: the stream comes from ACX.
     let stream = unsafe { of(stream) };
     stream.with(|state| {
+        let reached = state.reached(stream.cable().time());
+        state.protection.reset(reached, state.packet_bytes);
         if let Some(clock) = &mut state.clock {
             clock.reset();
         }
@@ -326,14 +338,18 @@ unsafe extern "C" fn evt_release_hardware(stream: ACXSTREAM) -> NTSTATUS {
     STATUS_SUCCESS
 }
 
-/// Windows says what the driver may do with the audio. The app is no
-/// protected output, so protected audio stays here.
+/// Windows says what the driver may do with the audio. Both ways out of a
+/// cable lead to other programs, so protected audio stays here. Nothing is
+/// forwarded, so the content ID is not needed.
 unsafe extern "C" fn evt_assign_drm_content(stream: ACXSTREAM, _content: ULONG, rights: PACXDRMRIGHTS) -> NTSTATUS {
     // SAFETY: ACX passes the live stream and valid rights.
     let (stream, rights) = unsafe { (of(stream), rights.read()) };
     stream.with(|state| {
-        state.protected = rights.CopyProtect != 0 || rights.DigitalOutputDisable != 0;
-        stream.cable().announce(stream.number, state.sent, state.ended, state.protected);
+        let reached = state.reached(stream.cable().time());
+        let (copy_protect, no_digital_output) = (rights.CopyProtect != 0, rights.DigitalOutputDisable != 0);
+        let block = stream.format.block() as u32;
+        state.protection.set(copy_protect, no_digital_output, reached, state.packet_bytes, block);
+        stream.cable().announce(stream.number, state.sent, state.ended, state.protection);
     });
     STATUS_SUCCESS
 }
@@ -466,7 +482,7 @@ unsafe extern "C" fn evt_set_render_packet(
                 let from = (current + u64::from(clock.running())) * u64::from(state.packet_bytes);
                 let to = from + u64::from(if last { end_length } else { state.packet_bytes });
                 state.sent = to;
-                stream.cable().announce(stream.number, to, last, state.protected);
+                stream.cable().announce(stream.number, to, last, state.protection);
                 Ok((from, to))
             }
             PacketWrite::Late => Err(STATUS_DATA_LATE_ERROR),
@@ -499,8 +515,9 @@ unsafe extern "C" fn evt_allocate_packets(
         // SAFETY: allocated above with this count.
         let addresses = unsafe { packets::addresses(array, count) };
         stream.with(|state| {
-            let protected = state.protected;
-            *state = State { clock: Some(clock), packet_bytes: bytes, packets: addresses, protected, ..IDLE };
+            state.protection.new_buffer();
+            let idle = State::idle(state.protection);
+            *state = State { clock: Some(clock), packet_bytes: bytes, packets: addresses, ..idle };
         });
         // SAFETY: ACX passes a valid pointer. It hands the array back to
         // evt_free_packets.
@@ -515,7 +532,7 @@ unsafe extern "C" fn evt_free_packets(stream: ACXSTREAM, packets: PACX_RTPACKET,
         // ACX pauses a stream first; the cable must not read freed packets
         // in any case
         stream.cable().stop(stream.number, stream.cable().time());
-        *state = State { protected: state.protected, ..IDLE };
+        *state = State::idle(state.protection);
     });
     // SAFETY: the array comes from allocate(), with the same count.
     unsafe { packets::free(packets, count) };

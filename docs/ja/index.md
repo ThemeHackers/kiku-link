@@ -22,6 +22,8 @@ KikuLink は、**LDAC@96 kHz**、**LHDC V5@192 kHz**、**aptX Adaptive** など�
 [セットアップ](setup){: .btn .btn-primary .fs-5 .mb-4 .mb-md-0 .mr-2 }
 [GitHub](https://github.com/ThemeHackers/kiku-link){: .btn .fs-5 .mb-4 .mb-md-0 }
 
+Linux や Mac で使う場合は、[Linux](setup#linux) または [macOS](setup#macos) を参照してください。どちらも実験的な対応で、リリースはまだありません。
+
 ---
 
 ## 対応コーデック

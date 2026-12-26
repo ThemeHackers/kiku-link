@@ -197,6 +197,16 @@ fn an_older_controller_has_no_extended_advertising() {
     assert_eq!(net.result(A, LE_SET_EXTENDED_SCAN_ENABLE, &[0; 6]), [error::UNKNOWN_COMMAND]);
 }
 
+#[test]
+fn isochronous_buffers_are_told_when_asked_for() {
+    let mut net = Net::le(1, |c| c.le.as_mut().unwrap().iso_buffers = Some((960, 24)));
+    assert_ne!(net.done(A, READ_LOCAL_SUPPORTED_COMMANDS, &[])[41] & 1 << 5, 0);
+    assert_eq!(net.done(A, LE_READ_BUFFER_SIZE_V2, &[]), [251, 0, 8, 0xC0, 3, 24]);
+    let mut net = Net::le(1, |_| {});
+    assert_eq!(net.done(A, READ_LOCAL_SUPPORTED_COMMANDS, &[])[41] & 1 << 5, 0);
+    assert_eq!(net.result(A, LE_READ_BUFFER_SIZE_V2, &[]), [error::UNKNOWN_COMMAND]);
+}
+
 /// FIPS 197, appendix B, the other way round as HCI has it
 #[test]
 fn it_encrypts_a_block() {
@@ -232,7 +242,7 @@ fn it_tells_what_it_is() {
 fn every_command_it_lists_is_carried_out() {
     let mut net = Net::bare(1, |c| {
         c.secure_connections = true;
-        c.le = Some(LeConfig::default());
+        c.le = Some(LeConfig { iso_buffers: Some((960, 24)), ..LeConfig::default() });
     });
     let listed = net.done(A, READ_LOCAL_SUPPORTED_COMMANDS, &[]);
     assert_eq!(listed.len(), 64);

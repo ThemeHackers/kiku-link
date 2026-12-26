@@ -33,6 +33,7 @@ resample.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 pipewire.workspace = true
+linux-sys.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
 cpal.workspace = true

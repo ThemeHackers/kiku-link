@@ -12,6 +12,7 @@ mod control;
 mod emulator;
 mod host;
 mod outlet;
+mod ticker;
 
 use std::process::ExitCode;
 

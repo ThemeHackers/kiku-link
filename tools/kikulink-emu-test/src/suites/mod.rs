@@ -3,7 +3,10 @@
 pub mod b2b;
 pub mod codec_table;
 pub mod codecs;
+pub mod hearing_aid;
 pub mod hid;
+pub mod le_audio;
+pub mod le_pairing;
 pub mod peer;
 
 use crate::args::Options;
@@ -14,6 +17,9 @@ use crate::case::Case;
 pub struct Needs {
     pub controllers: bool,
     pub peer: bool,
+    pub headset: bool,
+    pub hearing_aid: bool,
+    pub le_headset: bool,
     pub decoder: bool,
     pub python: bool,
 }
@@ -37,7 +43,15 @@ pub struct Chosen {
 }
 
 pub fn all(options: &Options) -> Vec<Suite> {
-    vec![b2b::suite(options), codecs::suite(options), peer::suite(options), hid::suite()]
+    vec![
+        b2b::suite(options),
+        codecs::suite(options),
+        peer::suite(options),
+        hid::suite(),
+        le_audio::suite(),
+        le_pairing::suite(),
+        hearing_aid::suite(),
+    ]
 }
 
 /// The cases with these names; all without a name. Every name must fit a case

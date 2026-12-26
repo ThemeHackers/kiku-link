@@ -27,12 +27,12 @@ Sie verwenden Linux oder einen Mac? Lesen Sie [Linux](#linux) oder [macOS](#maco
 
 ## KikuLink installieren {#installing-kikulink}
 
-Jedes [Release](https://github.com/ThemeHackers/kiku-link/releases) gibt es in zwei Varianten mit denselben Dateien.
+Jedes [Release](https://github.com/SeiyaFunaokaJP/BlueCaster/releases) gibt es in zwei Varianten mit denselben Dateien.
 
 | | Installationsprogramm | Portabel |
 |:--|:--|:--|
-| Datei (x64) | `KikuLink-<version>-win64-setup.exe` | `KikuLink-<version>-win64-portable.7z` |
-| Datei (ARM64) | `KikuLink-<version>-arm64-setup.exe` | `KikuLink-<version>-arm64-portable.7z` |
+| Datei (x64) | `KikuLink-<version>-win64-setup.exe` | `KikuLink-<version>-win64-portable.zip` |
+| Datei (ARM64) | `KikuLink-<version>-arm64-setup.exe` | `KikuLink-<version>-arm64-portable.zip` |
 | Starten | Startmenüeintrag **KikuLink** | An beliebiger Stelle entpacken und `kikulink.exe` starten |
 | Updates | **Einstellungen > Updates > Jetzt aktualisieren** | Die App weist nur auf Updates hin |
 | Speicherort der Programme | `%LOCALAPPDATA%\KikuLink\` | Dort, wo Sie entpacken |
@@ -379,6 +379,7 @@ Um Ton aufzunehmen, braucht KikuLink [PipeWire](https://pipewire.org) mit dem Si
 - **Ohne Option** spielen auch Ihre Lautsprecher weiter. Wenn Sie die Lautsprecher stummschalten, spielen die Kopfhörer weiter.
 - Wenn Sie während des Streamens das Standardausgabegerät ändern, wechselt KikuLink zum neuen Gerät.
 - Eine einzelne App kann KikuLink unter Linux noch nicht aufnehmen.
+- **Wenn der Ton aussetzt, während Ihr Computer ausgelastet ist**, suchen Sie im Protokoll von KikuLink nach `normal priority`. Wenn Sie diesen Text finden, installieren Sie das Paket `rtkit` und starten Sie KikuLink neu.
 
 ## macOS (experimentell) {#macos}
 

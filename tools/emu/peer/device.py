@@ -16,14 +16,16 @@ import inspect
 import os
 import random
 
-from bumble import hci, rfcomm
+from bumble import crypto, hci, rfcomm
 from bumble import hid as bumble_hid
 from bumble.core import (
     BT_BR_EDR_TRANSPORT,
+    BT_HUMAN_INTERFACE_DEVICE_SERVICE,
     BT_L2CAP_PROTOCOL_ID,
     BT_OBEX_OBJECT_PUSH_SERVICE,
     BT_OBEX_PROTOCOL_ID,
     BT_RFCOMM_PROTOCOL_ID,
+    AdvertisingData,
 )
 from bumble.device import Device
 from bumble.host import Host
@@ -219,6 +221,13 @@ class LeHid:
         self.peer, self.active, self.input = peer, False, InputState()
         self.reports, self.connection, self.subscribed = {}, None, set()
         self.address_kind = 'public'
+        self.private_addresses = 0      # how many it has used
+
+    @property
+    def next_private_address(self):
+        """The "private" address it advertises with next"""
+        prand = (0x400001 + self.private_addresses).to_bytes(3, 'little')
+        return hci.Address(crypto.ah(PRIVACY_KEY, prand) + prand, hci.Address.RANDOM_DEVICE_ADDRESS)
 
     @property
     def ready(self):
@@ -248,8 +257,8 @@ class LeHid:
         own = hci.OwnAddressType.PUBLIC
         if self.address_kind != 'public':
             # "private": another one each time, as devices with privacy do
-            address = (hci.Address(STATIC_ADDRESS) if self.address_kind == 'static'
-                       else hci.Address.generate_private_address(PRIVACY_KEY))
+            address = hci.Address(STATIC_ADDRESS) if self.address_kind == 'static' else self.next_private_address
+            self.private_addresses += self.address_kind == 'private'
             device.random_address, own = address, hci.OwnAddressType.RANDOM
             if self.address_kind == 'static':
                 device.static_address = address
@@ -286,6 +295,7 @@ class DebugPeer(Central):
             adapter.host.snooper = PacketLoggerSnooper(capture)
         d = self.device = Device(name=PEER_NAME, host=adapter.host)
         d.classic_enabled = d.le_enabled = True
+        d.irk = PRIVACY_KEY
         d.class_of_device = HID_CLASS_OF_DEVICE | OBJECT_TRANSFER
         d.keystore = JsonKeyStore(None, keys) if keys else MemoryKeyStore()
         # Bonded with Just Works, as a mouse without display or keys pairs
@@ -298,7 +308,9 @@ class DebugPeer(Central):
         self.roles = {'hid': ClassicHid(self), 'hogp': LeHid(self)}
         self.rfcomm = self.serving = self.inbox = None
         self.input_lock, self.push_lock = asyncio.Lock(), asyncio.Lock()
+        self.crowd = None       # the task of the command of that name
         self.stay_away = False
+        self.scans = None       # (connectable, discoverable) as set_scan has it
         self.finished = asyncio.Event()
 
     async def start(self):
@@ -325,6 +337,8 @@ class DebugPeer(Central):
         def on_disconnection(reason):
             if role is not None:
                 role.link_down()
+            if self.hid_host is not None and about['transport'] == 'classic':
+                self.hid_host.l2cap_ctrl_channel = self.hid_host.l2cap_intr_channel = None
             self.record.event('disconnected', **about, reason=f'0x{reason:02X}')
             if role is self.roles['hogp'] and role.active and not self.stay_away:
                 asyncio.ensure_future(quietly(role.advertise()))
@@ -379,6 +393,7 @@ class DebugPeer(Central):
             'links': [{'address': address_of(c), 'transport': transport_of(c), 'encrypted': bool(c.is_encrypted)}
                       for c in self.device.connections.values()],
             'serving': self.serving, 'files': len(self.inbox.files) if self.inbox else 0,
+            'private_address': self.roles['hogp'].next_private_address.to_string(False),
             'last_seq': self.record.seq,
         }
 
@@ -406,6 +421,32 @@ class DebugPeer(Central):
             address = self.device.random_address.to_string(False)
         return {'role': role, 'address': address}
 
+    async def cmd_crowd(self, devices=200, seconds=5):
+        """Advertises as that many LE devices in turn, as fast as it can, and tells with the event crowd_done"""
+        if self.roles['hogp'].active:
+            raise CommandError('stop the role hogp first')
+        d = self.device
+        await quietly(d.stop_advertising())
+
+        async def advertise():
+            loop = asyncio.get_running_loop()
+            sent, until = 0, loop.time() + seconds
+            await d.send_sync_command(hci.HCI_LE_Set_Advertising_Parameters_Command(
+                advertising_interval_min=0x4000, advertising_interval_max=0x4000,
+                advertising_type=hci.HCI_LE_Set_Advertising_Parameters_Command.AdvertisingType.ADV_IND,
+                own_address_type=hci.OwnAddressType.RANDOM, peer_address_type=0, peer_address=hci.Address.ANY,
+                advertising_channel_map=7, advertising_filter_policy=0))
+            await d.send_sync_command(hci.HCI_LE_Set_Advertising_Data_Command(advertising_data=b'\x02\x01\x06'))
+            while loop.time() < until:
+                address = hci.Address((sent % devices).to_bytes(5, 'little') + b'\xC1', hci.Address.RANDOM_DEVICE_ADDRESS)
+                await d.send_sync_command(hci.HCI_LE_Set_Random_Address_Command(random_address=address))
+                await d.send_sync_command(hci.HCI_LE_Set_Advertising_Enable_Command(advertising_enable=1))
+                await d.send_sync_command(hci.HCI_LE_Set_Advertising_Enable_Command(advertising_enable=0))
+                sent += 1
+            self.record.event('crowd_done', devices=devices, advertisements=sent)
+        self.crowd = asyncio.ensure_future(advertise())
+        return {'devices': devices}
+
     async def cmd_stop_role(self, role):
         """Stops being one, and closes its channels or link"""
         r = self._role(role)
@@ -417,8 +458,23 @@ class DebugPeer(Central):
 
     async def _update_scan(self):
         on = not self.stay_away and (self.roles['hid'].active or self.serving is not None)
-        await self.device.set_discoverable(on)
-        await self.device.set_connectable(on)
+        connectable, discoverable = self.scans or (on, on)
+        services = ([BT_HUMAN_INTERFACE_DEVICE_SERVICE] if self.roles['hid'].active else []) + (
+            [BT_OBEX_OBJECT_PUSH_SERVICE] if self.serving is not None else [])
+        self.device.inquiry_response = bytes(AdvertisingData(
+            [(AdvertisingData.COMPLETE_LOCAL_NAME, PEER_NAME.encode())]
+            + [(AdvertisingData.COMPLETE_LIST_OF_16_BIT_SERVICE_CLASS_UUIDS, b''.join(s.to_bytes() for s in services))
+               for _ in services[:1]])).ljust(240, b'\0')
+        await self.device.set_discoverable(discoverable)
+        await self.device.set_connectable(connectable)
+
+    async def cmd_set_scan(self, connectable=None, discoverable=None):
+        """Takes classic connections, and can be found by an inquiry; nothing given: while a role or serve needs it"""
+        if (connectable is None) != (discoverable is None):
+            raise CommandError('give both, or none')
+        self.scans = None if connectable is None else (bool(connectable), bool(discoverable))
+        await self._update_scan()
+        return {'connectable': self.device.connectable, 'discoverable': self.device.discoverable}
 
     def _classic_link(self, address):
         if address is None:
@@ -464,8 +520,10 @@ class DebugPeer(Central):
             raise CommandError('no such link')
         return links
 
-    async def cmd_disconnect(self, address=None, transport=None):
+    async def cmd_disconnect(self, address=None, transport=None, may_be_gone=False):
         """Closes the channels, then the link (default: every link)"""
+        if may_be_gone and not self.device.connections:
+            return {'links': 0}
         links = self._links(address, transport)
         for c in links:
             role = self.roles['hid' if transport_of(c) == 'classic' else 'hogp']

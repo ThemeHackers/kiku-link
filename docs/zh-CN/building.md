@@ -30,7 +30,7 @@ nav_order: 3
 ## 快速构建 {#quick-build}
 
 ```bash
-git clone --recursive https://github.com/ThemeHackers/kiku-link.git
+git clone --recursive https://github.com/SeiyaFunaokaJP/BlueCaster.git
 cd KikuLink
 pwsh ./build.ps1
 ```
@@ -128,7 +128,7 @@ KikuLink/
 │   ├── profiles/           le-audio, auracast, voice-link, lan-audio, hid-types, hid-input, input-helper, link-api, vendor-control
 │   ├── stack/              bt-api, bt-config, bt-store, bt-host, btstack-sys, bt-stack-host, bt-stack, bt-engine, bt-proto
 │   ├── transport/          bt-hci, bt-chips, hci-transport, driver-proto, driver-logic, driver-info, hci-open-proto, hci-socket-sys
-│   ├── platform/           win-sys, mac-sys, os-api, os-host, ipc, service-trust, session-host, extern-version
+│   ├── platform/           win-sys, mac-sys, linux-sys, os-api, os-host, ipc, service-trust, session-host, extern-version
 │   ├── app/                core (kikulink-core), ui-model and ui-host (the window's logic)
 │   └── vendored/           nusb, gpui-pre-windows, accesskit-windows (patched third-party crates)
 ├── Cargo.toml              Cargo workspace
@@ -192,8 +192,8 @@ pwsh installer/build-release.ps1 -Arch x64
 该脚本会将以下文件写入 `target/dist`：
 
 - 安装程序（`KikuLink-<version>-win64-setup.exe`）
-- 便携版 .7z
-- 符号 .7z（`.pdb` 文件，用于崩溃转储）
+- 便携版 zip
+- 符号 zip（`.pdb` 文件，用于崩溃转储）
 - 更新程序清单
 
 **需要** Inno Setup 7.1.0（`winget install JRSoftware.InnoSetup.7 --version 7.1.0`）。
@@ -315,4 +315,4 @@ Rust crate 由 Cargo 获取。版本固定在 `Cargo.lock` 中，`cargo deny che
 {: .warning }
 由于链接了 BTstack，你自行构建的任何 KikuLink 都只能出于个人、非商业目的使用和再分发，即使 KikuLink 源代码本身采用 Apache-2.0 或 MIT 双重许可。
 
-完整的许可证详情请参阅 [THIRD_PARTY_LICENSES.md](https://github.com/ThemeHackers/kiku-link/blob/main/THIRD_PARTY_LICENSES.md)。
+完整的许可证详情请参阅 [THIRD_PARTY_LICENSES.md](https://github.com/SeiyaFunaokaJP/BlueCaster/blob/main/THIRD_PARTY_LICENSES.md)。

@@ -47,6 +47,10 @@ static THREAD_PRIORITY_HOOK: std::sync::OnceLock<ThreadPriorityHook> = std::sync
 
 pub fn set_thread_priority_hook(hook: ThreadPriorityHook) {
     let _ = THREAD_PRIORITY_HOOK.set(hook);
+    // Every completion comes through this one thread. On Windows, that is
+    // usb_link::winusb::set_completion_pool.
+    #[cfg(target_os = "linux")]
+    nusb::event_thread::on_start(|| thread_priority("USB completion thread"));
 }
 
 fn thread_priority(thread: &'static str) -> Option<Box<dyn std::any::Any>> {

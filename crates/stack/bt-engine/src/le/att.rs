@@ -25,6 +25,8 @@ pub const LINK_GONE: u8 = 0x1F;
 pub const NO_ANSWER: u8 = 0x7F;
 
 pub mod property {
+    pub const WRITE_WITHOUT_RESPONSE: u8 = 0x04;
+    pub const WRITE: u8 = 0x08;
     pub const NOTIFY: u8 = 0x10;
     pub const INDICATE: u8 = 0x20;
 }

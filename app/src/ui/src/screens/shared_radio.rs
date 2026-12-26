@@ -143,6 +143,18 @@ impl SharedRadio {
             },
             cx,
         );
+        let all = ui::toggle(
+            "shared-all",
+            t("ui.adapter.shared_all"),
+            None,
+            s.shared_radio_all,
+            false,
+            |v, _, cx| {
+                let v = *v;
+                save_shared(move |s| s.shared_radio_all = v, cx);
+            },
+            cx,
+        );
         // The saved adapter, also while it cannot be used (unplugged)
         let mut options: Vec<Choice<String>> =
             unique_choices(&choices).into_iter().map(|c| Choice::new(c.value, c.label)).collect();
@@ -233,6 +245,7 @@ impl SharedRadio {
                 .child(toggle)
                 .children(shared_radio_banner(s, status).map(|b| sharing_banner(b, cx)))
                 .child(ui::field(t(adapter_label), None, None, adapter_select, cx))
+                .child(all)
                 .child(
                     div()
                         .flex()
@@ -243,7 +256,7 @@ impl SharedRadio {
                         .child(div().font_weight(FontWeight::SEMIBOLD).child(peers_heading(peers)))
                         .child(scan),
                 )
-                .when(peers.is_empty(), |d| d.child(ui::hint(t("ui.adapter.shared_none"), cx)))
+                .when(peers.is_empty() && !s.shared_radio_all, |d| d.child(ui::hint(t("ui.adapter.shared_none"), cx)))
                 .child(div().flex().flex_col().children(listed))
                 .when(full, |d| d.child(ui::hint(t!("ui.adapter.shared_full", SHARED_RADIO_MAX_PEERS), cx)))
                 .children(found)

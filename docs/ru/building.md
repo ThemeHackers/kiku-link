@@ -30,7 +30,7 @@ nav_order: 3
 ## Быстрая сборка {#quick-build}
 
 ```bash
-git clone --recursive https://github.com/ThemeHackers/kiku-link.git
+git clone --recursive https://github.com/SeiyaFunaokaJP/BlueCaster.git
 cd KikuLink
 pwsh ./build.ps1
 ```
@@ -128,7 +128,7 @@ KikuLink/
 │   ├── profiles/           le-audio, auracast, voice-link, lan-audio, hid-types, hid-input, input-helper, link-api, vendor-control
 │   ├── stack/              bt-api, bt-config, bt-store, bt-host, btstack-sys, bt-stack-host, bt-stack, bt-engine, bt-proto
 │   ├── transport/          bt-hci, bt-chips, hci-transport, driver-proto, driver-logic, driver-info, hci-open-proto, hci-socket-sys
-│   ├── platform/           win-sys, mac-sys, os-api, os-host, ipc, service-trust, session-host, extern-version
+│   ├── platform/           win-sys, mac-sys, linux-sys, os-api, os-host, ipc, service-trust, session-host, extern-version
 │   ├── app/                core (kikulink-core), ui-model and ui-host (the window's logic)
 │   └── vendored/           nusb, gpui-pre-windows, accesskit-windows (patched third-party crates)
 ├── Cargo.toml              Cargo workspace
@@ -192,8 +192,8 @@ pwsh installer/build-release.ps1 -Arch x64
 Скрипт создаёт в `target/dist` такие файлы:
 
 - установщик (`KikuLink-<version>-win64-setup.exe`);
-- портативный архив `.7z`;
-- архив `.7z` символов (файлы `.pdb`, для дампов сбоев);
+- портативный ZIP-архив;
+- ZIP-архив символов (файлы `.pdb`, для дампов сбоев);
 - манифест обновлений.
 
 **Требуется** Inno Setup 7.1.0 (`winget install JRSoftware.InnoSetup.7 --version 7.1.0`).
@@ -315,4 +315,4 @@ flowchart LR
 {: .warning }
 BTstack компонуется в программу, поэтому любую собранную вами копию KikuLink можно использовать и распространять только в личных некоммерческих целях. Это так, хотя сам исходный код KikuLink распространяется по двойной лицензии Apache-2.0 или MIT.
 
-Полные сведения о лицензиях см. в [THIRD_PARTY_LICENSES.md](https://github.com/ThemeHackers/kiku-link/blob/main/THIRD_PARTY_LICENSES.md).
+Полные сведения о лицензиях см. в [THIRD_PARTY_LICENSES.md](https://github.com/SeiyaFunaokaJP/BlueCaster/blob/main/THIRD_PARTY_LICENSES.md).

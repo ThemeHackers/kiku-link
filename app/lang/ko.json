@@ -1254,6 +1254,7 @@
   "ui.adapter.shared_adapter_own": "어댑터",
   "ui.adapter.shared_add": "추가",
   "ui.adapter.shared_added": "추가됨",
+  "ui.adapter.shared_all": "근처의 모든 주변기기를 Windows에 표시",
   "ui.adapter.shared_attached": "Windows 설정 > Bluetooth 및 장치에서 주변기기를 페어링하거나 연결하세요.",
   "ui.adapter.shared_blocked_hid": "이 어댑터를 Windows와 공유하려면 도구 > 주변 장치에서 Bluetooth 키보드 및 마우스 지원을 끄세요.",
   "ui.adapter.shared_connected": "Windows에 연결됨: %s.",

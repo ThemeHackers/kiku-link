@@ -39,6 +39,15 @@ pub enum Fault {
     LeEncryptionFails { reason: u8, ends_link: bool },
     /// New parameters this host asks for on an LE connection are refused
     LeUpdateRefused { status: u8 },
+    /// One stream of an LE Create CIS does not come up, with this error; the
+    /// first is 0
+    LeStreamRefused { stream: u8, status: u8 },
+    /// A connected isochronous stream comes up, and this host is told so
+    /// much later
+    LeStreamToldLate { by: Time },
+    /// One stream of an LE Create CIS, the first is 0, never gives buffers
+    /// back while it is up. Its data arrives all the same.
+    LeStreamNeverCompletes { stream: u8 },
     /// Nothing gets to this controller and nothing leaves it, for this long.
     /// A link ends when its supervision timeout runs out;
     /// `ends_links`: at the end of the hang at the latest
@@ -62,6 +71,9 @@ impl Fault {
             Fault::LeConnectionLost { .. } => "le_connection_lost",
             Fault::LeEncryptionFails { .. } => "le_encryption_fails",
             Fault::LeUpdateRefused { .. } => "le_update_refused",
+            Fault::LeStreamRefused { .. } => "le_stream_refused",
+            Fault::LeStreamToldLate { .. } => "le_stream_told_late",
+            Fault::LeStreamNeverCompletes { .. } => "le_stream_never_completes",
             Fault::Hang { .. } => "hang",
         }
     }

@@ -1254,6 +1254,7 @@
   "ui.adapter.shared_adapter_own": "介面卡",
   "ui.adapter.shared_add": "新增",
   "ui.adapter.shared_added": "已新增",
+  "ui.adapter.shared_all": "允許 Windows 偵測附近的所有周邊",
   "ui.adapter.shared_attached": "請在 Windows 設定 >「藍牙與裝置」中配對或連線這些周邊。",
   "ui.adapter.shared_blocked_hid": "若要與 Windows 共用此介面卡，請先在「工具 > 周邊裝置」中關閉藍牙鍵盤和滑鼠支援。",
   "ui.adapter.shared_connected": "已連線到 Windows：%s。",

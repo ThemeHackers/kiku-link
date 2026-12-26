@@ -20,6 +20,8 @@ nav_order: 2
 
 **KikuLink**'ı Başlat menüsünden başlatın veya `kikulink.exe` dosyasını çalıştırın.
 
+Mac'te bazı şeyler farklı çalışır. [macOS](#macos) bölümüne bakın.
+
 Geliştirici modu başka ekranlar da ekler (bkz. [Gelişmiş özellikler ve geliştirici modu](advanced)).
 
 {: .note }
@@ -375,6 +377,24 @@ KikuLink'ın kullanamadığı bir bağdaştırıcı (bazı MediaTek, Qualcomm ve
 ## Windows ile başlatma {#autostart}
 
 **Ayarlar > Genel > Windows ile başlat** açıkken oturum açtığınızda KikuLink başlar ve ana pencere açılır. **Bildirim alanında başlat** da açıksa yalnızca bildirim alanı simgesi görünür. Her iki seçenek de [ilk kurulum](setup#first-run) onları açana kadar kapalıdır.
+
+## macOS (Deneysel) {#macos}
+
+macOS için KikuLink henüz gerçek Bluetooth bağdaştırıcıları veya kulaklıklarla test edilmedi. Başlamak için [Kurulum](setup#macos) sayfasına bakın.
+
+Bu sayfanın geri kalanı Windows'taki KikuLink'ı anlatır. Mac'te şunlar farklıdır:
+
+- **Menü çubuğu:** KikuLink'ın bildirim alanı simgesi ve penceresi yerine menü çubuğunda bir simgesi vardır. Menüde bağlantı durumu, **KikuLink'ı aç** ve **KikuLink'dan çık** bulunur.
+- **Pencereyi kapatma:** Ses çalmaya devam eder ve KikuLink Dock'ta kalır. Pencereyi yeniden açmak için Dock'taki simgeye tıklayın. KikuLink'ı durdurmak için **KikuLink'dan çık**'ı seçin veya Cmd+Q tuşlarına basın.
+- **Ayarlar:** Ayarları, menü çubuğundaki **KikuLink > Ayarlar…** seçeneğiyle veya Cmd+, (virgül) tuşlarına basarak da açabilirsiniz.
+- **Çıkış kaynağı:** **Sistem varsayılanı**'nı, bir ses cihazını veya bir sanal cihazı seçin. KikuLink tek bir uygulamanın sesini gönderemez. USB kulaklık seti gibi mikrofonu da olan bir çıkış cihazının sesini de gönderemez.
+- **Ses düzeyi:** **Windows ses düzeyi eşitleme** seçeneğinin adı **Sistem ses düzeyi eşitleme** olarak görünür.
+- **Kulaklık seti mikrofonu:** **Otomatik**, klasik Bluetooth kulaklıkların mikrofonunu henüz açmaz.
+- **Wi-Fi kanalları:** **Otomatik**, Mac'inizin Wi-Fi kanalını henüz algılayamaz. Bir kanaldan kaçınmak için **El ile**'yi seçip kanalı girin.
+- **Güncelleştirmeler:** KikuLink, macOS'ta kendini güncelleştiremez. Uygulamayı yeni sürümle değiştirin.
+- **Ayarlar klasörü:** KikuLink ayarlarını `~/Library/Application Support/KikuLink` klasöründe saklar.
+- **Sürücüler:** macOS'ta sürücü gerekmez. Bu nedenle KikuLink'da sürücü düğmeleri bulunmaz ve Windows'taki eşleştirmeler içe aktarılamaz.
+- **Henüz kullanılamayanlar:** Oturum açıldığında otomatik başlatma, kısayol tuşları, bildirimler, kulaklığın oynat/duraklat ve parça düğmeleri.
 
 ## Ayarlar klasörü {#settings-folder}
 

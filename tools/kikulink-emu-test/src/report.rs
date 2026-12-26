@@ -13,6 +13,8 @@ pub struct Report {
     pub audio_s: Option<f64>,
     pub wav: Option<PathBuf>,
     pub streams: usize,
+    /// The media packets of each stream
+    pub each_packets: Vec<u64>,
     pub result_ok: bool,
     pub problems: Vec<String>,
 }
@@ -26,6 +28,7 @@ pub fn parse(text: &str) -> Report {
         audio_s: find(r"Audio\s+: ([\d.]+) s").and_then(|n| n.parse().ok()),
         wav: find(r"(?m)WAV\s+: (.*)$").map(PathBuf::from),
         streams: regex(r"(?m)^=== Stream ").find_iter(text).count(),
+        each_packets: regex(r"Media packets : (\d+)").captures_iter(text).filter_map(|c| c[1].parse().ok()).collect(),
         result_ok: regex(r"(?m)^RESULT: OK").is_match(text),
         problems: regex(r"(?m)^    - (.*)$").captures_iter(text).map(|c| c[1].to_string()).collect(),
     }
@@ -60,6 +63,7 @@ RESULT: PROBLEMS FOUND
         assert_eq!((r.packets, r.frames, r.audio_s), (Some(469), Some(1876), Some(5.003)));
         assert_eq!(r.wav, Some(PathBuf::from("out/sent.wav")));
         assert_eq!((r.streams, r.result_ok), (2, false));
+        assert_eq!(r.each_packets, [469, 7]);
         assert_eq!(r.problems, ["one packet missing", "sequence gap"]);
         assert!(parse("RESULT: OK\n").result_ok);
     }

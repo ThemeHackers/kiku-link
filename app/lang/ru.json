@@ -1254,6 +1254,7 @@
   "ui.adapter.shared_adapter_own": "Адаптер",
   "ui.adapter.shared_add": "Добавить",
   "ui.adapter.shared_added": "Добавлено",
+  "ui.adapter.shared_all": "Показывать в Windows все устройства поблизости",
   "ui.adapter.shared_attached": "Выполните сопряжение или подключите устройства в Параметры Windows > Bluetooth и устройства.",
   "ui.adapter.shared_blocked_hid": "Выключите поддержку Bluetooth-клавиатуры и мыши в разделе «Инструменты > Периферийные устройства», чтобы предоставить Windows общий доступ к этому адаптеру.",
   "ui.adapter.shared_connected": "Подключено к Windows: %s.",

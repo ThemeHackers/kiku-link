@@ -1254,6 +1254,7 @@
   "ui.adapter.shared_adapter_own": "Adaptateur",
   "ui.adapter.shared_add": "Ajouter",
   "ui.adapter.shared_added": "Ajouté",
+  "ui.adapter.shared_all": "Autoriser Windows à détecter tous les périphériques à proximité",
   "ui.adapter.shared_attached": "Associez ou connectez les périphériques dans Paramètres Windows > Bluetooth et appareils.",
   "ui.adapter.shared_blocked_hid": "Désactivez la prise en charge du clavier et de la souris Bluetooth dans Outils > Périphériques pour partager cet adaptateur avec Windows.",
   "ui.adapter.shared_connected": "Connecté à Windows : %s.",

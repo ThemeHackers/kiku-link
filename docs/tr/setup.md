@@ -27,12 +27,12 @@ Linux veya Mac mi kullanıyorsunuz? [Linux](#linux) veya [macOS](#macos) bölüm
 
 ## KikuLink'ı yükleme {#installing-kikulink}
 
-Her [sürüm](https://github.com/ThemeHackers/kiku-link/releases), aynı dosyaları içeren iki biçimde sunulur.
+Her [sürüm](https://github.com/SeiyaFunaokaJP/BlueCaster/releases), aynı dosyaları içeren iki biçimde sunulur.
 
 | | Kurulum programı | Taşınabilir sürüm |
 |:--|:--|:--|
-| Dosya (x64) | `KikuLink-<version>-win64-setup.exe` | `KikuLink-<version>-win64-portable.7z` |
-| Dosya (ARM64) | `KikuLink-<version>-arm64-setup.exe` | `KikuLink-<version>-arm64-portable.7z` |
+| Dosya (x64) | `KikuLink-<version>-win64-setup.exe` | `KikuLink-<version>-win64-portable.zip` |
+| Dosya (ARM64) | `KikuLink-<version>-arm64-setup.exe` | `KikuLink-<version>-arm64-portable.zip` |
 | Başlatma | Başlat menüsündeki **KikuLink** girdisi | Arşivi istediğiniz yere ayıklayıp `kikulink.exe` dosyasını çalıştırın |
 | Güncelleştirmeler | **Ayarlar > Güncelleştirmeler > Şimdi güncelleştir** | Uygulama yalnızca bildirir |
 | Program konumu | `%LOCALAPPDATA%\KikuLink\` | Arşivi ayıkladığınız yer |
@@ -379,6 +379,7 @@ KikuLink'ın ses yakalaması için WirePlumber oturum yöneticisiyle birlikte [P
 - **Seçenek vermezseniz** hoparlörleriniz de çalmaya devam eder. Hoparlörlerin sesini kapatırsanız kulaklık çalmaya devam eder.
 - Akış sırasında varsayılan çıkış cihazını değiştirirseniz KikuLink yeni cihaza geçer.
 - KikuLink, Linux'ta henüz tek bir uygulamanın sesini yakalayamaz.
+- **Bilgisayarınız yoğunken ses kesiliyorsa** KikuLink günlüğünde `normal priority` metnini arayın. Bu metni bulursanız `rtkit` paketini yükleyin ve KikuLink'ı yeniden başlatın.
 
 ## macOS (Deneysel) {#macos}
 

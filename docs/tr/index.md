@@ -22,6 +22,8 @@ KikuLink, **LDAC@96 kHz**, **LHDC V5@192 kHz** ve **aptX Adaptive** gibi Hi-Fi c
 [Başlarken](setup){: .btn .btn-primary .fs-5 .mb-4 .mb-md-0 .mr-2 }
 [GitHub](https://github.com/ThemeHackers/kiku-link){: .btn .fs-5 .mb-4 .mb-md-0 }
 
+Linux veya Mac mi kullanıyorsunuz? İkisinin de desteği deneyseldir ve henüz ikisi için de yayımlanmış bir sürüm yoktur. [Linux](setup#linux) veya [macOS](setup#macos) bölümüne bakın.
+
 ---
 
 ## Desteklenen codec'ler

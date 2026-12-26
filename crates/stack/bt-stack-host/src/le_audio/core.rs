@@ -1439,7 +1439,8 @@ impl LeCore {
             core.modules.push(Some(e.module));
             hooks.extend(e.hooks);
         }
-        tracing::debug!("LE Audio: modules {}", names.join(", "));
+        names.extend(modules.hid.then_some("HOGP"));
+        tracing::debug!("{}: modules {}", if modules.audio { "LE Audio" } else { "LE" }, names.join(", "));
         core.initialized = true;
         core.run(io, |ctx| {
             ctx.each_module(|m, ctx| m.on_stack_init(ctx));

@@ -1,6 +1,8 @@
 //! What the window needs of Windows itself (win-sys)
 
-use gpui_kit::{App, AsyncApp, Window};
+use std::path::PathBuf;
+
+use gpui_kit::{App, AppContext as _, AsyncApp, Task, Window};
 use raw_window_handle::RawWindowHandle;
 pub use win_sys::accent::accent_colors;
 pub use win_sys::speech::speak;
@@ -13,6 +15,21 @@ pub const OFFERS: Offers = Offers::WINDOWS;
 
 /// The icon resource build.rs embeds app.ico as
 const ICON_RESOURCE: u16 = 101;
+
+/// Asks in Windows' Save As dialog, over the main window, where a file
+/// goes: `name` suggested, `extension` (without the dot) added to a name
+/// typed without one -> the path, None when cancelled
+pub fn pick_save_path(name: &str, extension: &'static str, cx: &App) -> Task<Result<Option<PathBuf>, String>> {
+    let rx = ui_host::shell::pick_save_path(crate::windows::main_hwnd(cx), name.to_owned(), extension);
+    cx.background_spawn(async move { rx.await.unwrap_or_else(|_| Err("the dialog did not open".into())) })
+}
+
+/// Asks in Windows' Open dialog for a file of `extension` -> its path,
+/// None when cancelled
+pub fn pick_open_path(extension: &'static str, cx: &App) -> Task<Result<Option<PathBuf>, String>> {
+    let rx = ui_host::shell::pick_open_path(crate::windows::main_hwnd(cx), extension);
+    cx.background_spawn(async move { rx.await.unwrap_or_else(|_| Err("the dialog did not open".into())) })
+}
 
 /// Mica needs Windows 11 (build 22000). On Windows 10 a transparent window
 /// would show the desktop through it, so there the windows stay opaque.

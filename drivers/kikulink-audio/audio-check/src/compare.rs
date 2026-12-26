@@ -5,9 +5,10 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
 
-use audio_driver_proto::{FLAG_END, FLAG_PROTECTED};
+use audio_driver_proto::{FLAG_END, FLAG_PROTECTED, Status};
 
 use crate::reader::{Device, Packet, Recorder};
+use crate::rights::Rights;
 use crate::stalls::Watch;
 use crate::wasapi::{self, Capture, Format, Options, Render, now};
 use crate::{Outcome, at};
@@ -200,6 +201,203 @@ pub fn restarts(options: &Options, times: u32) -> Outcome {
     }
     println!("PASS: bit-perfect");
     Ok(())
+}
+
+/// Plays the pattern, copy-protected in its middle third, and checks both ways
+/// out of the cable: nothing that was written under the protection may come
+/// out, and what was written before and after it must.
+pub fn protected(options: &Options, seconds: u32, rights: Rights) -> Outcome {
+    let device = wasapi::speaker()?;
+    at("volume", wasapi::full_volume(&device))?;
+    let reader = Recorder::start(16)?;
+    let status = || Device::open().and_then(|d| d.status());
+    let stop = Arc::new(AtomicBool::new(false));
+    let (started, ready) = std::sync::mpsc::channel();
+    let (on_stop, on_options) = (stop.clone(), *options);
+    let thread = std::thread::spawn(move || record(&on_options, seconds, &on_stop, &started));
+    let played = match ready.recv() {
+        Ok(()) => play_protected(options, seconds, rights, &status),
+        Err(_) => Err("no recording".into()),
+    };
+    stop.store(true, Ordering::Release);
+    let recorded = thread.join().map_err(|_| "the recording thread panicked")??;
+    let packets = reader.finish()?;
+    let played = played?;
+
+    let valid = if options.format.float { 24 } else { options.format.valid };
+    let bits = u32::from(valid);
+    let microphone: Vec<_> =
+        recorded.audio.chunks_exact(options.format.block()).map(|frame| read(frame, &options.format, valid)).collect();
+    let mut direct = Vec::new();
+    for packet in &packets {
+        let f = packet.header.format;
+        let frames: Vec<_> =
+            packet.audio.chunks_exact(f.block()).map(|frame| get(frame, f.container_bits, valid)).collect();
+        if packet.header.flags & FLAG_PROTECTED != 0 && frames.iter().any(|f| *f != [0; 2]) {
+            return Err("a read marked as copy-protected is not silent".into());
+        }
+        direct.extend(frames);
+    }
+    println!(
+        "private device: {} reads, {} of them copy-protected",
+        packets.len(),
+        packets.iter().filter(|p| p.header.flags & FLAG_PROTECTED != 0).count()
+    );
+    let ends = [("microphone", microphone), ("private device", direct)].map(|(end, frames)| {
+        let [before, inside, after] = thirds(&frames, &played, bits);
+        println!(
+            "{end}: {before} of {} frames before the protection, {inside} of {} under it, {after} of {} after it",
+            played.from,
+            played.to - played.from,
+            played.total - played.to
+        );
+        // A few packets around each change may be silent
+        let most = |part: u32| part - (options.format.rate / 2).min(part);
+        if inside > 0 {
+            Err(format!("the {end} got copy-protected audio"))
+        } else if before < most(played.from) || after < most(played.total - played.to) {
+            Err(format!("the {end} lost audio that is not protected"))
+        } else {
+            Ok(())
+        }
+    });
+    ends.into_iter().collect::<Outcome>()?;
+    println!("PASS: only the protected audio is silent, at both ends");
+    Ok(())
+}
+
+/// Several programs play in shared mode, and one of them is copy-protected:
+/// the cable is protected as long as that one plays. The next stream is not.
+pub fn protected_players(options: &Options, rights: Rights) -> Outcome {
+    let open = || at("opening the stream", Render::open(&wasapi::speaker()?, options));
+    let play = |streams: &[&Render]| -> Outcome {
+        for _ in 0..30 {
+            for stream in streams {
+                stream.wait();
+                at("write", stream.room().and_then(|room| stream.write_silence(room)))?;
+            }
+        }
+        Ok(())
+    };
+    let expect = |protected: bool, when: &str| -> Outcome {
+        let found = Device::open()?.status()?.protected;
+        println!("{when}: {}", if found { "protected" } else { "not protected" });
+        if found == protected { Ok(()) } else { Err(format!("wrong {when}")) }
+    };
+    let start = |stream: &Render| at("start", stream.write_silence(stream.buffer).and_then(|()| stream.start()));
+
+    let other = open()?;
+    start(&other)?;
+    let one = open()?;
+    start(&one)?;
+    play(&[&other, &one])?;
+    expect(false, "with two players")?;
+    let protection = at("setting the protection", one.protect(rights))?;
+    play(&[&other, &one])?;
+    expect(true, "with one of them protected")?;
+    // As a program that ends without lifting it
+    drop(protection);
+    drop(one);
+    play(&[&other])?;
+    expect(false, "after the protected one closed")?;
+
+    let one = open()?;
+    start(&one)?;
+    let protection = at("setting the protection", one.protect(rights))?;
+    play(&[&other, &one])?;
+    expect(true, "with a protected player again")?;
+    drop(other);
+    play(&[&one])?;
+    expect(true, "after the other one closed")?;
+    drop(protection);
+    drop(one);
+    let next = open()?;
+    start(&next)?;
+    play(&[&next])?;
+    expect(false, "with a new player")?;
+    println!("PASS: the cable is protected exactly while a protected stream plays");
+    Ok(())
+}
+
+/// Frames of the pattern: which ones were written while the stream was
+/// protected
+struct Third {
+    from: u32,
+    to: u32,
+    total: u32,
+}
+
+/// How many different frames of the pattern are there from before, under and
+/// after the protection
+fn thirds(frames: &[[i32; 2]], played: &Third, bits: u32) -> [u32; 3] {
+    let mut heard = vec![false; played.total as usize];
+    for &frame in frames {
+        // The first channel counts from 1, modulo the sample's range
+        let count = frame[0].cast_unsigned() << (32 - bits) >> (32 - bits);
+        let range = 1u64 << bits;
+        let mut n = (u64::from(count) + range - 1) % range;
+        while n < u64::from(played.total) {
+            if frame == pattern(n as u32, bits) {
+                heard[n as usize] = true;
+            }
+            n += range;
+        }
+    }
+    [0..played.from, played.from..played.to, played.to..played.total]
+        .map(|part| heard[part.start as usize..part.end as usize].iter().filter(|h| **h).count() as u32)
+}
+
+fn play_protected(
+    options: &Options,
+    seconds: u32,
+    rights: Rights,
+    status: &dyn Fn() -> Result<Status, String>,
+) -> Result<Third, String> {
+    let stream = at("opening the stream", Render::open(&wasapi::speaker()?, options))?;
+    let valid = if options.format.float { 24 } else { options.format.valid };
+    let total = options.format.rate * seconds;
+    let mut next = 0;
+    let mut write = |frames: u32| {
+        let result = stream.write(frames, |data| {
+            for frame in data.chunks_exact_mut(options.format.block()) {
+                let samples = if next < total { pattern(next, u32::from(valid)) } else { [0; 2] };
+                next += 1;
+                let (left, right) = frame.split_at_mut(frame.len() / 2);
+                put(left, samples[0], valid, &options.format);
+                put(right, samples[1], valid, &options.format);
+            }
+        });
+        at("write", result).map(|()| next)
+    };
+    let mut written = write(stream.buffer)?;
+    at("start", stream.start())?;
+    let (mut protection, mut from, mut to) = (None, None, None);
+    while written < total + options.format.rate / 2 {
+        if !stream.wait() {
+            return Err("no event for a second".into());
+        }
+        if written >= total / 3 && from.is_none() {
+            protection = Some(at("setting the protection", stream.protect(rights))?);
+            from = Some(written);
+            if !status()?.protected {
+                return Err("the driver does not know that the stream is protected".into());
+            }
+        }
+        if written >= total / 3 * 2 && to.is_none() {
+            if let Some(protection) = protection.take() {
+                at("ending the protection", protection.lift())?;
+            }
+            to = Some(written);
+            if status()?.protected {
+                return Err("the driver still sees the stream as protected".into());
+            }
+        }
+        written = write(at("padding", stream.room())?)?;
+    }
+    at("stop", stream.stop())?;
+    drop(stream);
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    Ok(Third { from: from.unwrap_or(0), to: to.unwrap_or(0), total })
 }
 
 /// How many rounds came through unchanged, one after the other with nothing
@@ -598,6 +796,20 @@ mod tests {
             let [left, right] = pattern(100_014, bits);
             d.add([left, right ^ 1], 100_014, bits);
             assert_eq!((d.moved, d.jumps, d.silent, d.changed), (3, 2, 1, 1), "{bits} bits");
+        }
+    }
+
+    #[test]
+    fn frames_are_found_before_under_and_after_the_protection() {
+        for bits in [16, 24, 32] {
+            let played = Third { from: 30_000, to: 60_000, total: 90_000 };
+            let mut frames = vec![[0; 2]; 100];
+            frames.extend((0..29_000).map(|n| pattern(n, bits)));
+            frames.extend([[0; 2]; 100]);
+            frames.extend((61_000..90_000).map(|n| pattern(n, bits)));
+            assert_eq!(thirds(&frames, &played, bits), [29_000, 0, 29_000], "{bits}");
+            frames.push(pattern(59_999, bits));
+            assert_eq!(thirds(&frames, &played, bits)[1], 1);
         }
     }
 

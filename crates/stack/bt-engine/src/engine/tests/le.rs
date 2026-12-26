@@ -38,6 +38,7 @@ impl Sim {
             le: true,
             battery: false,
             voice: false,
+            hid: false,
             random: |b| b.fill(0x5A),
         });
         e.start();
@@ -149,8 +150,32 @@ fn a_device_is_heard_connected_and_read() {
     assert_eq!(s.told(), Some(Told::Gatt { id: 8, result: Err(0x1F) }));
     assert_eq!(s.told(), Some(Told::Disconnected { handle: H, reason: 0x08 }));
     assert!(s.e.le_links().is_empty());
-    s.e.le_pair(T0, H);
+    s.e.le_pair(T0, H, false);
     assert!(matches!(s.told(), Some(Told::Paired { result: Err(Failure::LinkDown(_)), .. })));
+}
+
+#[test]
+fn the_background_scan_makes_way_for_a_link() {
+    let quiet = ScanTiming { interval: 0x100, window: 0x18 };
+    let mut s = Sim::new();
+    s.e.le_background_scan(T0, Some(quiet));
+    s.run();
+    assert_eq!(s.opcodes(), [0x200B, 0x200C]);
+    let report: [&[u8]; 3] = [&[2, 1, 0, 0], &WIRE, &[0, 0xC4]];
+    s.event(0x3E, &report);
+    assert!(matches!(s.told(), Some(Told::Heard(r)) if r.addr == PEER));
+    // Whoever scans gets the reports
+    s.e.le_scan(T0, true, SCAN);
+    s.event(0x3E, &report);
+    assert!(matches!(s.told(), Some(Told::Report(_))));
+    s.e.le_stop_scan(T0);
+    s.run();
+    s.opcodes();
+    s.e.le_connect(T0, PEER, SCAN, PARAMS, Duration::from_secs(8));
+    s.run();
+    assert_eq!(s.opcodes(), [0x200C, 0x200D]);
+    s.event(0x3E, &[&[1, 0, 0x40, 0, 0, 0], &WIRE, &[24, 0, 0, 0, 0xF4, 1, 0]]);
+    assert_eq!(s.opcodes()[..2], [0x200B, 0x200C]);
 }
 
 #[test]
@@ -172,7 +197,7 @@ fn what_arrives_before_the_link_is_told_of_waits() {
 fn a_pairing_that_the_link_ends_is_told_before_its_end() {
     let mut s = Sim::new();
     s.le_connected();
-    s.e.le_pair(T0, H);
+    s.e.le_pair(T0, H, false);
     assert_eq!(s.sent().1, 6);
     s.event(0x05, &[&[0, 0x40, 0, 0x13]]);
     let result = Err(Failure::LinkDown(0x13));

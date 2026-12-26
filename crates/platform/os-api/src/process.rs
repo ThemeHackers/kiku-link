@@ -20,7 +20,7 @@ pub trait Process: Send + Sync {
     /// runs
     fn run_at_full_speed(&self) -> Result<(), OsError>;
     /// Raises the calling thread to MMCSS "Pro Audio" (macOS: real-time
-    /// scheduling) until the result is
+    /// scheduling; Linux: that or a nice level) until the result is
     /// dropped, which must happen on the same thread. Called once as a
     /// thread starts, never while it works.
     fn raise_to_pro_audio(&self) -> Result<ProAudio, OsError>;
@@ -33,8 +33,11 @@ pub trait Process: Send + Sync {
 
 /// A thread's "Pro Audio" priority ([`Process::raise_to_pro_audio`])
 pub struct ProAudio {
-    /// The task index MMCSS assigned; 0 on macOS, which has none
+    /// The task index MMCSS assigned; 0 on other systems, which have none
     pub task: u32,
+    /// Linux: what the thread got and from whom, for the log. None where
+    /// there is only one kind.
+    pub how: Option<String>,
     /// Dropping it gives the priority back. Not `Send`: it belongs to its
     /// thread.
     pub guard: Box<dyn Any>,

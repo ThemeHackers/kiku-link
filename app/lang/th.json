@@ -1254,6 +1254,7 @@
   "ui.adapter.shared_adapter_own": "อะแดปเตอร์",
   "ui.adapter.shared_add": "เพิ่ม",
   "ui.adapter.shared_added": "เพิ่มแล้ว",
+  "ui.adapter.shared_all": "Let Windows see all nearby peripherals",
   "ui.adapter.shared_attached": "จับคู่หรือเชื่อมต่ออุปกรณ์ต่อพ่วงในการตั้งค่า Windows > Bluetooth และอุปกรณ์",
   "ui.adapter.shared_blocked_hid": "ปิดการรองรับแป้นพิมพ์และเมาส์ Bluetooth ใน เครื่องมือ > อุปกรณ์ต่อพ่วง เพื่อแชร์อะแดปเตอร์นี้กับ Windows",
   "ui.adapter.shared_connected": "เชื่อมต่อกับ Windows: %s",

@@ -13,6 +13,8 @@ pub struct Offers {
     pub menu_bar: bool,
     /// Starting with the system
     pub autostart: bool,
+    /// Notifications of the system's: a device connected, a battery low
+    pub notifications: bool,
     /// Shortcut keys that work in every application
     pub shortcut_keys: bool,
     /// The headphones' buttons reach the player that plays
@@ -43,6 +45,7 @@ impl Offers {
         tray: true,
         menu_bar: false,
         autostart: true,
+        notifications: true,
         shortcut_keys: true,
         media_keys: true,
         volume_sync: true,
@@ -60,6 +63,7 @@ impl Offers {
         tray: false,
         menu_bar: cfg!(target_os = "macos"),
         autostart: false,
+        notifications: false,
         shortcut_keys: false,
         media_keys: false,
         volume_sync: cfg!(target_os = "macos"),

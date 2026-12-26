@@ -14,6 +14,8 @@ pub enum Element {
     U16(u16),
     U32(u32),
     Uuid(u16),
+    /// One that is not short, highest byte first
+    LongUuid([u8; 16]),
     Bool(bool),
     Text(Vec<u8>),
     Sequence(Vec<Element>),
@@ -67,6 +69,7 @@ impl Element {
             Element::U16(n) => [&[0x09][..], &n.to_be_bytes()].concat(),
             Element::U32(n) => [&[0x0A][..], &n.to_be_bytes()].concat(),
             Element::Uuid(n) => [&[0x19][..], &n.to_be_bytes()].concat(),
+            Element::LongUuid(bytes) => [&[0x1C][..], bytes].concat(),
             Element::Bool(on) => vec![0x28, (*on).into()],
             Element::Text(text) => with_length(0x20, text),
             Element::Sequence(elements) => {
@@ -92,6 +95,7 @@ impl Element {
             (1, [a, b, c, d]) => Element::U32(u32::from_be_bytes([*a, *b, *c, *d])),
             (3, [a, b] | [0, 0, a, b]) => Element::Uuid(u16::from_be_bytes([*a, *b])),
             (3, [0, 0, a, b, rest @ ..]) if rest == BASE_UUID => Element::Uuid(u16::from_be_bytes([*a, *b])),
+            (3, bytes) if bytes.len() == 16 => Element::LongUuid(bytes.try_into().ok()?),
             (4, text) => Element::Text(text.to_vec()),
             (5, [on]) => Element::Bool(*on != 0),
             // An alternative is a sequence to choose from
@@ -114,8 +118,9 @@ impl Element {
         if let Element::Sequence(elements) = self { elements } else { &[] }
     }
 
-    fn contains(&self, uuid: u16) -> bool {
-        *self == Element::Uuid(uuid) || self.list().iter().any(|e| e.contains(uuid))
+    /// Whether a UUID is this element or somewhere in it
+    fn contains(&self, uuid: &Element) -> bool {
+        self == uuid || self.list().iter().any(|e| e.contains(uuid))
     }
 }
 
@@ -227,7 +232,8 @@ fn answer_parameters(records: &Records, mtu: usize, kind: u8, mut r: Reader<'_>)
     let matching = |r: &mut Reader<'_>| {
         let wanted = Element::read(r).ok_or(SYNTAX)?;
         let fits = move |record: &Record| {
-            wanted.list().iter().all(|u| matches!(u, Element::Uuid(u) if record.values().any(|v| v.contains(*u))))
+            let is_uuid = |e: &Element| matches!(e, Element::Uuid(_) | Element::LongUuid(_));
+            wanted.list().iter().all(|u| is_uuid(u) && record.values().any(|v| v.contains(u)))
         };
         Ok::<_, u16>(records.iter().filter(move |(_, record)| fits(record)))
     };
@@ -396,5 +402,22 @@ mod tests {
         assert_eq!(Element::read(&mut Reader(&long)), Some(Element::Uuid(0x1105)));
         assert_eq!(Element::read(&mut Reader(&[0x1A, 0, 0, 0x11, 0x05])), Some(Element::Uuid(0x1105)));
         assert_eq!(Element::read(&mut Reader(&[0x35, 9, 0])), None);
+    }
+
+    #[test]
+    fn a_service_is_found_by_a_long_uuid() {
+        let own = Element::LongUuid(*b"a maker's own ID");
+        let mut records = records();
+        let record = Record::from([(attribute::SERVICE_CLASSES, Element::Sequence(vec![own.clone()]))]);
+        records.0.insert(0x10002, record.clone());
+        let search = |uuid: Element| {
+            let wanted = Element::Sequence(vec![uuid]).write();
+            let all = Element::Sequence(vec![Element::U32(0x0000_FFFF)]).write();
+            let parameters = [&wanted[..], &[0xFF, 0xFF], &all, &[0]].concat();
+            let answer = answer(&records, 1000, &write_pdu(pdu::SEARCH_ATTRIBUTES_REQUEST, 1, &parameters));
+            read_records(read_answer(&answer).unwrap().0).unwrap()
+        };
+        assert_eq!(search(own), [record]);
+        assert_eq!(search(Element::LongUuid([1; 16])), []);
     }
 }

@@ -30,7 +30,7 @@ nav_order: 3
 ## Hızlı derleme {#quick-build}
 
 ```bash
-git clone --recursive https://github.com/ThemeHackers/kiku-link.git
+git clone --recursive https://github.com/SeiyaFunaokaJP/BlueCaster.git
 cd KikuLink
 pwsh ./build.ps1
 ```
@@ -128,7 +128,7 @@ KikuLink/
 │   ├── profiles/           le-audio, auracast, voice-link, lan-audio, hid-types, hid-input, input-helper, link-api, vendor-control
 │   ├── stack/              bt-api, bt-config, bt-store, bt-host, btstack-sys, bt-stack-host, bt-stack, bt-engine, bt-proto
 │   ├── transport/          bt-hci, bt-chips, hci-transport, driver-proto, driver-logic, driver-info, hci-open-proto, hci-socket-sys
-│   ├── platform/           win-sys, mac-sys, os-api, os-host, ipc, service-trust, session-host, extern-version
+│   ├── platform/           win-sys, mac-sys, linux-sys, os-api, os-host, ipc, service-trust, session-host, extern-version
 │   ├── app/                core (kikulink-core), ui-model and ui-host (the window's logic)
 │   └── vendored/           nusb, gpui-pre-windows, accesskit-windows (patched third-party crates)
 ├── Cargo.toml              Cargo workspace
@@ -179,9 +179,9 @@ python tools/check_layers.py
 
 | Değişken | Etkisi |
 |:---------|:-------|
-| `KikuLink_UI_DEMO` | Çekirdeğin durumunun anlık görüntüsünü içeren bir JSON dosyasının yolu. Dosyanın biçimi `app/src/ui/src/demo.rs` içinde açıklanır |
-| `KikuLink_UI_ROUTE` | Tek bir ekranı açar |
-| `KikuLink_UI_SIZE` | Pencere boyutunu ayarlar |
+| `KIKULINK_UI_DEMO` | Çekirdeğin durumunun anlık görüntüsünü içeren bir JSON dosyasının yolu. Dosyanın biçimi `app/src/ui/src/demo.rs` içinde açıklanır |
+| `KIKULINK_UI_ROUTE` | Tek bir ekranı açar |
+| `KIKULINK_UI_SIZE` | Pencere boyutunu ayarlar |
 
 ## Sürüm paketleri {#release-packages}
 
@@ -192,8 +192,8 @@ pwsh installer/build-release.ps1 -Arch x64
 Betik, `target/dist` klasörüne şu dosyaları yazar:
 
 - Kurulum programı (`KikuLink-<version>-win64-setup.exe`)
-- Taşınabilir .7z arşivi
-- Sembol .7z arşivi (kilitlenme dökümleri için `.pdb` dosyaları)
+- Taşınabilir ZIP arşivi
+- Sembol ZIP arşivi (kilitlenme dökümleri için `.pdb` dosyaları)
 - Güncelleştirici bildirim dosyası
 
 **Gereksinim:** Inno Setup 7.1.0 (`winget install JRSoftware.InnoSetup.7 --version 7.1.0`).
@@ -236,7 +236,7 @@ flowchart LR
    - `--test-tone`: sistem sesi yerine solda 1 kHz / sağda 1,5 kHz
    - `--duration`
    - `--hci-capture`
-   - `KikuLink_CONFIG_DIR` ortam değişkeni, KikuLink'ı ayrı bir ayarlar klasörüne yönlendirir. Böylece sanal alıcıyla eşleştirme, gerçek bağlantı anahtarlarınıza hiçbir zaman dokunmaz.
+   - `KIKULINK_CONFIG_DIR` ortam değişkeni, KikuLink'ı ayrı bir ayarlar klasörüne yönlendirir. Böylece sanal alıcıyla eşleştirme, gerçek bağlantı anahtarlarınıza hiçbir zaman dokunmaz.
 3. Ardından `kikulink_decode`, iki HCI yakalamasını da denetler (alıcı tarafını `--received` ile).
 
 ### Bir codec ne zaman testi geçer {#when-a-codec-passes}
@@ -315,4 +315,4 @@ Rust crate'lerini Cargo indirir. Crate sürümleri `Cargo.lock` içinde sabitlen
 {: .warning }
 BTstack programa bağlandığından, derlediğiniz her KikuLink kopyası yalnızca kişisel ve ticari olmayan amaçlarla kullanılabilir ve yeniden dağıtılabilir. KikuLink'ın kaynak kodunun kendisi Apache-2.0 veya MIT çift lisansıyla sunulsa da bu kısıtlama geçerlidir.
 
-Lisansların tüm ayrıntıları için [THIRD_PARTY_LICENSES.md](https://github.com/ThemeHackers/kiku-link/blob/main/THIRD_PARTY_LICENSES.md) dosyasına bakın.
+Lisansların tüm ayrıntıları için [THIRD_PARTY_LICENSES.md](https://github.com/SeiyaFunaokaJP/BlueCaster/blob/main/THIRD_PARTY_LICENSES.md) dosyasına bakın.

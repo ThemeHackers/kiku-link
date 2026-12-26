@@ -1,0 +1,26 @@
+{
+  "description": "Share with Windows: an LE device that is not on the list, after a crowd of others",
+  "peers": ["device", "windows"],
+  "steps": [
+    {"peer": "windows", "do": "set_resolving", "on": true},
+    {"peer": "device", "do": "crowd", "devices": 200, "seconds": 6},
+    {"peer": "windows", "do": "scan", "seconds": 5},
+    {"peer": "device", "wait": "crowd_done"},
+    {"peer": "device", "do": "state", "save": "again"},
+    {"peer": "device", "do": "start_role", "role": "hogp", "le_address": "private", "save": "device"},
+    {"peer": "windows", "do": "le_connect", "address": "${device.address}", "address_type": "random"},
+    {"peer": "windows", "do": "pair", "address": "${device.address}"},
+    {"peer": "windows", "do": "open_hid", "address": "${device.address}"},
+    {"peer": "device", "do": "type", "text": "Unlisted"},
+    {"sleep": 0.3},
+    {"peer": "device", "do": "drop"},
+    {"peer": "windows", "wait": "disconnected"},
+    {"peer": "windows", "do": "le_connect", "address": "${again.address}", "accept_list": true},
+    {"peer": "windows", "do": "encrypt", "address": "${again.address}", "expect": {"encrypted": true}},
+    {"peer": "windows", "do": "open_hid", "address": "${again.address}"},
+    {"peer": "device", "do": "mouse_move", "dx": -7, "dy": 3, "steps": 3},
+    {"sleep": 0.5},
+    {"peer": "windows", "do": "disconnect"},
+    {"peer": "device", "wait": "disconnected", "match": {"reason": "0x13"}}
+  ]
+}

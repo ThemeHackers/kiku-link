@@ -1,0 +1,33 @@
+{
+  "description": "Share with Windows: a mouse that takes another private address each time pairs, and is found and connected again by its identity",
+  "peers": ["device", "windows"],
+  "steps": [
+    {"peer": "device", "do": "state", "save": "identity"},
+    {"peer": "windows", "do": "set_resolving", "on": true},
+    {"peer": "device", "do": "start_role", "role": "hogp", "le_address": "private", "save": "device"},
+    {"comment": "Not paired: the address on the air", "peer": "windows", "do": "scan", "seconds": 2, "expect": {"devices": [{"address": "${device.address}", "address_type": "random"}]}},
+    {"peer": "windows", "do": "le_connect", "address": "${device.address}", "address_type": "random"},
+    {"peer": "windows", "do": "pair", "address": "${device.address}"},
+    {"peer": "windows", "do": "open_hid", "address": "${device.address}"},
+    {"peer": "device", "do": "mouse_move", "dx": 10, "dy": 10},
+    {"sleep": 0.3},
+    {"peer": "device", "do": "drop"},
+    {"peer": "windows", "wait": "disconnected"},
+    {"comment": "Back with another address: Windows gets the identity", "peer": "windows", "do": "scan", "seconds": 2, "expect": {"devices": [{"address": "${identity.address}", "address_type": "public"}]}},
+    {"peer": "windows", "do": "le_connect", "address": "${identity.address}", "accept_list": true},
+    {"peer": "windows", "do": "encrypt", "address": "${identity.address}", "expect": {"encrypted": true}},
+    {"peer": "windows", "do": "open_hid", "address": "${identity.address}"},
+    {"peer": "device", "do": "mouse_move", "dx": -7, "dy": 3, "steps": 3},
+    {"sleep": 0.3},
+    {"peer": "device", "do": "drop"},
+    {"peer": "windows", "wait": "disconnected"},
+    {"comment": "Not through the accept list", "peer": "windows", "do": "le_connect", "address": "${identity.address}"},
+    {"peer": "windows", "do": "encrypt", "address": "${identity.address}", "expect": {"encrypted": true}},
+    {"peer": "windows", "do": "open_hid", "address": "${identity.address}"},
+    {"peer": "device", "do": "mouse_button", "button": "left"},
+    {"sleep": 0.5},
+    {"peer": "windows", "do": "disconnect"},
+    {"peer": "device", "wait": "disconnected", "match": {"reason": "0x13"}},
+    {"comment": "The trace has no key: the packets by opcode only", "peer": "windows", "do": "broker", "opcode": "0x2027", "count_only": true, "expect": {"unanswered_count": 0}}
+  ]
+}

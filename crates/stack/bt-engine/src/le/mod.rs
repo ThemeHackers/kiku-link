@@ -23,11 +23,11 @@ use bt_proto::smp::BR_EDR_CHANNEL_BIT;
 use bt_proto::{att as att_pdu, smp as smp_pdu};
 
 use crate::Time;
-use crate::smp::{self, Bond, Key, Smp, Transport};
+use crate::smp::{self, Bond, Key, Passkey, Smp, Transport};
 use att::{Answer, Att, Operation};
 use coc::Coc;
 use link::{ConnectFailure, LeLinks};
-use scan::Scanner;
+use scan::{Scan, Scanner};
 
 pub use bt_proto::hci::le::{AdvReport, ConnectionParams, LeAddr, ScanTiming};
 
@@ -40,6 +40,13 @@ const CHANNELS_TIMEOUT: Duration = Duration::from_secs(10);
 pub enum Event {
     /// An advertiser was heard, while the scan runs
     Report(AdvReport),
+    /// Likewise, by the background scan ([`Le::set_background_scan`]) alone
+    Heard(AdvReport),
+    /// The user is to type this number on the device being paired
+    Passkey {
+        handle: u16,
+        passkey: Passkey,
+    },
     /// The controller does not scan (HCI status)
     ScanFailed(u8),
     /// A link is up; `interval` in 1.25 ms
@@ -215,7 +222,14 @@ impl Le {
         self.scanner.stop();
     }
 
+    /// Listens for devices that come back whenever no other scan runs:
+    /// [`Event::Heard`] tells of them. None: not any more.
+    pub fn set_background_scan(&mut self, timing: Option<ScanTiming>) {
+        self.scanner.set_background(timing);
+    }
+
     pub fn connect(&mut self, now: Time, peer: LeAddr, scan: ScanTiming, params: ConnectionParams, within: Duration) {
+        self.scanner.pause(true);
         self.links.connect(now, peer, scan, params, within);
     }
 
@@ -232,9 +246,10 @@ impl Le {
         self.links.encrypt(now, handle, key, ediv, rand);
     }
 
-    /// Pairs with the device: [`Event::Paired`] follows
-    pub fn pair(&mut self, now: Time, handle: u16) {
-        if !self.smp.pair(now, handle, Transport::Le { cross: self.cross_keys }) {
+    /// Pairs with the device: [`Event::Paired`] follows. `display`: it may
+    /// ask for a number that the user is shown ([`Event::Passkey`]).
+    pub fn pair(&mut self, now: Time, handle: u16, display: bool) {
+        if !self.smp.pair(now, handle, Transport::Le { cross: self.cross_keys }, display) {
             let result = Err(smp::Failure::LinkDown(bt_proto::hci::status::UNKNOWN_CONNECTION));
             self.event(Event::Paired { handle, result });
         }
@@ -317,7 +332,7 @@ impl Le {
         let (addr, link_key) = (c.addr, c.key);
         if channels & BR_EDR_CHANNEL_BIT != 0 {
             self.smp.on_link_up(handle, false, self.local, LeAddr { random: false, addr });
-            self.smp.pair(now, handle, Transport::BrEdr { link_key });
+            self.smp.pair(now, handle, Transport::BrEdr { link_key }, false);
         } else {
             self.cross_ended(handle, false, Err(CrossFailure::NoChannel));
         }
@@ -362,8 +377,9 @@ impl Le {
         match event {
             HciEvent::Le(LeEvent::Reports(reports)) => {
                 // Some still come after the scan was stopped
-                if self.scanner.is_on() {
-                    self.out.extend(reports.into_iter().map(|r| Output::Event(Event::Report(r))));
+                if let Some(scan) = self.scanner.running() {
+                    let told = if scan == Scan::Asked { Event::Report } else { Event::Heard };
+                    self.out.extend(reports.into_iter().map(|r| Output::Event(told(r))));
                 }
             }
             event => self.links.on_event(now, &event),
@@ -417,15 +433,16 @@ impl Le {
         loop {
             if let Some(o) = self.out.pop_front() {
                 return Some(o);
-            } else if let Some(o) = self.links.next_output() {
-                self.on_link(now, o);
-            } else if let Some(o) = self.smp.next_output() {
-                self.on_smp(now, o);
             } else if let Some(o) = self.scanner.next_output() {
+                // First: the background scan ends before a link is made
                 self.out.push_back(match o {
                     scan::Output::Command(c) => Output::Command(c),
                     scan::Output::Failed(status) => Output::Event(Event::ScanFailed(status)),
                 });
+            } else if let Some(o) = self.links.next_output() {
+                self.on_link(now, o);
+            } else if let Some(o) = self.smp.next_output() {
+                self.on_smp(now, o);
             } else if let Some(o) = self.coc.next_output() {
                 self.out.push_back(match o {
                     coc::Output::Frame { handle, frame } => Output::Frame { handle, frame },
@@ -442,12 +459,19 @@ impl Le {
         match output {
             link::Output::Command(c) => self.out.push_back(Output::Command(c)),
             link::Output::Up { handle, peer, interval } => {
+                self.scanner.pause(false);
                 self.att.on_link_up(handle);
                 self.smp.on_link_up(handle, true, self.local, peer);
                 self.out.push_back(Output::Up { handle });
                 self.event(Event::Connected { handle, peer, interval });
             }
-            link::Output::ConnectFailed { peer, failure } => self.event(Event::ConnectFailed { peer, failure }),
+            link::Output::ConnectFailed { peer, failure } => {
+                // Another one still runs
+                if failure != ConnectFailure::Busy {
+                    self.scanner.pause(false);
+                }
+                self.event(Event::ConnectFailed { peer, failure });
+            }
             link::Output::Down { handle, reason } => {
                 self.att.on_link_down(handle);
                 self.smp.on_link_down(handle, reason);
@@ -496,6 +520,7 @@ impl Le {
             smp::Output::Frame { handle, frame } => self.out.push_back(Output::Frame { handle, frame }),
             smp::Output::Encrypt { handle, key, ediv, rand } => self.links.encrypt(now, handle, key, ediv, rand),
             smp::Output::Asked { handle } => self.event(Event::SecurityAsked { handle }),
+            smp::Output::Passkey { handle, passkey } => self.event(Event::Passkey { handle, passkey }),
             smp::Output::Paired { handle, by_device, result } => {
                 if self.cross.iter().any(|c| c.handle == handle) {
                     self.cross_ended(handle, by_device, result.map_err(CrossFailure::Pairing));

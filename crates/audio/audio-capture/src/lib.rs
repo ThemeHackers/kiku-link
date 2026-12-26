@@ -8,15 +8,16 @@
 //! capture_mode. The sources deliver audio in their native format
 //! ([`Format`]: F32, I16 or I32, any channel count) on a capture thread
 //! running at MMCSS "Audio" priority (on macOS on Core Audio's own real-time
-//! thread); the pipeline converts and downmixes.
-//! All `unsafe` Win32/COM code lives in `win-sys` or the `wasapi` crate, and
-//! that for macOS in `mac-sys` or the `cpal` crate.
+//! thread, on Linux on PipeWire's); the pipeline converts and downmixes.
+//! All `unsafe` Win32/COM code lives in `win-sys` or the `wasapi` crate, that
+//! for macOS in `mac-sys` or the `cpal` crate, and that for Linux in
+//! `linux-sys` or the `pipewire` crate.
 //!
 //! What captures from a device or an app is one module per system with the
 //! same functions: `loopback`, `apps` and `thread_priority`. Windows has all
 //! three in `src/windows/`. macOS has its own `loopback` (Core Audio: devices,
-//! no single apps) and `thread_priority` in `src/macos/`, and Linux its own
-//! `loopback` in `src/linux/` (PipeWire: the same). Everything else is in
+//! no single apps) and `thread_priority` in `src/macos/`, and Linux the same
+//! two in `src/linux/` (PipeWire). Everything else is in
 //! `src/portable/`, which opens nothing ([`CaptureError::Unsupported`]). The
 //! generated and received sources work on every system.
 
@@ -57,7 +58,8 @@ pub mod supervise;
 mod target;
 #[cfg_attr(windows, path = "windows/thread_priority.rs")]
 #[cfg_attr(target_os = "macos", path = "macos/thread_priority.rs")]
-#[cfg_attr(not(any(windows, target_os = "macos")), path = "portable/thread_priority.rs")]
+#[cfg_attr(target_os = "linux", path = "linux/thread_priority.rs")]
+#[cfg_attr(not(any(windows, target_os = "macos", target_os = "linux")), path = "portable/thread_priority.rs")]
 mod thread_priority;
 mod tone;
 
@@ -88,12 +90,12 @@ pub use tone::{QUAD_HZ as TEST_TONE_QUAD_HZ, set_quad as set_test_tone_quad};
 
 use format::STEREO_MASK;
 use target::Target;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 pub use thread_priority::register_link_thread;
 pub use thread_priority::register_mmcss;
-/// The priority of the PC audio link's threads. Only macOS tells it apart
-/// from [`register_mmcss`].
-#[cfg(not(target_os = "macos"))]
+/// The priority of the PC audio link's threads. Only macOS and Linux tell it
+/// apart from [`register_mmcss`].
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 pub use thread_priority::register_mmcss as register_link_thread;
 
 /// Where the audio comes from (v1 CaptureMode, plus the test tone)

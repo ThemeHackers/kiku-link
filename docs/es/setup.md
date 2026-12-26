@@ -27,12 +27,12 @@ KikuLink asigna el controlador WinUSB desde la propia aplicación, así que no n
 
 ## Instalar KikuLink {#installing-kikulink}
 
-Cada [versión](https://github.com/ThemeHackers/kiku-link/releases) se publica en dos formatos con los mismos archivos.
+Cada [versión](https://github.com/SeiyaFunaokaJP/BlueCaster/releases) se publica en dos formatos con los mismos archivos.
 
 | | Instalador | Portable |
 |:--|:--|:--|
-| Archivo (x64) | `KikuLink-<version>-win64-setup.exe` | `KikuLink-<version>-win64-portable.7z` |
-| Archivo (ARM64) | `KikuLink-<version>-arm64-setup.exe` | `KikuLink-<version>-arm64-portable.7z` |
+| Archivo (x64) | `KikuLink-<version>-win64-setup.exe` | `KikuLink-<version>-win64-portable.zip` |
+| Archivo (ARM64) | `KikuLink-<version>-arm64-setup.exe` | `KikuLink-<version>-arm64-portable.zip` |
 | Cómo se inicia | Entrada **KikuLink** del menú Inicio | Extráigalo en cualquier carpeta y ejecute `kikulink.exe` |
 | Actualizaciones | **Configuración > Actualizaciones > Actualizar ahora** | La aplicación solo avisa |
 | Ubicación de los programas | `%LOCALAPPDATA%\KikuLink\` | Donde lo extraiga |
@@ -379,6 +379,7 @@ Para capturar el sonido, KikuLink necesita [PipeWire](https://pipewire.org) con 
 - **Sin ninguna opción**, los altavoces también siguen sonando. Si silencia los altavoces, los auriculares siguen sonando.
 - Si cambia el dispositivo de salida predeterminado durante la transmisión, KikuLink pasa al nuevo dispositivo.
 - En Linux, KikuLink todavía no puede capturar una sola aplicación.
+- **Si el sonido se corta cuando el equipo está muy ocupado**, busque `normal priority` en el registro de KikuLink. Si encuentra ese texto, instale el paquete `rtkit` y reinicie KikuLink.
 
 ## macOS (experimental) {#macos}
 

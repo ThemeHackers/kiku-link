@@ -6,6 +6,7 @@
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
+#[cfg(windows)]
 use tokio::sync::oneshot;
 
 use crate::system;
@@ -44,49 +45,51 @@ pub fn reveal_path(path: &Path) -> Result<(), String> {
     system::reveal(path).map_err(|e| e.to_string())
 }
 
-/// Longest text [`save_text_file`] writes
+/// Longest text [`write_text`] writes and [`read_text`] reads
 const SAVE_TEXT_MAX: usize = 1 << 20;
 
-/// A file name to suggest (no folder in it) and a text short enough
-fn check_save(name: &str, text: &str) -> Result<(), String> {
+/// A file name to suggest in the Save dialog (no folder in it) and a text
+/// short enough (an exported EQ)
+pub fn check_save(name: &str, text: &str) -> Result<(), String> {
     if text.len() > SAVE_TEXT_MAX || name.is_empty() || name.contains(['\\', '/', ':']) {
         return Err("not a file name, or too long".into());
     }
     Ok(())
 }
 
-/// Writes `text` to a .txt file the user picks in Windows' Save As dialog
-/// (`name`: the file name suggested; an exported EQ) -> false when the
-/// dialog was cancelled. Only where the user chose: the caller names no
-/// path. `owner`: the window's HWND (0: none), so that the dialog is
-/// modal to it. The dialog runs on a thread of its own; the window's
-/// event loop runs on, and the answer comes on the receiver.
-pub fn save_text_file(owner: isize, name: String, text: String) -> oneshot::Receiver<Result<bool, String>> {
-    let (tx, rx) = oneshot::channel();
-    if let Err(e) = check_save(&name, &text) {
-        let _ = tx.send(Err(e));
-        return rx;
+/// Writes `text` to the file the user picked in the Save dialog. Only
+/// there: the caller names no path of its own. Blocks: not on the window's
+/// thread.
+pub fn write_text(path: &Path, text: &str) -> Result<(), String> {
+    if text.len() > SAVE_TEXT_MAX {
+        return Err("the text is too long".into());
     }
-    let spawned = std::thread::Builder::new().name("save-dialog".into()).spawn(move || {
-        let result = (|| {
-            let picked = system::save_file(owner, &name, "txt")?;
-            let Some(path) = picked else { return Ok(false) };
-            std::fs::write(&path, &text).map_err(|e| e.to_string())?;
-            tracing::info!("text file saved ({} bytes)", text.len());
-            Ok(true)
-        })();
-        let _ = tx.send(result);
-    });
-    if let Err(e) = spawned {
-        tracing::warn!("cannot start the Save As dialog's thread: {e}");
-    }
-    rx
+    std::fs::write(path, text).map_err(|e| e.to_string())?;
+    tracing::info!("text file saved ({} bytes)", text.len());
+    Ok(())
 }
 
-/// Asks in Windows' Save As dialog where a file the core writes goes (a
-/// settings backup): `name` suggested, `extension` added to a name typed
-/// without one -> the path, None when cancelled. Runs as
-/// [`save_text_file`]'s dialog does.
+/// Reads the text file the user picked in the Open dialog (an EQ to
+/// import); a file over [`SAVE_TEXT_MAX`] is refused. Blocks as
+/// [`write_text`] does.
+pub fn read_text(path: &Path) -> Result<String, String> {
+    let size = std::fs::metadata(path).map_err(|e| e.to_string())?.len();
+    if size > SAVE_TEXT_MAX as u64 {
+        return Err("the file is too large".to_owned());
+    }
+    let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+    tracing::info!("text file read ({} bytes)", bytes.len());
+    Ok(decode_text(&bytes))
+}
+
+/// Asks in Windows' Save As dialog where a file goes (a settings backup,
+/// an exported EQ): `name` suggested, `extension` (without the dot) added
+/// to a name typed without one -> the path, None when cancelled. `owner`:
+/// the window's HWND (0: none), so that the dialog is modal to it. The
+/// dialog runs on a thread of its own; the window's event loop runs on,
+/// and the answer comes on the receiver. The other systems' dialogs are
+/// the toolkit's (the window's os/portable/system.rs).
+#[cfg(windows)]
 pub fn pick_save_path(
     owner: isize,
     name: String,
@@ -96,9 +99,25 @@ pub fn pick_save_path(
 }
 
 /// Asks in Windows' Open dialog for a file of `extension` (a settings
-/// backup) -> its path, None when cancelled
+/// backup, an EQ to import) -> its path, None when cancelled. Runs as
+/// [`pick_save_path`]'s dialog does.
+#[cfg(windows)]
 pub fn pick_open_path(owner: isize, extension: &'static str) -> oneshot::Receiver<Result<Option<PathBuf>, String>> {
     pick(move || system::open_file(owner, extension))
+}
+
+/// The folder a Save dialog of the other systems opens in: the user's
+/// Documents, their home folder without one
+#[cfg(not(windows))]
+pub fn save_folder() -> PathBuf {
+    save_folder_in(std::env::var_os("HOME").map(PathBuf::from))
+}
+
+#[cfg(any(not(windows), test))]
+fn save_folder_in(home: Option<PathBuf>) -> PathBuf {
+    let Some(home) = home.filter(|h| h.is_absolute()) else { return PathBuf::from("/") };
+    let documents = home.join("Documents");
+    if documents.is_dir() { documents } else { home }
 }
 
 /// A text file's contents: UTF-16 with its byte order mark (as Notepad may
@@ -121,32 +140,7 @@ fn decode_text(bytes: &[u8]) -> String {
     }
 }
 
-/// Reads a .txt file the user picks in Windows' Open dialog (an EQ to
-/// import) -> its text, None when the dialog was cancelled. Runs as
-/// [`save_text_file`]'s dialog does; a file over [`SAVE_TEXT_MAX`] is
-/// refused.
-pub fn open_text_file(owner: isize) -> oneshot::Receiver<Result<Option<String>, String>> {
-    let (tx, rx) = oneshot::channel();
-    let spawned = std::thread::Builder::new().name("open-dialog".into()).spawn(move || {
-        let result = (|| {
-            let picked = system::open_file(owner, "txt")?;
-            let Some(path) = picked else { return Ok(None) };
-            let size = std::fs::metadata(&path).map_err(|e| e.to_string())?.len();
-            if size > SAVE_TEXT_MAX as u64 {
-                return Err("the file is too large".to_owned());
-            }
-            let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
-            tracing::info!("text file read ({} bytes)", bytes.len());
-            Ok(Some(decode_text(&bytes)))
-        })();
-        let _ = tx.send(result);
-    });
-    if let Err(e) = spawned {
-        tracing::warn!("cannot start the Open dialog's thread: {e}");
-    }
-    rx
-}
-
+#[cfg(windows)]
 fn pick(
     dialog: impl FnOnce() -> Result<Option<PathBuf>, String> + Send + 'static,
 ) -> oneshot::Receiver<Result<Option<PathBuf>, String>> {
@@ -206,9 +200,38 @@ mod tests {
         assert!(check_save("..\\eq.txt", "text").is_err());
         assert!(check_save("C:eq.txt", "text").is_err());
         assert!(check_save("eq.txt", &"x".repeat(SAVE_TEXT_MAX + 1)).is_err());
-        // Refused on the receiver, without a dialog
-        let refused = crate::connection::tests_support::block_on(save_text_file(0, "a/b".into(), String::new()));
-        assert!(refused.unwrap().is_err());
+    }
+
+    #[test]
+    fn a_picked_text_file_is_written_and_read_back() {
+        let dir = std::env::temp_dir().join(format!("ui-host-text-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("eq.txt");
+        write_text(&path, "Preamp: -1 dB").unwrap();
+        assert_eq!(read_text(&path).unwrap(), "Preamp: -1 dB");
+        // As Notepad may save it
+        std::fs::write(&path, b"\xFF\xFEP\0K\0").unwrap();
+        assert_eq!(read_text(&path).unwrap(), "PK");
+        // Too long: nothing is written, and such a file is not read
+        assert!(write_text(&path, &"x".repeat(SAVE_TEXT_MAX + 1)).is_err());
+        assert_eq!(read_text(&path).unwrap(), "PK");
+        std::fs::write(&path, vec![b'x'; SAVE_TEXT_MAX + 1]).unwrap();
+        assert!(read_text(&path).is_err());
+        assert!(read_text(&dir.join("missing.txt")).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_save_dialog_opens_in_documents_or_the_home_folder() {
+        let home = std::env::temp_dir().join(format!("ui-host-home-{}", std::process::id()));
+        std::fs::create_dir_all(&home).unwrap();
+        assert_eq!(save_folder_in(Some(home.clone())), home);
+        std::fs::create_dir_all(home.join("Documents")).unwrap();
+        assert_eq!(save_folder_in(Some(home.clone())), home.join("Documents"));
+        // No home folder known, or not a full path
+        assert_eq!(save_folder_in(None), PathBuf::from("/"));
+        assert_eq!(save_folder_in(Some(PathBuf::from("relative"))), PathBuf::from("/"));
+        let _ = std::fs::remove_dir_all(&home);
     }
 
     #[test]

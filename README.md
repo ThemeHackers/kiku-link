@@ -38,6 +38,8 @@
 - **Windows 10 or 11**, x64 or ARM64 (ARM64 and Windows 10 not yet tested on real hardware)
 - **A USB Bluetooth adapter for KikuLink**. A separate dongle is recommended. A built-in adapter also works if it is a USB device (as on many laptops), but Windows loses its own Bluetooth while KikuLink uses it. See [Recommended Adapters](https://github.com/ThemeHackers/kiku-link/blob/main/docs/setup.md#adapters) and the [verified hardware](https://github.com/ThemeHackers/kiku-link/blob/main/docs/hardware.md).
 
+Support for [macOS 14.6 or later](https://github.com/ThemeHackers/kiku-link/blob/main/docs/setup.md#macos) and [Linux](https://github.com/ThemeHackers/kiku-link/blob/main/docs/setup.md#linux) is experimental, and neither has a release yet.
+
 ### Why does KikuLink take over a whole adapter?
 
 Windows loads only kernel drivers signed through Microsoft, and that requires an EV code signing certificate (several hundred US dollars a year, usually issued only to companies). Instead, KikuLink switches the adapter to WinUSB, Microsoft's own signed driver, and runs the Bluetooth stack in user mode. Windows can keep using another adapter:

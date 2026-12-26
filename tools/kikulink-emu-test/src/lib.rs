@@ -10,13 +10,21 @@
 //! - [`process`]: programs that never outlive their case
 //! - [`report`], [`wav`], [`tone`], [`pklg`], [`pairing`]: reading what a case
 //!   leaves
+//! - [`headphones`]: describes the emulated headphones of a case
 //! - [`peer`]: a client of the debug peer, and its scenarios
 //! - [`hid`]: KikuLink's keyboards and mice against that peer
+//! - [`hid`]: KikuLink's keyboards and mice against that peer
+//! - [`le_pairing`], [`hearing_aid`]: the cases of those suites
 
 pub mod args;
 pub mod case;
 pub mod checks;
+mod g722;
+pub mod headphones;
+pub mod hearing_aid;
 pub mod hid;
+pub mod le_audio;
+pub mod le_pairing;
 mod os;
 pub mod pairing;
 pub mod peer;
@@ -29,7 +37,7 @@ pub mod suites;
 pub mod tone;
 pub mod wav;
 
-/// The address of the emulated headphones (`emu_sink.py`)
+/// The address of the emulated headphones (`kikulink-emu-headset`, `emu_sink.py`)
 pub const SINK_ADDRESS: &str = "00:A2:D0:00:00:02";
 /// The address of KikuLink's own adapter
 pub const KIKULINK_ADDRESS: &str = "00:A2:D0:00:00:01";

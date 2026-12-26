@@ -21,6 +21,7 @@ use crate::channels::{self, AppEvent, Target};
 use crate::details::{self, Detail, Details};
 use crate::hci::{self, ControllerInfo, Fault, Hci, Setup};
 use crate::hfp::{self, Hfp, HfpEvent, Refusal, ScoPath};
+use crate::hid::{self, Hid, HidEvent};
 use crate::inquiry::{Inquiry, InquiryEvent, PagingHint};
 use crate::iso::{self, Iso};
 use crate::l2cap::{self, ChannelEvent, Client, L2cap};
@@ -29,6 +30,7 @@ use crate::le::{self, ConnectionParams, CrossFailure, Le, LeAddr, ScanTiming};
 use crate::link::{self, Links};
 use crate::sdp::{self, QueryError, SdpClient, SdpServer};
 use crate::sink::{self, Sink, SinkEvent};
+use crate::smp::Passkey;
 use crate::{Note, Time, smp};
 
 /// Over USB, events and data take different pipes, so data of a link can
@@ -63,6 +65,8 @@ pub struct Config {
     /// battery level, and with `voice` the voice link
     pub battery: bool,
     pub voice: bool,
+    /// Keyboards and mice over BR/EDR, those of [`Engine::hid_set_devices`]
+    pub hid: bool,
     /// For keys: random bytes nobody can guess
     pub random: smp::Random,
 }
@@ -195,6 +199,21 @@ pub enum Event {
     },
     /// This PC as a speaker
     Sink(SinkEvent),
+    /// A keyboard or mouse
+    Hid {
+        addr: BdAddr,
+        event: HidEvent,
+    },
+    /// The user is to type this number on the device, `legacy`: as its PIN
+    Passkey {
+        addr: BdAddr,
+        passkey: Passkey,
+        legacy: bool,
+    },
+    /// The pairing [`Engine::set_display`] was for has ended, well or not
+    DisplayEnded {
+        addr: BdAddr,
+    },
 }
 
 /// The host stack. After each call: send what [`Engine::next_command`] and
@@ -222,6 +241,7 @@ pub struct Engine {
     iso: Iso,
     hfp: Hfp,
     sink: Sink,
+    hid: Hid,
     /// Opcodes of [`Engine::send_command`] not answered yet
     asked: Vec<u16>,
     flushed: u64,
@@ -236,6 +256,7 @@ impl Engine {
         l2cap.serve(psm::AVDTP, Client::A2dp, crate::a2dp::CHANNEL);
         l2cap.serve(psm::AVCTP, Client::Avrcp, avrcp::CHANNEL);
         l2cap.serve(psm::RFCOMM, Client::Rfcomm, channels::CHANNEL);
+        let hid = Hid::new(config.hid, &mut l2cap);
         let mut sdp_server = SdpServer::default();
         sdp_server.records.push(sdp::a2dp_source_record(0x0001_0000));
         sdp_server.records.extend(avrcp::records(AVRCP_RECORDS, false));
@@ -251,6 +272,7 @@ impl Engine {
                 page_timeout: config.page_timeout,
                 le: config.le,
                 secure_connections: config.le,
+                passkeys: config.hid,
             }),
             max_acl_payload: None,
             core: Core {
@@ -273,6 +295,7 @@ impl Engine {
             iso: Iso::default(),
             hfp: Hfp::new(config.battery, config.voice),
             sink: Sink::default(),
+            hid,
             asked: Vec::new(),
             flushed: 0,
             malformed: 0,
@@ -568,6 +591,42 @@ impl Engine {
         self.events.push_back(Event::Sink(event));
     }
 
+    // ---- keyboards and mice ----
+
+    /// The devices that may connect as a keyboard or mouse from now on; the
+    /// channels of the others are closed
+    pub fn hid_set_devices(&mut self, now: Time, devices: Vec<BdAddr>) {
+        self.hid.set_devices(now, &mut self.core, devices);
+        self.settle(now);
+    }
+
+    /// See [`Hid::connect`]; [`Event::Hid`] follows
+    pub fn hid_connect(&mut self, now: Time, addr: BdAddr) {
+        self.hid.connect(now, &mut self.core, addr);
+        self.settle(now);
+    }
+
+    /// See [`Hid::send_output`]
+    pub fn hid_send_output(&mut self, now: Time, addr: BdAddr, report: &[u8]) -> bool {
+        let sent = self.hid.send_output(&mut self.core, addr, report);
+        self.settle(now);
+        sent
+    }
+
+    /// The one device that may pair over BR/EDR with a number shown to the
+    /// user ([`Event::Passkey`]), until that pairing ends
+    pub fn set_display(&mut self, addr: Option<BdAddr>) {
+        self.core.links.set_display(addr.map(|a| (a, self.config.random)));
+    }
+
+    /// The link to a device has done its work here
+    fn hid_idle(&mut self, now: Time, handle: u16) {
+        let Some(addr) = self.core.links.addr(handle) else { return };
+        if !(self.hid.has(addr) || self.a2dp.has(addr) || self.sink.is_source(addr)) {
+            self.core.links.disconnect(now, handle, status::REMOTE_USER_TERMINATED);
+        }
+    }
+
     // ---- the voice link ----
 
     /// How the transport carries SCO data, told before [`Engine::start`]
@@ -643,6 +702,12 @@ impl Engine {
         self.settle(now);
     }
 
+    /// See [`Le::set_background_scan`]
+    pub fn le_background_scan(&mut self, now: Time, timing: Option<ScanTiming>) {
+        self.le.set_background_scan(timing);
+        self.settle(now);
+    }
+
     /// Connects to an LE device once it is heard:
     /// [`le::Event::Connected`] or [`le::Event::ConnectFailed`] follows
     pub fn le_connect(
@@ -678,9 +743,10 @@ impl Engine {
         self.settle(now);
     }
 
-    /// Pairs: [`le::Event::Paired`] follows
-    pub fn le_pair(&mut self, now: Time, handle: u16) {
-        self.le.pair(now, handle);
+    /// Pairs: [`le::Event::Paired`] follows. With `display` the device may
+    /// ask for a number, see [`le::Event::Passkey`].
+    pub fn le_pair(&mut self, now: Time, handle: u16, display: bool) {
+        self.le.pair(now, handle, display);
         self.settle(now);
     }
 
@@ -906,6 +972,7 @@ impl Engine {
             self.app.rfcomm.next_timeout(),
             self.hfp.next_timeout(),
             self.sink.next_timeout(),
+            self.hid.next_timeout(),
             self.le.next_timeout(),
             self.iso.next_timeout(),
             self.early.front().map(|e| e.0 + EARLY_TIMEOUT),
@@ -928,6 +995,7 @@ impl Engine {
         if self.sink.on_timeout(now, &mut self.core) {
             self.sink_visible(false);
         }
+        self.hid.on_timeout(now, &mut self.core);
         self.le.on_timeout(now);
         self.iso.on_timeout(now);
         self.settle(now);
@@ -982,6 +1050,7 @@ impl Engine {
                 match answer.asker {
                     Client::A2dp => self.a2dp.on_sdp(now, &mut self.core, answer),
                     Client::App => self.app.on_sdp(now, &mut self.core, answer),
+                    Client::Hid => self.hid.on_sdp(now, &mut self.core, answer),
                     Client::SdpClient | Client::SdpServer | Client::Avrcp | Client::Rfcomm => {}
                 }
             } else if let Some(output) = self.app.next_output() {
@@ -1000,6 +1069,11 @@ impl Engine {
                 self.events.push_back(Event::Avrcp { addr, event });
             } else if let Some(event) = self.sink.next_event().or_else(|| self.avrcp.next_source_event()) {
                 self.on_sink(now, event);
+            } else if let Some(output) = self.hid.next_output() {
+                match output {
+                    hid::Output::Event { addr, event } => self.events.push_back(Event::Hid { addr, event }),
+                    hid::Output::Idle { handle } => self.hid_idle(now, handle),
+                }
             } else if let Some(command) = self.inquiry.next_command() {
                 self.hci.send(command);
             } else if let Some(event) = self.inquiry.next_event() {
@@ -1024,7 +1098,7 @@ impl Engine {
                 self.a2dp.check(now, &mut self.core);
                 let below = self.core.l2cap.is_idle() && self.core.links.is_idle();
                 let streams = self.a2dp.is_idle() && self.avrcp.is_idle() && self.sink.is_idle();
-                if below && streams && self.app.is_idle() && self.hfp.is_idle() {
+                if below && streams && self.app.is_idle() && self.hfp.is_idle() && self.hid.is_idle() {
                     return;
                 }
             }
@@ -1212,6 +1286,7 @@ impl Engine {
                     }
                 }
                 self.a2dp.on_link_up(now, &mut self.core, handle, addr);
+                self.hid.on_link_up(now, &mut self.core, handle, addr);
                 if !reused {
                     self.replay_early(now, handle);
                 }
@@ -1219,6 +1294,7 @@ impl Engine {
             link::Output::PageFailed { addr, status } => {
                 self.events.push_back(Event::PageFailed { addr, status });
                 self.a2dp.on_page_failed(now, &mut self.core, addr, status);
+                self.hid.on_page_failed(now, &mut self.core, addr, status);
             }
             link::Output::Down { handle, addr, reason } => {
                 let completed = self.core.tx.completed(handle);
@@ -1228,12 +1304,14 @@ impl Engine {
                 self.hfp.on_link_down(handle);
                 self.core.tx.link_down(handle);
                 self.a2dp.on_link_down(now, &mut self.core, handle, reason);
+                self.hid.on_link_down(handle, reason);
                 self.core.l2cap.on_link_down(handle);
                 self.details.on_link_down(handle);
             }
             link::Output::Security { handle, result } => {
                 self.core.l2cap.on_security(now, handle, result.is_ok());
                 self.a2dp.on_security(now, &mut self.core, handle, result);
+                self.hid.on_security(now, &mut self.core, handle, result);
             }
             link::Output::Encrypted { handle, key_size, aes_ccm } => {
                 if let Some(addr) = self.core.links.addr(handle) {
@@ -1251,6 +1329,10 @@ impl Engine {
             link::Output::KeyCreated { addr, key, key_type } => {
                 self.events.push_back(Event::KeyCreated { addr, key, key_type });
             }
+            link::Output::Passkey { addr, passkey, legacy } => {
+                self.events.push_back(Event::Passkey { addr, passkey, legacy });
+            }
+            link::Output::DisplayEnded { addr } => self.events.push_back(Event::DisplayEnded { addr }),
         }
     }
 
@@ -1311,6 +1393,7 @@ impl Engine {
                     self.avrcp.on_channel(now, &mut self.core, event, source);
                 }
                 Client::Rfcomm => self.app.rfcomm.on_channel(now, &mut self.core.l2cap, event),
+                Client::Hid => self.hid.on_channel(now, &mut self.core, event),
                 Client::App => self.app.channels.on_channel(event),
             },
         }

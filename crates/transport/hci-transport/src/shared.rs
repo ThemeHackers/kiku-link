@@ -43,7 +43,7 @@ use capability::Capabilities;
 pub(crate) use presenter::windows::{IMPORTERS, attach_bus, client_owner, may_import, usbip_exe};
 use presenter::{Presenter, Session};
 pub use status::{
-    AudioDevices, SharedPeerLink, SharedRadioHook, SharedRadioState, SharedRadioStatus, Transit,
+    DeviceBook, HostDevices, SharedPeerLink, SharedRadioHook, SharedRadioState, SharedRadioStatus, Transit,
     VIRTUAL_CONTROLLER_USB_ID,
 };
 use trace::Trace;
@@ -223,6 +223,10 @@ impl Io for Wires {
         self.admit();
     }
 
+    fn windows_devices(&mut self, addresses: Vec<String>) {
+        self.to_radio(ToRadio::WindowsDevices(addresses));
+    }
+
     fn decided(&mut self, what: &'static str) {
         self.trace.decided(what);
     }
@@ -248,6 +252,7 @@ struct Core {
 /// The adapter's packets, before BTstack sees them (on the USB threads)
 struct Tap {
     core: Weak<Mutex<Core>>,
+    devices: Option<Arc<dyn DeviceBook>>,
 }
 
 impl UpstreamTap for Tap {
@@ -256,8 +261,13 @@ impl UpstreamTap for Tap {
         let mut h4 = Vec::with_capacity(packet.len() + 1);
         h4.push(packet_type);
         h4.extend_from_slice(packet);
+        // Asked outside the lock, which audio needs: it reads files
+        let ours = self.devices.as_ref().filter(|_| broker::asks_for_owner(&h4)).map(|d| d.host());
         let mut c = lock(&core);
         let Core { broker, wires, .. } = &mut *c;
+        if let Some(ours) = &ours {
+            broker.set_host_devices(ours);
+        }
         wires.trace.begin("controller", Some(&h4));
         if packet_type == 4 && packet.first() == Some(&0x3E) {
             broker.advertising(wires, &h4);
@@ -277,9 +287,11 @@ pub struct SharedRadio {
     adapter: String,
     /// The LE peripherals Windows may connect to, "XX:XX:XX:XX:XX:XX"
     peers: Vec<String>,
+    /// It may connect to any other one too ([`Self::with_all`])
+    all: bool,
     on_status: Option<SharedRadioHook>,
-    /// This host's audio devices ([`Self::with_audio_devices`])
-    audio_devices: Option<AudioDevices>,
+    /// Whose device an address is ([`Self::with_devices`])
+    devices: Option<Arc<dyn DeviceBook>>,
     /// MediaTek modules under their maker's VID ([`UsbSelector::mediatek`])
     mediatek: Vec<(u16, u16)>,
     /// How the adapter is reached ([`UsbSelector::link`])
@@ -302,8 +314,9 @@ impl SharedRadio {
         Self {
             adapter: adapter.into(),
             peers: peers.to_vec(),
+            all: false,
             on_status,
-            audio_devices: None,
+            devices: None,
             mediatek: Vec::new(),
             link: LinkMethod::WinUsb,
             // As the plain USB transport: no SCO over interface 1
@@ -326,7 +339,7 @@ impl SharedRadio {
     #[cfg(debug_assertions)]
     pub fn emulated(share: &EmulatedShare, on_status: Option<SharedRadioHook>) -> Self {
         let controller = share.controller.clone();
-        let mut radio = Self::new(&share.adapter, &share.peers, on_status);
+        let mut radio = Self::new(&share.adapter, &share.peers, on_status).with_all(share.all);
         radio.opener = Box::new(move |_| Box::new(crate::TcpH4::new(controller.clone())));
         if let Some(port) = share.port {
             radio.presenter = Some(Box::new(presenter::Emulator { port }));
@@ -342,9 +355,16 @@ impl SharedRadio {
         self
     }
 
-    /// The devices Windows may not connect to, asked for each time it tries
-    pub fn with_audio_devices(mut self, devices: Option<AudioDevices>) -> Self {
-        self.audio_devices = devices;
+    /// Which devices are this host's and which Windows', asked for each time
+    /// one of them connects
+    pub fn with_devices(mut self, devices: Option<Arc<dyn DeviceBook>>) -> Self {
+        self.devices = devices;
+        self
+    }
+
+    /// Windows sees all LE devices nearby, not only the listed ones
+    pub fn with_all(mut self, all: bool) -> Self {
+        self.all = all;
         self
     }
 
@@ -499,7 +519,12 @@ impl SharedRadio {
         };
         selector.mediatek = self.mediatek.clone();
         selector.link = self.link;
-        let broker = Broker::new(&self.peers, Box::new(Instant::now));
+        let mut broker = Broker::new(&self.peers, Box::new(Instant::now));
+        broker.share_all(self.all);
+        if let Some(devices) = &self.devices {
+            broker.set_windows_devices(&devices.windows());
+            broker.set_host_devices(&devices.host());
+        }
         let peers = broker.snapshot();
         status.update(|s| s.peers = peers);
         let trace = self.trace()?;
@@ -522,7 +547,9 @@ impl SharedRadio {
         let usb = loop {
             let mut usb = (self.opener)(selector.clone());
             // Outside the lock: packets may arrive at once
-            match usb.open(upstream.tapped(Arc::new(Tap { core: Arc::downgrade(&core) }))) {
+            match usb
+                .open(upstream.tapped(Arc::new(Tap { core: Arc::downgrade(&core), devices: self.devices.clone() })))
+            {
                 Ok(()) => break usb,
                 // Its loader closed it just now: an adapter that restarts
                 // with its new firmware leaves USB for a moment
@@ -556,7 +583,7 @@ impl SharedRadio {
     }
 
     fn run_radio_thread(&mut self, rx: Receiver<ToRadio>, core: &Arc<Mutex<Core>>, status: &Arc<StatusCell>) {
-        let (core, status, devices) = (Arc::downgrade(core), status.clone(), self.audio_devices.clone());
+        let (core, status, devices) = (Arc::downgrade(core), status.clone(), self.devices.clone());
         self.threads.push(thread::spawn(move || run_radio(rx, core, status, devices)));
     }
 
@@ -617,7 +644,7 @@ fn run_radio(
     rx: Receiver<ToRadio>,
     core: Weak<Mutex<Core>>,
     status: Arc<StatusCell>,
-    audio_devices: Option<AudioDevices>,
+    devices: Option<Arc<dyn DeviceBook>>,
 ) {
     let mut radio: Radio<std::net::TcpStream> = Radio::default();
     for m in rx {
@@ -656,11 +683,11 @@ fn run_radio(
                 Ok(Some(p)) => {
                     let Some(core) = core.upgrade() else { break };
                     // Asked outside the lock, which audio needs: it reads a file
-                    let devices = audio_devices.as_ref().filter(|_| broker::is_page(&p)).map(|f| f());
+                    let ours = devices.as_ref().filter(|_| broker::asks_for_owner(&p)).map(|d| d.host());
                     let answers = {
                         let mut c = lock(&core);
-                        if let Some(devices) = &devices {
-                            c.broker.set_audio_devices(devices);
+                        if let Some(ours) = &ours {
+                            c.broker.set_host_devices(ours);
                         }
                         let Core { broker, wires, guest, .. } = &mut *c;
                         wires.trace.begin("windows", Some(&p));
@@ -693,6 +720,12 @@ fn run_radio(
                     Some(report) => radio.deliver(&report),
                     None => Ok(()),
                 }
+            }
+            ToRadio::WindowsDevices(addresses) => {
+                if let Some(devices) = &devices {
+                    devices.save_windows(&addresses);
+                }
+                Ok(())
             }
             ToRadio::BdAddr(addr) => {
                 radio.vc.bd_addr = Some(addr);
@@ -788,6 +821,7 @@ mod tests {
             controller: String::new(),
             adapter: "1209:0001".into(),
             peers: vec!["00:A2:D0:00:00:20".into()],
+            all: false,
             port: Some(port),
             trace: None,
         };

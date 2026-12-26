@@ -17,6 +17,7 @@ use bt_proto::sdp::{Element, Pdu};
 
 use super::earbud::{self, Earbud};
 use super::headset::{self, Headset};
+use super::keyboard;
 use super::usb::ToPc;
 
 pub const HEADPHONES: [u8; 6] = [0, 0xA2, 0xD0, 0, 0, 2];
@@ -91,6 +92,10 @@ pub struct Behaviour {
     pub company: u16,
     /// The controller's ISO buffers; 0: 6 of them
     pub iso_packets: u8,
+    /// The headphones, and the earbud, are keyboards (keyboard.rs)
+    pub keyboard: bool,
+    /// ... and pair with this number typed on them
+    pub types_number: Option<u32>,
 }
 
 struct Channel {
@@ -114,6 +119,8 @@ pub struct World {
     pub media: usize,
     /// The first bytes of the last one
     pub last_media: Vec<u8>,
+    /// What came on a keyboard's interrupt channel
+    pub to_keyboard: Vec<Vec<u8>>,
     /// AVDTP commands received
     pub signals: Vec<u8>,
     /// Pages received, authentications asked for, HCI commands
@@ -352,6 +359,18 @@ impl World {
         self.event(0x06, &[status, HANDLE as u8, 0]);
     }
 
+    fn pairs(&mut self) {
+        if self.how.pairing_mode {
+            // Another one each time
+            let key = [self.authentications as u8; 16];
+            self.how.key = Some(key);
+            self.event(0x18, &[&wire()[..], &key, &[4]].concat());
+            self.authenticated(0);
+        } else {
+            self.authenticated(status::PAIRING_NOT_ALLOWED);
+        }
+    }
+
     fn link_up(&mut self) {
         self.link = true;
         self.channels.clear();
@@ -415,20 +434,19 @@ impl World {
             // IO Capability Request Reply: User Confirmation Request
             0x042B => {
                 self.complete(opcode, &[0]);
-                self.event(0x33, &[&wire()[..], &[1, 0, 0, 0]].concat());
+                match self.how.types_number {
+                    // The PC has a display: User Passkey Notification
+                    Some(number) if params[6] == 0 => {
+                        self.event(0x3B, &[&wire()[..], &number.to_le_bytes()].concat());
+                        self.pairs();
+                    }
+                    _ => self.event(0x33, &[&wire()[..], &[1, 0, 0, 0]].concat()),
+                }
             }
             // User Confirmation Request Reply
             0x042C => {
                 self.complete(opcode, &[0]);
-                if self.how.pairing_mode {
-                    // Another one each time
-                    let key = [self.authentications as u8; 16];
-                    self.how.key = Some(key);
-                    self.event(0x18, &[&wire()[..], &key, &[4]].concat());
-                    self.authenticated(0);
-                } else {
-                    self.authenticated(status::PAIRING_NOT_ALLOWED);
-                }
+                self.pairs();
             }
             // Set Connection Encryption
             0x0413 => {
@@ -522,6 +540,7 @@ impl World {
             Some(i) if self.channels[i].psm == AVCTP => self.on_avrcp(payload),
             // A maker's own service: sends back what it gets
             Some(i) if self.channels[i].psm == VENDOR => self.send(self.channels[i].pc, payload),
+            Some(i) if self.channels[i].psm == keyboard::INTERRUPT => self.to_keyboard.push(payload.to_vec()),
             Some(_) => {
                 self.media += 1;
                 self.last_media = payload[..payload.len().min(16)].to_vec();
@@ -605,6 +624,11 @@ impl World {
         self.signal(0x66, Signal::ConnectionRequest { psm, scid });
     }
 
+    /// Whether the PC took the channel
+    pub fn has_channel(&self, psm: u16) -> bool {
+        self.channels.iter().any(|c| c.psm == psm && c.pc != 0)
+    }
+
     pub(super) fn channel_to(&self, psm: u16) -> u16 {
         self.channels.iter().find(|c| c.psm == psm).expect("no such channel").pc
     }
@@ -612,7 +636,9 @@ impl World {
     /// Lists an audio sink, with nothing said of it, or the microphone
     fn on_sdp(&mut self, payload: &[u8]) {
         let (transaction, _) = Pdu::parse(payload).unwrap();
-        let record = Element::Sequence(vec![Element::U16(4), self.headset_protocols(payload)]);
+        let mut record = vec![Element::U16(4), self.headset_protocols(payload)];
+        record.extend(self.hid_record());
+        let record = Element::Sequence(record);
         let part = Element::Sequence(vec![record]).to_bytes();
         let answer = Pdu::ServiceSearchAttributeResponse { part, continuation: vec![] };
         self.send(self.channel_to(SDP), &answer.encode(transaction));

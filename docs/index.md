@@ -26,6 +26,8 @@ KikuLink streams Hi-Fi codecs like **LDAC@96 kHz**, **LHDC V5@192 kHz** and **ap
 [Get Started](setup){: .btn .btn-primary .fs-5 .mb-4 .mb-md-0 .mr-2 }
 [GitHub](https://github.com/ThemeHackers/kiku-link){: .btn .fs-5 .mb-4 .mb-md-0 }
 
+Using Linux or a Mac? Support for both is experimental, and neither has a release yet. See [Linux](setup#linux) or [macOS](setup#macos).
+
 ---
 
 ## Supported Codecs

@@ -20,6 +20,8 @@ nav_order: 2
 
 Inicie o **KikuLink** pelo menu Iniciar ou execute `kikulink.exe`.
 
+No Mac, algumas coisas funcionam de outra forma. Consulte [macOS](#macos).
+
 O modo de desenvolvedor adiciona mais telas (consulte [Opções avançadas e modo de desenvolvedor](advanced)).
 
 {: .note }
@@ -375,6 +377,24 @@ O **Assistente de configuração** abre na primeira inicialização, até você 
 ## Iniciar com o Windows {#autostart}
 
 Com **Configurações > Geral > Iniciar com o Windows** ativado, o KikuLink inicia quando você entra no Windows e abre a janela principal. Se **Iniciar na área de notificação** também estiver ativado, só o ícone da área de notificação aparece. As duas opções ficam desativadas até que a [primeira configuração](setup#first-run) as ative.
+
+## macOS (experimental) {#macos}
+
+O KikuLink para macOS ainda não foi testado com adaptadores Bluetooth nem fones de ouvido reais. Para começar, consulte [Instalação](setup#macos).
+
+O restante desta página descreve o KikuLink no Windows. No Mac, há estas diferenças:
+
+- **Barra de menus:** O KikuLink tem um ícone na barra de menus em vez do ícone e da janela da área de notificação. O menu mostra o status da conexão, **Abrir KikuLink** e **Sair do KikuLink**.
+- **Ao fechar a janela:** O áudio continua e o KikuLink permanece no Dock. Clique no ícone do Dock para abrir a janela novamente. Para encerrar o KikuLink, escolha **Sair do KikuLink** ou pressione Cmd+Q.
+- **Ajustes:** Você também pode escolher **KikuLink > Ajustes…** na barra de menus ou pressionar Cmd+, (vírgula).
+- **Fonte de saída:** Escolha **Padrão do sistema**, um dispositivo de som ou um dispositivo virtual. O KikuLink não consegue enviar o som de um único aplicativo nem o de um dispositivo de saída que também tenha microfone, como um headset USB.
+- **Volume:** **Sincronização de volume do Windows** aparece como **Sincronização de volume do sistema**.
+- **Microfone do headset:** **Automático** ainda não ativa o microfone de fones Bluetooth clássicos.
+- **Canais Wi-Fi:** **Automático** ainda não consegue detectar o canal Wi-Fi do Mac. Para evitar um canal, escolha **Manual** e digite o canal.
+- **Atualizações:** No macOS, o KikuLink não consegue se atualizar sozinho. Substitua o aplicativo pela nova versão.
+- **Pasta de configurações:** O KikuLink guarda suas configurações em `~/Library/Application Support/KikuLink`.
+- **Drivers:** O macOS não precisa de driver. Por isso, o KikuLink não mostra os botões de driver nem consegue importar pareamentos do Windows.
+- **Ainda não disponível:** Início automático ao fazer login, atalhos de teclado, notificações e os botões de reproduzir/pausar e de troca de faixa dos fones de ouvido.
 
 ## Pasta de configurações {#settings-folder}
 

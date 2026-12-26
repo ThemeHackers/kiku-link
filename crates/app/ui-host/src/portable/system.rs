@@ -53,18 +53,6 @@ fn run(command: &mut Command) -> io::Result<()> {
     if status.success() { Ok(()) } else { Err(io::Error::other(format!("{OPENER}: {status}"))) }
 }
 
-const NO_FILE_DIALOG: &str = "Browsing for files is not available on this system yet.";
-
-/// No file dialog here yet
-pub(crate) fn save_file(_owner: isize, _name: &str, _extension: &str) -> Result<Option<PathBuf>, String> {
-    Err(NO_FILE_DIALOG.into())
-}
-
-/// No file dialog here yet
-pub(crate) fn open_file(_owner: isize, _extension: &str) -> Result<Option<PathBuf>, String> {
-    Err(NO_FILE_DIALOG.into())
-}
-
 /// Not read here: the window keeps its own accent colour
 pub(crate) fn accent_colors() -> Option<Accent> {
     None

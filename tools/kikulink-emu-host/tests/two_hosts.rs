@@ -7,8 +7,8 @@ use kikulink_emu_host::gatt_server::{Characteristic, Service, property};
 use kikulink_emu_host::keys::KeyStore;
 use kikulink_emu_host::sdp::{self, Element, Record, attribute, uuid};
 use kikulink_emu_host::{
-    Address, Advertising, Config, Event, Failure, Host, Identity, IoCapability, OwnAddress, PairingRules, Reply,
-    Ticket, data,
+    Address, Advertising, Config, Event, Failure, Host, Identity, IoCapability, IsoDirection, KeyRefusal,
+    LeChannelLimits, LeKeys, OwnAddress, PairingRules, Reply, Ticket, Uuid, data,
 };
 
 const A: [u8; 6] = [0x00, 0xA2, 0xD0, 0, 0, 0x01];
@@ -32,7 +32,7 @@ impl Two {
         let mut link = Link::new();
         let ids = [A, B].map(|address| {
             // Small buffers: every longer frame is cut and put together
-            let le = LeConfig { buffers: Some((27, 3)), ..LeConfig::default() };
+            let le = LeConfig { buffers: Some((27, 3)), iso_buffers: Some((960, 24)), ..LeConfig::default() };
             let config = ControllerConfig {
                 secure_connections: true,
                 le: Some(le),
@@ -326,6 +326,96 @@ fn le_pairing_and_the_way_back_with_another_address() {
     assert!(!two.has(1, |e| matches!(e, Event::Paired(_))));
 }
 
+/// Whom the first host sees advertise in a second
+fn seen(two: &mut Two, legacy: bool) -> Vec<Address> {
+    two.events[0].clear();
+    two.ask(0, |h| h.set_scanning(true, legacy)).unwrap();
+    two.sleep(1);
+    two.ask(0, |h| h.set_scanning(false, legacy)).unwrap();
+    let address = |e: &Event| if let Event::Advertisement { address, .. } = e { Some(*address) } else { None };
+    let mut seen: Vec<Address> = two.events[0].iter().filter_map(address).collect();
+    seen.dedup();
+    seen
+}
+
+#[test]
+fn the_controller_recognizes_paired_devices_if_told_to() {
+    // Through the accept list with the commands of Bluetooth 4, else with
+    // those of Bluetooth 5: a controller refuses a mix
+    for accept_list in [true, false] {
+        let mut two = Two::new([JUST_WORKS; 2]);
+        assert_eq!(two.ask(0, |h| h.set_resolving(true)), Ok(Reply::Bytes(vec![0])));
+        let private = kikulink_emu_host::private_address(&[2; 16]);
+        let advertising = Advertising { own: OwnAddress::Chosen(private), data: Vec::new(), scan_response: Vec::new() };
+        assert_eq!(two.hosts[1].start_advertising(&advertising), private);
+        let ticket = two.hosts[0].connect_le(private, accept_list);
+        two.sleep(2);
+        let Some(Ok(Reply::Link(link))) = two.hosts[0].result(ticket) else { panic!("no LE link") };
+        assert_eq!(two.ask(0, |h| h.pair_le(link)), Ok(Reply::Done));
+        two.ask(0, |h| h.close_link(link)).unwrap();
+
+        two.hosts[1].start_advertising(&advertising);
+        two.run();
+        assert_eq!(seen(&mut two, accept_list), [Address::public(B)], "by the key that pairing left");
+        let ticket = two.hosts[0].connect_le(Address::public(B), accept_list);
+        two.sleep(2);
+        let Some(Ok(Reply::Link(link))) = two.hosts[0].result(ticket) else { panic!("no LE link again") };
+        assert_eq!(two.hosts[0].identity_of(link), Some(Address::public(B)));
+        assert_eq!(two.ask(0, |h| h.encrypt(link)), Ok(Reply::Done));
+        two.ask(0, |h| h.close_link(link)).unwrap();
+
+        two.hosts[1].start_advertising(&advertising);
+        two.run();
+        assert_eq!(two.ask(0, |h| h.set_resolving(false)), Ok(Reply::Bytes(vec![0])));
+        assert_eq!(seen(&mut two, accept_list), [private]);
+        two.assert_no_problems();
+    }
+}
+
+#[test]
+fn many_devices_can_advertise_in_turn() {
+    let mut two = Two::new([JUST_WORKS; 2]);
+    let crowd = [1, 2, 3].map(|n| Address::random([0xC1, 0, 0, 0, 0, n]));
+    let own = OwnAddress::Chosen(crowd[0]);
+    two.hosts[1].start_advertising(&Advertising { own, data: Vec::new(), scan_response: Vec::new() });
+    two.hosts[1].stop_advertising();
+    two.ask(0, |h| h.set_scanning(true, false)).unwrap();
+    two.events[0].clear();
+    for address in crowd {
+        assert_eq!(two.ask(1, |h| h.advertise_once(address)), Ok(Reply::Bytes(vec![0])));
+    }
+    two.sleep(1);
+    let mut heard: Vec<Address> = two.events[0]
+        .iter()
+        .filter_map(|e| if let Event::Advertisement { address, .. } = e { Some(*address) } else { None })
+        .collect();
+    // A scan response is an event of its own
+    heard.dedup();
+    assert_eq!(heard, crowd);
+    two.assert_no_problems();
+}
+
+#[test]
+fn being_found_and_being_connected_to_are_two_things() {
+    let mut two = Two::new([JUST_WORKS; 2]);
+    two.hosts[1].set_inquiry_response(&[0x1105]);
+    two.hosts[1].set_scan(false, true);
+    two.hosts[0].inquire(4);
+    two.sleep(8);
+    let services = two.events[0].iter().find_map(|e| match e {
+        Event::InquiryResult { data, .. } => Some((data::name(data), data::services(data))),
+        _ => None,
+    });
+    assert_eq!(services, Some((Some("Host 1".into()), vec![0x1105])));
+    assert_eq!(two.ask(0, |h| h.connect(Address::public(B))), Err(Failure::Status(4)));
+    two.events[0].clear();
+    two.hosts[1].set_scan(true, false);
+    two.hosts[0].inquire(4);
+    two.sleep(8);
+    assert!(!two.has(0, |e| matches!(e, Event::InquiryResult { .. })));
+    assert!(two.ask(0, |h| h.connect(Address::public(B))).is_ok());
+}
+
 /// The number one side shows, typed on the other
 fn pair_with_passkey(typed: impl Fn(u32) -> Option<u32>, central_types: bool) -> Result<Reply, Failure> {
     let (shows, types) = (rules(IoCapability::DisplayYesNo, true), rules(IoCapability::KeyboardOnly, true));
@@ -439,5 +529,251 @@ fn a_refused_connect_can_be_tried_again() {
         let ticket = host.connect(Address::public(B));
         assert_eq!(answer(&mut host), 1);
         assert_eq!(host.result(ticket), Some(Err(Failure::Status(UNACCEPTABLE_ADDRESS))));
+    }
+}
+
+/// A paired BR/EDR link; `rule`: what the second host does about LE keys
+fn encrypted_link(rule: LeKeys) -> (Two, u16) {
+    let mut two = Two::new([JUST_WORKS; 2]);
+    two.hosts[1].set_le_keys(rule);
+    let link = two.connect();
+    two.ask(0, |h| h.authenticate(link)).unwrap();
+    two.ask(0, |h| h.encrypt(link)).unwrap();
+    (two, link)
+}
+
+#[test]
+fn le_keys_are_made_from_the_link_key() {
+    let (mut two, link) = encrypted_link(LeKeys::Made);
+    two.hosts[0].ask_le_keys(link);
+    two.run();
+    for host in 0..2 {
+        assert!(two.has(host, |e| matches!(e, Event::LeKeysMade { .. })));
+    }
+    let keys = two.hosts[0].keys_of(Address::public(B)).unwrap();
+    let others = two.hosts[1].keys_of(Address::public(A)).unwrap();
+    assert!(keys.long_term_key.is_some() && keys.long_term_key == others.long_term_key);
+    assert_eq!((keys.identity_key, others.identity_key), (Some([2; 16]), Some([1; 16])));
+    // They are good for a link over LE
+    let (le_link, _) = two.connect_le(OwnAddress::Public);
+    assert_eq!(two.ask(0, |h| h.encrypt(le_link)), Ok(Reply::Done));
+    two.assert_no_problems();
+}
+
+#[test]
+fn le_keys_are_not_always_given() {
+    let (mut two, link) = encrypted_link(LeKeys::Refused);
+    two.hosts[0].ask_le_keys(link);
+    two.run();
+    assert!(two.has(0, |e| matches!(e, Event::LeKeysFailed { reason: 5, .. })));
+    for (rule, asked) in [(LeKeys::Ignored, true), (LeKeys::NotListed, false)] {
+        let (mut two, link) = encrypted_link(rule);
+        two.hosts[0].ask_le_keys(link);
+        two.sleep(5);
+        assert_eq!(two.has(1, |e| matches!(e, Event::LeKeysAsked(_))), asked);
+        assert!(!two.has(0, |e| matches!(e, Event::LeKeysMade { .. } | Event::LeKeysFailed { .. })));
+    }
+    // Without encryption there is no key to make them from
+    let mut two = Two::new([JUST_WORKS; 2]);
+    two.hosts[1].set_le_keys(LeKeys::Made);
+    let link = two.connect();
+    two.hosts[0].ask_le_keys(link);
+    two.run();
+    assert!(two.has(0, |e| matches!(e, Event::LeKeysFailed { reason: 0x0E, .. })));
+}
+
+const SMALL: LeChannelLimits = LeChannelLimits { mtu: 100, mps: 30, credits: 4 };
+
+#[test]
+fn le_channels_carry_more_than_their_credits() {
+    let mut two = Two::new([JUST_WORKS; 2]);
+    let (link, _) = two.connect_le(OwnAddress::Public);
+    let refused = two.ask(0, |h| h.open_le_channel(link, 0x81, SMALL));
+    assert_eq!(refused, Err(Failure::ChannelRefused(2)));
+    two.hosts[1].listen_le(0x80, SMALL);
+    let Ok(Reply::Channel(ours)) = two.ask(0, |h| h.open_le_channel(link, 0x80, SMALL)) else { panic!("no channel") };
+    let opened = |e: &Event| matches!(e, Event::ChannelOpened { psm: 0x80, .. });
+    let Some(Event::ChannelOpened { channel: theirs, .. }) = two.events[1].iter().find(|e| opened(e)).cloned() else {
+        panic!("not told")
+    };
+    assert_eq!(two.hosts[0].channel_mtu(ours), 100);
+    // Each takes four packets, which are all the credits
+    let sdus: Vec<Vec<u8>> = (0..20).map(|i| vec![i; 100]).collect();
+    for sdu in &sdus {
+        two.hosts[0].send(ours, sdu);
+        two.hosts[1].send(theirs, &sdu[..1]);
+    }
+    two.run();
+    let got = |host: usize| -> Vec<Vec<u8>> {
+        let data = |e: &Event| if let Event::ChannelData { data, .. } = e { Some(data.clone()) } else { None };
+        two.events[host].iter().filter_map(data).collect()
+    };
+    assert_eq!(got(1), sdus);
+    assert_eq!(got(0), sdus.iter().map(|s| s[..1].to_vec()).collect::<Vec<_>>());
+    assert_eq!(two.ask(0, |h| h.close_channel(ours)), Ok(Reply::Done));
+    assert!(two.has(1, |e| *e == Event::ChannelClosed { channel: theirs }));
+    assert!(!two.hosts[1].is_open(theirs));
+    two.assert_no_problems();
+}
+
+#[test]
+fn an_sdu_that_is_too_long_ends_the_channel() {
+    let mut two = Two::new([JUST_WORKS; 2]);
+    let (link, _) = two.connect_le(OwnAddress::Public);
+    two.hosts[1].listen_le(0x80, SMALL);
+    let Ok(Reply::Channel(ours)) = two.ask(0, |h| h.open_le_channel(link, 0x80, SMALL)) else { panic!("no channel") };
+    two.hosts[0].send(ours, &[0; 101]);
+    two.run();
+    assert!(two.has(0, |e| *e == Event::ChannelClosed { channel: ours }));
+    assert!(!two.has(1, |e| matches!(e, Event::ChannelData { .. })));
+}
+
+/// Pairs over LE; the link keys both sides keep, and the one told
+fn link_keys_over_le(rules: [Option<bool>; 2]) -> [Option<[u8; 16]>; 3] {
+    let mut two = Two::new([JUST_WORKS; 2]);
+    for (host, rule) in two.hosts.iter_mut().zip(rules) {
+        host.set_link_keys_over_le(rule.is_some(), rule == Some(true));
+    }
+    let (link, _) = two.connect_le(OwnAddress::Public);
+    assert_eq!(two.ask(0, |h| h.pair_le(link)), Ok(Reply::Done));
+    let kept = |host: usize, of| two.hosts[host].keys_of(Address::public(of)).and_then(|k| k.link_key);
+    let told =
+        two.events[1].iter().find_map(|e| if let Event::LinkKeyMade { key, .. } = e { Some(*key) } else { None });
+    [kept(0, B), kept(1, A), told]
+}
+
+#[test]
+fn pairing_over_le_leaves_a_link_key_if_both_sides_agree() {
+    for both in [[Some(true), Some(true)], [Some(false), Some(true)]] {
+        let [ours, theirs, told] = link_keys_over_le(both);
+        assert!(ours.is_some());
+        assert_eq!((ours, ours), (theirs, told));
+    }
+    assert_eq!(link_keys_over_le([Some(true), None]), [None; 3]);
+}
+
+#[test]
+fn a_link_key_made_over_le_is_good_for_classic() {
+    let mut two = Two::new([JUST_WORKS; 2]);
+    two.hosts.iter_mut().for_each(|h| h.set_link_keys_over_le(true, true));
+    let (link, _) = two.connect_le(OwnAddress::Public);
+    assert_eq!(two.ask(0, |h| h.pair_le(link)), Ok(Reply::Done));
+    two.events = Default::default();
+    let link = two.connect();
+    assert_eq!(two.ask(0, |h| h.authenticate(link)), Ok(Reply::Done));
+    assert_eq!(two.ask(0, |h| h.encrypt(link)), Ok(Reply::Done));
+    assert!(!two.has(0, |e| matches!(e, Event::Paired(_))), "paired again");
+    // Another key on one side
+    two.ask(0, |h| h.close_link(link)).unwrap();
+    two.hosts[1].set_link_key(Address::public(A), Some([1; 16]));
+    let link = two.connect();
+    assert_eq!(two.ask(0, |h| h.authenticate(link)), Err(Failure::Status(5)));
+}
+
+#[test]
+fn services_with_long_uuids_are_served() {
+    const LONG: u128 = 0x6333651E_C481_4A3E_9169_7C902AAD37BB;
+    let mut two = Two::new([JUST_WORKS; 2]);
+    let value = |uuid: Uuid| Characteristic {
+        uuid,
+        properties: property::READ | property::NOTIFY,
+        protected: false,
+        value: vec![1],
+        descriptors: Vec::new(),
+    };
+    let characteristics = vec![value(LONG.into()), value(0x2A19_u16.into())];
+    let handles = two.hosts[1].add_long_service(Service { uuid: 0xFDF0_u16.into(), characteristics });
+    assert_eq!(handles, [3, 6]);
+    let (link, _) = two.connect_le(OwnAddress::Public);
+    let mut ask = |request: &[u8]| {
+        let Ok(Reply::Bytes(answer)) = two.ask(0, |h| h.att_request(link, request)) else { panic!("no answer") };
+        answer
+    };
+    // Characteristics: the first one's declaration is longer, so each has an
+    // answer of its own
+    ask(&[2, 200, 0]);
+    let first = ask(&[8, 1, 0, 0xFF, 0xFF, 0x03, 0x28]);
+    assert_eq!(first, [&[9, 21, 2, 0, 0x12, 3, 0][..], &LONG.to_le_bytes()].concat());
+    assert_eq!(ask(&[8, 3, 0, 0xFF, 0xFF, 0x03, 0x28]), [9, 7, 5, 0, 0x12, 6, 0, 0x19, 0x2A]);
+    // Handles and UUIDs, those of one length at a time
+    assert_eq!(ask(&[4, 3, 0, 0xFF, 0xFF]), [&[5, 2, 3, 0][..], &LONG.to_le_bytes()].concat());
+    assert_eq!(ask(&[4, 4, 0, 5, 0]), [5, 1, 4, 0, 0x02, 0x29, 5, 0, 0x03, 0x28]);
+    // A new value is told once it is asked for
+    two.hosts[1].set_value(6, &[2]);
+    two.ask(0, |h| h.att_request(link, &[0x12, 7, 0, 1, 0])).unwrap();
+    two.hosts[1].set_value(6, &[3]);
+    two.run();
+    let told: Vec<&Event> = two.events[0].iter().filter(|e| matches!(e, Event::Notified { .. })).collect();
+    assert!(matches!(told[..], [Event::Notified { handle: 6, value, .. }] if *value == [3]), "{told:?}");
+    assert_eq!(two.ask(0, |h| h.att_request(link, &[0x0A, 6, 0])), Ok(Reply::Bytes(vec![0x0B, 3])));
+}
+
+#[test]
+fn le_parameters_are_known() {
+    let mut two = Two::new([JUST_WORKS; 2]);
+    let (link, _) = two.connect_le(OwnAddress::Public);
+    let other = two.other_link();
+    let known = two.hosts[1].le_parameters(other).unwrap();
+    assert_eq!((known.interval, known.latency, known.timeout), (6, 0, 300));
+    let update = [&[0x13, 0x20, 14][..], &link.to_le_bytes(), &[16, 0, 16, 0, 10, 0, 100, 0, 0, 0, 0, 0]].concat();
+    two.ask(0, |h| h.raw_command(&update)).unwrap();
+    two.sleep(2);
+    for (host, link) in [(0, link), (1, other)] {
+        let known = two.hosts[host].le_parameters(link).unwrap();
+        assert_eq!((known.interval, known.latency, known.timeout), (16, 10, 100));
+    }
+}
+
+#[test]
+fn a_stream_is_asked_for_and_carries_data() {
+    let mut two = Two::new([JUST_WORKS; 2]);
+    two.hosts.iter_mut().for_each(Host::take_streams);
+    let (link, _) = two.connect_le(OwnAddress::Public);
+    let mut command = |opcode: u16, parameters: &[u8]| {
+        let command = [&opcode.to_le_bytes()[..], &[parameters.len() as u8], parameters].concat();
+        let Ok(Reply::Bytes(answer)) = two.ask(0, |h| h.raw_command(&command)) else { panic!("no answer") };
+        answer
+    };
+    // Group 1 with stream 2: 100 bytes every 10 ms to the peripheral
+    let interval = [0x10, 0x27, 0];
+    let group = [&[1][..], &interval, &interval, &[0, 0, 0, 20, 0, 20, 0, 1], &[2, 100, 0, 0, 0, 2, 2, 5, 0]].concat();
+    let answer = command(0x2062, &group);
+    let stream = u16::from_le_bytes([answer[8], answer[9]]);
+    let pair = [stream.to_le_bytes(), link.to_le_bytes()].concat();
+    command(0x2064, &[&[1], pair.as_slice()].concat());
+    let asked = |e: &Event| match *e {
+        Event::IsoAsked { stream, group: 1, id: 2, .. } => Some(stream),
+        _ => None,
+    };
+    let theirs = two.events[1].iter().find_map(asked).expect("the peripheral is asked");
+    two.hosts[1].accept_stream(theirs);
+    two.sleep(1);
+    assert!(two.has(0, |e| *e == Event::IsoUp { stream }) && two.has(1, |e| *e == Event::IsoUp { stream: theirs }));
+    two.hosts[0].open_data_path(stream, IsoDirection::Send);
+    two.hosts[1].open_data_path(theirs, IsoDirection::Receive);
+    two.run();
+    two.hosts[0].send_iso(stream, 0, &[7; 100]);
+    two.sleep(1);
+    let data = Event::IsoData { stream: theirs, sequence: 0, data: vec![7; 100] };
+    assert!(two.has(1, |e| *e == data), "{:?}", two.events[1]);
+    // It ends with its link
+    two.ask(0, |h| h.disconnect(link, 0x13)).unwrap();
+    assert!(two.has(1, |e| matches!(e, Event::IsoDown { stream, .. } if *stream == theirs)));
+}
+
+#[test]
+fn a_key_can_be_refused_once() {
+    let mut two = Two::new([JUST_WORKS; 2]);
+    let (link, _) = two.connect_le(OwnAddress::Public);
+    assert_eq!(two.ask(0, |h| h.pair_le(link)), Ok(Reply::Done));
+    two.ask(0, |h| h.disconnect(link, 0x13)).unwrap();
+    for (how, why) in [(KeyRefusal::NoKey, Failure::Status(6)), (KeyRefusal::EndsLink, Failure::LinkDown)] {
+        let (link, _) = two.connect_le(OwnAddress::Public);
+        two.hosts[1].refuse_next_key(how);
+        assert_eq!(two.ask(0, |h| h.encrypt(link)), Err(why), "{how:?}");
+        if how == KeyRefusal::NoKey {
+            assert_eq!(two.ask(0, |h| h.encrypt(link)), Ok(Reply::Done));
+            two.ask(0, |h| h.disconnect(link, 0x13)).unwrap();
+        }
     }
 }

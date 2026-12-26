@@ -17,7 +17,7 @@ use ui_model::view::charts::Status;
 use ui_model::view::shared_radio::{
     BannerTone, HISTORY_MS, SHARING_GAP_MS, SharedRadioBanner, interval_text, latency_text, link_for, link_state_text,
     peer_label, rssi_text, seen_text, shared_radio_banner, timeout_text, traffic_text, transit_axis,
-    transit_chart_shown, transit_text,
+    transit_chart_shown, transit_text, unlisted_links,
 };
 
 use super::shared::{DiagShared, group, groups, heading, row, rows, shared};
@@ -98,6 +98,8 @@ impl Render for SharingPanel {
 
         let mut cards: Vec<Div> =
             settings.shared_radio_peers.iter().map(|p| peer_card(settings, status, &p.address, cx)).collect();
+        let unlisted = unlisted_links(&settings.shared_radio_peers, status);
+        cards.extend(unlisted.into_iter().map(|l| peer_card(settings, status, &l.address, cx)));
         cards.push(
             group(cx)
                 .child(heading(t("ui.diag.sh_transit")))

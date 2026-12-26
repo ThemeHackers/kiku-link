@@ -29,7 +29,7 @@ nav_order: 4
 ## Quick Build
 
 ```bash
-git clone --recursive https://github.com/ThemeHackers/kiku-link.git
+git clone --recursive https://github.com/SeiyaFunaokaJP/BlueCaster.git
 cd KikuLink
 pwsh ./build.ps1
 ```
@@ -127,7 +127,7 @@ KikuLink/
 │   ├── profiles/           le-audio, auracast, voice-link, lan-audio, hid-types, hid-input, input-helper, link-api, vendor-control
 │   ├── stack/              bt-api, bt-config, bt-store, bt-host, btstack-sys, bt-stack-host, bt-stack, bt-engine, bt-proto
 │   ├── transport/          bt-hci, bt-chips, hci-transport, driver-proto, driver-logic, driver-info, hci-open-proto, hci-socket-sys
-│   ├── platform/           win-sys, mac-sys, os-api, os-host, ipc, service-trust, session-host, extern-version
+│   ├── platform/           win-sys, mac-sys, linux-sys, os-api, os-host, ipc, service-trust, session-host, extern-version
 │   ├── app/                core (kikulink-core), ui-model and ui-host (the window's logic)
 │   └── vendored/           nusb, gpui-pre-windows, accesskit-windows (patched third-party crates)
 ├── Cargo.toml              Cargo workspace
@@ -163,15 +163,12 @@ KikuLink/
 ## Tests
 
 ```bash
-pwsh tools/check_identity.ps1
 cargo fmt --all --check
 cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 python tools/check_lang.py
 python tools/check_layers.py
 ```
-
-`tools/check_identity.ps1` fails if an upstream merge brought KikuLink names back into the installer, the settings folder, the service or the window identifier, or anywhere in the app's Rust sources, TypeScript bindings, doc comments or the `app/lang` translations (the legacy WebView2 identifier, the copyright line and the link to the original project are the only exceptions). It also checks that the own-driver contract (`driver-proto`, the `drivers/kikulink-usb` package, its service `KikuLinkUsb` and INF `kikulinkusb.inf`) keeps the KikuLink names, and enforces the unchanged 3.0.x AppId.
 
 `cargo test --workspace` also tests the window. `ui-model` holds the screens' rules, the translations and the formatting, and needs no window to run.
 
@@ -194,8 +191,8 @@ pwsh installer/build-release.ps1 -Arch x64
 The script writes these files to `target/dist`:
 
 - The installer (`KikuLink-<version>-win64-setup.exe`)
-- The portable archive (`.7z`)
-- The symbols archive (`.7z`, `.pdb` files kept locally for crash dumps)
+- The portable zip
+- The symbols zip (`.pdb` files, for crash dumps)
 - The updater manifest
 
 **Requires** Inno Setup 7.1.0 (`winget install JRSoftware.InnoSetup.7 --version 7.1.0`).
@@ -317,4 +314,4 @@ Cargo fetches the Rust crates. Their versions are pinned in `Cargo.lock`, and `c
 {: .warning }
 Because BTstack is linked in, any KikuLink you build may only be used and redistributed for personal, non-commercial purposes, even though the KikuLink source code itself is dual-licensed under Apache-2.0 or MIT.
 
-See [THIRD_PARTY_LICENSES.md](https://github.com/ThemeHackers/kiku-link/blob/main/THIRD_PARTY_LICENSES.md) for full license details.
+See [THIRD_PARTY_LICENSES.md](https://github.com/SeiyaFunaokaJP/BlueCaster/blob/main/THIRD_PARTY_LICENSES.md) for full license details.

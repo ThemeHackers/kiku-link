@@ -20,6 +20,8 @@ nav_order: 2
 
 Lancez **KikuLink** depuis le menu Démarrer, ou exécutez `kikulink.exe`.
 
+Sur un Mac, certaines choses fonctionnent différemment. Voir [macOS](#macos).
+
 Le mode développeur ajoute d'autres écrans (voir [Options avancées et mode développeur](advanced)).
 
 {: .note }
@@ -375,6 +377,24 @@ L'**Assistant de configuration** s'ouvre au premier démarrage, jusqu'à ce que 
 ## Démarrer avec Windows {#autostart}
 
 Avec **Paramètres > Général > Démarrer avec Windows** activé, KikuLink démarre à l'ouverture de votre session et ouvre la fenêtre principale. Si **Démarrer dans la zone de notification** est aussi activé, seule l'icône de la zone de notification apparaît. Ces deux options sont désactivées jusqu'à ce que la [première configuration](setup#first-run) les active.
+
+## macOS (expérimental) {#macos}
+
+KikuLink pour macOS n'a pas encore été testé avec de vrais adaptateurs Bluetooth ni de vrais casques. Pour commencer, consultez [Installation](setup#macos).
+
+Le reste de cette page décrit KikuLink sous Windows. Sur un Mac, voici ce qui change :
+
+- **Barre des menus :** KikuLink a une icône dans la barre des menus au lieu de l'icône de zone de notification et du volet. Le menu affiche l'état de la connexion, **Ouvrir KikuLink** et **Quitter KikuLink**.
+- **Fermeture de la fenêtre :** Le son continue et KikuLink reste dans le Dock. Cliquez sur l'icône du Dock pour rouvrir la fenêtre. Pour arrêter KikuLink, choisissez **Quitter KikuLink** ou appuyez sur Cmd+Q.
+- **Réglages :** Vous pouvez aussi choisir **KikuLink > Réglages…** dans la barre des menus ou appuyer sur Cmd+, (virgule).
+- **Source de sortie :** Choisissez **Sortie par défaut du système**, une sortie audio ou un périphérique virtuel. KikuLink ne peut pas envoyer le son d'une seule application, ni celui d'un périphérique de sortie qui possède aussi un micro, comme un micro-casque USB.
+- **Volume :** **Synchro du volume Windows** s'appelle **Synchro du volume système**.
+- **Micro du casque :** **Auto** n'active pas encore le micro des casques Bluetooth classiques.
+- **Canaux Wi-Fi :** **Auto** ne peut pas encore détecter le canal Wi-Fi de votre Mac. Pour éviter un canal, choisissez **Manuel** et saisissez le canal.
+- **Mises à jour :** KikuLink ne peut pas se mettre à jour lui-même sous macOS. Remplacez l'application par la nouvelle version.
+- **Dossier des paramètres :** KikuLink conserve ses paramètres dans `~/Library/Application Support/KikuLink`.
+- **Pilotes :** macOS n'a besoin d'aucun pilote. KikuLink n'affiche donc pas les boutons de pilote et ne peut pas importer les associations de Windows.
+- **Pas encore disponible :** Le démarrage automatique à l'ouverture de session, les raccourcis clavier, les notifications, ainsi que les boutons lecture/pause et de changement de piste du casque.
 
 ## Dossier des paramètres {#settings-folder}
 

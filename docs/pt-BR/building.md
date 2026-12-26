@@ -30,7 +30,7 @@ nav_order: 3
 ## Compilação rápida {#quick-build}
 
 ```bash
-git clone --recursive https://github.com/ThemeHackers/kiku-link.git
+git clone --recursive https://github.com/SeiyaFunaokaJP/BlueCaster.git
 cd KikuLink
 pwsh ./build.ps1
 ```
@@ -128,7 +128,7 @@ KikuLink/
 │   ├── profiles/           le-audio, auracast, voice-link, lan-audio, hid-types, hid-input, input-helper, link-api, vendor-control
 │   ├── stack/              bt-api, bt-config, bt-store, bt-host, btstack-sys, bt-stack-host, bt-stack, bt-engine, bt-proto
 │   ├── transport/          bt-hci, bt-chips, hci-transport, driver-proto, driver-logic, driver-info, hci-open-proto, hci-socket-sys
-│   ├── platform/           win-sys, mac-sys, os-api, os-host, ipc, service-trust, session-host, extern-version
+│   ├── platform/           win-sys, mac-sys, linux-sys, os-api, os-host, ipc, service-trust, session-host, extern-version
 │   ├── app/                core (kikulink-core), ui-model e ui-host (a lógica da janela)
 │   └── vendored/           nusb, gpui-pre-windows, accesskit-windows (crates de terceiros com alterações)
 ├── Cargo.toml              Workspace do Cargo
@@ -179,9 +179,9 @@ Inicie o `kikulink.exe` com estas variáveis de ambiente:
 
 | Variável | Efeito |
 |:---------|:-------|
-| `KikuLink_UI_DEMO` | Caminho de um arquivo JSON com um instantâneo do estado do núcleo. O `app/src/ui/src/demo.rs` descreve o formato do arquivo |
-| `KikuLink_UI_ROUTE` | Abre uma única tela |
-| `KikuLink_UI_SIZE` | Define o tamanho da janela |
+| `KIKULINK_UI_DEMO` | Caminho de um arquivo JSON com um instantâneo do estado do núcleo. O `app/src/ui/src/demo.rs` descreve o formato do arquivo |
+| `KIKULINK_UI_ROUTE` | Abre uma única tela |
+| `KIKULINK_UI_SIZE` | Define o tamanho da janela |
 
 ## Pacotes de lançamento {#release-packages}
 
@@ -192,8 +192,8 @@ pwsh installer/build-release.ps1 -Arch x64
 O script grava estes arquivos em `target/dist`:
 
 - O instalador (`KikuLink-<version>-win64-setup.exe`)
-- O arquivo .7z portátil
-- O arquivo .7z de símbolos (arquivos `.pdb`, para analisar despejos de memória)
+- O zip portátil
+- O zip de símbolos (arquivos `.pdb`, para analisar despejos de memória)
 - O manifesto do atualizador
 
 **Requer** o Inno Setup 7.1.0 (`winget install JRSoftware.InnoSetup.7 --version 7.1.0`).
@@ -236,7 +236,7 @@ flowchart LR
    - `--test-tone`: 1 kHz à esquerda / 1.5 kHz à direita em vez do áudio do sistema
    - `--duration`
    - `--hci-capture`
-   - A variável de ambiente `KikuLink_CONFIG_DIR` faz o KikuLink usar uma pasta de configurações separada. Assim, o pareamento com o receptor virtual nunca altera as suas chaves de conexão reais.
+   - A variável de ambiente `KIKULINK_CONFIG_DIR` faz o KikuLink usar uma pasta de configurações separada. Assim, o pareamento com o receptor virtual nunca altera as suas chaves de conexão reais.
 3. Em seguida, o `kikulink_decode` verifica as duas capturas HCI (a do receptor com `--received`).
 
 ### Quando um codec é aprovado {#when-a-codec-passes}
@@ -315,4 +315,4 @@ O Cargo baixa os crates do Rust. As versões dos crates são fixadas no `Cargo.l
 {: .warning }
 Como o BTstack é vinculado ao programa, qualquer KikuLink que você compilar só pode ser usado e redistribuído para fins pessoais e não comerciais, mesmo que o código-fonte do KikuLink em si tenha licença dupla Apache-2.0 ou MIT.
 
-Consulte o [THIRD_PARTY_LICENSES.md](https://github.com/ThemeHackers/kiku-link/blob/main/THIRD_PARTY_LICENSES.md) para ver todos os detalhes das licenças.
+Consulte o [THIRD_PARTY_LICENSES.md](https://github.com/SeiyaFunaokaJP/BlueCaster/blob/main/THIRD_PARTY_LICENSES.md) para ver todos os detalhes das licenças.

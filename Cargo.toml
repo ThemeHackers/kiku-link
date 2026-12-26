@@ -21,6 +21,7 @@ members = [
     "crates/transport/bt-chips",
     "crates/platform/win-sys",
     "crates/platform/mac-sys",
+    "crates/platform/linux-sys",
     "crates/platform/os-api",
     "crates/platform/os-host",
     "crates/transport/hci-transport",
@@ -84,6 +85,9 @@ members = [
     "tools/sign-update",
     "tools/bt-virtual-controller",
     "tools/kikulink-emu",
+    "tools/kikulink-emu-headset",
+    "tools/kikulink-emu-hearing-aid",
+    "tools/kikulink-emu-le-headset",
     "tools/kikulink-emu-host",
     "tools/kikulink-emu-peer",
     "tools/kikulink-emu-test",
@@ -149,6 +153,7 @@ spatial-matrix = { path = "crates/processing/spatial-matrix" }
 kikulink-core = { path = "crates/app/core", default-features = false }
 win-sys = { path = "crates/platform/win-sys" }
 mac-sys = { path = "crates/platform/mac-sys" }
+linux-sys = { path = "crates/platform/linux-sys" }
 os-api = { path = "crates/platform/os-api" }
 os-host = { path = "crates/platform/os-host" }
 hci-open-proto = { path = "crates/transport/hci-open-proto" }
@@ -182,6 +187,7 @@ ui-model = { path = "crates/app/ui-model" }
 ui-host = { path = "crates/app/ui-host" }
 bt-virtual-controller = { path = "tools/bt-virtual-controller" }
 kikulink-emu-host = { path = "tools/kikulink-emu-host" }
+kikulink-emu-headset = { path = "tools/kikulink-emu-headset" }
 
 cc = "1.2"
 tracing = "0.1"

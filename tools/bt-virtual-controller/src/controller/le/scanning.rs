@@ -12,7 +12,7 @@ use crate::commands as cmd;
 use crate::controller::Timer;
 use crate::message::{Advertisement, Advertising};
 use crate::wire::{Params, Reader};
-use crate::{BdAddr, LeAddr, Time};
+use crate::{BdAddr, LeAddr, Time, What};
 
 /// Bytes of advertising data that fit in an extended report
 const REPORT_DATA: usize = 229;
@@ -76,6 +76,9 @@ impl Controller {
                 } else {
                     let id = self.next_count();
                     let run = Run { id, extended, no_duplicates: duplicates != 0, seen: BTreeSet::new() };
+                    if on != self.le.scan.runs() {
+                        self.note(What::LeScanning { on });
+                    }
                     self.le.scan.run = on.then_some(run);
                     if on && duration != 0 {
                         let after = Time::from_millis(10) * u32::from(duration);
@@ -107,6 +110,7 @@ impl Controller {
     pub(super) fn scan_ended(&mut self, id: u64) {
         if self.le.scan.run.as_ref().is_some_and(|r| r.id == id) {
             self.le.scan.run = None;
+            self.note(What::LeScanning { on: false });
             self.le_event(le_event::SCAN_TIMEOUT, Params::new());
         }
     }

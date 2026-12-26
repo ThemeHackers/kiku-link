@@ -26,31 +26,24 @@ Using Linux or a Mac? See [Linux](#linux) or [macOS](#macos). Support for both i
 
 ## Installing KikuLink {#installing-kikulink}
 
-Each [release](https://github.com/ThemeHackers/kiku-link/releases) comes in two forms with the same files.
+Each [release](https://github.com/SeiyaFunaokaJP/BlueCaster/releases) comes in two forms with the same files.
 
 | | Installer | Portable |
 |:--|:--|:--|
-| File (x64) | `KikuLink-<version>-win64-setup.exe` | `KikuLink-<version>-win64-portable.7z` |
-| File (ARM64) | `KikuLink-<version>-arm64-setup.exe` | `KikuLink-<version>-arm64-portable.7z` |
+| File (x64) | `KikuLink-<version>-win64-setup.exe` | `KikuLink-<version>-win64-portable.zip` |
+| File (ARM64) | `KikuLink-<version>-arm64-setup.exe` | `KikuLink-<version>-arm64-portable.zip` |
 | How to start | Start menu entry **KikuLink** | Extract anywhere and run `kikulink.exe` |
 | Updates | **Settings > Updates > Update now** | The app only notifies you |
 | Program location | `%LOCALAPPDATA%\KikuLink\` | Wherever you extract it |
 
 - The installer needs no administrator rights and adds an uninstaller.
-- The portable version needs `kikulink.exe`, `kikulink-core.exe`, `kikulink-driver.exe` and `kikulink-island.exe` in one folder.
+- The portable version needs `kikulink.exe`, `kikulink-core.exe` and `kikulink-driver.exe` in one folder.
 - Both keep settings, profiles, link keys and firmware in `%APPDATA%\KikuLink`, so you can switch between them.
-
-{: .note }
-If KikuLink updates an existing KikuLink 3.0.x installation, it keeps that installation's folder,
-`%LOCALAPPDATA%\KikuLink\`. The files inside are KikuLink. See
-[Upgrading from KikuLink 3.0.x](upgrading#from-3x).
 
 {: .warning }
 Uninstalling deletes `%APPDATA%\KikuLink` unless you turn **Delete user data** off.
 
 Upgrading from v1 or 2.0.x (A2DP Windows Bridge)? Run the installer over the old version. Your settings and pairings carry over ([details](upgrading#from-v1)).
-
-Upgrading from KikuLink 3.0.x? The installer updates it in place, keeps `%LOCALAPPDATA%\KikuLink`, and does not import KikuLink 3.0.x settings ([details](upgrading#from-3x)).
 
 ## Step 1: First-Run Setup {#first-run}
 
@@ -385,6 +378,7 @@ KikuLink needs [PipeWire](https://pipewire.org) with the WirePlumber session man
 - **Without an option**, your speakers keep playing too. If you mute the speakers, the headphones keep playing.
 - If you change the default output device while streaming, KikuLink switches to the new device.
 - KikuLink cannot capture a single app on Linux yet.
+- **If the sound cuts out while your computer is busy**, look for `normal priority` in KikuLink's log. If you find this text, install the `rtkit` package and restart KikuLink.
 
 ## macOS (Experimental) {#macos}
 

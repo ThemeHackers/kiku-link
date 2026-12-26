@@ -20,9 +20,9 @@
 //! - [`Fault`]: what a controller does wrong, as data
 //! - [`Note`]: what happened, for a test to wait for
 //!
-//! What to add for SCO, ISO and periodic advertising: their messages in
+//! What to add for SCO and periodic advertising: their messages in
 //! `Message`, a module in `controller/` or `controller/le/` for their
-//! commands, and the packet types of SCO and ISO in [`Link::from_host`].
+//! commands, and the packet type of SCO in [`Link::from_host`].
 
 #![forbid(unsafe_code)]
 
@@ -40,7 +40,9 @@ mod wire;
 
 pub use addr::{BdAddr, LeAddr};
 pub use config::{Config, LeConfig};
-pub use controller::{Controller, Counters, LeActivity, LeLinkState, LeParameters, LinkState, Mode, Role};
+pub use controller::{
+    Controller, Counters, LeActivity, LeLinkState, LeParameters, LeStreamState, LinkState, Mode, Role,
+};
 pub use fault::{Fault, FaultId, Rule};
 pub use link::{ControllerId, HostError, Link, packet_end};
 pub use note::{Note, What};

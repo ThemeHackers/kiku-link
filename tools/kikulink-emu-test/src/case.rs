@@ -7,7 +7,12 @@
 
 use std::time::Duration;
 
+use kikulink_emu_headset::description::Description;
+
+use crate::hearing_aid::HearingAidCase;
 use crate::hid::HidCase;
+use crate::le_audio::LeAudioCase;
+use crate::le_pairing::LePairingCase;
 use crate::pairing::Look;
 use crate::peer::cases::PeerCase;
 use crate::tone::EqPoint;
@@ -34,8 +39,12 @@ pub enum Counterpart {
     /// `kikulink-emu` with an adapter for each address (and its options
     /// behind it)
     Controllers(&'static [&'static str]),
-    /// `tools/emu/emu_sink.py`: emulated headphones, with their own adapter
-    /// and the one for KikuLink. Log `sink.log`, capture `sink.pklg`
+    /// `kikulink-emu-headset`: emulated headphones that are and do this, on
+    /// an adapter in reach of KikuLink's. Log `sink.log`, capture
+    /// `sink.pklg`
+    Headset(Box<Description>),
+    /// `tools/emu/emu_sink.py` with these options: the same, but it brings the
+    /// adapters itself
     PythonSink(Vec<String>),
 }
 
@@ -103,6 +112,8 @@ pub struct StreamCheck {
     pub eq: &'static [EqPoint],
     /// Audio the case may lose on top of the usual 10 %
     pub may_lose_s: f64,
+    /// The headphones say what they counted, which must be what they captured
+    pub counted: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -144,6 +155,12 @@ pub enum Steps {
     Peer(PeerCase),
     /// A keyboard and mouse against KikuLink's own support for them
     Hid(HidCase),
+    /// Pairing over LE and what it leaves for BR/EDR
+    LePairing(LePairingCase),
+    /// Audio to LE Audio headphones
+    LeAudio(LeAudioCase),
+    /// Audio to hearing aids over ASHA
+    HearingAid(HearingAidCase),
 }
 
 #[derive(Debug, Clone)]

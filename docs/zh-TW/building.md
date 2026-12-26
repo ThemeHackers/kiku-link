@@ -30,7 +30,7 @@ nav_order: 3
 ## 快速建置 {#quick-build}
 
 ```bash
-git clone --recursive https://github.com/ThemeHackers/kiku-link.git
+git clone --recursive https://github.com/SeiyaFunaokaJP/BlueCaster.git
 cd KikuLink
 pwsh ./build.ps1
 ```
@@ -128,7 +128,7 @@ KikuLink/
 │   ├── profiles/           le-audio, auracast, voice-link, lan-audio, hid-types, hid-input, input-helper, link-api, vendor-control
 │   ├── stack/              bt-api, bt-config, bt-store, bt-host, btstack-sys, bt-stack-host, bt-stack, bt-engine, bt-proto
 │   ├── transport/          bt-hci, bt-chips, hci-transport, driver-proto, driver-logic, driver-info, hci-open-proto, hci-socket-sys
-│   ├── platform/           win-sys, mac-sys, os-api, os-host, ipc, service-trust, session-host, extern-version
+│   ├── platform/           win-sys, mac-sys, linux-sys, os-api, os-host, ipc, service-trust, session-host, extern-version
 │   ├── app/                core (kikulink-core), ui-model and ui-host (the window's logic)
 │   └── vendored/           nusb, gpui-pre-windows, accesskit-windows (patched third-party crates)
 ├── Cargo.toml              Cargo workspace
@@ -192,8 +192,8 @@ pwsh installer/build-release.ps1 -Arch x64
 這個指令碼會把以下檔案輸出到 `target/dist`：
 
 - 安裝程式（`KikuLink-<version>-win64-setup.exe`）
-- 免安裝版 .7z
-- 符號 .7z（`.pdb` 檔案，供分析當機傾印使用）
+- 免安裝版 zip
+- 符號 zip（`.pdb` 檔案，供分析當機傾印使用）
 - 更新程式資訊清單
 
 **需要** Inno Setup 7.1.0（`winget install JRSoftware.InnoSetup.7 --version 7.1.0`）。
@@ -315,4 +315,4 @@ Rust crate 由 Cargo 取得。版本固定在 `Cargo.lock`，`cargo deny check` 
 {: .warning }
 由於連結了 BTstack，即使 KikuLink 原始碼本身採用 Apache-2.0 或 MIT 雙重授權，您自行建置的 KikuLink 也只能為個人、非商業目的使用與再散布。
 
-完整的授權細節請參閱 [THIRD_PARTY_LICENSES.md](https://github.com/ThemeHackers/kiku-link/blob/main/THIRD_PARTY_LICENSES.md)。
+完整的授權細節請參閱 [THIRD_PARTY_LICENSES.md](https://github.com/SeiyaFunaokaJP/BlueCaster/blob/main/THIRD_PARTY_LICENSES.md)。

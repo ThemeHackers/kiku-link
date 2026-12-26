@@ -2547,7 +2547,7 @@ impl Render for Settings {
                 .child(self.appearance(&snap.settings, window, cx))
                 .child(self.island_choice(&snap.settings, cx))
                 .when(offers.autostart || offers.tray, |d| d.child(self.startup(&snap, cx)))
-                .child(self.notifications(&snap.settings, cx))
+                .when(offers.notifications, |d| d.child(self.notifications(&snap.settings, cx)))
                 .child(self.sound_and_alerts(&snap.settings, cx))
                 .child(self.app_rules(&snap, cx)),
             Tab::Shortcuts => panel.child(self.shortcuts(&snap, cx)),

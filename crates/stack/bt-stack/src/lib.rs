@@ -14,6 +14,7 @@
 
 mod channels;
 mod esco_watch;
+mod hid;
 mod iso;
 mod le;
 mod loader;
@@ -44,6 +45,7 @@ pub use bt_engine::channels::{End, Target};
 pub use bt_engine::details::Detail;
 pub use bt_engine::hci::{ControllerInfo, Fault, OPTIONAL_TIMEOUT};
 pub use bt_engine::hfp::{HfpEvent, NO_SCO_PATH, Refusal};
+pub use bt_engine::hid::HidEvent;
 pub use bt_engine::inquiry::{InquiryEvent, PagingHint};
 pub use bt_engine::iso::{Advertising, Event as IsoEvent, Iso};
 pub use bt_engine::le::att::{Answer as GattAnswer, Characteristic, NO_ANSWER, Operation, Service, property};
@@ -53,7 +55,7 @@ pub use bt_engine::le::{AdvReport, ConnectionParams, CrossFailure, Event as LeEv
 pub use bt_engine::sdp::QueryError;
 pub use bt_engine::sink::SinkEvent;
 pub use bt_engine::smp::crypto::resolves;
-pub use bt_engine::smp::{Bond, Failure as PairFailure};
+pub use bt_engine::smp::{Bond, Failure as PairFailure, Passkey};
 pub use bt_engine::{Config, Event, Note, Role};
 pub use bt_proto::BdAddr;
 pub use bt_proto::att::Uuid;
@@ -238,6 +240,7 @@ enum Message {
     CancelName,
     Channel(channels::Request),
     Le(le::Request),
+    Hid(hid::Request),
     Iso(iso::Request),
     Voice(voice::Request),
     /// This PC as a speaker: the endpoints, the class of device, how long

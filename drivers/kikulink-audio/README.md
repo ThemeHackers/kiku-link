@@ -41,6 +41,9 @@ Only SYSTEM and Administrators can open the private device.
 rates differ, the recording is silent or does not start. You can limit a cable
 to one rate, as described below.
 
+**Copy-protected audio is silent** at both ends, as Microsoft's rules require. No
+setting changes this.
+
 The driver has no volume control, and no installer contains it.
 
 ## Managing cables
@@ -55,7 +58,7 @@ Windows' driver store. Commands that change a cable need an elevated prompt.
 | `remove <number>` | Removes a cable |
 | `rename <number> <name>` | Renames a cable and restarts it |
 | `rate <number> <Hz>\|all` | Limits both ends to one sample rate, or offers all of them again. Restarts the cable and gives it new endpoints |
-| `status <number>` | Shows what plays and records, whether audio was lost, and how long the cable waited for late programs |
+| `status <number>` | Shows what plays and records, whether the audio is copy-protected, whether any was lost, and how long the cable waited for late programs |
 | `remove-all` | Removes all cables and what Windows recorded about them |
 
 A change to one cable does not interrupt the others. If a program is using the
@@ -148,6 +151,7 @@ need someone signed in to the guest, because Windows plays silence until then.
 | `both` with the options of `play` | `compare` and `loop` at the same time |
 | `record` with the options of `play` | Records without playing, and compares the length with the PC's clock |
 | `restarts exclusive event\|timer <times> [<format> [<period in us>]]` | Starts and stops playing many times during one recording, and compares every frame |
+| `protected copy\|digital\|both` with the options of `play` | Plays a known pattern that is copy-protected in the middle, and checks that this part is silent at both ends. Up to half a second more may be silent. In shared mode, checks several players instead |
 | `misuse` | Sends requests the driver must refuse, tries a second reader, and cancels pending reads 200 times |
 | `abandon` | Exits with reads pending |
 | `meter <seconds>` | Shows the loudest sample any program plays |
@@ -238,6 +242,32 @@ to 2.5 s. The slowest one we noted took 5 s. With 64 cables:
 | Program ends with reads pending | No problem, 5 times |
 | Open, start, stop, reset, close | 15 rounds of every kind of stream |
 
+### Protected audio
+
+Tested on 2026-12-25 with the first version that has this feature, and with Driver Verifier on.
+`audio-check protected` asks Windows to protect its own stream. This needs no
+licence, and Windows accepted our test-signed driver.
+
+| Test | Result |
+|---|---|
+| Protect the middle 2 s of 6 s: no copying, no digital output, or both; event-driven and timer-driven | No protected frame at either end. The audio before and after is there, except for the short part below |
+| The same with 44.1 kHz, 16-bit, 3 ms period, and with 96 kHz, 32-bit | The same |
+| Audio also silenced after the protection ends, 48 kHz | 10 ms with an event-driven stream, up to 0.22 s with a timer-driven one, which is about its buffer |
+| Two programs in shared mode, one of them protected | The cable is protected until the protected program closes its stream |
+| A new stream after a protected one | Not protected |
+| Two cables, one of them protected | The other cable's frames are all identical |
+
+After this change, we also repeated the main tests of [the cable](#the-cable), at both
+ends at once:
+
+- **All 12 formats**, event-driven and timer-driven, 2 s each: 23 of 24 runs were
+  identical. The VM had stalled for 96 ms in the other run.
+- **Restarts on a busy host:** all 50 event-driven rounds were identical. Timer-driven,
+  66 of 75 rounds were identical, and 20 of 25 with the previous version.
+- **Timer-driven runs on a busy host**, alternating between the two versions: 27 of 32
+  runs were identical with the previous version, and 28 of 32 with this one. All
+  failures happened while the host was at least 80 % busy.
+
 ### Lost audio in the VM
 
 **Lost audio is now much rarer, but still happens on a busy host.** A recording
@@ -305,8 +335,10 @@ waiting works, and what waiting cannot fix.
   `audio-check.exe loop shared event 60`.
 - **The default device after a restart**, and Windows' sound settings with many
   cables. Both need someone signed in.
-- **Protected audio.** The driver sends silence for a stream that Windows marks
-  as protected, but we had no such stream.
+- **Protected content from a real player**, with a licence server.
+- **Microsoft's DRM test.** The test cannot run in this VM, and the current test
+  lists no longer contain it. See the
+  [plan](../../docs/virtual-audio-driver-dev.md#microsofts-drm-test).
 - **Sleep and wake-up on a real PC.** One attempt in the VM showed no crash, but the
   test programs gave up. The [checklist](../../docs/virtual-audio-driver-dev.md#vm-checklist)
   says why the VM is not suitable.
@@ -314,7 +346,7 @@ waiting works, and what waiting cannot fix.
 
 ### Freezes of the guest
 
-The guest has frozen six times, without a blue screen or a crash dump. **Two of the
+The guest has frozen seven times, without a blue screen or a crash dump. **Two of the
 hangs happened without our driver**, so we see VMware on a busy host as the cause.
 
 - **First hang:** the speaker was playing, and Driver Verifier was off. We
@@ -333,10 +365,12 @@ hangs happened without our driver**, so we see VMware on a busy host as the caus
   the processors under load. The guest froze after 1.5 minutes, and again at the
   restart that followed. Driver Verifier was still on, but checked no driver. Our
   driver had been loaded earlier, before the package was removed.
+- **Seventh hang** (2026-12-25): the previous driver version was installed, just before
+  or during a timer-driven test. We did not examine the memory this time.
 
-Pausing the VM ended each of the last four hangs. Our driver was not on any
+Pausing the VM ended each of the last five hangs. Our driver was not on any
 processor's stack in the hangs we examined. The host was 81 to 100 % busy during the
-last four, and VMware shares the host with Hyper-V. Pausing the VM would not clear a
+third to sixth, and VMware shares the host with Hyper-V. Pausing the VM would not clear a
 deadlock inside Windows.
 
 One gap remains. After a fresh start in which our driver was never loaded, the guest
@@ -362,7 +396,7 @@ The driver's own memory (pool tag `BCau`) stayed at 8 blocks and 524,288 bytes w
 | `src/reader.rs` | The private device and its pending reads |
 | `src/format.rs` | The audio formats and the kernel streaming GUIDs |
 | `src/acx.rs`, `src/wdf.rs` | ACX and WDF helpers for Rust |
-| `packet-clock/` | Clock and packet arithmetic, a cable's internals, and cable time (`hold.rs`); needs no WDK |
+| `packet-clock/` | Clock and packet arithmetic, a cable's internals, cable time (`hold.rs`) and protected audio (`rights.rs`); needs no WDK |
 | `cables/` | The library `audio-cables` and the tool `audio-cable` |
 | `audio-check/` | The test tool for the VM; an ordinary Windows program |
 | `build.rs`, `acx-bindings.h` | The bindings described below |

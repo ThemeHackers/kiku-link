@@ -27,12 +27,12 @@ Vous utilisez Linux ou un Mac ? Consultez [Linux](#linux) ou [macOS](#macos). Le
 
 ## Installer KikuLink {#installing-kikulink}
 
-Chaque [version](https://github.com/ThemeHackers/kiku-link/releases) est proposée sous deux formes contenant les mêmes fichiers.
+Chaque [version](https://github.com/SeiyaFunaokaJP/BlueCaster/releases) est proposée sous deux formes contenant les mêmes fichiers.
 
 | | Programme d'installation | Portable |
 |:--|:--|:--|
-| Fichier (x64) | `KikuLink-<version>-win64-setup.exe` | `KikuLink-<version>-win64-portable.7z` |
-| Fichier (ARM64) | `KikuLink-<version>-arm64-setup.exe` | `KikuLink-<version>-arm64-portable.7z` |
+| Fichier (x64) | `KikuLink-<version>-win64-setup.exe` | `KikuLink-<version>-win64-portable.zip` |
+| Fichier (ARM64) | `KikuLink-<version>-arm64-setup.exe` | `KikuLink-<version>-arm64-portable.zip` |
 | Lancement | Entrée **KikuLink** du menu Démarrer | Extrayez-le où vous voulez et lancez `kikulink.exe` |
 | Mises à jour | **Paramètres > Mises à jour > Mettre à jour maintenant** | L'application se contente de vous les signaler |
 | Emplacement des programmes | `%LOCALAPPDATA%\KikuLink\` | Là où vous l'avez extrait |
@@ -379,6 +379,7 @@ Pour capturer le son, KikuLink a besoin de [PipeWire](https://pipewire.org) avec
 - **Sans option**, vos haut-parleurs restent actifs eux aussi. Si vous coupez le son des haut-parleurs, le son continue dans le casque.
 - Si vous changez de périphérique de sortie par défaut pendant la diffusion, KikuLink passe au nouveau périphérique.
 - Sous Linux, KikuLink ne peut pas encore capturer une seule application.
+- **Si le son se coupe lorsque votre ordinateur est très sollicité**, recherchez `normal priority` dans le journal de KikuLink. Si vous y trouvez ce texte, installez le paquet `rtkit` et redémarrez KikuLink.
 
 ## macOS (expérimental) {#macos}
 

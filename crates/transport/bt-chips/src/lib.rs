@@ -12,6 +12,8 @@
 //!   steps around the MediaTek loader).
 //! - [`mtk_command`]: the command a MediaTek controller needs after HCI init
 //!   to send LE Audio, and Adapters > Developer's typed one.
+//! - [`broadcom_voice`]: the command a Broadcom controller needs after HCI
+//!   init to carry voice over USB.
 //! - [`probe`] and [`script`]: loaders that read what a chip is, or run a
 //!   tester's steps on it.
 //! - [`chips`]: the chip tables (vendor of a USB ID, chip names, firmware
@@ -41,6 +43,7 @@
 pub mod atheros;
 pub mod bringup;
 pub mod broadcom;
+pub mod broadcom_voice;
 pub mod chips;
 pub mod driver_facts;
 pub mod driver_files;

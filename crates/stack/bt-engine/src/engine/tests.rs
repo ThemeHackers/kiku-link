@@ -9,8 +9,10 @@ use bt_proto::l2cap::{CID_SIGNALING, Parsed, Signal, frame, parse_frame, parse_s
 use bt_proto::rtp;
 use bt_proto::sdp::{Element, Pdu, uuid};
 
+mod hid;
 mod le;
 
+use self::hid::hid_record;
 use super::*;
 use crate::avdtp::{Failure, Step};
 use crate::hci::tests::answer;
@@ -75,6 +77,9 @@ struct Sim {
     signals: Vec<u8>,
     /// AVRCP messages, which the test answers itself
     avrcp: Vec<avctp::Message>,
+    /// Results of refused channels, and HID messages by PSM
+    refused: Vec<u16>,
+    hid: Vec<(u16, Vec<u8>)>,
 }
 
 impl Sim {
@@ -90,6 +95,7 @@ impl Sim {
                 le: true,
                 battery: false,
                 voice: false,
+                hid: true,
                 random: |b| b.fill(0x5A),
             }),
             now: Time::ZERO,
@@ -109,6 +115,8 @@ impl Sim {
             answered: 0,
             signals: Vec::new(),
             avrcp: Vec::new(),
+            refused: Vec::new(),
+            hid: Vec::new(),
         };
         s.e.start();
         s.run();
@@ -285,6 +293,8 @@ impl Sim {
             self.on_sdp(&payload);
         } else if self.channels.iter().any(|c| c.own == cid && c.psm == 0x17) {
             self.on_avctp(&payload);
+        } else if let Some(c) = self.channels.iter().find(|c| c.own == cid && matches!(c.psm, 0x11 | 0x13)) {
+            self.hid.push((c.psm, payload));
         } else {
             self.on_avdtp(&payload);
         }
@@ -330,6 +340,10 @@ impl Sim {
                 self.channels.iter_mut().find(|c| c.own == scid).unwrap().engine = dcid;
                 self.signal(1, Signal::ConfigureRequest { dcid, flags: 0, options: vec![1, 2, 0x7F, 3] });
             }
+            Signal::ConnectionResponse { scid, result, .. } if result != 1 => {
+                self.channels.retain(|c| c.own != scid);
+                self.refused.push(result);
+            }
             Signal::ConfigureRequest { dcid, .. } => {
                 let c = self.channels.iter().find(|c| c.own == dcid).unwrap();
                 if !(self.t.never_configures && c.psm == 0x19) {
@@ -348,8 +362,12 @@ impl Sim {
     fn on_sdp(&mut self, payload: &[u8]) {
         let (t, pdu) = Pdu::parse(payload).unwrap();
         let Pdu::ServiceSearchAttributeRequest { uuids, continuation, .. } = pdu else { panic!() };
-        assert_eq!(uuids, [uuid::AUDIO_SINK]);
-        let record = sdp::a2dp_source_record(1).select(&[(4, 9)]);
+        let record = if uuids == [uuid::HUMAN_INTERFACE_DEVICE] {
+            hid_record()
+        } else {
+            assert_eq!(uuids, [uuid::AUDIO_SINK]);
+            sdp::a2dp_source_record(1).select(&[(4, 9)])
+        };
         let all = Element::Sequence(if self.t.no_sink { vec![] } else { vec![record] }).to_bytes();
         // In two parts
         let half = all.len() / 2;

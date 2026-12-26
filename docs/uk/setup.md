@@ -27,12 +27,12 @@ KikuLink сам встановлює для адаптера драйвер WinU
 
 ## Встановлення KikuLink {#installing-kikulink}
 
-Кожен [випуск](https://github.com/ThemeHackers/kiku-link/releases) доступний у двох варіантах з однаковими файлами.
+Кожен [випуск](https://github.com/SeiyaFunaokaJP/BlueCaster/releases) доступний у двох варіантах з однаковими файлами.
 
 | | Програма встановлення | Портативна версія |
 |:--|:--|:--|
-| Файл (x64) | `KikuLink-<version>-win64-setup.exe` | `KikuLink-<version>-win64-portable.7z` |
-| Файл (ARM64) | `KikuLink-<version>-arm64-setup.exe` | `KikuLink-<version>-arm64-portable.7z` |
+| Файл (x64) | `KikuLink-<version>-win64-setup.exe` | `KikuLink-<version>-win64-portable.zip` |
+| Файл (ARM64) | `KikuLink-<version>-arm64-setup.exe` | `KikuLink-<version>-arm64-portable.zip` |
 | Як запустити | Пункт **KikuLink** у меню «Пуск» | Розпакуйте будь-куди й запустіть `kikulink.exe` |
 | Оновлення | **Параметри > Оновлення > Оновити зараз** | Програма лише повідомляє про них |
 | Розташування програми | `%LOCALAPPDATA%\KikuLink\` | Там, куди ви її розпакували |
@@ -379,6 +379,7 @@ KikuLink використовує перший знайдений адаптер
 - **Без параметра** динаміки теж грають далі. Якщо вимкнути звук динаміків, навушники грають далі.
 - Якщо під час передавання змінити пристрій виводу за замовчуванням, KikuLink перемкнеться на новий пристрій.
 - Захоплювати звук окремої програми в Linux KikuLink ще не може.
+- **Якщо звук переривається, коли комп'ютер дуже завантажений**, знайдіть у журналі KikuLink текст `normal priority`. Якщо він там є, установіть пакет `rtkit` і перезапустіть KikuLink.
 
 ## macOS (експериментально) {#macos}
 

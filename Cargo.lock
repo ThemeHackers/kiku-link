@@ -578,6 +578,7 @@ version = "0.5.0-beta.4"
 dependencies = [
  "audio-devices",
  "cpal",
+ "linux-sys",
  "mac-sys",
  "pcm-link",
  "pipewire",
@@ -1004,6 +1005,7 @@ dependencies = [
  "bt-store",
  "codec-sbc",
  "hci-transport",
+ "hid-input",
  "hid-types",
  "le-audio",
  "media-queue",
@@ -5290,6 +5292,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "kikulink-emu-headset"
+version = "0.5.0-beta.4"
+dependencies = [
+ "kikulink-emu-host",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "kikulink-emu-hearing-aid"
+version = "0.5.0-beta.4"
+dependencies = [
+ "kikulink-emu-host",
+ "serde_json",
+]
+
+[[package]]
 name = "kikulink-emu-host"
 version = "0.5.0-beta.4"
 dependencies = [
@@ -5299,6 +5318,13 @@ dependencies = [
  "getrandom 0.3.4",
  "p256",
  "serde_json",
+]
+
+[[package]]
+name = "kikulink-emu-le-headset"
+version = "0.5.0-beta.4"
+dependencies = [
+ "kikulink-emu-host",
 ]
 
 [[package]]
@@ -5314,6 +5340,8 @@ dependencies = [
 name = "kikulink-emu-test"
 version = "0.5.0-beta.4"
 dependencies = [
+ "kikulink-emu-headset",
+ "kikulink-emu-host",
  "regex",
  "serde_json",
 ]
@@ -5627,6 +5655,16 @@ name = "linux-raw-sys"
 version = "0.12.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32a66949e030da00e8c7d4434b251670a91556f4144941d37452769c25d58a53"
+
+[[package]]
+name = "linux-sys"
+version = "0.5.0-beta.4"
+dependencies = [
+ "libc",
+ "rustix",
+ "tracing",
+ "zbus 5.19.0",
+]
 
 [[package]]
 name = "litemap"
@@ -6940,6 +6978,7 @@ dependencies = [
  "futures-lite",
  "getrandom 0.3.4",
  "ipc",
+ "linux-sys",
  "mac-sys",
  "nusb",
  "oo7",

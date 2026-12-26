@@ -1254,6 +1254,7 @@
   "ui.adapter.shared_adapter_own": "Адаптер",
   "ui.adapter.shared_add": "Додати",
   "ui.adapter.shared_added": "Додано",
+  "ui.adapter.shared_all": "Показувати у Windows усі пристрої поблизу",
   "ui.adapter.shared_attached": "Створіть пару або підключіть пристрої в Параметри Windows > Bluetooth і пристрої.",
   "ui.adapter.shared_blocked_hid": "Вимкніть підтримку Bluetooth-клавіатури й миші в розділі «Інструменти > Периферійні пристрої», щоб спільно використовувати цей адаптер із Windows.",
   "ui.adapter.shared_connected": "Підключено до Windows: %s.",

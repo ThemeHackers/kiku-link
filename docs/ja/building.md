@@ -30,7 +30,7 @@ nav_order: 3
 ## クイックビルド {#quick-build}
 
 ```bash
-git clone --recursive https://github.com/ThemeHackers/kiku-link.git
+git clone --recursive https://github.com/SeiyaFunaokaJP/BlueCaster.git
 cd KikuLink
 pwsh ./build.ps1
 ```
@@ -128,7 +128,7 @@ KikuLink/
 │   ├── profiles/           le-audio, auracast, voice-link, lan-audio, hid-types, hid-input, input-helper, link-api, vendor-control
 │   ├── stack/              bt-api, bt-config, bt-store, bt-host, btstack-sys, bt-stack-host, bt-stack, bt-engine, bt-proto
 │   ├── transport/          bt-hci, bt-chips, hci-transport, driver-proto, driver-logic, driver-info, hci-open-proto, hci-socket-sys
-│   ├── platform/           win-sys, mac-sys, os-api, os-host, ipc, service-trust, session-host, extern-version
+│   ├── platform/           win-sys, mac-sys, linux-sys, os-api, os-host, ipc, service-trust, session-host, extern-version
 │   ├── app/                core (kikulink-core), ui-model and ui-host (the window's logic)
 │   └── vendored/           nusb, gpui-pre-windows, accesskit-windows (patched third-party crates)
 ├── Cargo.toml              Cargo workspace
@@ -192,8 +192,8 @@ pwsh installer/build-release.ps1 -Arch x64
 スクリプトは、次のファイルを `target/dist` に出力します。
 
 - インストーラー（`KikuLink-<version>-win64-setup.exe`）
-- ポータブル版の .7z
-- シンボルの .7z（クラッシュダンプ用の `.pdb` ファイル）
+- ポータブル版の zip
+- シンボルの zip（クラッシュダンプ用の `.pdb` ファイル）
 - 更新用のマニフェスト
 
 **必要なもの**: Inno Setup 7.1.0（`winget install JRSoftware.InnoSetup.7 --version 7.1.0`）。
@@ -315,4 +315,4 @@ Rust のクレートは Cargo が取得します。バージョンは `Cargo.loc
 {: .warning }
 BTstack をリンクしているため、自分でビルドした KikuLink も、個人的かつ非商用の目的でのみ使用・再配布できます。KikuLink のソースコード自体が Apache-2.0 / MIT のデュアルライセンスであっても同じです。
 
-ライセンスの詳細は [THIRD_PARTY_LICENSES.md](https://github.com/ThemeHackers/kiku-link/blob/main/THIRD_PARTY_LICENSES.md) を参照してください。
+ライセンスの詳細は [THIRD_PARTY_LICENSES.md](https://github.com/SeiyaFunaokaJP/BlueCaster/blob/main/THIRD_PARTY_LICENSES.md) を参照してください。

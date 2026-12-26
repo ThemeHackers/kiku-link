@@ -27,12 +27,12 @@ KikuLink 會自動為介面卡指派 WinUSB 驅動程式，因此不需要 [Zadi
 
 ## 安裝 KikuLink {#installing-kikulink}
 
-每個 [發行版本](https://github.com/ThemeHackers/kiku-link/releases) 都提供兩種形式，內含的檔案相同。
+每個 [發行版本](https://github.com/SeiyaFunaokaJP/BlueCaster/releases) 都提供兩種形式，內含的檔案相同。
 
 | | 安裝程式 | 免安裝版 |
 |:--|:--|:--|
-| 檔案 (x64) | `KikuLink-<version>-win64-setup.exe` | `KikuLink-<version>-win64-portable.7z` |
-| 檔案 (ARM64) | `KikuLink-<version>-arm64-setup.exe` | `KikuLink-<version>-arm64-portable.7z` |
+| 檔案 (x64) | `KikuLink-<version>-win64-setup.exe` | `KikuLink-<version>-win64-portable.zip` |
+| 檔案 (ARM64) | `KikuLink-<version>-arm64-setup.exe` | `KikuLink-<version>-arm64-portable.zip` |
 | 啟動方式 | 「開始」功能表項目 **KikuLink** | 解壓縮到任意位置，然後執行 `kikulink.exe` |
 | 更新 | **設定 > 更新 > 立即更新** | 應用程式只會通知您 |
 | 程式位置 | `%LOCALAPPDATA%\KikuLink\` | 解壓縮的位置 |
@@ -379,6 +379,7 @@ KikuLink 需要 [PipeWire](https://pipewire.org) 搭配 WirePlumber 工作階段
 - **不加選項時**，喇叭也會繼續播放。即使將喇叭靜音，耳機仍會繼續播放。
 - 如果在串流期間變更預設輸出裝置，KikuLink 會切換到新的裝置。
 - 在 Linux 上，KikuLink 目前還無法只擷取單一應用程式。
+- **如果電腦忙碌時聲音斷斷續續**，請在 KikuLink 的記錄中尋找 `normal priority`。如果找到這段文字，請安裝 `rtkit` 套件，然後重新啟動 KikuLink。
 
 ## macOS（實驗性） {#macos}
 

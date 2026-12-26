@@ -1254,6 +1254,7 @@
   "ui.adapter.shared_adapter_own": "Adaptador",
   "ui.adapter.shared_add": "Añadir",
   "ui.adapter.shared_added": "Añadido",
+  "ui.adapter.shared_all": "Permitir que Windows detecte todos los periféricos cercanos",
   "ui.adapter.shared_attached": "Empareja o conecta los periféricos en Configuración de Windows > Bluetooth y dispositivos.",
   "ui.adapter.shared_blocked_hid": "Desactive la compatibilidad con teclado y ratón Bluetooth en Herramientas > Periféricos para compartir este adaptador con Windows.",
   "ui.adapter.shared_connected": "Conectado a Windows: %s.",

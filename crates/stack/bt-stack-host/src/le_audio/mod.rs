@@ -87,9 +87,11 @@ pub(crate) struct Start {
     pub media_keys: Arc<AtomicBool>,
     pub link_stats: Arc<LinkStats>,
     pub priority: Option<ThreadPriority>,
-    /// None: hearing aids only
+    /// None: hearing aids, or keyboards and mice, which only need the PC's
+    /// GATT server
     pub setup: Option<LeAudio>,
     pub asha: bool,
+    pub hid: bool,
     pub battery: bool,
     pub events: Sender<bt_api::HostEvent>,
 }
@@ -124,6 +126,7 @@ impl Profiles {
                 battery: s.battery,
                 audio,
                 asha: s.asha,
+                hid: s.hid,
             },
         };
         let c = s.stack.controller();

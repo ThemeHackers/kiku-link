@@ -14,6 +14,9 @@ pub const BR_EDR_CHANNEL_BIT: u8 = 0x80;
 /// AuthReq
 pub mod auth {
     pub const BONDING: u8 = 0x01;
+    /// Nobody in between: with a number, if one end shows and the other
+    /// types it
+    pub const MITM: u8 = 0x04;
     pub const SECURE_CONNECTIONS: u8 = 0x08;
     /// Keys of the other transport are derived with the function h7
     pub const CT2: u8 = 0x20;
@@ -28,7 +31,14 @@ pub mod dist {
     pub const LINK_KEY: u8 = 0x08;
 }
 
+/// IO capabilities
+pub const IO_DISPLAY_ONLY: u8 = 0x00;
+pub const IO_KEYBOARD_ONLY: u8 = 0x02;
 pub const IO_NO_INPUT_NO_OUTPUT: u8 = 0x03;
+pub const IO_KEYBOARD_DISPLAY: u8 = 0x04;
+
+/// Pairing Keypress Notification: the user types the number
+pub const KEYPRESS_NOTIFICATION: u8 = 0x0E;
 
 /// Why a pairing fails
 pub mod reason {

@@ -1254,6 +1254,7 @@
   "ui.adapter.shared_adapter_own": "アダプター",
   "ui.adapter.shared_add": "追加",
   "ui.adapter.shared_added": "追加済み",
+  "ui.adapter.shared_all": "近くの周辺機器をすべて Windows に表示",
   "ui.adapter.shared_attached": "Windows の設定 >「Bluetooth とデバイス」で周辺機器をペアリングまたは接続してください。",
   "ui.adapter.shared_blocked_hid": "このアダプターを Windows と共有するには、ツール > 周辺機器 で Bluetooth キーボードとマウスのサポートをオフにしてください。",
   "ui.adapter.shared_connected": "Windows に接続中: %s。",

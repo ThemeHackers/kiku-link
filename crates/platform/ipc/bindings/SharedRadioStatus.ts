@@ -15,7 +15,8 @@ export type SharedRadioStatus = {
  */
 state: string, 
 /**
- * The selected peripherals, as the broker last saw them (once a second)
+ * The selected peripherals, as the broker last saw them (once a
+ * second), then the other ones connected to Windows
  */
 peers: Array<SharedRadioLink>, 
 /**

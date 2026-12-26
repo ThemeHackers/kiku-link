@@ -12,11 +12,12 @@
 //! The threads' priority hooks are set in `Service::new`, with the
 //! service's other start-up steps ([`install_thread_priorities`]).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use os_api::Os;
+use os_api::process::ProAudio;
 
 use crate::messages::Msg;
 
@@ -130,11 +131,25 @@ pub(crate) fn install_thread_priorities() {
 }
 
 /// MMCSS "Pro Audio" for the calling thread (the priority hooks), on macOS
-/// real-time scheduling. Said in the log either way: a thread that runs
-/// without it is one place a stutter can come from (issue #84). On
-/// macOS a refusal is said once: the next thread would get the same answer.
+/// real-time scheduling, on Linux what the system grants (`ProAudio::how`).
+/// Said in the log either way: a thread that runs without it is one place a
+/// stutter can come from (issue #84). On macOS a refusal is said once: the
+/// next thread would get the same answer. Linux says each thing once.
 fn pro_audio(thread: &str) -> Box<dyn std::any::Any> {
     let guard = match os().raise_to_pro_audio() {
+        Ok(ProAudio { how: Some(how), guard, .. }) => {
+            if first_time(format!("{thread}: {how}")) {
+                tracing::info!(target: LOG_TARGET, "{thread}: {how}");
+            }
+            Some(guard)
+        }
+        Err(e) if cfg!(target_os = "linux") => {
+            // The same for every thread
+            if first_time(e.to_string()) {
+                tracing::info!(target: LOG_TARGET, "{thread}: normal priority ({e})");
+            }
+            None
+        }
         Ok(p) if cfg!(target_os = "macos") => {
             tracing::info!(target: LOG_TARGET, "{thread}: real-time priority");
             Some(p.guard)
@@ -156,6 +171,12 @@ fn pro_audio(thread: &str) -> Box<dyn std::any::Any> {
         }
     };
     Box::new(guard)
+}
+
+/// Whether `line` has not been in the log yet
+fn first_time(line: String) -> bool {
+    static SAID: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+    SAID.lock().unwrap_or_else(|e| e.into_inner()).insert(line)
 }
 
 #[cfg(test)]

@@ -2,6 +2,7 @@
 
 mod common;
 
+use bt_virtual_controller::What;
 use bt_virtual_controller::codes::{error, event, le_event::*};
 use bt_virtual_controller::commands::*;
 use common::*;
@@ -232,6 +233,8 @@ fn a_scan_and_a_set_end_by_themselves() {
     }
     assert_eq!(net.le_event(A, SCAN_TIMEOUT), []);
     net.silent(A);
+    let scanning = |n: &What| if let What::LeScanning { on } = n { Some(*on) } else { None };
+    assert_eq!(net.notes.iter().filter_map(scanning).collect::<Vec<_>>(), [true, false]);
     assert_eq!(net.le_event(B, ADVERTISING_SET_TERMINATED), [error::ADVERTISING_TIMEOUT, 1, 0, 0, 2]);
     assert_eq!(net.le_event(B, ADVERTISING_SET_TERMINATED), [error::LIMIT_REACHED, 2, 0, 0, 3]);
 }

@@ -4,6 +4,7 @@
 
 mod compare;
 mod reader;
+mod rights;
 mod stalls;
 mod wasapi;
 
@@ -25,6 +26,7 @@ audio-check loop <as compare>
 audio-check both <as compare>
 audio-check record <as play>
 audio-check restarts exclusive event|timer <times> [<format> [<period in us>]]
+audio-check protected copy|digital|both <as compare>
 audio-check misuse
 audio-check abandon
 audio-check meter <seconds>
@@ -60,6 +62,21 @@ fn main() -> ExitCode {
         ["restarts", mode, wake, times, rest @ ..] => {
             let options = options(mode, wake, rest)?;
             compare::restarts(&options, times.parse().map_err(|_| USAGE)?)
+        }
+        ["protected", rights, mode, wake, seconds, rest @ ..] => {
+            let options = options(mode, wake, rest)?;
+            let rights = match *rights {
+                "copy" => rights::Rights { copy_protect: true, no_digital_output: false },
+                "digital" => rights::Rights { copy_protect: false, no_digital_output: true },
+                "both" => rights::Rights { copy_protect: true, no_digital_output: true },
+                _ => return Err(USAGE.into()),
+            };
+            let seconds = seconds.parse().map_err(|_| USAGE)?;
+            if options.exclusive {
+                compare::protected(&options, seconds, rights)
+            } else {
+                compare::protected_players(&options, rights)
+            }
         }
         ["misuse"] => reader::misuse(),
         ["abandon"] => reader::abandon(),

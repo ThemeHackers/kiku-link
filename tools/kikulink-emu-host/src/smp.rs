@@ -25,7 +25,7 @@ pub struct PairingRules {
     pub bonding: bool,
 }
 
-mod code {
+pub(crate) mod code {
     pub const REQUEST: u8 = 0x01;
     pub const RESPONSE: u8 = 0x02;
     pub const CONFIRM: u8 = 0x03;
@@ -38,14 +38,16 @@ mod code {
     pub const CHECK: u8 = 0x0D;
 }
 
-mod reason {
+pub(crate) mod reason {
     pub const PASSKEY_ENTRY_FAILED: u8 = 0x01;
     pub const AUTHENTICATION_REQUIREMENTS: u8 = 0x03;
     pub const CONFIRM_VALUE_FAILED: u8 = 0x04;
+    pub const PAIRING_NOT_SUPPORTED: u8 = 0x05;
     pub const COMMAND_NOT_SUPPORTED: u8 = 0x07;
     pub const UNSPECIFIED: u8 = 0x08;
     pub const INVALID_PARAMETERS: u8 = 0x0A;
     pub const CHECK_FAILED: u8 = 0x0B;
+    pub const KEY_DERIVATION_NOT_ALLOWED: u8 = 0x0E;
 }
 
 const BONDING: u8 = 0x01;
@@ -53,7 +55,11 @@ const MITM: u8 = 0x04;
 const SECURE_CONNECTIONS: u8 = 0x08;
 /// Key distribution: identity key and address. The encryption key is not
 /// sent with Secure Connections.
-const IDENTITY: u8 = 0x02;
+pub(crate) const IDENTITY: u8 = 0x02;
+/// Key distribution: both sides make a link key for BR/EDR (3.6.1)
+const LINK_KEY: u8 = 0x08;
+/// The requirement that a key for the other transport is made with h7
+pub(crate) const CT2: u8 = 0x20;
 /// One round for each bit of a passkey
 const PASSKEY_BITS: u8 = 20;
 
@@ -68,22 +74,22 @@ enum Method {
 
 /// The feature exchange as one side sent it
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct Features {
-    io: u8,
-    oob: u8,
-    requirements: u8,
-    key_size: u8,
-    initiator_keys: u8,
-    responder_keys: u8,
+pub(crate) struct Features {
+    pub io: u8,
+    pub oob: u8,
+    pub requirements: u8,
+    pub key_size: u8,
+    pub initiator_keys: u8,
+    pub responder_keys: u8,
 }
 
 impl Features {
-    fn read(data: &[u8]) -> Option<Features> {
+    pub fn read(data: &[u8]) -> Option<Features> {
         let &[io, oob, requirements, key_size, initiator_keys, responder_keys] = data else { return None };
         Some(Features { io, oob, requirements, key_size, initiator_keys, responder_keys })
     }
 
-    fn write(self, code: u8) -> [u8; 7] {
+    pub fn write(self, code: u8) -> [u8; 7] {
         [code, self.io, self.oob, self.requirements, self.key_size, self.initiator_keys, self.responder_keys]
     }
 
@@ -149,9 +155,20 @@ impl Host {
         if rules.protected {
             requirements |= MITM;
         }
-        let keys = if rules.bonding { IDENTITY } else { 0 };
+        let mut keys = if rules.bonding { IDENTITY } else { 0 };
+        if let Some(h7) = self.le.link_keys {
+            keys |= LINK_KEY;
+            requirements |= if h7 { CT2 } else { 0 };
+        }
         let io = rules.io as u8;
         Features { io, oob: 0, requirements, key_size: 16, initiator_keys: keys, responder_keys: keys }
+    }
+
+    /// Whether a pairing over LE, from the next one on, also leaves a link
+    /// key for BR/EDR, if the other side agrees. `h7`: this side can make it
+    /// that way, which older devices cannot.
+    pub fn set_link_keys_over_le(&mut self, on: bool, h7: bool) {
+        self.le.link_keys = on.then_some(h7);
     }
 
     /// The key for a link the central encrypts
@@ -308,7 +325,7 @@ impl Host {
         self.send_value(handle, code::CONFIRM, value);
     }
 
-    fn send_value(&mut self, handle: u16, code: u8, value: [u8; 16]) {
+    pub(crate) fn send_value(&mut self, handle: u16, code: u8, value: [u8; 16]) {
         self.send_smp(handle, &[&[code], &reversed(value)[..]].concat());
     }
 
@@ -430,6 +447,10 @@ impl Host {
         if theirs & ours & IDENTITY == 0 {
             return;
         }
+        self.send_own_identity(handle);
+    }
+
+    pub(crate) fn send_own_identity(&mut self, handle: u16) {
         let key = self.config.identity.key;
         self.send_value(handle, code::IDENTITY_KEY, key);
         let identity = self.config.identity.address.unwrap_or(self.address);
@@ -452,10 +473,16 @@ impl Host {
             link.identity = identity;
         }
         let (link, identity) = (link.link, link.identity);
+        let link_key = pairing.link_key();
         self.store_keys(identity, |k| {
             k.long_term_key = pairing.long_term_key;
             k.identity_key = pairing.identity_key.filter(|key| *key != [0; 16]);
+            k.link_key = link_key.or(k.link_key);
         });
+        self.update_resolving_list();
+        if let Some(key) = link_key {
+            self.tell(Event::LinkKeyMade { link, device: identity, key });
+        }
         self.tell(Event::Paired(link));
         self.done(pairing.ticket);
     }
@@ -518,6 +545,15 @@ impl Pairing {
         };
         self.theirs = Some(theirs);
         Ok(())
+    }
+
+    /// The link key both sides agreed to make, in the order of HCI
+    fn link_key(&self) -> Option<[u8; 16]> {
+        let theirs = self.theirs?;
+        let keys = [self.ours.initiator_keys, self.ours.responder_keys, theirs.initiator_keys, theirs.responder_keys];
+        let agreed = keys.iter().all(|k| k & LINK_KEY != 0);
+        let h7 = self.ours.requirements & theirs.requirements & CT2 != 0;
+        self.long_term_key.filter(|_| agreed).map(|key| reversed(crypto::link_key_from(&key, h7)))
     }
 
     fn by_number(&self) -> bool {

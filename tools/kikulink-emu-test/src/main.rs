@@ -48,6 +48,9 @@ fn check_programs(options: &Options, chosen: &[Chosen]) -> Result<(), String> {
         (true, &options.kikulink, "cargo build --release -p kikulink-core-exe"),
         (used(|n| n.controllers), &options.controllers, "cargo build --release -p kikulink-emu"),
         (used(|n| n.peer), &options.peer, "cargo build --release -p kikulink-emu-peer"),
+        (used(|n| n.headset), &options.headset, "cargo build --release -p kikulink-emu-headset"),
+        (used(|n| n.hearing_aid), &options.hearing_aid, "cargo build --release -p kikulink-emu-hearing-aid"),
+        (used(|n| n.le_headset), &options.le_headset, "cargo build --release -p kikulink-emu-le-headset"),
         (used(|n| n.decoder), &options.decoder, "cmake -S tools/a2dp_decode -B build/a2dp_decode, then --build"),
         (used(|n| n.python), &options.python, "python tools/emu/setup_env.py"),
     ];

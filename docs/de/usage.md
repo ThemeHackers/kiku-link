@@ -20,6 +20,8 @@ nav_order: 2
 
 Starten Sie **KikuLink** über das Startmenü oder mit `kikulink.exe`.
 
+Auf dem Mac funktioniert einiges anders. Lesen Sie dazu [macOS](#macos).
+
 Der Entwicklermodus fügt weitere Seiten hinzu (siehe [Erweiterte Funktionen und Entwicklermodus](advanced)).
 
 {: .note }
@@ -375,6 +377,24 @@ Der **Einrichtungsassistent** öffnet sich beim ersten Start, bis Sie ihn einmal
 ## Mit Windows starten {#autostart}
 
 Ist **Einstellungen > Allgemein > Mit Windows starten** eingeschaltet, startet KikuLink bei der Anmeldung und öffnet das Hauptfenster. Ist zusätzlich **Im Infobereich starten** eingeschaltet, erscheint nur das Symbol im Infobereich. Beide Optionen sind aus, bis die [erste Einrichtung](setup#first-run) sie einschaltet.
+
+## macOS (experimentell) {#macos}
+
+KikuLink für macOS wurde noch nicht mit echten Bluetooth-Adaptern oder Kopfhörern getestet. Wie Sie beginnen, lesen Sie unter [Einrichtung](setup#macos).
+
+Der Rest dieser Seite beschreibt KikuLink unter Windows. Auf dem Mac ist Folgendes anders:
+
+- **Menüleiste:** Statt Infobereich-Symbol und Flyout hat KikuLink ein Symbol in der Menüleiste. Das Menü zeigt den Verbindungsstatus sowie **KikuLink öffnen** und **KikuLink beenden**.
+- **Fenster schließen:** Der Ton läuft weiter, und KikuLink bleibt im Dock. Klicken Sie auf das Symbol im Dock, um das Fenster wieder zu öffnen. Um KikuLink zu beenden, wählen Sie **KikuLink beenden** oder drücken Sie Cmd+Q.
+- **Einstellungen:** Sie können auch in der Menüleiste **KikuLink > Einstellungen …** wählen oder Cmd+, (Komma) drücken.
+- **Ausgabequelle:** Wählen Sie **Systemstandard**, ein Soundgerät oder ein virtuelles Gerät. Den Ton einer einzelnen App kann KikuLink nicht senden, ebenso wenig den Ton eines Ausgabegeräts, das auch ein Mikrofon hat, zum Beispiel eines USB-Headsets.
+- **Lautstärke:** **Windows-Lautstärke-Sync** heißt hier **Systemlautstärke-Sync**.
+- **Headset-Mikrofon:** **Auto** schaltet das Mikrofon klassischer Bluetooth-Kopfhörer noch nicht ein.
+- **WLAN-Kanäle:** **Automatisch** kann den WLAN-Kanal Ihres Mac noch nicht erkennen. Um einen Kanal zu meiden, wählen Sie **Manuell** und geben Sie den Kanal ein.
+- **Updates:** KikuLink kann sich unter macOS nicht selbst aktualisieren. Ersetzen Sie die App durch die neue Version.
+- **Einstellungsordner:** KikuLink speichert seine Einstellungen in `~/Library/Application Support/KikuLink`.
+- **Treiber:** macOS braucht keinen Treiber. Deshalb gibt es keine Treiberschaltflächen, und Kopplungen aus Windows lassen sich nicht übernehmen.
+- **Noch nicht verfügbar:** Automatischer Start bei der Anmeldung, Tastenkombinationen, Benachrichtigungen sowie die Wiedergabe- und Titeltasten der Kopfhörer.
 
 ## Einstellungsordner {#settings-folder}
 

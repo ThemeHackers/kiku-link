@@ -180,6 +180,7 @@ fn start_loading(
         le: false,
         battery: false,
         voice: false,
+        hid: true,
         random: crate::random,
     };
     let (told, events) = mpsc::channel();

@@ -11,6 +11,7 @@ use core::slice;
 
 use audio_driver_proto::Status;
 use packet_clock::cable::{self, Player, Recorder};
+use packet_clock::rights::Protection;
 use wdk_sys::{_POOL_TYPE, NTSTATUS, PVOID, WDFDEVICE, WDFMEMORY, WDFSPINLOCK, call_unsafe_wdf_function_binding};
 
 use crate::packets::{self, POOL_TAG, now};
@@ -124,8 +125,8 @@ impl Cable {
     }
 
     /// packet-clock's `Cable::announce`
-    pub fn announce(&self, number: u32, written: u64, ended: bool, protected: bool) {
-        self.locked(|state| state.cable.announce(number, written, ended, protected));
+    pub fn announce(&self, number: u32, written: u64, ended: bool, protection: Protection) {
+        self.locked(|state| state.cable.announce(number, written, ended, protection));
     }
 
     /// Copies what has been played by `now`
@@ -191,6 +192,7 @@ impl Cable {
     pub fn status(&self, reader: bool) -> Status {
         self.locked(|state| Status {
             speaker: state.cable.playing(),
+            protected: state.cable.protected(),
             microphone: state.cable.recording(),
             reader,
             missed: state.cable.missed,

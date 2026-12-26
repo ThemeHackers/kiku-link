@@ -1,0 +1,9 @@
+{
+  "description": "Share with Windows: an LE device that is not on the list stays unseen",
+  "peers": ["device", "windows"],
+  "steps": [
+    {"peer": "device", "do": "start_role", "role": "hogp", "le_address": "private", "save": "device"},
+    {"peer": "windows", "do": "scan", "seconds": 2, "expect": {"devices": []}},
+    {"peer": "windows", "do": "le_connect", "address": "${device.address}", "address_type": "random", "expect_error": "no connection"}
+  ]
+}

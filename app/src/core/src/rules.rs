@@ -395,6 +395,7 @@ mod tests {
             ("gaia noise source", settings_call(|x| x.gaia.anc_source = "kikulink".into())),
             ("shared radio", settings_call(|x| x.shared_radio_enabled = true)),
             ("shared radio adapter", settings_call(|x| x.shared_radio_adapter = "8087:0033".into())),
+            ("shared radio for all devices", settings_call(|x| x.shared_radio_all = true)),
             (
                 "shared radio peers",
                 settings_call(|x| {
