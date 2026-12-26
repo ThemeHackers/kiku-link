@@ -105,7 +105,6 @@ test("validateInfraUpdatePayload switches targets and strips private fields in p
   const res = validateInfraUpdatePayload(
     {
       kikulinkReleases: { mode: "supabase" },
-      kikuMedia: { mode: "r2" },
       kikulinkDb: { mode: "custom", standbyUrl: "https://standby-db.example.com/" },
       note: "Failover drill",
     },
@@ -121,5 +120,6 @@ test("validateInfraUpdatePayload switches targets and strips private fields in p
   const pub = toPublicInfraSnapshot(res.value);
   assert.equal("audit" in pub, false);
   assert.equal("updated_by" in pub, false);
+  assert.equal("kikuMedia" in pub, false);
   assert.equal(validateInfraUpdatePayload({ kikulinkReleases: { mode: "evil" } }, res.value).ok, false);
 });

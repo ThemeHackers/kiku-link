@@ -503,7 +503,7 @@ if ($signing) {
     $manifest | ConvertTo-Json -Depth 5 | Set-Content -Encoding utf8NoBOM $manifestPath
 }
 
-# --- Channel metadata JSON for Supabase Storage (`channels/{stable|beta|alpha}.json`) ---
+# --- Channel metadata JSON for Cloudflare R2 (`channels/{stable|beta|alpha}.json`) ---
 $channelMeta = [ordered]@{
     version      = $version
     tag          = "v$version"

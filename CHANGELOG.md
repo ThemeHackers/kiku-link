@@ -2,39 +2,141 @@
 
 ## 0.5.0-beta.4
 
-Moves primary release and updater hosting to Cloudflare R2 (`kikulink-releases`),
-syncs upstream BlueCaster `develop-v3.x` through PR #1140, aligns developer
-tools and the experimental virtual audio driver onto KikuLink names, and
-hardens security and identity checks.
+**Release date:** 2026-12-25
 
-### Added
+Moves primary release and updater hosting to **Cloudflare R2** (`kikulink-releases`),
+syncs **101 upstream BlueCaster PRs** (`develop-v3.x` through PR `#1140` / `f17f17b9f`),
+consolidates KikuLink naming across all newly introduced tools and drivers (115 automated
+identity checks), fixes and verifies the `x64` WDK build of the experimental virtual audio
+driver (`drivers/kikulink-audio`), and includes security, reliability, and UX updates.
 
-- **Cloudflare R2 release hosting & updater**: default update/publish URLs now
-  target `https://kikulink-releases.themehackers.workers.dev` (zero egress) with
-  default `KeepVersions = 5`, icon cache preservation (`86400s`), bounded
-  streaming upload guards (`256 MB`), CORS `OPTIONS` headers, and service-binding
-  infra probe (`KIKU_MEDIA`).
-- **Upstream BlueCaster sync (through PR #1140)**: brings in `develop-v3.x`
-  improvements across the Rust Bluetooth stack, Linux/macOS experimental support
-  and setup docs (12 languages), off-Windows adapter diagnostics/advice texts,
-  A2DP sink final stream counts, emulator/test tooling, and translation updates
-  including Thai (`app/lang/th.json`).
+### KikuLink Infrastructure & Cloudflare R2 Migration
 
-### Fixed / changed
+- **Primary release & updater hosting on Cloudflare R2 (`040bacbce`, `644ad5eac`)**:
+  default update and publish endpoints now target
+  `https://kikulink-releases.themehackers.workers.dev` (zero egress, `256 MB` upload limit
+  instead of Supabase Free's `50 MB`).
+- **Retention & egress reduction (`24e78056a`, `34da494ba`)**: reduced legacy Supabase
+  Storage egress during transition and raised default R2 `KeepVersions` retention from
+  `2` to `5`.
+- **Worker hardening & infra probe (`7611940dd`, `2b019d130`)**:
+  - `GET /admin/infra/probe` reads `kikulink-releases` directly via `RELEASES_BUCKET`
+    and `kiku-media` via read-only Service Binding `KIKU_MEDIA` (fixing same-account
+    `*.workers.dev` `404` responses).
+  - Preserved `Cache-Control: public, max-age=86400` for `kikulink-icon/*`.
+  - Required valid `Content-Length`, enforced `MAX_HASH_VERIFY_BYTES` (`256 MB`), and
+    streamed `req.body` directly on `PUT /publish-release/upload` instead of buffering
+    the full body in memory.
+  - Added `Access-Control-Allow-Headers: Range, If-None-Match, Content-Type` on public
+    `OPTIONS` preflight responses.
+- **Release notes included in-app**: added `installer/release-notes/v0.5.0-beta.4.md`
+  so `latest.json` and `channels/beta.json` carry populated `<!-- in-app -->` notes.
+- **Transition state**: legacy Supabase Storage (`nkmtfozqyohlzzrqjzwt`) retains
+  `v0.4.0/`, `v0.5.0-beta.3/`, `channels/*.json`, and `content/news.json` until
+  existing `v0.4.0` clients (which enforce `same_origin`) move past `v0.4.0`; Auth,
+  Database, and `submit-compat` remain on Supabase.
 
-- **KikuLink identity consolidation**: renamed newly added upstream tools and
-  drivers to KikuLink names (`tools/kikulink-emu*`, `kikulink-emu-scenario`,
-  `kikulink-hci-open`, `60-kikulink.rules`, `drivers/kikulink-audio` /
-  `KikuLinkAudio`), restored `KIKULINK_*` env vars and log targets, and expanded
-  `tools/check_identity.ps1` to 115 checks.
-- **Virtual audio driver build (`drivers/kikulink-audio`)**: fixed `DEVICE_ID`
-  array length in `src/reader.rs` (`22` → `20` for `KikuLinkAudio\Reader`) and
-  synced `audio-driver-proto` in `drivers/kikulink-audio/Cargo.lock`; verified
-  x64 WDK build, clippy, unit tests, and `InfVerif /w` + `/h` (unsigned, still
-  not bundled in releases).
-- **Security & maintenance**: updated `serde_json` dependency, fixed driver
-  assignment progress flag, and disabled all GitHub Actions workflow jobs with
-  `if: false` (local builds/checks only).
+### KikuLink Identity Consolidation & Security / Fixes
+
+- **Driver progress & dependency security (`5cab8ca9a`, `9a16eebda`)**: fixed driver
+  assignment progress flag and updated `serde_json` security dependency.
+- **Upstream security & memory fixes (`#1100`, `#1106`)**: resolved `p256` security
+  advisory (`#1100`) and improved data memory safety (`#1106`).
+- **Identity restoration & renames (`422fb5a4f`, `955ed0472`, `cf36fdc38`)**:
+  - Restored `KIKULINK_INSTANCE` / `KIKULINK_*` env vars, `kikulink_core` / `kikulink=`
+    log targets, `io.github.themehackers.kikulink` secret-store namespace, and docs/scripts
+    naming across 400+ files.
+  - Renamed newly added upstream tools and drivers to KikuLink names:
+    `tools/kikulink-emu`, `tools/kikulink-emu-host`, `tools/kikulink-emu-peer`,
+    `tools/kikulink-emu-test` (binary `kikulink-emu-scenario`), `kikulink-hci-open`
+    (`app/src/hci-open`), `packaging/linux/60-kikulink.rules`, and
+    `drivers/kikulink-audio` (crate `kikulinkaudio`, service/hardware ID
+    `KikuLinkAudio` / `ROOT\KikuLinkAudio`, INF `kikulinkaudio.inx`).
+  - Expanded `tools/check_identity.ps1` to **115 checks** and updated `AGENTS.md`
+    naming rules. Zero tracked filenames contain `bluecaster`; remaining content hits
+    are limited to the 32 intentional credit/license/migration/checker/upstream-link files.
+- **GitHub Actions disabled (`7f4f48b66`)**: set `if: false` on every job in
+  `.github/workflows/driver.yml`, `.github/workflows/macos.yml`, and
+  `.github/workflows/needs-bundle.yml` so builds/checks stay local-only.
+
+### Virtual Audio Driver (`KikuLinkAudio`) & USB Driver (`KikuLinkUsb`)
+
+- **New experimental virtual audio cable (`#1082`, `#1090`, `#1109`)**: added KMDF + ACX
+  driver workspace `drivers/kikulink-audio`, shared contract `crates/audio/audio-driver-proto`,
+  `packet-clock`, `audio-cables` (`audio-cable.exe`), and `audio-check.exe`. Supports
+  stereo 44.1–96 kHz (16/24/32-bit), multiple independent cables, and direct private-device
+  reads. *(Unsigned, not used by KikuLink yet, and not bundled in releases.)*
+- **`KikuLinkAudio` build & lockfile fixes (`e288a6ca1`)**: fixed `DEVICE_ID` array length
+  in `drivers/kikulink-audio/src/reader.rs` (`[u16; 22]` → `[u16; 20]` for
+  `KikuLinkAudio\Reader`) and synced `audio-driver-proto` in
+  `drivers/kikulink-audio/Cargo.lock`. Verified `x64` release build with portable WDK
+  `10.0.26100.6584` + LLVM `17.0.6` + `cargo-wdk 0.2.0`, `clippy -D warnings`, `50` unit
+  tests, and `InfVerif /v /w` + `/v /h` (all valid).
+- **`KikuLinkUsb` updates (`#1084`–`#1086`)**: driver formatting, diagnostics, and port
+  cycle support. *(Unsigned, not bundled in releases.)*
+
+### Upstream Layered Architecture Refactor (`#1019`–`#1042`, `#1048`–`#1056`)
+
+- Reorganized the workspace into layered crates under `crates/` (`audio`, `codecs`,
+  `processing`, `profiles`, `stack`, `transport`, `platform`, `app`) with layer checks
+  (`tools/check_layers.py`): `vendor-control`, `bt-api`, `codec-crates`, `audio-layer`,
+  `codec-negotiation`, `stack-raw-caps`, `caps-per-family`, `peer-params`,
+  `codec-catalogue`, `bt-api-audio`, `session-crates`, `remaining-seams`,
+  `portable-crates`, `core-os-seam`, `layer-exceptions`, `processing-chain`,
+  `processing-chain-wiring`, `le-stream-types`, `adapter-registry`, and `stack-child`.
+
+### Experimental Rust Bluetooth Stack (`#1055`, `#1069`, `#1078`, `#1093`, `#1119`, `#1127`, `#1136`)
+
+- Added non-Windows / Rust-stack USB transport (`#1055`), Realtek firmware loader (`#1069`),
+  stack roles (`#1078`), LE / LE Audio (`#1093`, `#1127`), USB headset microphone / voice
+  link (`#1119`), and chip setup (`#1136`).
+
+### Experimental Linux Support (`#1045`, `#1049`, `#1058`, `#1074`, `#1075`, `#1083`, `#1098`, `#1124`, `#1128`, `#1129`)
+
+- CLI-only (`kikulink-core --cli`, no GUI window) with PipeWire + WirePlumber capture
+  (`#1075`), `kikulink-hci-open` (`hci-user-channel`, `#1058`), resident mode (`#1098`),
+  sharing adapters with Linux (`#1124`), automatic driver-way selection preferring the
+  kernel driver when firmware is required (`#1129`), and translated setup/build docs
+  (`#1083`, `#1128`). *(Experimental; no Linux release binaries.)*
+
+### Experimental macOS Support (`#1054`, `#1057`, `#1068`, `#1080`–`#1082`, `#1087`–`#1089`, `#1092`, `#1094`, `#1101`, `#1107`, `#1120`, `#1126`, `#1135`)
+
+- macOS `14.6+` source-build support using the Rust Bluetooth stack: `mac-sys` (`#1080`),
+  Core Audio (`#1057`), Keychain (`#1081`), IPC (`#1068`), OS roles (`#1087`), resident
+  mode (`#1088`), audio quality (`#1089`), device changes (`#1092`), GPUI Metal UI & app
+  shell (`#1094`, `#1101`), `.app`/`.dmg` bundle script (`#1107`), menu bar item (`#1120`),
+  USB headset mic/voice link (`#1126`), manual CI workflow (`#1054`, disabled via `if: false`),
+  and macOS setup docs across 12 languages (`#1135`). *(Experimental; no macOS release
+  binaries.)*
+
+### Features, Audio Fixes, Adapter Sharing & Emulator Tooling
+
+- **Equalizer presets (`#1104`)** and **adapter sharing (`#1105`, `#1112`, `#1114`, `#1125`)**
+  across classic peripherals, portable seam, and all adapters.
+- **Audio / LE Audio / connection fixes**: source-timed encryption collision & central wait
+  timer (`#1028`, `#1030`, `#1032`), shared inquiry (`#1043`), SDP request list (`#1044`),
+  LE stereo recovery (`#1050`), mask gaps (`#1061`), assist child stack (`#1073`), receiver
+  timed recv (`#1076`), silent adapter agent ready (`#1111`), and A2DP sink final stream
+  counts (`#1137`).
+- **Emulator & virtual controller tooling**: `bt-virtual-controller` (classic + LE, `#1108`,
+  `#1113`), `kikulink-emu*` runner and peer tools (`#1059`, `#1097`, `#1115`, `#1130`),
+  and emulator/PC-link test timing fixes (`#1036`, `#1060`, `#1091`).
+- **Localization, diagnostics & docs**: `pairings_locked` i18n (`#1099`), system-neutral
+  and off-Windows firmware/advice/adapter-health texts (`#1110`, `#1118`, `#1121`, `#1122`,
+  `#1134`, `#1140`), screen-path cleanup (`#1132`, `#1138`), design principles & docs refresh
+  (`#1041`, `#1071`, `#1103`, `#1131`), and updated Thai translations in `app/lang/th.json`
+  (13 files, `3,176` keys intact).
+
+### Known Limitations & Notes
+
+- This is a **beta** release (`channels/beta.json` and `channels/alpha.json`);
+  `channels/stable.json` remains on `v0.4.0`.
+- `KikuLinkAudio` and `KikuLinkUsb` are unsigned developer/VM drivers and are not shipped
+  in the installer or used by the app yet.
+- Linux and macOS remain experimental source-only targets; Windows (`x64` / `ARM64`) is the
+  only published release platform.
+- `kikulink-emu-test`'s `python_table` test requires Python installed locally.
+
 
 ## 0.5.0-beta.3
 
