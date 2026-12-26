@@ -20,6 +20,8 @@ nav_order: 2
 
 請從「開始」功能表啟動 **BlueCaster**，或執行 `bluecaster.exe`。
 
+在 Mac 上，部分功能的使用方式有所不同，請參閱 [macOS](#macos)。
+
 開發人員模式會加入更多畫面（請參閱 [進階與開發人員模式](advanced)）。
 
 {: .note }
@@ -375,6 +377,24 @@ BlueCaster 無法使用的介面卡（部分 MediaTek、Qualcomm 與 Realtek 型
 ## 隨 Windows 啟動 {#autostart}
 
 開啟 **設定 > 一般 > 隨 Windows 啟動** 後，BlueCaster 會在登入時啟動並開啟主視窗。若同時開啟 **在系統匣中啟動**，則只會顯示系統匣圖示。這兩項預設為關閉，[首次設定](setup#first-run) 時會開啟。
+
+## macOS（實驗性） {#macos}
+
+macOS 版 BlueCaster 尚未以實際的藍牙介面卡或耳機測試過。如何開始使用，請參閱 [安裝設定](setup#macos)。
+
+本頁其餘內容說明的是 Windows 版 BlueCaster。在 Mac 上有以下差異：
+
+- **選單列**：BlueCaster 會在選單列顯示圖示，而不是系統匣圖示與快顯視窗。選單中有連線狀態、**開啟 BlueCaster** 與 **結束 BlueCaster**。
+- **關閉視窗**：聲音會繼續播放，BlueCaster 也會留在 Dock 中。按一下 Dock 中的圖示，即可重新開啟視窗。若要停止 BlueCaster，請選擇 **結束 BlueCaster** 或按下 Cmd+Q。
+- **設定**：也可以在選單列選擇 **BlueCaster > 設定…**，或按下 Cmd+,（逗號）。
+- **輸出來源**：可選擇 **系統預設**、音效裝置或虛擬裝置。BlueCaster 無法傳送單一應用程式的聲音，也無法傳送同時具備麥克風的輸出裝置（例如 USB 耳機麥克風）的聲音。
+- **音量**：**Windows 音量同步** 會顯示為 **系統音量同步**。
+- **耳機麥克風**：使用傳統藍牙耳機時，**自動** 目前還無法開啟麥克風。
+- **Wi-Fi 通道**：**自動** 目前還無法偵測 Mac 的 Wi-Fi 通道。若要避開某個通道，請選擇 **手動** 並輸入該通道。
+- **更新**：在 macOS 上，BlueCaster 無法自動更新。請以新版本取代應用程式。
+- **設定資料夾**：BlueCaster 的設定儲存在 `~/Library/Application Support/BlueCaster` 中。
+- **驅動程式**：macOS 不需要驅動程式，因此 BlueCaster 中沒有驅動程式相關按鈕，也無法從 Windows 匯入配對資訊。
+- **尚未支援**：登入時自動啟動、快速鍵、通知，以及耳機的播放/暫停按鈕與切換曲目按鈕。
 
 ## 設定資料夾 {#settings-folder}
 

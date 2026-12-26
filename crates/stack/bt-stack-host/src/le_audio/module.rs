@@ -165,6 +165,8 @@ pub struct LeModuleSetup {
     /// LE Audio, and hearing aids
     pub audio: bool,
     pub asha: bool,
+    /// Keyboards and mice, which have no module here ([`crate::hid`])
+    pub hid: bool,
 }
 
 /// One registered module

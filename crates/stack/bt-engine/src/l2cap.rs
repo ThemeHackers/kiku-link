@@ -52,6 +52,7 @@ pub enum Client {
     A2dp,
     Avrcp,
     Rfcomm,
+    Hid,
     /// Channels of the application's own, and its SDP queries
     App,
 }
@@ -323,6 +324,15 @@ impl L2cap {
         if let Some((i, id)) = self.deciding(cid) {
             self.respond(i, id, connection_result::SUCCESS, 0);
             self.configure(now, i);
+        }
+    }
+
+    /// Tells the device that its channel waits until the link is secure:
+    /// [`L2cap::accept`] or [`L2cap::refuse`] is still to come
+    pub fn hold(&mut self, cid: u16) {
+        if let Some((i, id)) = self.deciding(cid) {
+            // Authentication pending
+            self.respond(i, id, connection_result::PENDING, 1);
         }
     }
 

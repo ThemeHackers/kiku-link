@@ -379,6 +379,7 @@ Pour capturer le son, BlueCaster a besoin de [PipeWire](https://pipewire.org) av
 - **Sans option**, vos haut-parleurs restent actifs eux aussi. Si vous coupez le son des haut-parleurs, le son continue dans le casque.
 - Si vous changez de périphérique de sortie par défaut pendant la diffusion, BlueCaster passe au nouveau périphérique.
 - Sous Linux, BlueCaster ne peut pas encore capturer une seule application.
+- **Si le son se coupe lorsque votre ordinateur est très sollicité**, recherchez `normal priority` dans le journal de BlueCaster. Si vous y trouvez ce texte, installez le paquet `rtkit` et redémarrez BlueCaster.
 
 ## macOS (expérimental) {#macos}
 

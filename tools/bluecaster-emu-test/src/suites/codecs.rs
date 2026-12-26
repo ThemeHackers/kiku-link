@@ -1,4 +1,5 @@
-//! One stream of the test tone to emulated headphones (`emu_sink.py`): a case
+//! One stream of the test tone to emulated headphones (`bluecaster-emu-headset`, or
+//! `emu_sink.py` with `--python-headset`): a case
 //! per codec, and the cases of choosing one, of the makers' own protocols, of
 //! LE keys and of the session agent. The cases are in
 //! [`super::codec_table`].
@@ -10,6 +11,7 @@ use super::{Needs, Suite, needs_windows};
 use crate::SINK_ADDRESS;
 use crate::args::Options;
 use crate::case::{After, AgentKill, Case, Check, Core, Counterpart, ExitCheck, Plan, Steps, StreamCheck, Until};
+use crate::headphones::describe;
 
 /// Configurations whose audio is not decoded: the codecs have no open-source
 /// decoder. Their frame headers are checked
@@ -24,7 +26,13 @@ pub fn suite(options: &Options) -> Suite {
         name: "codecs",
         title: "codecs",
         one_at_a_time: false,
-        needs: Needs { decoder: true, python: true, ..Needs::default() },
+        needs: Needs {
+            decoder: true,
+            python: options.python_headset,
+            controllers: !options.python_headset,
+            headset: !options.python_headset,
+            ..Needs::default()
+        },
         cases: ROWS.iter().zip(0..).map(|(row, port)| case(options, row, port)).collect(),
     }
 }
@@ -81,19 +89,27 @@ fn case(options: &Options, row: &Row, port: u16) -> Case {
     files.extend(row.settings.map(|json| ("config/settings.json", json)));
     files.extend(row.device_codecs.map(|json| ("config/devices/device_codecs.json", json)));
     let plan = Plan {
-        counterpart: Counterpart::PythonSink(strings(row.sink)),
+        counterpart: counterpart(options, row),
         files,
         cores: if row.agent_first { vec![agent, core] } else { vec![core] },
         agent_kill: row.agent_killed.map(|share| AgentKill {
             after: Duration::from_secs_f64(share * f64::from(options.duration)),
             core: row.agent_first.then_some(AGENT),
         }),
-        checks: checks(row, &own),
+        checks: checks(options, row, &own),
     };
     Case { name: row.name, folder: row.name.to_string(), port, skip: skip(row), steps: Steps::Plan(Box::new(plan)) }
 }
 
-fn checks(row: &Row, own_args: &[String]) -> Vec<Check> {
+fn counterpart(options: &Options, row: &Row) -> Counterpart {
+    let args = strings(row.sink);
+    if options.python_headset {
+        return Counterpart::PythonSink(args);
+    }
+    Counterpart::Headset(Box::new(describe(&args).unwrap_or_else(|e| panic!("{}: {e}", row.name))))
+}
+
+fn checks(options: &Options, row: &Row, own_args: &[String]) -> Vec<Check> {
     if let Some(pattern) = row.error {
         return vec![Check::Refused(pattern)];
     }
@@ -108,6 +124,7 @@ fn checks(row: &Row, own_args: &[String]) -> Vec<Check> {
         decoded: !NOT_DECODED.contains(&row.expected),
         eq: row.eq,
         may_lose_s: if row.agent_killed.is_some() { AGENT_RESTART_S } else { 0.0 },
+        counted: !options.python_headset,
     }));
     checks
 }

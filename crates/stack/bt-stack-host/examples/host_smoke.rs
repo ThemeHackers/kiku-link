@@ -50,8 +50,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let a2dp = A2dpSetup { source: vec![sbc], sink: Vec::new(), observer: Arc::new(NoObserver) };
     let config =
         HostConfig { local_name: "BlueCaster smoke test".into(), capture: capture.clone(), ..HostConfig::new(a2dp) };
-    let transport =
-        Transport { config: TransportConfig::Tcp(port.clone()), on_shared_radio: None, audio_devices: None };
+    let transport = Transport { config: TransportConfig::Tcp(port.clone()), on_shared_radio: None, devices: None };
     let host: Arc<dyn Host> = Arc::new(
         StackHost::start(config, Box::new(transport), Arc::<LinkStats>::default())
             .map_err(|e| format!("the stack did not start: {e:?}"))?,

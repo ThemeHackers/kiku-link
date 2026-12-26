@@ -3,6 +3,7 @@
 use std::path::PathBuf;
 
 use bt_api::A2dpSetup;
+use bt_config::HidConfig;
 use bt_hci::UsbNeeds;
 use bt_hci::capture::HciCapture;
 use bt_stack::ThreadPriority;
@@ -46,7 +47,7 @@ pub struct LeAudio {
 /// | `afh` (`AfhSource`) | `channels`: a closure over its `classify`, with an empty controller history (this stack does not read the controller's map) |
 /// | `le_audio`, `le_keys`, `asha` | `le` |
 /// | `battery`, `voice` | the same |
-/// | `hid` | none: this role answers "not available" |
+/// | `hid` | the same; its LE devices need `le` |
 /// | `intel_loader`, `mediatek_loader`, `qualcomm_loader`, `atheros_loader`, `realtek_*`, `broadcom_*`, `firmware_dir`, `firmware_adapter`, `on_loader` | `firmware` |
 pub struct HostConfig {
     /// The adapter's Bluetooth name, as headphones show it
@@ -72,6 +73,8 @@ pub struct HostConfig {
     pub battery: bool,
     /// The headset microphone's voice link is offered
     pub voice: bool,
+    /// Keyboards and mice of this list may connect. None: none may.
+    pub hid: Option<HidConfig>,
     /// What a USB transport is told
     pub usb: UsbNeeds,
 }
@@ -90,6 +93,7 @@ impl HostConfig {
             le: None,
             battery: false,
             voice: false,
+            hid: None,
             usb: UsbNeeds::default(),
         }
     }

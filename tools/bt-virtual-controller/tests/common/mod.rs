@@ -148,6 +148,12 @@ impl Net {
         (u16_at(&packet, 1), packet[5..].to_vec())
     }
 
+    /// The next packet, whatever it is
+    #[track_caller]
+    pub fn packet(&mut self, i: usize) -> Vec<u8> {
+        self.heard[i].pop_front().unwrap_or_else(|| panic!("no packet for host {i}"))
+    }
+
     #[track_caller]
     pub fn silent(&self, i: usize) {
         assert!(self.heard[i].is_empty(), "host {i} heard {:02X?}", self.heard[i]);

@@ -7,13 +7,14 @@
 //! stream's rate.
 //!
 //! [`cable`] builds on it: how the audio of one end of a cable reaches the
-//! other.
+//! other. [`rights`] decides which audio must not.
 
 #![no_std]
 #![forbid(unsafe_code)]
 
 pub mod cable;
 pub mod hold;
+pub mod rights;
 
 /// 100 ns units per second (Windows' relative timer unit)
 const HNS_PER_SEC: u128 = 10_000_000;

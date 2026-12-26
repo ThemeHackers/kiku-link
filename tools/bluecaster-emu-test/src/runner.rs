@@ -162,7 +162,7 @@ fn one(case: &Case, console: Console, body: &impl Fn(&Case, &Console) -> Outcome
     outcome.skipped.is_none().then_some(outcome)
 }
 
-fn keep_first_try(out: &Path, folder: &str) {
+pub(crate) fn keep_first_try(out: &Path, folder: &str) {
     let kept = out.join(format!("{folder}-try1"));
     let _ = std::fs::remove_dir_all(&kept);
     let _ = std::fs::rename(out.join(folder), kept);

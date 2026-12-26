@@ -254,9 +254,9 @@ flowchart LR
 | `crates/stack` | `bt-config` | 协议栈启动时使用的配置，不含协议栈本身：`HostConfig`、适配器名称、AFH 信道策略、媒体刷新超时 |
 | `crates/stack` | `bt-api` | 供协议栈之上的代码使用、不依赖具体协议栈的 API：按角色划分的调用（A2DP 流、音量和按键、语音链路、LE Audio、广播、助听器、键盘和鼠标、配对、设备搜索、RFCOMM、L2CAP、GATT、SDP）以 trait 形式提供，以及它们的数据类型；还有以原始编解码器信息表示的 A2DP 流端点。这些 trait 由 `bt-host`（`BtHost`）和 `bt-stack-host`（`StackHost`）实现 |
 | `crates/stack` | `bt-store` | 配对文件：链接密钥、LE 绑定、从 Windows 获取的 LE 密钥、协调集、GATT 缓存和 HID 描述符。协议栈在运行期间使用这些文件；协议栈停止时由核心修改 |
-| `crates/stack` | `bt-stack-host` | 以 `bt-api` 为接口的 BlueCaster 自有协议栈：连接策略、链接密钥、事件和日志行。键盘和鼠标尚未实现（`src/missing`） |
+| `crates/stack` | `bt-stack-host` | 以 `bt-api` 为接口的 BlueCaster 自有协议栈：连接策略、链接密钥、事件和日志行 |
 | `crates/stack` | `bt-stack` | 在独立线程上运行 `bt-engine`，并负责传输层、HCI 捕获、计时器和媒体队列。首先运行 `bt-chips` 中的芯片加载程序 |
-| `crates/stack` | `bt-engine` | BlueCaster 自有协议栈的状态机，不含 I/O、线程和时钟：HCI、ACL 链路、L2CAP、SDP、AVDTP 源端和接收端、AVRCP、RFCOMM、HFP，以及带有 GATT 客户端、配对和 ISO 流功能的 LE |
+| `crates/stack` | `bt-engine` | BlueCaster 自有协议栈的状态机，不含 I/O、线程和时钟：HCI、ACL 链路、L2CAP、SDP、AVDTP 源端和接收端、AVRCP、RFCOMM、HFP、HID 主机，以及带有 GATT 客户端、配对和 ISO 流功能的 LE |
 | `crates/stack` | `bt-proto` | 为 `bt-engine` 编码和解析蓝牙数据包：HCI、L2CAP、SDP、AVDTP、AVRCP、RFCOMM、HFP、ATT、SMP、RTP。不保存任何状态 |
 | `crates/transport` | `bt-hci` | 协议栈与其 HCI 传输之间的约定：数据包、USB 控制请求、返回协议栈的路径；HCI 捕获（`.pklg`） |
 | `crates/transport` | `hci-transport` | USB 上的 HCI（“H2”），使用 `nusb`（WinUSB、macOS 上的 IOKit、Linux 上的 usbfs）或 BlueCaster 自有的 Windows 驱动程序；通过 TCP 连接虚拟控制器（`tools/emu`）的 H4；在 Linux 上，还可通过 `bluecaster-hci-open` 打开的原始套接字收发 HCI。还可以与系统自带的蓝牙协议栈共享适配器（`shared`，实验性） |
@@ -268,8 +268,9 @@ flowchart LR
 | `crates/transport` | `driver-info` | 以纯数据表示 Windows 中有关 USB 适配器及其驱动程序的信息：设备的 ID 和状态、驱动程序包的 INF、Zadig 等工具生成的程序包、已安装的驱动程序。由 `win-sys` 读取，供 `bt-chips` 和核心使用 |
 | `crates/platform` | `win-sys` | 没有 Rust 库可用的 Win32 API：MMCSS、默认音频设备（IPolicyConfig）、WLAN API（AFH）、电源通知、Run 注册表项、媒体键、管道的 DACL、权限提升、WinUSB 驱动程序分配（SetupAPI），以及 Windows 自带的蓝牙（其无线电、已配对设备和链接密钥） |
 | `crates/platform` | `mac-sys` | 没有安全的 Rust 库可用的 macOS API：音频线程的调度、音频设备的连接方式及其音量、默认设备、设备变更通知、共享时钟、睡眠和唤醒、电源、macOS 版本，以及进程的 CPU 时间和线程。在其他系统上为空 |
+| `crates/platform` | `linux-sys` | 在 Linux 上提高音频线程的优先级：通过 D-Bus 使用 RealtimeKit，或直接调用内核。在其他系统上为空 |
 | `crates/platform` | `os-api` | 核心需要操作系统提供的功能：每种角色一个 trait（加密文件、USB 适配器、Windows 自带的蓝牙、Wi-Fi、电源、系统信息、进程、输入、名称）及其数据类型 |
-| `crates/platform` | `os-host` | 实现 `os-api` 的 trait：在 Windows 上使用 `win-sys`，在 macOS 上使用 `mac-sys`，在 Linux 上使用内核和 D-Bus |
+| `crates/platform` | `os-host` | 实现 `os-api` 的 trait：在 Windows 上使用 `win-sys`，在 macOS 上使用 `mac-sys`，在 Linux 上使用 `linux-sys`、内核和 D-Bus |
 | `crates/platform` | `ipc` | 核心与窗口共享的协议类型（serde；用 `ts-rs` 生成 TypeScript 类型）、消息分帧，以及用于 Linux 和 macOS 的 Unix 域套接字 |
 | `crates/platform` | `service-trust` | 向 Windows 查询 BlueCaster 服务的状态，并检查管道是否确实属于该服务 |
 | `crates/platform` | `session-host` | 在统一的接口 `SessionHost` 之后运行与会话绑定的工作（设备列表、捕获、播放），可以在核心的进程中运行，也可以通过命名管道在会话代理（`--session-agent`）中运行 |
@@ -312,6 +313,26 @@ flowchart TD
 - **不分配内存，不加锁**：串流开始后，音频路径不再分配内存，也不获取任何锁。
 - **统计**：统计数据是原子计数器，核心每秒读取四次。
 - **访问 BTstack**：BTstack 不是线程安全的，因此其他线程只向它发送命令，由 bt-runloop 线程执行。
+
+### Linux 上的线程优先级 {#thread-priority-on-linux}
+
+上表列出的是 Windows 上的优先级。在 Linux 上，每个音频线程启动时都会请求更高的优先级。`linux-sys` 按顺序尝试以下方法，并采用第一个成功的方法：
+
+1. 由 RealtimeKit 授予实时优先级。RealtimeKit 是大多数桌面环境自带的系统服务，只对在本机登录的用户有效，对通过 SSH 登录的用户无效。
+2. 直接设置实时优先级。适用于 root，以及限制（`ulimit -r`）允许的用户。
+3. 由 RealtimeKit 设置 nice 值 -11。
+4. 直接设置相同的 nice 值，前提是用户的限制（`ulimit -e`）允许。
+
+如果所有方法都失败，线程会保持普通优先级。每种结果在日志中只显示一次。
+
+| 线程 | 实时优先级 |
+|:--------|:-------------------|
+| 编码、蓝牙协议栈、USB 传输、HCI 套接字 | 20 |
+| 捕获（仅填充无声的时段）、测试音、从另一台 PC 接收的声音 | 15 |
+| 电脑音频互联的网络线程 | 无，仅使用 nice 值 |
+
+- **捕获的声音**由 PipeWire 的线程送达，该线程的优先级由 PipeWire 设置。
+- **失控的线程**：如果某个实时线程连续占用 CPU 达 150 ms，`linux-sys` 会把 BlueCaster 的所有音频线程恢复为普通优先级。声音会继续播放，系统的其他部分也能保持响应。
 
 ## 核心与 IPC {#core-and-ipc}
 

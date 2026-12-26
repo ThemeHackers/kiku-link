@@ -1,5 +1,5 @@
-//! os-api's roles on Linux, as far as std and the files in /proc reach. Each
-//! call is one of:
+//! os-api's roles on Linux, as far as std, the files in /proc and linux-sys
+//! reach. Each call is one of:
 //!
 //! - answered (names, uptime, the process's cost, secrets, ...);
 //! - nothing to do or to report, as only Windows has such a thing (the
@@ -13,6 +13,7 @@ use std::sync::LazyLock;
 use std::time::{Duration, Instant};
 
 use driver_info::usb::{UsbDevice, UsbNode};
+use linux_sys::thread_priority::{Level, PriorityGuard};
 use os_api::OsError;
 use os_api::adapters::{AdapterCallback, AdapterWatch, SystemController};
 use os_api::power::{PlanUsb, PowerSource, SleepCallback, SleepSetup, SleepWatch};
@@ -160,9 +161,11 @@ impl os_api::Process for LinuxOs {
         Ok(())
     }
 
-    /// Not there yet: a thread's priority takes a system call, or RealtimeKit
+    /// A real-time priority, or a nice level where the system grants no more.
+    /// The error says what was tried.
     fn raise_to_pro_audio(&self) -> Result<ProAudio, OsError> {
-        Err(not_yet("real-time thread priority"))
+        let guard = PriorityGuard::raise(Level::ProAudio).map_err(|e| OsError { code: 0, text: e.to_string() })?;
+        Ok(ProAudio { task: 0, how: Some(guard.granted().to_string()), guard: Box::new(guard) })
     }
 
     fn in_service_session(&self) -> bool {

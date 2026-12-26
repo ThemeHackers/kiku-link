@@ -181,11 +181,28 @@ commands! {
     LE_SET_EXTENDED_SCAN_ENABLE 0x2042 Some((37, 6)), Complete;
     LE_EXTENDED_CREATE_CONNECTION 0x2043 Some((37, 7)), Status;
     LE_SET_PRIVACY_MODE 0x204E Some((39, 2)), Complete;
+    LE_READ_BUFFER_SIZE_V2 0x2060 Some((41, 5)), Complete;
+    LE_READ_ISO_TX_SYNC 0x2061 Some((41, 6)), Complete;
+    LE_SET_CIG_PARAMETERS 0x2062 Some((41, 7)), Complete;
+    LE_SET_CIG_PARAMETERS_TEST 0x2063 Some((42, 0)), Complete;
+    LE_CREATE_CIS 0x2064 Some((42, 1)), Status;
+    LE_REMOVE_CIG 0x2065 Some((42, 2)), Complete;
+    LE_ACCEPT_CIS_REQUEST 0x2066 Some((42, 3)), Status;
+    LE_REJECT_CIS_REQUEST 0x2067 Some((42, 4)), Complete;
+    LE_SETUP_ISO_DATA_PATH 0x206E Some((43, 3)), Complete;
+    LE_REMOVE_ISO_DATA_PATH 0x206F Some((43, 4)), Complete;
+    LE_SET_HOST_FEATURE 0x2074 Some((44, 1)), Complete;
+    LE_READ_ISO_LINK_QUALITY 0x2075 Some((44, 2)), Complete;
 }
 
 /// Commands of LE, and those that turn it on
 pub fn is_le(opcode: u16) -> bool {
     opcode >> 10 == 0x08 || matches!(opcode, READ_LE_HOST_SUPPORT | WRITE_LE_HOST_SUPPORT)
+}
+
+/// The commands isochronous channels came with (version 5.2)
+pub fn is_isochronous(opcode: u16) -> bool {
+    matches!(opcode, LE_READ_BUFFER_SIZE_V2..=LE_READ_ISO_LINK_QUALITY)
 }
 
 /// The commands extended advertising came with (version 5.0)

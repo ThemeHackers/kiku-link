@@ -1,0 +1,10 @@
+{
+  "description": "Share with Windows: BlueCaster's headset connects by itself and plays, while the stand-in for Windows takes connections and can be found",
+  "peers": ["device", "windows"],
+  "steps": [
+    {"peer": "windows", "do": "set_scan", "connectable": true, "discoverable": true},
+    {"comment": "The headset has not connected yet", "peer": "windows", "do": "broker", "opcode": "0x0409", "count_only": true, "expect": {"packets": 0}},
+    {"sleep": 16},
+    {"peer": "windows", "do": "broker", "count_only": true, "expect": {"events": {"0x04": {"bluecaster": 1, "windows": 0}}, "unanswered_count": 0}}
+  ]
+}

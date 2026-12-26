@@ -14,6 +14,9 @@ mod fake;
 #[path = "../src/tests/headset.rs"]
 mod headset;
 #[allow(dead_code)]
+#[path = "../src/tests/keyboard.rs"]
+mod keyboard;
+#[allow(dead_code)]
 #[path = "../src/tests/usb.rs"]
 mod usb;
 

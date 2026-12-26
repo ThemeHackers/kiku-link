@@ -144,6 +144,11 @@ shared_radio_adapter: string,
  */
 shared_radio_peers: Array<SharedRadioPeer>, 
 /**
+ * It may see and connect to all other LE devices nearby too: none has
+ * to be listed then
+ */
+shared_radio_all: boolean, 
+/**
  * Developer mode: overrides of the codec and media path, in force
  * while developer_mode is on (read when the next stream is set up)
  */

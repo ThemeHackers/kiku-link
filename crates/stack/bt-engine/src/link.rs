@@ -8,6 +8,9 @@
 //! Link keys are secrets of the layer above: [`Output::KeyNeeded`] asks for
 //! one, [`Links::link_key_reply`] gives it, [`Output::KeyCreated`] hands a
 //! new one over to be stored.
+//!
+//! One device at a time may pair with a number that the user reads here and
+//! types there ([`Links::set_display`]): a keyboard being added.
 
 use std::collections::VecDeque;
 use std::time::Duration;
@@ -17,6 +20,7 @@ use bt_proto::hci::{Command, Event, LinkType, Role, status};
 
 use crate::Time;
 use crate::note::Note;
+use crate::smp::{Passkey, Random};
 
 /// Beyond the controller's own page timeout: it lost the page
 const PAGE_GRACE: Duration = Duration::from_secs(3);
@@ -44,6 +48,7 @@ pub(crate) const PACKET_TYPES: u16 = 0xCC18;
 /// as well.
 const MIN_KEY_SIZE: u8 = 7;
 const IO_NO_INPUT_NO_OUTPUT: u8 = 0x03;
+const IO_DISPLAY_ONLY: u8 = 0x00;
 /// General bonding, no protection against a man in the middle: "Just Works"
 const AUTH_GENERAL_BONDING: u8 = 0x04;
 /// The PIN of headphones from before Secure Simple Pairing
@@ -92,6 +97,17 @@ pub enum Output {
         addr: BdAddr,
         key: [u8; 16],
         key_type: u8,
+    },
+    /// The user is to type this number on the device; `legacy`: as its PIN
+    Passkey {
+        addr: BdAddr,
+        passkey: Passkey,
+        legacy: bool,
+    },
+    /// The pairing with the device of [`Links::set_display`] ended, well or
+    /// not: it shows no number any more
+    DisplayEnded {
+        addr: BdAddr,
     },
     Note(BdAddr, Note),
 }
@@ -168,6 +184,8 @@ pub struct Links {
     /// A role change told before its link: a device takes the central's role
     /// while the link is being made
     early_role: Option<(BdAddr, Role)>,
+    /// [`Links::set_display`]
+    display: Option<(BdAddr, Random)>,
     out: VecDeque<Output>,
 }
 
@@ -182,7 +200,26 @@ impl Links {
             wanted: VecDeque::new(),
             key_requests: Vec::new(),
             early_role: None,
+            display: None,
             out: VecDeque::new(),
+        }
+    }
+
+    /// The one device that may pair with a number shown to the user, with
+    /// the random bytes for a PIN; it pairs without one if it can. Ends with
+    /// the pairing.
+    pub fn set_display(&mut self, display: Option<(BdAddr, Random)>) {
+        self.display = display;
+    }
+
+    fn is_displayed(&self, addr: BdAddr) -> bool {
+        self.display.is_some_and(|d| d.0 == addr)
+    }
+
+    fn pairing_ended(&mut self, addr: BdAddr) {
+        if self.is_displayed(addr) {
+            self.display = None;
+            self.out.push_back(Output::DisplayEnded { addr });
         }
     }
 
@@ -492,12 +529,17 @@ impl Links {
             Event::LinkKeyNotification { addr, key, key_type } => {
                 self.use_key(addr, Some(key));
                 self.out.push_back(Output::KeyCreated { addr, key, key_type });
+                self.pairing_ended(addr);
+            }
+            Event::SimplePairingComplete { addr, .. } => self.pairing_ended(addr),
+            Event::UserPasskeyNotification { addr, passkey } => {
+                self.out.push_back(Output::Passkey { addr, passkey: Passkey(passkey), legacy: false });
             }
             Event::IoCapabilityRequest { addr } => {
                 self.command(if self.may_pair(addr) {
                     Command::IoCapabilityRequestReply {
                         addr,
-                        io_capability: IO_NO_INPUT_NO_OUTPUT,
+                        io_capability: if self.is_displayed(addr) { IO_DISPLAY_ONLY } else { IO_NO_INPUT_NO_OUTPUT },
                         oob_present: 0,
                         auth_requirements: AUTH_GENERAL_BONDING,
                     }
@@ -513,11 +555,20 @@ impl Links {
             // Nobody to type or to carry them
             Event::UserPasskeyRequest { addr } => self.command(Command::UserPasskeyRequestNegativeReply { addr }),
             Event::RemoteOobDataRequest { addr } => self.command(Command::RemoteOobDataRequestNegativeReply { addr }),
-            Event::PinCodeRequest { addr } => self.command(if self.may_pair(addr) {
-                Command::PinCodeRequestReply { addr, pin: LEGACY_PIN.to_vec() }
-            } else {
-                Command::PinCodeRequestNegativeReply { addr }
-            }),
+            Event::PinCodeRequest { addr } if !self.may_pair(addr) => {
+                self.command(Command::PinCodeRequestNegativeReply { addr });
+            }
+            Event::PinCodeRequest { addr } => {
+                let pin = match self.display.filter(|d| d.0 == addr) {
+                    Some((_, random)) => {
+                        let passkey = Passkey::random(random);
+                        self.out.push_back(Output::Passkey { addr, passkey, legacy: true });
+                        passkey.digits().into_bytes()
+                    }
+                    None => LEGACY_PIN.to_vec(),
+                };
+                self.command(Command::PinCodeRequestReply { addr, pin });
+            }
             _ => {}
         }
     }
@@ -853,6 +904,40 @@ mod tests {
         l.on_event(T0, &Event::PinCodeRequest { addr: A });
         let pin = Command::PinCodeRequestReply { addr: A, pin: b"0000".to_vec() };
         assert_eq!(out(&mut l), [Output::Command(pin)]);
+    }
+
+    #[test]
+    fn a_number_is_shown_for_one_device_only() {
+        let io = |l: &mut Links| {
+            l.on_event(T0, &Event::IoCapabilityRequest { addr: A });
+            let Some(Output::Command(Command::IoCapabilityRequestReply { io_capability, .. })) = out(l).pop() else {
+                panic!()
+            };
+            io_capability
+        };
+        let mut l = connected();
+        l.secure(T0, 1);
+        l.set_display(Some((BdAddr([9; 6]), |b| b.fill(7))));
+        assert_eq!(io(&mut l), 3);
+        l.set_display(Some((A, |b| b.fill(7))));
+        assert_eq!(io(&mut l), 0);
+        l.on_event(T0, &Event::UserPasskeyNotification { addr: A, passkey: 42 });
+        let shown = |passkey, legacy| Output::Passkey { addr: A, passkey: Passkey(passkey), legacy };
+        assert_eq!(out(&mut l), [shown(42, false)]);
+        l.on_event(T0, &Event::LinkKeyNotification { addr: A, key: [7; 16], key_type: 5 });
+        assert!(out(&mut l).contains(&Output::DisplayEnded { addr: A }));
+        assert_eq!(io(&mut l), 3);
+        // An old keyboard: the number is its PIN
+        l.set_display(Some((A, |b| b.fill(7))));
+        l.on_event(T0, &Event::PinCodeRequest { addr: A });
+        let told = out(&mut l);
+        let pins = told.iter().filter_map(|o| match o {
+            Output::Command(Command::PinCodeRequestReply { pin, .. }) => Some(pin.clone()),
+            Output::Passkey { passkey, legacy: true, .. } => Some(passkey.digits().into_bytes()),
+            _ => None,
+        });
+        let pins: Vec<_> = pins.collect();
+        assert!(pins.len() == 2 && pins[0] == pins[1] && pins[0].len() == 6, "{}", pins.len());
     }
 
     #[test]

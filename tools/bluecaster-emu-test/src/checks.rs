@@ -13,6 +13,9 @@ use crate::{pairing, read_text, regex, report, wav};
 /// packets and the codec's tail
 const CORE_TO_CORE_END_GAP_S: f64 = 0.6;
 
+/// What the headphones say of a codec with RTP headers
+const ALL_IN_ORDER: &str = "0 lost, 0 late, 0 back in time, 0 broken";
+
 /// Why a log is not as expected, or None
 pub fn log(out: &Path, check: &LogCheck) -> Option<String> {
     let LogCheck { file, text, count } = *check;
@@ -103,6 +106,21 @@ fn judge(report: &Report, check: &StreamCheck) -> Vec<String> {
     failures
 }
 
+/// What the headphones counted, without the decoder: every packet of each
+/// stream in the capture, and none lost or out of order
+fn counted(log: &str, captured: &[u64]) -> Vec<String> {
+    let ends = regex(r"(?m)^stream: ended, (\d+) packets, \d+ bytes(?:, (.*))?$");
+    let ends: Vec<_> = ends.captures_iter(log).collect();
+    let mut failures = Vec::new();
+    let packets: Vec<u64> = ends.iter().filter_map(|c| c[1].parse().ok()).collect();
+    if packets != captured {
+        failures.push(format!("the headphones counted {packets:?} packets, their capture has {captured:?}"));
+    }
+    let wrong = ends.iter().filter_map(|c| c.get(2)).map(|m| m.as_str());
+    failures.extend(wrong.filter(|w| *w != ALL_IN_ORDER).map(|w| format!("the headphones counted {w}")));
+    failures
+}
+
 /// Both sides' captures: the expected configuration, nothing lost between
 /// them, enough audio, and the test tone in it
 fn stream(stage: &Stage, check: &StreamCheck, outcome: &mut Outcome) {
@@ -118,6 +136,9 @@ fn stream(stage: &Stage, check: &StreamCheck, outcome: &mut Outcome) {
             or_none(received.packets),
             or_none(received.frames)
         ));
+    }
+    if check.counted {
+        failures.extend(counted(&read_text(&stage.out.join("sink.log")), &received.each_packets));
     }
     let duration = stage.options.duration;
     if sent.audio_s.unwrap_or(0.0) < 0.9 * f64::from(duration) - check.may_lose_s {
@@ -211,6 +232,16 @@ mod tests {
         assert_eq!(failure("two", Count::Absent), Some("a.log: \"two\" found".into()));
         assert_eq!(failure("three", Count::Present), Some("a.log: \"three\" missing".into()));
         std::fs::remove_dir_all(&out).expect("removed");
+    }
+
+    #[test]
+    fn a_wrong_count_of_the_headphones_fails() {
+        let right = format!("stream: ended, 7 packets, 70 bytes, {ALL_IN_ORDER}\nstream: ended, 3 packets, 30 bytes\n");
+        assert_eq!(counted(&right, &[7, 3]), Vec::<String>::new());
+        assert_eq!(counted(&right, &[10]).len(), 1);
+        assert_eq!(counted(&right, &[7, 4]).len(), 1);
+        assert_eq!(counted(&right.replace("0 lost", "1 lost"), &[7, 3]).len(), 1);
+        assert_eq!(counted("", &[10]).len(), 1);
     }
 
     #[test]

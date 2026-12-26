@@ -31,7 +31,8 @@ and confirmed. Without a usable adapter, the section says so instead.
 
 1. Select the adapter.
 2. Scan for the peripherals, or type an address, and add them to the list (up to
-   eight).
+   eight). Or turn on **Let Windows see all nearby peripherals**: then none has to be
+   on the list (see [Unlisted peripherals](#unlisted-peripherals)).
 3. Turn on **Share BLE peripherals with Windows**.
 4. Start a new classic connection and pair the peripherals in Windows Settings.
 
@@ -46,14 +47,15 @@ on the list: Windows finds and connects to them as usual (see
   and the switch are kept for when developer mode is on again.
 
 The scan (`shared_radio.scan`) is a plain LE scan on the running stack, independent of
-LE Audio. Beside a stream, it uses a short scan window. Peripherals with a changing
-random address (resolvable or non-resolvable private) cannot be added, because the
-broker matches peripherals by address.
+LE Audio. Beside a stream, it uses a short scan window. Peripherals with a
+non-resolvable private address cannot be added: nothing tells whose it is. For
+resolvable ones, see [Private addresses](#private-addresses).
 
 ### Effect on other features
 
 - **LE Audio and hearing aids** stay off while sharing is set up (developer mode,
-  sharing on, peripherals listed). BlueCaster then runs a classic-only stack.
+  sharing on, and peripherals listed or all of them visible to Windows).
+  BlueCaster then runs a classic-only stack.
   `Settings::le_audio` and `Settings::hearing_aids` both check
   `Settings::shared_radio`.
 - **Connect Bluetooth keyboards and mice through BlueCaster** gives the stack sole
@@ -89,11 +91,12 @@ No other process or runtime takes part, apart from usbip-win2.
   first built on). The broker sends everything that goes to the air to the adapter.
 - **ACL buffers.** The broker keeps some of the adapter's data buffers for Windows (see
   [Data buffers](#data-buffers)).
-- **Connections through the accept list.** When Windows connects to its paired
-  peripherals this way, the broker connects the listed peripheral that advertised
-  last. It switches to another one that starts advertising while the first stays
-  quiet (`RETARGET_QUIET`). The cancel and the switched connection are internal:
-  Windows sees one connection attempt.
+- **LE connections** (`shared/broker/le.rs`). Windows asks for a connection to one
+  peripheral, or to any on its accept list, and waits as long as it takes. The broker
+  keeps the request and goes on scanning. When one of those peripherals advertises, the
+  broker pauses the scan and has the adapter connect to the address it just heard. If
+  that takes longer than 10 seconds (`ATTEMPT_MAX`), the broker cancels it and scans
+  again. Windows sees one connection attempt.
 
 ### Status
 
@@ -124,6 +127,52 @@ chart of the 99th percentile.
 | The rules and their tests | `ui-model/src/view/shared_radio.rs` |
 | The Share with Windows section on **Tools > Peripherals** | `ui/src/screens/shared_radio.rs` |
 | **Diagnostics > Sharing** | `ui/src/screens/diagnostics/sharing_panel.rs` |
+
+## Private addresses
+
+Many LE peripherals change their address every few minutes. Only a device that has the
+peripheral's identity key, which it hands over during pairing, can tell whose address it
+is. `shared/broker/identities.rs` does this for Windows:
+
+- Windows gives its controller the identity address and the key with LE Add Device To
+  Resolving List (0x2027). The broker takes the command and recognizes the addresses in
+  software. The adapter's own resolving list stays unused.
+- From then on, all addresses made with that key are the same peripheral: on the list,
+  on Windows' accept list and for connections. This also works after a restart, for a
+  peripheral that was added by an address it no longer uses.
+- While Windows has address resolution on (0x202D), it gets the identity address in
+  advertising reports and connection events, marked as resolved where the format allows
+  it. Otherwise it gets the address on the air.
+- The keys stay in memory for as long as Windows keeps the device in its list. They are
+  never written to a file, the log or the trace.
+
+Nobody has checked yet whether Windows sends 0x2027 to this controller. The trace shows
+it, by opcode only. If Windows doesn't send it, the broker cannot recognize a listed
+peripheral once its address changes.
+
+## Unlisted peripherals
+
+By default, Windows sees only the LE peripherals on the list. With **Let Windows see all
+nearby peripherals** on (`shared_radio_all` in the settings), it sees every LE device
+that isn't BlueCaster's and can connect to it. The limit of three connections stays.
+`shared/broker/nearby.rs` does this:
+
+- **Reports.** A busy room can produce over a thousand advertising reports a second.
+  Windows gets a new device's report at once, a known one's once a second, and at most
+  50 a second in total (up to 100 in the first second of a scan). New devices have
+  priority. The limit doesn't apply to listed peripherals. While Windows isn't scanning,
+  it gets no reports of unlisted devices.
+- **BlueCaster's devices** stay hidden: its audio devices, the ones it is connected to,
+  and those it has a link key for that Windows doesn't. Windows' attempt to connect to one
+  gets Unacceptable BD_ADDR (0x0F). BlueCaster's device is recognized by its public
+  address only. If it advertises with a private address, Windows can see it.
+- **Changing addresses** work even if Windows doesn't send 0x2027: Windows then gets the
+  addresses on the air and can recognize its devices itself.
+- **Diagnostics > Sharing** shows an unlisted device while it is connected.
+
+In the emulator, about 1,400 reports a second beside an SBC stream left no gap of more
+than 11 ms between audio packets. That measures the broker, not a real adapter's radio
+time.
 
 ## Which adapters can share
 
@@ -197,7 +246,7 @@ Also check these:
 
 ## Classic devices
 
-Windows can search for classic devices, connect to them, pair with them and exchange data. The code is in `shared/broker/classic.rs`. So far only the emulator tests it, with a keyboard and mouse and with file transfers. Nobody has tried it with Windows and a real adapter yet.
+Windows can search for classic devices, connect to them, pair with them and exchange data. The code is in `shared/broker/classic.rs`. So far only the emulator tests it, with a keyboard and mouse and with file transfers, both when Windows connects and when the device does. Nobody has tried it with Windows and a real adapter yet.
 
 **Who owns a device.** The adapter and a classic device have only one link and one link key between them, so each device belongs to either BlueCaster or Windows, with all its profiles. BlueCaster owns every device it is connected or connecting to, and every audio device saved in BlueCaster. Windows can have any other device. If BlueCaster connects to a device that Windows is using, the broker first ends Windows' link to it.
 
@@ -223,20 +272,49 @@ When the broker refuses Windows' Create Connection, the status gives the reason:
 
 If BlueCaster is searching too, Windows gets the results of that search.
 
-**Settings that both sides write.** The virtual controller keeps Windows' settings to itself: name, device class, scan settings, event mask and event filter. Three things reach further:
+**Connections that a device starts.** A paired keyboard connects by itself when a key is pressed, and a phone does so to send a file. `shared/broker/incoming.rs` decides who gets the Connection Request before either side hears of it. The first rule that fits applies:
 
-- The adapter's event mask also includes the events that Windows' links need.
+| Device | Goes to |
+| --- | --- |
+| BlueCaster is connected or connecting to it, or it is a saved audio device | BlueCaster |
+| Windows paired with it through the shared adapter, is connecting to it, or it is on the list of shared peripherals | Windows |
+| BlueCaster has a link key for it | BlueCaster |
+| Unknown, while Windows is both connectable and discoverable, as while its user adds a device | Windows |
+| Any other | BlueCaster, as without sharing |
+
+- The device's name and class play no part.
+- The broker recognizes a pairing with Windows by the Link Key Notification that it passes on. It keeps up to 64 addresses in `devices\shared_radio_paired.txt`, without names or keys. It forgets a device when BlueCaster pairs with it, or when Windows says that it has no key for it.
+- The broker turns a device of Windows' away while Windows takes no connections or has three already. BlueCaster doesn't get the device instead: it has no key for it, and the device might then delete its own.
+- If the owner doesn't answer within 3 seconds, the broker turns the device away. The adapter would give up after about 5 seconds.
+- The adapter stays the central of these links, whatever role Windows asks for. As a peripheral, it would have to follow the device's clock beside the audio's.
+- Everything after the answer (role changes, pairing, encryption) goes by owner, as for connections that Windows starts.
+
+**What other devices see.** The adapter has one set of these settings, and both sides write them. `shared/broker/on_air.rs` merges them. Windows always reads back its own values.
+
+| Setting | On the air |
+| --- | --- |
+| Name | BlueCaster's |
+| Class of device | BlueCaster's, with the service bits of both |
+| Extended inquiry response | BlueCaster's, with the service UUIDs of Windows' that fit |
+| Page scan, inquiry scan | On while either side wants them |
+| Scan intervals, windows and types | The more responsive of the sides that scan, within the limits below |
+| Service records (SDP) | Each side answers for itself, over its own links |
+
+Windows' scans take airtime from audio, so they have limits. BlueCaster's own values are never changed.
+
+| | Interval | Window | Interlaced |
+| --- | --- | --- | --- |
+| Nothing plays | 640 ms or longer | up to 22.5 ms | allowed |
+| BlueCaster streams | 1.28 s or longer for page scan, 2.56 s for inquiry scan | up to 11.25 ms | no |
+
+**Other settings that both sides write.**
+
+- The adapter's event masks (general and LE) also include the events that Windows' links need.
 - The adapter's inquiry mode follows the side that is searching.
+- Windows' event filter never reaches the adapter, where it would apply to BlueCaster's connections too. The virtual controller doesn't support it.
 - Pairing uses the Secure Simple Pairing and Secure Connections settings that BlueCaster gave the adapter. Until Windows turns on Secure Connections, the broker reports keys and encryption as they would be without it.
 
-**Still missing: incoming connections.** When a classic device starts the connection, as a paired keyboard does when a key is pressed, the connection still goes to BlueCaster, not Windows. To change that, the broker has to:
-
-- choose an owner for each Connection Request, for example by remembering which devices Windows paired
-- combine both sides' page scan and inquiry scan settings, and their scan intervals
-- decide whose name, device class and inquiry response data other devices see
-- apply Windows' event filter, and its authentication and pairing settings, to Windows' devices only
-
-Voice links need an owner too. The broker refuses voice links from devices that Windows owns.
+**Still missing: voice links.** The broker refuses voice links from devices that Windows owns.
 
 ## Data buffers
 
@@ -252,13 +330,12 @@ Windows is told of four classic buffers of the adapter's own size, up to 1021 by
 ## Known limits
 
 - The headset microphone does not work while sharing: the shared transport carries no voice (SCO) audio.
-- Classic devices cannot start a connection to Windows. Windows has to connect to them.
-- Sharing starts only when at least one LE peripheral is listed, even if only classic devices are used.
+- Sharing starts only when an LE peripheral is listed or Windows may see all of them, even if only classic devices are used.
 - Any program on this PC can connect to the USB/IP port and see that a virtual controller is there. Only the usbip-win2 driver can attach the controller. BlueCaster refuses all other programs.
 - The virtual controller is attached to Windows once per stack start. After Windows detaches it (`usbip detach`), sharing resumes only at the next stack start.
 - BTstack repeats its first HCI Reset if the adapter does not answer. While sharing, the repeat waits in the broker behind the first one and never reaches the adapter. An adapter that misses the first command still starts for ordinary audio, but not for sharing.
 - The virtual controller's list of LE features and commands is fixed. An older adapter may refuse a request that Windows makes because of that list. Windows then gets the adapter's error.
-- Outside the tested configuration: rotating peripheral addresses, LE Audio sharing, and multiple physical adapters with identical USB IDs.
+- Outside the tested configuration: LE Audio sharing, and multiple physical adapters with identical USB IDs.
 
 ## Linux
 
@@ -313,6 +390,8 @@ The BlueCaster window is not available on Linux yet. Add these lines to `setting
 "shared_radio_adapter": "0A12:0001",
 "shared_radio_peers": [{ "address": "XX:XX:XX:XX:XX:XX", "name": "Keyboard" }]
 ```
+
+With `"shared_radio_all": true`, the system sees all LE peripherals nearby, and the list may be empty.
 
 `shared_radio_adapter` is the adapter's USB ID or the name of its controller, such as `hci0`. After BlueCaster connects to the headphones, pair the peripherals in the system's Bluetooth settings.
 

@@ -110,7 +110,7 @@ fn shared_radio_scan(snapshot: &Value) -> Result<Value, ErrorInfo> {
          "random": false, "connectable": true},
         {"address": "F3:11:22:33:44:55", "name": "MX Keys", "rssi": -61, "appearance": 0x03c1, "random": true,
          "connectable": true},
-        {"address": "5A:01:02:03:04:05", "name": "", "rssi": -80, "appearance": 0, "random": true,
+        {"address": "1A:01:02:03:04:05", "name": "", "rssi": -80, "appearance": 0, "random": true,
          "connectable": true}
     ]))
 }

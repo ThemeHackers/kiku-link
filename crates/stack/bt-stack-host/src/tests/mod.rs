@@ -3,6 +3,8 @@
 mod earbud;
 mod fake;
 mod headset;
+mod hid;
+mod keyboard;
 mod le;
 mod usb;
 mod voice;
@@ -636,10 +638,12 @@ fn keys_are_kept_in_the_adapters_file() {
 }
 
 #[test]
-fn a_role_not_there_yet_answers_at_once() {
+fn a_role_that_is_off_answers_at_once() {
     let (_fake, host) = start(paired());
     assert!(!host.gatt_ready() && !host.le_ready() && !host.asha_ready());
-    assert!(!host.voice_enabled() && !host.hid_enabled() && host.hid_le_unavailable());
+    assert!(!host.voice_enabled() && !host.hid_enabled() && host.hid_sink().is_none());
+    assert!(!host.hid_le_ready() && !host.hid_le_unavailable() && host.hid_connected().is_empty());
+    assert_eq!(host.hid_connect(HEADPHONES), Err(status::COMMAND_DISALLOWED));
     assert!(host.remote_volume().is_none() && !host.volume_watch().is_zero());
     assert_eq!(host.le_iso_buffers(), (0, 0));
 }

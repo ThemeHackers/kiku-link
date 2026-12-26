@@ -25,6 +25,8 @@ use windows::Win32::System::Threading::{
 };
 use windows::core::{GUID, HRESULT, Result};
 
+use crate::rights::{Protected, Rights};
+
 /// KSDATAFORMAT_SUBTYPE_IEEE_FLOAT
 const SUBTYPE_FLOAT: GUID = GUID::from_u128(0x00000003_0000_0010_8000_00aa00389b71);
 
@@ -439,6 +441,12 @@ impl Render {
         // SAFETY: both pointers are valid.
         unsafe { self.clock.GetPosition(&mut position, Some(&mut time))? };
         Ok((position as f64 / self.clock_frequency as f64, time))
+    }
+
+    /// Sets the stream's copy protection; the stream runs
+    pub fn protect(&self, rights: Rights) -> Result<Protected> {
+        // SAFETY: the client is live.
+        Protected::new(unsafe { self.client.GetService()? }, rights)
     }
 
     /// The delay the stream reports, in 100 ns units

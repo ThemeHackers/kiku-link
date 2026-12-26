@@ -88,6 +88,9 @@ fn status(cables: &Cables, number: u32) -> Result<(), Error> {
     if s.rates_differ() {
         println!("The sample rates differ, so the recording is silent.");
     }
+    if s.protected {
+        println!("The audio is copy-protected, so recordings are silent.");
+    }
     println!("Read directly by a program: {}", if s.reader { "yes" } else { "no" });
     println!("Frames written too late: {}, lost: {}", s.missed, s.lost);
     println!("Waited for late programs: {:.1} s", f64::from(s.held_ms) / 1000.0);

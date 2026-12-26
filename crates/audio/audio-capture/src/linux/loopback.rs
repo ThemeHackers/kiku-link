@@ -233,7 +233,7 @@ impl Opened {
         pipewire::init();
         let quiet_after = silence_threshold(period);
         let main_loop = MainLoopRc::new(None).map_err(|e| error("starting PipeWire", &e))?;
-        let context = ContextRc::new(&main_loop, None).map_err(|e| error("starting PipeWire", &e))?;
+        let context = context(&main_loop).map_err(|e| error("starting PipeWire", &e))?;
         let core = context.connect_rc(None).map_err(|_| CaptureError::NoAudioServer)?;
         let core_link = link.clone();
         let _core_listener = core
@@ -310,7 +310,11 @@ impl Opened {
             .update_timer(Some(WAKE), Some(WAKE))
             .into_result()
             .map_err(|e| CaptureError::Wasapi { context: "the capture's timer", message: e.to_string() })?;
+        // Only now: setting PipeWire up takes longer than a real-time thread
+        // should. PipeWire's own thread may wait for this one (`Link`).
+        let priority = crate::register_mmcss();
         main_loop.run();
+        drop(priority);
 
         // The disconnect waits for the real-time thread to let go of the
         // stream; only then may the listeners go. It must not count as the
@@ -463,6 +467,16 @@ fn deliver(stream: &Stream, channels: usize, samples: &mut Vec<f32>, link: &Link
     samples.extend(bytes[..whole].as_chunks::<4>().0.iter().map(|&b| f32::from_le_bytes(b)));
     link.packet(samples, at, shared);
     true
+}
+
+/// PipeWire's context, set up so that its thread for the audio is a real-time
+/// one. PipeWire has a configuration of its own for such clients: with the
+/// usual one, version 1.0 leaves that thread a normal one. A PipeWire without
+/// the file gets the usual one.
+fn context(main_loop: &MainLoopRc) -> Result<ContextRc, pipewire::Error> {
+    let mut real_time = PropertiesBox::new();
+    real_time.insert("config.name", "client-rt.conf");
+    ContextRc::new(main_loop, Some(real_time)).or_else(|_| ContextRc::new(main_loop, None))
 }
 
 fn error(context: &'static str, e: &pipewire::Error) -> CaptureError {

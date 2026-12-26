@@ -48,6 +48,7 @@ struct Play {
     written: u64,
     completed: u64,
     copied: u64,
+    protection: Protection,
 }
 
 struct Record {
@@ -77,7 +78,18 @@ impl Play {
         let clock = clock(format, packet_frames);
         let empty = vec![0xEE; clock.packet_bytes as usize];
         let packets = if looped { [empty, Vec::new()] } else { [empty.clone(), empty] };
-        let mut play = Self { number, seed, format, clock, packets, looped, written: 0, completed: 0, copied: 0 };
+        let mut play = Self {
+            number,
+            seed,
+            format,
+            clock,
+            packets,
+            looped,
+            written: 0,
+            completed: 0,
+            copied: 0,
+            protection: Protection::default(),
+        };
         // The first packet is written before the stream runs
         play.write(u64::from(packet_frames));
         play
@@ -107,10 +119,10 @@ impl Sim {
         let play = self.play.as_mut().unwrap();
         play.clock.run(now);
         let buffer = if play.looped { Buffer::Looped { lead: 15 * MS } } else { Buffer::Announced };
-        let player = Player::new(play.number, play.clock, play.format, buffer, play.copied, now);
+        let player = Player::new(play.number, play.clock, play.format, buffer, play.protection, play.copied, now);
         self.cable.start(player);
         let written = play.written * play.format.block() as u64;
-        self.cable.announce(play.number, written, false, false);
+        self.cable.announce(play.number, written, false, play.protection);
     }
 
     fn pause_player(&mut self, now: u64) {
@@ -148,7 +160,7 @@ impl Sim {
             play.completed = playing;
             play.write(packet);
             let written = play.written * play.format.block() as u64;
-            self.cable.announce(play.number, written, false, false);
+            self.cable.announce(play.number, written, false, play.protection);
         }
     }
 
@@ -268,7 +280,7 @@ fn the_ends_do_not_drift_apart() {
         let mut recorder = Recorder::new(play, format, 2).unwrap();
         recorder.start(17, &mut cable);
         play.run(4_242);
-        cable.start(Player::new(1, play, format, Buffer::Looped { lead: 0 }, 0, 4_242));
+        cable.start(Player::new(1, play, format, Buffer::Looped { lead: 0 }, Protection::default(), 0, 4_242));
         let mut now = 5_000;
         let end = 120 * freq;
         while now < end {
@@ -365,7 +377,7 @@ fn samples_change_their_container_only() {
 }
 
 #[test]
-fn late_and_protected_audio_is_silence() {
+fn late_audio_is_silence() {
     // The app writes nothing after its first packet
     let mut sim = Sim::new();
     sim.start_recording(0, DEFAULT, 480, 2);
@@ -377,16 +389,111 @@ fn late_and_protected_audio_is_silence() {
     }
     assert_eq!(sim.heard(5, DEFAULT), (0..480).collect::<Vec<_>>());
     assert!(sim.cable.missed > 48 * 40);
+}
 
+impl Sim {
+    /// Windows sets the rights, as the driver does it
+    fn protect(&mut self, now: u64, on: bool) {
+        let play = self.play.as_mut().unwrap();
+        let block = play.format.block() as u32;
+        let announced = if play.looped { 0 } else { play.written * u64::from(block) };
+        let reached = announced.max(play.clock.position(now));
+        play.protection.set(on, false, reached, play.clock.packet_bytes, block);
+        self.cable.announce(play.number, announced, false, play.protection);
+    }
+
+    /// The first channel's frame numbers, silence left out; the format is
+    /// [`DEFAULT`]
+    fn numbers(&self) -> Vec<u64> {
+        let sample = |f: &[u8]| u64::from(u32::from_le_bytes([f[0], f[1], f[2], f[3]]) >> 8);
+        self.record
+            .as_ref()
+            .unwrap()
+            .heard
+            .as_chunks::<8>()
+            .0
+            .iter()
+            .map(|frame| sample(frame))
+            .filter(|&n| n > 0)
+            .map(|n| n - 1)
+            .collect()
+    }
+}
+
+#[test]
+fn protection_covers_exactly_the_audio_written_under_it() {
+    for looped in [false, true] {
+        let mut sim = Sim::new();
+        sim.start_recording(0, DEFAULT, 480, 2);
+        sim.play = Some(Play::new(1, 5, DEFAULT, if looped { 4096 } else { 480 }, looped));
+        sim.run_player(0);
+        sim.run(300 * MS);
+        assert!(!sim.cable.protected());
+        let from = sim.play.as_ref().unwrap().written;
+        sim.protect(300 * MS, true);
+        assert!(sim.cable.protected());
+        sim.run(600 * MS);
+        // What the program writes until it hears of the end counts too
+        let to = sim.play.as_ref().unwrap().written;
+        sim.protect(600 * MS, false);
+        assert!(!sim.cable.protected());
+        sim.run(1000 * MS);
+        let heard = sim.numbers();
+        assert!(!heard.iter().any(|n| (from..to).contains(n)), "{looped}");
+        // Before and after, everything but the audio in the buffers
+        let packet = if looped { 4096 } else { 480 };
+        assert!(heard.iter().filter(|&&n| n < from).count() as u64 > from - 3 * packet - 960, "{looped}");
+        assert_eq!(heard.iter().find(|&&n| n >= to).map(|n| n - to <= packet), Some(true), "{looped}");
+        assert!(heard.windows(2).filter(|w| w[1] != w[0] + 1).count() == 1, "{looped}");
+        assert_eq!((sim.cable.missed, sim.cable.lost), (0, 0));
+    }
+}
+
+#[test]
+fn protection_outlives_a_pause_and_ends_with_its_stream() {
+    for looped in [false, true] {
+        let packet = if looped { 4096 } else { 480 };
+        let mut sim = Sim::new();
+        sim.play = Some(Play::new(1, 5, DEFAULT, packet, looped));
+        // Set before the stream runs, and before anything records
+        sim.protect(0, true);
+        sim.run_player(0);
+        sim.run(50 * MS);
+        sim.start_recording(50 * MS, DEFAULT, 480, 2);
+        sim.due[1] = 50 * MS;
+        sim.run(200 * MS);
+        sim.pause_player(200 * MS);
+        sim.due[0] = 1000 * MS;
+        sim.run(300 * MS);
+        sim.run_player(300 * MS);
+        sim.due[0] = 300 * MS;
+        sim.run(500 * MS);
+        assert!(sim.cable.protected());
+        assert_eq!(sim.numbers(), []);
+        // The next stream has no rights of its own yet
+        sim.pause_player(500 * MS);
+        sim.play = Some(Play::new(2, 6, DEFAULT, packet, looped));
+        sim.run_player(500 * MS);
+        sim.run(900 * MS);
+        assert!(!sim.cable.protected());
+        let heard = sim.numbers();
+        assert_eq!(heard[0], 0);
+        assert!(heard.len() > 48 * 370, "{}", heard.len());
+    }
+}
+
+#[test]
+fn a_stopped_streams_rights_do_not_reach_the_one_that_plays() {
     let mut sim = Sim::new();
     sim.start_recording(0, DEFAULT, 480, 2);
-    sim.play = Some(Play::new(1, 5, DEFAULT, 480, false));
+    sim.play = Some(Play::new(2, 5, DEFAULT, 480, false));
     sim.run_player(0);
-    sim.cable.announce(1, 480 * 8, false, true);
-    for n in 1..30 {
-        sim.recorder_tick(n * MS);
-    }
-    assert!(sim.record.as_ref().unwrap().heard.iter().all(|&b| b == 0));
+    let mut other = Protection::default();
+    other.set(true, true, 0, 3840, 8);
+    sim.cable.announce(1, 0, false, other);
+    assert!(!sim.cable.protected());
+    sim.run(200 * MS);
+    assert_all(&sim.heard(5, DEFAULT), 48 * 170);
 }
 
 #[test]
@@ -493,7 +600,7 @@ impl Pc {
             play.write(u64::from(play.clock.packet_bytes) / play.format.block() as u64);
             let written = play.written * play.format.block() as u64;
             self.sim.cable.hold.time(self.counter);
-            self.sim.cable.announce(1, written, false, false);
+            self.sim.cable.announce(1, written, false, play.protection);
         }
     }
 
@@ -599,8 +706,8 @@ fn cables_are_independent() {
 fn a_stream_that_is_not_playing_changes_nothing() {
     let mut cable = Cable::default();
     let mut memory = vec![0; RING];
-    cable.start(Player::new(1, clock(DEFAULT, 480), DEFAULT, Buffer::Announced, 0, 0));
-    cable.start(Player::new(2, clock(DEFAULT, 480), DEFAULT, Buffer::Announced, 0, 0));
+    cable.start(Player::new(1, clock(DEFAULT, 480), DEFAULT, Buffer::Announced, Protection::default(), 0, 0));
+    cable.start(Player::new(2, clock(DEFAULT, 480), DEFAULT, Buffer::Announced, Protection::default(), 0, 0));
     assert_eq!(cable.stop(1, 0, &mut memory, |_, _, _| {}), None);
     assert!(cable.playing().is_some());
     assert_eq!(cable.stop(2, 0, &mut memory, |_, _, _| {}), Some(0));

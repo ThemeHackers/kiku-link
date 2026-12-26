@@ -57,7 +57,8 @@ pub fn summary(entries: &[Value]) -> Value {
             let (to, event) = (text(out, "to"), text(out, "event"));
             count(&mut ways, format!("{from} -> {to}"));
             if from == "controller" && LINK_EVENTS.contains(&event) {
-                count(events.entry(event).or_default(), to.into());
+                let nobody = || Counts::from(["bluecaster", "windows"].map(|to| (to.to_string(), 0)));
+                count(events.entry(event).or_insert_with(nobody), to.into());
             }
             let status = out["status"].as_str().unwrap_or("0x00");
             if to == "windows" && from == "windows" && status != "0x00" {
@@ -97,7 +98,7 @@ mod tests {
         let expected = json!({
             "packets": 3,
             "ways": {"windows -> windows": 1, "controller -> bluecaster": 1},
-            "events": {"0x04": {"bluecaster": 1}},
+            "events": {"0x04": {"bluecaster": 1, "windows": 0}},
             "unanswered": {"command 0x2017": 1},
             "unanswered_count": 1,
             "refused": {"0x0405 status 0x0c": 1},

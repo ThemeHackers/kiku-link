@@ -832,26 +832,28 @@ impl Setup {
                         )),
                 )
             })
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(theme::S3)
-                    .child(h3("ui.settings.notifications"))
-                    .child(ui::toggle(
-                        "setup-notify-connected",
-                        t("ui.settings.notify_connected"),
-                        None,
-                        s.notify_connected,
-                        false,
-                        |v, _, cx| {
-                            let v = *v;
-                            app::save_settings(move |s| s.notify_connected = v, cx);
-                        },
-                        cx,
-                    ))
-                    .child(battery_low_choice(s, cx)),
-            )
+            .when(offers.notifications, |d| {
+                d.child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(theme::S3)
+                        .child(h3("ui.settings.notifications"))
+                        .child(ui::toggle(
+                            "setup-notify-connected",
+                            t("ui.settings.notify_connected"),
+                            None,
+                            s.notify_connected,
+                            false,
+                            |v, _, cx| {
+                                let v = *v;
+                                app::save_settings(move |s| s.notify_connected = v, cx);
+                            },
+                            cx,
+                        ))
+                        .child(battery_low_choice(s, cx)),
+                )
+            })
             .child(ui::toggle(
                 "setup-check-updates",
                 t("settings.check_updates_on_startup"),

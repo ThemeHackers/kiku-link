@@ -419,6 +419,7 @@ impl Runner {
             Message::CancelName => self.engine.cancel_name(now),
             Message::Channel(request) => self.channels.on_request(now, &mut self.engine, request),
             Message::Le(request) => self.le.on_request(now, &mut self.engine, request),
+            Message::Hid(request) => crate::hid::on_request(now, &mut self.engine, request),
             Message::Iso(iso::Request::Do(f)) => self.engine.iso(now, |iso| f(now, iso)),
             Message::Iso(iso::Request::Sdu { handle, sequence, data }) => {
                 self.engine.iso(now, |iso| iso.send_sdu(handle, sequence, &data));
@@ -442,6 +443,8 @@ impl Runner {
             Message::Stop { lost: true } => self.ended = Some(End::Asked),
             Message::Stop { lost: false } => {
                 self.stopping = Some(now + STOP_TIMEOUT);
+                self.engine.hid_set_devices(now, Vec::new());
+                self.engine.le_background_scan(now, None);
                 let connecting = self.waiters.iter().filter(|w| w.request == Request::Connect).map(|w| w.addr.0);
                 for a in self.links.iter().copied().chain(connecting).collect::<BTreeSet<_>>() {
                     self.flush_media(now, BdAddr(a));

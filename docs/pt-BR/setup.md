@@ -379,6 +379,7 @@ Para capturar o som, o BlueCaster precisa do [PipeWire](https://pipewire.org) co
 - **Sem nenhuma opção**, os alto-falantes também continuam tocando. Se você silenciar os alto-falantes, os fones de ouvido continuam tocando.
 - Se você mudar o dispositivo de saída padrão durante a transmissão, o BlueCaster passa a usar o novo dispositivo.
 - No Linux, o BlueCaster ainda não consegue capturar um único aplicativo.
+- **Se o som falhar quando o computador estiver sobrecarregado**, procure `normal priority` no registro do BlueCaster. Se encontrar esse texto, instale o pacote `rtkit` e reinicie o BlueCaster.
 
 ## macOS (experimental) {#macos}
 

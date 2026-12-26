@@ -664,7 +664,7 @@ impl Render for Settings {
             Tab::General => panel
                 .child(self.appearance(&snap.settings, cx))
                 .when(offers.autostart || offers.tray, |d| d.child(self.startup(&snap, cx)))
-                .child(self.notifications(&snap.settings, cx)),
+                .when(offers.notifications, |d| d.child(self.notifications(&snap.settings, cx))),
             Tab::Shortcuts => panel.child(self.shortcuts(&snap, cx)),
             Tab::Updates => panel.child(self.updates(&snap, cx)),
             Tab::Advanced => panel.child(self.advanced(&snap, cx)),

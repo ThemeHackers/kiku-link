@@ -97,8 +97,9 @@ pub struct HidCounters {
 
 /// A keyboard Windows sees as a USB device, fed with the reports of a
 /// Bluetooth one (developer mode). Dropping it unplugs the keyboard and
-/// never blocks. Called on the stack's thread: no call may wait.
-pub trait VirtualKeyboard {
+/// never blocks. Called on the stack's thread, though not always started
+/// there: no call may wait.
+pub trait VirtualKeyboard: Send {
     /// Windows reads the keyboard's reports; until then its input goes to
     /// the [`InputSink`]
     fn live(&self) -> bool;

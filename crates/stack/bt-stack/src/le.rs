@@ -1,8 +1,8 @@
 //! Bluetooth LE devices: the calls, and who waits for what comes of them.
 //! Advertisers and values are told to the [`crate::Observer`]
-//! ([`LeEvent::Report`], [`LeEvent::Value`]).
+//! ([`Event::Report`], [`Event::Heard`], [`Event::Value`]).
 
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::time::Duration;
 
@@ -39,11 +39,12 @@ type Connected = Sender<Result<(u16, u16), ConnectFailure>>;
 pub enum Request {
     Scan { active: bool, timing: ScanTiming },
     StopScan,
+    BackgroundScan(Option<ScanTiming>),
     Connect { peer: LeAddr, scan: ScanTiming, params: ConnectionParams, within: Duration, reply: Connected },
     CancelConnect,
     Disconnect { handle: u16, reply: Sender<()> },
     Encrypt { handle: u16, key: Key, ediv: u16, rand: [u8; 8], reply: Sender<Result<(), LeError>> },
-    Pair { handle: u16, reply: Sender<Result<Bond, smp::Failure>> },
+    Pair { handle: u16, display: bool, reply: Sender<Result<Bond, smp::Failure>> },
     RefuseSecurity { handle: u16 },
     Update { handle: u16, params: ConnectionParams, reply: Sender<Result<u16, LeError>> },
     Gatt { id: u32, handle: u16, operation: Operation, reply: OnGatt },
@@ -73,6 +74,13 @@ impl Stack {
         self.post_le(Request::StopScan);
     }
 
+    /// Listens for devices that come back, whenever no other scan runs and no
+    /// link is made: the observer is told of them ([`Event::Heard`]). None:
+    /// not any more.
+    pub fn le_background_scan(&self, timing: Option<ScanTiming>) {
+        self.post_le(Request::BackgroundScan(timing));
+    }
+
     /// Connects to a device once it is heard: the link's handle and its
     /// interval (1.25 ms). One at a time.
     pub fn le_connect(
@@ -82,10 +90,33 @@ impl Stack {
         params: ConnectionParams,
         within: Duration,
     ) -> Result<(u16, u16), ConnectFailure> {
+        self.connect_unless(&self.cancelled, peer, scan, params, within)
+    }
+
+    /// The same for a link nobody waits for: a [`crate::Canceller`] that is
+    /// set does not keep it from being made
+    pub fn le_connect_in_background(
+        &self,
+        peer: LeAddr,
+        scan: ScanTiming,
+        params: ConnectionParams,
+        within: Duration,
+    ) -> Result<(u16, u16), ConnectFailure> {
+        self.connect_unless(&AtomicBool::new(false), peer, scan, params, within)
+    }
+
+    fn connect_unless(
+        &self,
+        cancelled: &AtomicBool,
+        peer: LeAddr,
+        scan: ScanTiming,
+        params: ConnectionParams,
+        within: Duration,
+    ) -> Result<(u16, u16), ConnectFailure> {
         let (reply, result) = mpsc::channel();
         self.post_le(Request::Connect { peer, scan, params, within, reply });
         // A cancel before this call did not see the request
-        if self.cancelled.load(Ordering::Acquire) {
+        if cancelled.load(Ordering::Acquire) {
             self.le_cancel_connect();
         }
         result.recv_timeout(within + MARGIN).unwrap_or_else(|e| {
@@ -116,10 +147,12 @@ impl Stack {
         result.recv_timeout(ENCRYPT_TIMEOUT).unwrap_or(Err(LeError::Status(status::CONNECTION_TIMEOUT)))
     }
 
-    /// Pairs (Just Works) and gives the keys, on an encrypted link
-    pub fn le_pair(&self, handle: u16) -> Result<Bond, smp::Failure> {
+    /// Pairs (Just Works) and gives the keys, on an encrypted link. With
+    /// `display` a device that wants it gets a number, which the observer is
+    /// told ([`Event::Passkey`]).
+    pub fn le_pair(&self, handle: u16, display: bool) -> Result<Bond, smp::Failure> {
         let (reply, result) = mpsc::channel();
-        self.post_le(Request::Pair { handle, reply });
+        self.post_le(Request::Pair { handle, display, reply });
         result.recv_timeout(PAIR_TIMEOUT).unwrap_or(Err(smp::Failure::Timeout))
     }
 
@@ -218,6 +251,7 @@ impl Le {
         match request {
             Request::Scan { active, timing } => engine.le_scan(now, active, timing),
             Request::StopScan => engine.le_stop_scan(now),
+            Request::BackgroundScan(timing) => engine.le_background_scan(now, timing),
             Request::Connect { peer, scan, params, within, reply } => {
                 if self.connecting.is_empty() {
                     self.connecting.push(reply);
@@ -242,9 +276,9 @@ impl Le {
                     let _ = reply.send(Err(LeError::LinkDown(status::UNKNOWN_CONNECTION)));
                 }
             }
-            Request::Pair { handle, reply } => {
+            Request::Pair { handle, display, reply } => {
                 self.waiters.push((handle, Waiter::Pair(reply)));
-                engine.le_pair(now, handle);
+                engine.le_pair(now, handle, display);
             }
             Request::RefuseSecurity { handle } => engine.le_refuse_security(now, handle),
             Request::Update { handle, params, reply } => {
@@ -335,6 +369,8 @@ impl Le {
                 }
             }
             Event::Report(_)
+            | Event::Heard(_)
+            | Event::Passkey { .. }
             | Event::ScanFailed(_)
             | Event::SecurityAsked { .. }
             | Event::Value { .. }

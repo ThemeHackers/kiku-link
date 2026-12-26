@@ -5,12 +5,16 @@ use crate::{Format, put, u16_at, u32_at, u64_at};
 const SPEAKER_RUNS: u32 = 1 << 0;
 const MICROPHONE_RUNS: u32 = 1 << 1;
 const HAS_READER: u32 = 1 << 2;
+const SPEAKER_PROTECTED: u32 = 1 << 3;
 
 /// One cable's state. The counters start at 0 when the device starts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Status {
     /// The format of what is played to the cable now; None while nothing is
     pub speaker: Option<Format>,
+    /// What plays is copy-protected: recordings and the reader get silence.
+    /// Always false from a driver before protocol 1.3.
+    pub protected: bool,
     /// The format of the recording that started last; None while there is none
     pub microphone: Option<Format>,
     /// A program has sent [`ioctl::READ`](crate::ioctl::READ) and still has
@@ -41,6 +45,7 @@ impl Status {
             (self.speaker.is_some(), SPEAKER_RUNS),
             (self.microphone.is_some(), MICROPHONE_RUNS),
             (self.reader, HAS_READER),
+            (self.protected, SPEAKER_PROTECTED),
         ];
         let flags = flags.iter().filter(|(on, _)| *on).fold(0, |all, (_, bit)| all | bit);
         put(&mut b, 0, &flags.to_le_bytes());
@@ -77,6 +82,7 @@ impl Status {
             speaker: format(SPEAKER_RUNS, 8),
             microphone: format(MICROPHONE_RUNS, 20),
             reader: flags & HAS_READER != 0,
+            protected: flags & SPEAKER_PROTECTED != 0,
             missed: u64_at(b, 32),
             lost: u64_at(b, 40),
             held_ms: u32_at(b, 4),
@@ -96,6 +102,7 @@ mod tests {
             speaker: Some(F),
             microphone: Some(Format { sample_rate: 44_100, container_bits: 16, valid_bits: 16, ..F }),
             reader: true,
+            protected: true,
             missed: 0x0102_0304_0506_0708,
             lost: 9,
             held_ms: 0x0A0B_0C0D,
@@ -113,6 +120,7 @@ mod tests {
             Status { speaker: Some(F), reader: true, missed: 1, lost: 2, held_ms: 3, ..Status::default() }.to_bytes();
         assert_eq!(b[..20], [5, 0, 0, 0, 3, 0, 0, 0, 0x80, 0xBB, 0, 0, 2, 0, 32, 0, 24, 0, 0, 0]);
         assert_eq!((b[32], b[40]), (1, 2));
+        assert_eq!(Status { protected: true, ..Status::default() }.to_bytes()[..4], [8, 0, 0, 0]);
     }
 
     #[test]

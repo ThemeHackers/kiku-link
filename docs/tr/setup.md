@@ -379,6 +379,7 @@ BlueCaster'ın ses yakalaması için WirePlumber oturum yöneticisiyle birlikte 
 - **Seçenek vermezseniz** hoparlörleriniz de çalmaya devam eder. Hoparlörlerin sesini kapatırsanız kulaklık çalmaya devam eder.
 - Akış sırasında varsayılan çıkış cihazını değiştirirseniz BlueCaster yeni cihaza geçer.
 - BlueCaster, Linux'ta henüz tek bir uygulamanın sesini yakalayamaz.
+- **Bilgisayarınız yoğunken ses kesiliyorsa** BlueCaster günlüğünde `normal priority` metnini arayın. Bu metni bulursanız `rtkit` paketini yükleyin ve BlueCaster'ı yeniden başlatın.
 
 ## macOS (Deneysel) {#macos}
 

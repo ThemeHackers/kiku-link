@@ -378,6 +378,7 @@ BlueCaster needs [PipeWire](https://pipewire.org) with the WirePlumber session m
 - **Without an option**, your speakers keep playing too. If you mute the speakers, the headphones keep playing.
 - If you change the default output device while streaming, BlueCaster switches to the new device.
 - BlueCaster cannot capture a single app on Linux yet.
+- **If the sound cuts out while your computer is busy**, look for `normal priority` in BlueCaster's log. If you find this text, install the `rtkit` package and restart BlueCaster.
 
 ## macOS (Experimental) {#macos}
 

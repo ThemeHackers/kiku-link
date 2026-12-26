@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use bluecaster_emu_test::args::{self, Options, Request};
-use bluecaster_emu_test::case::{Case, Check, Plan, Steps, Until};
+use bluecaster_emu_test::case::{Case, Check, Counterpart, Plan, Steps, Until};
 use bluecaster_emu_test::process::{Command, Exit, Programs};
 use bluecaster_emu_test::runner::{self, Console};
 use bluecaster_emu_test::stage::{self, Outcome, Stage};
@@ -67,7 +67,9 @@ fn find(options: &Options, name: &str) -> Case {
 fn plan(case: &mut Case) -> &mut Plan {
     match &mut case.steps {
         Steps::Plan(plan) => plan,
-        Steps::Peer(_) | Steps::Hid(_) => panic!("{}: has no plan", case.name),
+        Steps::Peer(_) | Steps::Hid(_) | Steps::LePairing(_) | Steps::LeAudio(_) | Steps::HearingAid(_) => {
+            panic!("{}: has no plan", case.name)
+        }
     }
 }
 
@@ -204,8 +206,14 @@ fn a_program_that_is_never_ready_is_told() {
     assert!(start(&["say", "no", "sleep", "60"], Duration::from_secs(1)).contains("was not ready in time, see"));
 }
 
+/// What the headphones say at the end of a stream
+fn counted(packets: &str, lost: u32) -> String {
+    format!("stream: ended, {packets} packets, 1 bytes, {lost} lost, 0 late, 0 back in time, 0 broken")
+}
+
 /// The case sbc with these packets on each side: their number and the tone
-/// on the left. `more` may change the case
+/// on the left. The headphones count what they capture. `more` may change the
+/// case
 fn stream(sent: [&str; 2], received: [&str; 2], more: impl Fn(&mut Plan)) -> Vec<String> {
     let folder = Folder::new();
     let options = options(&folder);
@@ -213,7 +221,7 @@ fn stream(sent: [&str; 2], received: [&str; 2], more: impl Fn(&mut Plan)) -> Vec
     let plan = plan(&mut case);
     let sink = folder.0.join("sbc").join("sink.pklg").to_string_lossy().into_owned();
     plan.counterpart =
-        bluecaster_emu_test::case::Counterpart::PythonSink(words(&["capture", &sink, received[0], received[1]]));
+        Counterpart::PythonSink(words(&["say", &counted(received[0], 0), "capture", &sink, received[0], received[1]]));
     plan.cores[0].args = words(&["capture", "{out}/bluecaster.pklg", sent[0], sent[1]]);
     more(plan);
     stage::run(&options, &case, &Console::buffered()).failures
@@ -251,6 +259,19 @@ fn a_stream_that_loses_packets_is_short_or_differs_fails() {
             "test tone not found: 1000 Hz amp 0.000 (0.0%), 1500 Hz amp 0.500 (100.0%)"
         ]
     );
+}
+
+#[test]
+fn headphones_that_count_something_else_fail() {
+    let says = |line: String| {
+        stream(["200", "1000"], ["200", "1000"], |plan| {
+            let Counterpart::PythonSink(words) = &mut plan.counterpart else { panic!("other headphones") };
+            words[1].clone_from(&line);
+        })
+    };
+    assert_eq!(says(counted("199", 0)), ["the headphones counted [199] packets, their capture has [200]"]);
+    assert_eq!(says(counted("200", 1)), ["the headphones counted 1 lost, 0 late, 0 back in time, 0 broken"]);
+    assert_eq!(says("nothing".into()), ["the headphones counted [] packets, their capture has [200]"]);
 }
 
 #[test]
@@ -310,6 +331,11 @@ fn with_the_real_programs() {
     println!("one packet lost: {:#?}", outcome.failures);
     assert!(outcome.failures.iter().any(|f| f.starts_with("received: RTP")), "{:?}", outcome.failures);
     assert!(outcome.failures.iter().any(|f| f.contains("packets /")), "{:?}", outcome.failures);
+    assert!(
+        options.python_headset || outcome.failures.iter().any(|f| f.starts_with("the headphones counted [")),
+        "{:?}",
+        outcome.failures
+    );
 
     // Another codec than the case expects
     let mut other = sbc.clone();

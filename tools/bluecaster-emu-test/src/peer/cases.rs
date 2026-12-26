@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 use super::client::Client;
 use super::reports::{expected_record, merge_moves};
 use super::scenario::Scenario;
+use crate::headphones::describe;
 use crate::process::{Command, Exit, Running};
 use crate::stage::{Outcome, Stage};
 use crate::{BLUECASTER_ADDRESS, SINK_ADDRESS, read_text, regex};
@@ -33,6 +34,11 @@ const WINDOWS_SHARE: u64 = 2;
 /// A slow classic link, and what connecting may add
 const PUSH_BYTES_PER_SECOND: f64 = 30_000.0;
 const PUSH_START_S: f64 = 5.0;
+/// Of LE devices that are not listed, the stand-in gets 50 reports a second,
+/// and once as many more at the start (broker/nearby.rs)
+const REPORTS_PER_SECOND: usize = 100;
+/// Fewer than this means that the stand-in finds hardly any
+const MIN_REPORTS_PER_SECOND: usize = 10;
 /// What a release build says to the options for tests
 pub(crate) const NO_RECORD: &str = "is a test switch of debug builds";
 const NO_SHARE: &str = "--shared-radio-emu needs a debug build";
@@ -60,21 +66,83 @@ pub enum PeerCase {
     /// A core whose settings turn keyboards and mice on must only count the
     /// input of an emulated one
     DryRun,
-    /// Share with Windows: device, BlueCaster's broker, stand-in for Windows
-    Share {
-        scenario: &'static str,
-        what: Shared,
-        /// Beside a stream to a headset
-        audio: bool,
-    },
+    Share(ShareCase),
+}
+
+/// Share with Windows: device, BlueCaster's broker, stand-in for Windows
+#[derive(Debug, Clone, Copy)]
+pub struct ShareCase {
+    pub scenario: &'static str,
+    what: Shared,
+    listed: Listed,
+    pairs: bool,
+    /// More options of the headset (those of `emu_sink.py`) and of BlueCaster,
+    /// which streams to it meanwhile. None: there is no headset
+    audio: Option<[&'static [&'static str]; 2]>,
 }
 
 /// What a scenario of the shared adapter is about
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Shared {
-    /// Input reports, and a file before them in one of them
+    /// Input reports, and a file before them in some
     Keyboard,
+    /// Files from the stand-in
     Files,
+    /// Files from the device to the stand-in
+    FilesToWindows,
+    /// Neither: the device sends no input
+    Nothing,
+}
+
+/// The LE devices BlueCaster lets Windows see
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Listed {
+    /// The device, by its public and its static address
+    Device,
+    /// The device, by the private address it takes next
+    PrivateAddress,
+    /// Another one
+    Another,
+    /// None is listed, and Windows may see all of them
+    All,
+}
+
+impl ShareCase {
+    pub const fn new(scenario: &'static str, what: Shared) -> ShareCase {
+        ShareCase { scenario, what, listed: Listed::Device, pairs: false, audio: None }
+    }
+
+    pub const fn listed(self, listed: Listed) -> ShareCase {
+        ShareCase { listed, ..self }
+    }
+
+    /// The classic device pairs with the stand-in: BlueCaster has to remember
+    /// that it is Windows'
+    pub const fn pairs(self) -> ShareCase {
+        ShareCase { pairs: true, ..self }
+    }
+
+    /// Beside a stream to a headset
+    pub const fn beside_audio(self) -> ShareCase {
+        ShareCase { audio: Some([&[], &[]]), ..self }
+    }
+
+    /// The same, but the headset connects by itself after 12 s
+    pub const fn headset_connects(self) -> ShareCase {
+        ShareCase { audio: Some([&["--pages-first", "12"], &["--listen-idle"]]), ..self }
+    }
+}
+
+impl Listed {
+    /// `state`: that of the device
+    fn addresses(self, state: &Value) -> Vec<Value> {
+        match self {
+            Listed::Device => vec![state["address"].clone(), STATIC_ADDRESS.into()],
+            Listed::PrivateAddress => vec![state["private_address"].clone()],
+            Listed::Another => vec![STATIC_ADDRESS.into()],
+            Listed::All => Vec::new(),
+        }
+    }
 }
 
 /// A debug peer that runs, and the TCP port of BlueCaster's adapter
@@ -94,7 +162,7 @@ pub fn run(stage: &Stage, case: PeerCase, port: u16) -> Result<Outcome, String> 
             input(stage, port, scenario, seconds, device, recorded)
         }
         PeerCase::DryRun => dry_run(stage, port),
-        PeerCase::Share { scenario, what, audio } => share(stage, port, scenario, what, audio),
+        PeerCase::Share(case) => share(stage, port, &case),
     }
 }
 
@@ -144,11 +212,11 @@ fn device_beside(stage: &Stage, name: &str, port: u16) -> Result<Device, String>
     Ok(Device { programs: vec![running, controllers], client, port: ports[0] })
 }
 
-/// The same beside an emulated headset, which is Python in any case
-fn device_and_headset(stage: &Stage, name: &str, port: u16) -> Result<Device, String> {
-    let codecs = ["--codecs", "sbc"].map(String::from);
+/// The same beside emulated headphones with these options
+fn device_and_headset(stage: &Stage, name: &str, port: u16, options: &[&str]) -> Result<Device, String> {
+    let options: Vec<String> = ["--codecs", "sbc"].iter().chain(options).map(|o| o.to_string()).collect();
     let headset = |port, more: &[String]| {
-        let headset = stage.python("emu_sink.py", "headset", port, &[&codecs[..], more].concat())?;
+        let headset = stage.python("emu_sink.py", "headset", port, &[&options[..], more].concat())?;
         Ok::<_, String>(headset.0)
     };
     if stage.options.python_peer {
@@ -159,8 +227,12 @@ fn device_and_headset(stage: &Stage, name: &str, port: u16) -> Result<Device, St
         return Ok(Device { programs: vec![running, headset], client, port });
     }
     let adapters = [format!("{BLUECASTER_ADDRESS} --le"), format!("{PEER_ADDRESS} --le"), SINK_ADDRESS.to_string()];
-    let (controllers, ports) = stage.controllers(&adapters.each_ref().map(String::as_str))?;
-    let headset = headset(ports[0], &["--rust-controller".to_string(), ports[2].to_string()])?;
+    let (controllers, ports, control) = stage.controlled(&adapters.each_ref().map(String::as_str))?;
+    let headset = if stage.options.python_headset {
+        headset(ports[0], &["--rust-controller".to_string(), ports[2].to_string()])?
+    } else {
+        stage.headset("headset", &format!("tcp:{}", local(ports[2])), &control, &describe(&options)?)?
+    };
     let (running, client) = start(stage, name, port, Some(&local(ports[1])), &[])?;
     Ok(Device { programs: vec![running, headset, controllers], client, port: ports[0] })
 }
@@ -391,33 +463,37 @@ fn judge_input(log: &str, sent: Vec<String>, record: Option<&str>) -> Result<Out
     Ok(Outcome { failures, detail, skipped: None })
 }
 
-fn share(stage: &Stage, port: u16, scenario: &str, what: Shared, audio: bool) -> Result<Outcome, String> {
-    if audio && !stage.options.python.exists() && !stage.options.by_name {
-        let skipped = Some("needs the emulated headset, which is written in Python (--python)");
-        return Ok(Outcome { skipped, ..Outcome::default() });
-    }
+fn share(stage: &Stage, port: u16, case: &ShareCase) -> Result<Outcome, String> {
     let config = stage.out.join("config");
     let trace = stage.out.join("broker.jsonl").to_string_lossy().into_owned();
     let tap = stage.free_port(port.saturating_add(40))?.to_string();
-    let device = if audio { device_and_headset } else { device_beside };
-    let Device { mut programs, client: device, port } = device(stage, "device", port)?;
+    let device = match case.audio {
+        Some([headset, _]) => device_and_headset(stage, "device", port, headset)?,
+        None => device_beside(stage, "device", port)?,
+    };
+    let Device { mut programs, client: device, port } = device;
     let mut args = ["--cli", "--hci-tcp"].map(String::from).to_vec();
     args.extend([local(port), "--shared-radio-emu".into(), tap.clone()]);
     args.extend(["--shared-radio-trace".to_string(), trace.clone()]);
-    if audio {
+    if let Some([_, options]) = case.audio {
         args.extend(["-d", SINK_ADDRESS, "-c", "sbc", "--test-tone", "--duration", SHARE_SECONDS].map(String::from));
+        args.extend(options.iter().map(|o| o.to_string()));
     } else {
         args.extend(["--scan", SHARE_SECONDS].map(String::from));
     }
-    let address = device.run("state", json!({}))?["address"].clone();
+    let state = device.run("state", json!({}))?;
+    let listed: Vec<_> = case.listed.addresses(&state).iter().map(|a| json!({"address": a, "name": ""})).collect();
     let settings = json!({
         "debug_mode": true,
         "dev_features": {"peripherals": true},
         "shared_radio_enabled": true,
         "shared_radio_adapter": "1209:0001", // never opened
-        "shared_radio_peers": [{"address": address, "name": ""}, {"address": STATIC_ADDRESS, "name": ""}],
+        "shared_radio_all": case.listed == Listed::All,
+        "shared_radio_peers": listed,
     });
     write(&config.join("settings.json"), &settings.to_string())?;
+    // The broker tells BlueCaster's headset from other devices by this list
+    write(&config.join("devices").join("devices.txt"), &format!("{SINK_ADDRESS}|Headset\n"))?;
     let mut core = stage.core("bluecaster", &config, &args, &[("BLUECASTER_LOG", "debug")])?;
 
     let mut outcome = Outcome { detail: "no reports".to_string(), ..Outcome::default() };
@@ -425,8 +501,12 @@ fn share(stage: &Stage, port: u16, scenario: &str, what: Shared, audio: bool) ->
     let windows = start(stage, "windows", port, Some(&link), &["--broker-trace", &trace]);
     let played = windows.and_then(|(running, windows)| {
         programs.insert(0, running);
-        share_input(stage, scenario, what, audio, &device, &windows, &mut outcome)
+        share_input(stage, case, &device, &windows, &mut outcome)
     });
+    if played.is_ok() && case.pairs {
+        let remembered = read_text(&config.join("devices").join("shared_radio_paired.txt"));
+        outcome.failures.extend(only_paired(&remembered, state["address"].as_str().unwrap_or_default()));
+    }
     outcome.failures.extend(played.err());
     if let Some(exit) = core.ended() {
         outcome.failures.push(exited(exit));
@@ -442,10 +522,16 @@ fn share(stage: &Stage, port: u16, scenario: &str, what: Shared, audio: bool) ->
     if text.contains("panicked at") {
         outcome.failures.push("BlueCaster panicked (see bluecaster.log)".to_string());
     }
-    if audio {
+    if case.audio.is_some() {
         outcome.failures.extend(stream_ran_through(&text));
     }
     Ok(outcome)
+}
+
+/// BlueCaster remembers this device, and no other, as paired with Windows
+fn only_paired(remembered: &str, device: &str) -> Option<String> {
+    let remembered: Vec<_> = remembered.split_whitespace().collect();
+    (remembered != [device]).then(|| format!("remembered as paired with Windows: {remembered:?}"))
 }
 
 /// The stream to the headset started once and never ended
@@ -520,20 +606,40 @@ fn judge_files(files: &[Value], trace: &[Value]) -> (String, Vec<String>) {
     (format!("files in {} s, {most} packets at a time", seconds.join(" + ")), failures)
 }
 
+/// The most of these times (in ms, in order) that are within a second
+fn busiest_second(times: &[u64]) -> usize {
+    let within = |(i, start): (usize, &u64)| times[i..].iter().take_while(|t| **t - start < 1000).count();
+    times.iter().enumerate().map(within).max().unwrap_or_default()
+}
+
+/// The stand-in gets some of the advertisements of a crowd, but not all: what
+/// to report, and the failure
+fn judge_crowd(trace: &[Value]) -> (String, Option<String>) {
+    let time = |e: &Value| e["ms"].as_u64().unwrap_or_default();
+    let is_report = |e: &&Value| e["from"] == "controller" && (e["subevent"] == "0x02" || e["subevent"] == "0x0d");
+    let heard: Vec<_> = trace.iter().filter(is_report).map(time).collect();
+    let passed_on =
+        |e: &Value| e["out"].as_array().map_or(0, |o| o.iter().filter(|o| o["to"] == "windows scan").count());
+    let told: Vec<_> = trace.iter().flat_map(|e| std::iter::repeat_n(time(e), passed_on(e))).collect();
+    let (heard, told) = (busiest_second(&heard), busiest_second(&told));
+    let right = heard >= 2 * REPORTS_PER_SECOND && (MIN_REPORTS_PER_SECOND..=REPORTS_PER_SECOND).contains(&told);
+    let failure = (!right).then(|| format!("{told} of {heard} advertisements a second went to the stand-in"));
+    (format!("up to {heard} advertisements a second, {told} for the stand-in"), failure)
+}
+
 /// Every report the device sends must arrive at the stand-in for Windows, as
 /// it was sent
 fn share_input(
     stage: &Stage,
-    scenario: &str,
-    what: Shared,
-    audio: bool,
+    case: &ShareCase,
     device: &Client,
     windows: &Client,
     outcome: &mut Outcome,
 ) -> Result<(), String> {
     let count = |filter: Value| windows.run("broker", filter);
+    let audio = case.audio.is_some();
     let started = if audio { count(json!({"count_only": true}))?["last_seq"].clone() } else { Value::Null };
-    play(stage, scenario, &BTreeMap::from([("device", device), ("windows", windows)]))?;
+    play(stage, case.scenario, &BTreeMap::from([("device", device), ("windows", windows)]))?;
     let sent = reports(device, json!({"dir": "sent", "kind": "input_report"}))?;
     let got = reports(windows, json!({"kind": "input_report"}))?;
     let packets = &count(json!({"count_only": true}))?["packets"];
@@ -541,7 +647,13 @@ fn share_input(
     if let Some((at, got, sent)) = difference(&got, &sent) {
         outcome.failures.push(format!("report {at} on: {got:?}, sent {sent:?}"));
     }
-    let log = windows.run("log", json!({"kind": "file_sent"}))?;
+    if !entries(&device.run("log", json!({"kind": "crowd_done"}))?).is_empty() {
+        let (detail, failure) = judge_crowd(entries(&count(json!({}))?));
+        outcome.detail += &format!(", {detail}");
+        outcome.failures.extend(failure);
+    }
+    let sent_files = json!({"kind": "file_sent"});
+    let log = windows.run("log", sent_files.clone())?;
     let files = entries(&log);
     if !files.is_empty() {
         let (detail, failures) = judge_files(files, entries(&count(json!({}))?));
@@ -549,9 +661,17 @@ fn share_input(
         outcome.failures.extend(failures);
     }
     // Two empty lists are equal, too
-    let nothing = if what == Shared::Files { files.is_empty() } else { sent.is_empty() && scenario != "share-gaps" };
+    let nothing = match case.what {
+        Shared::Keyboard => sent.is_empty(),
+        Shared::Files => files.is_empty(),
+        Shared::FilesToWindows => entries(&device.run("log", sent_files)?).is_empty(),
+        Shared::Nothing => false,
+    };
     if nothing {
         outcome.failures.push("the scenario sent nothing".to_string());
+    }
+    if case.what == Shared::Nothing && !sent.is_empty() {
+        outcome.failures.push(format!("the device sent {} reports", sent.len()));
     }
     if audio {
         let trace = count(json!({"since": started, "source": "bluecaster"}))?;
@@ -612,6 +732,32 @@ mod tests {
             ["3 data packets of Windows in the adapter, its share is 2"]
         );
         assert_eq!(judged(1.0, &[&own]), ["0 data packets of Windows in the adapter, its share is 2"]);
+    }
+
+    #[test]
+    fn a_crowd_must_be_large_and_thinned_out() {
+        let judged = |heard: u64, told: u64| {
+            let report = |i: u64| {
+                let out = if i < told { json!([{"to": "windows scan"}]) } else { json!([]) };
+                // The last one is in the next second
+                json!({"from": "controller", "subevent": "0x0d", "ms": 5000 + i * 1000 / heard, "out": out})
+            };
+            judge_crowd(&(0..=heard).map(report).collect::<Vec<_>>())
+        };
+        assert_eq!(judged(200, 100), ("up to 200 advertisements a second, 100 for the stand-in".into(), None));
+        for (heard, told) in [(199, 50), (300, 9), (300, 101)] {
+            let failure = format!("{told} of {heard} advertisements a second went to the stand-in");
+            assert_eq!(judged(heard, told).1, Some(failure));
+        }
+        assert!(judge_crowd(&[]).1.is_some());
+    }
+
+    #[test]
+    fn only_the_paired_device_is_remembered() {
+        assert_eq!(only_paired("00:A2:D0:00:00:20\n", PEER_ADDRESS), None);
+        for wrong in ["", "00:A2:D0:00:00:02", "00:A2:D0:00:00:20\n00:A2:D0:00:00:02\n"] {
+            assert!(only_paired(wrong, PEER_ADDRESS).is_some(), "{wrong}");
+        }
     }
 
     #[test]

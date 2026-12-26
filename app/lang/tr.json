@@ -1642,6 +1642,7 @@
   "ui.adapter.shared_state_blocked": "Duraklatıldı",
   "ui.adapter.shared_blocked_hid": "Bu bağdaştırıcıyı Windows ile paylaşmak için Araçlar > Çevre birimleri bölümünde Bluetooth klavye ve fare desteğini kapatın.",
   "ui.adapter.shared_on": "BLE çevre birimlerini Windows ile paylaş",
+  "ui.adapter.shared_all": "Yakındaki tüm çevre birimlerini Windows'a göster",
   "ui.adapter.shared_hint": "usbip-win2 gerekir. Değişiklikler, klasik ses bir sonraki başladığında uygulanır.",
   "ui.adapter.shared_attached": "Çevre birimlerini Windows'ta Ayarlar > Bluetooth ve cihazlar bölümünden eşleştirin veya bağlayın.",
   "ui.adapter.shared_connected": "Windows'a bağlı: %s.",

@@ -434,6 +434,8 @@ pub(crate) enum ToRadio {
     /// format), for Windows' scan
     Advertisement(Vec<u8>),
     BdAddr([u8; 6]),
+    /// The classic devices Windows is paired with, to be saved
+    WindowsDevices(Vec<String>),
     Stop,
 }
 

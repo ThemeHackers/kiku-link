@@ -102,6 +102,9 @@ pub const CLASSIFICATION: &[DataFile] = &[
     f("devices/le_audio_sets.txt", Place::Machine, Moved::Yes),
     f("devices/device_codecs.json", Place::Machine, Moved::Yes),
     f("devices/device_services.json", Place::Machine, Moved::Yes),
+    // Whose a classic device is that connects by itself: written again when
+    // Windows pairs with it
+    f("devices/shared_radio_paired.txt", Place::Machine, Moved::No),
     f("devices/hid_devices.txt", Place::Machine, Moved::NeedsConsent),
     f("devices/hid_descriptors/", Place::Machine, Moved::NeedsConsent),
     f("pairing/link_keys.txt", Place::Machine, Moved::Yes),

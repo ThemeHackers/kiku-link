@@ -3,7 +3,7 @@
 
 use bt_hci::{HciBackend, TransportKind, TransportSource, UsbNeeds};
 
-use crate::shared::{AudioDevices, SharedRadio, SharedRadioHook};
+use crate::shared::{DeviceBook, SharedRadio, SharedRadioHook};
 use crate::usb::link_carries_sco;
 use crate::{HciSocketTransport, LinkMethod, TcpH4, UsbSelector, usb_backend};
 
@@ -29,6 +29,8 @@ pub enum TransportConfig {
         adapter: String,
         /// The peripherals Windows may connect to, "XX:XX:XX:XX:XX:XX"
         peers: Vec<String>,
+        /// Windows may see and connect to all others too
+        all: bool,
         /// How the adapter is reached: WinUSB or BlueCaster's driver, as
         /// the core picked for it (its firmware loader takes the same link)
         link: LinkMethod,
@@ -62,6 +64,8 @@ pub struct EmulatedShare {
     pub adapter: String,
     /// The peripherals the stand-in for Windows may connect to
     pub peers: Vec<String>,
+    /// It may see and connect to all others too
+    pub all: bool,
     /// The loopback port the virtual controller is served on (USB/IP).
     /// None: the system gets it, as with a real adapter
     pub port: Option<u16>,
@@ -75,9 +79,8 @@ pub struct Transport {
     /// Told where the shared radio is ([`TransportConfig::SharedRadio`]),
     /// for the Adapters screen
     pub on_shared_radio: Option<SharedRadioHook>,
-    /// This host's audio devices: Windows cannot connect to them through the
-    /// shared radio
-    pub audio_devices: Option<AudioDevices>,
+    /// Which devices are this host's and which Windows', for the shared radio
+    pub devices: Option<std::sync::Arc<dyn DeviceBook>>,
 }
 
 /// The config alone, as the log has always shown it
@@ -103,17 +106,17 @@ impl TransportSource for Transport {
         match &self.config {
             TransportConfig::Tcp(addr) => Box::new(TcpH4::new(addr.clone())),
             TransportConfig::SystemController(name) => Box::new(HciSocketTransport::new(name.clone())),
-            TransportConfig::SharedRadio { adapter, peers, link } => Box::new(
+            TransportConfig::SharedRadio { adapter, peers, all, link } => Box::new(
                 SharedRadio::new(adapter, peers, self.on_shared_radio.clone())
-                    .with_audio_devices(self.audio_devices.clone())
+                    .with_devices(self.devices.clone())
                     .with_mediatek(needs.mediatek)
+                    .with_all(*all)
                     .with_link(*link),
             ),
             #[cfg(debug_assertions)]
-            TransportConfig::EmulatedShare(share) => Box::new(
-                SharedRadio::emulated(share, self.on_shared_radio.clone())
-                    .with_audio_devices(self.audio_devices.clone()),
-            ),
+            TransportConfig::EmulatedShare(share) => {
+                Box::new(SharedRadio::emulated(share, self.on_shared_radio.clone()).with_devices(self.devices.clone()))
+            }
             TransportConfig::Usb(sel) => {
                 let mut sel = sel.clone();
                 sel.known.extend(needs.known);
@@ -162,11 +165,16 @@ mod tests {
     use super::*;
 
     fn transport(config: TransportConfig) -> Transport {
-        Transport { config, on_shared_radio: None, audio_devices: None }
+        Transport { config, on_shared_radio: None, devices: None }
     }
 
     fn shared(adapter: &str) -> Transport {
-        transport(TransportConfig::SharedRadio { adapter: adapter.into(), peers: Vec::new(), link: LinkMethod::Driver })
+        transport(TransportConfig::SharedRadio {
+            adapter: adapter.into(),
+            peers: Vec::new(),
+            all: false,
+            link: LinkMethod::Driver,
+        })
     }
 
     #[test]

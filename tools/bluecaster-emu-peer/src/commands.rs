@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use bluecaster_emu_host::hci::error;
 use bluecaster_emu_host::runtime::Runtime;
-use bluecaster_emu_host::{Address, ChannelId, Failure, Link, Reply};
+use bluecaster_emu_host::{Address, Advertising, ChannelId, Failure, Link, OwnAddress, Reply, data};
 use serde_json::{Map, Value, json};
 
 use crate::arguments::{Arguments, parse_hex};
@@ -68,10 +68,14 @@ const COMMANDS: &[Command] = &[
         does: "Becomes a keyboard and mouse, \"hid\" (classic) or \"hogp\" (LE), or a \"gamepad\" (classic)" },
     Command { name: "stop_role", arguments: "role", turn: Turn::Now, run: Commands::stop_role,
         does: "Stops being one, and closes its channels or link" },
+    Command { name: "crowd", arguments: "devices=200, seconds=5", turn: Turn::Now, run: Commands::crowd,
+        does: "Advertises as that many LE devices in turn, as fast as it can, and tells with the event crowd_done" },
+    Command { name: "set_scan", arguments: "connectable=null, discoverable=null", turn: Turn::Now, run: Commands::set_scan,
+        does: "Takes classic connections, and can be found by an inquiry; nothing given: while a role or serve needs it" },
     Command { name: "connect", arguments: "address=null, encrypt=null, connect_timeout=20", turn: Turn::Now, run: Commands::connect,
         does: "Connects the classic device to a PC, as one that wakes up; pairs and encrypts first (encrypt=true: or fails)" },
-    Command { name: "disconnect", arguments: "address=null, transport=null", turn: Turn::Now, run: Commands::disconnect,
-        does: "Closes the channels, then the link (default: every link)" },
+    Command { name: "disconnect", arguments: "address=null, transport=null, may_be_gone=false", turn: Turn::Now, run: Commands::disconnect,
+        does: "Closes the channels, then the link (default: every link); may_be_gone: no link left is no error" },
     Command { name: "drop", arguments: "address=null, transport=null, stay_away=false, reason=21", turn: Turn::Now, run: Commands::drop_link,
         does: "Ends the link at once with keys still held, as a device switched off" },
     Command { name: "enter_passkey", arguments: "passkey=null", turn: Turn::Now, run: Commands::enter_passkey,
@@ -109,6 +113,8 @@ const COMMANDS: &[Command] = &[
         does: "Sends a file (Object Push): one below --files, a text, or made-up data" },
     Command { name: "scan", arguments: "seconds=3, legacy=false", turn: Turn::Now, run: Commands::scan,
         does: "Lists the LE devices that advertise" },
+    Command { name: "set_resolving", arguments: "on", turn: Turn::Now, run: Commands::set_resolving,
+        does: "Has the controller recognize paired LE devices that change their address, or not (then the peer does)" },
     Command { name: "inquire", arguments: "seconds=5", turn: Turn::Now, run: Commands::inquire,
         does: "Lists the classic devices that answer an inquiry" },
     Command { name: "open_classic_hid", arguments: "address, connect_timeout=20", turn: Turn::Now, run: Commands::open_classic_hid,
@@ -208,6 +214,7 @@ impl Commands {
                 "links": links,
                 "serving": peer.serving.as_ref().map(|s| s.json()),
                 "files": peer.inbox.as_ref().map_or(0, |i| i.files.len()),
+                "private_address": peer.le.next_private.to_string(),
                 "last_seq": peer.record.last(),
             })
         }))
@@ -259,6 +266,65 @@ impl Commands {
             }
         }
         Ok(json!({"role": role.name()}))
+    }
+
+    fn crowd(&self, mut a: Arguments) -> Outcome {
+        let devices = a.count("devices")?.unwrap_or(200);
+        let seconds = a.seconds("seconds")?.unwrap_or(Duration::from_secs(5));
+        a.end()?;
+        let count = u32::try_from(devices).ok().filter(|n| *n > 0).ok_or("devices must be 1 or more")?;
+        let member = move |n: u32| {
+            let [a, b, c, d] = (n % count).to_be_bytes();
+            Address::random([0xC1, 0, a, b, c, d])
+        };
+        self.runtime.with(|peer, host| {
+            if peer.is_active(Role::Hogp) {
+                return Err("stop the role hogp first".to_string());
+            }
+            if std::mem::replace(&mut peer.crowd, true) {
+                return Err("wait for the event crowd_done first".into());
+            }
+            // Sets up what all of them say
+            host.stop_advertising();
+            let data = data::field(data::FLAGS, &[6]);
+            let own = OwnAddress::Chosen(member(0));
+            host.start_advertising(&Advertising { own, data, scan_response: Vec::new() });
+            host.stop_advertising();
+            Ok(())
+        })?;
+        let runtime = self.runtime.clone();
+        std::thread::spawn(move || {
+            let until = Instant::now() + seconds;
+            let (mut sent, mut error) = (0_u32, None);
+            while error.is_none() && Instant::now() < until {
+                match runtime.ask(TEN_SECONDS, |host| host.advertise_once(member(sent))) {
+                    Ok(_) => sent += 1,
+                    Err(e) => error = Some(e.to_string()),
+                }
+            }
+            runtime.with(|peer, _| {
+                peer.crowd = false;
+                let mut fields = json!({"devices": devices, "advertisements": sent});
+                if let Some(error) = error {
+                    fields["error"] = error.into();
+                }
+                peer.event("crowd_done", fields);
+            });
+        });
+        Ok(json!({"devices": devices}))
+    }
+
+    fn set_scan(&self, mut a: Arguments) -> Outcome {
+        let (connectable, discoverable) = (a.flag("connectable")?, a.flag("discoverable")?);
+        a.end()?;
+        if connectable.is_some() != discoverable.is_some() {
+            return Err("give both, or none".into());
+        }
+        let (connectable, discoverable) = self.runtime.with(|peer, host| {
+            peer.scans = connectable.zip(discoverable);
+            peer.update_visibility(host)
+        });
+        Ok(json!({"connectable": connectable, "discoverable": discoverable}))
     }
 
     /// In the order of the HID profile. What does not close goes down with
@@ -385,7 +451,11 @@ impl Commands {
     }
 
     fn disconnect(&self, mut a: Arguments) -> Outcome {
-        let links = self.links(&mut a)?;
+        let may_be_gone = a.flag("may_be_gone")?.unwrap_or(false);
+        let links = match self.links(&mut a) {
+            Err(_) if may_be_gone && self.runtime.with(|_, host| host.links().next().is_none()) => Vec::new(),
+            links => links?,
+        };
         a.end()?;
         for link in &links {
             if self.runtime.with(|peer, _| peer.classic.link == Some(link.handle)) {

@@ -4,6 +4,7 @@ pub mod h4 {
     pub const COMMAND: u8 = 1;
     pub const ACL: u8 = 2;
     pub const EVENT: u8 = 4;
+    pub const ISO: u8 = 5;
 }
 
 pub mod command {
@@ -24,6 +25,7 @@ pub mod command {
     pub const CONFIRMATION_REPLY: u16 = 0x042C;
     pub const PASSKEY_REPLY: u16 = 0x042E;
     pub const PASSKEY_NEGATIVE_REPLY: u16 = 0x042F;
+    pub const WRITE_DEFAULT_LINK_POLICY: u16 = 0x080F;
     pub const SET_EVENT_MASK: u16 = 0x0C01;
     pub const RESET: u16 = 0x0C03;
     pub const WRITE_LOCAL_NAME: u16 = 0x0C13;
@@ -57,9 +59,16 @@ pub mod command {
     pub const LE_LONG_TERM_KEY_REPLY: u16 = 0x201A;
     pub const LE_LONG_TERM_KEY_NEGATIVE_REPLY: u16 = 0x201B;
     pub const LE_CONNECTION_PARAMETER_REPLY: u16 = 0x2020;
+    pub const LE_ADD_TO_RESOLVING_LIST: u16 = 0x2027;
+    pub const LE_CLEAR_RESOLVING_LIST: u16 = 0x2029;
+    pub const LE_SET_ADDRESS_RESOLUTION_ENABLE: u16 = 0x202D;
     pub const LE_SET_EXTENDED_SCAN_PARAMETERS: u16 = 0x2041;
     pub const LE_SET_EXTENDED_SCAN_ENABLE: u16 = 0x2042;
     pub const LE_EXTENDED_CREATE_CONNECTION: u16 = 0x2043;
+    pub const LE_ACCEPT_CIS_REQUEST: u16 = 0x2066;
+    pub const LE_REJECT_CIS_REQUEST: u16 = 0x2067;
+    pub const LE_SETUP_ISO_DATA_PATH: u16 = 0x206E;
+    pub const LE_SET_HOST_FEATURE: u16 = 0x2074;
 }
 
 /// Where a command is in the answer of Read Local Supported Commands (6.27)
@@ -100,10 +109,13 @@ pub mod event {
 pub mod le_event {
     pub const CONNECTION_COMPLETE: u8 = 0x01;
     pub const ADVERTISING_REPORT: u8 = 0x02;
+    pub const CONNECTION_UPDATE_COMPLETE: u8 = 0x03;
     pub const LONG_TERM_KEY_REQUEST: u8 = 0x05;
     pub const CONNECTION_PARAMETER_REQUEST: u8 = 0x06;
     pub const ENHANCED_CONNECTION_COMPLETE: u8 = 0x0A;
     pub const EXTENDED_ADVERTISING_REPORT: u8 = 0x0D;
+    pub const CIS_ESTABLISHED: u8 = 0x19;
+    pub const CIS_REQUEST: u8 = 0x1A;
 }
 
 pub mod error {
@@ -163,9 +175,9 @@ pub fn length_from_controller(packet_type: u8, bytes: &[u8]) -> Result<Option<us
     Ok(match packet_type {
         h4::EVENT => at(1).map(|n| 2 + n),
         h4::ACL => two(2).map(|n| 4 + n),
-        // SCO and ISO: nothing here uses them, but they have to be skipped whole
+        // SCO: nothing here uses it, but it has to be skipped whole
         3 => at(2).map(|n| 3 + n),
-        5 => two(2).map(|n| 4 + (n & 0x3FFF)),
+        h4::ISO => two(2).map(|n| 4 + (n & 0x3FFF)),
         other => return Err(format!("the controller sent a packet of the unknown type 0x{other:02X}")),
     })
 }

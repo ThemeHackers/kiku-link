@@ -167,7 +167,7 @@ fn le_hosts_connect_and_a_rule_ends_it() {
     // Ports are in the order of the controllers, the control channel's last
     let mut control = Control(BufReader::new(connect(emulator.ports.last().unwrap())));
     let controllers = control.say(&json!({"id": 1, "cmd": "controllers"}));
-    let idle = json!({"advertising": false, "scanning": false, "connecting": false, "links": []});
+    let idle = json!({"advertising": false, "scanning": false, "connecting": false, "links": [], "streams": []});
     assert_eq!((&controllers["result"][2]["le"], &controllers["result"][3]["le"]), (&idle, &Value::Null));
     drop(emulator);
 

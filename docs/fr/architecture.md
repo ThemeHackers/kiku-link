@@ -254,9 +254,9 @@ Les autres crates obtiennent ce dont elles ont besoin du système d'exploitation
 | `crates/stack` | `bt-config` | Ce qui sert à démarrer une pile, sans la pile : `HostConfig`, le nom de l'adaptateur, la politique de canaux AFH, le délai d'abandon des paquets média |
 | `crates/stack` | `bt-api` | L'API indépendante de la pile pour le code situé au-dessus : un trait par rôle (le flux A2DP, le volume et les boutons, la liaison vocale, LE Audio, les diffusions, les appareils auditifs, les claviers et souris, l'appairage, la recherche d'appareils, RFCOMM, L2CAP, GATT, SDP), leurs types de données, et les stream endpoints A2DP sous forme d'informations de codec brutes. `bt-host` (`BtHost`) et `bt-stack-host` (`StackHost`) implémentent ces traits |
 | `crates/stack` | `bt-store` | Les fichiers d'appairage : clés de liaison, liaisons LE, clés LE reprises de Windows, ensembles coordonnés, cache GATT et descripteurs HID. La pile les utilise pendant qu'elle fonctionne, et le cœur les modifie lorsque la pile est arrêtée |
-| `crates/stack` | `bt-stack-host` | La pile propre à BlueCaster derrière `bt-api` : la politique de connexion, les clés de liaison, les événements et les lignes du journal. Les claviers et souris ne sont pas encore implémentés (`src/missing`) |
+| `crates/stack` | `bt-stack-host` | La pile propre à BlueCaster derrière `bt-api` : la politique de connexion, les clés de liaison, les événements et les lignes du journal |
 | `crates/stack` | `bt-stack` | Exécute `bt-engine` sur son propre thread, avec le transport, la capture HCI, les minuteurs et la file média. Exécute d'abord les chargeurs de puce de `bt-chips` |
-| `crates/stack` | `bt-engine` | Les machines à états de la pile propre à BlueCaster, sans E/S, ni threads, ni horloge : HCI, liaisons ACL, L2CAP, SDP, source et récepteur AVDTP, AVRCP, RFCOMM, HFP, et LE avec un client GATT, l'appairage et les flux ISO |
+| `crates/stack` | `bt-engine` | Les machines à états de la pile propre à BlueCaster, sans E/S, ni threads, ni horloge : HCI, liaisons ACL, L2CAP, SDP, source et récepteur AVDTP, AVRCP, RFCOMM, HFP, hôte HID, et LE avec un client GATT, l'appairage et les flux ISO |
 | `crates/stack` | `bt-proto` | Encode et analyse les paquets Bluetooth pour `bt-engine` : HCI, L2CAP, SDP, AVDTP, AVRCP, RFCOMM, HFP, ATT, SMP, RTP. Ne conserve aucun état |
 | `crates/transport` | `bt-hci` | Le contrat entre la pile et ses transports HCI : les paquets, les requêtes de contrôle USB, le retour vers la pile ; la capture HCI (`.pklg`) |
 | `crates/transport` | `hci-transport` | HCI sur USB (« H2 ») avec `nusb` (WinUSB, IOKit sous macOS, usbfs sous Linux) ou via le pilote Windows propre à BlueCaster, H4 sur TCP vers un contrôleur virtuel (`tools/emu`) et, sous Linux, HCI sur le socket brut qu'ouvre `bluecaster-hci-open`. Partage aussi un adaptateur avec la pile Bluetooth du système (`shared`, expérimental) |
@@ -268,8 +268,9 @@ Les autres crates obtiennent ce dont elles ont besoin du système d'exploitation
 | `crates/transport` | `driver-info` | Ce que Windows sait d'un adaptateur USB et de son pilote, sous forme de simples données : le périphérique avec ses identifiants et son état, les INF des paquets de pilotes, les paquets générés par un outil comme Zadig, le pilote installé. `win-sys` lit ces données ; `bt-chips` et le cœur les exploitent |
 | `crates/platform` | `win-sys` | API Win32 sans bibliothèque Rust : MMCSS, le périphérique audio par défaut (IPolicyConfig), l'API WLAN (AFH), les notifications d'alimentation, la clé Run, les touches multimédias, la DACL du canal nommé, l'élévation, l'attribution du pilote WinUSB (SetupAPI) et le Bluetooth propre à Windows (ses radios, ses appareils associés et ses clés de liaison) |
 | `crates/platform` | `mac-sys` | API macOS sans bibliothèque Rust sûre : l'ordonnancement des threads audio, le mode de connexion d'un périphérique audio, son volume, le périphérique par défaut, les notifications de changement de périphériques, l'horloge partagée, la veille et la reprise, la source d'alimentation, la version de macOS, ainsi que le temps processeur et les threads du processus. Vide sur les autres systèmes |
+| `crates/platform` | `linux-sys` | Augmente la priorité des threads audio sous Linux, soit avec RealtimeKit via D-Bus, soit par des appels directs au noyau. Vide sur les autres systèmes |
 | `crates/platform` | `os-api` | Ce dont le cœur a besoin de la part du système d'exploitation, avec un trait par rôle (fichiers chiffrés, adaptateurs USB, Bluetooth de Windows, Wi-Fi, alimentation, informations système, processus, saisie, noms), et les types de données associés |
-| `crates/platform` | `os-host` | Implémente les traits de `os-api` : avec `win-sys` sous Windows, avec `mac-sys` sous macOS, et avec le noyau et D-Bus sous Linux |
+| `crates/platform` | `os-host` | Implémente les traits de `os-api` : avec `win-sys` sous Windows, avec `mac-sys` sous macOS, et avec `linux-sys`, le noyau et D-Bus sous Linux |
 | `crates/platform` | `ipc` | Les types du protocole partagés par le cœur et la fenêtre (serde ; types TypeScript générés avec `ts-rs`), le découpage des messages en trames, et le socket de domaine Unix pour Linux et macOS |
 | `crates/platform` | `service-trust` | Interroge Windows sur le service BlueCaster et vérifie qu'un canal appartient bien au service |
 | `crates/platform` | `session-host` | Exécute le travail lié à la session (listes de périphériques, capture, lecture) derrière une seule façade, `SessionHost`, soit dans le processus du cœur, soit dans l'agent de session (`--session-agent`) via un canal nommé |
@@ -312,6 +313,26 @@ flowchart TD
 - **Ni allocation ni verrou** : une fois un flux lancé, le trajet audio n'alloue aucune mémoire et ne prend aucun verrou.
 - **Statistiques** : des compteurs atomiques que le cœur lit quatre fois par seconde.
 - **Accès à BTstack** : BTstack n'est pas thread-safe. Les autres threads lui envoient donc des commandes, qui s'exécutent sur le thread bt-runloop.
+
+### Priorité des threads sous Linux {#thread-priority-on-linux}
+
+Le tableau ci-dessus indique les priorités sous Windows. Sous Linux, chaque thread audio demande une priorité plus élevée à son démarrage. `linux-sys` essaie ces méthodes dans l'ordre et utilise la première qui fonctionne :
+
+1. Une priorité temps réel accordée par RealtimeKit, un service système présent sur la plupart des environnements de bureau. RealtimeKit ne fonctionne que pour les utilisateurs connectés directement sur l'ordinateur, pas via SSH.
+2. Une priorité temps réel définie directement. Cette méthode fonctionne pour root et pour les utilisateurs dont la limite (`ulimit -r`) le permet.
+3. Une valeur nice de -11 accordée par RealtimeKit.
+4. La même valeur nice définie directement, si la limite de l'utilisateur (`ulimit -e`) le permet.
+
+Si toutes les méthodes échouent, le thread garde sa priorité normale. Le journal indique chaque résultat une seule fois.
+
+| Threads | Priorité temps réel |
+|:--------|:-------------------|
+| Encode, pile Bluetooth, transferts USB, socket HCI | 20 |
+| Capture (comble seulement les passages silencieux), signal de test, son reçu d'un autre PC | 15 |
+| Threads réseau de la liaison audio entre PC | Aucune, seulement une valeur nice |
+
+- **Le son capturé** arrive sur un thread de PipeWire. PipeWire définit la priorité de ce thread.
+- **Threads incontrôlés** : si un thread temps réel occupe le processeur pendant 150 ms sans pause, `linux-sys` ramène tous les threads audio de BlueCaster à la priorité normale. Le son continue et le reste du système reste réactif.
 
 ## Cœur et IPC {#core-and-ipc}
 

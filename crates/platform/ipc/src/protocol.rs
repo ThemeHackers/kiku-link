@@ -550,7 +550,8 @@ pub struct SharedRadioStatus {
     /// Windows), "stopped" (the stack stopped, or sharing failed: audio
     /// goes on)
     pub state: String,
-    /// The selected peripherals, as the broker last saw them (once a second)
+    /// The selected peripherals, as the broker last saw them (once a
+    /// second), then the other ones connected to Windows
     #[serde(default)]
     pub peers: Vec<SharedRadioLink>,
     /// How long classic audio's packets (this host to the adapter) and
@@ -2900,6 +2901,10 @@ pub struct Settings {
     /// The LE peripherals Windows may connect to on the shared adapter
     #[serde(default)]
     pub shared_radio_peers: Vec<SharedRadioPeer>,
+    /// It may see and connect to all other LE devices nearby too: none has
+    /// to be listed then
+    #[serde(default)]
+    pub shared_radio_all: bool,
     /// Developer mode: overrides of the codec and media path, in force
     /// while developer_mode is on (read when the next stream is set up)
     #[serde(default)]

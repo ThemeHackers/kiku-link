@@ -8,6 +8,8 @@ use crate::wav::Sound;
 
 /// A tone: frequency (Hz) and amplitude
 pub type Tone = (f64, f64);
+/// The tones of each channel
+pub type Tones<'a> = [&'a [Tone]; 2];
 
 /// The test tone (`--test-tone`): one per channel
 pub const TEST_TONE: [Tone; 2] = [(1000.0, 0.5), (1500.0, 0.5)];
@@ -54,27 +56,32 @@ pub fn eq_tones(points: &[EqPoint], rate: f64) -> [Tone; 2] {
     TEST_TONE.map(|(f, a)| (f, a * 10f64.powf((peaking_db(points, f, rate) - preamp) / 20.0)))
 }
 
-/// Whether a block of samples holds the expected tone and little else, and
+/// Whether a block of samples holds the expected tones and little else, and
 /// what was measured
-pub fn block(samples: &[f64], rate: u32, (freq, expected): Tone) -> (bool, String) {
+pub fn block(samples: &[f64], rate: u32, tones: &[Tone]) -> (bool, String) {
     let count = samples.len() as f64;
     let mean_square = samples.iter().map(|x| x * x).sum::<f64>() / count;
-    // Goertzel's algorithm: the amplitude at one frequency
-    let k = 2.0 * (2.0 * PI * freq / f64::from(rate)).cos();
-    let (mut s1, mut s2) = (0.0, 0.0);
-    for x in samples {
-        (s1, s2) = (x + k * s1 - s2, s1);
+    let (mut ok, mut energy, mut notes) = (true, 0.0, Vec::new());
+    for (freq, expected) in tones {
+        // Goertzel's algorithm: the amplitude at one frequency
+        let k = 2.0 * (2.0 * PI * freq / f64::from(rate)).cos();
+        let (mut s1, mut s2) = (0.0, 0.0);
+        for x in samples {
+            (s1, s2) = (x + k * s1 - s2, s1);
+        }
+        let amplitude = 2.0 * f64::max(s1 * s1 + s2 * s2 - k * s1 * s2, 0.0).sqrt() / count;
+        ok &= (amplitude - expected).abs() < AMPLITUDE_TOLERANCE;
+        energy += amplitude * amplitude / 2.0;
+        notes.push(format!("{freq:.0} Hz amp {amplitude:.3}"));
     }
-    let amplitude = 2.0 * f64::max(s1 * s1 + s2 * s2 - k * s1 * s2, 0.0).sqrt() / count;
-    let share = if mean_square > 0.0 { amplitude * amplitude / 2.0 / mean_square } else { 0.0 };
-    let ok = (amplitude - expected).abs() < AMPLITUDE_TOLERANCE && share > MIN_SHARE;
-    (ok, format!("{freq:.0} Hz amp {amplitude:.3} ({:.1}%)", 100.0 * share))
+    let share = if mean_square > 0.0 { energy / mean_square } else { 0.0 };
+    (ok && share > MIN_SHARE, format!("{} ({:.1}%)", notes.join(", "), 100.0 * share))
 }
 
-/// Every channel's tone in the same block
-fn blocks(sound: &Sound, tones: &[Tone; 2], start: usize, count: usize) -> (bool, String) {
+/// Every channel's tones in the same block
+fn blocks(sound: &Sound, tones: &Tones, start: usize, count: usize) -> (bool, String) {
     let checked = sound.channels.iter().zip(tones);
-    let results: Vec<_> = checked.map(|(xs, &tone)| block(&xs[start..start + count], sound.rate, tone)).collect();
+    let results: Vec<_> = checked.map(|(xs, tones)| block(&xs[start..start + count], sound.rate, tones)).collect();
     let notes: Vec<_> = results.iter().map(|r| r.1.as_str()).collect();
     (results.iter().all(|r| r.0), notes.join(", "))
 }
@@ -83,19 +90,29 @@ fn too_short(sound: &Sound) -> bool {
     sound.channels.len() != 2 || sound.length() < sound.rate as usize
 }
 
+fn one_each(tones: &[Tone; 2]) -> Tones<'_> {
+    tones.each_ref().map(std::slice::from_ref)
+}
+
 /// The tone in the middle half second of a stream
 pub fn check_middle(sound: &Sound, tones: &[Tone; 2]) -> (bool, String) {
     if too_short(sound) {
         return (false, format!("expected >= 1 s of stereo audio, got {} ch", sound.channels.len()));
     }
     let rate = sound.rate as usize;
-    blocks(sound, tones, sound.length() / 2 - rate / 4, rate / 2)
+    blocks(sound, &one_each(tones), sound.length() / 2 - rate / 4, rate / 2)
 }
 
 /// The tone in a whole stream, but for a short gap at its start and one of
 /// at most `max_end_gap` seconds at its end. Any other block without the
 /// tone fails: silence, a lost or a doubled packet
 pub fn check_stream(sound: &Sound, tones: &[Tone; 2], max_end_gap: f64) -> (bool, String) {
+    check_stream_of(sound, &one_each(tones), [MAX_START_GAP_S, max_end_gap])
+}
+
+/// The same with any number of tones in a channel, and gaps of at most this
+/// many seconds at the start and the end
+pub fn check_stream_of(sound: &Sound, tones: &Tones, [max_start_gap, max_end_gap]: [f64; 2]) -> (bool, String) {
     let n = (f64::from(sound.rate) * BLOCK_S) as usize;
     let seconds = |count: usize| count as f64 * BLOCK_S;
     if too_short(sound) {
@@ -112,8 +129,8 @@ pub fn check_stream(sound: &Sound, tones: &[Tone; 2], max_end_gap: f64) -> (bool
     };
     let (start_gap, end_gap) = (seconds(first), seconds(results.len() - 1 - last));
     let mut said = Vec::new();
-    if start_gap > MAX_START_GAP_S + 1e-9 {
-        said.push(format!("tone only from {start_gap:.1} s (at most {MAX_START_GAP_S} s expected)"));
+    if start_gap > max_start_gap + 1e-9 {
+        said.push(format!("tone only from {start_gap:.1} s (at most {max_start_gap} s expected)"));
     }
     if end_gap > max_end_gap + 1e-9 {
         said.push(format!("no tone in the last {end_gap:.1} s (at most {max_end_gap} s expected)"));

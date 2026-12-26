@@ -19,6 +19,8 @@ nav_order: 3
 
 Start **BlueCaster** from the Start menu, or run `bluecaster.exe`.
 
+On a Mac, some things work differently. See [macOS](#macos).
+
 Developer mode adds more screens (see [Advanced and Developer Mode](advanced)).
 
 {: .note }
@@ -374,6 +376,24 @@ The **Setup Wizard** opens on the first start, until you finish or skip it once.
 ## Start with Windows {#autostart}
 
 With **Settings > General > Start with Windows** on, BlueCaster starts when you sign in and opens the main window. If **Start in the tray** is also on, only the tray icon appears. Both options are off until the [first setup](setup#first-run) turns them on.
+
+## macOS (Experimental) {#macos}
+
+BlueCaster for macOS has not been tested with real Bluetooth adapters or headphones yet. To get started, see [Setup](setup#macos).
+
+The rest of this page describes BlueCaster on Windows. On a Mac, the following is different:
+
+- **Menu bar:** BlueCaster has a menu bar item instead of a tray icon and flyout. The menu shows the connection status, **Open BlueCaster** and **Quit BlueCaster**.
+- **Closing the window:** The audio continues and BlueCaster stays in the Dock. Click the Dock icon to open the window again. To stop BlueCaster, choose **Quit BlueCaster** or press Cmd+Q.
+- **Settings:** You can also choose **BlueCaster > Settings…** in the menu bar or press Cmd+, (comma).
+- **Output Source:** Choose **System default**, a sound device or a virtual device. BlueCaster cannot send the sound of a single app, or of an output device that also has a microphone, such as a USB headset.
+- **Volume:** **Windows Volume Sync** is called **System Volume Sync**.
+- **Headset microphone:** **Auto** does not turn on the microphone of classic Bluetooth headphones yet.
+- **Wi-Fi channels:** **Auto** cannot detect your Mac's Wi-Fi channel yet. To avoid a channel, choose **Manual** and enter the channel.
+- **Updates:** BlueCaster cannot update itself on macOS. Replace the app with the new version.
+- **Settings folder:** BlueCaster keeps its settings in `~/Library/Application Support/BlueCaster`.
+- **Drivers:** macOS needs no driver, so BlueCaster has no driver buttons and cannot import pairings from Windows.
+- **Not available yet:** Starting automatically when you sign in, shortcut keys, notifications, and the headphones' play/pause and track buttons.
 
 ## Settings Folder {#settings-folder}
 

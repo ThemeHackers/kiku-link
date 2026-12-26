@@ -90,6 +90,17 @@ Turning the feature off:
 | IPC (`hid.*`), settings rules | `crates/platform/ipc/src/protocol.rs`, `core/src/state.rs` |
 | UI | `ui/src/screens/hid_host.rs`, `hid_enable_dialog.rs` |
 
+Only BTstack uses the files in `bt-host` and `btstack-sys`.
+BlueCaster's own Bluetooth stack has separate code for these parts:
+
+| Part | Where |
+| --- | --- |
+| Shared engine, pairing with a number shown | `bt-stack-host/src/hid/engine.rs` |
+| Classic HID host | `bt-engine/src/hid.rs`, `bt-stack-host/src/hid/classic.rs` |
+| LE host (HID over GATT) | `bt-stack-host/src/hid/hogp.rs` |
+| Waiting for LE devices, connecting and pairing them | `bt-stack-host/src/hid/le.rs` |
+| Keyboard lights | `bt-stack-host/src/hid/mod.rs` |
+
 The code follows these rules:
 
 - Only devices on the device list may connect. BlueCaster refuses any other
@@ -324,12 +335,13 @@ Other tests:
 
 ## Known limitations
 
-- BlueCaster's own Bluetooth stack does not support keyboards and mice yet
-  (`bt-stack-host/src/missing/hid.rs`). The feature needs BTstack.
+- With BlueCaster's own Bluetooth stack, keyboards and mice have been tested
+  only in the emulator, never with a real adapter.
 - Address resolution by the adapter is untested.
   - The emulator does not resolve addresses, so the tests covered only the
     background scan.
   - With LE Audio on, BlueCaster uses only the background scan.
+  - BlueCaster's own Bluetooth stack always uses the background scan.
 - Untested, because the emulator test never touches the PC's input:
   - reading the lock keys from Windows
   - passing real input to Windows

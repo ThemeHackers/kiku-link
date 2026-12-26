@@ -379,6 +379,7 @@ BlueCaster 需要 [PipeWire](https://pipewire.org) 搭配 WirePlumber 工作階�
 - **不加選項時**，喇叭也會繼續播放。即使將喇叭靜音，耳機仍會繼續播放。
 - 如果在串流期間變更預設輸出裝置，BlueCaster 會切換到新的裝置。
 - 在 Linux 上，BlueCaster 目前還無法只擷取單一應用程式。
+- **如果電腦忙碌時聲音斷斷續續**，請在 BlueCaster 的記錄中尋找 `normal priority`。如果找到這段文字，請安裝 `rtkit` 套件，然後重新啟動 BlueCaster。
 
 ## macOS（實驗性） {#macos}
 

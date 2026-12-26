@@ -1,0 +1,19 @@
+{
+  "description": "Share with Windows: a classic device nobody knows finds the PC and sends a file to it, while the stand-in for Windows can be found",
+  "peers": ["device", "windows"],
+  "steps": [
+    {"peer": "windows", "do": "set_scan", "connectable": false, "discoverable": false},
+    {"comment": "BlueCaster alone cannot be found", "peer": "device", "do": "inquire", "seconds": 3, "expect": {"devices": []}},
+    {"peer": "windows", "do": "serve"},
+    {"peer": "windows", "do": "set_scan"},
+    {"comment": "One name on the air, BlueCaster's class (Audio) with Windows' service (Object Transfer), and Windows' Object Push", "peer": "device", "do": "inquire", "seconds": 4, "expect": {"devices": [{"address": "00:A2:D0:00:00:01", "class_of_device": "0x300428", "services": ["0x1105"]}]}, "save": "found"},
+    {"peer": "device", "do": "push", "address": "00:A2:D0:00:00:01", "name": "photo.jpg", "type": "image/jpeg", "size": 200000, "timeout": 120, "save": "sent"},
+    {"peer": "windows", "wait": "file_received", "match": {"name": "photo.jpg", "size": 200000, "sha256": "${sent.sha256}"}},
+    {"peer": "windows", "wait": "disconnected", "match": {"transport": "classic"}},
+    {"comment": "Not to be found any more, and still taken: they are paired now", "peer": "windows", "do": "set_scan", "connectable": true, "discoverable": false},
+    {"peer": "device", "do": "inquire", "seconds": 3, "expect": {"devices": []}},
+    {"peer": "device", "do": "push", "address": "00:A2:D0:00:00:01", "name": "note.txt", "text": "a short one", "save": "note"},
+    {"peer": "windows", "wait": "file_received", "match": {"name": "note.txt", "sha256": "${note.sha256}"}},
+    {"peer": "windows", "do": "broker", "count_only": true, "expect": {"events": {"0x04": {"bluecaster": 0, "windows": 2}}, "unanswered_count": 0}}
+  ]
+}

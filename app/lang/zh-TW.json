@@ -1642,6 +1642,7 @@
   "ui.adapter.shared_state_blocked": "已暫停",
   "ui.adapter.shared_blocked_hid": "若要與 Windows 共用此介面卡，請先在「工具 > 周邊裝置」中關閉藍牙鍵盤和滑鼠支援。",
   "ui.adapter.shared_on": "與 Windows 共用低功耗藍牙周邊",
+  "ui.adapter.shared_all": "允許 Windows 偵測附近的所有周邊",
   "ui.adapter.shared_hint": "需要 usbip-win2。變更會在下次啟動傳統藍牙音訊時生效。",
   "ui.adapter.shared_attached": "請在 Windows 設定 >「藍牙與裝置」中配對或連線這些周邊。",
   "ui.adapter.shared_connected": "已連線到 Windows：%s。",

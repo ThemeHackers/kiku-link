@@ -101,7 +101,7 @@ jobs:
           # nusb: vendored 0.2.8 (third-party USB crate, BlueCaster's changes in its SOURCE.txt)
           # gpui-pre-windows: vendored 0.3.14 (GPUI's Windows backend, resize on restore)
           # accesskit-windows: vendored 0.34.0 (UI Automation provider, catches panics)
-          $allowed = 'btstack-sys','ldac-sys','openaptx-sys','fdkaac-sys','lhdcv5-sys','opus-sys','ssc-sys','lc3-sys','sbc-voice-sys','win-sys','mac-sys','hci-socket-sys','nusb','gpui-pre-windows','accesskit-windows'
+          $allowed = 'btstack-sys','ldac-sys','openaptx-sys','fdkaac-sys','lhdcv5-sys','opus-sys','ssc-sys','lc3-sys','sbc-voice-sys','win-sys','mac-sys','linux-sys','hci-socket-sys','nusb','gpui-pre-windows','accesskit-windows'
           # a counting GlobalAlloc (unsafe impl by definition) in four tests
           $allowedFiles = 'crates/processing/pipeline/tests/le_no_alloc.rs','crates/processing/pipeline/tests/a2dp_no_alloc.rs','crates/processing/multi-output/tests/fanout_no_alloc.rs','crates/processing/spatial-matrix/tests/mixer_no_alloc.rs'
           $repo = (Resolve-Path .).Path
@@ -255,12 +255,19 @@ jobs:
           cmake --build build/a2dp_decode --parallel
       - name: bluecaster-core
         run: cargo build --release --locked -p bluecaster-core-exe
-      - name: run_test.py --codecs
+      - name: run_test.py --codecs (PipeWire)
         run: >
           tools/emu/.venv/bin/python tools/emu/run_test.py
-          --codecs sbc sbc-system-sound sbc-own-device
+          --codecs sbc-system-sound sbc-own-device
           --bluecaster target/release/bluecaster-core
           --out emu-out
+      - name: bluecaster-emu-test codecs
+        # Emulated headphones, without Python
+        if: ${{ !cancelled() }}
+        run: |
+          cargo build --release --locked -p bluecaster-emu -p bluecaster-emu-headset -p bluecaster-emu-test
+          target/release/bluecaster-emu-test codecs/sbc codecs/aac \
+            --decoder build/a2dp_decode/bluecaster_decode --out emu-out-codecs
       - name: bluecaster-emu-test b2b
         # Two copies of the core on the virtual adapters, without Python
         if: ${{ !cancelled() }}
@@ -271,21 +278,13 @@ jobs:
       # tests left most of this one behind
       - name: bluecaster-core (debug)
         run: cargo build --locked -p bluecaster-core-exe
-      - name: run_test.py --peer (Share with Windows)
-        run: >
-          tools/emu/.venv/bin/python tools/emu/run_test.py
-          --peer share-typing share-reconnect share-audio share-gaps
-          share-classic-keyboard share-classic-push share-classic-audio
-          --bluecaster target/debug/bluecaster-core
-          --out emu-out-peer
-      - name: bluecaster-emu-test peer
-        # The same with the devices written in Rust. Only the headset of
-        # share-audio and share-classic-audio is Python
+      - name: bluecaster-emu-test peer (Share with Windows)
+        # Emulated devices and the stand-in for Windows, without Python
         if: ${{ !cancelled() }}
         run: |
-          cargo build --release --locked -p bluecaster-emu -p bluecaster-emu-peer -p bluecaster-emu-test
+          cargo build --release --locked -p bluecaster-emu -p bluecaster-emu-headset -p bluecaster-emu-peer -p bluecaster-emu-test
           target/release/bluecaster-emu-test "peer/*" \
-            --bluecaster target/debug/bluecaster-core --out emu-out-peer-rust
+            --bluecaster target/debug/bluecaster-core --out emu-out-peer
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
@@ -324,13 +323,11 @@ jobs:
           cmake --build build/a2dp_decode --config Release
       - name: bluecaster-core.exe
         run: cargo build --release --locked -p bluecaster-core-exe
-      - name: run_test.py --codecs
-        run: >
-          tools/emu/.venv/Scripts/python.exe tools/emu/run_test.py --jobs 4
-          --codecs sbc aac sbc-agent sbc-agent-killed
-          --bluecaster target/release/bluecaster-core.exe
-          --decoder build/a2dp_decode/Release/bluecaster_decode.exe
-          --out emu-out
+      - name: bluecaster-emu-test codecs
+        # Emulated headphones, without Python
+        run: |
+          cargo build --release --locked -p bluecaster-emu -p bluecaster-emu-headset -p bluecaster-emu-test
+          target/release/bluecaster-emu-test.exe codecs/sbc codecs/aac codecs/sbc-agent codecs/sbc-agent-killed --jobs 4 --decoder build/a2dp_decode/Release/bluecaster_decode.exe --out emu-out
       - name: run_test.py --voice
         if: ${{ !cancelled() }}
         run: >
@@ -397,13 +394,22 @@ jobs:
           --decoder build/a2dp_decode/Release/bluecaster_decode.exe
           --out emu-out
       # The other suites also run when an earlier one failed
+      # The cases that bluecaster-emu-test does not have yet
       - name: run_test.py --le-audio
         if: ${{ !cancelled() }}
         run: >
-          tools/emu/.venv/Scripts/python.exe tools/emu/run_test.py --le-audio --jobs 4
+          tools/emu/.venv/Scripts/python.exe tools/emu/run_test.py --jobs 4
           --bluecaster target/release/bluecaster-core.exe
           --decoder build/a2dp_decode/Release/bluecaster_decode.exe
           --out emu-out-le
+          --le-audio
+          csip-set csip-encrypted-sirk csip-missing-member csip-both-named csip-link-loss csip-lock-denied csip-no-lock csip-bonded-no-rsi
+          vcp-set vcp-remote vcp-change-counter vcp-earbuds vcp-press-during-write vcp-press-before-write
+          mcp-read mcp-control mcp-unsupported mcp-ccid mcp-long-read mcp-resume mcp-read-agent mcp-control-agent
+          ccp-read ccp-incoming-accept ccp-terminate ccp-invalid
+          tmap-role gmap-low-latency gmap-earbuds gmap-off gmap-not-ugt gmap-not-ugt-10ms gmap-media-context
+          mic-stereo mic-earbuds mic-mono-16k mic-rate-16k mic-ll-game mic-ll-game-refused mic-any-chip mic-manual-game mic-stereo-agent
+          gatt-cache gatt-cache-changed gatt-cache-no-hash gatt-cache-no-hash-changed gatt-silent
       # Auracast: the broadcast layouts against one sink per broadcast
       - name: run_test.py --auracast
         if: ${{ !cancelled() }}
@@ -424,17 +430,18 @@ jobs:
           --bluecaster target/release/bluecaster-core.exe
           --decoder build/a2dp_decode/Release/bluecaster_decode.exe
           --out emu-out-voice
-      - name: run_test.py --scan --le-pairing --asha
+      - name: run_test.py --scan
         if: ${{ !cancelled() }}
-        shell: pwsh
+        run: >
+          tools/emu/.venv/Scripts/python.exe tools/emu/run_test.py --scan --jobs 4
+          --bluecaster target/release/bluecaster-core.exe
+          --out emu-out-scan
+      - name: bluecaster-emu-test le-audio, le-pairing, asha
+        # LE Audio headphones, pairing over LE and hearing aids, without Python
+        if: ${{ !cancelled() }}
         run: |
-          $py = 'tools/emu/.venv/Scripts/python.exe'
-          $failed = 0
-          foreach ($suite in 'scan', 'le-pairing', 'asha') {
-            & $py tools/emu/run_test.py "--$suite" --jobs 4 --bluecaster target/release/bluecaster-core.exe --out "emu-out-$suite"
-            if ($LASTEXITCODE -ne 0) { $failed++ }
-          }
-          exit $failed
+          cargo build --release --locked -p bluecaster-emu -p bluecaster-emu-headset -p bluecaster-emu-hearing-aid -p bluecaster-emu-le-headset -p bluecaster-emu-test
+          target/release/bluecaster-emu-test.exe "le-audio/*" "le-pairing/*" "asha/*" --jobs 4 --decoder build/a2dp_decode/Release/bluecaster_decode.exe --out emu-out-low-energy
       # The A2DP sink tool (with its child process on a second controller)
       # and more headphones at once: both start further stacks and paths
       - name: run_test.py --sink --multi

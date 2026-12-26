@@ -134,7 +134,7 @@ impl os_api::Process for WindowsOs {
 
     fn raise_to_pro_audio(&self) -> Result<ProAudio, OsError> {
         let guard = MmcssGuard::register(MmcssTask::ProAudio).map_err(os_error)?;
-        Ok(ProAudio { task: guard.task_index(), guard: Box::new(guard) })
+        Ok(ProAudio { task: guard.task_index(), how: None, guard: Box::new(guard) })
     }
 
     fn in_service_session(&self) -> bool {

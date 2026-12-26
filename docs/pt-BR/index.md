@@ -22,6 +22,8 @@ O BlueCaster transmite codecs Hi-Fi como **LDAC@96 kHz**, **LHDC V5@192 kHz** e 
 [Introdução](setup){: .btn .btn-primary .fs-5 .mb-4 .mb-md-0 .mr-2 }
 [GitHub](https://github.com/SeiyaFunaokaJP/BlueCaster){: .btn .fs-5 .mb-4 .mb-md-0 }
 
+Usa Linux ou um Mac? O suporte a ambos é experimental, e ainda não há uma versão para nenhum dos dois. Consulte [Linux](setup#linux) ou [macOS](setup#macos).
+
 ---
 
 ## Codecs compatíveis

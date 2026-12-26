@@ -578,6 +578,7 @@ version = "3.2.0-beta.1.alpha.1"
 dependencies = [
  "audio-devices",
  "cpal",
+ "linux-sys",
  "mac-sys",
  "pcm-link",
  "pipewire",
@@ -981,6 +982,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "bluecaster-emu-headset"
+version = "3.2.0-beta.1.alpha.1"
+dependencies = [
+ "bluecaster-emu-host",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "bluecaster-emu-hearing-aid"
+version = "3.2.0-beta.1.alpha.1"
+dependencies = [
+ "bluecaster-emu-host",
+ "serde_json",
+]
+
+[[package]]
 name = "bluecaster-emu-host"
 version = "3.2.0-beta.1.alpha.1"
 dependencies = [
@@ -990,6 +1008,13 @@ dependencies = [
  "getrandom 0.3.4",
  "p256",
  "serde_json",
+]
+
+[[package]]
+name = "bluecaster-emu-le-headset"
+version = "3.2.0-beta.1.alpha.1"
+dependencies = [
+ "bluecaster-emu-host",
 ]
 
 [[package]]
@@ -1005,6 +1030,8 @@ dependencies = [
 name = "bluecaster-emu-test"
 version = "3.2.0-beta.1.alpha.1"
 dependencies = [
+ "bluecaster-emu-headset",
+ "bluecaster-emu-host",
  "regex",
  "serde_json",
 ]
@@ -1176,6 +1203,7 @@ dependencies = [
  "bt-store",
  "codec-sbc",
  "hci-transport",
+ "hid-input",
  "hid-types",
  "le-audio",
  "media-queue",
@@ -5612,6 +5640,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32a66949e030da00e8c7d4434b251670a91556f4144941d37452769c25d58a53"
 
 [[package]]
+name = "linux-sys"
+version = "3.2.0-beta.1.alpha.1"
+dependencies = [
+ "libc",
+ "rustix",
+ "tracing",
+ "zbus 5.19.0",
+]
+
+[[package]]
 name = "litemap"
 version = "0.8.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6923,6 +6961,7 @@ dependencies = [
  "futures-lite",
  "getrandom 0.3.4",
  "ipc",
+ "linux-sys",
  "mac-sys",
  "nusb",
  "oo7",

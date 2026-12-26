@@ -214,6 +214,7 @@ impl Controller {
     }
 
     fn drop_le_link(&mut self, peer: BdAddr, reason: u8) {
+        self.drop_streams_of(peer, reason);
         let Some(link) = self.le.links.remove(&peer) else { return };
         self.outgoing.push_back(Outgoing::ForgetLe { peer });
         self.note(What::LeDisconnected { peer, handle: link.handle, reason });
@@ -356,6 +357,7 @@ impl Controller {
         let ok = Params::new().u8(error::SUCCESS).u16(handle);
         match ll {
             Ll::Terminate { reason } => {
+                self.flush_streams_of(from);
                 self.send(from, Ll::TerminateTaken);
                 self.drop_le_link(from, reason);
             }
@@ -422,6 +424,7 @@ impl Controller {
             Ll::EncryptionRequest { .. } | Ll::EncryptionStarted | Ll::EncryptionRejected { .. } => {
                 self.on_le_encryption_message(from, ll);
             }
+            _ => self.on_cis_message(from, ll),
         }
     }
 

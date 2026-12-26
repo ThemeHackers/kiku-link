@@ -147,7 +147,8 @@ shared mode failed to open. The library therefore installs the driver on the
 cable again, and Windows creates new endpoints. After `rate <number> all`, both
 ends keep the last rate until someone changes it in the sound settings.
 
-**Copy-protected audio** is recorded as silence, as on the private device.
+**Copy-protected audio** is recorded as silence, as on the private device. See
+[Protected audio](#protected-audio).
 
 **The microphone and the private device work at the same time.** The private device
 delivers audio when an app writes it. The microphone delivers audio at playback
@@ -301,7 +302,8 @@ would call the same functions.
 
 `status` returns the format that plays, the format that records, whether a
 program reads the private device, and two counters: frames the app wrote too
-late, and frames a recording lost.
+late, and frames a recording lost. It also says whether the audio is
+copy-protected.
 
 **How each program gets the rights:**
 
@@ -466,9 +468,95 @@ What the driver does for unchanged samples:
   scales the samples itself. With one, the samples stay at full scale and
   the app gets the volume as a number, which it can send to the headphones.
 
-**Protected audio.** Windows can mark a stream as copy-protected. A driver
-that hands audio to an app must send silence for such a stream. The driver
-does this and tells the app, but we had no protected stream to test it with.
+## Protected audio
+
+A program can ask Windows to copy-protect what it plays. Windows then gives the
+driver two rights for the stream, through `EvtAcxStreamAssignDrmContentId`.
+Microsoft's pages describe them for real sound cards:
+
+| Right | What a driver must do | For a cable |
+|---|---|---|
+| `CopyProtect` | [Prevent recording of what plays](https://learn.microsoft.com/windows-hardware/drivers/audio/drm-requirements). If one of the mixed streams has this right, [mute the path to the recording side](https://learn.microsoft.com/windows-hardware/drivers/audio/content-ids-and-content-rights) | Silence at the microphone and the private device |
+| `DigitalOutputDisable` | Turn off digital outputs | Silence as well, because a program can send the audio anywhere |
+
+So silence is the behaviour Microsoft documents, not an error. Either right alone is
+enough. No setting turns this off. The driver does not pass the audio on to another
+driver, so it does not need the `AcxDrm` functions.
+
+**The rights belong to the audio, not to the moment:**
+
+- **Protection starts:** everything that has not been played yet becomes silent,
+  including the audio that is already in the buffer. The private device may have
+  handed out that part before the rights came.
+- **Protection ends:** audio written before that point stays silent, and so does one more packet. For a
+  timer-driven stream, that packet is the whole buffer. The program may already have written
+  that packet without telling the driver.
+- **Pause:** the protection stays.
+- **A new stream** starts without protection, even if the one before it was
+  protected.
+- **Several programs in shared mode** reach the driver as one mixed stream. If one
+  of them is protected, Windows protects the whole mix until that program
+  closes its stream or lifts the protection.
+
+Each packet from the private device says whether it was silenced
+(`FLAG_PROTECTED`), and `audio-cable status` shows a note. The logic is in
+`packet-clock/src/rights.rs`, with unit tests.
+
+**No licence is needed to test this.** Any WASAPI program can set the rights of its
+own stream, as described under
+[Protected User Mode Audio](https://learn.microsoft.com/windows/win32/coreaudio/protected-user-mode-audio--puma-).
+`audio-check protected` does this. In the test VM, Windows gave the rights to our
+test-signed driver without complaint, even with Driver Verifier on. That does not prove
+the same for a normal PC, or for a player with a licence server. Microsoft's page says that
+releasing the objects clears the protection. In the VM, the protection stayed until the program
+set a policy that allows everything, or closed the stream.
+
+### Microsoft's DRM test
+
+The test kit (HLK) has a test called
+["Audio Codec - DRM Test"](https://learn.microsoft.com/windows-hardware/test/hlk/testref/5bc47d11-e275-4309-aa8a-e0ecd0aa76fb).
+**We have not run it.** What we found out in December 2026:
+
+- **The requirements no longer contain its rule.** The test's page names
+  `Device.Audio.Base.DRM`. The WHCP requirements for Windows 10 1607 and 2004, and
+  for Windows 11 24H2 and 25H2, do not contain it.
+- **Of the official test lists we read, only the one for Windows 10 1607 has the
+  test,** although the 1607 requirements do not mention it. The lists for
+  1703, 2004, 24H2, 25H2 and 26H1 do not. So a WHCP signature for Windows 11 should
+  not depend on it. We do not know whether today's kit still contains the test.
+- **An extra signature attribute exists.** An INF can ask for `DRMLevel = 1300` in its
+  [SignatureAttributes section](https://learn.microsoft.com/windows-hardware/drivers/install/inf-signatureattributes-section).
+  Microsoft adds the attribute only if the submission contains the passed tests, so
+  attestation signing cannot provide it. Our INF does not ask for it. In the VM, `audio-check protected`
+  worked without it.
+- **What the test checks:** that the driver has DRM level 1300 and does not call
+  `DrmForwardContentToFileObject`. Our driver makes no such call.
+
+**The test cannot run in our test VM.** Microsoft does not support test systems in
+VMware, and normally asks for 300 GB of disk space per machine. The test needs:
+
+1. **A controller:** Windows Server 2016 in English, which works with old and new kits, with
+   the desktop, 4 GB of memory and 300 GB of disk space. Microsoft's ready-made VHLK for Hyper-V is
+   smaller: it needs 120 GB on the host.
+2. **A test PC:** a real PC with no data you need to keep, with English Windows
+   and 300 GB of disk space. Secure Boot has to be off, and test-signing mode on.
+3. **A network** that connects both. Without a domain, both need the Guest account.
+
+Steps:
+
+1. Ask Microsoft's hardware support whether protected audio still needs a DRM
+   signature, and which test proves it. If the answer is no, stop here.
+2. Install the kit for the test PC's Windows version on the controller. The listed
+   test needs the kit for Windows 10 1607.
+3. On the test PC, install the kit's client from the controller's `HLKInstall` share.
+   Then install the signed test package and run `audio-cable add`.
+4. On the test PC, run `audio-check protected copy exclusive event 6`.
+5. In HLK Studio, create a project and a pool with the test PC, and set the PC to
+   Ready. Select the cable in the device manager view, and look for "DRM" in the tests.
+6. Run "Audio Codec - DRM Test". It takes about 8 minutes.
+7. Keep the `.hlkx` package and the test's log. If the test fails because of the
+   DRM level, add the signature attribute to the INF and try again. We do not know
+   whether a test-signed package can have it. If the test is missing, note that and the kit's version.
 
 ## Delay
 
@@ -597,8 +685,8 @@ stays in developer mode until the release.
    PortCls for good.
 3. **Contract crate and the read path** (done for exclusive mode). Adds the
    private interface, pending reads and silence for protected audio. A test
-   tool compares the received samples with the played ones. Shared mode and
-   protected audio are still open.
+   tool compares the received samples with the played ones. Shared mode is
+   still open.
 4. **The cable** (done in the VM for exclusive mode). Adds the microphone, any
    number of cables, the library and the command-line tool. The
    [VM checklist](#vm-checklist) lists what is open.
@@ -640,7 +728,8 @@ Run with Driver Verifier on, as in the
    test VM.** When the VM resumes, VMware takes the USB Bluetooth adapter named in
    its settings away from the host.
 4. Record for several hours without playing, then play.
-5. A protected stream: both the microphone and the private device get silence.
+5. `protected copy exclusive event 6` on a real PC, and a player with real protected
+   content. In the VM, we only ran the first test.
 6. `loop exclusive event 3600` on a real PC, then `audio-cable status 1`. Note how
    long the cable waited. In the VM it was about 0.4 % of the time.
 7. Windows 10, ARM64 and a real PC. On each one, in test-signing mode:
@@ -667,24 +756,14 @@ the cause.
 3. `restarts exclusive event 50` and `restarts exclusive timer 50`.
 4. `loop` on two cables at the same time, while a third one is added, renamed,
    limited to one rate and removed.
-5. After `rate`, `play shared` works at the new rate.
-6. After a restart: same numbers, names, rates and endpoint IDs.
-7. `vm.ps1 remove` leaves no device behind, also under `BLUECASTERAUDIO`.
+5. `protected copy`, `digital` and `both`, in exclusive mode with `event` and
+   `timer`, and `protected copy shared event 6`.
+6. After `rate`, `play shared` works at the new rate.
+7. After a restart: same numbers, names, rates and endpoint IDs.
+8. `vm.ps1 remove` leaves no device behind, also under `BLUECASTERAUDIO`.
 
-**Before signing: protected audio.** The driver reports no error for a protected
-stream. Instead, the driver hands out silence at both ends, as we intend.
-Microsoft's
-[rules for DRM](https://learn.microsoft.com/windows-hardware/drivers/audio/drm-requirements)
-say that a driver must not pass protected audio on to a component without a DRM
-signature. Without that signature, Windows may refuse to play protected audio to the
-cable at all.
-
-- **The requirement** is `Device.Audio.Base.DRM` in the WHCP requirements. The test
-  kit checks it with "Audio Codec - DRM Test", which takes about 8 minutes.
-- **What the driver does already:** the driver blocks capture of a stream that is
-  marked as no-copy or no-digital-output. No setting turns this off.
-- **Still open:** we have not run the test. We assume that an attestation signature
-  is not enough for protected audio.
+**Before signing:** decide about Microsoft's DRM test. See
+[Microsoft's DRM test](#microsofts-drm-test).
 
 ## Open questions for the owner
 
@@ -730,6 +809,13 @@ Microsoft Learn:
 - [PKEY_AudioEndpoint_StableId](https://learn.microsoft.com/windows/win32/coreaudio/pkey-audioendpoint-stableid)
 - [How Windows moves endpoint settings to a new driver](https://learn.microsoft.com/windows-hardware/drivers/audio/operating-system-upgrades)
 - [DRM requirements](https://learn.microsoft.com/windows-hardware/drivers/audio/drm-requirements)
+- [Content IDs and content rights](https://learn.microsoft.com/windows-hardware/drivers/audio/content-ids-and-content-rights)
+- [ACXDRMRIGHTS](https://learn.microsoft.com/windows-hardware/drivers/ddi/acxstreams/ns-acxstreams-acxdrmrights)
+- [Protected User Mode Audio](https://learn.microsoft.com/windows/win32/coreaudio/protected-user-mode-audio--puma-)
+- [INF SignatureAttributes section](https://learn.microsoft.com/windows-hardware/drivers/install/inf-signatureattributes-section)
+- [Audio Codec - DRM Test](https://learn.microsoft.com/windows-hardware/test/hlk/testref/5bc47d11-e275-4309-aa8a-e0ecd0aa76fb)
+- [WHCP requirements](https://learn.microsoft.com/windows-hardware/design/compatibility/whcp-specifications-policies)
+  and the [official test lists](https://aka.ms/HLKPlaylist)
 - [SetupDiCreateDeviceInfo](https://learn.microsoft.com/windows/win32/api/setupapi/nf-setupapi-setupdicreatedeviceinfow)
 - [DiInstallDevice](https://learn.microsoft.com/windows/win32/api/newdev/nf-newdev-diinstalldevice)
 - [DiUninstallDevice](https://learn.microsoft.com/windows/win32/api/newdev/nf-newdev-diuninstalldevice)

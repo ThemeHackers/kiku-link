@@ -79,8 +79,13 @@ impl Controller {
             }
             cmd::DISCONNECT => {
                 let (handle, reason) = (r.handle()?, r.u8()?);
+                if self.is_stream(handle) {
+                    self.disconnect_stream(opcode, handle, reason);
+                    return Some(());
+                }
                 if let Some(peer) = self.le_peer_of(handle) {
                     self.status(opcode, error::SUCCESS);
+                    self.flush_streams_of(peer);
                     self.send(peer, Ll::Terminate { reason });
                     return Some(());
                 }

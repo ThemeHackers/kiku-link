@@ -236,7 +236,7 @@ class BrokerSummaryTest(unittest.TestCase):
              'out': [{'to': 'bluecaster', 'kind': 'event', 'event': '0x04'}]}])
         self.assertEqual(result, {
             'packets': 3, 'ways': {'windows -> windows': 1, 'controller -> bluecaster': 1},
-            'events': {'0x04': {'bluecaster': 1}}, 'unanswered': {'command 0x2017': 1},
+            'events': {'0x04': {'bluecaster': 1, 'windows': 0}}, 'unanswered': {'command 0x2017': 1},
             'unanswered_count': 1,
             'refused': {'0x0405 status 0x0c': 1}})
 

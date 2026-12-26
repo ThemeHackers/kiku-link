@@ -382,6 +382,7 @@ mod tests {
             ("receiver", settings_call(|x| x.remote_sink = "10.0.0.1".into())),
             ("shared radio", settings_call(|x| x.shared_radio_enabled = true)),
             ("shared radio adapter", settings_call(|x| x.shared_radio_adapter = "8087:0033".into())),
+            ("shared radio for all devices", settings_call(|x| x.shared_radio_all = true)),
             (
                 "shared radio peers",
                 settings_call(|x| {

@@ -21,7 +21,7 @@ use crate::adapter_way::{Pick, SystemPick};
 use crate::devices::SavedDevice;
 use crate::messages::Msg;
 use crate::report::SessionReport;
-use crate::settings::Settings;
+use crate::settings::{Settings, Sharing};
 use crate::stack::StackConfig;
 use crate::stream::{self, SourceRequest, StreamInfo, StreamRequest, StreamState};
 
@@ -1367,7 +1367,7 @@ impl Inner {
         let s = self.settings.lock().unwrap_or_else(|e| e.into_inner()).clone();
         let le_in_use = self.le_wanted() || self.asha_wanted() || s.hid_host();
         match s.shared_radio() {
-            Some((adapter, _))
+            Some(Sharing { adapter, .. })
                 if !le_in_use
                     && crate::adapter::shared_radio_link(&adapter, s.adapter_filter_on(), s.own_driver()).is_some() =>
             {
@@ -1490,22 +1490,25 @@ impl Inner {
         // The shared radio reaches its adapter through the link it is bound
         // to; one on BlueCaster's own driver while that is off runs without
         // sharing
-        let sharing = sharing.and_then(|(adapter, peers)| {
-            let link = crate::adapter::shared_radio_link(&adapter, s.adapter_filter_on(), s.own_driver());
+        let sharing = sharing.and_then(|sharing| {
+            let link = crate::adapter::shared_radio_link(&sharing.adapter, s.adapter_filter_on(), s.own_driver());
             if link.is_none() {
                 tracing::warn!("shared radio: skipped, its adapter is on BlueCaster's own driver, which is off");
             }
-            link.map(|link| (adapter, peers, link))
+            link.map(|link| (sharing, link))
         });
         if shared_radio && sharing.is_none() && s.shared_radio().is_some() && le_in_use {
             tracing::info!("shared radio: skipped while LE Audio, hearing aids or keyboards and mice are on");
         }
         // Where there are two ways to an adapter (Linux), the one it can be
         // shared on
-        let sharing = sharing.map(|(adapter, peers, link)| (self.pick_shared(adapter, &s), peers, link));
+        let sharing = sharing
+            .map(|(sharing, link)| (Sharing { adapter: self.pick_shared(sharing.adapter, &s), ..sharing }, link));
         let mut transport = match (&self.opts.hci_tcp, sharing) {
             (Some(named), _) => named.transport(),
-            (None, Some((adapter, peers, link))) => TransportConfig::SharedRadio { adapter, peers, link },
+            (None, Some((Sharing { adapter, peers, all }, link))) => {
+                TransportConfig::SharedRadio { adapter, peers, all, link }
+            }
             // bt-host adds the adapters it knows to `known`; never the A2DP
             // sink tool's own adapter (developer mode)
             (None, None) => {
@@ -1562,11 +1565,10 @@ impl Inner {
         }));
         // The Adapters screen shows the shared radio's state
         let mut on_shared_radio: Option<hci_transport::shared::SharedRadioHook> = None;
-        let mut audio_devices: Option<hci_transport::shared::AudioDevices> = None;
+        let mut devices: Option<Arc<dyn hci_transport::shared::DeviceBook>> = None;
         if transport.is_shared_radio() {
-            // The saved audio devices are never Windows' (one link key each)
-            let dir = self.opts.config_dir.clone();
-            audio_devices = Some(Arc::new(move || crate::devices::load(&dir).into_iter().map(|d| d.address).collect()));
+            // A saved audio device is never Windows' (one link key each)
+            devices = Some(Arc::new(crate::shared_devices::SharedDevices::new(self.opts.config_dir.clone())));
             let events = Mutex::new(self.events.lock().unwrap_or_else(|e| e.into_inner()).clone());
             on_shared_radio = Some(Arc::new(move |s| {
                 let _ = events.lock().unwrap_or_else(|e| e.into_inner()).send(ServiceEvent::SharedRadio(s.clone()));
@@ -1587,7 +1589,7 @@ impl Inner {
             c.le_audio.is_some(),
             cli
         );
-        StackConfig { host: c, transport: Transport { config: transport, on_shared_radio, audio_devices } }
+        StackConfig { host: c, transport: Transport { config: transport, on_shared_radio, devices } }
     }
 
     /// The adapter to start on and the way to it, where there are two
@@ -1680,13 +1682,13 @@ impl Inner {
     }
 
     /// The shared radio on the emulator's controller, when the command line
-    /// asked for it and `sharing` (adapter, peripherals) applies
+    /// asked for it and `sharing` applies
     #[cfg(debug_assertions)]
-    fn emulated_share(&self, sharing: Option<&(String, Vec<String>)>) -> Option<hci_transport::EmulatedShare> {
+    fn emulated_share(&self, sharing: Option<&Sharing>) -> Option<hci_transport::EmulatedShare> {
         let Some(NamedController::Tcp(controller)) = self.opts.hci_tcp.clone() else { return None };
         let (port, trace) = self.shared_radio_emu.lock().unwrap_or_else(|e| e.into_inner()).clone()?;
-        let (adapter, peers) = sharing?.clone();
-        Some(hci_transport::EmulatedShare { controller, adapter, peers, port, trace })
+        let Sharing { adapter, peers, all } = sharing?.clone();
+        Some(hci_transport::EmulatedShare { controller, adapter, peers, all, port, trace })
     }
 
     fn start_host(self: &Arc<Self>) -> Result<Arc<dyn Host>, Msg> {
@@ -4900,6 +4902,7 @@ mod tests {
         let shared = |adapter: &str| TransportConfig::SharedRadio {
             adapter: adapter.into(),
             peers: Vec::new(),
+            all: false,
             link: hci_transport::LinkMethod::Driver,
         };
         let sel = shared_adapter(&shared("0BDA:8771")).unwrap();

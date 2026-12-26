@@ -4,8 +4,10 @@
 use super::{Needs, Suite, needs_windows};
 use crate::args::Options;
 use crate::case::{Case, Steps};
+use crate::peer::cases::Listed::{All, Another, PrivateAddress};
 use crate::peer::cases::PeerCase::{self, DryRun, Gamepad, Input, Push, Share, Unit};
-use crate::peer::cases::Shared::{Files, Keyboard};
+use crate::peer::cases::ShareCase;
+use crate::peer::cases::Shared::{Files, FilesToWindows, Keyboard, Nothing};
 
 /// Behind the ports of the other suites
 const FIRST_PORT: u16 = 800;
@@ -19,13 +21,21 @@ const CASES: &[(&str, PeerCase)] = &[
     ("peer-typing-le", Input { scenario: "typing-le", seconds: 16, device: "--hid-le-device", recorded: true }),
     ("peer-lights", Input { scenario: "lights", seconds: 12, device: "--hid-device", recorded: false }),
     ("peer-dry-run", DryRun),
-    ("share-typing", Share { scenario: "share-typing", what: Keyboard, audio: false }),
-    ("share-reconnect", Share { scenario: "share-reconnect", what: Keyboard, audio: false }),
-    ("share-audio", Share { scenario: "share-typing", what: Keyboard, audio: true }),
-    ("share-classic-keyboard", Share { scenario: "share-classic-keyboard", what: Keyboard, audio: false }),
-    ("share-classic-push", Share { scenario: "share-classic-push", what: Files, audio: false }),
-    ("share-classic-audio", Share { scenario: "share-classic-audio", what: Keyboard, audio: true }),
-    ("share-gaps", Share { scenario: "share-gaps", what: Keyboard, audio: false }),
+    ("share-typing", Share(ShareCase::new("share-typing", Keyboard))),
+    ("share-reconnect", Share(ShareCase::new("share-reconnect", Keyboard))),
+    ("share-private", Share(ShareCase::new("share-private", Keyboard).listed(PrivateAddress))),
+    ("share-audio", Share(ShareCase::new("share-typing", Keyboard).beside_audio())),
+    ("share-classic-keyboard", Share(ShareCase::new("share-classic-keyboard", Keyboard))),
+    ("share-classic-push", Share(ShareCase::new("share-classic-push", Files))),
+    ("share-classic-audio", Share(ShareCase::new("share-classic-audio", Keyboard).beside_audio())),
+    ("share-incoming", Share(ShareCase::new("share-incoming", Keyboard).listed(Another).pairs())),
+    ("share-incoming-push", Share(ShareCase::new("share-incoming-push", FilesToWindows).listed(Another).pairs())),
+    ("share-incoming-audio", Share(ShareCase::new("share-incoming-audio", Keyboard).listed(Another).pairs().beside_audio())),
+    ("share-incoming-headset", Share(ShareCase::new("share-incoming-headset", Nothing).listed(Another).headset_connects())),
+    ("share-unlisted", Share(ShareCase::new("share-unlisted", Nothing).listed(Another))),
+    ("share-discover", Share(ShareCase::new("share-discover", Keyboard).listed(All))),
+    ("share-discover-audio", Share(ShareCase::new("share-discover-audio", Keyboard).listed(All).beside_audio())),
+    ("share-gaps", Share(ShareCase::new("share-gaps", Nothing))),
 ];
 
 pub fn suite(options: &Options) -> Suite {
@@ -46,7 +56,37 @@ pub fn suite(options: &Options) -> Suite {
         title: "debug peer cases",
         // Their input has the timing of a person
         one_at_a_time: true,
-        needs: Needs { python, controllers: !python, peer: !python, ..Needs::default() },
+        needs: Needs {
+            python,
+            controllers: !python,
+            peer: !python,
+            headset: !python && !options.python_headset,
+            ..Needs::default()
+        },
         cases: CASES.iter().zip(0..).map(case).collect(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A new scenario is run here
+    #[test]
+    fn every_scenario_has_a_case() {
+        let folder = Options::default().python_folder.join("peer").join("scenarios");
+        let files = std::fs::read_dir(folder).expect("the folder of the scenarios");
+        for file in files {
+            let path = file.expect("a file").path();
+            let name = path.file_stem().expect("a name").to_string_lossy().into_owned();
+            let has_it = |(_, what): &(&str, PeerCase)| match what {
+                Input { scenario, .. } => *scenario == name,
+                Share(case) => case.scenario == name,
+                Push => name == "push",
+                Gamepad => name == "gamepad",
+                Unit | DryRun => false,
+            };
+            assert!(CASES.iter().any(has_it), "{name}");
+        }
     }
 }

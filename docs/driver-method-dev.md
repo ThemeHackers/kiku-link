@@ -489,5 +489,5 @@ proven itself. This is a direction, not a plan with dates.
    queue (`media-queue`). It is the only stack outside Windows. On Windows,
    BTstack is still the default, and the environment variable
    `BLUECASTER_STACK=rust` selects the Rust stack for development. The Rust
-   stack does not support keyboards and mice yet, and it cannot share an
-   adapter with Windows. The [architecture page](architecture.md) describes it.
+   stack cannot share an adapter with Windows. The
+   [architecture page](architecture.md) describes the Rust stack.

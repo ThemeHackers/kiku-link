@@ -1,7 +1,9 @@
 //! What os/windows/system.rs has, for the other systems: the toolkit does
 //! what they need, so most of it does nothing.
 
-use gpui_kit::{App, Window};
+use std::path::PathBuf;
+
+use gpui_kit::{App, AppContext as _, PathPromptOptions, Task, Window};
 
 use crate::offers::Offers;
 
@@ -18,6 +20,27 @@ pub struct AccentColors {
 pub struct Speech {
     pub samples: Vec<i16>,
     pub rate: u32,
+}
+
+const NO_DIALOG: &str = "the dialog did not open";
+
+/// Asks in the system's Save dialog where a file goes, `name` suggested
+/// -> the path, None when cancelled. The name is the user's as typed: no
+/// extension is added to it.
+pub fn pick_save_path(name: &str, _extension: &'static str, cx: &App) -> Task<Result<Option<PathBuf>, String>> {
+    let rx = cx.prompt_for_new_path(&ui_host::shell::save_folder(), Some(name));
+    cx.background_spawn(async move { rx.await.map_err(|_| NO_DIALOG.to_owned())?.map_err(|e| e.to_string()) })
+}
+
+/// Asks in the system's Open dialog for one file -> its path, None when
+/// cancelled. The dialog lists every file: what reads the file refuses
+/// one that is not what it expects.
+pub fn pick_open_path(_extension: &'static str, cx: &App) -> Task<Result<Option<PathBuf>, String>> {
+    let rx = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt: None });
+    cx.background_spawn(async move {
+        let picked = rx.await.map_err(|_| NO_DIALOG.to_owned())?.map_err(|e| e.to_string())?;
+        Ok(picked.and_then(|paths| paths.into_iter().next()))
+    })
 }
 
 /// Only Windows 11 has the Mica backdrop and the Quick Settings

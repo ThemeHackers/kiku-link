@@ -26,6 +26,9 @@ pub struct Earbud {
     pub away: bool,
     /// It never answers an encryption
     pub stalls: bool,
+    /// It does not advertise
+    pub silent: bool,
+    pub links: u32,
     pub written: Vec<u8>,
     pub pairings: u32,
 }
@@ -69,7 +72,7 @@ impl World {
             // Scan Enable: ASCS and a name, RSSI -60
             0x200C => {
                 self.complete(opcode, &[0]);
-                if params[0] == 1 {
+                if params[0] == 1 && !self.earbud.silent {
                     let data = [3, 3, 0x4E, 0x18, 4, 9, b'B', b'u', b'd'];
                     self.le(&[&[2, 1, 0, 1], &wire(), &[data.len() as u8], &data, &[0xC4]]);
                 }
@@ -81,6 +84,7 @@ impl World {
                     return;
                 }
                 self.earbud.link = true;
+                self.earbud.links += 1;
                 self.le(&[&[1, 0, HANDLE as u8, 0, 0, 1], &wire(), &[24, 0, 0, 0, 0xF4, 1, 0]]);
                 if self.earbud.fails > 0 {
                     self.earbud.fails -= 1;
@@ -124,6 +128,7 @@ impl World {
             return;
         }
         match cid {
+            ATT if self.how.keyboard => self.on_keyboard_att(payload),
             ATT => self.on_att(payload),
             // Pairing Request: not supported
             SMP if payload[0] == 1 => {

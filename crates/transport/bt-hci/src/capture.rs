@@ -35,6 +35,9 @@ use crate::consts::{
 };
 
 mod mask;
+mod writer;
+
+use writer::Writer;
 
 /// The target of this module's log lines: its path from when it was in
 /// bt-host, which the diagnostics match on
@@ -244,7 +247,7 @@ struct AvdtpChannel {
 
 #[derive(Default)]
 struct State {
-    file: Option<File>,
+    file: Option<Writer>,
     path: PathBuf,
     /// What the capture started by hand next keeps
     keep: Keep,
@@ -402,6 +405,9 @@ impl State {
 #[derive(Clone, Default)]
 pub struct HciCapture {
     state: Arc<Mutex<State>>,
+    /// Held while a capture starts or stops: both wait for the disk, and the
+    /// stack's thread needs `state` meanwhile
+    changing: Arc<Mutex<()>>,
     bytes: Arc<AtomicU64>,
 }
 
@@ -414,7 +420,8 @@ impl HciCapture {
         self.state.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// Every HCI packet (from the host stack's thread)
+    /// Every HCI packet (from the host stack's thread, which never waits for
+    /// the disk here)
     pub fn log_packet(&self, packet_type: u8, incoming: bool, packet: &[u8]) {
         let Some(pl_type) = packetlogger_type(packet_type, incoming) else { return };
         let mut s = self.lock();
@@ -443,21 +450,21 @@ impl HciCapture {
         } else {
             record(pl_type, if keep.private || bulky { packet } else { &masked })
         };
-        if let Some(f) = s.file.as_mut()
-            && f.write_all(&rec).is_ok()
-        {
-            self.bytes.fetch_add(rec.len() as u64, Ordering::Relaxed);
-        }
         // Never a media packet
-        if let Some(handle) = setup
-            && s.setup.len() < MAX_SETUP_RECORDS
-        {
-            // The same time stamp in both
-            let mut other = rec[..13].to_vec();
-            other.extend_from_slice(if keep.private { &masked } else { packet });
-            let (as_it_was, hidden) = if keep.private { (rec, other) } else { (other, rec) };
-            s.setup.push((handle, seq, as_it_was, hidden));
+        let Some(handle) = setup.filter(|_| s.setup.len() < MAX_SETUP_RECORDS) else {
+            if let Some(f) = &s.file {
+                f.push(rec);
+            }
+            return;
+        };
+        if let Some(f) = &s.file {
+            f.push(rec.clone());
         }
+        // The same time stamp in both
+        let mut other = rec[..13].to_vec();
+        other.extend_from_slice(if keep.private { &masked } else { packet });
+        let (as_it_was, hidden) = if keep.private { (rec, other) } else { (other, rec) };
+        s.setup.push((handle, seq, as_it_was, hidden));
     }
 
     /// Writes the flight recorder to `dir\hci-<stamp>-<what>.pklg` (`stamp`
@@ -533,12 +540,18 @@ impl HciCapture {
 
     /// A note in the capture (shown by Wireshark as a log message)
     pub fn note(&self, text: &str) {
-        let mut s = self.lock();
-        if let Some(f) = s.file.as_mut() {
-            let rec = record(0xFC, text.as_bytes());
-            if f.write_all(&rec).is_ok() {
-                self.bytes.fetch_add(rec.len() as u64, Ordering::Relaxed);
-            }
+        let s = self.lock();
+        if let Some(f) = &s.file {
+            f.push(record(0xFC, text.as_bytes()));
+        }
+    }
+
+    /// Waits until the running capture's file holds every packet so far
+    /// (somebody is about to read it). Not for the host stack's thread.
+    pub fn flush(&self) {
+        let flush = self.lock().file.as_ref().map(Writer::flusher);
+        if let Some(flush) = flush {
+            flush();
         }
     }
 
@@ -592,48 +605,40 @@ impl HciCapture {
     }
 
     pub fn start(&self, path: &Path) -> std::io::Result<()> {
+        let _changing = self.changing.lock().unwrap_or_else(|e| e.into_inner());
+        let keep = {
+            let s = self.lock();
+            if s.file.is_some() {
+                return Err(std::io::Error::new(std::io::ErrorKind::AlreadyExists, "a capture is running"));
+            }
+            s.keep
+        };
+        let note = match (keep.audio, keep.private) {
+            (false, false) => MASKED_NOTE,
+            (true, true) => {
+                "BlueCaster: this capture keeps everything: audio, Bluetooth addresses, device names, pairing keys and input"
+            }
+            (true, false) => "BlueCaster: this capture keeps the audio",
+            (false, true) => "BlueCaster: this capture keeps Bluetooth addresses, device names, pairing keys and input",
+        };
+        // Written here: a file that cannot be written is an error now
+        let mut file = File::create(path)?;
+        let rec = record(0xFC, note.as_bytes());
+        file.write_all(&rec)?;
+        self.bytes.store(rec.len() as u64, Ordering::Relaxed);
+        let f = Writer::start(file, self.bytes.clone())?;
         let mut s = self.lock();
-        if s.file.is_some() {
-            return Err(std::io::Error::new(std::io::ErrorKind::AlreadyExists, "a capture is running"));
-        }
-        let mut f = File::create(path)?;
-        let mut written = 0u64;
-        let keep = s.keep;
-        if keep == Keep::default() {
-            let rec = record(0xFC, MASKED_NOTE.as_bytes());
-            f.write_all(&rec)?;
-            written += rec.len() as u64;
-        } else {
-            let note = format!(
-                "BlueCaster: this capture keeps {}",
-                match (keep.audio, keep.private) {
-                    (true, true) => "everything: audio, Bluetooth addresses, device names, pairing keys and input",
-                    (true, false) => "the audio",
-                    _ => "Bluetooth addresses, device names, pairing keys and input",
-                }
-            );
-            let rec = record(0xFC, note.as_bytes());
-            f.write_all(&rec)?;
-            written += rec.len() as u64;
-        }
         if !s.setup.is_empty() {
             let note = format!(
                 "BlueCaster: capture started during a connection; {} connection setup packets recorded earlier follow",
                 s.setup.len()
             );
-            let rec = record(0xFC, note.as_bytes());
-            f.write_all(&rec)?;
-            written += rec.len() as u64;
+            f.push(record(0xFC, note.as_bytes()));
             for (_, _, as_it_was, masked) in &s.setup {
-                let r = if keep.private { as_it_was } else { masked };
-                f.write_all(r)?;
-                written += r.len() as u64;
+                f.push(if keep.private { as_it_was } else { masked }.clone());
             }
         }
-        let rec = record(0xFC, b"BlueCaster: live capture starts");
-        f.write_all(&rec)?;
-        written += rec.len() as u64;
-        self.bytes.store(written, Ordering::Relaxed);
+        f.push(record(0xFC, b"BlueCaster: live capture starts"));
         s.file = Some(f);
         s.file_keep = keep;
         s.path = path.to_path_buf();
@@ -650,12 +655,18 @@ impl HciCapture {
         Ok(())
     }
 
+    /// Returns once the file is complete
     pub fn stop(&self) {
-        let mut s = self.lock();
-        let Some(mut f) = s.file.take() else { return };
-        let _ = f.write_all(&record(0xFC, b"BlueCaster: capture stopped"));
-        let _ = f.flush();
-        tracing::info!(target: LOG_TARGET, "HCI capture: stopped ({} bytes) -> {}", self.bytes.load(Ordering::Relaxed), s.path.display());
+        let _changing = self.changing.lock().unwrap_or_else(|e| e.into_inner());
+        let (f, path) = {
+            let mut s = self.lock();
+            let Some(f) = s.file.take() else { return };
+            f.push_last(record(0xFC, b"BlueCaster: capture stopped"));
+            (f, s.path.clone())
+        };
+        // Waits for the disk
+        drop(f);
+        tracing::info!(target: LOG_TARGET, "HCI capture: stopped ({} bytes) -> {}", self.bytes_written(), path.display());
     }
 
     pub fn active(&self) -> bool {
@@ -679,6 +690,29 @@ mod tests {
 
     /// L2CAP's fixed channel of the Security Manager
     const CID_SMP: u16 = 0x0006;
+
+    #[test]
+    fn a_running_capture_is_complete_once_flushed() {
+        let cap = HciCapture::new();
+        cap.flush();
+        let path = std::env::temp_dir().join(format!("bluecaster-flush-{}.pklg", std::process::id()));
+        cap.start(&path).unwrap();
+        assert!(HciCapture::is_masked_file(&path));
+        for n in 0..200 {
+            cap.log_packet(HCI_EVENT_PACKET, true, &[0x0E, 4, 1, 0x03, 0x0C, n]);
+        }
+        cap.flush();
+        let data = std::fs::read(&path).unwrap();
+        assert_eq!(cap.bytes_written(), data.len() as u64);
+        let events = payloads(&data, 0x01);
+        assert_eq!(events.iter().map(|e| e[5]).collect::<Vec<_>>(), (0..200).collect::<Vec<u8>>());
+        // Without a stop, the rest is written when the capture goes
+        cap.note("last");
+        drop(cap);
+        let data = std::fs::read(&path).unwrap();
+        let _ = std::fs::remove_file(&path);
+        assert_eq!(payloads(&data, 0xFC).last().unwrap(), b"last");
+    }
 
     #[test]
     fn setup_records_come_first() {

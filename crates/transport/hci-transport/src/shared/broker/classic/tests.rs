@@ -1,8 +1,9 @@
 //! Classic links of Windows', through a broker with a fake adapter: every
 //! command the broker sends is answered here, event by event.
 
+use super::super::on_air::OP_WRITE_SCAN_ENABLE;
 use super::super::tests::{Rig, Sinks};
-use super::super::{ACL, ASYNC_COMMANDS, LINK_COMMANDS, OP_READ_BUFFER_SIZE, OP_RESET, completed};
+use super::super::{ACL, ASYNC_COMMANDS, HostDevices, LINK_COMMANDS, OP_READ_BUFFER_SIZE, OP_RESET, completed};
 use super::*;
 
 const KEYBOARD: Address = [0x20, 0, 0, 0xD0, 0xA2, 0];
@@ -39,6 +40,19 @@ fn connected(status: u8, handle: u8, addr: Address) -> Vec<u8> {
     [&[EVENT, 3, 11, status, handle, 0], &addr[..], &[1, 0]].concat()
 }
 
+/// A device connects by itself
+fn request(addr: Address) -> Vec<u8> {
+    [&[EVENT, 4, 10], &addr[..], &[0x40, 0x25, 0, 1]].concat()
+}
+
+fn answer(op: u16, addr: Address, last: u8) -> Vec<u8> {
+    cmd(op, &[&addr[..], &[last]].concat())
+}
+
+fn link_key(addr: Address) -> Vec<u8> {
+    [&[EVENT, 0x18, 23], &addr[..], &[0x55; 16], &[4]].concat()
+}
+
 fn disconnected(handle: u8, reason: u8) -> Vec<u8> {
     vec![EVENT, 5, 4, 0, handle, 0, reason]
 }
@@ -57,7 +71,46 @@ impl Sinks {
     }
 }
 
+impl Broker {
+    /// The adapter takes every command that waits
+    fn pump_all(&mut self, io: &mut Sinks) {
+        while let Some((_, op)) = self.inflight {
+            let known = [OP_ACCEPT_CONNECTION, OP_REJECT_CONNECTION, OP_DISCONNECT, OP_CREATE_CONNECTION];
+            self.on_packet(io, &if known.contains(&op) { status_event(op, 0) } else { complete(op, 0) });
+        }
+    }
+}
+
 impl Rig {
+    /// Windows can be connected to, and found
+    fn windows_scans(&mut self, scans: u8) {
+        self.guest(&cmd(OP_WRITE_SCAN_ENABLE, &[scans]));
+        self.io.clear();
+    }
+
+    /// This host runs, and can be connected to
+    fn set_up(&mut self) {
+        self.primary(&cmd(OP_WRITE_SCAN_ENABLE, &[2]));
+        self.accept_complete();
+        self.io.clear();
+    }
+
+    /// The adapter carries out what it got last
+    fn accept_complete(&mut self) {
+        let op = u16_at(self.io.phy.last().unwrap(), 1);
+        self.controller(&complete(op, 0));
+    }
+
+    /// The adapter takes the command in flight, `op`
+    fn accept_answer_to(&mut self, op: u16) {
+        self.controller(&if op == OP_WRITE_SCAN_ENABLE { complete(op, 0) } else { status_event(op, 0) });
+    }
+
+    fn accept_answer(&mut self) {
+        let op = self.b.inflight.as_ref().unwrap().1;
+        self.accept_answer_to(op);
+    }
+
     fn step(&mut self) {
         self.b.classic_step(&mut self.io);
     }
@@ -97,10 +150,6 @@ impl Rig {
             self.advance(20);
         }
         self.io.phy.clear();
-    }
-
-    fn told(&mut self) -> Vec<Vec<u8>> {
-        std::mem::take(&mut self.io.guest)
     }
 
     fn adapter_got(&mut self) -> Vec<Vec<u8>> {
@@ -233,7 +282,7 @@ fn blue_casters_devices_are_refused() {
     r.guest(&page(HEADSET));
     assert_eq!(r.told(), [status_event(OP_CREATE_CONNECTION, NOT_YOURS)]);
     // Saved as an audio device
-    r.b.set_audio_devices(&["00:A2:D0:00:00:21".into()]);
+    r.b.set_host_devices(&HostDevices { audio: vec!["00:A2:D0:00:00:21".into()], paired: Vec::new() });
     r.guest(&page(MOUSE));
     assert_eq!(r.told(), [status_event(OP_CREATE_CONNECTION, NOT_YOURS)]);
     // Being connected to
@@ -797,4 +846,319 @@ fn classic_and_le_links_count_together() {
     r.guest(&cmd(0x2011, &[&[0], &r.b.peers[0].raw[..]].concat()));
     r.guest(&cmd(0x200D, &p));
     assert_eq!(r.told(), [status_event(0x200D, DISALLOWED)]);
+}
+
+// ---- connections that devices start -------------------------------------
+
+/// Each device's own connection goes to one host, and the other does not
+/// hear of it
+#[test]
+fn a_request_goes_to_the_owner_of_the_device() {
+    let to = |windows_scans: u8, prepare: &dyn Fn(&mut Rig)| {
+        let mut r = Rig::new(&["00:A2:D0:00:00:20"]);
+        r.set_up();
+        r.windows_scans(windows_scans);
+        r.b.set_host_devices(&HostDevices::default());
+        prepare(&mut r);
+        r.io.clear();
+        r.controller(&request(MOUSE));
+        match (&r.io.guest[..], &r.io.primary[..], &r.io.phy[..]) {
+            ([one], [], []) if *one == request(MOUSE) => Some(Owner::Windows),
+            ([], [one], []) if *one == request(MOUSE) => Some(Owner::BlueCaster),
+            ([], [], [one]) if *one == answer(OP_REJECT_CONNECTION, MOUSE, LIMITED_RESOURCES) => None,
+            other => panic!("{other:02x?}"),
+        }
+    };
+    let audio = || HostDevices { audio: vec!["00:A2:D0:00:00:21".into()], paired: Vec::new() };
+    let paired = || HostDevices { audio: Vec::new(), paired: vec!["00:A2:D0:00:00:21".into()] };
+    let windows = |r: &mut Rig| r.b.set_windows_devices(&["00:A2:D0:00:00:21".into()]);
+    // Nobody knows it: Windows' only while it is connectable and discoverable
+    for (scans, owner) in [(0, Owner::BlueCaster), (1, Owner::BlueCaster), (2, Owner::BlueCaster), (3, Owner::Windows)]
+    {
+        assert_eq!(to(scans, &|_| ()), Some(owner), "{scans}");
+    }
+    // Windows paired with it; not while Windows takes no connections, and
+    // then this host does not get it either
+    assert_eq!(to(2, &windows), Some(Owner::Windows));
+    assert_eq!(to(0, &windows), None);
+    // Saved here, or paired
+    assert_eq!(to(3, &|r| r.b.set_host_devices(&audio())), Some(Owner::BlueCaster));
+    assert_eq!(to(3, &|r| r.b.set_host_devices(&paired())), Some(Owner::BlueCaster));
+    // Both have it: saved audio devices stay here, others go to Windows
+    let both = |ours: HostDevices| {
+        move |r: &mut Rig| {
+            r.b.set_host_devices(&ours);
+            r.b.set_windows_devices(&["00:A2:D0:00:00:21".into()]);
+        }
+    };
+    assert_eq!(to(2, &both(audio())), Some(Owner::BlueCaster));
+    assert_eq!(to(2, &both(paired())), Some(Owner::Windows));
+}
+
+#[test]
+fn a_listed_device_is_windows() {
+    let mut r = Rig::new(&["00:A2:D0:00:00:21"]);
+    r.windows_scans(2);
+    r.controller(&request(MOUSE));
+    assert_eq!(r.told(), [request(MOUSE)]);
+}
+
+/// A keyboard paired through the share comes back by itself
+#[test]
+fn windows_device_reconnects() {
+    let mut r = rig();
+    r.set_up();
+    r.windows_scans(2);
+    r.windows_link(7, KEYBOARD);
+    r.controller(&link_key(KEYBOARD));
+    assert_eq!(r.io.windows_devices, [["00:A2:D0:00:00:20".to_owned()]]);
+    // The same key again is no change
+    r.controller(&link_key(KEYBOARD));
+    assert_eq!(r.io.windows_devices.len(), 1);
+    r.controller(&disconnected(7, 0x13));
+    r.io.clear();
+
+    r.controller(&request(KEYBOARD));
+    assert_eq!(r.told(), [request(KEYBOARD)]);
+    // Windows takes it as a peripheral: this adapter stays the central
+    r.guest(&answer(OP_ACCEPT_CONNECTION, KEYBOARD, 1));
+    assert_eq!(r.adapter_got(), [answer(OP_ACCEPT_CONNECTION, KEYBOARD, 0)]);
+    r.accept_answer();
+    assert_eq!(r.told(), [status_event(OP_ACCEPT_CONNECTION, 0)]);
+    // Before the link is complete: the role change and the link key
+    let role = [&[EVENT, 0x12, 8, 0], &KEYBOARD[..], &[0]].concat();
+    let key = [&[EVENT, 0x17, 6], &KEYBOARD[..]].concat();
+    r.controller(&role);
+    r.controller(&key);
+    r.controller(&connected(0, 9, KEYBOARD));
+    assert_eq!(r.told(), [role, key, connected(0, 9, KEYBOARD)]);
+    assert_eq!(r.io.changes, [true]);
+    assert!(r.io.primary.is_empty());
+    assert_eq!(r.b.classic.owner(9), Some(Owner::Windows));
+}
+
+#[test]
+fn windows_turns_a_device_away() {
+    let mut r = rig();
+    r.windows_scans(3);
+    r.controller(&request(MOUSE));
+    r.told();
+    r.guest(&answer(OP_REJECT_CONNECTION, MOUSE, 0x0F));
+    assert_eq!(r.adapter_got(), [answer(OP_REJECT_CONNECTION, MOUSE, 0x0F)]);
+    r.accept_answer();
+    r.told();
+    r.controller(&connected(0x0F, 0, MOUSE));
+    assert_eq!(r.told(), [connected(0x0F, 0, MOUSE)]);
+    assert!(r.io.primary.is_empty() && r.b.classic.incoming.is_empty());
+    // An answer nobody waits for
+    r.guest(&answer(OP_ACCEPT_CONNECTION, MOUSE, 0));
+    assert_eq!(r.told(), [status_event(OP_ACCEPT_CONNECTION, UNKNOWN_CONNECTION)]);
+    r.guest(&cmd(OP_ACCEPT_CONNECTION, &MOUSE));
+    assert_eq!(r.told(), [status_event(OP_ACCEPT_CONNECTION, UNKNOWN_CONNECTION)]);
+    assert!(r.adapter_got().is_empty());
+}
+
+/// A host that does not answer: the broker does
+#[test]
+fn a_request_nobody_answers_is_turned_away() {
+    for windows in [true, false] {
+        let mut r = rig();
+        r.windows_scans(if windows { 3 } else { 0 });
+        r.controller(&request(MOUSE));
+        r.advance(2_900);
+        r.step();
+        assert!(r.adapter_got().is_empty());
+        r.advance(200);
+        r.step();
+        assert_eq!(r.adapter_got(), [answer(OP_REJECT_CONNECTION, MOUSE, LIMITED_RESOURCES)]);
+        r.io.clear();
+        r.accept_answer_to(OP_REJECT_CONNECTION);
+        // Too late
+        if windows {
+            r.guest(&answer(OP_ACCEPT_CONNECTION, MOUSE, 0));
+            assert_eq!(r.told(), [status_event(OP_ACCEPT_CONNECTION, UNKNOWN_CONNECTION)]);
+        }
+        r.controller(&connected(LIMITED_RESOURCES, 0, MOUSE));
+        let ended = vec![connected(0x10, 0, MOUSE)];
+        assert_eq!(
+            (r.told(), std::mem::take(&mut r.io.primary)),
+            if windows { (ended, vec![]) } else { (vec![], ended) }
+        );
+    }
+}
+
+#[test]
+fn a_request_that_never_ends_is_given_up() {
+    let mut r = rig();
+    r.windows_scans(3);
+    r.controller(&request(MOUSE));
+    r.guest(&answer(OP_ACCEPT_CONNECTION, MOUSE, 0));
+    r.accept_answer();
+    r.told();
+    r.advance(20_100);
+    r.step();
+    assert_eq!(r.told(), [connected(0x10, 0, MOUSE)]);
+    assert!(r.b.classic.incoming.is_empty());
+    // The device gave up before the answer
+    r.controller(&request(MOUSE));
+    r.guest(&answer(OP_ACCEPT_CONNECTION, MOUSE, 0));
+    r.controller(&status_event(OP_ACCEPT_CONNECTION, UNKNOWN_CONNECTION));
+    assert!(r.b.classic.incoming.is_empty());
+}
+
+#[test]
+fn no_room_for_another_of_windows() {
+    let mut r = rig();
+    r.windows_scans(3);
+    for n in 0..MAX_LINKS as u8 {
+        r.windows_link(1 + n, [n, 1, 1, 1, 1, 1]);
+    }
+    r.controller(&request(MOUSE));
+    assert_eq!(r.adapter_got(), [answer(OP_REJECT_CONNECTION, MOUSE, LIMITED_RESOURCES)]);
+    r.accept_answer_to(OP_REJECT_CONNECTION);
+    r.controller(&connected(LIMITED_RESOURCES, 0, MOUSE));
+    assert!(r.told().is_empty() && r.io.primary.is_empty());
+}
+
+#[test]
+fn windows_leaves_before_it_answers() {
+    let mut r = rig();
+    r.set_up();
+    r.windows_scans(3);
+    r.accept_answer_to(OP_WRITE_SCAN_ENABLE);
+    r.b.pump_all(&mut r.io);
+    r.io.clear();
+    // Not answered, and answered
+    for accepted in [false, true] {
+        r.windows_scans(3);
+        r.b.pump_all(&mut r.io);
+        r.controller(&request(MOUSE));
+        if accepted {
+            r.guest(&answer(OP_ACCEPT_CONNECTION, MOUSE, 0));
+            r.b.pump_all(&mut r.io);
+        }
+        r.io.clear();
+        r.b.guest_closed(&mut r.io);
+        r.b.pump_all(&mut r.io);
+        let rejects = r.adapter_got().iter().filter(|p| u16_at(p, 1) == OP_REJECT_CONNECTION).count();
+        assert_eq!(rejects, usize::from(!accepted));
+        r.controller(&if accepted { connected(0, 9, MOUSE) } else { connected(0x0D, 0, MOUSE) });
+        r.b.pump_all(&mut r.io);
+        // The link made meanwhile is ended
+        let ends = r.adapter_got().iter().filter(|p| u16_at(p, 1) == OP_DISCONNECT).count();
+        assert_eq!(ends, usize::from(accepted));
+        assert!(r.told().is_empty() && r.io.primary.is_empty());
+        if accepted {
+            r.controller(&disconnected(9, 0x16));
+            assert!(r.io.primary.is_empty());
+        }
+    }
+}
+
+#[test]
+fn windows_pages_a_device_that_connects_by_itself() {
+    let mut r = rig();
+    r.windows_scans(2);
+    // Its page waits behind this host's
+    r.primary(&page(HEADSET));
+    r.guest(&page(MOUSE));
+    r.controller(&request(MOUSE));
+    assert_eq!(r.io.guest.last(), Some(&request(MOUSE)));
+    r.guest(&answer(OP_ACCEPT_CONNECTION, MOUSE, 0));
+    r.b.pump_all(&mut r.io);
+    r.told();
+    r.controller(&connected(0, 9, MOUSE));
+    r.step();
+    assert_eq!(r.told(), [connected(0, 9, MOUSE), connected(ALREADY_EXISTS, 0, MOUSE)]);
+    assert_eq!(r.b.classic.owner(9), Some(Owner::Windows));
+}
+
+#[test]
+fn a_device_this_host_pages_is_not_windows_to_answer() {
+    let mut r = rig();
+    r.windows_scans(3);
+    r.controller(&request(MOUSE));
+    r.told();
+    r.primary(&page(MOUSE));
+    // The page waits until the device was turned away
+    assert_eq!(r.adapter_got(), [answer(OP_REJECT_CONNECTION, MOUSE, LIMITED_RESOURCES)]);
+    r.accept_answer_to(OP_REJECT_CONNECTION);
+    r.controller(&connected(LIMITED_RESOURCES, 0, MOUSE));
+    assert_eq!(r.told(), [connected(NOT_YOURS, 0, MOUSE)]);
+    r.step();
+    assert_eq!(r.adapter_got(), [page(MOUSE)]);
+}
+
+/// Nothing of Windows' starts while a device connects by itself
+#[test]
+fn a_request_holds_windows_pages() {
+    let mut r = rig();
+    r.controller(&request(HEADSET));
+    assert_eq!(r.io.primary, [request(HEADSET)]);
+    r.guest(&page(MOUSE));
+    assert!(r.adapter_got().is_empty());
+    r.primary(&answer(OP_ACCEPT_CONNECTION, HEADSET, 0));
+    assert_eq!(r.adapter_got(), [answer(OP_ACCEPT_CONNECTION, HEADSET, 0)]);
+    r.accept_answer_to(OP_ACCEPT_CONNECTION);
+    r.controller(&connected(0, 8, HEADSET));
+    assert_eq!(r.io.primary.last(), Some(&connected(0, 8, HEADSET)));
+    r.advance(SETUP.as_millis() as u64);
+    r.step();
+    assert_eq!(r.adapter_got(), [sent_page(MOUSE)]);
+}
+
+#[test]
+fn windows_devices_are_forgotten_with_their_key() {
+    let mut r = rig();
+    let paired = |r: &mut Rig| {
+        r.windows_link(7, MOUSE);
+        r.controller(&link_key(MOUSE));
+        r.io.clear();
+    };
+    let nobody: [Vec<String>; 1] = [vec![]];
+    // Windows has no key any more
+    paired(&mut r);
+    r.guest(&cmd(OP_LINK_KEY_NEGATIVE, &MOUSE));
+    assert_eq!(r.io.windows_devices, nobody);
+    r.b.pump_all(&mut r.io);
+    r.controller(&disconnected(7, 0x13));
+    // This host paired with it
+    paired(&mut r);
+    r.controller(&disconnected(7, 0x13));
+    r.controller(&link_key(MOUSE));
+    assert_eq!(r.io.windows_devices, nobody);
+    assert_eq!(r.io.primary, [link_key(MOUSE)]);
+    // The oldest goes first
+    for n in 0..70 {
+        r.b.windows_paired(&mut r.io, [n, 0, 0, 0, 0, 0]);
+    }
+    let known = r.io.windows_devices.last().unwrap();
+    assert_eq!((known.len(), &known[0][15..]), (64, "06"));
+}
+
+#[test]
+fn scans_give_way_to_audio() {
+    let mut r = rig();
+    r.set_up();
+    r.guest(&cmd(OP_WRITE_SCAN_ENABLE, &[2]));
+    r.guest(&cmd(0x0C1C, &[0x12, 0, 0x12, 0]));
+    r.b.pump_all(&mut r.io);
+    let intervals = |r: &mut Rig| -> Vec<u16> {
+        r.b.pump_all(&mut r.io);
+        r.adapter_got().iter().filter(|p| u16_at(p, 1) == 0x0C1C).map(|p| u16_at(p, 4)).collect()
+    };
+    assert_eq!(intervals(&mut r), [0x400]);
+    r.host_link(8, HEADSET);
+    let mut packet = vec![ACL, 8, 0x20, 0x58, 0x02];
+    packet.resize(5 + 600, 0);
+    for _ in 0..100 {
+        r.primary(&packet);
+        r.advance(20);
+        r.step();
+    }
+    assert_eq!(intervals(&mut r).last(), Some(&0x800));
+    // The stream ended
+    r.advance(10_000);
+    r.step();
+    assert_eq!(intervals(&mut r), [0x400]);
 }

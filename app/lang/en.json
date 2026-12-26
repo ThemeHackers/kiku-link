@@ -1642,6 +1642,7 @@
   "ui.adapter.shared_state_blocked": "Paused",
   "ui.adapter.shared_blocked_hid": "Turn off Bluetooth keyboard and mouse support in Tools > Peripherals to share this adapter with Windows.",
   "ui.adapter.shared_on": "Share BLE peripherals with Windows",
+  "ui.adapter.shared_all": "Let Windows see all nearby peripherals",
   "ui.adapter.shared_hint": "Requires usbip-win2. Changes apply the next time classic audio starts.",
   "ui.adapter.shared_attached": "Pair or connect the peripherals in Windows Settings > Bluetooth & devices.",
   "ui.adapter.shared_connected": "Connected to Windows: %s.",

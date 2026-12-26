@@ -44,6 +44,8 @@ free port. These options apply to the preceding `--controller`:
 | `--le` | The adapter also supports Bluetooth LE, including extended advertising. |
 | `--le-legacy` | Like `--le`, but without extended advertising, as on adapters older than Bluetooth 5.0. |
 | `--le-buffers BYTES PACKETS` | Sets the adapter's buffers for LE data. The default is `251 8`. With `0 0`, LE and BR/EDR share the same buffers. |
+| `--le-iso-buffers BYTES PACKETS` | The adapter supports LE Audio streams and has these buffers for their data. Without this option, the adapter does not support LE Audio streams. |
+| `--le-iso-delay MS` | How long a buffer for LE Audio data stays occupied after the data is sent. The default is 0. The flush timeout that the adapter reports includes this delay. |
 
 Connect BlueCaster with `--hci-tcp 127.0.0.1:9001`, or a Bumble host with the
 transport `tcp-client:127.0.0.1:9001`. When a host disconnects, its adapter
@@ -89,8 +91,8 @@ the first line must be `{"id": 0, "cmd": "auth", "token": "..."}`.
 | `subscribe`, `unsubscribe` | | Turns events on or off for this client |
 
 The `le` field in the state of a controller is `null` without LE. Otherwise
-it lists the LE connections and shows whether the controller is advertising,
-scanning or connecting.
+it lists the LE connections and LE Audio streams, and shows whether the
+controller is advertising, scanning or connecting.
 
 `controller` is a number, starting at 0, or a Bluetooth address. Times are in
 seconds. `times` limits how many times a rule applies, and `lasts` limits how
@@ -112,6 +114,9 @@ long the rule stays active.
 | `le_connection_lost` | `after`, `reason` | A new LE connection drops after the given time. |
 | `le_encryption_fails` | `reason`, `ends_link` (optional) | LE encryption started by this host fails, or the connection drops instead. |
 | `le_update_refused` | `status` | New LE connection parameters requested by this host are refused. |
+| `le_stream_refused` | `stream`, `status` | One stream of an LE Create CIS command fails with this error code. The first stream is 0. |
+| `le_stream_told_late` | `by` | An LE Audio stream is established, but this host is notified late. |
+| `le_stream_never_completes` | `stream` | One stream of an LE Create CIS command keeps its buffers occupied until the stream ends. |
 | `hang` | `lasts`, `ends_links` (optional) | The controller neither sends nor receives. |
 
 The faults for commands also work for LE commands. Example: `late_outcome` with
@@ -131,11 +136,30 @@ A test in `tools/bt-virtual-controller/tests` covers each of these:
 | LE advertising and scanning, legacy and extended: every advertising type, scan responses, data in several reports, duplicate filter, accept list, time limits | `le_advertising.rs` |
 | LE connections: every combination of advertising and initiating commands, accept list, cancel, connection parameters, data length, PHYs, separate and shared buffers, both transports at once | `le_connection.rs` |
 | Private addresses that the controller creates and resolves, network and device privacy | `le_connection.rs` |
-| LE encryption with the right key, a wrong key and no key, and every LE fault | `le_faults.rs` |
+| LE encryption with the right key, a wrong key and no key, and every LE fault for connections | `le_faults.rs` |
+| Connected isochronous streams (CIS): both ways to set a group, accept, reject, cancel and timeouts, data paths, data in one or several packets, one SDU per interval, late SDUs, full buffers, TX sync, the end of a stream and of its connection, and every fault for streams | `le_streams.rs` |
 
 A host must not mix legacy and extended advertising commands between two
 resets. The controllers reject whichever kind comes second with "Command
 Disallowed", as some real adapters do.
+
+### LE Audio data
+
+Each SDU waits for its SDU interval and arrives at the start of that interval,
+so the controller sets the pace as a real one does. The first interval starts
+2 ms after the first SDU arrives. All streams of a controller share these
+intervals and their timestamps.
+
+An SDU that reaches the controller more than 2 ms after its interval started
+is late. A real controller would have had nothing to send in that interval.
+The virtual controller still delivers the SDU, counts it in `iso_late` and
+sends an `le_sdu_late` event. If the host falls behind by more than 30 ms or
+the transport latency of the stream, whichever is longer, its next SDU moves
+to a later interval.
+
+Time when the emulator itself was not running does not count toward lateness.
+On Windows, the emulator uses a separate thread to wake up on time, because
+ordinary waits can end up to 16 ms late.
 
 ## What is simplified or missing
 
@@ -149,6 +173,10 @@ Disallowed", as some real adapters do.
   scan window. Advertisements are sent exactly at the shortest interval the
   host allows. New connection parameters, data lengths and PHYs apply at once.
   They do not affect data speed.
+- **LE Audio streams.** Every SDU arrives, on the first try. The controllers
+  report retransmissions, sub-events, bursts and flush timeouts but do not
+  simulate them. Packing, framing and clock accuracy have no effect, and data
+  paths always carry data to and from the host.
 - **LE channels.** The channel map is stored and reported, but has no effect.
 - **LE connections per pair.** Two controllers can have only one LE connection
   with each other, in addition to their BR/EDR connection.
@@ -156,10 +184,11 @@ Disallowed", as some real adapters do.
   link at once. Real peers notice only at the supervision timeout.
 - **Crossed pages.** When both sides page each other, the page from the higher
   address always wins. In reality, chance decides.
-- **Not implemented:** SCO, eSCO, ISO, PIN pairing, out-of-band pairing,
+- **Not implemented:** SCO, eSCO, PIN pairing, out-of-band pairing,
   QoS, stored link keys, flow control from controller to host, and vendor
   commands.
-- **Not implemented in LE:** periodic advertising, the coded PHY, anonymous
+- **Not implemented in LE:** periodic advertising, broadcast isochronous
+  streams (BIG), the ISO test modes, the coded PHY, anonymous
   advertising, scans that repeat periodically, the extended scanner filter
   policies, and the controller commands for P-256 keys. The controllers do not
   report these features as supported, and they reject parameters that request
@@ -167,9 +196,9 @@ Disallowed", as some real adapters do.
 
 Unknown commands get Command Complete with "Unknown HCI Command".
 
-To add SCO, ISO or periodic advertising, add its messages in `message.rs` and
-a module for its commands in `controller/` or `controller/le/`. SCO and ISO
-also need their packet types in `Link::from_host`.
+To add SCO or periodic advertising, add its messages in `message.rs` and
+a module for its commands in `controller/` or `controller/le/`. SCO also needs
+its packet type in `Link::from_host`.
 
 ## Plan for replacing Python
 
@@ -184,5 +213,5 @@ checks.
 5. SCO in the controllers, and hands-free peers.
 6. LE peers: pairing, cross-transport keys, a GATT server and hearing aids.
    The controllers already support LE.
-7. ISO in the controllers: LE Audio and Auracast.
+7. ISO in the controllers for LE Audio (done) and Auracast.
 8. The remaining cases, then the removal of the Python code.

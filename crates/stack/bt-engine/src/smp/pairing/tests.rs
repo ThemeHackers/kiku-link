@@ -15,6 +15,9 @@ fn fill(b: &mut [u8]) {
     }
 }
 
+/// What the user types for the number shown
+type Typed = fn(u32) -> u32;
+
 struct Ends {
     a: Pairing,
     b: Option<Pairing>,
@@ -23,19 +26,36 @@ struct Ends {
     b_transport: Transport,
     /// B's keys arrive before A's controller tells of the encryption
     late_event: bool,
+    /// B is a keyboard with these features, on which this is typed for the
+    /// number shown
+    keyboard: Option<(Features, Typed)>,
+    shown: Vec<Passkey>,
 }
 
 type Results = (Option<Result<Bond, Failure>>, Option<Result<Bond, Failure>>);
 
 impl Ends {
     fn new(t: Transport) -> Ends {
-        Ends { a: Pairing::initiate(T0, t, A, B, fill), b: None, tamper: |_, _| {}, b_transport: t, late_event: false }
+        Ends {
+            a: Pairing::initiate(T0, t, false, A, B, fill),
+            b: None,
+            tamper: |_, _| {},
+            b_transport: t,
+            late_event: false,
+            keyboard: None,
+            shown: Vec::new(),
+        }
+    }
+
+    fn with_keyboard(display: bool, features: Features, typed: fn(u32) -> u32) -> Ends {
+        let a = Pairing::initiate(T0, LE, display, A, B, fill);
+        Ends { a, keyboard: Some((features, typed)), ..Ends::new(LE) }
     }
 
     fn run(&mut self) -> Results {
         let mut results = (None, None);
         let mut encrypted = false;
-        for _ in 0..50 {
+        for _ in 0..100 {
             while let Some(o) = self.a.next_output() {
                 match o {
                     Output::Send(m) => {
@@ -43,7 +63,8 @@ impl Ends {
                         (self.tamper)(true, &mut p);
                         match (&mut self.b, Message::parse(&p)) {
                             (None, Ok(Some(Message::Request(f)))) => {
-                                self.b = Some(Pairing::respond(T0, self.b_transport, B, A, fill, f));
+                                let own = self.keyboard.map_or(offer(self.b_transport), |k| k.0);
+                                self.b = Some(Pairing::answer(T0, (self.b_transport, own), B, A, fill, f));
                             }
                             (Some(b), _) => b.on_message(T0, &p),
                             (None, _) => {}
@@ -58,6 +79,11 @@ impl Ends {
                             self.a.on_encrypted(T0, Ok(()));
                         }
                     }
+                    Output::Passkey(p) => {
+                        self.shown.push(p);
+                        let typed = self.keyboard.unwrap().1(p.0);
+                        self.b.as_mut().unwrap().passkey = Some(Passkey(typed));
+                    }
                     Output::Done(r) => results.0 = Some(r),
                 }
             }
@@ -68,7 +94,7 @@ impl Ends {
                         (self.tamper)(false, &mut p);
                         self.a.on_message(T0, &p);
                     }
-                    Output::Encrypt { .. } => panic!("the responder does not encrypt"),
+                    Output::Encrypt { .. } | Output::Passkey(_) => panic!("the initiator does that"),
                     Output::Done(r) => results.1 = Some(r),
                 }
             }
@@ -107,6 +133,71 @@ fn no_link_key_unless_both_want_it() {
     assert_eq!(a.ltk, b.ltk);
 }
 
+/// A keyboard that wants a number, with Secure Connections or without
+fn keyboard(secure: bool) -> Features {
+    let f = offer(LE);
+    let auth = auth::BONDING | auth::MITM | if secure { auth::SECURE_CONNECTIONS } else { 0 };
+    Features { io: IO_KEYBOARD_ONLY, auth, ..f }
+}
+
+#[test]
+fn a_keyboard_pairs_with_the_number_shown() {
+    for secure in [true, false] {
+        let mut e = Ends::with_keyboard(true, keyboard(secure), |shown| shown);
+        let (Some(Ok(a)), Some(Ok(_))) = e.run() else { panic!("{secure}") };
+        assert_eq!((a.authenticated, a.secure_connections), (true, secure));
+        assert!(a.ltk.is_some());
+        let [shown] = e.shown[..] else { panic!() };
+        assert!(shown.0 < 1_000_000 && shown.digits().len() == 6);
+        assert_eq!(format!("{:?}", Output::Passkey(shown)), "Passkey(Passkey)");
+    }
+}
+
+#[test]
+fn a_wrong_number_ends_the_pairing() {
+    // Its last bit, and its first: Secure Connections finds out as soon as
+    // that bit is proved
+    for (secure, typed) in [(true, (|n| n ^ 1) as fn(u32) -> u32), (true, |n| n ^ 1 << 19), (false, |n| n ^ 1)] {
+        let mut e = Ends::with_keyboard(true, keyboard(secure), typed);
+        let (Some(Err(a)), Some(Err(b))) = e.run() else { panic!() };
+        // The keyboard hears our number first
+        assert_eq!(b, Failure::Rejected(reason::CONFIRM_VALUE_FAILED));
+        assert_eq!(a, Failure::Refused(reason::CONFIRM_VALUE_FAILED));
+    }
+}
+
+#[test]
+fn no_number_without_a_display_or_a_wish_for_one() {
+    let undemanding = Features { auth: auth::BONDING | auth::SECURE_CONNECTIONS, ..keyboard(true) };
+    let mouse = Features { io: IO_NO_INPUT_NO_OUTPUT, ..keyboard(true) };
+    for (display, features) in [(false, keyboard(true)), (true, undemanding), (true, mouse)] {
+        let mut e = Ends::with_keyboard(display, features, |shown| shown);
+        let (Some(Ok(a)), Some(Ok(b))) = e.run() else { panic!() };
+        assert_eq!((a.authenticated, a.ltk, e.shown.len()), (false, b.ltk, 0));
+    }
+}
+
+#[test]
+fn a_user_who_types_has_time() {
+    let mut p = Pairing::initiate(T0, LE, true, A, B, fill);
+    p.on_message(T0, &Message::Response(keyboard(true)).encode());
+    let later = TIMEOUT - Duration::from_secs(1);
+    p.on_message(later, &[KEYPRESS_NOTIFICATION, 0]);
+    assert_eq!(p.next_timeout(), Some(later + TIMEOUT));
+    let ends = std::iter::from_fn(|| p.next_output()).any(|o| matches!(o, Output::Done(_)));
+    assert!(!ends);
+}
+
+#[test]
+fn our_own_public_key_is_not_taken_from_a_device() {
+    let mut p = Pairing::initiate(T0, LE, true, A, B, fill);
+    p.on_message(T0, &Message::Response(keyboard(true)).encode());
+    let key = std::iter::from_fn(|| p.next_output())
+        .find_map(|o| if let Output::Send(m @ Message::PublicKey(..)) = o { Some(m) } else { None });
+    p.on_message(T0, &key.unwrap().encode());
+    assert_eq!(p.next_output(), Some(Output::Send(Message::Failed(reason::INVALID_PARAMETERS))));
+}
+
 /// Changes what one side (true: the initiator) sends
 type Tamper = fn(bool, &mut [u8]);
 
@@ -121,7 +212,7 @@ fn old(from_a: bool, p: &mut [u8]) {
 fn legacy_pairing_takes_the_responders_key() {
     // The initiator's request goes unchanged into both confirm values, so
     // only a device that is old from the start pairs
-    let mut a = Pairing::initiate(T0, LE, A, B, fill);
+    let mut a = Pairing::initiate(T0, LE, false, A, B, fill);
     let Some(Output::Send(Message::Request(request))) = a.next_output() else { panic!() };
     let response = Features { auth: auth::BONDING, key_size: 7, responder_keys: 0x03, initiator_keys: 0x01, ..request };
     a.on_message(T0, &Message::Response(response).encode());
@@ -158,7 +249,9 @@ fn legacy_pairing_takes_the_responders_key() {
         rand: [5; 8],
         key_size: 7,
         secure_connections: false,
+        authenticated: false,
         link_key: None,
+        link_key_h7: false,
     };
     assert_eq!(out[2..], [Output::Done(Ok(bond))]);
 }
@@ -250,7 +343,7 @@ fn over_br_edr_the_link_key_gives_the_long_term_key() {
 }
 
 fn waiting(state: State) -> Pairing {
-    let mut p = Pairing::initiate(T0, LE, A, B, fill);
+    let mut p = Pairing::initiate(T0, LE, false, A, B, fill);
     p.state = state;
     while p.next_output().is_some() {}
     p

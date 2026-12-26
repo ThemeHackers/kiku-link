@@ -379,6 +379,7 @@ Para capturar el sonido, BlueCaster necesita [PipeWire](https://pipewire.org) co
 - **Sin ninguna opción**, los altavoces también siguen sonando. Si silencia los altavoces, los auriculares siguen sonando.
 - Si cambia el dispositivo de salida predeterminado durante la transmisión, BlueCaster pasa al nuevo dispositivo.
 - En Linux, BlueCaster todavía no puede capturar una sola aplicación.
+- **Si el sonido se corta cuando el equipo está muy ocupado**, busque `normal priority` en el registro de BlueCaster. Si encuentra ese texto, instale el paquete `rtkit` y reinicie BlueCaster.
 
 ## macOS (experimental) {#macos}
 

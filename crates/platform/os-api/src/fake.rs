@@ -318,7 +318,7 @@ impl crate::Process for FakeOs {
     }
 
     fn raise_to_pro_audio(&self) -> Result<ProAudio, OsError> {
-        Ok(ProAudio { task: 1, guard: Box::new(()) })
+        Ok(ProAudio { task: 1, how: None, guard: Box::new(()) })
     }
 
     fn in_service_session(&self) -> bool {

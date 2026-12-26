@@ -94,6 +94,8 @@ pub fn create(state: &CoreState, mask: bool, hci: bool) -> Result<DiagBundle, St
             zip.add(&format!("logs/hci/recorder-{stamp}.pklg"), &data);
         }
         let _ = std::fs::remove_file(&now);
+        // add_folder reads the file of a running capture, too
+        capture.flush();
     }
     add_folder(&mut zip, &config, &mut text, hci, &mut skipped);
     zip.add("README.txt", readme(&stamp, mask, hci, &skipped).as_bytes());

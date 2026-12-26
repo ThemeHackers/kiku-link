@@ -30,7 +30,7 @@ use crate::le_audio::{LePoster, RUN_TIMEOUT};
 use crate::state::lock;
 
 /// Half the time on air
-const SCAN: ScanTiming = ScanTiming { interval: 0x60, window: 0x30 };
+pub(crate) const SCAN: ScanTiming = ScanTiming { interval: 0x60, window: 0x30 };
 /// All the time, for a scan of its own
 const FULL_SCAN: ScanTiming = ScanTiming { interval: 0x30, window: 0x30 };
 /// 20 ms every 200 ms: a stream plays on
@@ -38,7 +38,8 @@ const QUIET_SCAN: ScanTiming = ScanTiming { interval: 0x140, window: 0x20 };
 /// The shared radio's: 10 ms every 160 ms leave the radio to classic audio
 const SHARED_SCAN: ScanTiming = ScanTiming { interval: 0x100, window: 0x10 };
 /// 10 to 30 ms, supervision timeout 5 s
-const LINK: ConnectionParams = ConnectionParams { interval_min: 8, interval_max: 24, latency: 0, timeout: 500 };
+pub(crate) const LINK: ConnectionParams =
+    ConnectionParams { interval_min: 8, interval_max: 24, latency: 0, timeout: 500 };
 
 const POLL: Duration = Duration::from_millis(100);
 /// How long [`LeCentral::le_find_any_avoiding`] keeps away from an address
@@ -51,9 +52,9 @@ const HEARD_FOR: Duration = Duration::from_secs(300);
 /// A link that fails to be established is common, and gone at the next try
 const LINK_RETRIES: u32 = 2;
 /// SMP: Pairing Not Supported, Repeated Attempts. Another try gives the same.
-const FINAL_REASONS: [u8; 2] = [0x05, 0x09];
+pub(crate) const FINAL_REASONS: [u8; 2] = [0x05, 0x09];
 /// ATT: Attribute Not Found
-const NOT_FOUND: u8 = 0x0A;
+pub(crate) const NOT_FOUND: u8 = 0x0A;
 
 struct Device {
     /// Its identity once known, else the address it was connected with
@@ -87,6 +88,34 @@ struct State {
 pub struct Devices {
     state: Mutex<State>,
     down: Condvar,
+    pub(crate) radio: Radio,
+}
+
+/// Whose turn it is: the stack makes one LE link at a time. Keyboards and
+/// mice, which come back in the background, make way for a device the user
+/// or a stream waits for.
+#[derive(Default)]
+pub(crate) struct Radio {
+    turn: Mutex<()>,
+    in_background: AtomicBool,
+}
+
+impl Radio {
+    fn first<R>(&self, stack: &bt_stack::Stack, connect: impl FnOnce() -> R) -> R {
+        if self.in_background.load(Ordering::Acquire) {
+            stack.le_cancel_connect();
+        }
+        let _turn = lock(&self.turn);
+        connect()
+    }
+
+    pub(crate) fn in_background<R>(&self, connect: impl FnOnce() -> R) -> R {
+        let _turn = lock(&self.turn);
+        self.in_background.store(true, Ordering::Release);
+        let result = connect();
+        self.in_background.store(false, Ordering::Release);
+        result
+    }
 }
 
 impl Devices {
@@ -307,9 +336,13 @@ impl Setup<'_> {
         let link_until = Instant::now() + link;
         let short = link < self.left();
         for n in 1.. {
-            let within = link_until.saturating_duration_since(Instant::now()).min(self.left());
             let peer = bt_stack::LeAddr { random: target.addr_type != LeAddr::PUBLIC, addr: BdAddr(target.addr) };
-            let reason = match self.host.stack.le_connect(peer, SCAN, self.params, within) {
+            let stack = &self.host.stack;
+            let connected = self.host.devices.radio.first(stack, || {
+                let within = link_until.saturating_duration_since(Instant::now()).min(self.left());
+                stack.le_connect(peer, SCAN, self.params, within)
+            });
+            let reason = match connected {
                 Ok((handle, interval)) => match self.on_link(handle, interval, how) {
                     Ok(()) => return Ok(()),
                     Err(Stop::Why(why)) => return Err(why),
@@ -407,7 +440,7 @@ impl Setup<'_> {
         tracing::info!("LE Audio: device {}: pairing (Just Works)", self.id);
         let mut again = true;
         let bond = loop {
-            let (status, reason) = match self.host.stack.le_pair(handle) {
+            let (status, reason) = match self.host.stack.le_pair(handle, false) {
                 Ok(bond) => break bond,
                 Err(PairFailure::LinkDown(reason)) => return Err(Stop::Down(self.end_reason(reason))),
                 Err(PairFailure::Timeout) => return Err(Stop::Why("pairing failed (no answer)".into())),
@@ -499,7 +532,8 @@ impl StackHost {
 
     /// LE devices can be looked for and connected
     pub(crate) fn le_works(&self) -> bool {
-        (self.le_audio || self.asha) && self.shared.update(|s| s.ready && !s.stalled)
+        // The profiles run for each of them
+        self.profiles.is_some() && self.shared.update(|s| s.ready && !s.stalled)
     }
 
     fn scan_starts(&self, active: bool, timing: ScanTiming, survey: bool) {

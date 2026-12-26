@@ -190,7 +190,7 @@ impl os_api::Process for MacOs {
     /// others on a busy Mac.
     fn raise_to_pro_audio(&self) -> Result<ProAudio, OsError> {
         let guard = RealTimeGuard::for_audio().map_err(mac_error)?;
-        Ok(ProAudio { task: 0, guard: Box::new(guard) })
+        Ok(ProAudio { task: 0, how: None, guard: Box::new(guard) })
     }
 
     fn in_service_session(&self) -> bool {

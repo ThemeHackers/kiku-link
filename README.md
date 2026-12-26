@@ -32,6 +32,8 @@
 - **Windows 10 or 11**, x64 or ARM64 (ARM64 and Windows 10 not yet tested on real hardware)
 - **A USB Bluetooth adapter for BlueCaster**. A separate dongle is recommended. A built-in adapter also works if it is a USB device (as on many laptops), but Windows loses its own Bluetooth while BlueCaster uses it. See [Recommended Adapters](https://seiyafunaokajp.github.io/BlueCaster/setup#adapters) and the [verified hardware](https://seiyafunaokajp.github.io/BlueCaster/hardware).
 
+Support for [macOS 14.6 or later](https://seiyafunaokajp.github.io/BlueCaster/setup#macos) and [Linux](https://seiyafunaokajp.github.io/BlueCaster/setup#linux) is experimental, and neither has a release yet.
+
 ### Why does BlueCaster take over a whole adapter?
 
 Windows loads only kernel drivers signed through Microsoft, and that requires an EV code signing certificate (several hundred US dollars a year, usually issued only to companies). Instead, BlueCaster switches the adapter to WinUSB, Microsoft's own signed driver, and runs the Bluetooth stack in user mode. Windows can keep using another adapter:

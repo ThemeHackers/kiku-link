@@ -55,6 +55,7 @@ fn windows(cx: &mut App) -> &mut Windows {
 
 /// The main window's Win32 handle, for a system dialog to stand over (0
 /// when it is not open)
+#[cfg_attr(not(windows), allow(dead_code))]
 pub fn main_hwnd(cx: &App) -> isize {
     cx.try_global::<Windows>().map_or(0, |w| if w.main.is_some() { w.main_hwnd } else { 0 })
 }

@@ -1,0 +1,16 @@
+[package]
+name = "bluecaster-emu-headset"
+description = "Emulated Bluetooth headphones that BlueCaster is tested against: written from the specifications, described by a file"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# None of BlueCaster's crates: a mistake they shared would never show
+[dependencies]
+bluecaster-emu-host.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

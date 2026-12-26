@@ -1,17 +1,12 @@
 {
-  "description": "Share with Windows: what does not pass the broker yet (docs/debug-peer.md), and that every command gets an answer. When something that does not pass starts to work, its step fails here: move it to another scenario then",
+  "description": "Share with Windows: every command gets an answer, also those the virtual controller does not support (docs/debug-peer.md)",
   "peers": ["device", "windows"],
   "steps": [
-    {"comment": "A device with a changing private address stays invisible", "peer": "device", "do": "start_role", "role": "hogp", "le_address": "private"},
-    {"peer": "windows", "do": "scan", "seconds": 2, "expect": {"devices": []}},
-    {"peer": "device", "do": "stop_role", "role": "hogp"},
-    {"comment": "Windows never hears of a classic connection that a device opens: BlueCaster gets it", "peer": "device", "do": "start_role", "role": "hid"},
-    {"peer": "device", "do": "connect", "connect_timeout": 5, "expect_error": "the control channel"},
     {"comment": "Commands always get an answer. LE Encrypt (FIPS-197, appendix C.1)", "peer": "windows", "do": "hci", "hex": "17 20 20 0f 0e 0d 0c 0b 0a 09 08 07 06 05 04 03 02 01 00 ff ee dd cc bb aa 99 88 77 66 55 44 33 22 11 00", "expect": {"event": "0x0e", "hex": "0e 14 01 17 20 00 5a c5 b4 70 80 b7 cd d8 30 04 7b 6a d8 e0 c4 69"}},
     {"comment": "LE Remove Device From Resolving List: the device is not in it", "peer": "windows", "do": "hci", "hex": "28 20 07 00 20 00 00 d0 a2 00", "expect": {"event": "0x0e", "hex": "0e 04 01 28 20 02"}},
     {"comment": "LE Set Host Channel Classification: not supported", "peer": "windows", "do": "hci", "hex": "14 20 05 ff ff ff ff 1f", "expect": {"event": "0x0e", "hex": "0e 04 01 14 20 01"}},
     {"comment": "LE Read Local P-256 Public Key: not supported, answered with Command Status", "peer": "windows", "do": "hci", "hex": "25 20 00", "expect": {"event": "0x0f", "hex": "0f 04 01 01 25 20"}},
-    {"comment": "The stand-in sends Write Inquiry Scan Type when it starts", "peer": "windows", "do": "broker", "opcode": "0x0c43", "count_only": true, "expect": {"packets": 1, "unanswered_count": 0}},
-    {"peer": "windows", "do": "broker", "count_only": true, "expect": {"refused": {}, "events": {"0x04": {"bluecaster": 1}}, "unanswered_count": 0}}
+    {"comment": "The stand-in sends Write Inquiry Scan Type when it starts", "peer": "windows", "do": "broker", "opcode": "0x0c43", "source": "windows", "count_only": true, "expect": {"packets": 1, "unanswered_count": 0}},
+    {"peer": "windows", "do": "broker", "count_only": true, "expect": {"refused": {}, "unanswered_count": 0}}
   ]
 }

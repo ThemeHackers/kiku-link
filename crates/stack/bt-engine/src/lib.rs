@@ -13,6 +13,7 @@
 //! - `rfcomm`, `channels`: channels of the application's own, `app`: these
 //!   and its SDP queries
 //! - `hfp`: the voice link and the battery level, over a channel like those
+//! - `hid`: keyboards and mice over BR/EDR
 //! - `inquiry`: devices around, and their names
 //! - `details`: what the controllers tell of a link
 //! - `le`: advertisers, LE links and the GATT client on them
@@ -38,6 +39,7 @@ pub mod details;
 mod engine;
 pub mod hci;
 pub mod hfp;
+pub mod hid;
 pub mod inquiry;
 pub mod iso;
 pub mod l2cap;

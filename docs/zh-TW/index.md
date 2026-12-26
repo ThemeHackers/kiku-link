@@ -22,6 +22,8 @@ BlueCaster 能以 **LDAC@96 kHz**、**LHDC V5@192 kHz** 與 **aptX Adaptive** �
 [開始使用](setup){: .btn .btn-primary .fs-5 .mb-4 .mb-md-0 .mr-2 }
 [GitHub](https://github.com/SeiyaFunaokaJP/BlueCaster){: .btn .fs-5 .mb-4 .mb-md-0 }
 
+使用 Linux 或 Mac？對這兩個系統的支援都仍為實驗性，目前也都還沒有發行檔。請參閱 [Linux](setup#linux) 或 [macOS](setup#macos)。
+
 ---
 
 ## 支援的編解碼器

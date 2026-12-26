@@ -85,6 +85,7 @@ pub(super) fn unregister_fd(fd: BorrowedFd) {
 }
 
 fn event_loop() {
+    let _kept = crate::event_thread::started();
     let epoll_fd = EPOLL_FD.get().unwrap();
     let mut event_buf = [MaybeUninit::<epoll::Event>::uninit(); 4];
     loop {

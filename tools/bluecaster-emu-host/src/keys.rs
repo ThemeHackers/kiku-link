@@ -58,6 +58,11 @@ impl KeyStore {
         self.peers.get(&address)
     }
 
+    /// The devices that use private addresses, with the keys that tell them
+    pub(crate) fn identities(&self) -> impl Iterator<Item = (Address, [u8; 16])> {
+        self.peers.iter().filter_map(|(address, keys)| Some((*address, keys.identity_key?)))
+    }
+
     /// Changes what is known about a device
     pub fn update(&mut self, address: Address, change: impl FnOnce(&mut PeerKeys)) -> Result<(), String> {
         change(self.peers.entry(address).or_default());

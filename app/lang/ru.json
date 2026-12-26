@@ -1642,6 +1642,7 @@
   "ui.adapter.shared_state_blocked": "Приостановлено",
   "ui.adapter.shared_blocked_hid": "Выключите поддержку Bluetooth-клавиатуры и мыши в разделе «Инструменты > Периферийные устройства», чтобы предоставить Windows общий доступ к этому адаптеру.",
   "ui.adapter.shared_on": "Общий доступ Windows к BLE-устройствам",
+  "ui.adapter.shared_all": "Показывать в Windows все устройства поблизости",
   "ui.adapter.shared_hint": "Нужен usbip-win2. Изменения вступят в силу при следующем запуске классического звука.",
   "ui.adapter.shared_attached": "Выполните сопряжение или подключите устройства в Параметры Windows > Bluetooth и устройства.",
   "ui.adapter.shared_connected": "Подключено к Windows: %s.",

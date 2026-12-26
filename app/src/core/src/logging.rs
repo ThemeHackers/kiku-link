@@ -102,6 +102,7 @@ pub const OWN_TARGETS: &[&str] = &[
     "multi_output",
     "spatial_matrix",
     "win_sys",
+    "linux_sys",
     "os_host",
     "ipc",
     "voice_link",

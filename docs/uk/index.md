@@ -22,6 +22,8 @@ BlueCaster передає на навушники Hi-Fi-кодеки, як-от 
 [Початок роботи](setup){: .btn .btn-primary .fs-5 .mb-4 .mb-md-0 .mr-2 }
 [GitHub](https://github.com/SeiyaFunaokaJP/BlueCaster){: .btn .fs-5 .mb-4 .mb-md-0 }
 
+Користуєтеся Linux або Mac? Підтримка обох систем експериментальна, і випусків для них ще немає. Див. розділи [Linux](setup#linux) і [macOS](setup#macos).
+
 ---
 
 ## Підтримувані кодеки

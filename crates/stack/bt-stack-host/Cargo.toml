@@ -18,9 +18,11 @@ bt-store.workspace = true
 bt-hci.workspace = true
 # The chip maker's name for the log
 bt-chips.workspace = true
-# LE Audio itself, and the types of the HID calls (not supported yet)
+# LE Audio itself
 le-audio.workspace = true
+# hid/: the types of the HID calls, and keyboard and mouse reports decoded
 hid-types.workspace = true
+hid-input.workspace = true
 rtrb.workspace = true
 media-queue.workspace = true
 tracing.workspace = true

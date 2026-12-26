@@ -6,10 +6,6 @@
 //! when it comes back, what counts as a lost connection. The rules are
 //! bt-host's, and so is the wording of the log lines the diagnostics read.
 //!
-//! Each role it has yet to learn is a file of its own
-//! under [`missing`], with the answer the core takes as "not available":
-//! such a file is replaced as a whole when the role is written.
-//!
 //! | File | What |
 //! |:--|:--|
 //! | `config.rs` | [`HostConfig`], what a stack is started from |
@@ -27,6 +23,7 @@
 //! | `le.rs` | roles `GattClient` and `LeCentral` |
 //! | `adverts.rs` | what LE devices advertise |
 //! | `le_audio/` | roles `LeUnicast` and `Auracast`, and the profiles around them |
+//! | `hid/` | role `Hid`: keyboards and mice |
 //! | `sink.rs` | role `SinkTool` |
 //! | `voice.rs` | role `Voice`, and the battery level |
 //! | `afh.rs` | the channels Bluetooth leaves to Wi-Fi |
@@ -42,12 +39,12 @@ mod config;
 mod details;
 mod discovery;
 mod firmware;
+mod hid;
 mod keys;
 mod l2cap;
 mod le;
 mod le_audio;
 mod links;
-mod missing;
 mod outputs;
 mod pairing;
 mod policy;
@@ -66,9 +63,9 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use bt_api::{HostEvent, InitFailure};
-use bt_chips::{mtk_command, quirks};
+use bt_chips::{broadcom_voice, mtk_command, quirks};
 use bt_hci::{TransportKind, TransportSource};
-use bt_stack::{Canceller, Fault, LocalEndpoint, Setup, Stack, StartError, Tuning};
+use bt_stack::{Canceller, Fault, LocalEndpoint, Refusal, Setup, Stack, StartError, Tuning, VoiceError};
 use hid_types::HidCounters;
 use media_queue::LinkStats;
 
@@ -97,9 +94,9 @@ pub struct StackHost {
     keys: Keys,
     bonds: Bonds,
     devices: Arc<le::Devices>,
-    /// The LE Audio thread; None without `le_audio`
+    /// The LE Audio thread, which hearing aids, keyboards and mice need too.
+    /// None: no LE devices are asked for, only classic devices' LE keys.
     profiles: Option<le_audio::Profiles>,
-    /// LE devices are asked for, not only classic devices' LE keys
     le_audio: bool,
     asha: bool,
     /// Windows' LE devices are on the same controller
@@ -118,6 +115,8 @@ pub struct StackHost {
     l2cap_listeners: Arc<rfcomm::Open>,
     /// Held by the one question for a device's services
     services: Mutex<()>,
+    /// None: started without keyboards and mice
+    hid: Option<hid::Keyboards>,
     hid_counters: Arc<HidCounters>,
 }
 
@@ -177,7 +176,25 @@ fn prepare_mediatek(stack: &Stack, le_audio: bool) {
     } else {
         tracing::info!("debug command {packet:02X?} sent (MediaTek controller)");
     }
-    // Opcode, length, parameters
+    send_packet(stack, &packet);
+}
+
+/// The same for a Broadcom controller whose voice links go over USB: it
+/// sends their audio to its PCM pins until it is told otherwise.
+fn prepare_broadcom(stack: &Stack, usb: bool, voice: bool) {
+    if !usb || !voice || stack.controller().manufacturer != broadcom_voice::COMPANY_ID {
+        return;
+    }
+    // The adapter or the link to it may have no isochronous pipes
+    if stack.check_voice() == Err(VoiceError::Refused(Refusal::NoPath)) {
+        return;
+    }
+    tracing::info!("Broadcom controller: voice over USB command (0xFC1C) sent");
+    send_packet(stack, &broadcom_voice::SCO_OVER_USB);
+}
+
+/// A command packet: opcode, length, parameters
+fn send_packet(stack: &Stack, packet: &[u8]) {
     stack.send_command(u16::from_le_bytes([packet[0], packet[1]]), packet[3..].to_vec());
 }
 
@@ -203,22 +220,30 @@ impl StackHost {
             le,
             battery,
             voice,
+            hid,
             usb,
         } = config;
         let adapter = firmware.as_ref().and_then(|f| f.adapter);
         let loader = firmware::setup(firmware);
+        let over_usb = transport.kind() == TransportKind::Usb;
         // An adapter that got no firmware from here
-        let bare = transport.kind() == TransportKind::Usb && loader.is_none();
+        let bare = over_usb && loader.is_none();
         let shares_radio = transport.kind() == TransportKind::SharedRadio;
         let (events, events_out) = mpsc::channel();
         let shared = Arc::new(Shared::new(events.clone(), stats.clone()));
         let keys = Keys::new(link_key_file);
         let le_audio = le.as_ref().is_some_and(|le| le.audio.is_some());
         let asha = le.as_ref().is_some_and(|le| le.asha);
+        let hid_le = le.is_some() && hid.is_some();
         if le_audio {
             tracing::info!("LE Audio: initializing (SM, GATT client / server, ISO)");
-        } else if asha {
-            tracing::info!("LE: initializing for hearing aids (SM, GATT client)");
+        } else if asha || hid_le {
+            let whom = match (asha, hid_le) {
+                (true, true) => "hearing aids, keyboards and mice",
+                (true, false) => "hearing aids",
+                (false, _) => "keyboards and mice",
+            };
+            tracing::info!("LE: initializing for {whom} (SM, GATT client)");
         } else if le.is_some() {
             tracing::info!("LE keys: initializing (SM, bonds)");
         }
@@ -226,6 +251,11 @@ impl StackHost {
         let (bonds, audio) = le.map(|le| (Bonds::new(le.files, cross_keys), le.audio)).unwrap_or_default();
         let (inputs, told) = mpsc::channel();
         let devices = Arc::<le::Devices>::default();
+        let hid_counters = Arc::<HidCounters>::default();
+        let hid = hid.map(|c| {
+            let stores = (bonds.clone(), keys.clone());
+            hid::Keyboards::new(c, hid_counters.clone(), shared.clone(), stores, capture.clone(), devices.clone())
+        });
         let setup = Setup {
             config: bt_stack::Config {
                 local_name: local_name.clone(),
@@ -241,6 +271,7 @@ impl StackHost {
                 le: bonds.is_on() || shares_radio,
                 battery,
                 voice,
+                hid: hid.is_some(),
                 random: bt_stack::random,
             },
             transport,
@@ -254,7 +285,8 @@ impl StackHost {
                 keys.clone(),
                 bonds.clone(),
                 devices.clone(),
-                (le_audio || asha).then(|| le_audio::LePoster::new(inputs.clone())),
+                (le_audio || asha || hid_le).then(|| le_audio::LePoster::new(inputs.clone())),
+                hid.as_ref().map(|(h, _)| h.watcher()),
                 a2dp.observer.clone(),
             )),
             tuning,
@@ -267,14 +299,19 @@ impl StackHost {
             return Err(InitFailure::NotSupported);
         }
         prepare_mediatek(&stack, le_audio);
+        prepare_broadcom(&stack, over_usb, voice);
         stack.set_cross_keys(cross_keys);
         if let Some(le) = c.le.as_ref().filter(|_| le_audio) {
             let (count, len) = (le.iso_packets, le.iso_len);
             tracing::info!("LE Audio: ready (controller ISO buffers: {count} x {len} bytes)");
         }
+        let hid_le_ready = hid_le && c.le.is_some();
+        if hid_le_ready && !le_audio {
+            tracing::info!("LE: ready for keyboards and mice (the PC resolves private addresses)");
+        }
         shared.update(|s| s.ready = true);
         tracing::info!("HCI ready (took {} ms)", started.elapsed().as_millis());
-        let profiles = (le_audio || asha).then(|| {
+        let profiles = (le_audio || asha || hid_le).then(|| {
             let start = le_audio::Start {
                 stack: stack.clone(),
                 bonds: bonds.clone(),
@@ -285,6 +322,7 @@ impl StackHost {
                 priority: thread_priority,
                 setup: audio,
                 asha,
+                hid: hid_le,
                 battery,
                 events,
             };
@@ -293,6 +331,7 @@ impl StackHost {
                 InitFailure::Failed
             })
         });
+        let (hid, hid_told) = hid.unzip();
         let host = StackHost {
             profiles: profiles.transpose()?,
             canceller: stack.canceller(),
@@ -315,8 +354,15 @@ impl StackHost {
             l2cap: Arc::default(),
             l2cap_listeners: Arc::default(),
             services: Mutex::new(()),
-            hid_counters: Arc::default(),
+            hid,
+            hid_counters,
         };
+        if let Some((hid, told)) = host.hid.as_ref().zip(hid_told) {
+            hid.start(&host.stack, told, hid_le_ready).map_err(|e| {
+                tracing::error!("hid: no thread: {e}");
+                InitFailure::Failed
+            })?;
+        }
         bt_api::A2dpSource::set_media_payload_limit(&host, media_payload_limit);
         if shares_radio {
             host.scan_for_windows();
@@ -330,10 +376,17 @@ impl StackHost {
         if let Some(afh) = &self.afh {
             afh.stop();
         }
+        // First of all what is held on the keyboards is let go
+        if let Some(hid) = &self.hid {
+            hid.close();
+        }
         if let Some(p) = &self.profiles {
             p.end();
         }
         self.stack.stop(lost);
+        if let Some(hid) = &self.hid {
+            hid.join();
+        }
         self.shared.update(|s| s.end_stream());
         *lock(&self.last) = None;
     }

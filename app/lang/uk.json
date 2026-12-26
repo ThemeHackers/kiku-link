@@ -1642,6 +1642,7 @@
   "ui.adapter.shared_state_blocked": "Призупинено",
   "ui.adapter.shared_blocked_hid": "Вимкніть підтримку Bluetooth-клавіатури й миші в розділі «Інструменти > Периферійні пристрої», щоб спільно використовувати цей адаптер із Windows.",
   "ui.adapter.shared_on": "Спільний доступ Windows до BLE-пристроїв",
+  "ui.adapter.shared_all": "Показувати у Windows усі пристрої поблизу",
   "ui.adapter.shared_hint": "Потрібен usbip-win2. Зміни набудуть чинності під час наступного запуску класичного звуку.",
   "ui.adapter.shared_attached": "Створіть пару або підключіть пристрої в Параметри Windows > Bluetooth і пристрої.",
   "ui.adapter.shared_connected": "Підключено до Windows: %s.",

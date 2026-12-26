@@ -254,9 +254,9 @@ Diğer crate'ler, işletim sisteminden gerekenleri bir hook veya trait aracılı
 | `crates/stack` | `bt-config` | Yığını başlatmak için gerekenler, yığının kendisi olmadan: `HostConfig`, bağdaştırıcının adı, AFH kanal ilkesi, medya paketlerini atma zaman aşımı |
 | `crates/stack` | `bt-api` | Yığının üstündeki kodun kullandığı, yığından bağımsız API: her rol için bir trait (A2DP akışı, ses düzeyi ve düğmeler, ses bağlantısı, LE Audio, yayınlar, işitme cihazları, klavyeler ve fareler, eşleştirme, cihaz arama, RFCOMM, L2CAP, GATT, SDP), bunların veri türleri ve ham codec bilgisi olarak A2DP akış uç noktaları. Trait'leri `bt-host` (`BtHost`) ve `bt-stack-host` (`StackHost`) uygular |
 | `crates/stack` | `bt-store` | Eşleştirme dosyaları: bağlantı anahtarları, LE bağları, Windows'tan alınan LE anahtarları, koordineli kümeler, GATT önbelleği ve HID tanımlayıcıları. Bu dosyaları çalışan yığın kullanır; yığın durdurulmuşken ise çekirdek değiştirir |
-| `crates/stack` | `bt-stack-host` | `bt-api` arkasında BlueCaster'ın kendi yığını: bağlantı ilkesi, bağlantı anahtarları, olaylar ve günlük satırları. Klavye ve fareler henüz uygulanmadı (`src/missing`) |
+| `crates/stack` | `bt-stack-host` | `bt-api` arkasında BlueCaster'ın kendi yığını: bağlantı ilkesi, bağlantı anahtarları, olaylar ve günlük satırları |
 | `crates/stack` | `bt-stack` | `bt-engine`'i aktarım, HCI yakalama, zamanlayıcılar ve medya kuyruğuyla birlikte kendi iş parçacığında çalıştırır. Önce `bt-chips` içindeki yonga yükleyicilerini çalıştırır |
-| `crates/stack` | `bt-engine` | BlueCaster'ın kendi yığınının G/Ç, iş parçacığı ve saat içermeyen durum makineleri: HCI, ACL bağlantıları, L2CAP, SDP, AVDTP kaynağı ve alıcısı, AVRCP, RFCOMM, HFP ve GATT istemcisi, eşleştirme ve ISO akışlarını içeren LE |
+| `crates/stack` | `bt-engine` | BlueCaster'ın kendi yığınının G/Ç, iş parçacığı ve saat içermeyen durum makineleri: HCI, ACL bağlantıları, L2CAP, SDP, AVDTP kaynağı ve alıcısı, AVRCP, RFCOMM, HFP, HID ana bilgisayarı ve GATT istemcisi, eşleştirme ve ISO akışlarını içeren LE |
 | `crates/stack` | `bt-proto` | `bt-engine` için Bluetooth paketlerini oluşturur ve ayrıştırır: HCI, L2CAP, SDP, AVDTP, AVRCP, RFCOMM, HFP, ATT, SMP, RTP. Durum tutmaz |
 | `crates/transport` | `bt-hci` | Yığın ile HCI aktarımları arasındaki sözleşme: paketler, USB denetim istekleri, yığına dönüş yolu; HCI yakalama (`.pklg`) |
 | `crates/transport` | `hci-transport` | `nusb` ile (WinUSB, macOS'ta IOKit, Linux'ta usbfs) veya BlueCaster'ın kendi Windows sürücüsü üzerinden USB HCI ("H2"), sanal bir denetleyiciye (`tools/emu`) TCP üzerinden H4 ve Linux'ta `bluecaster-hci-open` programının açtığı ham yuva üzerinden HCI. Ayrıca bir bağdaştırıcıyı sistemin kendi Bluetooth yığınıyla paylaşır (`shared`, deneysel) |
@@ -268,8 +268,9 @@ Diğer crate'ler, işletim sisteminden gerekenleri bir hook veya trait aracılı
 | `crates/transport` | `driver-info` | Windows'un bir USB bağdaştırıcısı ve sürücüsü hakkında bildikleri, düz veri olarak: kimlikleri ve durumuyla aygıt, sürücü paketlerinin INF dosyaları, Zadig gibi araçların oluşturduğu paketler, yüklü sürücü. `win-sys` bu verileri okur, `bt-chips` ve çekirdek kullanır |
 | `crates/platform` | `win-sys` | Rust kitaplığı olmayan Win32 API'leri: MMCSS, varsayılan ses cihazı (IPolicyConfig), WLAN API (AFH), güç bildirimleri, Run anahtarı, medya tuşları, kanalın DACL'si, yetki yükseltme, WinUSB sürücü ataması (SetupAPI) ve Windows'un kendi Bluetooth'u (radyoları, eşleştirilmiş cihazları ve bağlantı anahtarları) |
 | `crates/platform` | `mac-sys` | Güvenli bir Rust kitaplığı olmayan macOS API'leri: ses iş parçacıklarının zamanlanması, bir ses cihazının nasıl bağlı olduğu, ses düzeyi, varsayılan cihaz, cihazlar değiştiğinde gelen bildirimler, ortak saat, uyku ve uyanma, güç kaynağı, macOS sürümü, işlemin CPU süresi ve iş parçacıkları. Diğer sistemlerde boştur |
+| `crates/platform` | `linux-sys` | Linux'ta ses iş parçacıklarının önceliğini yükseltir: D-Bus üzerinden RealtimeKit ile veya Linux çekirdeğini doğrudan çağırarak. Diğer sistemlerde boştur |
 | `crates/platform` | `os-api` | Çekirdeğin işletim sisteminden ihtiyaç duydukları: her rol için bir trait (şifreli dosyalar, USB bağdaştırıcıları, Windows'un kendi Bluetooth'u, Wi-Fi, güç, sistem bilgileri, işlem, giriş, adlar) ve veri türleri |
-| `crates/platform` | `os-host` | `os-api` trait'lerini uygular: Windows'ta `win-sys`, macOS'ta `mac-sys`, Linux'ta ise Linux çekirdeği ve D-Bus ile |
+| `crates/platform` | `os-host` | `os-api` trait'lerini uygular: Windows'ta `win-sys`, macOS'ta `mac-sys`, Linux'ta ise `linux-sys`, Linux çekirdeği ve D-Bus ile |
 | `crates/platform` | `ipc` | Çekirdek ve pencerenin paylaştığı protokol türleri (serde; TypeScript türleri `ts-rs` ile üretilir), iletilerin çerçevelenmesi ve Linux ile macOS için Unix etki alanı yuvası |
 | `crates/platform` | `service-trust` | BlueCaster hizmetinin durumunu Windows'a sorar ve bir kanalın gerçekten hizmete ait olduğunu doğrular |
 | `crates/platform` | `session-host` | Oturuma bağlı işleri (cihaz listeleri, yakalama, çalma) tek bir cephe olan `SessionHost` arkasında, ya çekirdeğin işleminde ya da adlandırılmış kanal üzerinden oturum aracısında (`--session-agent`) çalıştırır |
@@ -312,6 +313,26 @@ flowchart TD
 - **Bellek ayırma ve kilit yok**: bir akış çalışmaya başladıktan sonra ses yolu bellek ayırmaz ve kilit almaz.
 - **İstatistikler**: çekirdeğin saniyede dört kez okuduğu atomik sayaçlar.
 - **BTstack erişimi**: BTstack iş parçacığı güvenli değildir, bu nedenle diğer iş parçacıkları BTstack'e bt-runloop iş parçacığında çalışan komutlar gönderir.
+
+### Linux'ta iş parçacığı önceliği {#thread-priority-on-linux}
+
+Yukarıdaki tablo Windows'taki öncelikleri gösterir. Linux'ta her ses iş parçacığı başlarken daha yüksek bir öncelik ister. `linux-sys` aşağıdaki yöntemleri sırayla dener ve işe yarayan ilk yöntemi kullanır:
+
+1. RealtimeKit'ten alınan gerçek zamanlı öncelik. RealtimeKit, çoğu masaüstü ortamında bulunan bir sistem hizmetidir. Yalnızca bilgisayarın başında oturum açmış kullanıcılar için çalışır, SSH üzerinden çalışmaz.
+2. Doğrudan ayarlanan gerçek zamanlı öncelik. Bu yöntem root için ve sınırı (`ulimit -r`) izin veren kullanıcılar için çalışır.
+3. RealtimeKit'ten alınan -11 nice değeri.
+4. Kullanıcının sınırı (`ulimit -e`) izin veriyorsa doğrudan ayarlanan aynı nice değeri.
+
+Hiçbir yöntem işe yaramazsa iş parçacığı normal önceliğinde kalır. Günlük, her sonucu bir kez gösterir.
+
+| İş parçacıkları | Gerçek zamanlı öncelik |
+|:--------|:-------------------|
+| Kodlama, Bluetooth yığını, USB aktarımları, HCI soketi | 20 |
+| Yakalama (yalnızca sessiz aralıkları doldurur), test sesi, başka bir PC'den alınan ses | 15 |
+| PC ses bağlantısının ağ iş parçacıkları | Yok, yalnızca nice değeri |
+
+- **Yakalanan ses**, PipeWire'ın bir iş parçacığına gelir. Bu iş parçacığının önceliğini PipeWire belirler.
+- **Kontrolden çıkan iş parçacıkları**: gerçek zamanlı bir iş parçacığı CPU'yu 150 ms boyunca ara vermeden kullanırsa `linux-sys`, BlueCaster'ın tüm ses iş parçacıklarını normal önceliğe döndürür. Ses çalmaya devam eder ve sistemin geri kalanı yanıt vermeyi sürdürür.
 
 ## Çekirdek ve IPC {#core-and-ipc}
 

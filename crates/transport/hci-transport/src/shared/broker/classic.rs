@@ -1,4 +1,4 @@
-//! Classic (BR/EDR) links that Windows starts.
+//! Classic (BR/EDR) links of Windows'.
 //!
 //! A classic device has one link to the adapter's address and one link key
 //! for it, so a device belongs to this host or to Windows as a whole. This
@@ -12,24 +12,24 @@
 //! host's audio least ([`Broker::classic_step`]). Each of them ends within a
 //! bounded time, with the event Windows waits for.
 //!
-//! Events go to the owner of their handle or address. Later steps fit in
-//! here: a connection a device starts needs an owner before it is accepted
-//! (0x04, today always this host's), a voice link has the owner of its
-//! device.
+//! Events go to the owner of their handle or address. A connection a device
+//! starts gets its owner before either host hears of it ([`super::incoming`]).
+//! A voice link has the owner of its device.
 
 use std::time::{Duration, Instant};
 
+use super::incoming::{ACCEPT_TIMEOUT, Incoming, OP_ACCEPT_CONNECTION, OP_REJECT_CONNECTION, failed};
 use super::{
     Broker, EVENT, Io, MAX_LINKS, OP_CREATE_CONNECTION, OP_DISCONNECT, Origin, cmd, complete, complete_with,
     status_event, u16_at,
 };
 
-type Address = [u8; 6];
+pub(super) type Address = [u8; 6];
 
 const OP_INQUIRY: u16 = 0x0401;
 const OP_INQUIRY_CANCEL: u16 = 0x0402;
 const OP_CREATE_CANCEL: u16 = 0x0408;
-const OP_ACCEPT_CONNECTION: u16 = 0x0409;
+const OP_LINK_KEY_NEGATIVE: u16 = 0x040C;
 const OP_REMOTE_NAME: u16 = 0x0419;
 const OP_REMOTE_NAME_CANCEL: u16 = 0x041A;
 const OP_REJECT_SYNC: u16 = 0x042A;
@@ -58,13 +58,15 @@ const fn events(codes: &[u8]) -> u64 {
     mask
 }
 
+const LINK_KEY_NOTIFICATION: u8 = 0x18;
+
 // Statuses
-const UNKNOWN_CONNECTION: u8 = 0x02;
+pub(super) const UNKNOWN_CONNECTION: u8 = 0x02;
 const PAGE_TIMEOUT: u8 = 0x04;
 const LIMIT_EXCEEDED: u8 = 0x09;
 const ALREADY_EXISTS: u8 = 0x0B;
 const DISALLOWED: u8 = 0x0C;
-const LIMITED_RESOURCES: u8 = 0x0D;
+pub(super) const LIMITED_RESOURCES: u8 = 0x0D;
 /// "Connection Rejected due to Unacceptable BD_ADDR": a refusal of this one
 /// device. "Command Disallowed" would read as "busy, try again", and
 /// "Connection Already Exists" would have Windows look for a link it does
@@ -83,7 +85,7 @@ const WAIT_MAX: Duration = Duration::from_secs(10);
 /// The adapter refused to start it now: again after this
 const RETRY: Duration = Duration::from_millis(500);
 /// How long the adapter may take beyond the time it was given
-const OVERDUE: Duration = Duration::from_secs(3);
+pub(super) const OVERDUE: Duration = Duration::from_secs(3);
 /// A page of Windows' that gave way to this host's once runs at least this
 /// long the next time (two page scan intervals): while this host looks for
 /// headphones that are off, a keyboard still connects
@@ -115,7 +117,7 @@ fn units(n: u8) -> Duration {
     Duration::from_millis(1280 * u64::from(n))
 }
 
-fn address(p: &[u8], at: usize) -> Option<Address> {
+pub(super) fn address(p: &[u8], at: usize) -> Option<Address> {
     p.get(at..at + 6)?.try_into().ok()
 }
 
@@ -245,6 +247,8 @@ pub(super) struct Classic {
     /// Windows' last inquiry ended then
     inquired: Option<Instant>,
     stream: Stream,
+    /// Connections that devices start
+    pub(super) incoming: Incoming,
 }
 
 const MODE_HOST: usize = 0;
@@ -271,21 +275,33 @@ impl Classic {
     }
 
     pub(super) fn set_devices(&mut self, devices: &[String]) {
-        self.devices = devices.iter().filter_map(|d| super::address_bytes(d)).collect();
+        self.devices = super::addresses(devices);
+    }
+
+    /// This host streams, or is about to
+    pub(super) fn stream_busy(&self, now: Instant) -> bool {
+        self.stream.running(now) || self.stream.starting(now)
     }
 
     /// The device is this host's
-    fn ours(&self, addr: Address) -> bool {
+    pub(super) fn ours(&self, addr: Address) -> bool {
         self.page == Some(addr)
             || self.accept == Some(addr)
+            || self.incoming.owner(addr) == Some(Owner::BlueCaster)
             || self.devices.contains(&addr)
             || self.link_to(addr, Owner::BlueCaster).is_some()
     }
 
     /// Events about this device are Windows'
-    fn windows_device(&self, addr: Address) -> bool {
+    pub(super) fn windows_device(&self, addr: Address) -> bool {
         self.link_to(addr, Owner::Windows).is_some()
+            || self.incoming.owner(addr) == Some(Owner::Windows)
             || self.air.iter().any(|a| a.op == OP_CREATE_CONNECTION && a.addr == addr && a.sent.is_some())
+    }
+
+    /// Windows waits for a connection to the device
+    pub(super) fn windows_wants(&self, addr: Address) -> bool {
+        self.air.iter().any(|a| a.op == OP_CREATE_CONNECTION && a.addr == addr)
     }
 
     fn sent(&self) -> Option<usize> {
@@ -314,12 +330,7 @@ fn address_answer(op: u16, status: u8, addr: Address) -> Vec<u8> {
 fn ended(air: &Air, status: u8) -> Vec<u8> {
     match air.op {
         OP_INQUIRY => vec![EVENT, 0x01, 1, 0],
-        OP_CREATE_CONNECTION => {
-            let mut p = vec![EVENT, 0x03, 11, status, 0, 0];
-            p.extend_from_slice(&air.addr);
-            p.extend_from_slice(&[1, 0]);
-            p
-        }
+        OP_CREATE_CONNECTION => failed(air.addr, status),
         _ => {
             let mut p = vec![EVENT, 0x07, 255, status];
             p.extend_from_slice(&air.addr);
@@ -414,9 +425,15 @@ impl Broker {
                     self.stop(io, i, Stop::Fail(UNKNOWN_CONNECTION));
                 }
             }
+            OP_ACCEPT_CONNECTION | OP_REJECT_CONNECTION => self.windows_answers(io, op, packet),
             _ if ADDRESS_COMMANDS.contains(&op) => match address(p, 0) {
                 None => io.guest(&address_answer(op, INVALID_PARAMETERS, [0; 6])),
-                Some(addr) if self.classic.windows_device(addr) => self.queue(io, Origin::Guest, packet.to_vec()),
+                Some(addr) if self.classic.windows_device(addr) => {
+                    if op == OP_LINK_KEY_NEGATIVE {
+                        self.windows_forgot(io, addr);
+                    }
+                    self.queue(io, Origin::Guest, packet.to_vec());
+                }
                 Some(addr) => io.guest(&address_answer(op, UNKNOWN_CONNECTION, addr)),
             },
             // The adapter's buffers, once this host has read them
@@ -449,11 +466,9 @@ impl Broker {
             Some(DISALLOWED)
         } else if c.ours(addr) {
             Some(NOT_YOURS)
-        } else if c.links.iter().any(|l| l.addr == addr)
-            || c.air.iter().any(|a| a.op == OP_CREATE_CONNECTION && a.addr == addr)
-        {
+        } else if c.links.iter().any(|l| l.addr == addr) || c.incoming.waits_for(addr) || c.windows_wants(addr) {
             Some(ALREADY_EXISTS)
-        } else if self.taken() + usize::from(self.connecting.is_some()) >= MAX_LINKS {
+        } else if self.taken() + usize::from(self.attempt.is_some()) >= MAX_LINKS {
             Some(LIMIT_EXCEEDED)
         } else if !self.credits.room(false) {
             Some(LIMITED_RESOURCES)
@@ -542,6 +557,7 @@ impl Broker {
         for h in handles {
             self.end_link(io, h);
         }
+        self.incoming_guest_closed(io);
     }
 
     fn end_link(&mut self, io: &mut dyn Io, handle: u16) {
@@ -583,7 +599,11 @@ impl Broker {
                 }
                 self.inquiry_mode(io, MODE_HOST);
             }
-            OP_ACCEPT_CONNECTION => self.classic.accept = Some(addr),
+            OP_ACCEPT_CONNECTION => {
+                self.classic.accept = Some(addr);
+                self.host_answers(addr);
+            }
+            OP_REJECT_CONNECTION => self.host_answers(addr),
             OP_CREATE_CONNECTION => {
                 self.classic.page = Some(addr);
                 return self.classic_page_first(io, packet, addr, now);
@@ -611,7 +631,7 @@ impl Broker {
         while let Some(i) = self.classic.air.iter().position(|a| a.addr == addr && a.sent.is_none()) {
             self.stop(io, i, Stop::Fail(NOT_YOURS));
         }
-        let mut wait = false;
+        let mut wait = self.page_ends_request(io, addr, NOT_YOURS);
         if let Some(handle) = self.classic.link_to(addr, Owner::Windows) {
             io.decided("windows link ended: BlueCaster pages the device");
             self.end_link(io, handle);
@@ -645,6 +665,10 @@ impl Broker {
         self.classic.devices = old.devices;
         self.classic.modes[MODE_WINDOWS] = old.modes[MODE_WINDOWS];
         self.classic.secure = old.secure;
+        self.classic.incoming = old.incoming;
+        for addr in self.classic.incoming.reset() {
+            io.guest(&failed(addr, ACCEPT_TIMEOUT));
+        }
         for l in &old.links {
             if l.owner == Owner::Windows {
                 let [lo, hi] = l.handle.to_le_bytes();
@@ -672,10 +696,12 @@ impl Broker {
     /// Starts, stops and gives up what Windows wants on the air. Called
     /// after every command and event, and once a second
     pub(crate) fn classic_step(&mut self, io: &mut dyn Io) {
-        if self.classic.air.is_empty() && self.classic.held.is_none() {
+        let now = (self.clock)();
+        self.on_air_step(io, now);
+        if self.classic.air.is_empty() && self.classic.held.is_none() && self.classic.incoming.is_empty() {
             return;
         }
-        let now = (self.clock)();
+        self.incoming_step(io, now);
         let since = |t: Instant| now.saturating_duration_since(t);
         // What is at the adapter
         if let Some(i) = self.classic.sent() {
@@ -695,7 +721,9 @@ impl Broker {
         }
         // This host's command that waited for it, or for a link's end
         if let Some((packet, until)) = self.classic.held.take() {
-            let taken = address(&packet, 4).is_some_and(|a| self.classic.link_to(a, Owner::Windows).is_some());
+            let taken = address(&packet, 4).is_some_and(|a| {
+                self.classic.link_to(a, Owner::Windows).is_some() || self.classic.incoming.waits_for(a)
+            });
             if now >= until || (self.classic.sent().is_none() && !taken) {
                 self.queue(io, Origin::Primary, packet);
             } else {
@@ -720,6 +748,11 @@ impl Broker {
                 self.stop(io, i, Stop::Fail(NOT_YOURS));
                 continue;
             }
+            if air.op == OP_CREATE_CONNECTION && self.classic.link_to(air.addr, Owner::Windows).is_some() {
+                // The device connected by itself meanwhile
+                self.stop(io, i, Stop::Fail(ALREADY_EXISTS));
+                continue;
+            }
             if self.may_start(air, now) {
                 self.start(io, i, now);
             }
@@ -741,6 +774,7 @@ impl Broker {
             || c.page.is_some()
             || c.accept.is_some()
             || c.name.is_some()
+            || !c.incoming.is_empty()
             || c.stream.starting(now)
             || now < air.not_before
         {
@@ -863,9 +897,11 @@ impl Broker {
         };
         let Some(addr) = address(packet, at) else { return false };
         if ev == 0x04 {
-            // A connection from a device is this host's to accept. A voice
-            // link of Windows' device: not supported yet
-            if packet.get(12).is_none_or(|&kind| kind == 1) || !self.classic.windows_device(addr) {
+            if packet.get(12) == Some(&1) {
+                return self.connection_request(io, packet, addr);
+            }
+            // A voice link of Windows' device: not supported yet
+            if !self.classic.windows_device(addr) {
                 return false;
             }
             io.decided("windows voice link refused");
@@ -876,10 +912,13 @@ impl Broker {
         }
         let asked_name = |a: &Air| a.op == OP_REMOTE_NAME && a.addr == addr && a.sent.is_some();
         if self.classic.windows_device(addr) || (ev == 0x3D && self.classic.air.iter().any(asked_name)) {
+            if ev == LINK_KEY_NOTIFICATION {
+                self.windows_paired(io, addr);
+            }
             let mut p = packet.to_vec();
             // Windows' controller has no Secure Connections unless Windows
             // turned them on: the key's type as without them
-            if ev == 0x18
+            if ev == LINK_KEY_NOTIFICATION
                 && !self.classic.secure
                 && let Some(kind @ (7 | 8)) = p.get_mut(25)
             {
@@ -887,6 +926,10 @@ impl Broker {
             }
             io.guest(&p);
             return true;
+        }
+        if ev == LINK_KEY_NOTIFICATION {
+            // The key replaced the one Windows had
+            self.windows_forgot(io, addr);
         }
         self.classic.links.iter().any(|l| l.addr == addr && l.owner == Owner::Nobody)
     }
@@ -945,6 +988,25 @@ impl Broker {
         if packet[12] != 1 {
             return false;
         }
+        // The end of a request, of a connection the device started
+        match self.request_complete(addr) {
+            Some((Owner::BlueCaster, Some(turned_away))) => {
+                io.primary(&failed(addr, turned_away));
+                return true;
+            }
+            Some((Owner::Windows, turned_away)) if status != 0 => {
+                tracing::info!(target: "shared_radio", "a classic device's connection failed with 0x{status:02x}");
+                io.guest(&failed(addr, turned_away.unwrap_or(status)));
+                return true;
+            }
+            Some((owner @ (Owner::Windows | Owner::Nobody), _)) => {
+                if status == 0 {
+                    self.windows_link_up(io, packet, handle, addr, owner);
+                }
+                return true;
+            }
+            Some((Owner::BlueCaster, None)) | None => {}
+        }
         let at = self.classic.sent();
         let Some(i) =
             at.filter(|&i| self.classic.air[i].op == OP_CREATE_CONNECTION && self.classic.air[i].addr == addr)
@@ -968,21 +1030,25 @@ impl Broker {
         }
         // Connected, even when a cancel is on its way
         let air = self.classic.air.remove(i);
-        let forgotten = air.stop == Some(Stop::Forget);
-        let owner = if forgotten { Owner::Nobody } else { Owner::Windows };
-        self.classic.links.push(Link { handle, addr, owner });
-        if forgotten {
-            self.end_link(io, handle);
-        } else {
-            tracing::info!(target: "shared_radio", "Windows classic connection established");
-            io.guest(packet);
-            io.links_changed(true);
-            // This host paged the device meanwhile: it is this host's
-            if self.classic.page == Some(addr) {
-                self.end_link(io, handle);
-            }
-        }
+        let owner = if air.stop == Some(Stop::Forget) { Owner::Nobody } else { Owner::Windows };
+        self.windows_link_up(io, packet, handle, addr, owner);
         true
+    }
+
+    /// A link of Windows' is up; Nobody's: Windows left while it was made
+    fn windows_link_up(&mut self, io: &mut dyn Io, packet: &[u8], handle: u16, addr: Address, owner: Owner) {
+        self.classic.links.push(Link { handle, addr, owner });
+        if owner == Owner::Nobody {
+            self.end_link(io, handle);
+            return;
+        }
+        tracing::info!(target: "shared_radio", "Windows classic connection established");
+        io.guest(packet);
+        io.links_changed(true);
+        // This host paged the device meanwhile: it is this host's
+        if self.classic.page == Some(addr) {
+            self.end_link(io, handle);
+        }
     }
 
     fn inquiry_complete(&mut self, io: &mut dyn Io, packet: &[u8]) -> bool {

@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
 use bluecaster_emu_host::client::{Gatt, GattError};
-use bluecaster_emu_host::{Address, ChannelId, Failure, Reply, data};
+use bluecaster_emu_host::{Address, ChannelId, Failure, Link, Reply, data};
 use serde_json::{Value, json};
 
 use crate::arguments::{Arguments, parse_hex};
@@ -27,6 +27,9 @@ pub struct Central {
     /// Devices seen, while a command looks for them
     found: Option<BTreeMap<String, Value>>,
     keyboard: Option<ClassicKeyboard>,
+    /// Classic keyboards may connect by themselves: from the first one on that
+    /// was paired
+    pub takes_keyboards: bool,
     /// Link and value handle of the reports that were turned on, with the
     /// device's address and the report's ID
     reports: BTreeMap<(u16, u16), (String, u8)>,
@@ -48,10 +51,12 @@ impl Central {
     pub fn on_inquiry_result(&mut self, address: Address, class: u32, rssi: Option<i8>, data: &[u8]) {
         if let Some(found) = &mut self.found {
             let class = format!("0x{class:06x}");
-            found.insert(
-                address.to_string(),
-                json!({"address": address.to_string(), "class_of_device": class, "rssi": rssi, "name": data::name(data)}),
-            );
+            let services: Vec<String> = data::services(data).iter().map(|uuid| format!("0x{uuid:04x}")).collect();
+            let device = json!({
+                "address": address.to_string(), "class_of_device": class, "rssi": rssi, "name": data::name(data),
+                "services": services,
+            });
+            found.insert(address.to_string(), device);
         }
     }
 
@@ -70,6 +75,15 @@ impl Central {
     pub fn on_notification(&mut self, record: &mut Record, link: u16, handle: u16, value: &[u8]) {
         if let Some((address, id)) = self.reports.get(&(link, handle)) {
             input_report(record, address, &[&[*id], value].concat());
+        }
+    }
+
+    /// A keyboard connected by itself. It opens the channel for its reports
+    /// last
+    pub fn on_channel_opened(&mut self, link: &Link, channel: ChannelId, psm: u16) {
+        if psm == INTERRUPT_PSM {
+            let address = link.address.to_string();
+            self.keyboard = Some(ClassicKeyboard { address, link: link.handle, interrupt: Some(channel) });
         }
     }
 
@@ -135,6 +149,14 @@ impl Commands {
         result.map(|_| found).map_err(|e| format!("scanning failed ({e})"))
     }
 
+    pub fn set_resolving(&self, mut a: Arguments) -> Outcome {
+        let on = Arguments::required(a.flag("on"), "on")?;
+        a.end()?;
+        let result = self.runtime.ask(TEN_SECONDS, |host| host.set_resolving(on));
+        result.map_err(|e| format!("the controller refused it ({e})"))?;
+        Ok(json!({"on": on}))
+    }
+
     pub fn inquire(&self, mut a: Arguments) -> Outcome {
         let seconds = a.seconds("seconds")?.unwrap_or(Duration::from_secs(5)).min(Duration::from_secs(60));
         a.end()?;
@@ -161,7 +183,12 @@ impl Commands {
             Err(e) => return Err(format!("the name was not read ({e})")),
         };
         let keyboard = ClassicKeyboard { address, link, interrupt: None };
-        self.runtime.with(|peer, _| peer.central.keyboard = Some(keyboard));
+        self.runtime.with(|peer, host| {
+            peer.central.keyboard = Some(keyboard);
+            peer.central.takes_keyboards = true;
+            host.listen(CONTROL_PSM);
+            host.listen(INTERRUPT_PSM);
+        });
         self.open_channel(link, CONTROL_PSM, "control")?;
         self.open_channel_and(link, INTERRUPT_PSM, "interrupt", |peer, channel| {
             if let Some(keyboard) = &mut peer.central.keyboard {

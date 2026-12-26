@@ -1,15 +1,45 @@
 //! LE: advertising, scanning and connections (Core Vol 4 Part E, 7.8).
 
-use crate::hci::{command as cmd, le_event};
+use std::collections::BTreeMap;
+
+use crate::hci::{command as cmd, error::REMOTE_USER_TERMINATED, le_event};
 use crate::host::Then;
 use crate::wire::{Reader, reversed};
-use crate::{Address, Event, Failure, Host, Link, Reply, Ticket, crypto};
+use crate::{Address, Event, Failure, Host, LeChannelLimits, Link, Reply, Ticket, crypto};
 
 #[derive(Default)]
 pub(crate) struct Le {
     /// The address this host advertises with
     own: Option<Address>,
     pub(crate) connecting: Option<Ticket>,
+    /// A pairing makes link keys, too, with h7 if both sides can
+    pub(crate) link_keys: Option<bool>,
+    /// What becomes of the next request for a key
+    refusal: Option<KeyRefusal>,
+    /// Who may open channels to which PSM
+    pub(crate) psms: BTreeMap<u16, LeChannelLimits>,
+    /// The controller recognizes paired devices by their private addresses
+    pub(crate) resolving: bool,
+}
+
+/// How often the devices of an LE link meet
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LeParameters {
+    /// In 1.25 ms
+    pub interval: u16,
+    /// Events the peripheral may skip
+    pub latency: u16,
+    /// Until the link is given up, in 10 ms
+    pub timeout: u16,
+}
+
+/// How a peripheral keeps a link from being encrypted
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeyRefusal {
+    /// It says that it has no key
+    NoKey,
+    /// It ends the link
+    EndsLink,
 }
 
 /// The address a device advertises with
@@ -20,6 +50,8 @@ pub enum OwnAddress {
     Identity,
     /// A new private address, made with the identity key
     Private,
+    /// This random one, for a caller that has to know it before
+    Chosen(Address),
 }
 
 #[derive(Debug, Clone)]
@@ -44,6 +76,7 @@ impl Host {
             OwnAddress::Public => self.address,
             OwnAddress::Identity => self.config.identity.address.unwrap_or(self.address),
             OwnAddress::Private => crypto::private_address(&self.config.identity.key),
+            OwnAddress::Chosen(address) => address,
         };
         if own.random {
             self.command(cmd::LE_SET_RANDOM_ADDRESS, &own.to_wire(), Then::Nothing);
@@ -67,9 +100,50 @@ impl Host {
         own
     }
 
+    /// The next central that encrypts a link does not succeed
+    pub fn refuse_next_key(&mut self, how: KeyRefusal) {
+        self.le.refusal = Some(how);
+    }
+
     /// Nothing happens if it does not advertise
     pub fn stop_advertising(&mut self) {
         self.command(cmd::LE_SET_ADVERTISING_ENABLE, &[0], Then::Nothing);
+    }
+
+    /// Advertises once more as what [`Host::start_advertising`] set up, but
+    /// with this random address. Fails while it still advertises.
+    pub fn advertise_once(&mut self, address: Address) -> Ticket {
+        let ticket = self.tickets.new_ticket();
+        self.le.own = Some(address);
+        self.command(cmd::LE_SET_RANDOM_ADDRESS, &address.to_wire(), Then::Nothing);
+        self.command(cmd::LE_SET_ADVERTISING_ENABLE, &[1], Then::Nothing);
+        self.command(cmd::LE_SET_ADVERTISING_ENABLE, &[0], Then::Finish(ticket));
+        ticket
+    }
+
+    /// Whether the controller itself recognizes paired devices by their
+    /// private addresses, and tells their identities instead
+    pub fn set_resolving(&mut self, on: bool) -> Ticket {
+        let ticket = self.tickets.new_ticket();
+        self.le.resolving = on;
+        self.command(cmd::LE_SET_ADDRESS_RESOLUTION_ENABLE, &[on.into()], Then::Finish(ticket));
+        self.update_resolving_list();
+        ticket
+    }
+
+    /// Gives the controller the keys of all paired devices, if it is to
+    /// recognize them
+    pub(crate) fn update_resolving_list(&mut self) {
+        if !self.le.resolving {
+            return;
+        }
+        self.command(cmd::LE_CLEAR_RESOLVING_LIST, &[], Then::Nothing);
+        let own = self.config.identity.key;
+        let entries: Vec<_> = self.keys.identities().collect();
+        for (device, key) in entries {
+            let entry = [&device.with_type()[..], &reversed(key), &reversed(own)].concat();
+            self.command(cmd::LE_ADD_TO_RESOLVING_LIST, &entry, Then::Nothing);
+        }
     }
 
     /// Looks for devices, which come as events. `legacy`: with the commands
@@ -152,7 +226,13 @@ impl Host {
                         address = private;
                     }
                 }
-                self.on_le_connection(status, handle, role == 0, address, own_private);
+                self.on_le_connection(status, handle, role == 0, address, own_private, parameters(&mut r));
+            }
+            le_event::CONNECTION_UPDATE_COMPLETE => {
+                let (status, handle) = (r.u8()?, r.handle()?);
+                if let Some(state) = self.links.get_mut(&handle).filter(|_| status == 0) {
+                    state.le_parameters = parameters(&mut r);
+                }
             }
             le_event::ADVERTISING_REPORT => {
                 for _ in 0..r.u8()? {
@@ -178,8 +258,14 @@ impl Host {
             }
             le_event::LONG_TERM_KEY_REQUEST => {
                 let (handle, number) = (r.handle()?, r.bytes(10)?);
+                let refusal = self.le.refusal.take();
+                if refusal == Some(KeyRefusal::EndsLink) {
+                    let ticket = self.disconnect(handle, REMOTE_USER_TERMINATED);
+                    self.forget(ticket);
+                    return Some(());
+                }
                 // Only Secure Connections, whose keys have no number
-                let key = self.long_term_key(handle).filter(|_| number.iter().all(|&b| b == 0));
+                let key = self.long_term_key(handle).filter(|_| refusal.is_none() && number.iter().all(|&b| b == 0));
                 let handle = handle.to_le_bytes();
                 match key {
                     Some(key) => {
@@ -189,6 +275,8 @@ impl Host {
                     None => self.command(cmd::LE_LONG_TERM_KEY_NEGATIVE_REPLY, &handle, Then::Nothing),
                 }
             }
+            le_event::CIS_REQUEST => return self.on_stream_asked(r),
+            le_event::CIS_ESTABLISHED => return self.on_stream_up(r),
             le_event::CONNECTION_PARAMETER_REQUEST => {
                 let wanted = r.bytes(10)?;
                 self.command(cmd::LE_CONNECTION_PARAMETER_REPLY, &[wanted, &[0; 4]].concat(), Then::Nothing);
@@ -198,7 +286,15 @@ impl Host {
         Some(())
     }
 
-    fn on_le_connection(&mut self, status: u8, handle: u16, central: bool, address: Address, own_private: Address) {
+    fn on_le_connection(
+        &mut self,
+        status: u8,
+        handle: u16,
+        central: bool,
+        address: Address,
+        own_private: Address,
+        parameters: Option<LeParameters>,
+    ) {
         let ticket = if central || status != 0 { self.le.connecting.take() } else { None };
         if status == 0 {
             let own = match self.le.own {
@@ -207,10 +303,17 @@ impl Host {
                 _ => self.address,
             };
             self.add_link(Link { handle, address, le: true, outgoing: central, encrypted: false }, own);
+            if let Some(state) = self.links.get_mut(&handle) {
+                state.le_parameters = parameters;
+            }
         }
         if let Some(ticket) = ticket {
             let result = if status == 0 { Ok(Reply::Link(handle)) } else { Err(Failure::Status(status)) };
             self.tickets.finish(ticket, result);
         }
     }
+}
+
+fn parameters(r: &mut Reader<'_>) -> Option<LeParameters> {
+    Some(LeParameters { interval: r.u16()?, latency: r.u16()?, timeout: r.u16()? })
 }

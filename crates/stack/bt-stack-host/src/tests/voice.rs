@@ -367,3 +367,56 @@ fn usb_without_room_for_voice() {
     usb.state.refused_alts.lock().unwrap().clear();
     s.comes_up(2);
 }
+
+const BROADCOM: u16 = 0x000F;
+const INTEL: u16 = 0x0002;
+const SCO_OVER_USB: [u8; 8] = [0x1C, 0xFC, 5, 1, 0, 0, 0, 0];
+
+#[test]
+fn a_broadcom_adapter_is_told_once_per_start_that_voice_goes_over_usb() {
+    let usb = UsbFake::new(Behaviour { company: BROADCOM, ..headset("1,2") });
+    for starts in 1..=2 {
+        usb.fake.world().commands.clear();
+        let s = Session::new(Box::new(usb.clone()));
+        for _ in 0..2 {
+            s.comes_up(2);
+            assert_eq!(s.host.voice_stop(), Ok(()));
+            assert!(matches!(s.next(), VoiceEvent::Released));
+        }
+        let w = usb.fake.world();
+        assert_eq!(w.vendor_commands, vec![SCO_OVER_USB.to_vec(); starts]);
+        // Before the first Setup Synchronous Connection
+        let at = |opcode| w.commands.iter().position(|&c| c == opcode).unwrap();
+        assert!(at(0xFC1C) < at(0x0428));
+        drop(w);
+        s.host.shutdown();
+    }
+}
+
+#[test]
+fn others_are_told_nothing_about_voice() {
+    let sent = |transport: Box<dyn TransportSource>, fake: &Fake, config: HostConfig| {
+        let host = StackHost::start(config, transport, Arc::default()).unwrap();
+        // Answered after all that went out at the start
+        assert!(host.controller_responds(Duration::from_secs(5)));
+        host.shutdown();
+        std::mem::take(&mut fake.world().vendor_commands)
+    };
+    let usb = |company| UsbFake::new(Behaviour { company, ..headset("1,2") });
+    let none = Vec::<Vec<u8>>::new();
+    // Another maker's controller
+    let other = usb(INTEL);
+    assert_eq!(sent(Box::new(other.clone()), &other.fake, with_voice()), none);
+    // The voice role is off
+    let off = usb(BROADCOM);
+    assert_eq!(sent(Box::new(off.clone()), &off.fake, config()), none);
+    // A link without isochronous transfers
+    let no_pipes = UsbFake { isochronous: false, ..usb(BROADCOM) };
+    assert_eq!(sent(Box::new(no_pipes.clone()), &no_pipes.fake, with_voice()), none);
+    // Over TCP
+    let tcp = Fake::new(Behaviour { company: BROADCOM, sco: true, ..paired() });
+    assert_eq!(sent(Box::new(tcp.clone()), &tcp, HostConfig { voice: true, ..config() }), none);
+    // With all of it right, the command goes out
+    let right = usb(BROADCOM);
+    assert_eq!(sent(Box::new(right.clone()), &right.fake, with_voice()), [SCO_OVER_USB]);
+}

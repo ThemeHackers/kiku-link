@@ -20,6 +20,8 @@ nav_order: 2
 
 **BlueCaster**'ı Başlat menüsünden başlatın veya `bluecaster.exe` dosyasını çalıştırın.
 
+Mac'te bazı şeyler farklı çalışır. [macOS](#macos) bölümüne bakın.
+
 Geliştirici modu başka ekranlar da ekler (bkz. [Gelişmiş özellikler ve geliştirici modu](advanced)).
 
 {: .note }
@@ -375,6 +377,24 @@ BlueCaster'ın kullanamadığı bir bağdaştırıcı (bazı MediaTek, Qualcomm 
 ## Windows ile başlatma {#autostart}
 
 **Ayarlar > Genel > Windows ile başlat** açıkken oturum açtığınızda BlueCaster başlar ve ana pencere açılır. **Bildirim alanında başlat** da açıksa yalnızca bildirim alanı simgesi görünür. Her iki seçenek de [ilk kurulum](setup#first-run) onları açana kadar kapalıdır.
+
+## macOS (Deneysel) {#macos}
+
+macOS için BlueCaster henüz gerçek Bluetooth bağdaştırıcıları veya kulaklıklarla test edilmedi. Başlamak için [Kurulum](setup#macos) sayfasına bakın.
+
+Bu sayfanın geri kalanı Windows'taki BlueCaster'ı anlatır. Mac'te şunlar farklıdır:
+
+- **Menü çubuğu:** BlueCaster'ın bildirim alanı simgesi ve penceresi yerine menü çubuğunda bir simgesi vardır. Menüde bağlantı durumu, **BlueCaster'ı aç** ve **BlueCaster'dan çık** bulunur.
+- **Pencereyi kapatma:** Ses çalmaya devam eder ve BlueCaster Dock'ta kalır. Pencereyi yeniden açmak için Dock'taki simgeye tıklayın. BlueCaster'ı durdurmak için **BlueCaster'dan çık**'ı seçin veya Cmd+Q tuşlarına basın.
+- **Ayarlar:** Ayarları, menü çubuğundaki **BlueCaster > Ayarlar…** seçeneğiyle veya Cmd+, (virgül) tuşlarına basarak da açabilirsiniz.
+- **Çıkış kaynağı:** **Sistem varsayılanı**'nı, bir ses cihazını veya bir sanal cihazı seçin. BlueCaster tek bir uygulamanın sesini gönderemez. USB kulaklık seti gibi mikrofonu da olan bir çıkış cihazının sesini de gönderemez.
+- **Ses düzeyi:** **Windows ses düzeyi eşitleme** seçeneğinin adı **Sistem ses düzeyi eşitleme** olarak görünür.
+- **Kulaklık seti mikrofonu:** **Otomatik**, klasik Bluetooth kulaklıkların mikrofonunu henüz açmaz.
+- **Wi-Fi kanalları:** **Otomatik**, Mac'inizin Wi-Fi kanalını henüz algılayamaz. Bir kanaldan kaçınmak için **El ile**'yi seçip kanalı girin.
+- **Güncelleştirmeler:** BlueCaster, macOS'ta kendini güncelleştiremez. Uygulamayı yeni sürümle değiştirin.
+- **Ayarlar klasörü:** BlueCaster ayarlarını `~/Library/Application Support/BlueCaster` klasöründe saklar.
+- **Sürücüler:** macOS'ta sürücü gerekmez. Bu nedenle BlueCaster'da sürücü düğmeleri bulunmaz ve Windows'taki eşleştirmeler içe aktarılamaz.
+- **Henüz kullanılamayanlar:** Oturum açıldığında otomatik başlatma, kısayol tuşları, bildirimler, kulaklığın oynat/duraklat ve parça düğmeleri.
 
 ## Ayarlar klasörü {#settings-folder}
 

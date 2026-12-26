@@ -62,6 +62,8 @@ pub mod le_event {
     pub const SCAN_TIMEOUT: u8 = 0x11;
     pub const ADVERTISING_SET_TERMINATED: u8 = 0x12;
     pub const SCAN_REQUEST_RECEIVED: u8 = 0x13;
+    pub const CIS_ESTABLISHED: u8 = 0x19;
+    pub const CIS_REQUEST: u8 = 0x1A;
 }
 
 /// Error codes (Core Vol 1 Part F)
@@ -94,4 +96,5 @@ pub mod error {
     pub const NOT_ESTABLISHED: u8 = 0x3E;
     pub const UNKNOWN_ADVERTISING_SET: u8 = 0x42;
     pub const LIMIT_REACHED: u8 = 0x43;
+    pub const CANCELLED_BY_HOST: u8 = 0x44;
 }

@@ -1,0 +1,15 @@
+[package]
+name = "bluecaster-emu-hearing-aid"
+description = "An emulated hearing aid that takes audio over Bluetooth LE (ASHA), for testing BlueCaster"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# None of BlueCaster's crates: a mistake they shared would never show
+[dependencies]
+bluecaster-emu-host.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

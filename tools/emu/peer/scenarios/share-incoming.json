@@ -1,0 +1,33 @@
+{
+  "description": "Share with Windows: a classic keyboard that connects by itself. While nobody knows it, it is BlueCaster's; paired with the stand-in for Windows, it is Windows'",
+  "peers": ["device", "windows"],
+  "steps": [
+    {"peer": "device", "do": "start_role", "role": "hid", "save": "device"},
+    {"comment": "The stand-in takes connections but cannot be found: its user adds no device", "peer": "windows", "do": "set_scan", "connectable": true, "discoverable": false},
+    {"comment": "BlueCaster gets the device, and has no keyboard host here", "peer": "device", "do": "connect", "address": "00:A2:D0:00:00:01", "connect_timeout": 5, "expect_error": "the control channel"},
+    {"comment": "BTstack ends a link without channels after ten seconds", "peer": "device", "do": "disconnect", "may_be_gone": true},
+    {"peer": "windows", "do": "broker", "count_only": true, "expect": {"events": {"0x04": {"bluecaster": 1, "windows": 0}}}},
+    {"peer": "windows", "do": "open_classic_hid", "address": "${device.address}", "expect": {"encrypted": true}},
+    {"peer": "device", "wait": "ready"},
+    {"peer": "device", "do": "type", "text": "paired"},
+    {"sleep": 0.5},
+    {"comment": "Switched off, and back by itself", "peer": "device", "do": "drop"},
+    {"peer": "windows", "wait": "disconnected", "match": {"transport": "classic"}},
+    {"peer": "device", "do": "connect", "address": "00:A2:D0:00:00:01", "encrypt": true},
+    {"peer": "device", "do": "type", "text": "Hello, classic radio! 123\n"},
+    {"peer": "device", "do": "type", "keys": ["ctrl+shift+a", "f5", "left"]},
+    {"peer": "device", "do": "mouse_move", "dx": 120, "dy": -45, "steps": 10},
+    {"peer": "device", "do": "mouse_button", "button": "left"},
+    {"sleep": 0.5},
+    {"comment": "Once more, and Windows ends it", "peer": "device", "do": "drop"},
+    {"peer": "windows", "wait": "disconnected", "match": {"transport": "classic"}},
+    {"peer": "device", "do": "connect", "address": "00:A2:D0:00:00:01", "encrypt": true},
+    {"peer": "device", "do": "type", "text": "again"},
+    {"sleep": 0.5},
+    {"peer": "windows", "do": "disconnect"},
+    {"peer": "device", "wait": "disconnected", "match": {"reason": "0x13"}},
+    {"comment": "Windows takes no connections: the broker turns its device away, and BlueCaster does not hear of it", "peer": "windows", "do": "set_scan", "connectable": false, "discoverable": false},
+    {"peer": "device", "do": "connect", "address": "00:A2:D0:00:00:01", "connect_timeout": 5, "expect_error": "LIMITED_RESOURCES"},
+    {"peer": "windows", "do": "broker", "count_only": true, "expect": {"events": {"0x04": {"bluecaster": 1, "windows": 2}}, "unanswered_count": 0}}
+  ]
+}

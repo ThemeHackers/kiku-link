@@ -262,7 +262,8 @@ mod tests {
     #[test]
     fn the_link_of_the_transport_decides() {
         let usb = |link| TransportConfig::Usb(UsbSelector { link, ..Default::default() });
-        let shared = |link| TransportConfig::SharedRadio { adapter: "8087:0032".into(), peers: Vec::new(), link };
+        let shared =
+            |link| TransportConfig::SharedRadio { adapter: "8087:0032".into(), peers: Vec::new(), all: false, link };
         assert!(on_own_driver(&usb(LinkMethod::Driver)));
         assert!(!on_own_driver(&usb(LinkMethod::WinUsb)));
         assert!(on_own_driver(&shared(LinkMethod::Driver)));

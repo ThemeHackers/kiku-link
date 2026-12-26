@@ -35,6 +35,11 @@ Changed:
   processes, 3 x 5000 HCI commands), the command round trip was avg 5.4
   ms, p99 7.9 ms; on the private pool avg 3.0 ms, p99 4.5 ms (idle: 2.8
   ms both).
+- src/event_thread.rs (new), src/lib.rs, and one line in event_loop of
+  src/platform/linux_usbfs/events.rs: nusb::event_thread::on_start gives the
+  thread that receives all completions on Linux a function to run first
+  (BlueCaster's core raises its priority, see hci-transport's
+  set_thread_priority_hook). Without a call to it, nothing changes.
 - src/device.rs: a Windows-only accessor Interface::winusb_handle(), the
   WINUSB_INTERFACE_HANDLE of the claimed interface. hci-transport uses it for
   the isochronous SCO pipes of a Bluetooth adapter's interface 1

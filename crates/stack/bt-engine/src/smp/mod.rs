@@ -16,6 +16,32 @@ pub use crypto::{Key, Random};
 use pairing::Pairing;
 pub use pairing::{Bond, Failure, Transport};
 
+/// Six digits the user reads here and types on the device being paired. A
+/// secret: not in debug output.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Passkey(pub u32);
+
+impl Passkey {
+    pub fn random(fill: Random) -> Passkey {
+        Passkey((u64::from_le_bytes(crypto::random(fill)) % 1_000_000) as u32)
+    }
+
+    pub fn digits(self) -> String {
+        format!("{:06}", self.0)
+    }
+
+    /// The number as the 128 bits the Security Manager works with
+    fn to_key(self) -> Key {
+        u128::from(self.0).to_be_bytes()
+    }
+}
+
+impl std::fmt::Debug for Passkey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Passkey")
+    }
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum Output {
     Frame {
@@ -27,6 +53,11 @@ pub enum Output {
         key: Key,
         ediv: u16,
         rand: [u8; 8],
+    },
+    /// The user is to type this number on the device
+    Passkey {
+        handle: u16,
+        passkey: Passkey,
     },
     /// A pairing ended
     Paired {
@@ -95,12 +126,13 @@ impl Smp {
     }
 
     /// Pairs, as the central of the link; false when that is under way or
-    /// there is no such link
-    pub fn pair(&mut self, now: Time, handle: u16, transport: Transport) -> bool {
+    /// there is no such link. `display`: the device may ask for a number,
+    /// which [`Output::Passkey`] tells.
+    pub fn pair(&mut self, now: Time, handle: u16, transport: Transport, display: bool) -> bool {
         let fill = self.fill;
         let Some(l) = self.links.iter_mut().find(|l| l.handle == handle && l.pairing.is_none()) else { return false };
         l.by_device = false;
-        l.pairing = Some(Pairing::initiate(now, transport, l.local, l.peer, fill));
+        l.pairing = Some(Pairing::initiate(now, transport, display, l.local, l.peer, fill));
         self.drive(handle, |_| {});
         true
     }
@@ -179,6 +211,7 @@ impl Smp {
             let o = match o {
                 pairing::Output::Send(m) => Output::Frame { handle, frame: frame(l.cid, &m.encode()) },
                 pairing::Output::Encrypt { key, ediv, rand } => Output::Encrypt { handle, key, ediv, rand },
+                pairing::Output::Passkey(passkey) => Output::Passkey { handle, passkey },
                 pairing::Output::Done(result) => {
                     l.pairing = None;
                     l.asked = false;
@@ -218,9 +251,9 @@ mod tests {
     #[test]
     fn one_pairing_at_a_time_on_the_links_own_channel() {
         let mut s = smp();
-        assert!(s.pair(T0, 1, LE) && !s.pair(T0, 1, LE) && !s.pair(T0, 9, LE));
+        assert!(s.pair(T0, 1, LE, false) && !s.pair(T0, 1, LE, false) && !s.pair(T0, 9, LE, false));
         assert_eq!(sent(&mut s)[..3], [6, 0, 1]);
-        assert!(s.pair(T0, 2, Transport::BrEdr { link_key: [1; 16] }));
+        assert!(s.pair(T0, 2, Transport::BrEdr { link_key: [1; 16] }, false));
         assert_eq!(sent(&mut s)[..3], [7, 0, 1]);
         s.on_message(T0, 1, &[5, 8], None);
         let failed = |handle, f| Some(Output::Paired { handle, by_device: false, result: Err(f) });
@@ -229,11 +262,12 @@ mod tests {
         s.on_timeout(s.next_timeout().unwrap());
         assert_eq!(s.next_output(), failed(2, Failure::Timeout));
         assert_eq!(s.next_timeout(), None);
-        assert!(s.pair(T0, 1, LE));
-        s.next_output();
+        assert!(s.pair(T0, 1, LE, true));
+        // The IO capability
+        assert_eq!(sent(&mut s)[2..4], [1, 0]);
         s.on_link_down(1, 0x13);
         assert_eq!(s.next_output(), failed(1, Failure::LinkDown(0x13)));
-        assert!(!s.pair(T0, 1, LE));
+        assert!(!s.pair(T0, 1, LE, false));
     }
 
     #[test]

@@ -1642,6 +1642,7 @@
   "ui.adapter.shared_state_blocked": "Pausado",
   "ui.adapter.shared_blocked_hid": "Desative o suporte a teclados e mouses Bluetooth em Ferramentas > Periféricos para compartilhar este adaptador com o Windows.",
   "ui.adapter.shared_on": "Compartilhar periféricos BLE com o Windows",
+  "ui.adapter.shared_all": "Permitir que o Windows detecte todos os periféricos próximos",
   "ui.adapter.shared_hint": "Requer usbip-win2. As alterações se aplicam na próxima transmissão de áudio clássico.",
   "ui.adapter.shared_attached": "Pareie ou conecte os periféricos em Configurações do Windows > Bluetooth e dispositivos.",
   "ui.adapter.shared_connected": "Conectado ao Windows: %s.",

@@ -1642,6 +1642,7 @@
   "ui.adapter.shared_state_blocked": "已暂停",
   "ui.adapter.shared_blocked_hid": "要与 Windows 共享此适配器，请先在“工具 > 外设”中关闭蓝牙键盘和鼠标支持。",
   "ui.adapter.shared_on": "与 Windows 共享低功耗蓝牙外设",
+  "ui.adapter.shared_all": "允许 Windows 发现附近的所有外设",
   "ui.adapter.shared_hint": "需要 usbip-win2。更改在下次启动经典蓝牙音频时生效。",
   "ui.adapter.shared_attached": "请在 Windows 设置 >“蓝牙和其他设备”中配对或连接这些外设。",
   "ui.adapter.shared_connected": "已连接到 Windows：%s。",

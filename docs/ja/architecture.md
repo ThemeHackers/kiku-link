@@ -254,9 +254,9 @@ OS を呼び出すコードは、その機能を受け持つ層に置きます�
 | `crates/stack` | `bt-config` | スタックの起動時に渡す設定（スタック本体は含まない）: `HostConfig`、アダプターの名前、AFH のチャネルポリシー、メディアのフラッシュタイムアウト |
 | `crates/stack` | `bt-api` | スタックの上のコードが使う、スタックに依存しない API。役割ごとの呼び出し（A2DP ストリーム、音量とボタン、音声リンク、LE Audio、ブロードキャスト、補聴器、キーボードとマウス、ペアリング、デバイスの検索、RFCOMM、L2CAP、GATT、SDP）のトレイトと、そのデータ型。生のコーデック情報としての A2DP ストリームエンドポイント。トレイトは `bt-host`（`BtHost`）と `bt-stack-host`（`StackHost`）が実装する |
 | `crates/stack` | `bt-store` | ペアリングのファイル: リンクキー、LE のボンディング情報、Windows から引き継いだ LE のキー、コーディネートセット、GATT キャッシュ、HID ディスクリプター。動作中はスタックが使い、スタックの停止中はコアが変更する |
-| `crates/stack` | `bt-stack-host` | `bt-api` を実装する、BlueCaster 独自のスタックの窓口: 接続ポリシー、リンクキー、イベント、ログの行。キーボードとマウスは未実装（`src/missing`） |
+| `crates/stack` | `bt-stack-host` | `bt-api` を実装する、BlueCaster 独自のスタックの窓口: 接続ポリシー、リンクキー、イベント、ログの行 |
 | `crates/stack` | `bt-stack` | `bt-engine` を専用スレッドで動かし、トランスポート、HCI キャプチャ、タイマー、メディアキューをつなぐ。最初に `bt-chips` のチップローダーを実行する |
-| `crates/stack` | `bt-engine` | BlueCaster 独自のスタックの状態機械。I/O、スレッド、時計は持たない: HCI、ACL リンク、L2CAP、SDP、AVDTP ソースとシンク、AVRCP、RFCOMM、HFP、LE（GATT クライアント、ペアリング、ISO ストリームを含む） |
+| `crates/stack` | `bt-engine` | BlueCaster 独自のスタックの状態機械。I/O、スレッド、時計は持たない: HCI、ACL リンク、L2CAP、SDP、AVDTP ソースとシンク、AVRCP、RFCOMM、HFP、HID ホスト、LE（GATT クライアント、ペアリング、ISO ストリームを含む） |
 | `crates/stack` | `bt-proto` | `bt-engine` のために Bluetooth のパケットを組み立て、解析する: HCI、L2CAP、SDP、AVDTP、AVRCP、RFCOMM、HFP、ATT、SMP、RTP。状態は持たない |
 | `crates/transport` | `bt-hci` | スタックと HCI トランスポートの間の取り決め: パケット、USB のコントロール要求、スタックへ戻る経路。HCI キャプチャ（`.pklg`） |
 | `crates/transport` | `hci-transport` | HCI over USB（"H2"。`nusb` を使用: WinUSB、macOS では IOKit、Linux では usbfs。または BlueCaster 独自の Windows ドライバーを使用）、仮想コントローラー（`tools/emu`）への H4 over TCP、Linux では `bluecaster-hci-open` が開く生のソケット上の HCI。アダプターをシステム自身の Bluetooth スタックと共有する機能もある（`shared`、実験的） |
@@ -268,8 +268,9 @@ OS を呼び出すコードは、その機能を受け持つ層に置きます�
 | `crates/transport` | `driver-info` | USB アダプターとそのドライバーについて Windows が持つ情報を表すデータ: デバイスの ID と状態、ドライバーパッケージの INF、Zadig などのツールが生成したパッケージ、インストール済みのドライバー。`win-sys` が読み取り、`bt-chips` とコアが使う |
 | `crates/platform` | `win-sys` | Rust のライブラリがない Win32 API: MMCSS、既定のオーディオデバイス（IPolicyConfig）、WLAN API（AFH）、電源通知、Run キー、メディアキー、パイプの DACL、昇格、WinUSB ドライバーの割り当て（SetupAPI）、Windows 自身の Bluetooth（その無線、ペアリング済みのデバイス、リンクキー） |
 | `crates/platform` | `mac-sys` | 安全な Rust のライブラリがない macOS の API: オーディオスレッドのスケジューリング、オーディオデバイスの接続方法と音量、既定のデバイス、デバイスの変更通知、共有クロック、スリープと復帰、電源、macOS のバージョン、プロセスの CPU 時間とスレッド。ほかのシステムでは空 |
+| `crates/platform` | `linux-sys` | Linux でオーディオスレッドの優先度を上げる。D-Bus 経由で RealtimeKit を使うか、カーネルを直接呼び出す。ほかのシステムでは空 |
 | `crates/platform` | `os-api` | コアが OS から必要とする機能。役割ごとのトレイト（暗号化ファイル、USB アダプター、Windows 自身の Bluetooth、Wi-Fi、電源、システム情報、プロセス、入力、名前）とデータ型 |
-| `crates/platform` | `os-host` | `os-api` のトレイトを実装する。Windows では `win-sys`、macOS では `mac-sys`、Linux ではカーネルと D-Bus を使う |
+| `crates/platform` | `os-host` | `os-api` のトレイトを実装する。Windows では `win-sys`、macOS では `mac-sys`、Linux では `linux-sys` とカーネル、D-Bus を使う |
 | `crates/platform` | `ipc` | コアとウィンドウで共有するプロトコルの型（serde。TypeScript の型は `ts-rs` で生成）、メッセージのフレーム、Linux と macOS 用の Unix ドメインソケット |
 | `crates/platform` | `service-trust` | BlueCaster サービスの状態を Windows に問い合わせ、パイプが本当にサービスのものかを確認する |
 | `crates/platform` | `session-host` | セッションに結び付いた処理（デバイスの一覧、キャプチャ、再生）を、1 つの窓口 `SessionHost` の裏で動かす。コアのプロセス内か、名前付きパイプでつないだセッションエージェント（`--session-agent`）で動く |
@@ -312,6 +313,26 @@ flowchart TD
 - **メモリの確保もロックもなし**: 配信が始まったあとの音声の経路では、メモリの確保もロックも行いません。
 - **統計**: アトミックなカウンターで、コアが 1 秒に 4 回読み取ります。
 - **BTstack へのアクセス**: BTstack はスレッドセーフではないので、ほかのスレッドはコマンドを送り、bt-runloop スレッドがそれを実行します。
+
+### Linux でのスレッドの優先度 {#thread-priority-on-linux}
+
+上の表は Windows での優先度です。Linux では、各オーディオスレッドが開始時に高い優先度を要求します。`linux-sys` は次の方法を順に試し、最初に成功したものを使います。
+
+1. RealtimeKit によるリアルタイム優先度。RealtimeKit は、ほとんどのデスクトップ環境に含まれるシステムサービスです。SSH 経由ではなく、そのパソコンに直接ログインしているユーザーだけが利用できます。
+2. 直接設定するリアルタイム優先度。root と、上限（`ulimit -r`）で許可されているユーザーが利用できます。
+3. RealtimeKit による nice 値 -11。
+4. 直接設定する同じ nice 値。ユーザーの上限（`ulimit -e`）で許可されている場合に使えます。
+
+どの方法も失敗した場合、スレッドは通常の優先度のままです。同じ結果はログに一度だけ記録されます。
+
+| スレッド | リアルタイム優先度 |
+|:--------|:-------------------|
+| エンコード、Bluetooth スタック、USB 転送、HCI ソケット | 20 |
+| キャプチャ（無音の区間を埋めるだけ）、テストトーン、別の PC から受信した音声 | 15 |
+| PC オーディオリンクのネットワークスレッド | なし（nice 値のみ） |
+
+- **取り込んだ音声**は PipeWire のスレッドに届きます。このスレッドの優先度は PipeWire が設定します。
+- **スレッドの暴走対策**: リアルタイムスレッドが CPU を 150 ms 休みなく使い続けると、`linux-sys` は BlueCaster のすべてのオーディオスレッドを通常の優先度に戻します。音声の再生は続き、システム全体の応答性も保たれます。
 
 ## コアと IPC {#core-and-ipc}
 

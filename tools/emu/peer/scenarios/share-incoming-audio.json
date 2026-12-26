@@ -1,0 +1,24 @@
+{
+  "description": "Share with Windows, beside a stream to a headset: a classic device sends a file to the PC, and its keyboard connects by itself",
+  "peers": ["device", "windows"],
+  "steps": [
+    {"peer": "windows", "do": "serve"},
+    {"peer": "device", "do": "push", "address": "00:A2:D0:00:00:01", "name": "photo.jpg", "size": 200000, "timeout": 120, "save": "sent"},
+    {"peer": "windows", "wait": "file_received", "match": {"name": "photo.jpg", "sha256": "${sent.sha256}"}},
+    {"peer": "windows", "wait": "disconnected", "match": {"transport": "classic"}},
+    {"peer": "device", "do": "start_role", "role": "hid", "save": "device"},
+    {"peer": "windows", "do": "open_classic_hid", "address": "${device.address}", "expect": {"encrypted": true}},
+    {"peer": "device", "wait": "ready"},
+    {"peer": "device", "do": "type", "text": "paired"},
+    {"sleep": 0.5},
+    {"peer": "device", "do": "drop"},
+    {"peer": "windows", "wait": "disconnected", "match": {"transport": "classic"}},
+    {"peer": "device", "do": "connect", "address": "00:A2:D0:00:00:01", "encrypt": true},
+    {"peer": "device", "do": "type", "text": "Hello, classic radio! 123\n"},
+    {"peer": "device", "do": "type", "keys": ["ctrl+shift+a", "f5", "left"]},
+    {"peer": "device", "do": "mouse_move", "dx": 120, "dy": -45, "steps": 10},
+    {"peer": "device", "do": "mouse_button", "button": "left"},
+    {"sleep": 0.5},
+    {"peer": "windows", "do": "broker", "count_only": true, "expect": {"events": {"0x04": {"bluecaster": 0, "windows": 2}}, "unanswered_count": 0}}
+  ]
+}

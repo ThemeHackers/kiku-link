@@ -133,6 +133,17 @@ pub struct SharedPeer {
     pub name: String,
 }
 
+/// The shared radio in force ([`Settings::shared_radio`])
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Sharing {
+    /// "VID:PID"
+    pub adapter: String,
+    /// The LE peripherals Windows may connect to
+    pub peers: Vec<String>,
+    /// It may see and connect to all others too
+    pub all: bool,
+}
+
 /// Both modes: a device's choices ([`Settings::device_modes`])
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default)]
@@ -354,6 +365,8 @@ pub struct Settings {
     pub shared_radio_adapter: String,
     /// The LE peripherals Windows may connect to on the shared adapter
     pub shared_radio_peers: Vec<SharedPeer>,
+    /// It may see and connect to all other LE devices nearby too
+    pub shared_radio_all: bool,
     /// Developer mode: overrides of the codec and media path (in force only
     /// while debug_mode is on)
     pub dev_overrides: codec::dev::DevOverrides,
@@ -715,6 +728,7 @@ impl Default for Settings {
             shared_radio_enabled: false,
             shared_radio_adapter: String::new(),
             shared_radio_peers: Vec::new(),
+            shared_radio_all: false,
             dev_overrides: codec::dev::DevOverrides::default(),
             dev_vendors: Default::default(),
             dev_log: DevLog::default(),
@@ -900,13 +914,18 @@ impl Settings {
         if self.debug_mode { self.dev_debug.process_priority } else { ipc::ProcessPriority::Normal }
     }
 
-    /// The shared radio in force: its adapter and peripherals, only in
-    /// developer mode with sharing on (the list stays while it is off)
-    pub fn shared_radio(&self) -> Option<(String, Vec<String>)> {
-        let peers: Vec<String> = self.shared_radio_peers.iter().map(|p| p.address.clone()).collect();
+    /// The shared radio in force, only in developer mode with sharing on
+    /// (the list stays while it is off). Without a listed peripheral, only
+    /// while Windows may see all devices.
+    pub fn shared_radio(&self) -> Option<Sharing> {
         let on = self.debug_mode && self.dev_features.peripherals && self.shared_radio_enabled;
-        (on && !self.shared_radio_adapter.is_empty() && !peers.is_empty())
-            .then(|| (self.shared_radio_adapter.clone(), peers))
+        let peers: Vec<String> = self.shared_radio_peers.iter().map(|p| p.address.clone()).collect();
+        let all = self.shared_radio_all;
+        (on && !self.shared_radio_adapter.is_empty() && (all || !peers.is_empty())).then(|| Sharing {
+            adapter: self.shared_radio_adapter.clone(),
+            peers,
+            all,
+        })
     }
 
     /// A device's crossfeed in force: developer mode with Features >
@@ -1081,12 +1100,21 @@ mod tests {
         };
         assert_eq!(s.shared_radio(), None);
         s.debug_mode = true;
-        assert_eq!(s.shared_radio(), Some(("8087:0033".into(), vec!["AC:8E:BD:28:83:A3".to_owned()])));
+        let mut sharing =
+            Sharing { adapter: "8087:0033".into(), peers: vec!["AC:8E:BD:28:83:A3".to_owned()], all: false };
+        assert_eq!(s.shared_radio(), Some(sharing.clone()));
         // Off, or with no peripherals: none; the list stays
         s.shared_radio_enabled = false;
         assert_eq!(s.shared_radio(), None);
         s.shared_radio_enabled = true;
         s.shared_radio_peers.clear();
+        assert_eq!(s.shared_radio(), None);
+        // Windows sees all devices: none has to be listed
+        s.shared_radio_all = true;
+        sharing.peers.clear();
+        sharing.all = true;
+        assert_eq!(s.shared_radio(), Some(sharing));
+        s.shared_radio_adapter.clear();
         assert_eq!(s.shared_radio(), None);
     }
 

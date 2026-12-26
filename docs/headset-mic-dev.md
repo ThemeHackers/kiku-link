@@ -611,7 +611,10 @@ On an isochronous path:
   `AT+BCS` (or after 200 ms), because a command overtakes ACL data.
 - If no link comes up for mSBC or LC3-SWB, CVSD is negotiated next.
 
-The Broadcom command that routes SCO over HCI is not sent.
+Broadcom controllers send voice to their PCM pins by default. When voice goes
+over USB, `prepare_broadcom` (`bt-stack-host/src/lib.rs`) therefore sends
+Write SCO PCM Int once per start, right after HCI init. The bytes are in
+`bt-chips/src/broadcom_voice.rs`. This has not been tested on real hardware yet.
 
 Tests: `bt-stack-host/src/tests/voice.rs` runs whole calls, also over
 `UsbTransport` on its in-memory adapter. `tools/emu/usb_voice_test.py` runs

@@ -82,6 +82,7 @@ dependencies = [
  "audio-cables",
  "audio-driver-proto",
  "windows",
+ "windows-core",
 ]
 
 [[package]]

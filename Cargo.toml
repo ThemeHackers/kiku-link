@@ -21,6 +21,7 @@ members = [
     "crates/transport/bt-chips",
     "crates/platform/win-sys",
     "crates/platform/mac-sys",
+    "crates/platform/linux-sys",
     "crates/platform/os-api",
     "crates/platform/os-host",
     "crates/transport/hci-transport",
@@ -83,6 +84,9 @@ members = [
     "tools/sign-update",
     "tools/bt-virtual-controller",
     "tools/bluecaster-emu",
+    "tools/bluecaster-emu-headset",
+    "tools/bluecaster-emu-hearing-aid",
+    "tools/bluecaster-emu-le-headset",
     "tools/bluecaster-emu-host",
     "tools/bluecaster-emu-peer",
     "tools/bluecaster-emu-test",
@@ -147,6 +151,7 @@ spatial-matrix = { path = "crates/processing/spatial-matrix" }
 bluecaster-core = { path = "crates/app/core", default-features = false }
 win-sys = { path = "crates/platform/win-sys" }
 mac-sys = { path = "crates/platform/mac-sys" }
+linux-sys = { path = "crates/platform/linux-sys" }
 os-api = { path = "crates/platform/os-api" }
 os-host = { path = "crates/platform/os-host" }
 hci-open-proto = { path = "crates/transport/hci-open-proto" }
@@ -179,6 +184,7 @@ session-host = { path = "crates/platform/session-host" }
 ui-model = { path = "crates/app/ui-model" }
 ui-host = { path = "crates/app/ui-host" }
 bt-virtual-controller = { path = "tools/bt-virtual-controller" }
+bluecaster-emu-headset = { path = "tools/bluecaster-emu-headset" }
 bluecaster-emu-host = { path = "tools/bluecaster-emu-host" }
 
 cc = "1.2"

@@ -18,6 +18,7 @@ use audio_driver_proto::Format;
 
 use crate::PacketClock;
 use crate::hold::Hold;
+use crate::rights::Protection;
 
 /// How far a recorder stays behind the player, in frames: the two clocks
 /// round to whole frames at different moments, so one can be a frame ahead
@@ -129,8 +130,8 @@ pub struct Player {
     written: u64,
     /// Up to where the audio is in the ring, in bytes
     copied: u64,
-    /// Copy-protected audio: the recorders get silence
-    protected: bool,
+    /// The recorders get silence in place of copy-protected audio
+    protection: Protection,
     /// Windows announced the last packet: what follows is no gap
     ended: bool,
 }
@@ -146,9 +147,17 @@ impl Player {
 
     /// The stream `number` starts to run at `now`. `copied`: where an earlier
     /// run ended ([`Cable::stop`]), 0 for a new stream.
-    pub fn new(number: u32, clock: PacketClock, format: Format, buffer: Buffer, copied: u64, now: u64) -> Self {
+    pub fn new(
+        number: u32,
+        clock: PacketClock,
+        format: Format,
+        buffer: Buffer,
+        protection: Protection,
+        copied: u64,
+        now: u64,
+    ) -> Self {
         let copied = copied.max(clock.position(now));
-        Self { number, clock, format, buffer, written: 0, copied, protected: false, ended: false }
+        Self { number, clock, format, buffer, written: 0, copied, protection, ended: false }
     }
 }
 
@@ -174,6 +183,11 @@ impl Cable {
         self.player.as_ref().map(|p| p.format)
     }
 
+    /// Whether what plays is copy-protected now
+    pub fn protected(&self) -> bool {
+        self.player.as_ref().is_some_and(|p| p.protection.on())
+    }
+
     /// The format of the recorder that started last; None if none runs
     pub fn recording(&self) -> Option<Format> {
         self.recording
@@ -193,12 +207,12 @@ impl Cable {
     }
 
     /// Up to where Windows has written, in bytes, whether that was the last
-    /// packet, and whether the audio is copy-protected
-    pub fn announce(&mut self, number: u32, written: u64, ended: bool, protected: bool) {
+    /// packet, and which audio is copy-protected
+    pub fn announce(&mut self, number: u32, written: u64, ended: bool, protection: Protection) {
         if let Some(player) = self.player.as_mut().filter(|p| p.number == number) {
             player.written = player.written.max(written);
             player.ended = ended;
-            player.protected = protected;
+            player.protection = protection;
             if player.buffer == Buffer::Announced {
                 self.hold.wrote(player.written, ended);
             }
@@ -250,12 +264,12 @@ impl Cable {
         while player.copied < end {
             let at = player.copied;
             let offset = at % packet;
-            let mut bytes = (end - at).min(packet - offset);
+            let (silent, mut bytes) = player.protection.part(at, (end - at).min(packet - offset));
             let there = match player.buffer {
                 Buffer::Announced => player.written.saturating_sub(at),
                 Buffer::Looped { .. } => u64::MAX,
             };
-            if there == 0 || player.protected {
+            if there == 0 || silent {
                 if there == 0 && !player.ended {
                     self.missed += bytes / block;
                 }

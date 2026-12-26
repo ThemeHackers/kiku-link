@@ -1642,6 +1642,7 @@
   "ui.adapter.shared_state_blocked": "En pause",
   "ui.adapter.shared_blocked_hid": "Désactivez la prise en charge du clavier et de la souris Bluetooth dans Outils > Périphériques pour partager cet adaptateur avec Windows.",
   "ui.adapter.shared_on": "Partager des périphériques BLE avec Windows",
+  "ui.adapter.shared_all": "Autoriser Windows à détecter tous les périphériques à proximité",
   "ui.adapter.shared_hint": "Nécessite usbip-win2. Les changements s'appliquent au prochain démarrage de l'audio classique.",
   "ui.adapter.shared_attached": "Associez ou connectez les périphériques dans Paramètres Windows > Bluetooth et appareils.",
   "ui.adapter.shared_connected": "Connecté à Windows : %s.",

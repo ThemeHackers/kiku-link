@@ -379,6 +379,7 @@ BlueCaster 需要 [PipeWire](https://pipewire.org) 和 WirePlumber 会话管理�
 - **不带选项时**，扬声器也会继续播放。即使把扬声器静音，耳机仍会继续播放。
 - 如果在串流期间更改默认输出设备，BlueCaster 会切换到新设备。
 - 在 Linux 上，BlueCaster 目前还不能只捕获单个应用。
+- **如果电脑繁忙时声音断断续续**，请在 BlueCaster 的日志中查找 `normal priority`。如果找到这段文字，请安装 `rtkit` 软件包，然后重启 BlueCaster。
 
 ## macOS（实验性） {#macos}
 

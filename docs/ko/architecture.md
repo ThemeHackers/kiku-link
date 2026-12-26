@@ -254,9 +254,9 @@ flowchart LR
 | `crates/stack` | `bt-config` | 스택 자체는 포함하지 않는, 스택의 시작 구성: `HostConfig`, 어댑터 이름, AFH 채널 정책, 미디어 플러시 시간 제한 |
 | `crates/stack` | `bt-api` | 스택 위의 코드가 사용하는, 스택에 의존하지 않는 API. 역할별 호출(A2DP 스트림, 볼륨과 버튼, 음성 링크, LE Audio, 브로드캐스트, 보청기, 키보드와 마우스, 페어링, 장치 검색, RFCOMM, L2CAP, GATT, SDP)의 트레이트와 그 데이터 타입. 원시 코덱 정보로 된 A2DP 스트림 엔드포인트. `bt-host`(`BtHost`)와 `bt-stack-host`(`StackHost`)가 이 트레이트를 구현함 |
 | `crates/stack` | `bt-store` | 페어링 파일: 링크 키, LE 본드, Windows에서 가져온 LE 키, 조정 세트, GATT 캐시, HID 디스크립터. 스택이 실행 중일 때는 스택이 사용하고, 중지되어 있을 때는 코어가 변경함 |
-| `crates/stack` | `bt-stack-host` | `bt-api`를 구현하는 BlueCaster 자체 스택: 연결 정책, 링크 키, 이벤트, 로그. 키보드와 마우스는 아직 구현되지 않음(`src/missing`) |
+| `crates/stack` | `bt-stack-host` | `bt-api`를 구현하는 BlueCaster 자체 스택: 연결 정책, 링크 키, 이벤트, 로그 |
 | `crates/stack` | `bt-stack` | `bt-engine`을 전용 스레드에서 실행하며 전송 계층, HCI 캡처, 타이머, 미디어 큐를 연결. 그 전에 `bt-chips`의 칩 로더를 먼저 실행 |
-| `crates/stack` | `bt-engine` | BlueCaster 자체 스택의 상태 머신. I/O, 스레드, 시계 없이 동작: HCI, ACL 링크, L2CAP, SDP, AVDTP 소스와 싱크, AVRCP, RFCOMM, HFP, 그리고 GATT 클라이언트, 페어링, ISO 스트림을 포함한 LE |
+| `crates/stack` | `bt-engine` | BlueCaster 자체 스택의 상태 머신. I/O, 스레드, 시계 없이 동작: HCI, ACL 링크, L2CAP, SDP, AVDTP 소스와 싱크, AVRCP, RFCOMM, HFP, HID 호스트, 그리고 GATT 클라이언트, 페어링, ISO 스트림을 포함한 LE |
 | `crates/stack` | `bt-proto` | `bt-engine`이 쓰는 Bluetooth 패킷의 인코딩과 해석: HCI, L2CAP, SDP, AVDTP, AVRCP, RFCOMM, HFP, ATT, SMP, RTP. 상태를 갖지 않음 |
 | `crates/transport` | `bt-hci` | 스택과 HCI 전송 계층 사이의 약속: 패킷, USB 제어 요청, 스택으로 돌아가는 경로, HCI 캡처(`.pklg`) |
 | `crates/transport` | `hci-transport` | USB를 통한 HCI("H2"): `nusb`(WinUSB, macOS의 IOKit, Linux의 usbfs) 또는 BlueCaster 자체 Windows 드라이버 사용. 가상 컨트롤러(`tools/emu`)로의 TCP를 통한 H4. Linux에서는 `bluecaster-hci-open`이 여는 원시 소켓을 통한 HCI. 시스템 자체 Bluetooth 스택과 어댑터를 공유하는 기능도 포함(`shared`, 실험적) |
@@ -268,8 +268,9 @@ flowchart LR
 | `crates/transport` | `driver-info` | USB 어댑터와 드라이버에 대해 Windows가 가진 정보를 담은 데이터: 장치의 ID와 상태, 드라이버 패키지의 INF, Zadig 같은 도구가 생성한 패키지, 설치된 드라이버. `win-sys`가 읽고 `bt-chips`와 코어가 사용 |
 | `crates/platform` | `win-sys` | Rust 라이브러리가 없는 Win32 API: MMCSS, 기본 오디오 장치(IPolicyConfig), WLAN API(AFH), 전원 알림, Run 키, 미디어 키, 파이프의 DACL, 권한 상승, WinUSB 드라이버 할당(SetupAPI), 그리고 Windows 자체 Bluetooth(무선 장치, 페어링된 장치, 링크 키) |
 | `crates/platform` | `mac-sys` | 안전한 Rust 라이브러리가 없는 macOS API: 오디오 스레드의 스케줄링, 오디오 장치의 연결 방식과 볼륨, 기본 장치, 장치 변경 알림, 공유 클록, 잠자기와 깨우기, 전원 공급원, macOS 버전, 프로세스의 CPU 시간과 스레드. 다른 시스템에서는 비어 있음 |
+| `crates/platform` | `linux-sys` | Linux에서 오디오 스레드의 우선순위를 높임. D-Bus를 통해 RealtimeKit을 사용하거나 커널을 직접 호출. 다른 시스템에서는 비어 있음 |
 | `crates/platform` | `os-api` | 코어가 운영 체제에서 필요로 하는 기능: 역할별 트레이트(암호화된 파일, USB 어댑터, Windows 자체 Bluetooth, Wi-Fi, 전원, 시스템 정보, 프로세스, 입력, 이름)와 그 데이터 타입 |
-| `crates/platform` | `os-host` | `os-api`의 트레이트를 구현: Windows에서는 `win-sys`, macOS에서는 `mac-sys`, Linux에서는 커널과 D-Bus 사용 |
+| `crates/platform` | `os-host` | `os-api`의 트레이트를 구현: Windows에서는 `win-sys`, macOS에서는 `mac-sys`, Linux에서는 `linux-sys`, 커널, D-Bus 사용 |
 | `crates/platform` | `ipc` | 코어와 창이 공유하는 프로토콜 타입(serde, `ts-rs`로 TypeScript 타입 생성), 메시지 프레이밍, Linux와 macOS용 Unix 도메인 소켓 |
 | `crates/platform` | `service-trust` | BlueCaster 서비스의 상태를 Windows에 조회하고, 파이프가 실제로 서비스의 것인지 확인 |
 | `crates/platform` | `session-host` | 세션에 묶인 작업(장치 목록, 캡처, 재생)을 하나의 파사드 `SessionHost` 뒤에서 실행. 코어 프로세스 안에서 실행하거나, named pipe를 통해 세션 에이전트(`--session-agent`)에서 실행 |
@@ -312,6 +313,26 @@ flowchart TD
 - **할당 없음, 잠금 없음**: 스트림이 시작된 뒤에는 오디오 경로에서 메모리 할당도, 잠금도 일어나지 않습니다.
 - **통계**: 원자적 카운터이며, 코어가 1초에 네 번 읽습니다.
 - **BTstack 접근**: BTstack은 스레드 안전하지 않습니다. 그래서 다른 스레드는 명령을 보내기만 하고, 명령은 bt-runloop 스레드에서 실행됩니다.
+
+### Linux의 스레드 우선순위 {#thread-priority-on-linux}
+
+위 표는 Windows의 우선순위입니다. Linux에서는 각 오디오 스레드가 시작할 때 더 높은 우선순위를 요청합니다. `linux-sys`는 다음 방법을 순서대로 시도하고, 가장 먼저 성공한 방법을 사용합니다.
+
+1. RealtimeKit을 통한 실시간 우선순위. RealtimeKit은 대부분의 데스크톱에 포함된 시스템 서비스입니다. SSH가 아니라 컴퓨터에 직접 로그인한 사용자만 이용할 수 있습니다.
+2. 직접 설정하는 실시간 우선순위. root와, 한도(`ulimit -r`)가 허용하는 사용자가 이용할 수 있습니다.
+3. RealtimeKit을 통한 nice 값 -11.
+4. 직접 설정하는 같은 nice 값. 사용자의 한도(`ulimit -e`)가 허용해야 합니다.
+
+모든 방법이 실패하면 스레드는 보통 우선순위를 유지합니다. 로그에는 각 결과가 한 번만 표시됩니다.
+
+| 스레드 | 실시간 우선순위 |
+|:--------|:-------------------|
+| 인코딩, Bluetooth 스택, USB 전송, HCI 소켓 | 20 |
+| 캡처(소리가 없는 구간만 채움), 테스트 톤, 다른 PC에서 받은 소리 | 15 |
+| PC 오디오 연결의 네트워크 스레드 | 없음, nice 값만 사용 |
+
+- **캡처한 소리**는 PipeWire의 스레드로 들어옵니다. 이 스레드의 우선순위는 PipeWire가 설정합니다.
+- **폭주하는 스레드**: 실시간 스레드가 150 ms 동안 쉬지 않고 CPU를 사용하면 `linux-sys`가 BlueCaster의 모든 오디오 스레드를 보통 우선순위로 되돌립니다. 소리는 계속 재생되고, 시스템의 나머지 부분도 원활하게 반응합니다.
 
 ## 코어와 IPC {#core-and-ipc}
 

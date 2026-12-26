@@ -20,6 +20,8 @@ nav_order: 2
 
 Lancez **BlueCaster** depuis le menu Démarrer, ou exécutez `bluecaster.exe`.
 
+Sur un Mac, certaines choses fonctionnent différemment. Voir [macOS](#macos).
+
 Le mode développeur ajoute d'autres écrans (voir [Options avancées et mode développeur](advanced)).
 
 {: .note }
@@ -375,6 +377,24 @@ L'**Assistant de configuration** s'ouvre au premier démarrage, jusqu'à ce que 
 ## Démarrer avec Windows {#autostart}
 
 Avec **Paramètres > Général > Démarrer avec Windows** activé, BlueCaster démarre à l'ouverture de votre session et ouvre la fenêtre principale. Si **Démarrer dans la zone de notification** est aussi activé, seule l'icône de la zone de notification apparaît. Ces deux options sont désactivées jusqu'à ce que la [première configuration](setup#first-run) les active.
+
+## macOS (expérimental) {#macos}
+
+BlueCaster pour macOS n'a pas encore été testé avec de vrais adaptateurs Bluetooth ni de vrais casques. Pour commencer, consultez [Installation](setup#macos).
+
+Le reste de cette page décrit BlueCaster sous Windows. Sur un Mac, voici ce qui change :
+
+- **Barre des menus :** BlueCaster a une icône dans la barre des menus au lieu de l'icône de zone de notification et du volet. Le menu affiche l'état de la connexion, **Ouvrir BlueCaster** et **Quitter BlueCaster**.
+- **Fermeture de la fenêtre :** Le son continue et BlueCaster reste dans le Dock. Cliquez sur l'icône du Dock pour rouvrir la fenêtre. Pour arrêter BlueCaster, choisissez **Quitter BlueCaster** ou appuyez sur Cmd+Q.
+- **Réglages :** Vous pouvez aussi choisir **BlueCaster > Réglages…** dans la barre des menus ou appuyer sur Cmd+, (virgule).
+- **Source de sortie :** Choisissez **Sortie par défaut du système**, une sortie audio ou un périphérique virtuel. BlueCaster ne peut pas envoyer le son d'une seule application, ni celui d'un périphérique de sortie qui possède aussi un micro, comme un micro-casque USB.
+- **Volume :** **Synchro du volume Windows** s'appelle **Synchro du volume système**.
+- **Micro du casque :** **Auto** n'active pas encore le micro des casques Bluetooth classiques.
+- **Canaux Wi-Fi :** **Auto** ne peut pas encore détecter le canal Wi-Fi de votre Mac. Pour éviter un canal, choisissez **Manuel** et saisissez le canal.
+- **Mises à jour :** BlueCaster ne peut pas se mettre à jour lui-même sous macOS. Remplacez l'application par la nouvelle version.
+- **Dossier des paramètres :** BlueCaster conserve ses paramètres dans `~/Library/Application Support/BlueCaster`.
+- **Pilotes :** macOS n'a besoin d'aucun pilote. BlueCaster n'affiche donc pas les boutons de pilote et ne peut pas importer les associations de Windows.
+- **Pas encore disponible :** Le démarrage automatique à l'ouverture de session, les raccourcis clavier, les notifications, ainsi que les boutons lecture/pause et de changement de piste du casque.
 
 ## Dossier des paramètres {#settings-folder}
 
