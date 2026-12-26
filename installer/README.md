@@ -67,7 +67,7 @@ Publish it through `pwsh ./release.ps1` from `main` (signed, Defender, VirusTota
 | Beta channel only (`channels/beta.json`) | No: the beta channel skips alphas |
 
 The Cloudflare R2 Worker (`cloudflare/publish-release/src/logic.js`; mirrored by legacy
-`supabase/functions/publish-release/logic.ts`) routes each version to its matching channel
+`cloudflare/publish-release/src/logic.js`) routes each version to its matching channel
 pointers (`alpha` only for alphas, `beta` + `alpha` for other pre-releases, all three for stable
 releases), rebuilds `channels/releases.json`, and prunes older unpinned version folders according
 to `-KeepVersions` (default `5`).
@@ -301,11 +301,12 @@ keyboard and a USB mouse. The detailed steps are in [docs/hid-host-dev.md](../do
     symbols `.7z` is kept locally or on the GitHub release instead).
   - `kikulink-icon/kikulink-icon.png` and `kikulink-icon/apple-touch-icon.png` — website/dashboard
     icons.
-- **Transition note (as of 2026-12-25):** Keep `v0.4.0/`, `v0.5.0-beta.3/`, `channels/*.json`,
-  and `content/news.json` on the legacy Supabase Storage bucket (`nkmtfozqyohlzzrqjzwt`) until
-  existing `v0.4.0` clients (which enforce `same_origin` against the Supabase URL) update to an
-  R2-pointed stable release. `kikulink-icon/`, `nonces/`, and releases older than `v0.4.0` have
-  already been removed from Supabase Storage.
+- **Transition note (as of 2026-12-26):** Cloudflare R2 is primary (`v0.5.0-beta.4` live on
+  `beta`/`alpha`, `v0.4.0` on `stable`). Keep `v0.4.0/`, `v0.5.0-beta.3/`, `channels/*.json`,
+  and `content/news.json` on the legacy Supabase Storage backup bucket (`nkmtfozqyohlzzrqjzwt`)
+  until an R2-pointed **stable** release ships and existing `v0.4.0` clients (which enforce
+  `same_origin` against the Supabase URL) migrate off `v0.4.0`. `kikulink-icon/`, `nonces/`, and
+  releases older than `v0.4.0` have already been removed from Supabase Storage.
 - The resident core checks the active channel JSON once a day (`crates/app/core/src/update.rs`), with
   automatic fallback (`alpha` → `beta` → `stable`) if a pre-release channel file does not exist yet.
   It reports the manifest URL `<base>/<tag>/latest.json`.

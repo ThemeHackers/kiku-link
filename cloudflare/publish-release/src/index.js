@@ -204,21 +204,12 @@ async function handleAdminInfraProbe(req, env) {
     { group: "kikulinkReleases", key: "channels/beta.json", label: "Beta Channel" },
     { group: "kikulinkReleases", key: "channels/releases.json", label: "Release Index" },
     { group: "kikulinkReleases", key: "content/news.json", label: "Site News JSON" },
-    { group: "kikuMedia", key: "douyin-update/manifest.json", label: "Douyin Manifest" },
-    { group: "kikuMedia", key: "xiaoju-update/updates.json", label: "XiaoJu Updates" },
   ];
 
   const results = await Promise.all(checks.map(async (item) => {
     const origins = INFRA_CANONICAL[item.group];
-    // Read same-account R2 / Worker resources via bindings rather than public
-    // *.workers.dev URLs (same-account workers.dev subrequests return 404).
-    const r2Probe = item.group === "kikulinkReleases"
-      ? probeR2BucketTarget(env.RELEASES_BUCKET, item.key)
-      : env.KIKU_MEDIA
-        ? probeJsonTarget(`https://kiku-media.internal/${item.key}`, (u, init) => env.KIKU_MEDIA.fetch(u, init))
-        : probeJsonTarget(`${origins.r2}/${item.key}`);
     const [r2, supabase] = await Promise.all([
-      r2Probe,
+      probeR2BucketTarget(env.RELEASES_BUCKET, item.key),
       probeJsonTarget(`${origins.supabase}/${item.key}`),
     ]);
     const parity = r2.ok && supabase.ok && (
@@ -229,7 +220,7 @@ async function handleAdminInfraProbe(req, env) {
       group: item.group,
       key: item.key,
       label: item.label,
-      backup_policy: item.group === "kikuMedia" ? "r2_only" : "mirrored",
+      backup_policy: "mirrored",
       r2,
       supabase,
       parity: Boolean(parity),

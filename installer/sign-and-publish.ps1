@@ -2,7 +2,7 @@
 <#
 .SYNOPSIS
 Keeps the updater key under %USERPROFILE%\.kikulink (DPAPI) and builds a
-signed release, then publishes it to Supabase, in one run.
+signed release, then publishes it to Cloudflare R2 (primary), in one run.
 
 .DESCRIPTION
 One-time set-up. Put the two files here (the same names installer/README.md
@@ -269,8 +269,8 @@ Write-Host "`n==> Publish release" -ForegroundColor Cyan
 & (Join-Path $PSScriptRoot 'publish-r2.ps1') -DistDir $OutDir
 
 # Read the result back from the public bucket: what users' update check sees.
-# The channels follow the version, as channelsForVersion() in the Edge Function
-# (supabase/functions/publish-release/logic.ts) selects them: an alpha
+# The channels follow the version, as channelsForVersion() in the R2 Worker
+# (cloudflare/publish-release/src/logic.js) selects them: an alpha
 # pre-release updates alpha only, any other pre-release beta and alpha, and a
 # stable version all three
 $manifestUrl = "$PublicBase/$tag/latest.json"

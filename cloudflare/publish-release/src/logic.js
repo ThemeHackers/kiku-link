@@ -17,10 +17,6 @@ export const INFRA_CANONICAL = {
     r2: "https://kikulink-releases.themehackers.workers.dev",
     supabase: "https://nkmtfozqyohlzzrqjzwt.supabase.co/storage/v1/object/public/kikulink-releases",
   },
-  kikuMedia: {
-    r2: "https://kiku-media.themehackers.workers.dev",
-    supabase: "https://emkfjbhdfcnekkqadisc.storage.supabase.co/storage/v1/object/public/kiku-media",
-  },
   kikulinkDb: {
     supabase: "https://nkmtfozqyohlzzrqjzwt.supabase.co",
   },
@@ -37,12 +33,6 @@ export function createDefaultInfraState() {
       primaryUrl: INFRA_CANONICAL.kikulinkReleases.r2,
       backupUrl: INFRA_CANONICAL.kikulinkReleases.supabase,
       activeBaseUrl: INFRA_CANONICAL.kikulinkReleases.r2,
-    },
-    kikuMedia: {
-      mode: "r2",
-      primaryUrl: INFRA_CANONICAL.kikuMedia.r2,
-      backupUrl: INFRA_CANONICAL.kikuMedia.supabase,
-      activeBaseUrl: INFRA_CANONICAL.kikuMedia.r2,
     },
     kikulinkDb: {
       mode: "supabase",
@@ -91,7 +81,6 @@ export function normalizeInfraState(raw) {
   const base = createDefaultInfraState();
   if (!isPlainRecord(raw)) return base;
   const relMode = raw.kikulinkReleases?.mode === "supabase" ? "supabase" : "r2";
-  const mediaMode = raw.kikuMedia?.mode === "supabase" ? "supabase" : "r2";
   const standbyCheck = validateHttpsOriginUrl(raw.kikulinkDb?.standbyUrl || "", { allowEmpty: true });
   const standbyUrl = standbyCheck.ok ? standbyCheck.value : "";
   const dbMode = raw.kikulinkDb?.mode === "custom" && standbyUrl ? "custom" : "supabase";
@@ -105,12 +94,6 @@ export function normalizeInfraState(raw) {
       primaryUrl: INFRA_CANONICAL.kikulinkReleases.r2,
       backupUrl: INFRA_CANONICAL.kikulinkReleases.supabase,
       activeBaseUrl: INFRA_CANONICAL.kikulinkReleases[relMode],
-    },
-    kikuMedia: {
-      mode: mediaMode,
-      primaryUrl: INFRA_CANONICAL.kikuMedia.r2,
-      backupUrl: INFRA_CANONICAL.kikuMedia.supabase,
-      activeBaseUrl: INFRA_CANONICAL.kikuMedia[mediaMode],
     },
     kikulinkDb: {
       mode: dbMode,
@@ -129,11 +112,6 @@ export function validateInfraUpdatePayload(payload, currentRaw, actor = "admin",
   const relMode = payload.kikulinkReleases?.mode ?? current.kikulinkReleases.mode;
   if (relMode !== "r2" && relMode !== "supabase") {
     return { ok: false, error: "kikulinkReleases.mode must be 'r2' or 'supabase'" };
-  }
-
-  const mediaMode = payload.kikuMedia?.mode ?? current.kikuMedia.mode;
-  if (mediaMode !== "r2" && mediaMode !== "supabase") {
-    return { ok: false, error: "kikuMedia.mode must be 'r2' or 'supabase'" };
   }
 
   const dbMode = payload.kikulinkDb?.mode ?? current.kikulinkDb.mode;
@@ -155,9 +133,6 @@ export function validateInfraUpdatePayload(payload, currentRaw, actor = "admin",
   const changes = [];
   if (relMode !== current.kikulinkReleases.mode) {
     changes.push(`kikulinkReleases: ${current.kikulinkReleases.mode} -> ${relMode}`);
-  }
-  if (mediaMode !== current.kikuMedia.mode) {
-    changes.push(`kikuMedia: ${current.kikuMedia.mode} -> ${mediaMode}`);
   }
   if (dbMode !== current.kikulinkDb.mode) {
     changes.push(`kikulinkDb: ${current.kikulinkDb.mode} -> ${dbMode}`);
@@ -188,12 +163,6 @@ export function validateInfraUpdatePayload(payload, currentRaw, actor = "admin",
         backupUrl: INFRA_CANONICAL.kikulinkReleases.supabase,
         activeBaseUrl: INFRA_CANONICAL.kikulinkReleases[relMode],
       },
-      kikuMedia: {
-        mode: mediaMode,
-        primaryUrl: INFRA_CANONICAL.kikuMedia.r2,
-        backupUrl: INFRA_CANONICAL.kikuMedia.supabase,
-        activeBaseUrl: INFRA_CANONICAL.kikuMedia[mediaMode],
-      },
       kikulinkDb: {
         mode: dbMode,
         primaryUrl: INFRA_CANONICAL.kikulinkDb.supabase,
@@ -212,7 +181,6 @@ export function toPublicInfraSnapshot(raw) {
     revision: s.revision,
     updated_at: s.updated_at,
     kikulinkReleases: s.kikulinkReleases,
-    kikuMedia: s.kikuMedia,
     kikulinkDb: s.kikulinkDb,
   };
 }

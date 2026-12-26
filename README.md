@@ -52,7 +52,7 @@ If you'd rather keep things simple, commercial software with a signed driver wor
 
 ## Setup
 
-1. **Install**: run `KikuLink-<version>-win64-setup.exe` (`-arm64-setup.exe` on ARM64; no administrator rights needed), or extract the portable zip and run `kikulink.exe`. A new installation goes to `%LOCALAPPDATA%\KikuLink`. Installing over v1 or A2DP Windows Bridge 2.0.x replaces the old version and keeps its settings, pairings and firmware. Installing over BlueCaster 3.0.x updates it in place and keeps its program folder (`%LOCALAPPDATA%\BlueCaster`); BlueCaster 3.0.x settings are not imported. See [Upgrading](https://github.com/ThemeHackers/kiku-link/blob/main/docs/upgrading.md#from-3x).
+1. **Install**: run `KikuLink-<version>-win64-setup.exe` (`-arm64-setup.exe` on ARM64; no administrator rights needed), or extract the portable archive (`.7z` on 0.5.0+, `.zip` on 0.4.0) and run `kikulink.exe`. A new installation goes to `%LOCALAPPDATA%\KikuLink`. Installing over v1 or A2DP Windows Bridge 2.0.x replaces the old version and keeps its settings, pairings and firmware. Installing over BlueCaster 3.0.x updates it in place and keeps its program folder (`%LOCALAPPDATA%\BlueCaster`); BlueCaster 3.0.x settings are not imported. See [Upgrading](https://github.com/ThemeHackers/kiku-link/blob/main/docs/upgrading.md#from-3x).
 2. **Plug in the adapter.**
 3. **Follow the first-run setup**: choose the adapter and press **Set up this adapter**. KikuLink assigns WinUSB to the adapter (Windows asks for administrator permission) and downloads any firmware a Realtek adapter needs. Then press **Connect** next to your headphones.
 4. After that, connect from **Home** or the tray icon.
@@ -85,7 +85,7 @@ Requirements: **Rust** (via rustup), **Visual Studio 2022+** with the C++ deskto
 git clone --recursive https://github.com/ThemeHackers/kiku-link.git
 cd KikuLink
 pwsh ./build.ps1                      # kikulink.exe, kikulink-core.exe, kikulink-driver.exe, kikulink-island.exe in target/release/
-pwsh ./build.ps1 -Release -Arch x64   # installer and portable zip (-Arch arm64 for ARM64)
+pwsh ./build.ps1 -Release -Arch x64   # installer and portable .7z (-Arch arm64 for ARM64)
 ```
 
 Double-clicking `build.bat` runs the first command. The other switches (debug build, tests, emulator test) are listed at the top of [build.ps1](build.ps1). See [Building](https://github.com/ThemeHackers/kiku-link/blob/main/docs/building.md) for step-by-step instructions and [Architecture](https://github.com/ThemeHackers/kiku-link/blob/main/docs/architecture.md) for how the programs fit together.

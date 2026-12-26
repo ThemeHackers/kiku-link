@@ -82,16 +82,16 @@ The publish script requests short-lived signed upload tickets from `cloudflare/p
 
 `installer/build-release.ps1`, `installer/publish-r2.ps1`, and legacy `installer/publish-supabase.ps1` remain available for focused/manual operations. Prefer `release.ps1` for the normal complete release so build, publish, and verification stay coordinated.
 
-## Current Infrastructure & Transition State (2026-12-25)
+## Current Infrastructure & Transition State (2026-12-26)
 
-- **KikuLink (`nkmtfozqyohlzzrqjzwt` — IN TRANSITION):**
-  - Primary releases, channels, news JSON, and web icons (`kikulink-icon/kikulink-icon.png`, `apple-touch-icon.png`) live on **Cloudflare R2** bucket `kikulink-releases` via `https://kikulink-releases.themehackers.workers.dev`.
-  - Worker `kikulink-releases` binds `RELEASES_BUCKET` (`kikulink-releases`) and read-only Service Binding `KIKU_MEDIA` (`kiku-media`). `GET /admin/infra/probe` reads both via bindings — never `fetch()` same-account `*.workers.dev` URLs from inside a Worker (returns `404`).
-  - **Do NOT delete** `v0.4.0/`, `v0.5.0-beta.3/`, `channels/*.json`, or `content/news.json` on Supabase Storage (`nkmtfozqyohlzzrqjzwt`) until a stable R2-pointed release ships and existing `v0.4.0` clients (which enforce `same_origin` against the Supabase URL) migrate off `v0.4.0`. Already deleted from Supabase Storage: `kikulink-icon/*`, `nonces/*`, and releases older than `v0.4.0`.
+- **KikuLink (`nkmtfozqyohlzzrqjzwt` — R2 PRIMARY / SUPABASE BACKUP):**
+  - Primary releases, channels, news JSON (`content/news.json`), and web icons (`kikulink-icon/kikulink-icon.png`, `apple-touch-icon.png`) live on **Cloudflare R2** bucket `kikulink-releases` via `https://kikulink-releases.themehackers.workers.dev`. `v0.5.0-beta.4` (x64 + ARM64) is live on R2 (`beta` & `alpha` channels); `stable` remains on `v0.4.0`.
+  - Worker `kikulink-releases` binds only `RELEASES_BUCKET` (`kikulink-releases`) and manages KikuLink infrastructure (`kikulinkReleases`, `kikulinkDb`) exclusively — decoupled from `kiku-media`.
+  - **Do NOT delete** `v0.4.0/`, `v0.5.0-beta.3/`, `channels/*.json`, or `content/news.json` on legacy Supabase Storage (`nkmtfozqyohlzzrqjzwt`) until a **stable** R2-pointed release ships and existing `v0.4.0` clients (which enforce `same_origin` against the Supabase URL) migrate off `v0.4.0`. Already deleted from Supabase Storage: `kikulink-icon/*`, `nonces/*`, and releases older than `v0.4.0`.
   - Keep **Auth / Database / Edge Function** (`dashboard_admins`, `compat_matrix_summary`, `submit-compat`) on Supabase `nkmtfozqyohlzzrqjzwt`.
-  - Website (`dashsecurity.kpltgroup.com` / repo `themehackers.github.io`, remote `dashsecurity.kpltgroup.com.git`) already serves icons and `v0.4.0` / `v0.5.0-beta.3` links from R2 (`0` Supabase Storage refs) and labels retired `kiku-media` backup rows as `R2-only`.
-- **`jujingyi_kikuuu` (`emkfjbhdfcnekkqadisc` — MEDIA MIGRATION COMPLETE):**
-  - Live site (`jujingyi-kikuuu.vercel.app`) serves all media from `https://kiku-media.themehackers.workers.dev`; Supabase Storage `kiku-media/` is already emptied (`R2-only`). Supabase DB schema stays as backup only. Do not re-upload media to Supabase unless explicitly asked.
+  - Website (`dashsecurity.kpltgroup.com` / repo `themehackers.github.io`, remote `dashsecurity.kpltgroup.com.git`) serves icons, `news.json`, and release links (`v0.4.0`, `v0.5.0-beta.3`, `v0.5.0-beta.4`) from R2 (`0` Supabase Storage refs); `/kikulink/dashboard` manages KikuLink storage/DB only.
+- **`jujingyi_kikuuu` (`emkfjbhdfcnekkqadisc` — SEPARATED & MEDIA MIGRATION COMPLETE):**
+  - Live site (`jujingyi-kikuuu.vercel.app`) serves all media from **Cloudflare R2** via its own Worker `https://kiku-media.themehackers.workers.dev` and manages its own Media CDN & DB Backup console at standalone `/admin` (`/api/infra`, `/infra/active.json`). Supabase Storage `kiku-media/` is already emptied (`R2-only`); Supabase DB schema stays as backup only. Do not re-upload media to Supabase unless explicitly asked.
 
 ## Technologies Used
 
