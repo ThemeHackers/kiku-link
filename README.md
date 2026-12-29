@@ -1,103 +1,228 @@
-# KikuLink (community-modified fork)
+<div align="center">
 
-> **KikuLink is a community-modified fork of BlueCaster by Seiya Funaoka
-> ([original project](https://github.com/SeiyaFunaokaJP/BlueCaster)).** It is maintained at
-> [ThemeHackers/kiku-link](https://github.com/ThemeHackers/kiku-link), which is where downloads,
-> updates and issues for this build belong. References to old issues and pull requests in the
-> documentation point to the original repository.
+<img src="docs/images/hero-banner.svg" alt="KikuLink — Hi-Fi Bluetooth audio transmitter for Windows" width="100%" />
 
-**Hi-Fi Bluetooth audio for Windows.** KikuLink turns your Bluetooth adapter into a Hi-Fi audio transmitter. It streams Hi-Fi codecs like **LDAC@96 kHz**, **LHDC V5@192 kHz** and **aptX Adaptive** to your headphones and earbuds. Windows doesn't support any of these codecs on its own.
+<p>
+  <a href="https://dashsecurity.kpltgroup.com/kikulink"><img src="https://img.shields.io/badge/version-0.5.0--beta.4-22d3ee?style=flat-square&amp;labelColor=0f172a" alt="Version 0.5.0-beta.4" /></a>
+  <img src="https://img.shields.io/badge/platform-Windows%2010%2F11%20(x64%20%7C%20ARM64)-38bdf8?style=flat-square&amp;labelColor=0f172a" alt="Windows 10/11 x64 and ARM64" />
+  <img src="https://img.shields.io/badge/experimental-macOS%2014.6%2B%20%7C%20Linux%20CLI-a78bfa?style=flat-square&amp;labelColor=0f172a" alt="Experimental macOS and Linux" />
+  <img src="https://img.shields.io/badge/rust-1.100.1-f97316?style=flat-square&amp;labelColor=0f172a" alt="Rust 1.100.1" />
+  <img src="https://img.shields.io/badge/languages-13-818cf8?style=flat-square&amp;labelColor=0f172a" alt="13 Languages" />
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0%20%7C%20MIT-10b981?style=flat-square&amp;labelColor=0f172a" alt="Apache-2.0 or MIT" /></a>
+</p>
 
-- **Works with the Bluetooth you already have.** The built-in Intel, Realtek or MediaTek Bluetooth on many laptops works, and so does an inexpensive USB dongle. KikuLink takes over the adapter, and one click gives it back to Windows.
-- **A headset mic that stays out of the way.** The mic turns on only while an app is recording, so your music plays at full quality the rest of the time. Noise suppression and gain control are built in.
-- **No extra tools needed.** KikuLink sets up the adapter right in the app, without Zadig ([how it works](https://github.com/ThemeHackers/kiku-link/blob/main/docs/architecture.md)).
+<p>
+  <a href="https://dashsecurity.kpltgroup.com/kikulink"><strong>Download</strong></a> ·
+  <a href="docs/index.md"><strong>Documentation</strong></a> ·
+  <a href="docs/hardware.md"><strong>Verified Hardware</strong></a> ·
+  <a href="CHANGELOG.md"><strong>Changelog</strong></a> ·
+  <a href="#building-from-source"><strong>Build</strong></a> ·
+  <a href="CONTRIBUTING.md"><strong>Contributing</strong></a>
+</p>
 
-![KikuLink's Codecs screen, streaming LDAC 990 kbps / 96 kHz to Sony WH-1000XM4, with its card above Windows Quick Settings](docs/images/app_sample.png)
+</div>
 
-**[Download](https://dashsecurity.kpltgroup.com/kikulink)** (installer `-setup.exe` or `-portable.7z`) | **[Documentation](https://github.com/ThemeHackers/kiku-link/tree/main/docs)**
+> [!NOTE]
+> **KikuLink is a community-modified fork of BlueCaster by Seiya Funaoka ([original project](https://github.com/SeiyaFunaokaJP/BlueCaster)).** It is maintained at [ThemeHackers/kiku-link](https://github.com/ThemeHackers/kiku-link), which is where downloads, updates, and issues for this build belong. References to old issues and pull requests in the documentation point to the original repository.
+
+**Hi-Fi Bluetooth audio for Windows.** KikuLink turns your Bluetooth adapter into a user-mode Hi-Fi audio transmitter, streaming codecs like **LHDC V5 @ 192 kHz**, **LDAC @ 96 kHz**, **aptX Adaptive**, **SSC**, and **LE Audio (LC3)** that Windows does not support natively.
+
+| | |
+| :--- | :--- |
+| **Hi-Fi codecs Windows lacks** | Full support for LHDC V5, LDAC, aptX Adaptive, aptX HD, aptX Low Latency, Opus, SBC XQ, SSC, and experimental LE Audio LC3 / LC3 LL. |
+| **Works with your existing Bluetooth** | Use the built-in Intel, Realtek, or MediaTek USB Bluetooth on many laptops, or an inexpensive USB dongle — one click returns it to Windows. |
+| **No Zadig or EV driver signing** | Sets up WinUSB directly inside the app and runs BTstack in user mode ([how it works](docs/architecture.md)). |
+| **Smart headset mic** | Turns on only while an app is recording in **Auto** mode so music stays at full quality, with built-in noise suppression, gate, compressor, and auto-ducking. |
+
+<div align="center">
+  <img src="docs/images/app_sample.png" alt="KikuLink's Codecs screen streaming LDAC 990 kbps / 96 kHz to Sony WH-1000XM4, with its tray flyout above Windows Quick Settings" width="92%" />
+  <br />
+  <sub><em>Codecs screen streaming LDAC 990 kbps / 96 kHz to Sony WH-1000XM4 with the flyout card above Windows Quick Settings (screenshot from an earlier UI build).</em></sub>
+</div>
+
+<br />
+
+<img src="docs/images/wave-divider.svg" alt="" width="100%" />
 
 ## Codecs
 
-| Codec | Bitrate | Sample rate | Bit depth |
-|-------|---------|-------------|-----------|
-| LHDC V5 | 400–1000 kbps, ABR 160–400 | 44.1–192 kHz | 16/24 bit |
-| LDAC | 330/660/990 kbps | 44.1–96 kHz | 16/24/32 bit |
-| aptX Adaptive | 265/427 kbps (96 kHz: 646) | 48/96 kHz | 24 bit |
-| Opus (Android) | 256 kbps | 48 kHz | 16 bit |
-| aptX HD | 529/576 kbps | 44.1/48 kHz | 24 bit |
-| aptX | 352/384 kbps | 44.1/48 kHz | 16 bit |
-| aptX Low Latency | 352/384 kbps | 44.1/48 kHz | 16 bit |
-| AAC | up to 256 kbps | 44.1/48 kHz | 16 bit |
-| SBC XQ | up to 552 kbps | 44.1/48 kHz | 16 bit |
-| SBC | up to ~345 kbps | 44.1/48 kHz | 16 bit |
-| FastStream | 198/216 kbps | 44.1/48 kHz | 16 bit |
-| SSC (Samsung) | 192 kbps (96 kHz: 584) | 44.1/48/96 kHz | 16/24 bit |
+<div align="center">
+  <img src="docs/images/codec-spectrum.svg" alt="Peak bitrate comparison across KikuLink's supported Bluetooth codecs" width="100%" />
+</div>
 
-## Requirements
+<br />
 
-- **Windows 10 or 11**, x64 or ARM64 (ARM64 and Windows 10 not yet tested on real hardware)
-- **A USB Bluetooth adapter for KikuLink**. A separate dongle is recommended. A built-in adapter also works if it is a USB device (as on many laptops), but Windows loses its own Bluetooth while KikuLink uses it. See [Recommended Adapters](https://github.com/ThemeHackers/kiku-link/blob/main/docs/setup.md#adapters) and the [verified hardware](https://github.com/ThemeHackers/kiku-link/blob/main/docs/hardware.md).
+| Codec | Bitrate | Sample rate | Bit depth | Typical latency\* | KikuLink | Win 11 built-in |
+| :--- | :--- | :--- | :--- | :--- | :---: | :---: |
+| **LHDC V5** | 400–1000 kbps (ABR 160–400) | 44.1–192 kHz | 16 / 24 bit | — | ✅ | ❌ |
+| **LDAC** | 330 / 660 / 990 kbps | 44.1–96 kHz | 16 / 24 / 32 bit | ~200 ms | ✅ | ❌ |
+| **aptX Adaptive** | 265 / 427 kbps (96 kHz: 646) | 48 / 96 kHz | 24 bit | — | ✅ | ❌ |
+| **SSC** *(Samsung)* | 192 kbps (96 kHz: 584), ABR | 44.1 / 48 / 96 kHz | 16 / 24 bit | — | 🧪 (opt-in) | ❌ |
+| **aptX HD** | 529 / 576 kbps | 44.1 / 48 kHz | 24 bit | ~150 ms | ✅ | ❌ |
+| **SBC XQ** | up to 552 kbps | 44.1 / 48 kHz | 16 bit | ~150 ms | ✅ | ❌ |
+| **aptX** | 352 / 384 kbps | 44.1 / 48 kHz | 16 bit | — | ✅ | ✅ |
+| **aptX Low Latency** | 352 / 384 kbps | 44.1 / 48 kHz | 16 bit | ~32 ms | ✅ | ❌ |
+| **SBC** | up to ~345 kbps | 44.1 / 48 kHz | 16 bit | ~150 ms | ✅ | ✅ |
+| **AAC** | up to 256 kbps | 44.1 / 48 kHz | 16 bit | ~150 ms | ✅ | ✅ |
+| **Opus** *(Android)* | 256 kbps | 48 kHz | 16 bit | — | ✅ | ❌ |
+| **Opus 05** *(PipeWire)* | 256 kbps | 48 kHz | 16 bit | — | 🧪 (dev mode) | ❌ |
+| **FastStream** | 198 / 216 kbps | 44.1 / 48 kHz | 16 bit | — | ✅ (music only) | ❌ |
+| **LC3** *(LE Audio)* | 32–124 kbps / ch | 16 / 24 / 32 / 48 kHz | 16 bit | ~140 ms | 🧪 | ✅ (HW-dep.) |
+| **LC3 LL** *(LE Audio GMAP)* | 64–124 kbps / ch | 32 / 48 kHz | 16 bit | ~30 ms | 🧪 | ❌ |
 
-Support for [macOS 14.6 or later](https://github.com/ThemeHackers/kiku-link/blob/main/docs/setup.md#macos) and [Linux](https://github.com/ThemeHackers/kiku-link/blob/main/docs/setup.md#linux) is experimental, and neither has a release yet.
+<sub>\* Typical industry figures, not measured with KikuLink. Opus, Opus 05, and FastStream have not yet been tested with real headphones. A pure-Rust **G.722** encoder (`crates/codecs/codec-g722`) is also included for ASHA hearing aids. See [Codec Notes](docs/index.md#codec-notes) and [Codec Comparison](docs/usage.md#codec-comparison).</sub>
 
-### Why does KikuLink take over a whole adapter?
+<img src="docs/images/wave-divider.svg" alt="" width="100%" />
 
-Windows loads only kernel drivers signed through Microsoft, and that requires an EV code signing certificate (several hundred US dollars a year, usually issued only to companies). Instead, KikuLink switches the adapter to WinUSB, Microsoft's own signed driver, and runs the Bluetooth stack in user mode. Windows can keep using another adapter:
+## How It Works
 
-```mermaid
-flowchart LR
-    kl["KikuLink"] -->|WinUSB| a1["Adapter for KikuLink"] -. "LDAC, LHDC V5, ..." .-> hp["Headphones"]
-    win["Windows Bluetooth"] --> a2["Another adapter,<br>such as the built-in one"] -.-> kb["Mouse, keyboard, ..."]
-```
+Windows loads only kernel drivers signed through Microsoft, which requires an EV code signing certificate (usually issued only to companies). Instead, KikuLink assigns **WinUSB** (Microsoft's own signed driver) to one Bluetooth adapter and runs the Bluetooth stack in **user mode** — while Windows keeps using any second adapter for mice, keyboards, and native peripherals.
 
-If you'd rather keep things simple, commercial software with a signed driver works with the built-in Bluetooth.
+<div align="center">
+  <img src="docs/images/architecture-flow.svg" alt="KikuLink four-process architecture and adapter coexistence diagram" width="100%" />
+</div>
 
-## Setup
+| Process | Role |
+| :--- | :--- |
+| `kikulink-core.exe` | Resident engine: Bluetooth stack (BTstack), audio capture & DSP, codec encoding, tray icon, IPC server, and `--cli` mode. |
+| `kikulink.exe` | Main window and tray flyout built with Rust + GPUI. Exits cleanly when idle; holds no state of its own. |
+| `kikulink-island.exe` | Detached floating **KikuLink Island** pill overlay showing live bitrate sparkline, codec, battery/ANC/Game Mode, media controls, and artwork tint. |
+| `kikulink-driver.exe` | Short-lived elevated helper (UAC) to assign/restore WinUSB (or experimental own driver) and import Windows link keys. |
+| `kikulink-hci-open` | *(Linux experimental)* Helper that opens a Bluetooth controller via `hci-user-channel`. |
 
-1. **Install**: run `KikuLink-<version>-win64-setup.exe` (`-arm64-setup.exe` on ARM64; no administrator rights needed), or extract the portable archive (`.7z` on 0.5.0+, `.zip` on 0.4.0) and run `kikulink.exe`. A new installation goes to `%LOCALAPPDATA%\KikuLink`. Installing over v1 or A2DP Windows Bridge 2.0.x replaces the old version and keeps its settings, pairings and firmware. Installing over BlueCaster 3.0.x updates it in place and keeps its program folder (`%LOCALAPPDATA%\BlueCaster`); BlueCaster 3.0.x settings are not imported. See [Upgrading](https://github.com/ThemeHackers/kiku-link/blob/main/docs/upgrading.md#from-3x).
-2. **Plug in the adapter.**
-3. **Follow the first-run setup**: choose the adapter and press **Set up this adapter**. KikuLink assigns WinUSB to the adapter (Windows asks for administrator permission) and downloads any firmware a Realtek adapter needs. Then press **Connect** next to your headphones.
-4. After that, connect from **Home** or the tray icon.
-
-> **Warning:** While WinUSB is assigned, Windows' own Bluetooth cannot use the adapter. **Adapters > Restore original driver** returns the adapter to Windows at any time; the uninstaller offers the same option.
-
-See the [Setup guide](https://github.com/ThemeHackers/kiku-link/blob/main/docs/setup.md) and the [Usage guide](https://github.com/ThemeHackers/kiku-link/blob/main/docs/usage.md). If audio drops out or connections fail, see [Dropouts and Connection Problems](https://github.com/ThemeHackers/kiku-link/blob/main/docs/wireless.md).
+<img src="docs/images/wave-divider.svg" alt="" width="100%" />
 
 ## Features
 
-- **Codec choice & Multi-Adapter**: uses the best codec your headphones support, or the one you choose (including **SSC** and **LE Audio**); ABR for LHDC V5, LDAC, aptX Adaptive, SBC and SSC; concurrent **Multi-Adapter** secondary audio streaming with independent volume
-- **LE Audio**: LC3 and LC3 LL (including **Game** context with microphone) to LE Audio headphones and earbuds with an ISO-capable Bluetooth 5.2+ adapter, plus per-device **Classic / LE Audio / Both** connection modes ([details](https://github.com/ThemeHackers/kiku-link/blob/main/docs/usage.md#le-audio))
-- **Auracast broadcast (experimental, developer mode only)**: LC3 to any number of Auracast receivers, as stereo, mono, left / right as two broadcasts, or a **matrix** of four speakers (front and rear, each stereo or one broadcast per speaker) from a multichannel source, with a live mixer (gains, presets, delay, polarity) and front and rear rates of their own. One broadcast per speaker needs an adapter that runs more than two BIGs: the ASUS BT600 runs two; an **nRF5340 DK** with the firmware in [tools/nrf5340-hci](tools/nrf5340-hci/README.md) runs four ([details](docs/le-audio-dev.md))
-- **Capture, App Rules & DSP**: capture all system audio, a virtual audio device (e.g. VB-CABLE), or one application; configure per-app EQ / low-latency rules, stereo L/R channel balance, mono downmix, 16-band parametric EQ, and Crossfeed
-- **Runs in the tray & Global Hotkeys**: keeps streaming when the window is closed, reconnects after a dropped link or sleep, and supports configurable system-wide hotkeys (`Reset audio delay`, `Connect / Disconnect`, `Toggle Low Latency`, `Cycle EQ Preset`, `Toggle Mic Mute`)
-- **Driver setup & Clean Uninstall**: switches the adapter to WinUSB and back without Zadig, imports Windows pairings, and supports clean uninstallation (`--uninstall-clean` / installer `/CLEAN`) to restore drivers and remove leftover files
-- **Headphone controls**: volume sync and play / pause / next / previous
-- **Diagnostics & Telemetry AI**: link quality, live Classic/LE latency indicators, AFH (including automated A/B benchmark) & Wireless Guard collision audit, Bluetooth radar & room heat map, LM Studio AI diagnosis, connection flow, log, live `.pklg` HCI capture pipe, and HID latency profiler
-- **Command line**: `kikulink-core.exe --cli` ([CLI Mode](https://github.com/ThemeHackers/kiku-link/blob/main/docs/usage.md#cli-mode))
-- **Updates**: checks daily on `Stable` or `Beta` channels (with Minisign signature verification) and installs updates automatically
-- **13 languages**: English, Japanese, Chinese (Simplified / Traditional), Korean, German, French, Spanish, Ukrainian, Russian, Thai, Turkish, Brazilian Portuguese
-- **Headset microphone & Auto-Ducking**: use your headphones' microphone in Windows apps through a virtual audio cable such as VB-CABLE, with mic presets, gain, noise suppression, a noise gate, a compressor, and automatic mic ducking. In **Auto** mode, the microphone turns on only while an app is recording. While the microphone is on, classic Bluetooth headphones drop to call quality, and LE Audio headphones play at the microphone's sample rate, usually 32 kHz ([details](https://github.com/ThemeHackers/kiku-link/blob/main/docs/usage.md#codecs))
-- **Works with** third-party apps such as earbud control apps: [Works With](https://github.com/ThemeHackers/kiku-link/blob/main/docs/works-with.md) (not supported by this project)
+### Audio, Codecs & Spatial DSP
+- **Auto codec selection & ABR / VBR**: chooses the best codec your headphones accept (or the one you pin, including **SSC** and **LE Audio**); Adaptive Bit Rate for LHDC V5, LDAC, aptX Adaptive, SBC, SBC XQ, and SSC, plus VBR for AAC.
+- **Multi-Adapter & A2DP 4.0 Surround**: concurrent **Multi-Adapter** secondary audio streaming with independent volume, plus **Classic A2DP 4.0 surround** *(Developer mode)* across front/rear pairs with per-pair codecs, delay controls, and mic-click calibration.
+- **Flexible Capture & 16-Band EQ**: capture Windows default output, a specific sound device, a virtual cable (e.g., VB-CABLE), or a single application (Windows 11 / Windows 10 2004+); includes per-app EQ/low-latency rules, **16-band parametric EQ** with presets, **Crossfeed**, stereo L/R balance, and mono downmix.
+- **Headphone Controls & Reconnect**: synced volume, play / pause / next / previous buttons, per-device option to avoid switching Windows' default output, and bounded auto-reconnect after a dropped link or sleep.
 
-## Building
+### KikuLink Island & Desktop UX
+- **KikuLink Island** (`kikulink-island.exe`): frameless floating pill with live bitrate graph, codec & battery readout (L/R/Case, ANC, Game Mode), snap-dock dragging, vibrant media artwork tinting, and scroll-wheel volume (2% steps).
+- **11 Global Hotkeys + Island Hotkey**: configurable system-wide shortcuts for `Connect / Disconnect`, `Next device`, `Toggle Mic Mute`, `Reset audio delay`, `Toggle Low Latency`, `Cycle EQ Preset`, and 5 noise-control actions (`ANC`, `Transparency`, `Adaptive`, `Cycle`, `Off`), with bidirectional conflict detection against the Island hotkey.
+- **Process Tuning Split**: configure UI/Island priority independently from the audio process priority, with Background EcoQoS, dynamic streaming boost, battery eco mode, and one-click presets.
+- **Tray-First & 13 Languages**: keeps streaming when closed, and ships in **English, Japanese, Chinese (Simplified / Traditional), Korean, German, French, Spanish, Ukrainian, Russian, Thai, Turkish, and Brazilian Portuguese** (`3,176` keys).
 
-Requirements: **Rust** (via rustup), **Visual Studio 2022+** with the C++ desktop workload, **Git**, **PowerShell 7**.
+### Headset Mic, LE Audio & Auracast
+- **Smart Headset Mic**: use your headphones' mic in Windows apps via a virtual cable such as VB-CABLE, with **Auto** mode (turns on only while recording), presets, gain, noise suppression, noise gate, compressor, and auto-ducking ([details](docs/usage.md#codecs)).
+- **LE Audio (Experimental)**: LC3 and LC3 LL (including **Game** context with microphone) over ISO-capable Bluetooth 5.2+ adapters, with per-device **Classic / LE Audio / Both** modes ([details](docs/usage.md#le-audio)).
+- **Auracast Broadcast *(Experimental, Developer mode)***: LC3 broadcast to any number of receivers — stereo, mono, split L/R, or a 4-speaker **matrix** with live mixer (gains, presets, delay, polarity). Supports up to 2 BIGs on ASUS BT600 or 4 on an **nRF5340 DK** ([firmware](tools/nrf5340-hci/README.md), [details](docs/le-audio-dev.md)).
+
+### Diagnostics, Local AI & KikuLink-Only Extras
+- **Diagnostics & Developer `Verify` Tab**: link quality, live Classic/LE latency indicators, AFH (with automated A/B benchmark), Wireless Guard collision audit, Bluetooth radar & room heat map, connection flow, live `.pklg` HCI capture pipe, HID latency profiler, and the **`Verify`** hardware-test runner.
+- **Local AI Assistance**: connect to **LM Studio** (default `http://127.0.0.1:1234`), Ollama, llama.cpp, or any OpenAI-compatible local server for diagnostics root-cause analysis, measurement interpretation, and natural-language Equalizer APO preset generation. Keys are never exported in plaintext backups.
+- **Read-Only iSUPER Monitor**: strictly read-only 3-layer status monitor (passive BLE beacon + GATT sync + notifications) for SoundPEATS / WuQi / iSUPER earbuds — KikuLink never sends write commands to protected devices.
+- **Opt-In Compatibility Telemetry**: optional anonymous hardware/codec outcome reporting (**off by default**; allowlisted adapter/OUI/codec fields only, never full MACs, keys, audio, or file paths) with daily deduplication.
+
+### Driver Setup, Updates & CLI
+- **Built-in WinUSB Setup & Clean Uninstall**: switches adapters to WinUSB and back without Zadig, imports Windows pairings, and supports clean uninstallation (`--uninstall-clean` / installer `/CLEAN`).
+- **Cloudflare R2 Releases & Updater**: daily signed update checks (**Minisign** verification) across `Stable`, `Beta`, and Developer `Alpha` channels, served from Cloudflare R2 (`kikulink-releases.themehackers.workers.dev`) with zero egress.
+- **CLI Mode & Third-Party Apps**: headless streaming via `kikulink-core.exe --cli` ([CLI Mode](docs/usage.md#cli-mode)); see [Works With](docs/works-with.md) for community notes on third-party earbud control apps.
+
+<img src="docs/images/wave-divider.svg" alt="" width="100%" />
+
+## Platform Support & Requirements
+
+| Platform | Status | Notes |
+| :--- | :---: | :--- |
+| **Windows 10 / 11 (`x64`)** | ✅ Published | Installer (`-win64-setup.exe`) and portable (`-win64-portable.7z`). Windows 10 not yet tested on real hardware. |
+| **Windows 10 / 11 (`ARM64`)** | ✅ Published | Installer (`-arm64-setup.exe`) and portable (`-arm64-portable.7z`). Not yet tested on real hardware. |
+| **macOS `14.6+`** | 🧪 Source-only | Experimental Rust Bluetooth stack, Core Audio, GPUI Metal UI, and `.app`/`.dmg` bundle script ([setup](docs/setup.md#macos)). No release binary yet. |
+| **Linux *(Ubuntu 24.04+ / Debian)*** | 🧪 Source-only | Experimental CLI-only (`kikulink-core --cli`) with PipeWire capture and `kikulink-hci-open` ([setup](docs/setup.md#linux)). No release binary yet. |
+
+- **Bluetooth adapter**: a dedicated USB Bluetooth dongle is recommended. A built-in USB adapter also works, but Windows loses its own Bluetooth while KikuLink holds it. See [Recommended Adapters](docs/setup.md#adapters) and [Verified Hardware](docs/hardware.md).
+- **Release channels**: `v0.5.0-beta.4` (`x64` + `ARM64`) is currently live on the **`beta`** and **`alpha`** channels via Cloudflare R2; **`stable`** remains on `v0.4.0` during transition.
+- **Experimental kernel drivers *(source-only, unsigned, not bundled)***: KikuLink's own USB pass-through driver (`drivers/kikulink-usb`, service `KikuLinkUsb` — [notes](docs/driver-method-dev.md)) and virtual audio cable driver (`drivers/kikulink-audio`, service `KikuLinkAudio` — [notes](docs/virtual-audio-driver-dev.md)) are under active development for developer/VM testing only.
+
+## Quick Setup (Windows)
+
+1. **Install**: download from the [KikuLink portal](https://dashsecurity.kpltgroup.com/kikulink) and run `KikuLink-<version>-win64-setup.exe` (`-arm64-setup.exe` on ARM64; no admin rights needed), or extract the portable archive (`.7z` on `0.5.0+`, `.zip` on `0.4.0`) and launch `kikulink.exe`.
+   - New installs go to `%LOCALAPPDATA%\KikuLink`.
+   - Installing over v1 or A2DP Windows Bridge 2.0.x replaces it and keeps settings, pairings, and firmware.
+   - Installing over BlueCaster 3.0.x updates it in place under `%LOCALAPPDATA%\BlueCaster`; 3.0.x settings are not imported ([Upgrading](docs/upgrading.md#from-3x)).
+2. **Plug in your Bluetooth adapter.**
+3. **Complete first-run setup**: pick the adapter and click **Set up this adapter**. KikuLink assigns WinUSB (Windows prompts for administrator permission) and downloads Realtek firmware if needed. Then click **Connect** next to your headphones.
+4. **Daily use**: connect from **Home**, the tray icon, **KikuLink Island**, or a global hotkey.
+
+> [!WARNING]
+> While WinUSB is assigned, Windows' own Bluetooth cannot use that adapter. **Adapters → Restore original driver** returns the adapter to Windows at any time, and the uninstaller offers the same option.
+
+See the [Setup guide](docs/setup.md), [Usage guide](docs/usage.md), and [Dropouts and Connection Problems](docs/wireless.md).
+
+<img src="docs/images/wave-divider.svg" alt="" width="100%" />
+
+## Building from Source
+
+### Windows *(primary)*
+
+Requirements: **Rust `1.100.1`** (installed automatically via `rust-toolchain.toml` / rustup), **Visual Studio 2022+** with the C++ desktop workload, **Git**, **PowerShell 7**, and **Python 3.11+** (for checks and emulator tests).
 
 ```powershell
 git clone --recursive https://github.com/ThemeHackers/kiku-link.git
-cd KikuLink
-pwsh ./build.ps1                      # kikulink.exe, kikulink-core.exe, kikulink-driver.exe, kikulink-island.exe in target/release/
-pwsh ./build.ps1 -Release -Arch x64   # installer and portable .7z (-Arch arm64 for ARM64)
+cd kiku-link
+
+pwsh ./build.ps1                      # Builds kikulink.exe, kikulink-core.exe, kikulink-driver.exe, kikulink-island.exe
+pwsh ./build.ps1 -Test                # Builds and runs identity, fmt, clippy, workspace tests, and lang checks
+pwsh ./build.ps1 -Release -Arch x64   # Packages installer + portable .7z (-Arch arm64 for ARM64)
 ```
 
-Double-clicking `build.bat` runs the first command. The other switches (debug build, tests, emulator test) are listed at the top of [build.ps1](build.ps1). See [Building](https://github.com/ThemeHackers/kiku-link/blob/main/docs/building.md) for step-by-step instructions and [Architecture](https://github.com/ThemeHackers/kiku-link/blob/main/docs/architecture.md) for how the programs fit together.
+Double-clicking `build.bat` runs `pwsh ./build.ps1`. Run `pwsh ./tools/check.ps1` for the full PR check suite without rebuilding release artifacts.
 
-The nRF5340 DK firmware for Auracast is a separate nRF Connect SDK project: see [tools/nrf5340-hci](tools/nrf5340-hci/README.md).
+<details>
+<summary><strong>Linux (Experimental CLI) &amp; macOS 14.6+ (Experimental)</strong></summary>
+
+#### Linux *(Ubuntu 24.04 / Debian — CLI only)*
+
+```bash
+sudo apt install build-essential cmake pkg-config libpipewire-0.3-dev libclang-dev
+cargo build --release -p kikulink-core-exe -p kikulink-hci-open
+```
+
+#### macOS 14.6+
+
+```bash
+xcode-select --install
+export MACOSX_DEPLOYMENT_TARGET=14.6
+cargo build --release -p kikulink-core-exe -p kikulink-ui
+# Optional .app / .dmg bundle:
+cargo install cargo-about --locked && sh packaging/macos/build-bundle.sh
+```
+
+See [Building from Source](docs/building.md) for ARM64 cross-compile notes, submodule recovery, and repository layout. The optional nRF5340 DK Auracast firmware is documented in [tools/nrf5340-hci](tools/nrf5340-hci/README.md).
+
+</details>
+
+## Documentation
+
+| Guide | What it covers |
+| :--- | :--- |
+| [Setup](docs/setup.md) | First-run setup, WinUSB, firmware, recommended adapters, Linux & macOS |
+| [Usage](docs/usage.md) | Codecs, capture modes, equalizer, headset mic, LE Audio, CLI, updates |
+| [Verified Hardware](docs/hardware.md) | Adapters and headphones tested by users |
+| [Wireless & Dropouts](docs/wireless.md) | Checks for audio dropouts and connection issues |
+| [Architecture](docs/architecture.md) | Process design, layered `crates/` workspace, IPC, and WinUSB |
+| [Advanced & Dev Mode](docs/advanced.md) | Opus 05, SSC, Crossfeed, Radio/AFH blend, A2DP sink, emulator tests |
+| [Building](docs/building.md) | Full Windows, Linux, macOS, ARM64, and emulator build guide |
+| [Upgrading](docs/upgrading.md) | Migration from v1, 2.0.x, and BlueCaster 3.0.x |
+| [Works With](docs/works-with.md) | Third-party earbud control apps (community notes) |
+| [LE Audio / Auracast Dev](docs/le-audio-dev.md) | Technical notes on LC3, GMAP, and Auracast broadcasts |
+| [USB Driver Dev](docs/driver-method-dev.md) · [Audio Driver Dev](docs/virtual-audio-driver-dev.md) | Experimental `KikuLinkUsb` and `KikuLinkAudio` KMDF driver notes |
+| [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) | Release history, contribution workflow, and security policy |
 
 ## License
 
 The KikuLink source code is dual-licensed under the **Apache License 2.0** ([LICENSE-APACHE](LICENSE-APACHE)) or the **MIT License** ([LICENSE-MIT](LICENSE-MIT)), at your option. See [LICENSE](LICENSE).
 
-> **Important:** The distributed programs include [BTstack](https://github.com/bluekitchen/btstack), whose license allows use and redistribution only for **personal, non-commercial purposes** ("solely for personal benefit and not for any commercial purpose or for monetary gain"). Commercial licenses are available from BlueKitchen GmbH.
+> [!IMPORTANT]
+> The distributed binaries include [BTstack](https://github.com/bluekitchen/btstack), whose license allows use and redistribution only for **personal, non-commercial purposes** (*"solely for personal benefit and not for any commercial purpose or for monetary gain"*). Commercial licenses are available from BlueKitchen GmbH.
 
-Third-party libraries (BTstack, libldac, libopenaptx, fdk-aac, the LHDC V5 encoder, libopus, the SSC encoder, GPUI and others) come under their own licenses; see [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
+Third-party libraries (BTstack, libldac, libopenaptx, fdk-aac, the LHDC V5 encoder, libopus, the SSC encoder, GPUI, and others) remain under their own licenses; see [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
+
+<img src="docs/images/wave-divider.svg" alt="" width="100%" />
+
+<div align="center">
+  <sub>Maintained by <strong>ThemeHackers</strong> · Forked from <a href="https://github.com/SeiyaFunaokaJP/BlueCaster">BlueCaster</a> by Seiya Funaoka</sub>
+</div>

@@ -1,0 +1,183 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 458" width="1200" height="458" role="img" aria-label="KikuLink Bluetooth codec peak bitrate comparison">
+  <defs>
+    <linearGradient id="cBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0b1120"/>
+      <stop offset="100%" stop-color="#141129"/>
+    </linearGradient>
+    <linearGradient id="cBorder" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.4"/>
+      <stop offset="100%" stop-color="#a78bfa" stop-opacity="0.4"/>
+    </linearGradient>
+    <linearGradient id="barHiFi" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#6366f1"/>
+      <stop offset="55%" stop-color="#38bdf8"/>
+      <stop offset="100%" stop-color="#22d3ee"/>
+    </linearGradient>
+    <linearGradient id="barExp" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#7c3aed"/>
+      <stop offset="100%" stop-color="#c084fc"/>
+    </linearGradient>
+    <linearGradient id="barWin" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#334155"/>
+      <stop offset="100%" stop-color="#64748b"/>
+    </linearGradient>
+    <linearGradient id="sweepGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0"/>
+      <stop offset="50%" stop-color="#67e8f9" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+    <clipPath id="chartClip">
+      <rect x="188" y="86" width="640" height="312"/>
+    </clipPath>
+  </defs>
+
+  <rect x="2" y="2" width="1196" height="454" rx="22" fill="url(#cBg)" stroke="url(#cBorder)" stroke-width="1.5"/>
+
+  <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif">
+    <text x="34" y="38" font-size="14" font-weight="700" letter-spacing="0.08em" fill="#7dd3fc">PEAK BITRATE COMPARISON (KBPS)</text>
+
+    <!-- Legend -->
+    <g transform="translate(650,24)" font-size="11.5" font-weight="600">
+      <rect x="0" y="2" width="14" height="10" rx="4" fill="url(#barHiFi)"/>
+      <text x="20" y="11" fill="#cbd5e1">Added by KikuLink</text>
+      <rect x="150" y="2" width="14" height="10" rx="4" fill="url(#barExp)"/>
+      <text x="170" y="11" fill="#e9d5ff">Experimental</text>
+      <rect x="272" y="2" width="14" height="10" rx="4" fill="url(#barWin)"/>
+      <text x="292" y="11" fill="#94a3b8">Built into Windows (incl. SBC/AAC/aptX)</text>
+    </g>
+    <line x1="34" y1="54" x2="1166" y2="54" stroke="#1e293b" stroke-width="1"/>
+
+    <!-- Grid ticks -->
+    <line x1="188" y1="80" x2="188" y2="394" stroke="#334155" stroke-dasharray="3 4" stroke-width="1"/>
+    <text x="188" y="412" text-anchor="middle" font-family="'Cascadia Code', ui-monospace, monospace" font-size="10.5" fill="#64748b">0</text>
+    <line x1="348" y1="80" x2="348" y2="394" stroke="#334155" stroke-dasharray="3 4" stroke-width="1"/>
+    <text x="348" y="412" text-anchor="middle" font-family="'Cascadia Code', ui-monospace, monospace" font-size="10.5" fill="#64748b">250</text>
+    <line x1="508" y1="80" x2="508" y2="394" stroke="#334155" stroke-dasharray="3 4" stroke-width="1"/>
+    <text x="508" y="412" text-anchor="middle" font-family="'Cascadia Code', ui-monospace, monospace" font-size="10.5" fill="#64748b">500</text>
+    <line x1="668" y1="80" x2="668" y2="394" stroke="#334155" stroke-dasharray="3 4" stroke-width="1"/>
+    <text x="668" y="412" text-anchor="middle" font-family="'Cascadia Code', ui-monospace, monospace" font-size="10.5" fill="#64748b">750</text>
+    <line x1="828" y1="80" x2="828" y2="394" stroke="#334155" stroke-dasharray="3 4" stroke-width="1"/>
+    <text x="828" y="412" text-anchor="middle" font-family="'Cascadia Code', ui-monospace, monospace" font-size="10.5" fill="#64748b">1000</text>
+
+    <!-- Bars -->
+    <g transform="translate(0,86)">
+      <text x="174" y="15" text-anchor="end" font-size="12.5" font-weight="600" fill="#f1f5f9">LHDC V5</text>
+      <rect x="188" y="3" width="640" height="16" rx="8" fill="#1e293b" opacity="0.65"/>
+      <rect x="188" y="3" width="640" height="16" rx="8" fill="url(#barHiFi)">
+        <animate attributeName="width" from="18" to="640" dur="0.9s" begin="0.00s" fill="freeze" calcMode="spline" keySplines="0.22 1 0.36 1"/>
+      </rect>
+      <text x="840" y="15" font-family="'Cascadia Code', ui-monospace, monospace" font-size="11.5" font-weight="700" fill="#67e8f9">1000 kbps</text>
+      <text x="1166" y="15" text-anchor="end" font-size="11" fill="#64748b">44.1–192 kHz · 16/24-bit</text>
+    </g>
+    <g transform="translate(0,112)">
+      <text x="174" y="15" text-anchor="end" font-size="12.5" font-weight="600" fill="#f1f5f9">LDAC</text>
+      <rect x="188" y="3" width="640" height="16" rx="8" fill="#1e293b" opacity="0.65"/>
+      <rect x="188" y="3" width="634" height="16" rx="8" fill="url(#barHiFi)">
+        <animate attributeName="width" from="18" to="634" dur="0.9s" begin="0.08s" fill="freeze" calcMode="spline" keySplines="0.22 1 0.36 1"/>
+      </rect>
+      <text x="834" y="15" font-family="'Cascadia Code', ui-monospace, monospace" font-size="11.5" font-weight="700" fill="#67e8f9">990 kbps</text>
+      <text x="1166" y="15" text-anchor="end" font-size="11" fill="#64748b">44.1–96 kHz · 16/24/32-bit</text>
+    </g>
+    <g transform="translate(0,138)">
+      <text x="174" y="15" text-anchor="end" font-size="12.5" font-weight="600" fill="#f1f5f9">aptX Adaptive</text>
+      <rect x="188" y="3" width="640" height="16" rx="8" fill="#1e293b" opacity="0.65"/>
+      <rect x="188" y="3" width="413" height="16" rx="8" fill="url(#barHiFi)">
+        <animate attributeName="width" from="18" to="413" dur="0.9s" begin="0.16s" fill="freeze" calcMode="spline" keySplines="0.22 1 0.36 1"/>
+      </rect>
+      <text x="613" y="15" font-family="'Cascadia Code', ui-monospace, monospace" font-size="11.5" font-weight="700" fill="#67e8f9">646 kbps*</text>
+      <text x="1166" y="15" text-anchor="end" font-size="11" fill="#64748b">48/96 kHz · 24-bit (*427 @ 48k)</text>
+    </g>
+    <g transform="translate(0,164)">
+      <text x="174" y="15" text-anchor="end" font-size="12.5" font-weight="600" fill="#e9d5ff">SSC (Samsung)</text>
+      <rect x="188" y="3" width="640" height="16" rx="8" fill="#1e293b" opacity="0.65"/>
+      <rect x="188" y="3" width="374" height="16" rx="8" fill="url(#barExp)">
+        <animate attributeName="width" from="18" to="374" dur="0.9s" begin="0.24s" fill="freeze" calcMode="spline" keySplines="0.22 1 0.36 1"/>
+      </rect>
+      <text x="574" y="15" font-family="'Cascadia Code', ui-monospace, monospace" font-size="11.5" font-weight="700" fill="#d8b4fe">584 kbps*</text>
+      <text x="1166" y="15" text-anchor="end" font-size="11" fill="#64748b">44.1–96 kHz · 24-bit (exp.)</text>
+    </g>
+    <g transform="translate(0,190)">
+      <text x="174" y="15" text-anchor="end" font-size="12.5" font-weight="600" fill="#f1f5f9">aptX HD</text>
+      <rect x="188" y="3" width="640" height="16" rx="8" fill="#1e293b" opacity="0.65"/>
+      <rect x="188" y="3" width="369" height="16" rx="8" fill="url(#barHiFi)">
+        <animate attributeName="width" from="18" to="369" dur="0.9s" begin="0.32s" fill="freeze" calcMode="spline" keySplines="0.22 1 0.36 1"/>
+      </rect>
+      <text x="569" y="15" font-family="'Cascadia Code', ui-monospace, monospace" font-size="11.5" font-weight="700" fill="#67e8f9">576 kbps</text>
+      <text x="1166" y="15" text-anchor="end" font-size="11" fill="#64748b">44.1/48 kHz · 24-bit</text>
+    </g>
+    <g transform="translate(0,216)">
+      <text x="174" y="15" text-anchor="end" font-size="12.5" font-weight="600" fill="#f1f5f9">SBC XQ</text>
+      <rect x="188" y="3" width="640" height="16" rx="8" fill="#1e293b" opacity="0.65"/>
+      <rect x="188" y="3" width="353" height="16" rx="8" fill="url(#barHiFi)">
+        <animate attributeName="width" from="18" to="353" dur="0.9s" begin="0.40s" fill="freeze" calcMode="spline" keySplines="0.22 1 0.36 1"/>
+      </rect>
+      <text x="553" y="15" font-family="'Cascadia Code', ui-monospace, monospace" font-size="11.5" font-weight="700" fill="#67e8f9">552 kbps</text>
+      <text x="1166" y="15" text-anchor="end" font-size="11" fill="#64748b">44.1/48 kHz · 16-bit</text>
+    </g>
+    <g transform="translate(0,242)">
+      <text x="174" y="15" text-anchor="end" font-size="12.5" font-weight="600" fill="#94a3b8">aptX / LL</text>
+      <rect x="188" y="3" width="640" height="16" rx="8" fill="#1e293b" opacity="0.65"/>
+      <rect x="188" y="3" width="246" height="16" rx="8" fill="url(#barWin)">
+        <animate attributeName="width" from="18" to="246" dur="0.9s" begin="0.48s" fill="freeze" calcMode="spline" keySplines="0.22 1 0.36 1"/>
+      </rect>
+      <text x="446" y="15" font-family="'Cascadia Code', ui-monospace, monospace" font-size="11.5" font-weight="700" fill="#94a3b8">384 kbps</text>
+      <text x="1166" y="15" text-anchor="end" font-size="11" fill="#64748b">44.1/48 kHz · 16-bit · ~32ms LL</text>
+    </g>
+    <g transform="translate(0,268)">
+      <text x="174" y="15" text-anchor="end" font-size="12.5" font-weight="600" fill="#94a3b8">SBC</text>
+      <rect x="188" y="3" width="640" height="16" rx="8" fill="#1e293b" opacity="0.65"/>
+      <rect x="188" y="3" width="221" height="16" rx="8" fill="url(#barWin)">
+        <animate attributeName="width" from="18" to="221" dur="0.9s" begin="0.56s" fill="freeze" calcMode="spline" keySplines="0.22 1 0.36 1"/>
+      </rect>
+      <text x="421" y="15" font-family="'Cascadia Code', ui-monospace, monospace" font-size="11.5" font-weight="700" fill="#94a3b8">~345 kbps</text>
+      <text x="1166" y="15" text-anchor="end" font-size="11" fill="#64748b">44.1/48 kHz · Win baseline</text>
+    </g>
+    <g transform="translate(0,294)">
+      <text x="174" y="15" text-anchor="end" font-size="12.5" font-weight="600" fill="#94a3b8">AAC</text>
+      <rect x="188" y="3" width="640" height="16" rx="8" fill="#1e293b" opacity="0.65"/>
+      <rect x="188" y="3" width="164" height="16" rx="8" fill="url(#barWin)">
+        <animate attributeName="width" from="18" to="164" dur="0.9s" begin="0.64s" fill="freeze" calcMode="spline" keySplines="0.22 1 0.36 1"/>
+      </rect>
+      <text x="364" y="15" font-family="'Cascadia Code', ui-monospace, monospace" font-size="11.5" font-weight="700" fill="#94a3b8">256 kbps</text>
+      <text x="1166" y="15" text-anchor="end" font-size="11" fill="#64748b">44.1/48 kHz · Win 11 built-in</text>
+    </g>
+    <g transform="translate(0,320)">
+      <text x="174" y="15" text-anchor="end" font-size="12.5" font-weight="600" fill="#f1f5f9">Opus / Opus 05</text>
+      <rect x="188" y="3" width="640" height="16" rx="8" fill="#1e293b" opacity="0.65"/>
+      <rect x="188" y="3" width="164" height="16" rx="8" fill="url(#barHiFi)">
+        <animate attributeName="width" from="18" to="164" dur="0.9s" begin="0.72s" fill="freeze" calcMode="spline" keySplines="0.22 1 0.36 1"/>
+      </rect>
+      <text x="364" y="15" font-family="'Cascadia Code', ui-monospace, monospace" font-size="11.5" font-weight="700" fill="#67e8f9">256 kbps</text>
+      <text x="1166" y="15" text-anchor="end" font-size="11" fill="#64748b">48 kHz · 16-bit (05 = dev mode)</text>
+    </g>
+    <g transform="translate(0,346)">
+      <text x="174" y="15" text-anchor="end" font-size="12.5" font-weight="600" fill="#e9d5ff">LC3 / LC3 LL</text>
+      <rect x="188" y="3" width="640" height="16" rx="8" fill="#1e293b" opacity="0.65"/>
+      <rect x="188" y="3" width="159" height="16" rx="8" fill="url(#barExp)">
+        <animate attributeName="width" from="18" to="159" dur="0.9s" begin="0.80s" fill="freeze" calcMode="spline" keySplines="0.22 1 0.36 1"/>
+      </rect>
+      <text x="359" y="15" font-family="'Cascadia Code', ui-monospace, monospace" font-size="11.5" font-weight="700" fill="#d8b4fe">248 kbps†</text>
+      <text x="1166" y="15" text-anchor="end" font-size="11" fill="#64748b">16–48 kHz · LE Audio (~30ms LL)</text>
+    </g>
+    <g transform="translate(0,372)">
+      <text x="174" y="15" text-anchor="end" font-size="12.5" font-weight="600" fill="#f1f5f9">FastStream</text>
+      <rect x="188" y="3" width="640" height="16" rx="8" fill="#1e293b" opacity="0.65"/>
+      <rect x="188" y="3" width="138" height="16" rx="8" fill="url(#barHiFi)">
+        <animate attributeName="width" from="18" to="138" dur="0.9s" begin="0.88s" fill="freeze" calcMode="spline" keySplines="0.22 1 0.36 1"/>
+      </rect>
+      <text x="338" y="15" font-family="'Cascadia Code', ui-monospace, monospace" font-size="11.5" font-weight="700" fill="#67e8f9">216 kbps</text>
+      <text x="1166" y="15" text-anchor="end" font-size="11" fill="#64748b">44.1/48 kHz · music only</text>
+    </g>
+
+    <!-- Subtle light sweep moving across bars -->
+    <g clip-path="url(#chartClip)">
+      <rect x="-140" y="86" width="120" height="312" fill="url(#sweepGrad)">
+        <animate attributeName="x" values="60;900" dur="4.6s" repeatCount="indefinite"/>
+      </rect>
+    </g>
+
+    <!-- Footer footnote -->
+    <text x="34" y="438" font-size="10.5" fill="#64748b">* 96 kHz mode (aptX Adaptive: 427 @ 48 kHz; SSC: 192 @ 48 kHz).  † LC3 / LC3 LL shown as stereo pair (32–124 kbps/ch × 2).  Windows built-in aptX excludes aptX LL.</text>
+    <text x="1166" y="438" text-anchor="end" font-size="10.5" fill="#64748b">kbps axis →</text>
+  </g>
+</svg>
