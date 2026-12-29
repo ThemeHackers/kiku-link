@@ -1,0 +1,367 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 340" width="1200" height="340" role="img" aria-label="KikuLink — Hi-Fi Bluetooth Audio Transmitter for Windows">
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#090e1f"/>
+      <stop offset="48%" stop-color="#111936"/>
+      <stop offset="100%" stop-color="#1d1437"/>
+    </linearGradient>
+    <radialGradient id="glowCyan" cx="15%" cy="48%" r="42%">
+      <stop offset="0%" stop-color="#22d3ee" stop-opacity="0.24"/>
+      <stop offset="55%" stop-color="#38bdf8" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#090e1f" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glowViolet" cx="84%" cy="42%" r="45%">
+      <stop offset="0%" stop-color="#8b5cf6" stop-opacity="0.26"/>
+      <stop offset="55%" stop-color="#6366f1" stop-opacity="0.08"/>
+      <stop offset="100%" stop-color="#090e1f" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="borderGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#67e8f9" stop-opacity="0.55"/>
+      <stop offset="50%" stop-color="#475569" stop-opacity="0.45"/>
+      <stop offset="100%" stop-color="#a78bfa" stop-opacity="0.55"/>
+    </linearGradient>
+    <linearGradient id="squircleBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#1c2a52"/>
+      <stop offset="55%" stop-color="#121833"/>
+      <stop offset="100%" stop-color="#271947"/>
+    </linearGradient>
+    <linearGradient id="btCrystal" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#e0f2fe"/>
+      <stop offset="40%" stop-color="#38bdf8"/>
+      <stop offset="78%" stop-color="#818cf8"/>
+      <stop offset="100%" stop-color="#c4b5fd"/>
+    </linearGradient>
+    <linearGradient id="titleGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#f8fafc"/>
+      <stop offset="58%" stop-color="#bae6fd"/>
+      <stop offset="100%" stop-color="#c4b5fd"/>
+    </linearGradient>
+    <linearGradient id="eqGrad" x1="0%" y1="100%" x2="0%" y2="0%">
+      <stop offset="0%" stop-color="#6366f1"/>
+      <stop offset="45%" stop-color="#38bdf8"/>
+      <stop offset="100%" stop-color="#67e8f9"/>
+    </linearGradient>
+    <linearGradient id="eqRefl" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.7"/>
+      <stop offset="100%" stop-color="#38bdf8" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="waveGrad1" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#22d3ee" stop-opacity="0"/>
+      <stop offset="20%" stop-color="#22d3ee" stop-opacity="0.55"/>
+      <stop offset="55%" stop-color="#818cf8" stop-opacity="0.55"/>
+      <stop offset="85%" stop-color="#a78bfa" stop-opacity="0.55"/>
+      <stop offset="100%" stop-color="#a78bfa" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="waveGrad2" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#67e8f9" stop-opacity="0"/>
+      <stop offset="30%" stop-color="#38bdf8" stop-opacity="0.32"/>
+      <stop offset="70%" stop-color="#c4b5fd" stop-opacity="0.32"/>
+      <stop offset="100%" stop-color="#c4b5fd" stop-opacity="0"/>
+    </linearGradient>
+    <filter id="softGlow" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="5" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+    <clipPath id="cardClip">
+      <rect x="2" y="2" width="1196" height="336" rx="26"/>
+    </clipPath>
+    <pattern id="gridPat" width="44" height="44" patternUnits="userSpaceOnUse">
+      <path d="M 44 0 L 0 0 0 44" fill="none" stroke="#94a3b8" stroke-opacity="0.045" stroke-width="1"/>
+    </pattern>
+  </defs>
+
+  <!-- Main rounded obsidian-indigo surface -->
+  <rect x="2" y="2" width="1196" height="336" rx="26" fill="url(#bgGrad)"/>
+  <g clip-path="url(#cardClip)">
+    <rect x="0" y="0" width="1200" height="340" fill="url(#gridPat)"/>
+    <rect x="0" y="0" width="1200" height="340" fill="url(#glowCyan)"/>
+    <rect x="0" y="0" width="1200" height="340" fill="url(#glowViolet)"/>
+
+    <!-- Subtle top glass sheen -->
+    <path d="M 0,0 L 1200,0 L 1200,115 Q 600,165 0,100 Z" fill="#ffffff" opacity="0.025"/>
+
+    <!-- Ambient sine wave ribbons -->
+    <path d="M0.0,298.6 L15.0,301.1 L30.0,303.4 L45.0,305.6 L60.0,307.4 L75.0,308.8 L90.0,309.8 L105.0,310.3 L120.0,310.2 L135.0,309.6 L150.0,308.5 L165.0,307.0 L180.0,304.9 L195.0,302.5 L210.0,299.9 L225.0,297.0 L240.0,294.0 L255.0,291.0 L270.0,288.1 L285.0,285.5 L300.0,283.1 L315.0,281.0 L330.0,279.5 L345.0,278.4 L360.0,277.8 L375.0,277.7 L390.0,278.2 L405.0,279.2 L420.0,280.6 L435.0,282.4 L450.0,284.6 L465.0,286.9 L480.0,289.4 L495.0,292.0 L510.0,294.5 L525.0,296.9 L540.0,299.0 L555.0,300.8 L570.0,302.2 L585.0,303.2 L600.0,303.8 L615.0,303.9 L630.0,303.5 L645.0,302.7 L660.0,301.5 L675.0,299.9 L690.0,298.1 L705.0,296.1 L720.0,294.0 L735.0,291.9 L750.0,289.9 L765.0,288.1 L780.0,286.5 L795.0,285.3 L810.0,284.5 L825.0,284.1 L840.0,284.2 L855.0,284.8 L870.0,285.8 L885.0,287.2 L900.0,289.0 L915.0,291.1 L930.0,293.5 L945.0,296.0 L960.0,298.6 L975.0,301.1 L990.0,303.4 L1005.0,305.6 L1020.0,307.4 L1035.0,308.8 L1050.0,309.8 L1065.0,310.3 L1080.0,310.2 L1095.0,309.6 L1110.0,308.5 L1125.0,307.0 L1140.0,304.9 L1155.0,302.5 L1170.0,299.9 L1185.0,297.0 L1200.0,294.0" fill="none" stroke="url(#waveGrad1)" stroke-width="2.2">
+      <animate attributeName="d" values="M0.0,298.6 L15.0,301.1 L30.0,303.4 L45.0,305.6 L60.0,307.4 L75.0,308.8 L90.0,309.8 L105.0,310.3 L120.0,310.2 L135.0,309.6 L150.0,308.5 L165.0,307.0 L180.0,304.9 L195.0,302.5 L210.0,299.9 L225.0,297.0 L240.0,294.0 L255.0,291.0 L270.0,288.1 L285.0,285.5 L300.0,283.1 L315.0,281.0 L330.0,279.5 L345.0,278.4 L360.0,277.8 L375.0,277.7 L390.0,278.2 L405.0,279.2 L420.0,280.6 L435.0,282.4 L450.0,284.6 L465.0,286.9 L480.0,289.4 L495.0,292.0 L510.0,294.5 L525.0,296.9 L540.0,299.0 L555.0,300.8 L570.0,302.2 L585.0,303.2 L600.0,303.8 L615.0,303.9 L630.0,303.5 L645.0,302.7 L660.0,301.5 L675.0,299.9 L690.0,298.1 L705.0,296.1 L720.0,294.0 L735.0,291.9 L750.0,289.9 L765.0,288.1 L780.0,286.5 L795.0,285.3 L810.0,284.5 L825.0,284.1 L840.0,284.2 L855.0,284.8 L870.0,285.8 L885.0,287.2 L900.0,289.0 L915.0,291.1 L930.0,293.5 L945.0,296.0 L960.0,298.6 L975.0,301.1 L990.0,303.4 L1005.0,305.6 L1020.0,307.4 L1035.0,308.8 L1050.0,309.8 L1065.0,310.3 L1080.0,310.2 L1095.0,309.6 L1110.0,308.5 L1125.0,307.0 L1140.0,304.9 L1155.0,302.5 L1170.0,299.9 L1185.0,297.0 L1200.0,294.0;M0.0,291.3 L15.0,288.4 L30.0,285.7 L45.0,283.1 L60.0,280.9 L75.0,279.1 L90.0,277.7 L105.0,276.8 L120.0,276.5 L135.0,276.7 L150.0,277.4 L165.0,278.7 L180.0,280.4 L195.0,282.5 L210.0,284.9 L225.0,287.5 L240.0,290.3 L255.0,293.1 L270.0,295.9 L285.0,298.5 L300.0,300.8 L315.0,302.8 L330.0,304.4 L345.0,305.6 L360.0,306.3 L375.0,306.5 L390.0,306.2 L405.0,305.4 L420.0,304.3 L435.0,302.7 L450.0,300.9 L465.0,298.8 L480.0,296.7 L495.0,294.5 L510.0,292.4 L525.0,290.4 L540.0,288.7 L555.0,287.3 L570.0,286.3 L585.0,285.7 L600.0,285.5 L615.0,285.8 L630.0,286.5 L645.0,287.7 L660.0,289.2 L675.0,291.1 L690.0,293.2 L705.0,295.4 L720.0,297.7 L735.0,299.9 L750.0,302.1 L765.0,304.0 L780.0,305.6 L795.0,306.8 L810.0,307.6 L825.0,307.9 L840.0,307.7 L855.0,307.0 L870.0,305.8 L885.0,304.2 L900.0,302.1 L915.0,299.7 L930.0,297.1 L945.0,294.2 L960.0,291.3 L975.0,288.4 L990.0,285.7 L1005.0,283.1 L1020.0,280.9 L1035.0,279.1 L1050.0,277.7 L1065.0,276.8 L1080.0,276.5 L1095.0,276.7 L1110.0,277.4 L1125.0,278.7 L1140.0,280.4 L1155.0,282.5 L1170.0,284.9 L1185.0,287.5 L1200.0,290.3;M0.0,298.6 L15.0,301.1 L30.0,303.4 L45.0,305.6 L60.0,307.4 L75.0,308.8 L90.0,309.8 L105.0,310.3 L120.0,310.2 L135.0,309.6 L150.0,308.5 L165.0,307.0 L180.0,304.9 L195.0,302.5 L210.0,299.9 L225.0,297.0 L240.0,294.0 L255.0,291.0 L270.0,288.1 L285.0,285.5 L300.0,283.1 L315.0,281.0 L330.0,279.5 L345.0,278.4 L360.0,277.8 L375.0,277.7 L390.0,278.2 L405.0,279.2 L420.0,280.6 L435.0,282.4 L450.0,284.6 L465.0,286.9 L480.0,289.4 L495.0,292.0 L510.0,294.5 L525.0,296.9 L540.0,299.0 L555.0,300.8 L570.0,302.2 L585.0,303.2 L600.0,303.8 L615.0,303.9 L630.0,303.5 L645.0,302.7 L660.0,301.5 L675.0,299.9 L690.0,298.1 L705.0,296.1 L720.0,294.0 L735.0,291.9 L750.0,289.9 L765.0,288.1 L780.0,286.5 L795.0,285.3 L810.0,284.5 L825.0,284.1 L840.0,284.2 L855.0,284.8 L870.0,285.8 L885.0,287.2 L900.0,289.0 L915.0,291.1 L930.0,293.5 L945.0,296.0 L960.0,298.6 L975.0,301.1 L990.0,303.4 L1005.0,305.6 L1020.0,307.4 L1035.0,308.8 L1050.0,309.8 L1065.0,310.3 L1080.0,310.2 L1095.0,309.6 L1110.0,308.5 L1125.0,307.0 L1140.0,304.9 L1155.0,302.5 L1170.0,299.9 L1185.0,297.0 L1200.0,294.0" dur="6.5s" repeatCount="indefinite" calcMode="spline" keySplines="0.45 0 0.55 1;0.45 0 0.55 1"/>
+    </path>
+    <path d="M0.0,316.5 L15.0,316.7 L30.0,316.2 L45.0,315.1 L60.0,313.3 L75.0,311.0 L90.0,308.3 L105.0,305.4 L120.0,302.6 L135.0,299.9 L150.0,297.6 L165.0,295.8 L180.0,294.7 L195.0,294.3 L210.0,294.6 L225.0,295.6 L240.0,297.2 L255.0,299.3 L270.0,301.7 L285.0,304.3 L300.0,306.8 L315.0,309.1 L330.0,311.0 L345.0,312.5 L360.0,313.3 L375.0,313.5 L390.0,313.0 L405.0,312.0 L420.0,310.5 L435.0,308.6 L450.0,306.6 L465.0,304.6 L480.0,302.7 L495.0,301.2 L510.0,300.2 L525.0,299.7 L540.0,299.8 L555.0,300.6 L570.0,301.9 L585.0,303.7 L600.0,305.9 L615.0,308.2 L630.0,310.6 L645.0,312.8 L660.0,314.6 L675.0,315.9 L690.0,316.6 L705.0,316.7 L720.0,316.0 L735.0,314.6 L750.0,312.7 L765.0,310.2 L780.0,307.5 L795.0,304.6 L810.0,301.8 L825.0,299.2 L840.0,297.0 L855.0,295.4 L870.0,294.5 L885.0,294.3 L900.0,294.8 L915.0,296.0 L930.0,297.7 L945.0,299.9 L960.0,302.4 L975.0,305.0 L990.0,307.5 L1005.0,309.7 L1020.0,311.5 L1035.0,312.8 L1050.0,313.4 L1065.0,313.4 L1080.0,312.8 L1095.0,311.6 L1110.0,310.0 L1125.0,308.0 L1140.0,306.0 L1155.0,304.0 L1170.0,302.2 L1185.0,300.8 L1200.0,300.0" fill="none" stroke="url(#waveGrad2)" stroke-width="1.6">
+      <animate attributeName="d" values="M0.0,316.5 L15.0,316.7 L30.0,316.2 L45.0,315.1 L60.0,313.3 L75.0,311.0 L90.0,308.3 L105.0,305.4 L120.0,302.6 L135.0,299.9 L150.0,297.6 L165.0,295.8 L180.0,294.7 L195.0,294.3 L210.0,294.6 L225.0,295.6 L240.0,297.2 L255.0,299.3 L270.0,301.7 L285.0,304.3 L300.0,306.8 L315.0,309.1 L330.0,311.0 L345.0,312.5 L360.0,313.3 L375.0,313.5 L390.0,313.0 L405.0,312.0 L420.0,310.5 L435.0,308.6 L450.0,306.6 L465.0,304.6 L480.0,302.7 L495.0,301.2 L510.0,300.2 L525.0,299.7 L540.0,299.8 L555.0,300.6 L570.0,301.9 L585.0,303.7 L600.0,305.9 L615.0,308.2 L630.0,310.6 L645.0,312.8 L660.0,314.6 L675.0,315.9 L690.0,316.6 L705.0,316.7 L720.0,316.0 L735.0,314.6 L750.0,312.7 L765.0,310.2 L780.0,307.5 L795.0,304.6 L810.0,301.8 L825.0,299.2 L840.0,297.0 L855.0,295.4 L870.0,294.5 L885.0,294.3 L900.0,294.8 L915.0,296.0 L930.0,297.7 L945.0,299.9 L960.0,302.4 L975.0,305.0 L990.0,307.5 L1005.0,309.7 L1020.0,311.5 L1035.0,312.8 L1050.0,313.4 L1065.0,313.4 L1080.0,312.8 L1095.0,311.6 L1110.0,310.0 L1125.0,308.0 L1140.0,306.0 L1155.0,304.0 L1170.0,302.2 L1185.0,300.8 L1200.0,300.0;M0.0,294.5 L15.0,293.9 L30.0,294.0 L45.0,294.9 L60.0,296.4 L75.0,298.5 L90.0,301.0 L105.0,303.8 L120.0,306.6 L135.0,309.2 L150.0,311.6 L165.0,313.4 L180.0,314.7 L195.0,315.3 L210.0,315.3 L225.0,314.6 L240.0,313.3 L255.0,311.5 L270.0,309.5 L285.0,307.3 L300.0,305.1 L315.0,303.2 L330.0,301.7 L345.0,300.6 L360.0,300.2 L375.0,300.3 L390.0,301.1 L405.0,302.3 L420.0,304.1 L435.0,306.1 L450.0,308.2 L465.0,310.3 L480.0,312.1 L495.0,313.6 L510.0,314.6 L525.0,314.9 L540.0,314.5 L555.0,313.5 L570.0,311.9 L585.0,309.8 L600.0,307.3 L615.0,304.6 L630.0,301.8 L645.0,299.3 L660.0,297.0 L675.0,295.3 L690.0,294.2 L705.0,293.9 L720.0,294.2 L735.0,295.3 L750.0,297.0 L765.0,299.2 L780.0,301.8 L795.0,304.6 L810.0,307.4 L825.0,309.9 L840.0,312.2 L855.0,313.9 L870.0,315.0 L885.0,315.4 L900.0,315.1 L915.0,314.3 L930.0,312.8 L945.0,311.0 L960.0,308.9 L975.0,306.7 L990.0,304.6 L1005.0,302.7 L1020.0,301.3 L1035.0,300.4 L1050.0,300.1 L1065.0,300.5 L1080.0,301.4 L1095.0,302.8 L1110.0,304.6 L1125.0,306.7 L1140.0,308.8 L1155.0,310.9 L1170.0,312.6 L1185.0,313.9 L1200.0,314.7;M0.0,316.5 L15.0,316.7 L30.0,316.2 L45.0,315.1 L60.0,313.3 L75.0,311.0 L90.0,308.3 L105.0,305.4 L120.0,302.6 L135.0,299.9 L150.0,297.6 L165.0,295.8 L180.0,294.7 L195.0,294.3 L210.0,294.6 L225.0,295.6 L240.0,297.2 L255.0,299.3 L270.0,301.7 L285.0,304.3 L300.0,306.8 L315.0,309.1 L330.0,311.0 L345.0,312.5 L360.0,313.3 L375.0,313.5 L390.0,313.0 L405.0,312.0 L420.0,310.5 L435.0,308.6 L450.0,306.6 L465.0,304.6 L480.0,302.7 L495.0,301.2 L510.0,300.2 L525.0,299.7 L540.0,299.8 L555.0,300.6 L570.0,301.9 L585.0,303.7 L600.0,305.9 L615.0,308.2 L630.0,310.6 L645.0,312.8 L660.0,314.6 L675.0,315.9 L690.0,316.6 L705.0,316.7 L720.0,316.0 L735.0,314.6 L750.0,312.7 L765.0,310.2 L780.0,307.5 L795.0,304.6 L810.0,301.8 L825.0,299.2 L840.0,297.0 L855.0,295.4 L870.0,294.5 L885.0,294.3 L900.0,294.8 L915.0,296.0 L930.0,297.7 L945.0,299.9 L960.0,302.4 L975.0,305.0 L990.0,307.5 L1005.0,309.7 L1020.0,311.5 L1035.0,312.8 L1050.0,313.4 L1065.0,313.4 L1080.0,312.8 L1095.0,311.6 L1110.0,310.0 L1125.0,308.0 L1140.0,306.0 L1155.0,304.0 L1170.0,302.2 L1185.0,300.8 L1200.0,300.0" dur="5.2s" repeatCount="indefinite" calcMode="spline" keySplines="0.45 0 0.55 1;0.45 0 0.55 1"/>
+    </path>
+
+    <!-- Expanding radar/BT pulse rings behind logo -->
+    <g transform="translate(154,158)">
+      <circle r="76" fill="none" stroke="#38bdf8" stroke-width="1.8" opacity="0.45">
+        <animate attributeName="r" values="72;126" dur="3.6s" repeatCount="indefinite"/>
+        <animate attributeName="opacity" values="0.5;0" dur="3.6s" repeatCount="indefinite"/>
+      </circle>
+      <circle r="76" fill="none" stroke="#818cf8" stroke-width="1.4" opacity="0.35">
+        <animate attributeName="r" values="72;126" dur="3.6s" begin="-1.8s" repeatCount="indefinite"/>
+        <animate attributeName="opacity" values="0.45;0" dur="3.6s" begin="-1.8s" repeatCount="indefinite"/>
+      </circle>
+    </g>
+
+    <!-- Ambient particles -->
+  <circle cx="312" cy="54" r="1.8" fill="#a5f3fc" opacity="0.5">
+    <animate attributeName="opacity" values="0.10;0.50;0.10" dur="4.2s" begin="-0.4s" repeatCount="indefinite"/>
+    <animate attributeName="cy" values="54;46;54" dur="4.2s" begin="-0.4s" repeatCount="indefinite"/>
+  </circle>
+  <circle cx="468" cy="42" r="1.3" fill="#a5f3fc" opacity="0.35">
+    <animate attributeName="opacity" values="0.07;0.35;0.07" dur="5.1s" begin="-1.7s" repeatCount="indefinite"/>
+    <animate attributeName="cy" values="42;34;42" dur="5.1s" begin="-1.7s" repeatCount="indefinite"/>
+  </circle>
+  <circle cx="612" cy="68" r="2.0" fill="#a5f3fc" opacity="0.45">
+    <animate attributeName="opacity" values="0.09;0.45;0.09" dur="3.8s" begin="-0.9s" repeatCount="indefinite"/>
+    <animate attributeName="cy" values="68;60;68" dur="3.8s" begin="-0.9s" repeatCount="indefinite"/>
+  </circle>
+  <circle cx="745" cy="46" r="1.6" fill="#a5f3fc" opacity="0.4">
+    <animate attributeName="opacity" values="0.08;0.40;0.08" dur="4.7s" begin="-2.3s" repeatCount="indefinite"/>
+    <animate attributeName="cy" values="46;38;46" dur="4.7s" begin="-2.3s" repeatCount="indefinite"/>
+  </circle>
+  <circle cx="792" cy="198" r="1.4" fill="#a5f3fc" opacity="0.35">
+    <animate attributeName="opacity" values="0.07;0.35;0.07" dur="5.4s" begin="-0.6s" repeatCount="indefinite"/>
+    <animate attributeName="cy" values="198;190;198" dur="5.4s" begin="-0.6s" repeatCount="indefinite"/>
+  </circle>
+  <circle cx="376" cy="256" r="1.6" fill="#a5f3fc" opacity="0.3">
+    <animate attributeName="opacity" values="0.06;0.30;0.06" dur="4.4s" begin="-1.4s" repeatCount="indefinite"/>
+    <animate attributeName="cy" values="256;248;256" dur="4.4s" begin="-1.4s" repeatCount="indefinite"/>
+  </circle>
+  <circle cx="540" cy="266" r="1.2" fill="#a5f3fc" opacity="0.35">
+    <animate attributeName="opacity" values="0.07;0.35;0.07" dur="3.9s" begin="-2.1s" repeatCount="indefinite"/>
+    <animate attributeName="cy" values="266;258;266" dur="3.9s" begin="-2.1s" repeatCount="indefinite"/>
+  </circle>
+  <circle cx="1148" cy="52" r="1.8" fill="#a5f3fc" opacity="0.45">
+    <animate attributeName="opacity" values="0.09;0.45;0.09" dur="4.6s" begin="-1.2s" repeatCount="indefinite"/>
+    <animate attributeName="cy" values="52;44;52" dur="4.6s" begin="-1.2s" repeatCount="indefinite"/>
+  </circle>
+
+    <!-- Emblem squircle matching KikuLink icon-source.png -->
+    <g transform="translate(76,80)">
+      <rect width="156" height="156" rx="34" fill="url(#squircleBg)" stroke="url(#borderGrad)" stroke-width="2.5"/>
+      <rect x="6" y="6" width="144" height="144" rx="29" fill="none" stroke="#bae6fd" stroke-opacity="0.16" stroke-width="1"/>
+      <!-- Inner crystal glow -->
+      <circle cx="78" cy="78" r="46" fill="#38bdf8" opacity="0.14">
+        <animate attributeName="opacity" values="0.10;0.24;0.10" dur="3.4s" repeatCount="indefinite"/>
+      </circle>
+      <!-- Faceted Bluetooth glyph -->
+      <g filter="url(#softGlow)" transform="translate(78,78)">
+        <path d="M -2,-49 L 29,-21 L 2,0 L 29,21 L -2,49 L -2,-49 Z" fill="none" stroke="url(#btCrystal)" stroke-width="7.5" stroke-linejoin="round" stroke-linecap="round"/>
+        <path d="M -28,-22 L 29,21 M -28,22 L 29,-21" fill="none" stroke="url(#btCrystal)" stroke-width="7" stroke-linecap="round"/>
+        <!-- Facet highlight lines -->
+        <path d="M -2,-44 L 24,-21 L -2,-1 Z" fill="#67e8f9" opacity="0.32"/>
+        <path d="M -2,1 L 24,21 L -2,44 Z" fill="#a78bfa" opacity="0.28"/>
+        <circle cx="0" cy="0" r="3.5" fill="#f0f9ff">
+          <animate attributeName="opacity" values="0.65;1;0.65" dur="2.2s" repeatCount="indefinite"/>
+        </circle>
+      </g>
+    </g>
+
+    <!-- Main Typography -->
+    <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif">
+      <!-- Fork micro-label -->
+      <g transform="translate(274,76)">
+        <rect width="206" height="24" rx="12" fill="#38bdf8" fill-opacity="0.12" stroke="#38bdf8" stroke-opacity="0.35" stroke-width="1"/>
+        <circle cx="14" cy="12" r="3.5" fill="#22d3ee">
+          <animate attributeName="opacity" values="1;0.35;1" dur="1.8s" repeatCount="indefinite"/>
+        </circle>
+        <text x="25" y="16" font-size="11.5" font-weight="600" letter-spacing="0.06em" fill="#7dd3fc">COMMUNITY FORK · v0.5.0-beta.4</text>
+      </g>
+
+      <text x="270" y="156" font-size="66" font-weight="800" letter-spacing="-0.03em" fill="url(#titleGrad)">KikuLink</text>
+      <text x="274" y="189" font-size="20" font-weight="500" fill="#cbd5e1">Hi-Fi Bluetooth audio transmitter for Windows</text>
+      <text x="274" y="218" font-size="14.5" font-weight="400" fill="#94a3b8" font-family="'Cascadia Code', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">LDAC 96 kHz  ·  LHDC V5 192 kHz  ·  aptX Adaptive  ·  LC3</text>
+
+      <!-- Clean pill badges -->
+      <g transform="translate(274,238)" font-size="12" font-weight="600">
+        <rect x="0" y="0" width="96" height="26" rx="13" fill="#1e293b" stroke="#334155" stroke-width="1"/>
+        <text x="48" y="17" text-anchor="middle" fill="#e2e8f0">Rust + GPUI</text>
+
+        <rect x="106" y="0" width="128" height="26" rx="13" fill="#1e293b" stroke="#334155" stroke-width="1"/>
+        <text x="170" y="17" text-anchor="middle" fill="#7dd3fc">WinUSB User-Mode</text>
+
+        <rect x="244" y="0" width="110" height="26" rx="13" fill="#1e293b" stroke="#334155" stroke-width="1"/>
+        <text x="299" y="17" text-anchor="middle" fill="#c4b5fd">KikuLink Island</text>
+
+        <rect x="364" y="0" width="112" height="26" rx="13" fill="#1e293b" stroke="#334155" stroke-width="1"/>
+        <text x="420" y="17" text-anchor="middle" fill="#93c5fd">13 Languages</text>
+      </g>
+    </g>
+
+    <!-- Animated Hi-Fi Spectrum Visualizer -->
+    <g>
+      <text x="1008" y="56" text-anchor="middle" font-family="'Cascadia Code', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" font-weight="600" letter-spacing="0.14em" fill="#94a3b8">LIVE HI-FI STREAM · 990 KBPS</text>
+      <line x1="836" y1="231" x2="1180" y2="231" stroke="#334155" stroke-opacity="0.6" stroke-width="1"/>
+    <rect x="842" y="200" width="9" height="28" rx="4.5" fill="url(#eqGrad)" opacity="0.92">
+      <animate attributeName="height" values="16;31;23;16" dur="1.25s" begin="-0.00s" repeatCount="indefinite" calcMode="spline" keySplines="0.45 0 0.55 1;0.45 0 0.55 1;0.45 0 0.55 1"/>
+      <animate attributeName="y" values="212;197;205;212" dur="1.25s" begin="-0.00s" repeatCount="indefinite" calcMode="spline" keySplines="0.45 0 0.55 1;0.45 0 0.55 1;0.45 0 0.55 1"/>
+    </rect>
+    <rect x="842" y="234" width="9" height="6" rx="3" fill="url(#eqRefl)" opacity="0.38">
+      <animate attributeName="height" values="4;8;6;4" dur="1.25s" begin="-0.00s" repeatCount="indefinite"/>
+    </rect>
+    <rect x="856" y="176" width="9" height="52" rx="4.5" fill="url(#eqGrad)" opacity="0.92">
+      <animate attributeName="height" values="17;58;44;17" dur="1.46s" begin="-0.17s" repeatCount="indefinite" calcMode="spline" keySplines="0.45 0 0.55 1;0.45 0 0.55 1;0.45 0 0.55 1"/>
+      <animate attributeName="y" values="211;170;184;211" dur="1.46s" begin="-0.17s" repeatCount="indefinite" calcMode="spline" keySplines="0.45 0 0.55 1;0.45 0 0.55 1;0.45 0 0.55 1"/>
+    </rect>
+    <rect x="856" y="234" width="9" height="12" rx="3" fill="url(#eqRefl)" opacity="0.38">
+      <animate attributeName="height" values="4;13;12;4" dur="1.46s" begin="-0.17s" repeatCount="indefinite"/>
+    </rect>
+    <rect x="870" y="142" width="9" height="86" rx="4.5" fill="url(#eqGrad)" opacity="0.92">
+      <animate attributeName="height" values="29;96;73;29" dur="1.67s" begin="-0.34s" repeatCount="indefinite" calcMode="spline" keySplines="0.45 0 0.55 1;0.45 0 0.55 1;0.45 0 0.55 1"/>
+      <animate attributeName="y" values="199;132;155;199" dur="1.67s" begin="-0.34s" repeatCount="indefinite" calcMode="spline" keySplines="0.45 0 0.55 1;0.45 0 0.55 1;0.45 0 0.55 1"/>
+    </rect>
+    <rect x="870" y="234" width="9" height="20" rx="3" fill="url(#eqRefl)" opacity="0.38">
+      <animate attributeName="height" values="8;22;20;8" dur="1.67s" begin="-0.34s" repeatCount="indefinite"/>
+    </rect>
+    <rect x="884" y="166" width="9" height="62" rx="4.5" fill="url(#eqGrad)" opacity="0.92">
+      <animate attributeName="height" values="21;69;52;21" dur="1.88s" begin="-0.51s" repeatCount="indefinite" calcMode="spline" keySplines="0.45 0 0.55 1;0.45 0 0.55 1;0.45 0 0.55 1"/>
+      <animate attributeName="y" values="207;159;176;207" dur="1.88s" begin="-0.51s" repeatCount="indefinite" calcMode="spline" keySplines="0.45 0 0.55 1;0.45 0 0.55 1;0.45 0 0.55 1"/>
+    </rect>
+    <rect x="884" y="234" width="9" height="14" rx="3" fill="url(#eqRefl)" opacity="0.38">
+      <animate attributeName="height" values="5;15;14;5" dur="1.88s" begin="-0.51s" repeatCount="indefinite"/>
+    </rect>
+    <rect x="898" y="114" width="9" height="114" rx="4.5" fill="url(#eqGrad)" opacity="0.92">
+      <animate attributeName="height" values="38;127;96;38" dur="2.09s" begin="-0.68s" repeatCount="indefinite" calcMode="spline" keySplines="0.45 0 0.55 1;0.45 0 0.55 1;0.45 0 0.55 1"/>
+      <animate attributeName="y" values="190;101;132;190" dur="2.09s" begin="-0.68s" repeatCount="indefinite" calcMode="spline" keySplines="0.45 0 0.55 1;0.45 0 0.55 1;0.45 0 0.55 1"/>
+    </rect>
+    <rect x="898" y="234" width="9" height="27" rx="3" fill="url(#eqRefl)" opacity="0.38">
+      <animate attributeName="height" values="10;29;27;10" dur="2.09s" begin="-0.68s" repeatCount="indefinite"/>
+    </rect>
+    <rect x="912" y="82" width="9" height="146" rx="4.5" fill="url(#eqGrad)" opacity="0.92">
+      <animate attributeName="height" values="49;163;124;49" dur="2.30s" begin="-0.85s" repeatCount="indefinite" calcMode="spline" keySplines="0.45 0 0.55 1;0.45 0 0.55 1;0.45 0 0.55 1"/>
+      <animate attributeName="y" values="179;65;104;179" dur="2.30s" begin="-0.85s" repeatCount="indefinite" calcMode="spline" keySplines="0.45 0 0.55 1;0.45 0 0.55 1;0.45 0 0.55 1"/>
+    </rect>
+    <rect x="912" y="234" width="9" height="35" rx="3" fill="url(#eqRefl)" opacity="0.38">
+      <animate attributeName="height" values="14;38;35;14" dur="2.30s" begin="-0.85s" repeatCount="indefinite"/>
+    </rect>
+    <rect x="926" y="130" width="9" height="98" rx="4.5" fill="url(#eqGrad)" opacity="0.92">
+      <animate attributeName="height" values="33;109;83;33" dur="2.51s" begin="-1.02s" repeatCount="indefinite" calcMode="spline" keySplines="0.45 0 0.55 1;0.45 0 0.55 1;0.45 0 0.55 1"/>
+      <animate attributeName="y" values="195;119;145;195" dur="2.51s" begin="-1.02s" repeatCount="indefinite" calcMode="spline" keySplines="0.45 0 0.55 1;0.45 0 0.55 1;0.45 0 0.55 1"/>
+    </rect>
+    <rect x="926" y="234" width="9" height="23" rx="3" fill="url(#eqRefl)" opacity="0.38">
+      <animate attributeName="height" values="9;25;23;9" dur="2.51s" begin="-1.02s" repeatCount="indefinite"/>
+    </rect>
+    <rect x="940" y="100" width="9" height="128" rx="4.5" fill="url(#eqGrad)" opacity="0.92">
+      <animate attributeName="height" values="43;143;108;43" dur="1.25s" begin="-1.19s" repeatCount="indefinite" calcMode="spline" keySplines="0.45 0 0.55 1;0.45 0 0.55 1;0.45 0 0.55 1"/>
+      <animate attributeName="y" values="185;85;120;185" dur="1.25s" begin="-1.19s" repeatCount="indefinite" calcMode="spline" keySplines="0.45 0 0.55 1;0.45 0 0.55 1;0.45 0 0.55 1"/>
+    </rect>
+    <rect x="940" y="234" width="9" height="30" rx="3" fill="url(#eqRefl)" opacity="0.38">
+      <animate attributeName="height" values="12;33;30;12" dur="1.25s" begin="-1.19s" repeatCount="indefinite"/>
+    </rect>
+    <rect x="954" y="66" width="9" height="162" rx="4.5" fill="url(#eqGrad)" opacity="0.92">
+      <animate attributeName="height" values="55;176;137;55" dur="1.46s" begin="-1.36s" repeatCount="indefinite" calcMode="spline" keySplines="0.45 0 0.55 1;0.45 0 0.55 1;0.45 0 0.55 1"/>
+      <animate attributeName="y" values="173;52;91;173" dur="1.46s" begin="-1.36s" repeatCount="indefinite" calcMode="spline" keySplines="0.45 0 0.55 1;0.45 0 0.55 1;0.45 0 0.55 1"/>
+    </rect>
+    <rect x="954" y="234" width="9" height="38" rx="3" fill="url(#eqRefl)" opacity="0.38">
+      <animate attributeName="height" values="15;41;38;15" dur="1.46s" begin="-1.36s" repeatCount="indefinite"/>
+    </rect>
+    <rect x="968" y="110" width="9" height="118" rx="4.5" fill="url(#eqGrad)" opacity="0.92">
+      <animate attributeName="height" values="40;132;100;40" dur="1.67s" begin="-1.53s" repeatCount="indefinite" calcMode="spline" keySplines="0.45 0 0.55 1;0.45 0 0.55 1;0.45 0 0.55 1"/>
+      <animate attributeName="y" values="188;96;128;188" dur="1.67s" begin="-1.53s" repeatCount="indefinite" calcMode="spline" keySplines="0.45 0 0.55 1;0.45 0 0.55 1;0.45 0 0.55 1"/>
+    </rect>
+    <rect x="968" y="234" width="9" height="28" rx="3" fill="url(#eqRefl)" opacity="0.38">
+      <animate attributeName="height" values="11;30;28;11" dur="1.67s" begin="-1.53s" repeatCount="indefinite"/>
+    </rect>
+    <rect x="982" y="152" width="9" height="76" rx="4.5" fill="url(#eqGrad)" opacity="0.92">
+      <animate attributeName="height" values="25;85;64;25" dur="1.88s" begin="-1.70s" repeatCount="indefinite" calcMode="spline" keySplines="0.45 0 0.55 1;0.45 0 0.55 1;0.45 0 0.55 1"/>
+      <animate attributeName="y" values="203;143;164;203" dur="1.88s" begin="-1.70s" repeatCount="indefinite" calcMode="spline" keySplines="0.45 0 0.55 1;0.45 0 0.55 1;0.45 0 0.55 1"/>
+    </rect>
+    <rect x="982" y="234" width="9" height="18" rx="3" fill="url(#eqRefl)" opacity="0.38">
+      <animate attributeName="height" values="7;19;18;7" dur="1.88s" begin="-1.70s" repeatCount="indefinite"/>
+    </rect>
+    <rect x="996" y="94" width="9" height="134" rx="4.5" fill="url(#eqGrad)" opacity="0.92">
+      <animate attributeName="height" values="45;150;113;45" dur="2.09s" begin="-0.07s" repeatCount="indefinite" calcMode="spline" keySplines="0.45 0 0.55 1;0.45 0 0.55 1;0.45 0 0.55 1"/>
+      <animate attributeName="y" values="183;78;115;183" dur="2.09s" begin="-0.07s" repeatCount="indefinite" calcMode="spline" keySplines="0.45 0 0.55 1;0.45 0 0.55 1;0.45 0 0.55 1"/>
+    </rect>
+    <rect x="996" y="234" width="9" height="32" rx="3" fill="url(#eqRefl)" opacity="0.38">
+      <animate attributeName="height" values="12;35;32;12" dur="2.09s" begin="-0.07s" repeatCount="indefinite"/>
+    </rect>
+    <rect x="1010" y="76" width="9" height="152" rx="4.5" fill="url(#eqGrad)" opacity="0.92">
+      <animate attributeName="height" values="51;170;129;51" dur="2.30s" begin="-0.24s" repeatCount="indefinite" calcMode="spline" keySplines="0.45 0 0.55 1;0.45 0 0.55 1;0.45 0 0.55 1"/>
+      <animate attributeName="y" values="177;58;99;177" dur="2.30s" begin="-0.24s" repeatCount="indefinite" calcMode="spline" keySplines="0.45 0 0.55 1;0.45 0 0.55 1;0.45 0 0.55 1"/>
+    </rect>
+    <rect x="1010" y="234" width="9" height="36" rx="3" fill="url(#eqRefl)" opacity="0.38">
+      <animate attributeName="height" values="14;39;36;14" dur="2.30s" begin="-0.24s" repeatCount="indefinite"/>
+    </rect>
+    <rect x="1024" y="136" width="9" height="92" rx="4.5" fill="url(#eqGrad)" opacity="0.92">
+      <animate attributeName="height" values="31;103;78;31" dur="2.51s" begin="-0.41s" repeatCount="indefinite" calcMode="spline" keySplines="0.45 0 0.55 1;0.45 0 0.55 1;0.45 0 0.55 1"/>
+      <animate attributeName="y" values="197;125;150;197" dur="2.51s" begin="-0.41s" repeatCount="indefinite" calcMode="spline" keySplines="0.45 0 0.55 1;0.45 0 0.55 1;0.45 0 0.55 1"/>
+    </rect>
+    <rect x="1024" y="234" width="9" height="22" rx="3" fill="url(#eqRefl)" opacity="0.38">
+      <animate attributeName="height" values="8;24;22;8" dur="2.51s" begin="-0.41s" repeatCount="indefinite"/>
+    </rect>
+    <rect x="1038" y="104" width="9" height="124" rx="4.5" fill="url(#eqGrad)" opacity="0.92">
+      <animate attributeName="height" values="42;138;105;42" dur="1.25s" begin="-0.58s" repeatCount="indefinite" calcMode="spline" keySplines="0.45 0 0.55 1;0.45 0 0.55 1;0.45 0 0.55 1"/>
+      <animate attributeName="y" values="186;90;123;186" dur="1.25s" begin="-0.58s" repeatCount="indefinite" calcMode="spline" keySplines="0.45 0 0.55 1;0.45 0 0.55 1;0.45 0 0.55 1"/>
+    </rect>
+    <rect x="1038" y="234" width="9" height="29" rx="3" fill="url(#eqRefl)" opacity="0.38">
+      <animate attributeName="height" values="11;31;29;11" dur="1.25s" begin="-0.58s" repeatCount="indefinite"/>
+    </rect>
+    <rect x="1052" y="86" width="9" height="142" rx="4.5" fill="url(#eqGrad)" opacity="0.92">
+      <animate attributeName="height" values="48;159;120;48" dur="1.46s" begin="-0.75s" repeatCount="indefinite" calcMode="spline" keySplines="0.45 0 0.55 1;0.45 0 0.55 1;0.45 0 0.55 1"/>
+      <animate attributeName="y" values="180;69;108;180" dur="1.46s" begin="-0.75s" repeatCount="indefinite" calcMode="spline" keySplines="0.45 0 0.55 1;0.45 0 0.55 1;0.45 0 0.55 1"/>
+    </rect>
+    <rect x="1052" y="234" width="9" height="34" rx="3" fill="url(#eqRefl)" opacity="0.38">
+      <animate attributeName="height" values="13;37;34;13" dur="1.46s" begin="-0.75s" repeatCount="indefinite"/>
+    </rect>
+    <rect x="1066" y="140" width="9" height="88" rx="4.5" fill="url(#eqGrad)" opacity="0.92">
+      <animate attributeName="height" values="29;98;74;29" dur="1.67s" begin="-0.92s" repeatCount="indefinite" calcMode="spline" keySplines="0.45 0 0.55 1;0.45 0 0.55 1;0.45 0 0.55 1"/>
+      <animate attributeName="y" values="199;130;154;199" dur="1.67s" begin="-0.92s" repeatCount="indefinite" calcMode="spline" keySplines="0.45 0 0.55 1;0.45 0 0.55 1;0.45 0 0.55 1"/>
+    </rect>
+    <rect x="1066" y="234" width="9" height="21" rx="3" fill="url(#eqRefl)" opacity="0.38">
+      <animate attributeName="height" values="8;23;21;8" dur="1.67s" begin="-0.92s" repeatCount="indefinite"/>
+    </rect>
+    <rect x="1080" y="120" width="9" height="108" rx="4.5" fill="url(#eqGrad)" opacity="0.92">
+      <animate attributeName="height" values="36;120;91;36" dur="1.88s" begin="-1.09s" repeatCount="indefinite" calcMode="spline" keySplines="0.45 0 0.55 1;0.45 0 0.55 1;0.45 0 0.55 1"/>
+      <animate attributeName="y" values="192;108;137;192" dur="1.88s" begin="-1.09s" repeatCount="indefinite" calcMode="spline" keySplines="0.45 0 0.55 1;0.45 0 0.55 1;0.45 0 0.55 1"/>
+    </rect>
+    <rect x="1080" y="234" width="9" height="25" rx="3" fill="url(#eqRefl)" opacity="0.38">
+      <animate attributeName="height" values="10;27;25;10" dur="1.88s" begin="-1.09s" repeatCount="indefinite"/>
+    </rect>
+    <rect x="1094" y="160" width="9" height="68" rx="4.5" fill="url(#eqGrad)" opacity="0.92">
+      <animate attributeName="height" values="23;76;57;23" dur="2.09s" begin="-1.26s" repeatCount="indefinite" calcMode="spline" keySplines="0.45 0 0.55 1;0.45 0 0.55 1;0.45 0 0.55 1"/>
+      <animate attributeName="y" values="205;152;171;205" dur="2.09s" begin="-1.26s" repeatCount="indefinite" calcMode="spline" keySplines="0.45 0 0.55 1;0.45 0 0.55 1;0.45 0 0.55 1"/>
+    </rect>
+    <rect x="1094" y="234" width="9" height="16" rx="3" fill="url(#eqRefl)" opacity="0.38">
+      <animate attributeName="height" values="6;17;16;6" dur="2.09s" begin="-1.26s" repeatCount="indefinite"/>
+    </rect>
+    <rect x="1108" y="132" width="9" height="96" rx="4.5" fill="url(#eqGrad)" opacity="0.92">
+      <animate attributeName="height" values="32;107;81;32" dur="2.30s" begin="-1.43s" repeatCount="indefinite" calcMode="spline" keySplines="0.45 0 0.55 1;0.45 0 0.55 1;0.45 0 0.55 1"/>
+      <animate attributeName="y" values="196;121;147;196" dur="2.30s" begin="-1.43s" repeatCount="indefinite" calcMode="spline" keySplines="0.45 0 0.55 1;0.45 0 0.55 1;0.45 0 0.55 1"/>
+    </rect>
+    <rect x="1108" y="234" width="9" height="23" rx="3" fill="url(#eqRefl)" opacity="0.38">
+      <animate attributeName="height" values="9;25;23;9" dur="2.30s" begin="-1.43s" repeatCount="indefinite"/>
+    </rect>
+    <rect x="1122" y="170" width="9" height="58" rx="4.5" fill="url(#eqGrad)" opacity="0.92">
+      <animate attributeName="height" values="19;64;49;19" dur="2.51s" begin="-1.60s" repeatCount="indefinite" calcMode="spline" keySplines="0.45 0 0.55 1;0.45 0 0.55 1;0.45 0 0.55 1"/>
+      <animate attributeName="y" values="209;164;179;209" dur="2.51s" begin="-1.60s" repeatCount="indefinite" calcMode="spline" keySplines="0.45 0 0.55 1;0.45 0 0.55 1;0.45 0 0.55 1"/>
+    </rect>
+    <rect x="1122" y="234" width="9" height="13" rx="3" fill="url(#eqRefl)" opacity="0.38">
+      <animate attributeName="height" values="5;14;13;5" dur="2.51s" begin="-1.60s" repeatCount="indefinite"/>
+    </rect>
+    <rect x="1136" y="154" width="9" height="74" rx="4.5" fill="url(#eqGrad)" opacity="0.92">
+      <animate attributeName="height" values="25;82;62;25" dur="1.25s" begin="-1.77s" repeatCount="indefinite" calcMode="spline" keySplines="0.45 0 0.55 1;0.45 0 0.55 1;0.45 0 0.55 1"/>
+      <animate attributeName="y" values="203;146;166;203" dur="1.25s" begin="-1.77s" repeatCount="indefinite" calcMode="spline" keySplines="0.45 0 0.55 1;0.45 0 0.55 1;0.45 0 0.55 1"/>
+    </rect>
+    <rect x="1136" y="234" width="9" height="17" rx="3" fill="url(#eqRefl)" opacity="0.38">
+      <animate attributeName="height" values="6;18;17;6" dur="1.25s" begin="-1.77s" repeatCount="indefinite"/>
+    </rect>
+    <rect x="1150" y="186" width="9" height="42" rx="4.5" fill="url(#eqGrad)" opacity="0.92">
+      <animate attributeName="height" values="16;47;35;16" dur="1.46s" begin="-0.14s" repeatCount="indefinite" calcMode="spline" keySplines="0.45 0 0.55 1;0.45 0 0.55 1;0.45 0 0.55 1"/>
+      <animate attributeName="y" values="212;181;193;212" dur="1.46s" begin="-0.14s" repeatCount="indefinite" calcMode="spline" keySplines="0.45 0 0.55 1;0.45 0 0.55 1;0.45 0 0.55 1"/>
+    </rect>
+    <rect x="1150" y="234" width="9" height="10" rx="3" fill="url(#eqRefl)" opacity="0.38">
+      <animate attributeName="height" values="4;11;10;4" dur="1.46s" begin="-0.14s" repeatCount="indefinite"/>
+    </rect>
+    <rect x="1164" y="202" width="9" height="26" rx="4.5" fill="url(#eqGrad)" opacity="0.92">
+      <animate attributeName="height" values="16;29;22;16" dur="1.67s" begin="-0.31s" repeatCount="indefinite" calcMode="spline" keySplines="0.45 0 0.55 1;0.45 0 0.55 1;0.45 0 0.55 1"/>
+      <animate attributeName="y" values="212;199;206;212" dur="1.67s" begin="-0.31s" repeatCount="indefinite" calcMode="spline" keySplines="0.45 0 0.55 1;0.45 0 0.55 1;0.45 0 0.55 1"/>
+    </rect>
+    <rect x="1164" y="234" width="9" height="6" rx="3" fill="url(#eqRefl)" opacity="0.38">
+      <animate attributeName="height" values="4;8;6;4" dur="1.67s" begin="-0.31s" repeatCount="indefinite"/>
+    </rect>
+    </g>
+  </g>
+  <rect x="2" y="2" width="1196" height="336" rx="26" fill="none" stroke="url(#borderGrad)" stroke-width="1.5"/>
+</svg>

@@ -1,0 +1,172 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 370" width="1200" height="370" role="img" aria-label="KikuLink four-process architecture and adapter isolation flow">
+  <defs>
+    <linearGradient id="archBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0b1120"/>
+      <stop offset="100%" stop-color="#15122b"/>
+    </linearGradient>
+    <linearGradient id="archBorder" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.45"/>
+      <stop offset="100%" stop-color="#8b5cf6" stop-opacity="0.45"/>
+    </linearGradient>
+    <linearGradient id="coreStroke" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#22d3ee"/>
+      <stop offset="100%" stop-color="#818cf8"/>
+    </linearGradient>
+    <linearGradient id="streamPath" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#38bdf8"/>
+      <stop offset="100%" stop-color="#a78bfa"/>
+    </linearGradient>
+    <filter id="dotGlow" x="-100%" y="-100%" width="300%" height="300%">
+      <feGaussianBlur stdDeviation="3.5" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <marker id="arrowCyan" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#38bdf8"/>
+    </marker>
+    <marker id="arrowSlate" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#64748b"/>
+    </marker>
+  </defs>
+
+  <rect x="2" y="2" width="1196" height="366" rx="22" fill="url(#archBg)" stroke="url(#archBorder)" stroke-width="1.5"/>
+
+  <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif">
+    <!-- Header -->
+    <text x="34" y="38" font-size="14" font-weight="700" letter-spacing="0.08em" fill="#7dd3fc">ARCHITECTURE &amp; SIGNAL FLOW</text>
+    <text x="1166" y="38" text-anchor="end" font-size="12" font-family="'Cascadia Code', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" fill="#64748b">USER-MODE BTSTACK + WINUSB · NO KERNEL DRIVER SIGNING REQUIRED</text>
+    <line x1="34" y1="52" x2="1166" y2="52" stroke="#1e293b" stroke-width="1"/>
+
+    <!-- Lane 1: Audio Sources -->
+    <g transform="translate(34,82)">
+      <rect width="196" height="156" rx="14" fill="#111827" stroke="#334155" stroke-width="1.2"/>
+      <text x="16" y="26" font-size="11" font-weight="700" letter-spacing="0.08em" fill="#94a3b8">AUDIO CAPTURE</text>
+
+      <rect x="14" y="40" width="168" height="30" rx="8" fill="#1e293b"/>
+      <text x="26" y="60" font-size="12.5" font-weight="600" fill="#e2e8f0">Windows / Sound Device</text>
+
+      <rect x="14" y="78" width="168" height="30" rx="8" fill="#1e293b"/>
+      <text x="26" y="98" font-size="12.5" font-weight="600" fill="#e2e8f0">Virtual Cable / Per-App</text>
+
+      <rect x="14" y="116" width="168" height="28" rx="8" fill="#0f2942" stroke="#0284c7" stroke-opacity="0.4"/>
+      <text x="26" y="134" font-size="12" font-weight="600" fill="#7dd3fc">Headset Mic (Auto Mode)</text>
+    </g>
+
+    <!-- Windows own Bluetooth path (Bottom lane) -->
+    <g transform="translate(34,274)">
+      <rect width="268" height="68" rx="12" fill="#0f172a" stroke="#334155" stroke-dasharray="5 4" stroke-width="1.2"/>
+      <circle cx="24" cy="34" r="6" fill="#475569"/>
+      <text x="40" y="30" font-size="13.5" font-weight="700" fill="#94a3b8">Windows Bluetooth Stack</text>
+      <text x="40" y="49" font-size="11.5" fill="#64748b">Unchanged · coexists on another adapter</text>
+    </g>
+
+    <!-- Animated arrow: Windows -> Built-in Adapter -> Peripherals -->
+    <path id="winPath" d="M 302,308 L 680,308" fill="none" stroke="#475569" stroke-width="2" stroke-dasharray="6 5" marker-end="url(#arrowSlate)"/>
+    <circle r="3.5" fill="#64748b">
+      <animateMotion dur="3.2s" repeatCount="indefinite" path="M 304,308 L 676,308"/>
+    </circle>
+
+    <g transform="translate(688,274)">
+      <rect width="196" height="68" rx="12" fill="#0f172a" stroke="#334155" stroke-width="1.2"/>
+      <text x="16" y="30" font-size="12.5" font-weight="700" fill="#cbd5e1">Built-in / 2nd Adapter</text>
+      <text x="16" y="49" font-size="11" fill="#64748b">Windows native BT driver</text>
+    </g>
+
+    <path d="M 884,308 L 950,308" fill="none" stroke="#475569" stroke-width="2" stroke-dasharray="5 5" marker-end="url(#arrowSlate)"/>
+
+    <g transform="translate(960,274)">
+      <rect width="206" height="68" rx="12" fill="#0f172a" stroke="#334155" stroke-width="1.2"/>
+      <text x="18" y="30" font-size="13" font-weight="700" fill="#cbd5e1">Mouse · Keyboard · etc.</text>
+      <text x="18" y="49" font-size="11.5" fill="#64748b">Zero interruption</text>
+    </g>
+
+    <!-- Top satellite: kikulink.exe -->
+    <g transform="translate(302,72)">
+      <rect width="142" height="58" rx="11" fill="#131c36" stroke="#38bdf8" stroke-opacity="0.5" stroke-width="1.2"/>
+      <text x="71" y="26" text-anchor="middle" font-family="'Cascadia Code', ui-monospace, monospace" font-size="12" font-weight="700" fill="#e0f2fe">kikulink.exe</text>
+      <text x="71" y="44" text-anchor="middle" font-size="11" fill="#94a3b8">GPUI Window &amp; Flyout</text>
+    </g>
+
+    <!-- Right satellite: kikulink-island.exe -->
+    <g transform="translate(464,72)">
+      <rect width="144" height="58" rx="11" fill="#1a1738" stroke="#a78bfa" stroke-opacity="0.55" stroke-width="1.2"/>
+      <text x="72" y="26" text-anchor="middle" font-family="'Cascadia Code', ui-monospace, monospace" font-size="11.5" font-weight="700" fill="#ede9fe">kikulink-island.exe</text>
+      <text x="72" y="44" text-anchor="middle" font-size="11" fill="#a5b4fc">Floating Overlay Pill</text>
+    </g>
+
+    <!-- IPC dashed vertical connectors -->
+    <line x1="373" y1="130" x2="373" y2="152" stroke="#38bdf8" stroke-opacity="0.7" stroke-width="1.6" stroke-dasharray="4 3"/>
+    <line x1="536" y1="130" x2="536" y2="152" stroke="#a78bfa" stroke-opacity="0.7" stroke-width="1.6" stroke-dasharray="4 3"/>
+    <text x="454" y="145" text-anchor="middle" font-size="9.5" font-weight="600" fill="#64748b">NAMED PIPE IPC</text>
+
+    <!-- Core Engine Card -->
+    <g transform="translate(302,154)">
+      <rect width="306" height="84" rx="14" fill="#111d3a" stroke="url(#coreStroke)" stroke-width="2"/>
+      <circle cx="24" cy="28" r="5" fill="#22d3ee">
+        <animate attributeName="opacity" values="1;0.35;1" dur="1.6s" repeatCount="indefinite"/>
+      </circle>
+      <text x="38" y="33" font-family="'Cascadia Code', ui-monospace, monospace" font-size="14" font-weight="700" fill="#f8fafc">kikulink-core.exe</text>
+      <text x="20" y="54" font-size="11.5" fill="#cbd5e1">Resident Core · Tray · --cli · DSP &amp; 16-Band EQ</text>
+      <text x="20" y="71" font-size="11" fill="#7dd3fc">BTstack + 15 Codecs · Auto-Reconnect · iSUPER RO</text>
+    </g>
+
+    <!-- Elevated helper badge -->
+    <g transform="translate(432,248)">
+      <rect width="176" height="22" rx="6" fill="#1e293b" stroke="#475569" stroke-width="1"/>
+      <text x="88" y="15" text-anchor="middle" font-family="'Cascadia Code', ui-monospace, monospace" font-size="10" font-weight="600" fill="#cbd5e1">kikulink-driver.exe (UAC)</text>
+    </g>
+    <line x1="520" y1="238" x2="520" y2="248" stroke="#64748b" stroke-width="1.4" stroke-dasharray="2 2"/>
+
+    <!-- Animated flow: Audio Capture -> Core -->
+    <path id="inPath" d="M 230,196 L 296,196" fill="none" stroke="url(#streamPath)" stroke-width="3" marker-end="url(#arrowCyan)"/>
+    <circle r="4.5" fill="#67e8f9" filter="url(#dotGlow)">
+      <animateMotion dur="1.15s" repeatCount="indefinite" path="M 234,196 L 292,196"/>
+    </circle>
+
+    <!-- Animated flow: Core -> WinUSB Adapter -->
+    <path id="midPath" d="M 608,196 L 680,196" fill="none" stroke="url(#streamPath)" stroke-width="3" marker-end="url(#arrowCyan)"/>
+    <text x="644" y="185" text-anchor="middle" font-family="'Cascadia Code', ui-monospace, monospace" font-size="10.5" font-weight="700" fill="#7dd3fc">WinUSB</text>
+    <circle r="4.5" fill="#38bdf8" filter="url(#dotGlow)">
+      <animateMotion dur="1.2s" repeatCount="indefinite" path="M 612,196 L 676,196"/>
+    </circle>
+    <circle r="3.5" fill="#a78bfa" filter="url(#dotGlow)">
+      <animateMotion dur="1.2s" begin="-0.6s" repeatCount="indefinite" path="M 612,196 L 676,196"/>
+    </circle>
+
+    <!-- Dedicated Adapter -->
+    <g transform="translate(688,150)">
+      <rect width="196" height="92" rx="14" fill="#111d3a" stroke="#38bdf8" stroke-opacity="0.65" stroke-width="1.5"/>
+      <text x="18" y="29" font-size="13.5" font-weight="700" fill="#f1f5f9">Dedicated BT Adapter</text>
+      <text x="18" y="49" font-size="11.5" fill="#94a3b8">USB dongle or built-in USB</text>
+      <text x="18" y="67" font-size="11" fill="#7dd3fc">Intel · Realtek · MediaTek</text>
+      <text x="18" y="81" font-size="10.5" fill="#64748b">1-click restore to Windows</text>
+    </g>
+
+    <!-- Animated RF wave: Adapter -> Headphones -->
+    <path id="rfPath" d="M 884,196 L 952,196" fill="none" stroke="url(#streamPath)" stroke-width="2.5" stroke-dasharray="6 4" marker-end="url(#arrowCyan)">
+      <animate attributeName="stroke-dashoffset" values="20;0" dur="0.9s" repeatCount="indefinite"/>
+    </path>
+    <text x="918" y="182" text-anchor="middle" font-size="9.5" font-weight="700" fill="#c4b5fd">HI-FI RF</text>
+    <circle r="4" fill="#c4b5fd" filter="url(#dotGlow)">
+      <animateMotion dur="1.05s" repeatCount="indefinite" path="M 888,196 L 948,196"/>
+    </circle>
+
+    <!-- Headphones / Earbuds -->
+    <g transform="translate(960,136)">
+      <rect width="206" height="114" rx="14" fill="#1c163a" stroke="#a78bfa" stroke-opacity="0.7" stroke-width="1.6"/>
+      <text x="18" y="28" font-size="14" font-weight="700" fill="#f5f3ff">Headphones &amp; Earbuds</text>
+      <text x="18" y="50" font-size="11.5" fill="#7dd3fc" font-family="'Cascadia Code', ui-monospace, monospace">LHDC V5 · 192 kHz / 1000k</text>
+      <text x="18" y="68" font-size="11.5" fill="#bae6fd" font-family="'Cascadia Code', ui-monospace, monospace">LDAC    ·  96 kHz /  990k</text>
+      <text x="18" y="86" font-size="11.5" fill="#c4b5fd" font-family="'Cascadia Code', ui-monospace, monospace">aptX Adaptive · SSC · LC3</text>
+      <text x="18" y="103" font-size="10.5" fill="#94a3b8">+ Multi-Adapter &amp; Auracast</text>
+    </g>
+
+    <!-- Multi-Adapter small pill -->
+    <g transform="translate(688,78)">
+      <rect width="196" height="50" rx="11" fill="#131c36" stroke="#6366f1" stroke-opacity="0.45" stroke-width="1.2"/>
+      <text x="98" y="22" text-anchor="middle" font-size="11.5" font-weight="700" fill="#c7d2fe">Optional 2nd Adapter</text>
+      <text x="98" y="38" text-anchor="middle" font-size="10.5" fill="#94a3b8">Multi-Adapter · A2DP 4.0 · Auracast</text>
+    </g>
+    <path d="M 608,176 C 646,176 646,103 686,103" fill="none" stroke="#6366f1" stroke-opacity="0.55" stroke-width="1.6" stroke-dasharray="4 4"/>
+    <path d="M 884,103 C 924,103 924,158 958,158" fill="none" stroke="#6366f1" stroke-opacity="0.55" stroke-width="1.6" stroke-dasharray="4 4"/>
+  </g>
+</svg>
