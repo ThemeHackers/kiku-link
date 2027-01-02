@@ -32,7 +32,7 @@
  * Usage: kikulink_decode <capture.pklg> [-o <output prefix>] [--no-wav] [--received]
  *        kikulink_decode --le-audio <capture.pklg>... [-o <prefix>] [--no-wav] [--received]
  *        (LE Audio: LC3 over CIS, le_audio_decode.cpp)
- *        bluecaster_decode --broadcast <capture.pklg> [-o <prefix>] [--no-wav] [--received]
+ *        kikulink_decode --broadcast <capture.pklg> [-o <prefix>] [--no-wav] [--received]
  *        (Auracast: LC3 over BIS, broadcast_decode.cpp)
  * Exit:  0 = no problems found, 1 = problems found, 2 = usage / file error
  */
@@ -1290,13 +1290,13 @@ static void usage() {
         "HCI capture. Decoded audio is written to <prefix>.<n>.<codec>.wav\n"
         "(default prefix: the capture path without its extension).\n"
         "--received analyses the media the capturing host received instead of sent\n"
-        "(e.g. the capture of bluecaster-emu-headset).\n"
+        "(e.g. the capture of kikulink-emu-headset).\n"
         "\n"
         "kikulink_decode --le-audio <capture.pklg>... [-o <prefix>] [--no-wav] [--received]\n"
         "checks and decodes the LE Audio stream (LC3 over CIS) instead; several captures\n"
         "(one per sink of a group) are read together. Audio: <prefix>.<n>.lc3.wav\n"
         "\n"
-        "bluecaster_decode --broadcast <capture.pklg> [-o <prefix>] [--no-wav] [--received]\n"
+        "kikulink_decode --broadcast <capture.pklg> [-o <prefix>] [--no-wav] [--received]\n"
         "checks and decodes LE Audio broadcasts (LC3 over BIS) instead.\n"
         "Audio: <prefix>.<n>.bis<BIS>.lc3.wav, one file per BIS\n");
 }

@@ -295,7 +295,7 @@ mod tests {
         assert_eq!(m.process(10), Some(true));
         // Someone began to record right after the agent answered "no"
         let active = Arc::new(AtomicBool::new(false));
-        let recording = Recording { device: "d".into(), every_ms: 50, active: active.clone(), heard: 0 };
+        let recording = Recording { device: "d".into(), every_ms: 50, ignore: Vec::new(), active: active.clone(), heard: 0 };
         m.recordings.insert(3, recording);
         m.event(1, &Event::Recording { watch: 3, active: true });
         m.recordings[&3].answered(1, false);

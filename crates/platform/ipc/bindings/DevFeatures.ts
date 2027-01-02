@@ -112,7 +112,7 @@ hid_as_usb: boolean,
  */
 hid_xbox360: boolean, 
 /**
- * BlueCaster's own virtual audio cable as an audio source, read from
+ * KikuLink's own virtual audio cable as an audio source, read from
  * its driver instead of through a loopback
  */
 own_cable: boolean, 

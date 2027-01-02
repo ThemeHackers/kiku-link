@@ -24,6 +24,6 @@ name: string,
 waiting: boolean, 
 /**
  * With `waiting`: the device cannot be opened, and not because another app
- * holds it exclusively. BlueCaster keeps trying.
+ * holds it exclusively. KikuLink keeps trying.
  */
 unavailable: boolean, pro_audio: boolean, };

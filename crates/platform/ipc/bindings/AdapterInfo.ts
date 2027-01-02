@@ -141,7 +141,7 @@ way?: AdapterWay | null,
  */
 way_auto?: AdapterWay | null, 
 /**
- * BlueCaster could open the adapter itself if the user chose that way:
+ * KikuLink could open the adapter itself if the user chose that way:
  * only then a headset microphone can work with it. False on a system
  * with one way, and from a core that does not tell.
  */

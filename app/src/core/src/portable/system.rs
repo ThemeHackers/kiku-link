@@ -73,11 +73,11 @@ pub(crate) mod autostart {
     #[cfg(test)]
     #[test]
     fn the_entry_starts_the_program_that_shows_something() {
-        let command = command_line(Path::new("/opt/blue caster/kikulink-core"), "--tray");
+        let command = command_line(Path::new("/opt/kiku link/kikulink-core"), "--tray");
         let expected = if cfg!(target_os = "macos") {
-            r#""/opt/blue caster/kikulink""#
+            r#""/opt/kiku link/kikulink""#
         } else {
-            r#""/opt/blue caster/kikulink-core" --tray"#
+            r#""/opt/kiku link/kikulink-core" --tray"#
         };
         assert_eq!(command, expected);
         #[cfg(target_os = "linux")]

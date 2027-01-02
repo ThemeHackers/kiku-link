@@ -138,12 +138,12 @@ mod tests {
         assert_eq!(get(&folder, "KikuLink").unwrap(), None);
         assert!(!remove(&folder, "KikuLink").unwrap());
 
-        let command = r#""/opt/Blue Caster/kikulink-core" --background"#;
+        let command = r#""/opt/Kiku Link/kikulink-core" --background"#;
         set(&folder, "KikuLink", command).unwrap();
         assert_eq!(
             fs::read_to_string(folder.join("KikuLink.desktop")).unwrap(),
             "[Desktop Entry]\nType=Application\nName=KikuLink\n\
-             Exec=\"/opt/Blue Caster/kikulink-core\" --background\nTerminal=false\n"
+             Exec=\"/opt/Kiku Link/kikulink-core\" --background\nTerminal=false\n"
         );
         assert_eq!(get(&folder, "KikuLink").unwrap().as_deref(), Some(command));
         assert_eq!(get(&folder, "Other").unwrap(), None);

@@ -77,7 +77,7 @@ media_flush_off: boolean,
  */
 low_latency_capture: boolean, 
 /**
- * BlueCaster's own Bluetooth stack takes busy streams off the channels
+ * KikuLink's own Bluetooth stack takes busy streams off the channels
  * that lose packets. Applies to the next stream
  */
 leave_bad_channels: boolean, 

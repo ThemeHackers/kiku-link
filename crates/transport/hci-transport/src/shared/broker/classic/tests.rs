@@ -335,7 +335,7 @@ fn pairing_events_of_this_hosts_devices_stay_here() {
 }
 
 #[test]
-fn blue_casters_devices_are_refused() {
+fn kikulinks_devices_are_refused() {
     let mut r = rig();
     // Connected
     r.host_link(8, HEADSET);

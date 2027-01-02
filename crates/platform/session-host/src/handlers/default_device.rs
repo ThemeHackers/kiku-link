@@ -276,7 +276,7 @@ mod tests {
         h.request(json!({"op": "switch_render", "to": "{bt}", "restore": null})).unwrap();
         // Held restore cleared without changing the active output
         h.request(json!({"op": "switch_render", "to": "{bt}", "restore": "{speakers}"})).unwrap();
-        f.0.lock().unwrap().render = Some("{hdmi}".into());
+        *f.0.lock().unwrap().render.get_mut(Output::Main) = Some("{hdmi}".into());
         h.request(json!({"op": "clear_render_hold"})).unwrap();
         let sets = f.0.lock().unwrap().sets;
         drop(h);

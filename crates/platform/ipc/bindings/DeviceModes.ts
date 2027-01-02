@@ -27,7 +27,7 @@ codecs_off: Array<string>,
  */
 eq_off: boolean, 
 /**
- * BlueCaster never connects the device by itself (at startup, after a
+ * KikuLink never connects the device by itself (at startup, after a
  * lost connection or sleep, when it comes back); Connect still works
  */
 no_auto_connect: boolean, };

@@ -54,7 +54,7 @@ bit_depth: number,
 /**
  * loopback, virtual, output, app. "output" (issue #193): the output
  * device audio_device_id, whichever is the Windows default. Developer
- * mode: bluetooth, pc_link, and cable (BlueCaster's own cable number
+ * mode: bluetooth, pc_link, and cable (KikuLink's own cable number
  * audio_device_id, empty = the first)
  */
 capture_mode: string, audio_device_id: string, audio_device_name: string, auto_switch_device: boolean, app_exe: string, app_name: string, 

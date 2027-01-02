@@ -209,7 +209,7 @@ your option. This folder holds:
 
 Source code
 -----------
-Repository: https://github.com/SeiyaFunaokaJP/BlueCaster
+Repository: https://github.com/ThemeHackers/kiku-link
 Commit:     $commit
 $note
 Pinned submodules (git submodule status: commit, path, description):
@@ -222,7 +222,7 @@ at the repository URL and commit above.
 It contains everything needed to rebuild and relink the programs (e.g. with
 a modified version of libopenaptx):
 
-    git clone --recursive https://github.com/SeiyaFunaokaJP/BlueCaster.git
+    git clone --recursive https://github.com/ThemeHackers/kiku-link.git
     git checkout $commit
     git submodule update --init --recursive
     export MACOSX_DEPLOYMENT_TARGET=$minimum
