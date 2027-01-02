@@ -1,0 +1,3 @@
+"NSAudioCaptureUsageDescription" = "KikuLink ส่งเสียงจาก Mac ของคุณไปยังหูฟัง Bluetooth";
+"NSLocalNetworkUsageDescription" = "KikuLink แชร์เสียงกับคอมพิวเตอร์เครื่องอื่นในเครือข่ายของคุณ";
+"NSMicrophoneUsageDescription" = "KikuLink ส่งเสียงจากไมโครโฟนหรืออินพุตเสียงอื่นไปยังหูฟัง Bluetooth ของคุณ";
