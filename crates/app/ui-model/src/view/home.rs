@@ -19,7 +19,7 @@ use crate::view::stream::{
 /// Only those on WinUSB: one Windows runs, or that is disabled, needs none
 /// yet (issue #86)
 pub fn adapters_missing_firmware(snap: &Snapshot) -> Vec<&AdapterInfo> {
-    snap.adapter.adapters.iter().filter(|a| a.firmware_present == Some(false) && a.driver.usable()).collect()
+    snap.adapter.adapters.iter().filter(|a| a.firmware_present == Some(false) && a.usable()).collect()
 }
 
 /// The bar over Home while an adapter lacks its firmware files, or the
@@ -313,7 +313,26 @@ pub fn dual_picker(snap: &Snapshot, entry: &AudioEntry) -> Option<DualPicker> {
             .map(|c| c.to_string())
             .collect()
     };
-    let value = if entry.le_audio { Some(card.to_owned()) } else { picker.value };
+    // The headline normally names the entry's default side. But when this
+    // device is actually streaming over LE Audio right now, it is playing LC3 —
+    // name that, not the classic codec. "Streaming over LE" is read from the
+    // live stream (info.le), not the profile's default side: a codec test forces
+    // LE on a classic-default profile, and the headline must still follow what
+    // is really playing. The one exception is a classic (HFP) call: it displaces
+    // the LE stream with a mono call link and the device returns to its classic
+    // codec once the call ends, so the classic name is kept while that call is
+    // up. An LE Audio mic (game / conversational duplex, link "le") is part of
+    // the LE stream itself — it is still LC3, so it does NOT keep the classic
+    // name.
+    let this_streaming =
+        crate::profile::side_in_use(snap).is_some_and(|(addr, _)| addr.eq_ignore_ascii_case(&entry.address));
+    let live_le = snap.stream.info.as_ref().and_then(|i| i.le.as_ref()).is_some();
+    let classic_call = snap.stream.voice.as_ref().is_some_and(|v| v.link.eq_ignore_ascii_case("hfp"));
+    let value = if entry.le_audio || (this_streaming && live_le && !classic_call) {
+        Some(card.to_owned())
+    } else {
+        picker.value
+    };
     Some(DualPicker { classic, le, value, classic_choices, le_choices })
 }
 

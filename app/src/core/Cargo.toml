@@ -1,6 +1,6 @@
 [package]
 name = "kikulink-core-exe"
-description = "kikulink-core: the resident KikuLink process (IPC; the tray on Windows) and the command line"
+description = "kikulink-core: the resident KikuLink process (IPC; the tray on Windows and Linux) and the command line"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -12,6 +12,7 @@ path = "src/main.rs"
 
 [features]
 default = ["le-game-codec"]
+blood-pcm = ["pipeline/blood-pcm", "win-sys/blood-pcm"]
 # Game Mode (vendor codec, experimental): the le-game-codec crate's encoder.
 # On by default; the app offers it only while its Developer setting is on
 # (off by default). --no-default-features builds without it
@@ -84,9 +85,26 @@ sha2 = "0.10"
 tray-icon = "0.26"
 tao = "0.37"
 
+# portable/bt_paired.rs: BlueZ' list of paired devices; portable/tray.rs: the
+# tray icon, and its image
+[target.'cfg(target_os = "linux")'.dependencies]
+linux-sys.workspace = true
+png = "0.18"
+
+# state.rs tests: a stream that no session runs
+[dev-dependencies]
+kikulink-core = { workspace = true, features = ["test-support"] }
+# classic.rs: waits of a minute on a clock of the test's own
+tokio = { version = "1", features = ["test-util"] }
+
 # os.rs: off Windows the tests run on the stand-in
 [target.'cfg(not(windows))'.dev-dependencies]
 os-api = { workspace = true, features = ["fake"] }
+
+# tests/resident_unix.rs: a desktop on a D-Bus of the test's own
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+linux-sys = { workspace = true, features = ["test-bus"] }
+zbus = { version = "6.9", default-features = false, features = ["default-rt"] }
 
 # build.rs: the program's resources
 [target.'cfg(windows)'.build-dependencies]

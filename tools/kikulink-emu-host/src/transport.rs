@@ -2,9 +2,10 @@
 //! of the host does not know what is behind it.
 //!
 //! [`tcp`] reaches the virtual controllers of `kikulink-emu`, and
-//! [`crate::usbip`] the one KikuLink shares its adapter through. A real
-//! adapter needs another [`Transport`]: over a serial port, [`h4`] does all
-//! but open it; over USB, a crate with a USB library.
+//! [`crate::usbip`] the one KikuLink shares its adapter through.
+//! On Linux, `user_channel.rs` takes an adapter from the system.
+//! `kikulink-emu-peer` has a [`Transport`] for a real adapter on USB. For
+//! one on a serial port, [`h4`] would do all but open it.
 
 use std::io::{self, Read, Write};
 use std::net::{Shutdown, TcpStream};

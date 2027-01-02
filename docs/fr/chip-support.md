@@ -7,7 +7,7 @@ nav_order: 3.5
 
 # Ajouter la prise en charge d'une puce
 
-KikuLink pilote directement l'adaptateur Bluetooth (WinUSB). KikuLink doit donc faire lui-même ce que fait le pilote Windows du fabricant pour rendre l'adaptateur opérationnel. Pour de nombreuses puces, cela signifie charger un firmware à chaque démarrage.
+KikuLink pilote directement l'adaptateur Bluetooth (sous Windows, via WinUSB). KikuLink doit donc faire lui-même ce que fait le pilote Windows du fabricant pour rendre l'adaptateur opérationnel. Pour de nombreuses puces, cela signifie charger un firmware à chaque démarrage.
 
 | Fabricant | Prises en charge | Pas encore testées sur le matériel | Pas encore de chargeur |
 |:--|:--|:--|:--|
@@ -33,7 +33,7 @@ Sous Linux, KikuLink charge le firmware Realtek avec un autre chargeur (`realtek
 
 La plupart des distributions fournissent les fichiers de firmware dans `/lib/firmware/rtl_bt`. Si ce n'est pas le cas de la vôtre, copiez les fichiers du dossier `rtl_bt/` de linux-firmware dans `~/.config/kikulink/firmware`. Le TP-Link UB500 a besoin de `rtl8761bu_fw.bin` et de `rtl8761bu_config.bin`.
 
-Si le nom d'un fichier se termine par `.zst` ou `.xz`, décompressez ce fichier dans `~/.config/kikulink/firmware`.
+KikuLink peut lire les fichiers compressés (`.zst`, `.xz`) dans `/lib/firmware`. Si vous en copiez un dans `~/.config/kikulink/firmware`, décompressez-le d'abord.
 
 ### Ajouter un chargeur {#adding-a-loader}
 
@@ -56,6 +56,32 @@ La [note pour les développeurs](../chip-bringup-dev) décrit la conception qui 
 - L'adaptateur, branché sur un PC sous Windows 10 / 11
 - KikuLink 3.0 ou ultérieur (les étapes ci-dessous ne demandent que l'application)
 - Pour écrire le chargeur : un environnement de compilation comme décrit dans [Compilation](building), et [USBPcap](https://desowin.org/usbpcap/) avec [Wireshark](https://www.wireshark.org/) pour enregistrer ce que fait le pilote de Windows
+
+### Linux et macOS {#linux-macos}
+
+Les étapes 1 à 3 ci-dessous concernent Windows. Sous Linux et macOS, vous pouvez aussi lire les infos de la puce et exécuter des [scripts de puce](#chip-scripts). Ces outils n'ont pas encore été testés avec de vrais adaptateurs sous Linux ou macOS.
+
+1. Compilez KikuLink à partir des sources sous [Linux](building#linux) ou [macOS](building#macos).
+2. Vérifiez que KikuLink peut ouvrir l'adaptateur. Vous n'avez aucun pilote à installer.
+   - **Linux :** Installez la [règle udev](setup#linux-direct), puis débranchez et rebranchez l'adaptateur. Le paquet Debian `kikulink-core` contient déjà cette règle. Les outils ouvrent toujours l'adaptateur USB directement : le programme d'aide pour le pilote du système ne suffit donc pas.
+   - **macOS :** Si le Bluetooth du système utilise l'adaptateur, [désactivez le Bluetooth](setup#macos-adapter).
+3. Dans la fenêtre de KikuLink, activez **Mode développeur** et **Outils de la puce et adaptateurs non pris en charge**, comme à l'étape 1. Passez ensuite à l'[étape 2](#step-2-read-what-the-chip-says-chip-probe).
+
+Pour utiliser plutôt la ligne de commande, quittez d'abord KikuLink. Lancez ensuite la sonde depuis le dossier des sources :
+
+```bash
+target/release/kikulink-core --quit
+target/release/kikulink-core --cli -u 0e8d:7961 --probe
+```
+
+Les rapports et le firmware se trouvent dans ces dossiers :
+
+| | Linux | macOS |
+|:--|:--|:--|
+| Rapports | `~/.config/kikulink/logs/probe` | `~/Library/Application Support/KikuLink/logs/probe` |
+| Firmware | `~/.config/kikulink/firmware` | `~/Library/Application Support/KikuLink/firmware` |
+
+Si le rapport indique `could not open the Bluetooth adapter`, KikuLink n'a pas pu ouvrir l'adaptateur. Fermez les autres programmes qui l'utilisent et vérifiez le point 2 de la liste ci-dessus.
 
 ## Étape 1 : confier l'adaptateur à KikuLink {#step-1-give-the-adapter-to-kikulink}
 
@@ -272,7 +298,7 @@ Des fonctions utilitaires évitent au chargeur d'analyser les octets à la main 
 
 **Fichiers de firmware** : le chargeur reçoit un `FileReader` et lui demande un fichier par son **nom, sans dossier** (`"BT_RAM_CODE_MT7961_1_2_hdr.bin"`). `firmware_pick`, dans `bt-chips`, cherche à ces endroits, dans cet ordre :
 
-1. le dossier du firmware (`%APPDATA%\KikuLink\firmware`), puis le sous-dossier du fabricant qui s'y trouve (`firmware\mediatek\`)
+1. le dossier du firmware (`%APPDATA%\KikuLink\firmware` ; sous [Linux et macOS](#linux-macos), un autre chemin), puis le sous-dossier du fabricant qui s'y trouve (`firmware\mediatek\`)
 2. le pilote Windows du fabricant, s'il est installé
 3. sous Linux, `/lib/firmware`
 

@@ -9,8 +9,8 @@ use wasapi::{AudioClient, AudioRenderClient, DeviceEnumerator, Direction, Handle
 use win_sys::audio_policy::ComApartment;
 
 use super::{
-    Endpoint, Feeder, LOG_TARGET, Layout, PcmConsumer, RenderError, Shared, StereoFrame, StereoPlayout, place_stereo,
-    upmix,
+    Endpoint, Feeder, LOG_TARGET, Layout, PcmConsumer, RenderError, Shared, StereoFrame, StereoPlayout, Summary,
+    place_stereo, upmix,
 };
 
 /// The stream buffer asked for (100 ns units); the engine period decides
@@ -128,7 +128,7 @@ pub(super) fn voice_thread(
     device_id: &str,
     rate: u32,
     prefill: usize,
-    mut queue: PcmConsumer,
+    queue: PcmConsumer,
     ready: mpsc::SyncSender<Result<(), RenderError>>,
     shared: Arc<Shared>,
 ) {
@@ -143,7 +143,7 @@ pub(super) fn voice_thread(
             return;
         }
     };
-    let (mut stream, period, name) = match open_stream(device_id, rate) {
+    let (mut stream, _, name) = match open_stream(device_id, rate) {
         Ok(s) => s,
         Err(e) => {
             tracing::warn!(target: LOG_TARGET, "voice link: microphone output: {e}");
@@ -171,31 +171,21 @@ pub(super) fn voice_thread(
             None
         }
     };
-    let period_frames = (period.as_secs_f64() * f64::from(rate)).round() as usize;
     tracing::info!(target: LOG_TARGET,
         "voice link: rendering the microphone to \u{201C}{name}\u{201D}, {rate} Hz, prefill {} ms",
         prefill * 1000 / rate as usize
     );
-    let mut feeder = Feeder::new(rate, prefill, period_frames);
+    let mut feeder = Feeder::new(rate, prefill, queue);
     let result = loop {
         if shared.stop.load(Ordering::Acquire) {
             break Ok(());
         }
-        if let Err(e) = feeder.step(&mut stream, &mut queue) {
+        if let Err(e) = feeder.step(&mut stream) {
             break Err(e);
         }
     };
     let _ = stream.client.stop_stream();
-    let s = shared.stats();
-    tracing::debug!(target: LOG_TARGET,
-        "voice link: render totals: {} frames, {} silence, {} underruns, {} overflow, {} dropped / {} repeated",
-        s.frames_written,
-        s.silence_frames,
-        s.underruns,
-        s.overflow,
-        s.dropped,
-        s.duplicated
-    );
+    Summary::log_totals(&shared);
     match result {
         Ok(()) => tracing::info!(target: LOG_TARGET, "voice link: microphone render stopped"),
         Err(e) => {

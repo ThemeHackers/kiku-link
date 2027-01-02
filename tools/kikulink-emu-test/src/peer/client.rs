@@ -1,5 +1,5 @@
 //! A client of a command channel: one JSON object per line over TCP, as
-//! `tools/emu/peer/control.py` and `kikulink-emu` serve it.
+//! `kikulink-emu-peer` and `kikulink-emu` serve it.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::{BufRead, BufReader, Write};

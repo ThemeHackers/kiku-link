@@ -226,13 +226,21 @@ impl HciSocket for UserChannel {
 
 #[cfg(test)]
 mod tests {
+    use std::io::IoSlice;
+    use std::os::fd::AsRawFd;
     use std::os::unix::fs::PermissionsExt;
 
-    use rustix::net::{AddressFamily, SocketFlags, SocketType, socketpair};
+    use rustix::net::{
+        AddressFamily, SendAncillaryBuffer, SendAncillaryMessage, SendFlags, Shutdown, SocketFlags, SocketType,
+        sendmsg, shutdown, socketpair,
+    };
 
     use super::*;
 
-    /// A helper made of a shell script, in a folder of its own
+    /// A helper made of a shell script, in a folder of its own. Another
+    /// process writes the file: a program that another test starts has a copy
+    /// of everything this process has open until it runs, and a file that is
+    /// open for writing cannot be started.
     struct Script(PathBuf);
 
     impl Script {
@@ -241,8 +249,12 @@ mod tests {
             let _ = std::fs::remove_dir_all(&dir);
             std::fs::create_dir_all(&dir).unwrap();
             let file = dir.join(PROGRAM);
-            std::fs::write(&file, format!("#!/bin/sh\n{body}\n")).unwrap();
-            std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
+            let made = Command::new("/bin/sh")
+                .args(["-c", "printf %s \"$1\" > \"$2\" && chmod 755 \"$2\"", "sh"])
+                .arg(format!("#!/bin/sh\n{body}\n"))
+                .arg(&file)
+                .status();
+            assert!(made.unwrap().success());
             Script(dir)
         }
 
@@ -278,7 +290,7 @@ mod tests {
         assert_eq!(state_of(std::slice::from_ref(&missing), true), Helper::Missing);
         assert_eq!(state_of(&[missing.clone(), s.file()], false), Helper::NotAllowed);
         assert_eq!(state_of(&[missing, s.file()], true), Helper::Ready);
-        std::fs::set_permissions(s.file(), std::fs::Permissions::from_mode(0o644)).unwrap();
+        std::fs::set_permissions(s.file(), PermissionsExt::from_mode(0o644)).unwrap();
         assert_eq!(state_of(&[s.file()], true), Helper::NotAllowed);
     }
 
@@ -330,9 +342,40 @@ mod tests {
             assert_eq!(read.join().unwrap(), None);
         });
         assert_eq!(b.read(&mut buffer).unwrap(), None, "for good");
-        // The other end is gone
+        // The other end is gone. Closing it is not enough here: a program that
+        // another test starts has a copy of it until it runs.
+        shutdown(&b.socket, Shutdown::Both).unwrap();
         drop(b);
         assert_eq!(a.write(&[1]).unwrap_err().kind(), io::ErrorKind::BrokenPipe);
         assert!(matches!(a.read(&mut buffer), Ok(Some(0)) | Err(_)));
+    }
+
+    /// Which of `descriptors` a program started now has
+    fn inherited(descriptors: &[&OwnedFd]) -> Vec<bool> {
+        let look = r#"for n in "$@"; do [ -e "/proc/self/fd/$n" ] && echo true || echo false; done"#;
+        let numbers = descriptors.iter().map(|d| d.as_raw_fd().to_string());
+        let out = Command::new("/bin/sh").args(["-c", look, "sh"]).args(numbers).output().unwrap();
+        String::from_utf8(out.stdout).unwrap().lines().map(|l| l.parse().unwrap()).collect()
+    }
+
+    /// A window or a second core that outlives this one would hold the
+    /// controller
+    #[test]
+    fn a_program_started_later_has_no_part_of_the_socket() {
+        let (ours, its) = UnixStream::pair().unwrap();
+        let (sent, _controller) =
+            socketpair(AddressFamily::UNIX, SocketType::SEQPACKET, SocketFlags::CLOEXEC, None).unwrap();
+        let sent = [sent.as_fd()];
+        let mut space = [MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(1))];
+        let mut control = SendAncillaryBuffer::new(&mut space);
+        assert!(control.push(SendAncillaryMessage::ScmRights(&sent)));
+        let line = Answer::Opened.line();
+        sendmsg(&its, &[IoSlice::new(line.as_bytes())], &mut control, SendFlags::empty()).unwrap();
+        let (answer, socket) = receive(&ours, ANSWER_TIMEOUT).unwrap();
+        assert_eq!(answer, Some(Answer::Opened));
+        let channel = UserChannel::new(socket.unwrap()).unwrap();
+        // One that is inherited, to see that the look finds it
+        let open = rustix::io::dup(std::fs::File::open("/dev/null").unwrap()).unwrap();
+        assert_eq!(inherited(&[&open, &channel.socket, &channel.stop]), [true, false, false]);
     }
 }

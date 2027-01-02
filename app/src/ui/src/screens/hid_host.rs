@@ -31,7 +31,8 @@ use crate::core::Core;
 use crate::screens::service_addon::{self, ServiceRow};
 use crate::theme::{self, ActivePalette as _};
 use crate::ui::dialog::{self, Question};
-use crate::ui::{self, ButtonKind, IconName, icon};
+use crate::ui::usbip_row::UsbipRow;
+use crate::ui::{self, BannerKind, ButtonKind, IconName, icon};
 
 /// How often the counts are read while the section is on screen
 const COUNTS_EVERY_MS: u64 = 2000;
@@ -161,6 +162,7 @@ pub fn hid_notice(collapsed: bool, cx: &App) -> Option<AnyElement> {
 pub struct HidSection {
     core: Entity<Core>,
     service_row: Entity<ServiceRow>,
+    usbip_row: Entity<UsbipRow>,
     devices: Option<Entity<HidDevices>>,
 }
 
@@ -173,14 +175,16 @@ impl HidSection {
         })
         .detach();
         let service_row = cx.new(|cx| ServiceRow::new(window, cx));
-        let mut this = HidSection { core: core.clone(), service_row, devices: None };
+        let usbip_row = cx.new(UsbipRow::new);
+        let mut this = HidSection { core: core.clone(), service_row, usbip_row, devices: None };
         this.sync_devices(&core, cx);
         this
     }
 
     /// The devices' part lives while the feature is on
     fn sync_devices(&mut self, core: &Entity<Core>, cx: &mut Context<Self>) {
-        let on = hid_on(core.read(cx).snap().map(|s| &s.settings));
+        // Without a state (a new connection) the part stays as it is
+        let Some(on) = core.read(cx).snap().map(|s| hid_on(Some(&s.settings))) else { return };
         if on && self.devices.is_none() {
             self.devices = Some(cx.new(HidDevices::new));
         } else if !on {
@@ -222,19 +226,21 @@ impl Render for HidSection {
             ))
             .child(self.service_row.clone())
             .when(on, |d| {
-                let f = ui_model::view::developer::virtual_keyboard_switch();
-                d.child(ui::toggle(
-                    f.id,
-                    t(f.label),
-                    f.hint.map(|h| t(h).into()),
-                    (f.get)(&snap.settings),
-                    false,
-                    move |v, _, cx| {
-                        let v = *v;
-                        app::save_settings(move |s| (f.set)(s, v), cx);
-                    },
-                    cx,
-                ))
+                let switches = ui_model::view::developer::input_device_switches().map(|f| {
+                    ui::toggle(
+                        f.id,
+                        t(f.label),
+                        f.hint.map(|h| t(h).into()),
+                        (f.get)(&snap.settings),
+                        false,
+                        move |v, _, cx| {
+                            let v = *v;
+                            app::save_settings(move |s| (f.set)(s, v), cx);
+                        },
+                        cx,
+                    )
+                });
+                d.children(switches).child(self.usbip_row.clone())
             })
             .when_some(self.devices.clone(), |d, devices| d.child(devices))
             .into_any_element()
@@ -264,7 +270,7 @@ pub fn hid_passkey_block(passkey: &HidPasskey, added: &[HidDevice], cx: &App) ->
                 .font_weight(FontWeight::SEMIBOLD)
                 .child(passkey.passkey.clone()),
         )
-        .child(div().child(t("ui.dev.hid_passkey_hint")))
+        .child(div().min_w_0().child(t("ui.dev.hid_passkey_hint")))
 }
 
 /// A device being added: the instruction and the core's countdown
@@ -282,7 +288,7 @@ pub fn hid_check_block(
         .flex_1()
         .min_w_0()
         .child(div().font_weight(FontWeight::SEMIBOLD).child(name_or(&check.name, &check.address).to_owned()))
-        .when(!check.waiting, |d| d.child(div().child(t("status.connecting"))))
+        .when(!check.waiting, |d| d.child(div().min_w_0().child(t("status.connecting"))))
         .when(check.waiting, |d| {
             d.child(div().child(hid_check_hint(&check.kind))).child(ui::muted(t!("ui.dev.hid_check_left", left), cx))
         });
@@ -457,7 +463,7 @@ impl HidDevices {
     /// The deadline as of when the core last sent each check
     fn see_checks(&mut self, cx: &App) {
         let now = Instant::now();
-        let current = self.core.read(cx).snap().map(|s| s.hid_checks.clone()).unwrap_or_default();
+        let Some(current) = self.core.read(cx).snap().map(|s| s.hid_checks.clone()) else { return };
         self.checks = current
             .into_iter()
             .map(|c| {
@@ -767,5 +773,34 @@ impl Render for HidDevices {
                 )
             })
             .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui_kit::{AppContext as _, TestAppContext};
+    use serde_json::json;
+
+    use super::HidSection;
+    use crate::testing::{Harness, snapshot};
+
+    /// The devices' part goes with the feature, not with the core's state
+    /// that a new connection lacks at first
+    #[gpui_kit::test]
+    fn the_devices_stay_over_a_new_connection(cx: &mut TestAppContext) {
+        let mut snap = snapshot();
+        snap["settings"]["developer_mode"] = json!(true);
+        snap["settings"]["hid_host"] = json!(true);
+        let mut h = Harness::start(cx, snap.clone());
+        let (_, s) = h.open(cx, |window, cx| cx.new(|cx| HidSection::new(window, cx)));
+        let devices = |cx: &TestAppContext| s.read_with(cx, |s, _| s.devices.as_ref().map(|d| d.entity_id()));
+        let before = devices(cx);
+        assert!(before.is_some());
+        h.reconnect(cx);
+        assert_eq!(devices(cx), before);
+        h.push(cx, snap);
+        assert_eq!(devices(cx), before);
+        h.push(cx, snapshot());
+        assert_eq!(devices(cx), None);
     }
 }

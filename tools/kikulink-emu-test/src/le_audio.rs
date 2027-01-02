@@ -2,27 +2,41 @@
 //! (`kikulink-emu-le-headset`).
 //!
 //! - this file: what a case is, and how it runs
-//! - `devices.rs`: the devices, from the arguments of `emu_le_audio_sink.py`
+//! - `devices.rs`: the devices, from their options in the table of cases
 //! - `judge.rs`: what must be true of every stream
+//! - `microphone.rs`: the way back, from the headphones to KikuLink
 //! - `special.rs`: what only some cases look at
+//! - `cache.rs`, `services.rs`, `set.rs` and `volume.rs`: the same for one
+//!   service each
+//! - `scripts.rs`: what the headphones ask of KikuLink's own services
 
+mod cache;
 mod devices;
 mod judge;
+mod microphone;
+mod scripts;
+mod services;
+mod set;
 mod special;
+mod volume;
 
-use std::collections::BTreeMap;
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use kikulink_emu_host::control::Control;
-
+use crate::clients;
 use crate::process::{Command, Exit, Running};
-use crate::stage::{DEVICE_START, Outcome, Stage};
+use crate::stage::{DEVICE_START, Outcome, SocketFolder, Stage};
 use crate::suites::codecs::strings;
 use crate::tone::Tones;
+use crate::watch::{Late, Watch, again_if_late};
 use crate::{KIKULINK_ADDRESS, read_text};
 
-pub use special::Special;
+pub use cache::Cache;
+pub use microphone::Microphone;
+pub use services::{Calls, Media};
+pub use set::{Change as SetChange, Set};
+pub use special::{Pace, Special};
+pub use volume::Volume;
 
 /// The left tone and the right one
 pub const STEREO: Tones = [&[(1000.0, 0.5)], &[(1500.0, 0.5)]];
@@ -54,7 +68,7 @@ pub struct LeAudioCase {
     pub config: &'static str,
     /// None: not looked at
     pub tones: Option<Tones<'static>>,
-    /// The devices, as arguments of `emu_le_audio_sink.py`
+    /// Options of the devices (`devices.rs`)
     pub sink: &'static [&'static str],
     /// More arguments for KikuLink
     pub args: &'static [&'static str],
@@ -72,7 +86,16 @@ pub struct LeAudioCase {
     pub error: Option<&'static str>,
     /// A run before it leaves the bonds
     pub bond_first: bool,
+    /// KikuLink is told of the first device only
+    pub first_only: bool,
+    /// How long a stream may go on, in seconds, after the tone stopped on one
+    /// of its two devices
+    pub plays_on: f64,
+    /// KikuLink takes the microphone, too
+    pub microphone: Option<Microphone>,
     pub special: &'static [Special],
+    /// A program that uses the core's IPC meanwhile; developer mode is on then
+    pub client: Option<clients::Kind>,
 }
 
 /// What was left behind by a case
@@ -83,27 +106,11 @@ struct Left {
     sinks: Vec<String>,
     /// The address each device advertised with first
     addresses: Vec<String>,
-    /// The streams with SDUs that came too late: how many, and by how much at
-    /// most
     late: Late,
 }
 
-/// By connection handle: how many SDUs, and the seconds of the worst
-type Late = BTreeMap<u64, (u64, f64)>;
-
 pub fn run(stage: &Stage, case: &LeAudioCase) -> Result<Outcome, String> {
-    let first = once(stage, case)?;
-    if stage.options.jobs > 1 || !judge::only_late(&first.failures) {
-        return Ok(first);
-    }
-    // The machine held KikuLink up for a few milliseconds. With more than
-    // one job, every failed case runs again anyway
-    let folder = stage.out.file_name().unwrap_or_default().to_string_lossy().into_owned();
-    crate::runner::keep_first_try(&stage.options.out, &folder);
-    std::fs::create_dir_all(&stage.out).map_err(|e| format!("{}: {e}", stage.out.display()))?;
-    let mut again = once(stage, case)?;
-    again.detail.push_str(" | second try, the first one had only late SDUs");
-    Ok(again)
+    again_if_late(stage, || once(stage, case))
 }
 
 fn once(stage: &Stage, case: &LeAudioCase) -> Result<Outcome, String> {
@@ -112,19 +119,9 @@ fn once(stage: &Stage, case: &LeAudioCase) -> Result<Outcome, String> {
     let adapters = [own].into_iter().chain(setup.devices.iter().map(|d| format!("{} {}", d.address, devices::ADAPTER)));
     let (mut controllers, ports, control) =
         stage.controlled(&adapters.collect::<Vec<_>>().iter().map(String::as_str).collect::<Vec<_>>())?;
-    let late = Arc::new(Mutex::new(Late::new()));
-    let told = late.clone();
-    let control = Control::connect(&control, move |event| {
-        // Those of KikuLink's adapter
-        if event["event"] == "le_sdu_late" && event["controller"] == 0 {
-            let mut late = told.lock().unwrap_or_else(|e| e.into_inner());
-            let (count, worst) = late.entry(event["handle"].as_u64().unwrap_or_default()).or_default();
-            *count += 1;
-            *worst = worst.max(event["by"].as_f64().unwrap_or_default());
-        }
-    })?;
+    let watch = Watch::start(&control)?;
     for fault in &setup.faults {
-        control.ask(fault)?;
+        watch.control.ask(fault)?;
     }
 
     let file = |number: usize, ending: &str| {
@@ -144,22 +141,47 @@ fn once(stage: &Stage, case: &LeAudioCase) -> Result<Outcome, String> {
         addresses.push(address.to_string());
     }
 
-    let start = |name: &str, seconds: u32, more: &[String]| {
+    let start = |name: &str, seconds: u32, told: &[String], more: &[String]| {
         let adapter = format!("127.0.0.1:{}", ports[0]);
         let mut args = strings(&[&["--cli", "--hci-tcp", &adapter, "--le-audio", "-d", &addresses[0]]]);
-        args.extend(addresses[1..].iter().flat_map(|a| ["--le-device".to_string(), a.clone()]));
+        args.extend(told.iter().flat_map(|a| ["--le-device".to_string(), a.clone()]));
         args.extend(["--test-tone".to_string(), "--duration".into(), seconds.to_string()]);
         args.extend_from_slice(more);
         // An agent finds its core by the instance
         let instance = format!("emu-le-{}", ports[0]);
         let agent = more.iter().any(|a| a == "--session-agent" || a == "--capture-agent");
-        let env: &[(&str, &str)] = if agent { &[("KIKULINK_INSTANCE", &instance)] } else { &[] };
-        let mut core = stage.core(name, &stage.out.join("config"), &args, env)?;
-        Ok::<Exit, String>(core.finish(Duration::from_secs(seconds.into()) + MORE))
+        let client = case.client.filter(|_| name == "kikulink");
+        let mut env: Vec<(&str, &str)> = Vec::new();
+        if agent || client.is_some() {
+            env.push(("KIKULINK_INSTANCE", &instance));
+        }
+        let config = stage.out.join("config");
+        let sockets = client.map(|_| SocketFolder::new(&instance, &config)).transpose()?;
+        let runtime = sockets.as_ref().map(SocketFolder::runtime);
+        env.extend(runtime.as_deref().map(|folder| ("XDG_RUNTIME_DIR", folder)));
+        if client.is_some() {
+            std::fs::create_dir_all(&config).map_err(|e| format!("{}: {e}", config.display()))?;
+            let settings = config.join("settings.json");
+            std::fs::write(&settings, r#"{"debug_mode": true}"#).map_err(|e| format!("{}: {e}", settings.display()))?;
+        }
+        let config = sockets.as_ref().map_or(config.as_path(), SocketFolder::settings);
+        let mut core = stage.core(name, config, &args, &env)?;
+        let limit = Duration::from_secs(seconds.into()) + MORE;
+        let Some((kind, sockets)) = client.zip(sockets.as_ref()) else {
+            return Ok::<(Exit, Vec<String>), String>((core.finish(limit), Vec::new()));
+        };
+        let over = AtomicBool::new(false);
+        Ok(std::thread::scope(|scope| {
+            let core_of = clients::Core { instance: &instance, socket: &sockets.socket, out: &stage.out, over: &over };
+            let client = scope.spawn(move || clients::run(kind, &core_of));
+            let exit = core.finish(limit);
+            over.store(true, Ordering::Relaxed);
+            (exit, client.join().unwrap_or_else(|_| vec!["the IPC client panicked".to_string()]))
+        }))
     };
     let mut failures = Vec::new();
     if case.bond_first {
-        let exit = start("first", BOND_SECONDS, &[])?;
+        let (exit, _) = start("first", BOND_SECONDS, &addresses[1..], &[])?;
         if !exit.ok() {
             failures.push(format!("the bonding run exited with {exit} (see first.log)"));
         }
@@ -168,16 +190,21 @@ fn once(stage: &Stage, case: &LeAudioCase) -> Result<Outcome, String> {
     let capture = stage.out.join("kikulink.pklg");
     let mut more = strings(&[&["--hci-capture-keep", "audio", "--hci-capture", &capture.to_string_lossy()]]);
     more.extend(strings(&[case.args]));
-    let exit = start("kikulink", seconds, &more)?;
+    let recording = stage.out.join("mic.wav");
+    if case.microphone.is_some() {
+        more.extend(strings(&[&["--headset-mic", "--mic-output", &recording.to_string_lossy()]]));
+    }
+    let others = if case.first_only { &[] } else { &addresses[1..] };
+    let (exit, client) = start("kikulink", seconds, others, &more)?;
+    failures.extend(client);
     sinks.iter_mut().for_each(Running::stop);
     controllers.stop();
 
-    let late = late.lock().unwrap_or_else(|e| e.into_inner()).clone();
     let left = Left {
         kikulink: read_text(&stage.out.join("kikulink.log")),
         sinks: (0..sinks.len()).map(|i| read_text(&file(i, "log"))).collect(),
         addresses,
-        late,
+        late: watch.noted().late,
     };
     if let Some(error) = case.error {
         failures.extend(judge::refused(exit, error, &left.kikulink));
@@ -193,8 +220,14 @@ fn once(stage: &Stage, case: &LeAudioCase) -> Result<Outcome, String> {
     if let Some(received) = &received {
         outcome.failures.extend(judge::locations(received, &setup.devices));
     }
+    let sides = [sent.as_ref(), received.as_ref()];
     for special in case.special {
-        special.check(&left, received.as_ref(), &mut outcome);
+        special.check(&left, sides, &mut outcome);
+    }
+    if let Some(microphone) = &case.microphone {
+        let (wrong, detail) = microphone.check(&left, sides, &recording);
+        outcome.failures.extend(wrong);
+        outcome.detail.extend(detail.map(|d| format!(" | {d}")));
     }
     outcome.failures.splice(0..0, failures);
     Ok(outcome)

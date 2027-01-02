@@ -16,5 +16,9 @@ tokio = { version = "1", features = ["rt", "net", "io-util", "sync", "time", "ma
 # SendInput, the input desktop, the guard's section, the helper's pipe
 win-sys.workspace = true
 
+[dev-dependencies]
+# Any bytes: tests named fuzz
+proptest = "1"
+
 [lints]
 workspace = true

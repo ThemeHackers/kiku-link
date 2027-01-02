@@ -291,7 +291,7 @@ fn from_driver_in_order(windows: &Path, req: &Request, first: &[PathBuf]) -> Opt
     let mut by_prefix = None;
     for (i, path) in paths.iter().enumerate() {
         let own = i < first.len();
-        let Some(found) = std::fs::read(path).ok().and_then(|sys| find(&sys, req)) else { continue };
+        let Some(found) = driver_files::read(path).and_then(|sys| find(&sys, req)) else { continue };
         // The package folder, for the log (no user path in it)
         let package = path.parent().map(driver_files::file_name).unwrap_or_default();
         if found.exact {

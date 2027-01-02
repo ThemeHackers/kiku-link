@@ -1512,3 +1512,43 @@ mod tests {
         assert!(out.take_sent().is_empty());
     }
 }
+
+#[cfg(test)]
+mod fuzz {
+    use super::*;
+    use crate::fuzz;
+    use crate::fuzz::byte;
+
+    const SOURCE: &str = include_str!("audio_technica.rs");
+
+    fn known() -> Vec<Vec<u8>> {
+        fuzz::byte_strings(SOURCE)
+    }
+
+    fn reply(sent: &[u8], own: Option<(u16, u8)>, payload: &[u8]) -> Vec<u8> {
+        let sequence = own.map_or_else(|| byte(sent, 1), |(_, s)| s);
+        let opcode = own.map_or_else(|| u16::from_le_bytes([byte(sent, 4), byte(sent, 5)]), |(c, _)| c);
+        // An acknowledgement, then the answer to a command and its
+        // sub-command
+        let sub = [sent.get(6..8).unwrap_or(&[]), payload].concat();
+        let answer = match opcode {
+            COMMAND => frame(sequence, ANSWER, &sub),
+            BATTERY_READ => frame(sequence, BATTERY_ANSWER, payload),
+            _ => frame(sequence, opcode, payload),
+        };
+        [ack(sequence, opcode, 0), answer].concat()
+    }
+
+    #[test]
+    fn any_answer() {
+        fuzz::earbuds_that_answer_anything(|| (CONTROL.protocol)(&[]), known(), &reply);
+    }
+
+    #[test]
+    fn pieces() {
+        fuzz::pieces_read_as_the_whole(SOURCE, &reply, |pieces| {
+            let mut r = Frames::default();
+            pieces.iter().flat_map(|p| r.feed(p)).collect()
+        });
+    }
+}

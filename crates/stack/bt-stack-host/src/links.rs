@@ -11,11 +11,7 @@ use crate::state::Addr;
 impl StackHost {
     /// Takes a link down in order; false: none was up
     fn end_link(&self, addr: Addr) -> bool {
-        if self.shared.update(|s| {
-            let up = s.link(addr).is_some();
-            s.leaving |= up && s.is_target(addr);
-            !up
-        }) {
+        if self.shared.update(|s| s.link(addr).is_none()) {
             return false;
         }
         if let Err(e) = self.stack.disconnect(BdAddr(addr)) {
@@ -47,7 +43,9 @@ impl Links for StackHost {
     }
 
     /// The stack's own limits hold instead of `timeout`: it closes the
-    /// channels first, and each step has a limit.
+    /// channels first, and each step has a limit. Under a stream that is not
+    /// over ([`bt_api::A2dpSource::disconnect`]), the connection is lost: the
+    /// session connects again.
     fn drop_acl_link(&self, _timeout: Duration) {
         if let Some(addr) = self.shared.update(|s| s.target)
             && !self.end_link(addr)
@@ -57,9 +55,10 @@ impl Links for StackHost {
     }
 
     fn release_classic_link(&self, addr: [u8; 6]) -> bool {
+        self.shared.update(|s| s.leaving |= s.link(addr).is_some() && s.is_target(addr));
         let released = self.end_link(addr);
         if released {
-            tracing::info!("{}: closed its classic link, its LE side to connect", addr_str(&addr));
+            tracing::info!("{}: closed its classic link", addr_str(&addr));
         }
         released
     }

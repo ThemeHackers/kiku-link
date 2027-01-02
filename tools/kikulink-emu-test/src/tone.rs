@@ -1,6 +1,5 @@
 //! Finds the test tone in a decoded stream: 1 kHz on the left, 1.5 kHz on
-//! the right, amplitude 0.5. The thresholds are those of
-//! `tools/emu/run_test.py`.
+//! the right, amplitude 0.5.
 
 use std::f64::consts::PI;
 
@@ -79,15 +78,15 @@ pub fn block(samples: &[f64], rate: u32, tones: &[Tone]) -> (bool, String) {
 }
 
 /// Every channel's tones in the same block
-fn blocks(sound: &Sound, tones: &Tones, start: usize, count: usize) -> (bool, String) {
+fn blocks(sound: &Sound, tones: &[&[Tone]], start: usize, count: usize) -> (bool, String) {
     let checked = sound.channels.iter().zip(tones);
     let results: Vec<_> = checked.map(|(xs, tones)| block(&xs[start..start + count], sound.rate, tones)).collect();
     let notes: Vec<_> = results.iter().map(|r| r.1.as_str()).collect();
     (results.iter().all(|r| r.0), notes.join(", "))
 }
 
-fn too_short(sound: &Sound) -> bool {
-    sound.channels.len() != 2 || sound.length() < sound.rate as usize
+fn too_short(sound: &Sound, tones: &[&[Tone]]) -> bool {
+    sound.channels.len() != tones.len() || sound.length() < sound.rate as usize
 }
 
 fn one_each(tones: &[Tone; 2]) -> Tones<'_> {
@@ -96,11 +95,12 @@ fn one_each(tones: &[Tone; 2]) -> Tones<'_> {
 
 /// The tone in the middle half second of a stream
 pub fn check_middle(sound: &Sound, tones: &[Tone; 2]) -> (bool, String) {
-    if too_short(sound) {
+    let tones = one_each(tones);
+    if too_short(sound, &tones) {
         return (false, format!("expected >= 1 s of stereo audio, got {} ch", sound.channels.len()));
     }
     let rate = sound.rate as usize;
-    blocks(sound, &one_each(tones), sound.length() / 2 - rate / 4, rate / 2)
+    blocks(sound, &tones, sound.length() / 2 - rate / 4, rate / 2)
 }
 
 /// The tone in a whole stream, but for a short gap at its start and one of
@@ -110,14 +110,15 @@ pub fn check_stream(sound: &Sound, tones: &[Tone; 2], max_end_gap: f64) -> (bool
     check_stream_of(sound, &one_each(tones), [MAX_START_GAP_S, max_end_gap])
 }
 
-/// The same with any number of tones in a channel, and gaps of at most this
-/// many seconds at the start and the end
-pub fn check_stream_of(sound: &Sound, tones: &Tones, [max_start_gap, max_end_gap]: [f64; 2]) -> (bool, String) {
+/// The same with any number of channels and of tones in each, and gaps of at
+/// most this many seconds at the start and the end
+pub fn check_stream_of(sound: &Sound, tones: &[&[Tone]], [max_start_gap, max_end_gap]: [f64; 2]) -> (bool, String) {
     let n = (f64::from(sound.rate) * BLOCK_S) as usize;
     let seconds = |count: usize| count as f64 * BLOCK_S;
-    if too_short(sound) {
+    if too_short(sound, tones) {
         let length = sound.length() as f64 / f64::from(sound.rate);
-        return (false, format!("expected >= 1 s of stereo audio, got {} ch, {length:.2} s", sound.channels.len()));
+        let (expected, count) = (tones.len(), sound.channels.len());
+        return (false, format!("expected >= 1 s of audio with {expected} ch, got {count} ch, {length:.2} s"));
     }
     let results: Vec<_> = (0..sound.length() / n).map(|b| blocks(sound, tones, b * n, n)).collect();
     let good = |r: &&(bool, String)| r.0;
@@ -226,7 +227,6 @@ mod tests {
         assert!(!ok && notes.starts_with("1 block(s) without the tone after it started, first at 0.5 s"), "{notes}");
     }
 
-    /// The figures of eq_tones in tools/emu/run_test.py
     #[test]
     fn the_equalizer_shapes_the_expected_tone() {
         let close = |got: [Tone; 2], left: f64, right: f64| {

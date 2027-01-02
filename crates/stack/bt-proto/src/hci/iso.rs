@@ -20,6 +20,8 @@ pub mod opcode {
     pub const SET_CIG_PARAMETERS_TEST: u16 = 0x2063;
     pub const CREATE_CIS: u16 = 0x2064;
     pub const REMOVE_CIG: u16 = 0x2065;
+    pub const ACCEPT_CIS_REQUEST: u16 = 0x2066;
+    pub const REJECT_CIS_REQUEST: u16 = 0x2067;
     pub const CREATE_BIG: u16 = 0x2068;
     pub const TERMINATE_BIG: u16 = 0x206A;
     pub const SETUP_ISO_DATA_PATH: u16 = 0x206E;
@@ -186,6 +188,14 @@ pub enum IsoCommand {
     RemoveCig {
         cig_id: u8,
     },
+    /// Takes the stream a central asked for ([`CisRequest`])
+    AcceptCis {
+        handle: u16,
+    },
+    RejectCis {
+        handle: u16,
+        reason: u8,
+    },
     CreateBig(BigParams),
     TerminateBig {
         big_handle: u8,
@@ -205,13 +215,14 @@ pub enum IsoCommand {
         set: u8,
         addr: BdAddr,
     },
-    /// Neither connectable nor scannable, on the 1M PHY and then 2M;
-    /// `interval` in 0.625 ms
+    /// Never scannable. `connectable`: on the 1M PHY alone; else, for a
+    /// broadcast, on 1M and then 2M. `interval` in 0.625 ms.
     SetAdvertisingParameters {
         set: u8,
         sid: u8,
         interval: (u16, u16),
         random: bool,
+        connectable: bool,
     },
     SetAdvertisingData {
         set: u8,
@@ -247,6 +258,8 @@ impl IsoCommand {
             IsoCommand::SetCigParameters(_) => opcode::SET_CIG_PARAMETERS,
             IsoCommand::CreateCis { .. } => opcode::CREATE_CIS,
             IsoCommand::RemoveCig { .. } => opcode::REMOVE_CIG,
+            IsoCommand::AcceptCis { .. } => opcode::ACCEPT_CIS_REQUEST,
+            IsoCommand::RejectCis { .. } => opcode::REJECT_CIS_REQUEST,
             IsoCommand::CreateBig(_) => opcode::CREATE_BIG,
             IsoCommand::TerminateBig { .. } => opcode::TERMINATE_BIG,
             IsoCommand::SetupDataPath { .. } => opcode::SETUP_ISO_DATA_PATH,
@@ -294,20 +307,28 @@ impl IsoCommand {
                 // HCI; transparent; no controller delay, no configuration
                 p.extend_from_slice(&[0, 3, 0, 0, 0, 0, 0, 0, 0, 0]);
             }
-            IsoCommand::ReadTxSync { handle } | IsoCommand::ReadLinkQuality { handle } => p.put_u16_le(*handle),
+            IsoCommand::ReadTxSync { handle }
+            | IsoCommand::ReadLinkQuality { handle }
+            | IsoCommand::AcceptCis { handle } => p.put_u16_le(*handle),
+            IsoCommand::RejectCis { handle, reason } => {
+                p.put_u16_le(*handle);
+                p.put_u8(*reason);
+            }
             IsoCommand::SetAdvertisingAddress { set, addr } => {
                 p.put_u8(*set);
                 p.put_addr(*addr);
             }
-            IsoCommand::SetAdvertisingParameters { set, sid, interval, random } => {
+            IsoCommand::SetAdvertisingParameters { set, sid, interval, random, connectable } => {
                 p.put_u8(*set);
-                p.put_u16_le(0);
+                p.put_u16_le(u16::from(*connectable));
                 p.put_u24_le(interval.0.into());
                 p.put_u24_le(interval.1.into());
                 // All channels; own address, no peer, no filter
                 p.extend_from_slice(&[7, u8::from(*random), 0, 0, 0, 0, 0, 0, 0, 0]);
-                // As loud as the controller likes; 1M, none skipped, 2M
-                p.extend_from_slice(&[0x7F, 1, 0, 2, *sid, 0]);
+                // As loud as the controller likes, or 0 dBm: some refuse
+                // "no preference" there. 1M, none skipped, the second PHY.
+                let (power, second) = if *connectable { (0, 1) } else { (0x7F, 2) };
+                p.extend_from_slice(&[power, 1, 0, second, *sid, 0]);
             }
             IsoCommand::SetAdvertisingData { set, part } => {
                 // The controller may cut it further
@@ -359,6 +380,26 @@ pub fn link_quality(answer: &[u8]) -> Result<(u16, [u32; 7]), ParseError> {
         *c = r.u32_le()?;
     }
     Ok((handle, counters))
+}
+
+/// A central asks this side to take a stream
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CisRequest {
+    pub acl_handle: u16,
+    pub cis_handle: u16,
+    pub cig_id: u8,
+    pub cis_id: u8,
+}
+
+impl CisRequest {
+    pub(super) fn parse(p: &mut Reader) -> Result<CisRequest, ParseError> {
+        Ok(CisRequest {
+            acl_handle: p.u16_le()? & HANDLE_MASK,
+            cis_handle: p.u16_le()? & HANDLE_MASK,
+            cig_id: p.u8()?,
+            cis_id: p.u8()?,
+        })
+    }
 }
 
 /// A connected stream is up, or failed. Times in us, the interval in
@@ -553,6 +594,11 @@ mod tests {
             [0x64, 0x20, 9, 2, 0x60, 0, 0x40, 0, 0x61, 0, 0x41, 0]
         );
         assert_eq!(encoded(IsoCommand::RemoveCig { cig_id: 1 }), [0x65, 0x20, 1, 1]);
+        assert_eq!(encoded(IsoCommand::AcceptCis { handle: 0x60 }), [0x66, 0x20, 2, 0x60, 0]);
+        assert_eq!(encoded(IsoCommand::RejectCis { handle: 0x60, reason: 13 }), [0x67, 0x20, 3, 0x60, 0, 13]);
+        let asked = CisRequest { acl_handle: 0x40, cis_handle: 0x60, cig_id: 1, cis_id: 2 };
+        assert_eq!(event(0x1A, &[0x40, 0, 0x60, 0, 1, 2]), Ok(Event::Le(LeEvent::CisRequest(asked))));
+        assert_eq!(event(0x1A, &[0x40, 0, 0x60, 0, 1]), Err(ParseError::Truncated));
         assert_eq!(cig_handles(&[1, 2, 0x60, 0, 0x61, 0]), Ok(vec![0x60, 0x61]));
         assert_eq!(cig_handles(&[1, 2, 0x60, 0, 0x61]), Err(ParseError::Truncated));
     }
@@ -579,7 +625,22 @@ mod tests {
 
     #[test]
     fn advertising() {
-        let p = encoded(IsoCommand::SetAdvertisingParameters { set: 1, sid: 3, interval: (0xA0, 0xF0), random: true });
+        let p = encoded(IsoCommand::SetAdvertisingParameters {
+            set: 1,
+            sid: 3,
+            interval: (0xA0, 0xF0),
+            random: true,
+            connectable: false,
+        });
+        let c = encoded(IsoCommand::SetAdvertisingParameters {
+            set: 1,
+            sid: 3,
+            interval: (0xA0, 0xF0),
+            random: true,
+            connectable: true,
+        });
+        // The properties, the power and the second PHY
+        assert_eq!((&c[4..6], &c[22..]), (&[1, 0][..], &[0, 1, 0, 1, 3, 0][..]));
         assert_eq!(
             p,
             [0x36, 0x20, 25, 1, 0, 0, 0xA0, 0, 0, 0xF0, 0, 0, 7, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0x7F, 1, 0, 2, 3, 0]

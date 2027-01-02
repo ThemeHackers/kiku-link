@@ -13,7 +13,7 @@
 //! | `bap.rs` | a stream: ASCS and the connected streams |
 //! | `broadcast.rs` | a broadcast |
 //! | `iso_send.rs`, `iso_recv.rs` | the audio data |
-//! | `module.rs`, `modules/` | CSIP, VCP, MCP, CCP, TMAP, GMAP, BAS |
+//! | `module.rs`, `modules/` | CSIP, VCP, MCP, CCP, TMAP, GMAP, BAS, the PC as a speaker |
 
 mod bap;
 mod broadcast;
@@ -26,7 +26,7 @@ mod module;
 pub(crate) mod modules;
 mod pacing;
 mod roles;
-mod server;
+pub(crate) mod server;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
@@ -38,7 +38,8 @@ pub(crate) use bt_api::le::{LeAddr, LeDeviceId, LeDeviceInfo, LeScanResult};
 pub(crate) use bt_api::le_stream::{LeStreamRequest, LeStreamStarted, LeStreamStats, LeStreamStatus};
 use bt_chips::mtk_command;
 use bt_hci::capture::HciCapture;
-use bt_stack::{GattAnswer, IsoEvent, LeChannelEvent, Stack, ThreadPriority};
+use bt_stack::{Bond, GattAnswer, IsoEvent, LeChannelEvent, Stack, ThreadPriority};
+use bt_store::saver::Saver;
 use media_queue::LinkStats;
 
 pub(crate) use self::core::LePoster;
@@ -68,6 +69,10 @@ pub(crate) enum Input {
 /// What the stack tells of a link
 pub(crate) enum LinkEvent {
     Encrypted(u16),
+    /// A device connected to the sink tool
+    Accepted(u16, LeAddr),
+    /// and paired
+    Bonded(u16, Box<Bond>),
     /// HCI reason
     Down(u16, u8),
     /// Handle and value
@@ -82,6 +87,8 @@ pub(crate) enum LinkEvent {
 pub(crate) struct Start {
     pub stack: Arc<Stack>,
     pub bonds: Bonds,
+    /// Writes the coordinated sets and the devices' GATT services
+    pub saver: Option<Arc<Saver>>,
     pub capture: HciCapture,
     pub local_name: String,
     pub media_keys: Arc<AtomicBool>,
@@ -118,6 +125,7 @@ impl Profiles {
             link_stats: s.link_stats,
             modules: module::LeModuleSetup {
                 bond_dir: setup.bond_dir,
+                saver: s.saver,
                 media: setup.media,
                 ccp_sim: setup.ccp_sim,
                 ccp_console: setup.ccp_console,

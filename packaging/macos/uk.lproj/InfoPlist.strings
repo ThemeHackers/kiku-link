@@ -1,0 +1,3 @@
+"NSAudioCaptureUsageDescription" = "KikuLink передає звук із Mac на навушники Bluetooth.";
+"NSLocalNetworkUsageDescription" = "KikuLink передає звук між цим Mac та іншими комп’ютерами в мережі.";
+"NSMicrophoneUsageDescription" = "KikuLink передає звук із мікрофона або іншого аудіовходу на навушники Bluetooth.";

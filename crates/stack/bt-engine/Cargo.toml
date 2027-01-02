@@ -13,5 +13,9 @@ aes.workspace = true
 cmac.workspace = true
 p256.workspace = true
 
+[dev-dependencies]
+# engine/tests/fuzz.rs: a controller and devices that do anything
+proptest = "1"
+
 [lints]
 workspace = true

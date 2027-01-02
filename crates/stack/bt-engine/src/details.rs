@@ -5,7 +5,8 @@
 //!
 //! Also here, as they go with the stream: no sniff mode while it plays, and
 //! the central's role for a stream that follows the link's clock; and with
-//! the voice link, after which the link gets its packet types again.
+//! the voice link, after which the link gets its packet types again. A link
+//! the device opened gets them with its first stream.
 
 use std::collections::VecDeque;
 use std::time::Duration;
@@ -16,12 +17,20 @@ use crate::Time;
 use crate::hci::Commands;
 use crate::link::PACKET_TYPES;
 
-/// One round of readings; the channel map and the others take turns
+/// One round of readings. The first has them all; then the channel map and
+/// the others take turns.
 const POLL: Duration = Duration::from_millis(2500);
 /// How long the device may take to give up the central's role
 const CENTRAL_TIMEOUT: Duration = Duration::from_secs(1);
 
 const POLICY_SNIFF: u16 = 0x0004;
+
+/// The poll interval of [`Details::short_poll`], in µs
+const SHORT_POLL_US: u32 = 7_500;
+/// ... and its data rate in bytes/s: far below a stream's, so that no
+/// controller refuses the interval over it
+const SHORT_POLL_RATE: u32 = 20_000;
+const SERVICE_GUARANTEED: u8 = 2;
 
 /// One thing told of a link; None: the controller did not say
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -54,6 +63,10 @@ pub enum Detail {
     },
     /// The device keeps the central's role (HCI status; None: no answer)
     StaysCentral(Option<u8>),
+    /// The end of [`Details::short_poll`] (HCI status)
+    ShortPoll(u8),
+    /// The link's packet types were set again (HCI status, the types)
+    PacketTypes(u8, u16),
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -72,10 +85,11 @@ pub enum Output {
 }
 
 /// The commands sent here, and their bits in Read Local Supported Commands
-const COMMANDS: [(u16, usize, u8); 10] = [
+const COMMANDS: [(u16, usize, u8); 11] = [
     (opcode::CHANGE_CONNECTION_PACKET_TYPE, 1, 6),
     (opcode::READ_REMOTE_SUPPORTED_FEATURES, 2, 5),
     (opcode::READ_REMOTE_VERSION, 2, 7),
+    (opcode::QOS_SETUP, 4, 6),
     (opcode::WRITE_LINK_POLICY_SETTINGS, 5, 2),
     (opcode::READ_LINK_SUPERVISION_TIMEOUT, 11, 0),
     (opcode::READ_FAILED_CONTACT_COUNTER, 15, 2),
@@ -91,18 +105,29 @@ pub fn is_optional(opcode: u16) -> bool {
     COMMANDS.iter().any(|c| c.0 == opcode)
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Round {
+    First,
+    Channels,
+    Others,
+}
+
 #[derive(Debug)]
 struct Link {
     handle: u16,
     poll_at: Option<Time>,
-    /// The channel map is next
-    channels_next: bool,
+    /// What the next round reads
+    round: Round,
     clock_wanted: bool,
     /// The central's role was asked for: until when
     central_asked: Option<Time>,
     sniff_off: bool,
     /// A voice link is up beside it
     voice: bool,
+    /// The device opened the link
+    by_device: bool,
+    /// Its packet types were named since: by [`Details::on_playing`]
+    typed: bool,
 }
 
 #[derive(Debug, Default)]
@@ -151,16 +176,19 @@ impl Details {
         }
     }
 
-    pub fn on_link_up(&mut self, handle: u16) {
+    /// A link is up, opened by the device or by this side
+    pub fn on_link_up(&mut self, handle: u16, by_device: bool) {
         self.on_link_down(handle);
         self.links.push(Link {
             handle,
             poll_at: None,
-            channels_next: false,
+            round: Round::First,
             clock_wanted: false,
             central_asked: None,
             sniff_off: false,
             voice: false,
+            by_device,
+            typed: false,
         });
     }
 
@@ -193,6 +221,33 @@ impl Details {
         self.send(opcode::WRITE_LINK_POLICY_SETTINGS, handle, &policy.to_le_bytes());
     }
 
+    /// The stream to the device plays. Only Create Connection names packet
+    /// types, accepting a connection does not: a Barrot adapter carried 82
+    /// packets/s on each link the headphones had opened and 187 on those the
+    /// PC opened (#1298). So such a link gets them with its first stream.
+    pub fn on_playing(&mut self, handle: u16) {
+        if self.link(handle).is_some_and(|l| l.by_device && !std::mem::replace(&mut l.typed, true)) {
+            self.send(opcode::CHANGE_CONNECTION_PACKET_TYPE, handle, &PACKET_TYPES.to_le_bytes());
+        }
+    }
+
+    /// Asks for a poll every 7.5 ms. The central polls an idle link every 40
+    /// slots (25 ms) unless asked for less, and an RTL8761BU sends nothing
+    /// before that poll, also when audio came in meanwhile. Only the central
+    /// sets the interval.
+    pub fn short_poll(&mut self, handle: u16) {
+        if self.link(handle).is_none() {
+            return;
+        }
+        // Flags (none), service type
+        let mut params = vec![0, SERVICE_GUARANTEED];
+        // Token rate, peak bandwidth, latency, delay variation (any)
+        for v in [SHORT_POLL_RATE, SHORT_POLL_RATE, SHORT_POLL_US, u32::MAX] {
+            params.extend_from_slice(&v.to_le_bytes());
+        }
+        self.send(opcode::QOS_SETUP, handle, &params);
+    }
+
     /// A voice link to the device is up: sniff as the headphones like it
     pub fn on_voice(&mut self, handle: u16) {
         if let Some(l) = self.link(handle) {
@@ -213,7 +268,7 @@ impl Details {
         }
     }
 
-    fn read_clock(&mut self, handle: u16) {
+    pub fn read_clock(&mut self, handle: u16) {
         // 1: the piconet's, not the controller's own
         self.send(opcode::READ_CLOCK, handle, &[1]);
     }
@@ -241,11 +296,21 @@ impl Details {
         }
     }
 
+    /// Reads the channel map now, out of turn
+    pub fn read_channels(&mut self, handle: u16) {
+        self.send(opcode::READ_AFH_CHANNEL_MAP, handle, &[]);
+    }
+
     pub fn on_role_changed(&mut self, handle: u16) {
         let Some(l) = self.link(handle) else { return };
         l.central_asked = None;
-        if l.clock_wanted {
+        let (clock, typed) = (l.clock_wanted, std::mem::take(&mut l.typed));
+        if clock {
             self.read_clock(handle);
+        }
+        if typed {
+            // Of the roles before
+            self.on_playing(handle);
         }
     }
 
@@ -264,6 +329,8 @@ impl Details {
             Event::ModeChange { status: status::SUCCESS, handle, mode, interval } => {
                 self.told(handle, Detail::Mode { mode, interval });
             }
+            Event::PacketTypes { status, handle, types } => self.told(handle, Detail::PacketTypes(status, types)),
+            Event::QosSetup { status, handle } => self.told(handle, Detail::ShortPoll(status)),
             _ => {}
         }
     }
@@ -316,9 +383,12 @@ impl Details {
             }
             l.poll_at = Some(now + POLL);
             let clock = l.clock_wanted && l.central_asked.is_none();
-            l.channels_next = !l.channels_next;
-            if !l.channels_next {
+            let round = l.round;
+            l.round = if round == Round::Channels { Round::Others } else { Round::Channels };
+            if round != Round::Others {
                 self.send(opcode::READ_AFH_CHANNEL_MAP, handle, &[]);
+            }
+            if round == Round::Channels {
                 continue;
             }
             self.send(opcode::READ_RSSI, handle, &[]);
@@ -362,7 +432,7 @@ mod tests {
         let mut d = Details::default();
         // None listed: all are tried
         d.on_ready(Commands::default(), 0x0005);
-        d.on_link_up(H);
+        d.on_link_up(H, false);
         d
     }
 
@@ -389,14 +459,44 @@ mod tests {
     }
 
     #[test]
+    fn a_short_poll_interval_is_asked_for() {
+        let mut d = details();
+        d.short_poll(H);
+        let params = vec![0x0B, 0, 0, 2, 0x20, 0x4E, 0, 0, 0x20, 0x4E, 0, 0, 0x4C, 0x1D, 0, 0, 0xFF, 0xFF, 0xFF, 0xFF];
+        assert_eq!(sent(&mut d), [Command::Raw { opcode: 0x0807, params: params.clone() }]);
+        d.on_event(&Event::QosSetup { status: 0x11, handle: H });
+        assert_eq!(d.next_output(), Some(Output::Told { handle: H, detail: Detail::ShortPoll(0x11) }));
+        // No such link
+        d.short_poll(H + 1);
+        assert_eq!(sent(&mut d), []);
+        // Not once the controller turned out not to have it
+        d.on_refused(&Command::Raw { opcode: 0x0807, params }, Some(status::UNKNOWN_COMMAND));
+        assert_eq!(d.next_output(), Some(Output::Missing { opcode: 0x0807, status: Some(1) }));
+        d.short_poll(H);
+        assert_eq!(sent(&mut d), []);
+        // Nor where it lists others only
+        let mut listed = [0xFF; 64];
+        listed[4] = 0xBF;
+        let mut d = Details::default();
+        d.on_ready(Commands(listed), 0x0005);
+        d.on_link_up(H, false);
+        d.short_poll(H);
+        assert_eq!(sent(&mut d), []);
+    }
+
+    #[test]
     fn a_connection_is_read_once_and_then_from_time_to_time() {
         let mut d = details();
         d.on_connected(Time::ZERO, H);
         d.on_connected(Time::ZERO, H);
         assert_eq!(opcodes(&mut d), [0x041D, 0x0C36, 0x041B]);
         d.on_timeout(POLL);
-        assert_eq!(opcodes(&mut d), [0x1405, 0x1401, 0x1403]);
+        assert_eq!(opcodes(&mut d), [0x1406, 0x1405, 0x1401, 0x1403], "nothing is missing after the first round");
         d.on_timeout(2 * POLL);
+        assert_eq!(opcodes(&mut d), [0x1406]);
+        d.on_timeout(3 * POLL);
+        assert_eq!(opcodes(&mut d), [0x1405, 0x1401, 0x1403]);
+        d.on_timeout(4 * POLL);
         assert_eq!(opcodes(&mut d), [0x1406]);
         d.on_link_down(H);
         assert_eq!(d.next_timeout(), None);
@@ -445,6 +545,17 @@ mod tests {
     }
 
     #[test]
+    fn the_channels_are_read_when_asked_for() {
+        let mut d = details();
+        d.read_channels(H);
+        assert_eq!(opcodes(&mut d), [0x1406]);
+        d.on_refused(&Command::Raw { opcode: 0x1406, params: vec![H as u8, 0] }, Some(1));
+        while d.next_output().is_some() {}
+        d.read_channels(H);
+        assert_eq!(opcodes(&mut d), []);
+    }
+
+    #[test]
     fn a_command_the_controller_does_not_have_is_not_sent_again() {
         let mut d = details();
         let command = |opcode| Command::Raw { opcode, params: vec![H as u8, 0] };
@@ -462,7 +573,7 @@ mod tests {
         // again. What was not answered is not.
         d.on_connected(Time::ZERO, H);
         d.on_timeout(POLL);
-        assert_eq!(opcodes(&mut d), [0x0C36, 0x041B, 0x1405, 0x1401, 0x1403]);
+        assert_eq!(opcodes(&mut d), [0x0C36, 0x041B, 0x1406, 0x1405, 0x1401, 0x1403]);
         d.on_refused(&command(0x1401), Some(1));
         assert_eq!(d.next_output(), Some(Output::Told { handle: H, detail: Detail::FailedContacts(None) }));
         d.on_timeout(3 * POLL);
@@ -480,6 +591,26 @@ mod tests {
         d.on_stream(H, false);
         let policy = |p| Command::Raw { opcode: 0x080D, params: vec![H as u8, 0, p, 0] };
         assert_eq!(sent(&mut d), [policy(1), policy(5)]);
+    }
+
+    #[test]
+    fn a_link_the_device_opened_gets_its_packet_types_with_the_stream() {
+        let types = [Command::Raw { opcode: 0x040F, params: vec![H as u8, 0, 0x18, 0xCC] }];
+        let mut d = details();
+        d.on_link_up(H, true);
+        // The headphones hand over the central's role first
+        d.on_role_changed(H);
+        assert_eq!(sent(&mut d), []);
+        d.on_playing(H);
+        d.on_playing(H);
+        assert_eq!(sent(&mut d), types, "once");
+        d.on_role_changed(H);
+        assert_eq!(sent(&mut d), types, "again for the new roles");
+        // This side named them when it opened the link
+        let mut d = details();
+        d.on_playing(H);
+        d.on_role_changed(H);
+        assert_eq!(sent(&mut d), []);
     }
 
     #[test]

@@ -1,12 +1,12 @@
 //! The main window's root: navigation on the left, the screen on the right,
 //! the first-run setup over both while it runs.
 
-use gpui_kit::component::Sizable as _;
 use gpui_kit::component::spinner::Spinner;
+use gpui_kit::component::{Sizable as _, TitleBar};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyView, App, Context, Entity, FontWeight, InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _,
-    Render, Role, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px,
+    AnyElement, AnyView, App, Context, Entity, FontWeight, InteractiveElement as _, IntoElement, KeyDownEvent,
+    ParentElement as _, Render, Role, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 use ui_model::i18n::t;
 
@@ -128,7 +128,7 @@ impl MainWindow {
     fn nav_shown(&self, name: RouteName, cx: &App) -> bool {
         let settings = self.core.read(cx).snap().map(|s| &s.settings);
         match name {
-            RouteName::Mixer => app::mixer_shown(settings),
+            RouteName::Mixer => app::mixer_shown(settings, &crate::host::offers(cx)),
             RouteName::Developer => settings.is_some_and(|s| s.developer_mode),
             // In developer mode: the page offers the tools with their switches
             RouteName::Tools => settings.is_some_and(|s| s.developer_mode),
@@ -157,7 +157,7 @@ impl MainWindow {
         let p = *cx.palette();
         // As Windows' own navigation: open in a wide window, with no button;
         // in a narrow one icons only, and the button opens and closes it
-        let narrow = window.viewport_size().width < px(NARROW);
+        let narrow = windows::inner_width(window) < px(NARROW);
         let collapsed = narrow && self.collapsed.unwrap_or(true);
         let current = self.state.read(cx).route.name;
         let toggle = t("ui.nav.toggle");
@@ -206,7 +206,9 @@ impl MainWindow {
                         .flex()
                         .items_center()
                         .gap(theme::S3)
-                        .h(px(36.))
+                        // Taller for a name that wraps
+                        .min_h(px(36.))
+                        .py(theme::S1)
                         .px(theme::S3)
                         .rounded(p.radius)
                         .cursor_pointer()
@@ -229,8 +231,8 @@ impl MainWindow {
                         })
                         .hover(|s| s.bg(p.surface_2).text_color(p.text))
                         .on_click(cx.listener(move |_, _, _, cx| app::navigate(name, cx)))
-                        .child(icon(*icon_name))
-                        .when(!collapsed, |d| d.child(div().whitespace_nowrap().child(label.clone())))
+                        .child(div().flex_none().child(icon(*icon_name)))
+                        .when(!collapsed, |d| d.child(div().flex_1().min_w_0().child(label.clone())))
                         .when(collapsed, |d| {
                             d.tooltip(move |window, cx| {
                                 gpui_kit::component::tooltip::Tooltip::new(label.clone()).build(window, cx)
@@ -246,6 +248,36 @@ impl MainWindow {
 
 impl Render for MainWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let content = self.content(window, cx);
+        if !windows::draws_title_bar(window) {
+            return content;
+        }
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .child(title_bar(cx))
+            .child(div().flex_1().min_h_0().child(content))
+            .into_any_element()
+    }
+}
+
+/// The title bar where the desktop draws none, with the buttons the desktop
+/// has on its other windows
+fn title_bar(cx: &App) -> impl IntoElement + use<> {
+    let p = cx.palette();
+    TitleBar::new()
+        .bg(p.bg)
+        .text_color(p.text)
+        .text_size(theme::FS_SMALL)
+        .font_family(theme::FONT)
+        // Deferred: the click still holds the window
+        .on_close_window(|_, _, cx| cx.defer(windows::close_main))
+        .child("KikuLink")
+}
+
+impl MainWindow {
+    fn content(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let p = *cx.palette();
         let ready = self.core.read(cx).ready();
         let setup_active = self.state.read(cx).setup_active || self.state.read(cx).route.name == RouteName::Setup;
@@ -261,8 +293,11 @@ impl Render for MainWindow {
             self.screen = None;
             self.setup = None;
             self.cables_once = None;
+            let error = screens::service_addon::error_notice(cx);
             return root
-                .child(connection_screen(&self.core.read(cx).conn, false, cx))
+                .flex_col()
+                .when_some(error, |d, e| d.child(div().flex_none().p(theme::S4).child(e)))
+                .child(div().flex_1().min_h_0().child(connection_screen(&self.core.read(cx).conn, false, cx)))
                 .child(ui::frame_drawn())
                 .into_any_element();
         }
@@ -272,12 +307,12 @@ impl Render for MainWindow {
             window.defer(cx, move |window, cx| windows::setup_window(setup_active, window, cx));
         }
         // Dialogs are as wide as the page (beside the navigation)
-        let nav = if window.viewport_size().width < px(NARROW) && self.collapsed.unwrap_or(true) {
+        let nav = if windows::inner_width(window) < px(NARROW) && self.collapsed.unwrap_or(true) {
             NAV_COLLAPSED
         } else {
             NAV_WIDTH
         };
-        let page = (!setup_active).then(|| window.viewport_size().width - px(nav));
+        let page = (!setup_active).then(|| windows::inner_width(window) - px(nav));
         ui::dialog::set_page_width(window, page, cx);
         let body = if setup_active {
             self.screen = None;
@@ -325,11 +360,11 @@ pub fn connection_screen(conn: &ConnStatus, compact: bool, cx: &App) -> impl Int
     match conn {
         ConnStatus::CoreMissing { detail } => base(Some("ui.conn.missing_title"))
             .child(title("ui.conn.missing_title"))
-            .child(div().child(ui::text(t("ui.conn.missing_body"))))
+            .child(div().min_w_0().child(ui::text(t("ui.conn.missing_body"))))
             .child(ui::mono(detail.clone()).text_color(p.text_2)),
         ConnStatus::Rejected { reason } => base(Some("ui.conn.rejected_title"))
             .child(title("ui.conn.rejected_title"))
-            .child(div().child(ui::text(t("ui.conn.rejected_body"))))
+            .child(div().min_w_0().child(ui::text(t("ui.conn.rejected_body"))))
             .child(ui::mono(reason.clone()).text_color(p.text_2)),
         ConnStatus::ServiceNeedsUpdate { version, app } => {
             base(None).child(screens::service_addon::connection_notice(false, Some((version, app)), cx))
@@ -340,7 +375,7 @@ pub fn connection_screen(conn: &ConnStatus, compact: bool, cx: &App) -> impl Int
         ConnStatus::ServiceStopped => base(None).child(screens::service_addon::connection_notice(true, None, cx)),
         ConnStatus::ServiceUntrusted { reason } => base(Some("ui.service.untrusted_title"))
             .child(title("ui.service.untrusted_title"))
-            .child(div().child(ui::text(t("ui.service.untrusted_body"))))
+            .child(div().min_w_0().child(ui::text(t("ui.service.untrusted_body"))))
             .child(ui::mono(reason.clone()).text_color(p.text_2)),
         ConnStatus::Connecting | ConnStatus::Connected { .. } => {
             base(Some("ui.conn.connecting")).child(Spinner::new().large()).child(title("ui.conn.connecting"))
@@ -366,13 +401,14 @@ pub fn notice_line(cx: &App) -> impl IntoElement + use<> {
                 .px(theme::S4)
                 .py(theme::S2)
                 .mx(theme::S4)
+                .min_w_0()
                 .bg(p.card_floating)
                 .border_1()
                 .border_color(line)
                 .rounded(p.radius)
                 .when(p.glass, |d| d.shadow(theme::floating_shadows(p)))
-                .child(div().text_color(color).child(icon(name)))
-                .child(n.text),
+                .child(div().flex_none().text_color(color).child(icon(name)))
+                .child(div().min_w_0().child(n.text)),
         )
     })
 }

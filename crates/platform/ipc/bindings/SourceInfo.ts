@@ -19,6 +19,11 @@ name: string,
  * Nothing to capture for now: an application capture's application is
  * not running (the stream sends silence until it starts), or another
  * app holds the device exclusively and the device has no recording side
- * to capture instead
+ * to capture instead, or the device cannot be opened (`unavailable`)
  */
-waiting: boolean, };
+waiting: boolean, 
+/**
+ * With `waiting`: the device cannot be opened, and not because another app
+ * holds it exclusively. BlueCaster keeps trying.
+ */
+unavailable: boolean, pro_audio: boolean, };

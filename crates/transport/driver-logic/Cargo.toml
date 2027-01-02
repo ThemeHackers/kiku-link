@@ -9,5 +9,9 @@ publish.workspace = true
 [dependencies]
 driver-proto.workspace = true
 
+[dev-dependencies]
+# Any bytes: tests named fuzz
+proptest = "1"
+
 [lints]
 workspace = true

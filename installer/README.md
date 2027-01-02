@@ -54,6 +54,27 @@ The release scripts keep their state in `%USERPROFILE%\.kikulink`. `%USERPROFILE
 the state folder before the rename; the current scripts do not read it. Remove it only after the
 current updater key and publish token in `.kikulink` have been verified.
 
+The workflow also runs every night to find packaging problems before a release. Do not release
+the files from these nightly runs. GitHub deletes them after 3 days.
+
+### Installer test
+
+After each build, the `release` workflow runs `installer/test-installer.ps1` on a fresh x64 and a
+fresh ARM64 machine. The script checks these steps without showing any Setup pages:
+
+1. **New installation**: the files match the portable zip, and the Apps entry, the shortcuts and the
+   language are correct.
+2. **In-app update while the core runs**: the core exits, the files are replaced, the settings are kept,
+   and the window opens and connects to a new core.
+3. **Uninstall while KikuLink runs**: everything is removed except the settings.
+4. **Uninstall with the keyboard and mouse service**: the service and its folder are removed.
+
+The script does not test the uninstall page and its options, updates from A2DP Windows Bridge, or
+the KikuLink driver. Test those by hand.
+
+Run the script only on a virtual machine that you can discard. The script stops if it finds
+KikuLink or its settings on the machine.
+
 ### Alphas
 
 An alpha (for example a chip loader that wants testers soon) is a version with an `alpha`
@@ -121,11 +142,13 @@ problems. The app opens after the usual "downloaded from the Internet" question,
 carry over to new versions. These steps have not been tested with KikuLink yet:
 
 ```bash
-sh packaging/macos/build-bundle.sh --identity "Developer ID Application: <name> (<team ID>)"
 xcrun notarytool store-credentials <profile>   # once: saves the notarization login
-xcrun notarytool submit target/dist/KikuLink-<ver>-macos-<arch>.dmg --keychain-profile <profile> --wait
-xcrun stapler staple target/dist/KikuLink-<ver>-macos-<arch>.dmg
+sh packaging/macos/build-bundle.sh --identity "Developer ID Application: <name> (<team ID>)" --notary-profile <profile>
 ```
+
+`--notary-profile` signs the `.dmg`, sends it to Apple, waits for the result and attaches the
+notarization ticket. If Apple refuses the app, the script stops and shows the command that prints the
+reasons. The login stays in the keychain, so the script never sees the password.
 
 With `--identity`, the script turns on the hardened runtime, which notarization requires, and adds
 `packaging/macos/entitlements.plist`. That file allows audio input. USB access needs no entitlement
@@ -240,7 +263,7 @@ The set-up tool copies these files from the per-user folder:
 | File | Role in the service folder |
 | --- | --- |
 | `kikulink-core.exe` | The service, the session agent, the input helper and the elevated helper |
-| `kikulink-driver.exe` | The driver helper (WinUSB assignment, VB-CABLE setup) |
+| `kikulink-driver.exe` | The driver helper: assigns an adapter to WinUSB or the KikuLink driver, restores, repairs and updates its driver, and uninstalls VB-Audio's cables |
 | `licenses\` | The licence files; data, so compared but not signed |
 | `driver\` | KikuLink driver's package, if the release has one; compared here, and Windows checks its signature when it installs the driver |
 
@@ -354,6 +377,61 @@ keyboard and a USB mouse. The detailed steps are in [docs/hid-host-dev.md](../do
   password, and publish token from DPAPI files under `%USERPROFILE%\.kikulink` and publish
   through the R2 Worker (`installer/publish-supabase.ps1` remains only for legacy Supabase
   mirroring).
+
+## KikuLink driver (signed package)
+
+No release ships KikuLink's own USB driver yet. Windows loads a kernel driver only when Microsoft
+signed the package (see [docs/driver-method-dev.md](../docs/driver-method-dev.md), "Once driver
+signing is available"). Once a signed package exists, pass its folder to the build. Each
+architecture needs its own package:
+
+```powershell
+pwsh installer/build-release.ps1 -Arch x64 -DriverPackageDir <folder with kikulinkusb.inf, .sys and .cat>
+```
+
+The script checks the package before it builds anything (`installer/driver-package.ps1`) and stops if
+a check fails:
+
+- The `.inf`, `.sys` and `.cat` are all there, and the `.sys` is built for `-Arch`.
+- The INF names this catalog, has a `DriverVer` and lists models for the architecture.
+- The catalog has a valid signature with a time stamp from **Microsoft Windows Hardware Compatibility
+  Publisher**. The script refuses a test certificate and the certificate used for the submission.
+- `signtool verify /kp` (Windows' kernel-mode policy) accepts the `.sys` and the `.inf` against the
+  catalog, so neither file changed after signing. `signtool` comes with the Windows SDK.
+
+The three files then go into the `driver` folder beside `kikulink-driver.exe`, in the installer and
+the portable zip. `licenses\third-party\driver-rust-crates.txt` lists the driver's Rust crates.
+Without `-DriverPackageDir`, the release has no `driver` folder, and the app reports that the driver
+package is missing.
+
+- `-DriverPackageDir` belongs to the Package step, so it works with `-Step All` and `-Step Package`.
+  Build a release with the driver on the release machine.
+- After one release has shipped the driver, ship it in every later release too. Setup and the service
+  update do not delete the folder of an earlier version.
+- Use the same signed package for every release until the driver changes. Adapters on the KikuLink driver
+  are offered an update when `DriverVer` is newer, and a rebuild alone can change it (see "Building" in
+  [drivers/kikulink-usb/README.md](../drivers/kikulink-usb/README.md#building)).
+- The checks do not look for a revoked certificate and do not load the driver.
+- `pwsh installer/test-driver-package.ps1` tests the checks. It uses a driver from the PC's driver
+  store that carries the same Microsoft signature.
+
+### Audio cable driver (checked only)
+
+No release ships the driver of KikuLink's own virtual audio cable. The cable is a feature of
+developer mode, and Setup does not install, update or remove it. `-AudioDriverPackageDir` checks a
+signed package without adding it to the release:
+
+```powershell
+pwsh installer/build-release.ps1 -Arch x64 -AudioDriverPackageDir <folder with kikulinkaudio.inf, .sys and .cat>
+```
+
+- The checks are the same as for the USB driver. The INF must also be for the hardware ID
+  `ROOT\KikuLinkAudio`, which every existing cable has.
+- An installer that ships this driver must update it in place. Removing and adding the cables gives
+  them new stable endpoint IDs, and profiles then lose their cables.
+- `test-driver-package.ps1` tests the checks with the driver's real INF. `test-installer.ps1` checks
+  that Setup does not include the driver.
+
 - The portable copy (no `unins000.exe` next to `kikulink.exe`) and builds without a key only
   open the release page.
 
@@ -417,7 +495,7 @@ settings over at its first start. Settings from BlueCaster 3.0.x are not importe
   removes `KikuLink` when it points at that installation.
 - The uninstall wizard has a page with these choices:
   - **Restore the original Bluetooth driver** (on when there are records): the core
-    keeps one record per adapter it put on WinUSB in `%APPDATA%\KikuLink\adapters\driver\` (the
+    keeps one record per adapter it put on WinUSB or the KikuLink driver in `%APPDATA%\KikuLink\adapters\driver\` (the
     `assign` result, deleted by **Restore driver**; before 3.0.0 `driver\` in the settings folder,
     which the uninstaller still reads when it has the records); the uninstaller runs
     `kikulink-driver.exe restore --records <folder>` elevated: one UAC prompt for all adapters, and
@@ -425,10 +503,17 @@ settings over at its first start. Settings from BlueCaster 3.0.x are not importe
     the uninstaller points to Device Manager. An adapter that already had WinUSB (Zadig) when
     KikuLink was asked to assign it is left alone.
   - Without records, the same choice is shown **off** when Bluetooth adapters are on WinUSB
-    anyway (Zadig, v1, by hand): `kikulink-driver.exe unrecorded --records <folder>` lists them
+    or the KikuLink driver anyway (Zadig, v1, by hand): `kikulink-driver.exe unrecorded --records <folder>` lists them
     without a UAC prompt (exit code 0 when there is one; a Bluetooth class ID or an HCI interface
     read through WinUSB, not any WinUSB device). Chosen, the uninstaller adds `--unrecorded` and
     Windows chooses their driver. Off by default: an adapter may be on WinUSB for another program.
+  - With the service installed, the records of adapters assigned while it ran are in
+    `%ProgramData%\KikuLink\adapters\driver`, which the uninstaller cannot read. The choice then has
+    its own text, and is off unless the user's own folder has records too. When the
+    user chooses it, removing the service also restores those adapters from their records
+    (`--restore-adapters`), under the same UAC prompt. A second prompt appears only if other adapters
+    still need restoring. Restoring from the records needs the installation's copy of the core.
+    Without that copy, Windows chooses the drivers.
   - **Delete user data**: `%APPDATA%\KikuLink` (settings, codecs, pairings, firmware; not a folder
     that `KIKULINK_CONFIG_DIR` names), and what 2.0.x may have left (`%APPDATA%\A2DPWB`,
     `%LOCALAPPDATA%\io.github.seiyafunaokajp.a2dpwb`). It also deletes

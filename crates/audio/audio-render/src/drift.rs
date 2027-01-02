@@ -3,10 +3,15 @@
 //! its minimum over a window (the trough, just before the next burst of
 //! input arrives) is compared with the target, and when it is off by more
 //! than the tolerance a few samples are dropped or repeated.
+//!
+//! Each of those is a click, so nothing plays through this any more
+//! ([`crate::VoiceFeed`], `clock`): the tests compare with it.
 
+#[cfg(test)]
 /// Window over which the trough is taken, in milliseconds of pulled audio
 const WINDOW_MS: usize = 200;
 
+#[cfg(test)]
 /// What to do with the next pull
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Adjust {
@@ -21,6 +26,7 @@ pub(crate) enum Adjust {
     Reprime,
 }
 
+#[cfg(test)]
 #[derive(Debug)]
 pub(crate) struct Drift {
     target: usize,
@@ -38,6 +44,7 @@ pub(crate) struct Drift {
     fresh: bool,
 }
 
+#[cfg(test)]
 impl Drift {
     /// `target` and `tolerance` in samples at `rate`
     pub fn new(rate: u32, target: usize, tolerance: usize) -> Drift {
@@ -104,6 +111,7 @@ impl Drift {
     }
 }
 
+#[cfg(test)]
 /// What one [`Primed::pull`] did
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Pulled {
@@ -119,6 +127,7 @@ pub struct Pulled {
     pub reprimed: bool,
 }
 
+#[cfg(test)]
 /// The consumer side of a jittery queue: silence until `prefill` samples
 /// are queued (at the start and after an underrun), then the queue's
 /// samples, with [`Drift`] keeping the level near the prefill. A sample is
@@ -134,6 +143,7 @@ pub struct Primed<T = i16> {
     owed: usize,
 }
 
+#[cfg(test)]
 impl<T: Copy + Default> Primed<T> {
     pub fn new(rate: u32, prefill: usize, tolerance: usize) -> Primed<T> {
         Primed { prefill, primed: false, drift: Drift::new(rate, prefill, tolerance), last: T::default(), owed: 0 }

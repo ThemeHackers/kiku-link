@@ -36,8 +36,8 @@ use btstack_sys::consts::{
 use btstack_sys::{Stack, ccc_device_index, ccc_slots, ccc_tag, service_changed_tag};
 pub use le_audio::db_hash::AttUuid;
 use le_audio::defs::{
-    UUID_CHR_APPEARANCE, UUID_CHR_DATABASE_HASH, UUID_CHR_DEVICE_NAME, UUID_CHR_SERVICE_CHANGED, UUID_SERVICE_GAP,
-    UUID_SERVICE_GATT,
+    UUID_CHR_APPEARANCE, UUID_CHR_DATABASE_HASH, UUID_CHR_DEVICE_NAME, UUID_CHR_SERVER_SUPPORTED_FEATURES,
+    UUID_CHR_SERVICE_CHANGED, UUID_SERVICE_GAP, UUID_SERVICE_GATT,
 };
 
 /// ATT_PROPERTY_* for [`GattServerBuilder::add_characteristic`]
@@ -151,6 +151,8 @@ pub struct GattServer {
     attrs: HashMap<u16, Attr>,
     /// The core's own readable values (GAP)
     core_values: HashMap<u16, Vec<u8>>,
+    /// The GAP Appearance characteristic's value handle
+    appearance: u16,
     /// (con, value handle) -> CCC
     ccc: BTreeMap<(u16, u16), u16>,
     /// Prepared (long) writes in progress: (con, handle) -> value
@@ -194,6 +196,12 @@ impl GattServer {
         out
     }
 
+    /// Sets the GAP Appearance value: 0x0080 (Generic Computer) normally,
+    /// 0x0940 (Wearable Audio Device) while the LE Audio sink is on
+    pub(crate) fn set_appearance(&mut self, value: u16) {
+        self.core_values.insert(self.appearance, value.to_le_bytes().to_vec());
+    }
+
     /// ATT_MTU of a connection (23 until exchanged)
     pub fn mtu(&self, con: u16) -> u16 {
         self.mtus.get(&con).copied().unwrap_or(btstack_sys::consts::ATT_DEFAULT_MTU)
@@ -211,6 +219,7 @@ impl GattServer {
             private_values: Vec::new(),
             attrs: HashMap::new(),
             core_values: HashMap::new(),
+            appearance: 0,
             ccc: BTreeMap::new(),
             prepared: BTreeMap::new(),
             mtus: HashMap::new(),
@@ -230,6 +239,7 @@ impl GattServer {
         self.core_values.insert(name, device_name.as_bytes().to_vec());
         let appearance = self.add_char(AttUuid::Uuid16(UUID_CHR_APPEARANCE), ATT_PROPERTY_READ, 0, 0, None, None);
         self.core_values.insert(appearance, vec![0x80, 0x00]);
+        self.appearance = appearance;
         // GATT: Service Changed (the DB never changes while connected;
         // indicated to bonded clients after a KikuLink update changed it),
         // then the Database Hash (static value, filled in by start()). Keep
@@ -246,6 +256,18 @@ impl GattServer {
             ATT_SECURITY_NONE,
             None,
             Some(vec![0; 16]),
+        );
+        // Server Supported Features (0x2B3A): no EATT, no robust caching
+        // client features beyond the Database Hash already provided. Android
+        // reads this during GATT cache validation; an Attribute Not Found
+        // here leaves some phones' service discovery waiting.
+        self.add_char(
+            AttUuid::Uuid16(UUID_CHR_SERVER_SUPPORTED_FEATURES),
+            ATT_PROPERTY_READ,
+            ATT_SECURITY_NONE,
+            ATT_SECURITY_NONE,
+            None,
+            Some(vec![0x00]),
         );
     }
 
@@ -543,8 +565,9 @@ impl GattServer {
             return false;
         }
         tracing::trace!(
-            "LE Audio: GATT server: {} 0x{handle:04X} to 0x{con:04X}: {value:02X?}",
-            if indication { "indication" } else { "notification" }
+            "LE Audio: GATT server: {} 0x{handle:04X} to 0x{con:04X}, {} octet(s)",
+            if indication { "indication" } else { "notification" },
+            value.len()
         );
         self.outbox.push((con, handle, value.to_vec(), indication));
         true
@@ -594,20 +617,20 @@ mod tests {
         let mut s = GattServer::new();
         s.build_base("KikuLink");
         // GAP 1, name 2/3, appearance 4/5, GATT 6, Service Changed 7/8 +
-        // CCC 9, Database Hash 10/11
+        // CCC 9, Database Hash 10/11, Server Supported Features 12/13
         assert_eq!(s.service_changed, 8);
         assert_eq!(s.attr(9), Some(Attr::Ccc { value_handle: 8 }));
         assert_eq!(s.db_hash_handle, 11);
         assert_eq!(s.attr(11), None, "the hash is a static value");
         let mut b = s.builder(3);
-        assert_eq!(b.begin_service(AttUuid::Uuid16(0x1849), true), 12);
-        assert_eq!(b.add_characteristic(AttUuid::Uuid16(0x2B93), ATT_PROPERTY_READ, 1, 1), 14);
-        assert_eq!(b.add_characteristic(AttUuid::Uuid16(0x2BA3), ATT_PROPERTY_READ | ATT_PROPERTY_NOTIFY, 1, 1), 16);
-        assert_eq!(b.end_service(), 17);
-        assert_eq!(s.owner(16), Some(3));
+        assert_eq!(b.begin_service(AttUuid::Uuid16(0x1849), true), 14);
+        assert_eq!(b.add_characteristic(AttUuid::Uuid16(0x2B93), ATT_PROPERTY_READ, 1, 1), 16);
+        assert_eq!(b.add_characteristic(AttUuid::Uuid16(0x2BA3), ATT_PROPERTY_READ | ATT_PROPERTY_NOTIFY, 1, 1), 18);
+        assert_eq!(b.end_service(), 19);
+        assert_eq!(s.owner(18), Some(3));
         assert_eq!(s.owner(8), None);
         assert_eq!(s.read_own(0x40, 3), Some(b"KikuLink".to_vec()));
-        assert_eq!(s.read_own(0x40, 16), None);
+        assert_eq!(s.read_own(0x40, 18), None);
     }
 
     #[test]

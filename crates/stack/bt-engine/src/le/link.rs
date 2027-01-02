@@ -1,5 +1,6 @@
 //! LE links this side makes: one at a time, as controllers do. Their
-//! parameters, encryption with a key of the layer above, and their end.
+//! parameters, encryption with a key of the layer above, and their end. And
+//! the one a device makes to this side while it advertises.
 
 use std::collections::VecDeque;
 use std::time::Duration;
@@ -43,6 +44,20 @@ pub enum Output {
         peer: LeAddr,
         interval: u16,
     },
+    /// A device connected to `local`, the address advertised
+    Accepted {
+        handle: u16,
+        peer: LeAddr,
+        interval: u16,
+        local: LeAddr,
+    },
+    /// The central of such a link encrypts it with the key of this name:
+    /// [`LeLinks::reply_key`] answers
+    KeyAsked {
+        handle: u16,
+        ediv: u16,
+        rand: [u8; 8],
+    },
     ConnectFailed {
         peer: LeAddr,
         failure: ConnectFailure,
@@ -51,8 +66,8 @@ pub enum Output {
         handle: u16,
         reason: u8,
     },
-    /// Encryption with the key of [`LeLinks::encrypt`] is on, or failed (HCI
-    /// status)
+    /// Encryption with the key of [`LeLinks::encrypt`], or by the central of
+    /// a link that was accepted, is on, or failed (HCI status)
     Encryption {
         handle: u16,
         result: Result<(), u8>,
@@ -72,6 +87,8 @@ pub enum Output {
 #[derive(Debug)]
 struct Link {
     handle: u16,
+    /// The device made it
+    accepted: bool,
     encrypted: bool,
     /// Until when the encryption asked for may take
     encrypting: Option<Time>,
@@ -91,6 +108,8 @@ pub struct LeLinks {
     extended: bool,
     links: Vec<Link>,
     attempt: Option<Attempt>,
+    /// What this side advertises as, until a device has connected to it
+    accepts: Option<LeAddr>,
     out: VecDeque<Output>,
 }
 
@@ -122,6 +141,25 @@ impl LeLinks {
 
     pub fn is_encrypted(&self, handle: u16) -> bool {
         self.links.iter().any(|l| l.handle == handle && l.encrypted)
+    }
+
+    /// Whether the device made it
+    pub fn is_accepted(&self, handle: u16) -> bool {
+        self.links.iter().any(|l| l.handle == handle && l.accepted)
+    }
+
+    /// Takes one link a device makes to this address: [`Output::Accepted`].
+    /// Any other is ended.
+    pub fn accept(&mut self, local: Option<LeAddr>) {
+        self.accepts = local;
+    }
+
+    /// Answers [`Output::KeyAsked`]; None: there is no such key
+    pub fn reply_key(&mut self, handle: u16, key: Option<[u8; 16]>) {
+        self.command(match key {
+            Some(key) => LeCommand::LongTermKeyReply { handle, key },
+            None => LeCommand::LongTermKeyNegativeReply { handle },
+        });
     }
 
     /// Makes a link as soon as the device advertises, within a time
@@ -180,7 +218,7 @@ impl LeLinks {
     fn encrypted(&mut self, handle: u16, result: Result<(), u8>) {
         if let Some(l) = self.link(handle) {
             l.encrypted = result.is_ok();
-            if l.encrypting.take().is_some() || result.is_err() {
+            if l.encrypting.take().is_some() || l.accepted || result.is_err() {
                 self.out.push_back(Output::Encryption { handle, result });
             }
         }
@@ -203,7 +241,12 @@ impl LeLinks {
                     return self.failed(status);
                 }
                 self.links.retain(|l| l.handle != handle);
-                self.links.push(Link { handle, encrypted: false, encrypting: None, closing: None });
+                let local = self.accepts.take_if(|_| role == Role::Peripheral);
+                let accepted = local.is_some();
+                self.links.push(Link { handle, accepted, encrypted: false, encrypting: None, closing: None });
+                if let Some(local) = local {
+                    return self.out.push_back(Output::Accepted { handle, peer, interval, local });
+                }
                 let attempt = self.attempt.take_if(|_| role == Role::Central);
                 match attempt.map(|a| (a.ended, a.peer)) {
                     // An identity the controller resolved: ours to name
@@ -220,9 +263,12 @@ impl LeLinks {
             Event::Le(LeEvent::ConnectionUpdate { status, handle, interval }) if self.has(handle) => {
                 self.out.push_back(Output::Interval { handle, status, interval });
             }
-            // Asked of a peripheral only
-            Event::Le(LeEvent::LongTermKeyRequest { handle }) => {
-                self.command(LeCommand::LongTermKeyNegativeReply { handle });
+            Event::Le(LeEvent::LongTermKeyRequest { handle, rand, ediv }) => {
+                if self.is_accepted(handle) {
+                    self.out.push_back(Output::KeyAsked { handle, ediv, rand });
+                } else {
+                    self.reply_key(handle, None);
+                }
             }
             // The device knows best what it can do
             Event::Le(LeEvent::ParameterRequest { handle, params }) => {
@@ -398,6 +444,35 @@ mod tests {
     }
 
     #[test]
+    fn one_device_may_connect_while_this_side_advertises() {
+        let local = LeAddr { random: true, addr: BdAddr([0xDA, 5, 4, 3, 2, 1]) };
+        let accepted = Output::Accepted { handle: 0x40, peer: PEER, interval: 24, local };
+        let bye = Output::Command(Command::Disconnect { handle: 0x40, reason: 0x13 });
+        // The attempt of this side goes on
+        let mut l = connecting();
+        l.accept(Some(local));
+        l.on_event(T0, &complete(0, Role::Peripheral));
+        assert_eq!(out(&mut l), [accepted]);
+        assert!(l.attempt.is_some() && l.is_accepted(0x40));
+        // Its central encrypts the link
+        l.on_event(T0, &Event::Le(LeEvent::LongTermKeyRequest { handle: 0x40, rand: [1; 8], ediv: 2 }));
+        assert_eq!(out(&mut l), [Output::KeyAsked { handle: 0x40, ediv: 2, rand: [1; 8] }]);
+        l.reply_key(0x40, Some([3; 16]));
+        assert_eq!(out(&mut l), [command(LeCommand::LongTermKeyReply { handle: 0x40, key: [3; 16] })]);
+        l.on_event(T0, &Event::EncryptionChange { status: 0, handle: 0x40, on: true, aes_ccm: true, key_size: None });
+        assert_eq!(out(&mut l), [Output::Encryption { handle: 0x40, result: Ok(()) }]);
+        // Another one is not taken, nor one after the advertising ended
+        l.on_event(T0, &complete(0, Role::Peripheral));
+        assert_eq!(out(&mut l), [bye]);
+        let mut l = LeLinks::default();
+        l.accept(Some(local));
+        l.accept(None);
+        l.on_event(T0, &complete(0, Role::Peripheral));
+        assert_eq!(out(&mut l).len(), 1);
+        assert!(!l.is_accepted(0x40));
+    }
+
+    #[test]
     fn encryption_and_its_failures() {
         let on = |status, on| Event::EncryptionChange { status, handle: 0x40, on, aes_ccm: false, key_size: None };
         let told = |result| vec![Output::Encryption { handle: 0x40, result }];
@@ -460,7 +535,7 @@ mod tests {
         l.on_signal(0x41, &[0x14, 7, 1, 0, 0]);
         assert_eq!(out(&mut l), []);
         l.on_event(T0, &Event::Le(LeEvent::ParameterRequest { handle: 0x40, params: PARAMS }));
-        l.on_event(T0, &Event::Le(LeEvent::LongTermKeyRequest { handle: 0x40 }));
+        l.on_event(T0, &Event::Le(LeEvent::LongTermKeyRequest { handle: 0x40, rand: [0; 8], ediv: 0 }));
         assert_eq!(
             out(&mut l),
             [

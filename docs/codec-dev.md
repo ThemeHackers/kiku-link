@@ -249,10 +249,10 @@ cargo clippy -p codec --no-default-features -- -D warnings
 
 The emulator tests stream to simulated headphones, so they need no adapter. [Building](building) explains how to run them.
 
-1. In `tools/emu/emu_sink.py`, add the codec to `CODEC_NAMES` and its capabilities to `sink_codec_capabilities`. Both lists must have the same order.
-2. In the same file, offer the codec only when a test names it with `--codecs`, as for SSC. BTstack reads at most 10 endpoints of a device.
+1. In `tools/bluecaster-emu-headset/src/codecs.rs`, add the codec to `Codec` and describe its capabilities.
+2. Offer the codec only when a test names it with `--codecs`, as for SSC. BTstack reads at most 10 endpoints of a device.
 3. In `tools/a2dp_decode/a2dp_decode.cpp`, read the codec's configuration. Decode the audio too, if there is a decoder.
-4. In `tools/emu/run_test.py`, add the expected configuration and the test cases.
+4. In `tools/bluecaster-emu-test/src/suites/codec_table.rs`, add the expected configuration and the test cases.
 
 Cover at least these cases:
 

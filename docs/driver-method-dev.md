@@ -236,7 +236,10 @@ flowchart TD
   stack once more. If that fails too, the user sees the usual message.
 - **Repair.** **Restart device** on the adapter's card resets the port
   through the driver first. If the adapter then works, there is no
-  administrator prompt. Otherwise the helper's steps run as before.
+  administrator prompt. Otherwise the helper's steps run as before. An
+  adapter on WinUSB whose chip does not answer also gets **Restart device**.
+  The helper then resets its port at once (`repair --action reset_port`),
+  because Windows still reports the device as working.
 - **Who sends the request.** The driver takes one open at a time, so the
   stack closes the adapter first. The process that ran the stack then opens
   the adapter again only to send `CYCLE_PORT`. A child process with a second
@@ -370,6 +373,9 @@ What the driver method adds over WinUSB to keep delay low:
   completion routine took. The stream health line adds the sums of the
   interval as "driver counted: ...". When the adapter is closed, a debug line
   lists every counter since the open. WinUSB and older drivers show neither.
+- **LE Audio** logs the read times and the counters in lines of their own:
+  "LE driver health: ..." every 10 s, and "LE driver health summary: ..." when
+  the stream or broadcast ends.
 
 The same numbers are in the app while the adapter is open:
 
@@ -383,10 +389,10 @@ The same numbers are in the app while the adapter is open:
 
 The core sends the facts with its link samples (`LinkSample::driver`) and
 asks the driver nothing extra: `driver_facts` in hci-transport returns the
-counters the stream health log read last. They therefore move every 10 s
-while an A2DP stream runs, and once more when it ends. Until the first
-reading, the card has no counters, and an LE Audio stream does not read
-them. An older driver shows what it has: a 1.1
+counters that the health log read last. The counters therefore move every
+10 s while an A2DP stream, an LE Audio stream or an Auracast broadcast runs,
+and once more when it ends. Until the first reading, the card has no
+counters. An older driver shows what it has: a 1.1
 driver no counters, a 1.0 driver only its version. An A2DP sink tool or an
 Auracast assistant runs its stack in a child process, and the facts of that
 second adapter are not shown.
@@ -488,6 +494,23 @@ proven itself. This is a direction, not a plan with dates.
    exists and uses the same transports, chip loaders (`bt-chips`) and media
    queue (`media-queue`). It is the only stack outside Windows. On Windows,
    BTstack is still the default, and the environment variable
-   `KIKULINK_STACK=rust` selects the Rust stack for development. The Rust
-   stack cannot share an adapter with Windows. The
+   `KIKULINK_STACK=rust` selects the Rust stack for development. The
    [architecture page](architecture.md) describes the Rust stack.
+
+   The Rust stack does not yet support firmware loading for the RTL8723A, RTL8723F,
+   RTL8725A, RTL8821D, RTL8822E and RTL8851A. The Rust stack refuses these
+   adapters (`NOT_SERVED` in `bt-chips/src/realtek_common/table.rs`). On Linux,
+   KikuLink can still use them through the system's driver, which loads the
+   firmware itself. The RTL8922D is refused too, because neither stack has a
+   loader for it.
+
+   [Share with Windows](shared-radio-dev.md#bluetooth-stacks) works with both
+   stacks. With the Rust stack, sharing has only been tested in the emulator.
+
+   Both stacks tune streams on Realtek controllers in the same way. To turn off
+   a tuning for tests, set its environment variable to `0`:
+
+   | Variable | Tuning |
+   |---|---|
+   | `KIKULINK_QUIET_SCAN` | Page scan is off while a busy stream plays, so no other device can connect |
+   | `KIKULINK_SHORT_POLL` | Every stream asks for a poll interval of 7.5 ms |

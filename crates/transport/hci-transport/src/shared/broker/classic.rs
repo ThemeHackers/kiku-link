@@ -14,7 +14,7 @@
 //!
 //! Events go to the owner of their handle or address. A connection a device
 //! starts gets its owner before either host hears of it ([`super::incoming`]).
-//! A voice link has the owner of its device.
+//! A voice link has the owner of its device ([`super::voice`]).
 
 use std::time::{Duration, Instant};
 
@@ -32,7 +32,6 @@ const OP_CREATE_CANCEL: u16 = 0x0408;
 const OP_LINK_KEY_NEGATIVE: u16 = 0x040C;
 const OP_REMOTE_NAME: u16 = 0x0419;
 const OP_REMOTE_NAME_CANCEL: u16 = 0x041A;
-const OP_REJECT_SYNC: u16 = 0x042A;
 const OP_SWITCH_ROLE: u16 = 0x080B;
 const OP_SET_EVENT_MASK: u16 = 0x0C01;
 const OP_WRITE_INQUIRY_MODE: u16 = 0x0C45;
@@ -40,13 +39,13 @@ const OP_WRITE_SECURE_CONNECTIONS: u16 = 0x0C7A;
 
 /// Commands whose first argument is the address of a connected (or
 /// connecting) device: the pairing answers, and Switch Role
-const ADDRESS_COMMANDS: [u16; 12] =
+pub(super) const ADDRESS_COMMANDS: [u16; 12] =
     [0x040B, 0x040C, 0x040D, 0x040E, 0x042B, 0x042C, 0x042D, 0x042E, 0x042F, 0x0433, 0x0434, OP_SWITCH_ROLE];
 
 /// The events Windows' classic links need, as Set Event Mask has them
 const EVENTS: u64 = events(&[
-    0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x0B, 0x0C, 0x0D, 0x12, 0x13, 0x14, 0x16, 0x17, 0x18, 0x1B, 0x1C,
-    0x1D, 0x20, 0x22, 0x23, 0x2F, 0x30, 0x31, 0x32, 0x33, 0x34, 0x35, 0x36, 0x38, 0x3B, 0x3C, 0x3D,
+    0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x0B, 0x0C, 0x0D, 0x11, 0x12, 0x13, 0x14, 0x16, 0x17, 0x18, 0x1B,
+    0x1C, 0x1D, 0x20, 0x22, 0x23, 0x2C, 0x2D, 0x2F, 0x30, 0x31, 0x32, 0x33, 0x34, 0x35, 0x36, 0x38, 0x3B, 0x3C, 0x3D,
 ]);
 
 const fn events(codes: &[u8]) -> u64 {
@@ -65,14 +64,14 @@ pub(super) const UNKNOWN_CONNECTION: u8 = 0x02;
 const PAGE_TIMEOUT: u8 = 0x04;
 const LIMIT_EXCEEDED: u8 = 0x09;
 const ALREADY_EXISTS: u8 = 0x0B;
-const DISALLOWED: u8 = 0x0C;
+pub(super) const DISALLOWED: u8 = 0x0C;
 pub(super) const LIMITED_RESOURCES: u8 = 0x0D;
 /// "Connection Rejected due to Unacceptable BD_ADDR": a refusal of this one
 /// device. "Command Disallowed" would read as "busy, try again", and
 /// "Connection Already Exists" would have Windows look for a link it does
 /// not have
 const NOT_YOURS: u8 = 0x0F;
-const INVALID_PARAMETERS: u8 = 0x12;
+pub(super) const INVALID_PARAMETERS: u8 = 0x12;
 const LOCAL_HOST_TERMINATED: u8 = 0x16;
 const CONTROLLER_BUSY: u8 = 0x3A;
 
@@ -260,6 +259,20 @@ impl Classic {
         self.links.iter().find(|l| l.handle == handle & 0x0FFF).map(|l| l.owner)
     }
 
+    /// The device `handle` is the data link of
+    pub(super) fn address_of(&self, handle: u16) -> Option<Address> {
+        self.links.iter().find(|l| l.handle == handle & 0x0FFF).map(|l| l.addr)
+    }
+
+    /// Whose device it is, as its data link has it
+    pub(super) fn owner_of(&self, addr: Address) -> Owner {
+        match self.links.iter().find(|l| l.addr == addr) {
+            Some(link) => link.owner,
+            None if self.windows_device(addr) => Owner::Windows,
+            None => Owner::KikuLink,
+        }
+    }
+
     fn link_to(&self, addr: Address, owner: Owner) -> Option<u16> {
         self.links.iter().find(|l| l.addr == addr && l.owner == owner).map(|l| l.handle)
     }
@@ -317,7 +330,7 @@ impl Classic {
 }
 
 /// An address command's Command Complete (Switch Role: Command Status)
-fn address_answer(op: u16, status: u8, addr: Address) -> Vec<u8> {
+pub(super) fn address_answer(op: u16, status: u8, addr: Address) -> Vec<u8> {
     if op == OP_SWITCH_ROLE {
         return status_event(op, status);
     }
@@ -440,7 +453,9 @@ impl Broker {
             super::OP_READ_BUFFER_SIZE => match self.credits.for_windows() {
                 Some((length, count)) => {
                     let ([l0, l1], [c0, c1]) = (length.to_le_bytes(), count.to_le_bytes());
-                    io.guest(&complete_with(op, &[0, l0, l1, 0, c0, c1, 0, 0]));
+                    let (voice_length, voice_count) = self.voice_buffers();
+                    let [v0, v1] = voice_count.to_le_bytes();
+                    io.guest(&complete_with(op, &[0, l0, l1, voice_length, c0, c1, v0, v1]));
                 }
                 None => return false,
             },
@@ -560,7 +575,7 @@ impl Broker {
         self.incoming_guest_closed(io);
     }
 
-    fn end_link(&mut self, io: &mut dyn Io, handle: u16) {
+    pub(super) fn end_link(&mut self, io: &mut dyn Io, handle: u16) {
         let [lo, hi] = handle.to_le_bytes();
         self.queue(io, Origin::Internal, cmd(OP_DISCONNECT, &[lo, hi, 0x13]));
     }
@@ -861,6 +876,9 @@ impl Broker {
     /// An event about classic connections: true when it was not this host's
     pub(super) fn classic_event(&mut self, io: &mut dyn Io, packet: &[u8]) -> bool {
         let ev = packet[1];
+        if let Some(taken) = self.voice_event(io, packet) {
+            return taken;
+        }
         match ev {
             0x01 => return self.inquiry_complete(io, packet),
             0x02 | 0x22 | 0x2F => {
@@ -900,15 +918,7 @@ impl Broker {
             if packet.get(12) == Some(&1) {
                 return self.connection_request(io, packet, addr);
             }
-            // A voice link of Windows' device: not supported yet
-            if !self.classic.windows_device(addr) {
-                return false;
-            }
-            io.decided("windows voice link refused");
-            let mut p = addr.to_vec();
-            p.push(LIMITED_RESOURCES);
-            self.queue(io, Origin::Internal, cmd(OP_REJECT_SYNC, &p));
-            return true;
+            return self.voice_request(io, packet, addr);
         }
         let asked_name = |a: &Air| a.op == OP_REMOTE_NAME && a.addr == addr && a.sent.is_some();
         if self.classic.windows_device(addr) || (ev == 0x3D && self.classic.air.iter().any(asked_name)) {
@@ -949,6 +959,9 @@ impl Broker {
         let Some(owner) = self.classic.owner(handle) else { return false };
         let ended = packet[1] == 0x05 && packet[3] == 0;
         if ended {
+            if let Some(addr) = self.classic.address_of(handle) {
+                self.voice_link_lost(addr);
+            }
             self.classic.links.retain(|l| l.handle != handle);
         }
         if owner == Owner::KikuLink {

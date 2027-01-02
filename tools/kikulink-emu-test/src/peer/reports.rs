@@ -131,7 +131,6 @@ mod tests {
         expected_record(&reports.iter().map(|r| r.to_string()).collect::<Vec<_>>())
     }
 
-    /// The same input as in tools/emu/peer/unit_tests.py
     #[test]
     fn reports_become_lines() {
         let lines = record(&[

@@ -8,6 +8,8 @@ publish.workspace = true
 
 [dependencies]
 audio-capture.workspace = true
+# devices: the output devices' stable IDs
+audio-devices.workspace = true
 pcm-link.workspace = true
 # render: the headset microphone's renderer (WASAPI, drift control) and WAV file
 audio-render.workspace = true
@@ -36,6 +38,15 @@ time = { version = "0.3", features = ["local-offset"] }
 # The audio devices changing
 [target.'cfg(target_os = "macos")'.dependencies]
 mac-sys.workspace = true
+
+# The media players of the user's session, and the desktop's notifications
+[target.'cfg(target_os = "linux")'.dependencies]
+linux-sys.workspace = true
+
+# tests/mpris.rs, notifications.rs: a D-Bus of the test's own
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+linux-sys = { workspace = true, features = ["test-bus"] }
+zbus = { version = "6.9", default-features = false, features = ["default-rt"] }
 
 [lints]
 workspace = true

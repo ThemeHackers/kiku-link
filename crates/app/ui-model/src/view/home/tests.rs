@@ -66,6 +66,8 @@ fn snapshot() -> Snapshot {
         v1_running: false,
         verbose: None,
         crashes: Vec::new(),
+        data_set_aside: Vec::new(),
+        works_report: None,
         audio_endpoints: 0,
         vendors: Vec::new(),
         hid_devices: Vec::new(),
@@ -75,6 +77,7 @@ fn snapshot() -> Snapshot {
         hid_rolled_back: None,
         hid_health: None,
         sink: None,
+        le_sink: None,
         outputs: Vec::new(),
         outputs_channel: String::new(),
         pc_link: None,
@@ -86,6 +89,9 @@ fn snapshot() -> Snapshot {
         hci_pipe: None,
         active_app_rule: None,
         hotkeys_failed: Vec::new(),
+        desktop_keys: None,
+        tray_menu: None,
+        tray: false,
         codec_catalogue: Vec::new(),
     }
 }
@@ -268,8 +274,13 @@ fn shows_the_capture_source_waiting_for_the_application() {
     snap.stream.profile = Some("Desk speaker (AAC)".into());
     snap.profiles[1].app_exe = "Spotify.exe".into();
     snap.profiles[1].app_name = "Spotify".into();
-    snap.stream.info.as_mut().unwrap().source =
-        Some(SourceInfo { kind: "app".into(), name: "spotify.exe".into(), waiting: true });
+    snap.stream.info.as_mut().unwrap().source = Some(SourceInfo {
+        kind: "app".into(),
+        name: "spotify.exe".into(),
+        waiting: true,
+        unavailable: false,
+        pro_audio: false,
+    });
     assert_eq!(card(&snap, "SRS-XB13").waiting, Some(crate::t!("ui.source.waiting", "Spotify")));
     assert_eq!(card(&snap, "WH-1000XM5").waiting, None);
     snap.stream.info.as_mut().unwrap().source.as_mut().unwrap().waiting = false;

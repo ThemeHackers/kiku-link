@@ -7,7 +7,8 @@
 #![cfg(windows)]
 
 use std::os::windows::process::CommandExt;
-use std::process::{Child, Command, Stdio};
+use std::path::Path;
+use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -17,11 +18,16 @@ use session_host::capture::CaptureHost;
 use session_host::devices::DevicesHost;
 use session_host::render::{RenderHost, RenderTarget};
 use session_host::{Hub, HubConfig, LaunchConfig, RemoteHost};
+use win_sys::job::Tied;
 
 /// Console programs started from a test get no terminal window
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const EXE: &str = env!("CARGO_BIN_EXE_kikulink-core");
 const WAIT: Duration = Duration::from_secs(10);
+/// For a whole core to start or exit, as the tests of the service's core
+/// (service_session.rs): its start reads the PC's adapters and drivers, half a
+/// second on a quiet PC and more than [`WAIT`] on a busy one
+const CORE_WAIT: Duration = Duration::from_secs(40);
 
 static SEQ: AtomicU32 = AtomicU32::new(0);
 
@@ -39,22 +45,22 @@ fn server_exe() -> String {
     std::env::current_exe().unwrap().to_string_lossy().into_owned()
 }
 
-/// An agent started by hand (it waits for a core, and again after one)
-fn agent(instance: &str) -> Child {
-    Command::new(EXE)
-        .arg("--agent")
-        .env("KIKULINK_INSTANCE", instance)
-        .env("KIKULINK_SERVER_EXE", server_exe())
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .expect("the agent starts")
+/// Starts a program that ends with this test, also when an assertion fails:
+/// one that stays holds this test's output open, and an agent started by
+/// hand waits for the next core forever
+fn start(command: &mut Command) -> Tied {
+    let command = command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    Tied::new(command.spawn().expect("the program starts")).expect("the program is tied to this test")
 }
 
-fn end(mut child: Child) {
-    let _ = child.kill();
-    let _ = child.wait();
+/// An agent started by hand (it waits for a core, and again after one)
+fn agent(instance: &str) -> Tied {
+    start(Command::new(EXE).arg("--agent").env("KIKULINK_INSTANCE", instance).env("KIKULINK_SERVER_EXE", server_exe()))
+}
+
+/// A process that does nothing for a minute: ping, or a copy of it
+fn waiting_program(ping: &Path) -> Tied {
+    start(Command::new(ping).creation_flags(CREATE_NO_WINDOW).args(["-n", "60", "127.0.0.1"]))
 }
 
 /// Ends a process the hub started (it is this test's)
@@ -131,7 +137,7 @@ fn an_agent_started_first_serves_devices_and_is_replaced_when_killed() {
     assert_eq!(host.mix_format(None), audio_capture::mix_format(None));
     assert_eq!(host.mix_format(Some("no such device")), None);
     // Killed while idle: the hub notices, the next agent serves the next request
-    end(first);
+    drop(first);
     assert!(hub.wait_no_agent(WAIT));
     let second = agent(&inst);
     assert_eq!(host.default_render_device(), audio_capture::default_render_device());
@@ -233,6 +239,23 @@ fn wav_samples(path: &std::path::Path) -> Vec<i16> {
     data[44..].as_chunks::<2>().0.iter().map(|b| i16::from_le_bytes(*b)).collect()
 }
 
+/// The samples of a file whose writer was told to stop, once `last` ends it.
+/// The core waits only a while for the agent to finish a file, and a busy
+/// disk takes longer.
+fn finished_wav(path: &Path, last: i16) -> Vec<i16> {
+    let deadline = Instant::now() + Duration::from_secs(60);
+    loop {
+        let data = std::fs::read(path).unwrap();
+        // Its end is written before the header that counts it
+        let complete = data.get(40..44).is_some_and(|n| n == ((data.len() - 44) as u32).to_le_bytes());
+        let samples = if data.len() >= 44 { wav_samples(path) } else { Vec::new() };
+        if complete && samples.last() == Some(&last) || Instant::now() > deadline {
+            return samples;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
 #[test]
 fn the_headset_microphone_is_written_by_the_agent_and_reopened_after_a_kill() {
     let (inst, pipe) = instance();
@@ -249,12 +272,12 @@ fn the_headset_microphone_is_written_by_the_agent_and_reopened_after_a_kill() {
     let mut p = out.producer().unwrap();
     let ramp: Vec<i16> = (1..=8000).collect();
     for block in ramp.chunks(120) {
-        assert_eq!(p.push(block), block.len());
+        assert_eq!(p.push(block), block.len(), "from sample {} on", block[0]);
         std::thread::sleep(Duration::from_millis(7));
     }
     assert_eq!(out.ended(), None);
     drop(out);
-    assert_eq!(wav_samples(&path), ramp);
+    assert!(finished_wav(&path, 8000) == ramp, "the file is not what was pushed");
     // A missing endpoint: the renderer's own error, as in this process
     let id = "{0.0.0.00000000}.{00000000-0000-0000-0000-000000000000}";
     let missing = RenderTarget::Endpoint { device_id: id.into(), prefill_ms: 40 };
@@ -264,35 +287,51 @@ fn the_headset_microphone_is_written_by_the_agent_and_reopened_after_a_kill() {
     let mut out = host.open_voice(&target, 16_000).unwrap();
     let mut p = out.producer().unwrap();
     let mut next = 1i16;
+    let mut refused = Vec::new();
     // For `ms`, and at least `samples` of the ramp: a sleep of 7 ms takes
     // 15.6 ms on a CI runner, which pushes half as many samples in that time
     let mut push_for = |ms: u64, samples: usize| {
         let until = Instant::now() + Duration::from_millis(ms);
         let mut pushed = 0;
+        let mut took = Vec::new();
         while Instant::now() < until || pushed < samples {
             pushed += 120;
             let block: Vec<i16> = (0..120).map(|i| next.wrapping_add(i)).collect();
             next = next.wrapping_add(120);
-            // Never waits, agent or none
             let started = Instant::now();
-            p.push(&block);
-            assert!(started.elapsed() < Duration::from_millis(5));
+            // Short: the core's own queue was full, else the agent lost it
+            let accepted = p.push(&block);
+            took.push(started.elapsed());
+            if accepted < block.len() {
+                refused.push((block[0], accepted));
+            }
             std::thread::sleep(Duration::from_millis(7));
         }
+        // Never waits, agent or none. A push that did would do so each time;
+        // a single slow one only says that Windows ran another thread.
+        took.sort();
+        assert!(took[took.len() / 2] < Duration::from_millis(5), "{took:?}");
     };
     // More than the 60 blocks the new file must start after
     push_for(500, 120 * 72);
     kill_pid(info.pid);
     push_for(300, 0);
     wait_for("the next agent", || hub.agent().is_some_and(|a| a.generation == info.generation + 1));
+    // Its file replaces the old one, which begins with sample 1
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while std::fs::read(&path).unwrap().get(44..46) == Some(&[1, 0]) {
+        assert!(Instant::now() < deadline, "the new agent's file");
+        std::thread::sleep(Duration::from_millis(20));
+    }
     // Two seconds of samples for the new agent, of which the test wants one
     push_for(2000, 32_000);
     assert_eq!(out.ended(), None);
     drop(out);
     // The new agent's file: at least a second of the ramp, in order
-    let tail = wav_samples(&path);
+    let tail = finished_wav(&path, next.wrapping_sub(1));
     assert!(tail.len() >= 16_000, "{} samples", tail.len());
-    assert!(tail.windows(2).all(|w| w[1] == w[0].wrapping_add(1)), "samples out of order");
+    let gaps: Vec<_> = tail.windows(2).enumerate().filter(|(_, w)| w[1] != w[0].wrapping_add(1)).collect();
+    assert!(gaps.is_empty(), "samples missing of {}: {gaps:?}, refused by the core's queue: {refused:?}", tail.len());
     assert!(tail[0] > 120 * 60, "the new file starts with the old agent's samples");
     let _ = std::fs::remove_dir_all(&dir);
     hub.shutdown();
@@ -338,13 +377,17 @@ fn the_media_session_and_media_keys_go_through_the_agent() {
     host.send_media_key(Key::PlayPause, true);
     assert!(started.elapsed() < Duration::from_millis(50));
     wait_for("the key in the agent", || logged("INFO [agent] media key PlayPause: dry run, not sent") == 1);
-    // Agent killed: no player until the next agent
+    // Agent killed: no player until the next agent (which may be there
+    // before this thread looks)
+    let next = || hub.agent().is_some_and(|a| a.generation == info.generation + 1);
     kill_pid(info.pid);
-    wait_for("no player", || !media.info().session);
-    // The next agent watches again: the simulated player from its start
-    wait_for("the next agent's player", || media.info().player == PLAYER);
-    assert_eq!(hub.agent().unwrap().generation, info.generation + 1);
-    assert_eq!(media.info().state, PAUSED);
+    wait_for("no player", || !media.info().session || next());
+    // The next agent watches again: the simulated player from its start,
+    // paused (the one before played)
+    wait_for("the next agent's player", || {
+        let now = media.info();
+        next() && now.player == PLAYER && now.state == PAUSED
+    });
     let (tx, rx) = std::sync::mpsc::channel();
     media.command(OP_PLAY, 0, Box::new(move |r| tx.send(r).unwrap()));
     assert_eq!(rx.recv_timeout(WAIT).unwrap(), RESULT_SUCCESS);
@@ -470,6 +513,111 @@ fn log_text(config: &std::path::Path) -> String {
     text
 }
 
+/// A headless core of its own that takes [`SLOW_START`] to read the adapters
+struct SlowCore {
+    core: Tied,
+    started: Instant,
+    instance: String,
+    config: std::path::PathBuf,
+}
+
+/// Longer than `--quit` waits for an answer (5 s)
+const SLOW_START: Duration = Duration::from_secs(7);
+
+impl SlowCore {
+    fn start(name: &str) -> SlowCore {
+        let instance = format!("{name}-{}-{}", std::process::id(), SEQ.fetch_add(1, Ordering::Relaxed));
+        let config = std::env::temp_dir().join(format!("kikulink-{instance}"));
+        let _ = std::fs::remove_dir_all(&config);
+        std::fs::create_dir_all(&config).unwrap();
+        std::fs::write(config.join("settings.json"), r#"{"check_updates_on_startup": false}"#).unwrap();
+        let started = Instant::now();
+        let core = start(
+            Command::new(EXE)
+                .args(["--headless", "--test-shell"])
+                .env("KIKULINK_INSTANCE", &instance)
+                .env("KIKULINK_CONFIG_DIR", &config)
+                .env("KIKULINK_TEST_START_DELAY_MS", SLOW_START.as_millis().to_string()),
+        );
+        SlowCore { core, started, instance, config }
+    }
+
+    /// Runs `--quit` for this core -> its exit code
+    fn quit(&self) -> Option<i32> {
+        let mut quit = Command::new(EXE);
+        quit.arg("--quit").env("KIKULINK_INSTANCE", &self.instance).env("KIKULINK_CONFIG_DIR", &self.config);
+        start(&mut quit).wait().unwrap().code()
+    }
+
+    /// Waits for the core to exit -> its exit code
+    fn exited(mut self) -> Option<i32> {
+        let deadline = Instant::now() + CORE_WAIT;
+        let code = loop {
+            if let Some(s) = self.core.try_wait().unwrap() {
+                break s.code();
+            }
+            assert!(Instant::now() < deadline, "the core did not exit");
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        let _ = std::fs::remove_dir_all(&self.config);
+        code
+    }
+}
+
+/// A core that is slow to start welcomes a client at once, and sends the
+/// snapshot once it has started
+#[test]
+#[cfg_attr(not(debug_assertions), ignore = "--test-shell exists in debug builds only")]
+fn a_headless_core_welcomes_a_client_before_it_has_started() {
+    let core = SlowCore::start("slowstart");
+    let sid = win_sys::pipe::current_user_sid().unwrap();
+    let pipe = format!(r"\\.\pipe\kikulink-{sid}-{}", core.instance);
+    let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+    rt.block_on(async {
+        let deadline = Instant::now() + CORE_WAIT;
+        let mut client = loop {
+            match tokio::net::windows::named_pipe::ClientOptions::new().open(&pipe) {
+                Ok(c) => break c,
+                Err(e) => assert!(Instant::now() < deadline, "the core's pipe: {e}"),
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        };
+        let hello = ipc::ClientMessage::Hello { protocol: ipc::PROTOCOL_VERSION, client: "slow-test".into() };
+        ipc::write_frame(&mut client, &hello).await.unwrap();
+        let mut frames = ipc::FrameReader::new(client);
+        let welcome: serde_json::Value = frames.read().await.unwrap().unwrap();
+        assert_eq!(welcome["type"], "welcome");
+        // The core still waits: nothing else comes
+        let early = tokio::time::timeout(Duration::from_secs(1), frames.read::<serde_json::Value>()).await;
+        assert!(early.is_err(), "the core sent something before it had started");
+        let snapshot: serde_json::Value = frames.read().await.unwrap().unwrap();
+        assert_eq!(snapshot["type"], "snapshot");
+        assert!(core.started.elapsed() >= SLOW_START);
+    });
+    assert_eq!(core.quit(), Some(0));
+    assert_eq!(core.exited(), Some(0));
+}
+
+/// `--quit` right after the core's process started, before it has its pipe
+/// or while it reads the adapters: it gives up waiting for an answer before
+/// the core has started, and the core exits all the same
+#[test]
+#[cfg_attr(not(debug_assertions), ignore = "--test-shell exists in debug builds only")]
+fn a_headless_core_that_is_told_to_quit_while_it_starts_exits() {
+    let core = SlowCore::start("quitstart");
+    // 2: no core runs yet
+    let deadline = Instant::now() + CORE_WAIT;
+    let quit = loop {
+        match core.quit() {
+            Some(2) => assert!(Instant::now() < deadline, "the core does not run"),
+            code => break code,
+        }
+    };
+    assert_eq!(quit, Some(0));
+    assert!(core.started.elapsed() >= SLOW_START);
+    assert_eq!(core.exited(), Some(0));
+}
+
 /// `kikulink-core.exe --headless` as a UI sees it: a test instance of its
 /// own (KIKULINK_INSTANCE, a temp settings folder), its child agent with
 /// the test shell; the UI's pipe gives the snapshot, the agent shows the
@@ -484,22 +632,18 @@ fn a_headless_core_serves_the_ui_and_its_agent_shows_the_tray() {
     // No update check from a test
     std::fs::write(config.join("settings.json"), r#"{"check_updates_on_startup": false}"#).unwrap();
     let with_instance = |c: &mut Command| {
-        c.env("KIKULINK_INSTANCE", &inst)
-            .env("KIKULINK_CONFIG_DIR", &config)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null());
+        c.env("KIKULINK_INSTANCE", &inst).env("KIKULINK_CONFIG_DIR", &config);
     };
     let mut cmd = Command::new(EXE);
     cmd.args(["--headless", "--test-shell"]);
     with_instance(&mut cmd);
-    let mut core = cmd.spawn().expect("the headless core starts");
+    let mut core = start(&mut cmd);
     let sid = win_sys::pipe::current_user_sid().unwrap();
     let pipe = format!(r"\\.\pipe\kikulink-{sid}-{inst}");
     let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
     let (welcome, snapshot) = rt.block_on(async {
         use tokio::net::windows::named_pipe::ClientOptions;
-        let deadline = Instant::now() + WAIT;
+        let deadline = Instant::now() + CORE_WAIT;
         let mut client = loop {
             match ClientOptions::new().open(&pipe) {
                 Ok(c) => break c,
@@ -522,7 +666,7 @@ fn a_headless_core_serves_the_ui_and_its_agent_shows_the_tray() {
     let mut again = Command::new(EXE);
     again.args(["--headless", "--test-shell"]);
     with_instance(&mut again);
-    assert_eq!(again.status().unwrap().code(), Some(0));
+    assert_eq!(start(&mut again).wait().unwrap().code(), Some(0));
     // The agent asked for the tray and got the core's
     wait_for("the agent's tray", || {
         let log = log_text(&config);
@@ -539,8 +683,8 @@ fn a_headless_core_serves_the_ui_and_its_agent_shows_the_tray() {
     let mut quit = Command::new(EXE);
     quit.arg("--quit");
     with_instance(&mut quit);
-    assert_eq!(quit.status().unwrap().code(), Some(0));
-    let deadline = Instant::now() + WAIT;
+    assert_eq!(start(&mut quit).wait().unwrap().code(), Some(0));
+    let deadline = Instant::now() + CORE_WAIT;
     let code = loop {
         if let Some(s) = core.try_wait().unwrap() {
             break s.code();
@@ -587,20 +731,20 @@ fn volume_and_the_process_watch_go_through_the_agent_read_only() {
         v
     });
     let _ = host.mixer_apps();
-    // This test's own process, found by its name, runs
-    let me = std::env::current_exe().unwrap();
-    let exe = me.file_name().unwrap().to_str().unwrap();
-    assert_eq!(host.find_process(exe), Some(std::process::id()));
+    // A process found by its name: one nobody else runs. This test's own
+    // is not enough, nextest runs several of this program at once.
+    let exe = format!("{inst}.exe");
+    let copy = std::env::temp_dir().join(&exe);
+    let ping = Path::new(&std::env::var_os("SystemRoot").unwrap()).join(r"System32\ping.exe");
+    std::fs::copy(ping, &copy).unwrap();
+    let named = waiting_program(&copy);
+    assert_eq!(host.find_process(&exe.to_uppercase()), Some(named.id()));
+    drop(named);
+    let _ = std::fs::remove_file(&copy);
     assert_eq!(host.find_process("no-such-app-kikulink.exe"), None);
     assert!(!host.process_exited(std::process::id()));
     // A process watched until it exits: the agent's event
-    let mut child = Command::new("cmd")
-        .creation_flags(CREATE_NO_WINDOW)
-        .args(["/c", "ping", "-n", "30", "127.0.0.1"])
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .unwrap();
+    let mut child = waiting_program(Path::new("ping"));
     assert!(!host.process_exited(child.id()));
     let _ = child.kill();
     let _ = child.wait();
@@ -615,13 +759,7 @@ fn volume_and_the_process_watch_go_through_the_agent_read_only() {
         }
     }
     // Killed: a new agent gets the watches again
-    let mut other = Command::new("cmd")
-        .creation_flags(CREATE_NO_WINDOW)
-        .args(["/c", "ping", "-n", "30", "127.0.0.1"])
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .unwrap();
+    let mut other = waiting_program(Path::new("ping"));
     assert!(!host.process_exited(other.id()));
     kill_pid(info.pid);
     wait_for("the next agent", || hub.agent().is_some_and(|a| a.generation > info.generation));
@@ -643,16 +781,13 @@ fn the_agent_holds_the_output_mute_and_gives_it_up_with_its_core() {
     let _one = VOLUME_TESTS.lock().unwrap_or_else(|e| e.into_inner());
     // A fake output in the agent: this PC's mute is never touched
     let fake_agent = |instance: &str| {
-        Command::new(EXE)
-            .arg("--agent")
-            .env("KIKULINK_INSTANCE", instance)
-            .env("KIKULINK_SERVER_EXE", server_exe())
-            .env("KIKULINK_TEST_FAKE_VOLUME", "1")
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .expect("the agent starts")
+        start(
+            Command::new(EXE)
+                .arg("--agent")
+                .env("KIKULINK_INSTANCE", instance)
+                .env("KIKULINK_SERVER_EXE", server_exe())
+                .env("KIKULINK_TEST_FAKE_VOLUME", "1"),
+        )
     };
     const FAKE: &str = "fake-output";
     let (inst, pipe) = instance();
@@ -673,7 +808,7 @@ fn the_agent_holds_the_output_mute_and_gives_it_up_with_its_core() {
     assert!(v.set_muted(true));
     wait_for("muted again", || v.muted() == Some(true));
     // The agent dies while it holds the mute: the next one mutes again
-    end(first);
+    drop(first);
     assert!(hub.wait_no_agent(WAIT));
     let second = fake_agent(&inst);
     hub.wait_agent(WAIT).expect("the next agent connects");

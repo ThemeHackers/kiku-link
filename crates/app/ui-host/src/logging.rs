@@ -13,8 +13,8 @@
 //! then the same two switches come from the core's state over the
 //! connection ([`follow_core`]), and take effect at once.
 //!
-//! On Windows, panics and crashes in native code leave crash reports in
-//! `logs\crash\` (win_sys::crash). Elsewhere a panic is only logged.
+//! Panics leave crash reports in `logs\crash\`, on Windows crashes in native
+//! code do too (win_sys::crash; elsewhere the core's crash_report.rs).
 
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Mutex, OnceLock};
@@ -134,7 +134,7 @@ pub fn init() -> Option<WorkerGuard> {
         tracing::error!("{reason}");
         let backtrace = std::backtrace::Backtrace::force_capture().to_string();
         if let Some(p) = system::write_crash_report(&reason, &backtrace) {
-            tracing::error!("crash report written: {}", p.display());
+            tracing::error!("crash report written: {}", p.file_name().unwrap_or_default().display());
         }
         default_hook(info);
     }));

@@ -12,6 +12,10 @@ publish.workspace = true
 bt-api.workspace = true
 tracing.workspace = true
 
+[dev-dependencies]
+# Any content of each file
+proptest = "1"
+
 # secret_files.rs: the tests run on the real encryption on Windows, on the
 # stand-in elsewhere
 [target.'cfg(windows)'.dev-dependencies]

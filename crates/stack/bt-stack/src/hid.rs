@@ -10,6 +10,8 @@ pub enum Request {
     SetDevices(Vec<BdAddr>),
     Connect(BdAddr),
     Output { addr: BdAddr, report: Vec<u8> },
+    GetFeature { addr: BdAddr, id: u8 },
+    SetFeature { addr: BdAddr, report: Vec<u8> },
     Display(Option<BdAddr>),
 }
 
@@ -35,6 +37,17 @@ impl Stack {
         self.post_hid(Request::Output { addr, report });
     }
 
+    /// Asks for a feature report (0: the device has no IDs);
+    /// `HidEvent::Feature` follows
+    pub fn hid_get_feature(&self, addr: BdAddr, id: u8) {
+        self.post_hid(Request::GetFeature { addr, id });
+    }
+
+    /// Sets a feature report, its ID first if the device has IDs
+    pub fn hid_set_feature(&self, addr: BdAddr, report: Vec<u8>) {
+        self.post_hid(Request::SetFeature { addr, report });
+    }
+
     /// The one device that may pair over BR/EDR with a number shown to the
     /// user ([`Event::Passkey`](crate::Event)), until that pairing ends
     pub fn set_display(&self, addr: Option<BdAddr>) {
@@ -51,6 +64,8 @@ pub fn on_request(now: Time, engine: &mut Engine, request: Request) {
                 tracing::debug!("hid: an output report was not taken");
             }
         }
+        Request::GetFeature { addr, id } => engine.hid_get_feature(now, addr, id),
+        Request::SetFeature { addr, report } => engine.hid_set_feature(now, addr, &report),
         Request::Display(addr) => engine.set_display(addr),
     }
 }

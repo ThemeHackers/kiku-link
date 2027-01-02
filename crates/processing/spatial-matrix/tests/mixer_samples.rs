@@ -58,7 +58,7 @@ fn run(channels: usize, mask: u32, outputs: Outputs, first: MixSettings, then: M
             mixer.eq_block(&mut buf, LANES);
         }
         for out in buf.as_chunks_mut::<LANES>().0 {
-            mixer.post(out);
+            mixer.post(out, true);
             mixer.limit(out);
             all.push(*out);
         }

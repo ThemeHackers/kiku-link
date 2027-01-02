@@ -256,7 +256,32 @@ fn all_settings(
             ),
         ),
         (
-            offers.media_keys,
+            true,
+            ui::field(
+                t("ui.dev.auracast_volume_limit"),
+                None,
+                None,
+                crate::ui::stream::volume_limit("volume-limit", s, false),
+                cx,
+            ),
+        ),
+        (
+            offers.calls_output,
+            ui::toggle(
+                "switch-calls-output",
+                t("capture.switch_calls_output"),
+                None,
+                s.switch_calls_output,
+                false,
+                |v, _, cx| {
+                    let v = *v;
+                    app::save_settings(move |s| s.switch_calls_output = v, cx);
+                },
+                cx,
+            ),
+        ),
+        (
+            offers.media_keys || offers.media_keys_feature && ui_model::view::developer::media_keys(s),
             ui::toggle(
                 "media-keys",
                 t("settings.media_keys"),
@@ -351,7 +376,7 @@ fn all_settings(
 /// The Developer tab: the pages for headphones out of range after the quick
 /// attempts (everyone else gets about 9 minutes of them, as the core keeps);
 /// how often and how many times under the mode they belong to
-fn away_reconnect(s: &Settings, cx: &gpui_kit::App) -> [gpui_kit::Div; 3] {
+fn away_reconnect(s: &Settings, cx: &gpui_kit::App) -> [gpui_kit::Div; 4] {
     let off = !s.auto_reconnect;
     let mode = s.away_reconnect_mode.clone();
     let modes = [
@@ -424,6 +449,20 @@ fn away_reconnect(s: &Settings, cx: &gpui_kit::App) -> [gpui_kit::Div; 3] {
                 ),
                 cx,
             ),
+        ),
+        // Recovery for a stuck LE device: briefly reset it over classic, then
+        // retry LE (a developer-mode toggle; defaults on).
+        ui::toggle(
+            "le-relink-via-classic",
+            t("settings.le_relink_via_classic"),
+            Some(t("settings.le_relink_via_classic_hint").into()),
+            s.le_relink_via_classic,
+            false,
+            |v, _, cx| {
+                let v = *v;
+                app::save_settings(move |s| s.le_relink_via_classic = v, cx);
+            },
+            cx,
         ),
     ]
 }

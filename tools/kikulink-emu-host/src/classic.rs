@@ -32,21 +32,30 @@ impl Host {
 
     /// The same, one by one
     pub fn set_scan(&mut self, connectable: bool, discoverable: bool) {
+        self.write_scan(connectable, discoverable, Then::Nothing);
+    }
+
+    /// The same. The result comes once the controller has done it
+    pub fn set_scan_and_tell(&mut self, connectable: bool, discoverable: bool) -> Ticket {
+        let ticket = self.tickets.new_ticket();
+        self.write_scan(connectable, discoverable, Then::Finish(ticket));
+        ticket
+    }
+
+    fn write_scan(&mut self, connectable: bool, discoverable: bool, then: Then) {
         self.classic.connectable = connectable;
         let scans = u8::from(connectable) << 1 | u8::from(discoverable);
-        self.command(cmd::WRITE_SCAN_ENABLE, &[scans], Then::Nothing);
+        self.command(cmd::WRITE_SCAN_ENABLE, &[scans], then);
     }
 
     /// What an inquiry finds: the name, and these services (16-bit UUIDs)
     pub fn set_inquiry_response(&mut self, services: &[u16]) {
-        // The first byte: no error correction needed
-        let mut response = [&[0][..], &data::field(data::NAME, self.config.name.as_bytes())].concat();
+        let mut response = data::field(data::NAME, self.config.name.as_bytes());
         if !services.is_empty() {
             let uuids: Vec<u8> = services.iter().flat_map(|uuid| uuid.to_le_bytes()).collect();
             response.extend(data::field(data::ALL_16_BIT_SERVICES, &uuids));
         }
-        response.resize(241, 0);
-        self.command(cmd::WRITE_EXTENDED_INQUIRY_RESPONSE, &response, Then::Nothing);
+        self.set_inquiry_data(&response);
     }
 
     /// Lets others switch roles and use sniff mode on the links from now on
@@ -131,6 +140,9 @@ impl Host {
             }
             ev::CONNECTION_REQUEST => {
                 let (address, _class, kind) = (r.array()?, r.bytes(3)?, r.u8()?);
+                if self.on_voice_asked(Address::from_wire(address, false), kind) {
+                    return Some(());
+                }
                 if kind == LINK_TYPE_ACL && self.classic.connectable {
                     // Stays the peripheral: the PC decides on the roles
                     self.command(cmd::ACCEPT_CONNECTION, &with(address, &[1]), Then::Nothing);
@@ -155,6 +167,7 @@ impl Host {
                     self.tickets.finish(ticket, result);
                 }
             }
+            ev::SYNCHRONOUS_CONNECTION_COMPLETE => self.on_voice_complete(r)?,
             ev::REMOTE_NAME_COMPLETE => {
                 let (status, address) = (r.u8()?, Address::from_wire(r.array()?, false));
                 let ticket = self.classic.names.remove(&address)?;
@@ -197,7 +210,7 @@ impl Host {
 
     // --- Pairing
 
-    fn classic_link(&self, address: Address) -> Option<Link> {
+    pub(crate) fn classic_link(&self, address: Address) -> Option<Link> {
         self.links.values().map(|l| l.link).find(|l| !l.le && l.address == address)
     }
 

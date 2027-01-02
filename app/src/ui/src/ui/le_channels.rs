@@ -241,6 +241,7 @@ pub fn channels_line(device: &Device, cx: &App) -> gpui_kit::Stateful<gpui_kit::
                         .gap(theme::S3)
                         .children(le_channels(&d, cx))
                         .children(super::buds_eq::multipoint_toggle(&d.address, cx))
+                        .children(super::buds_eq::le_quality_field(&d.address, cx))
                         .into_any_element()
                 },
                 |_, _| {},

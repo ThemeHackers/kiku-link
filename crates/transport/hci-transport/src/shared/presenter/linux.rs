@@ -5,7 +5,7 @@
 //! packet from it.
 //!
 //! What this file relies on was measured on Linux 6.17 (and is what the test
-//! tools/emu/share_linux_test.py runs on):
+//! tools/emu/share_linux_test.sh runs on):
 //! - The first packet written makes the controller: the vendor packet type
 //!   0xFF and the controller's type, 0. The kernel answers with both and the
 //!   controller's index. It then sets the controller up at once.

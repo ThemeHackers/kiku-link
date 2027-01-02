@@ -47,7 +47,7 @@ Through 2.0.x the pipe was named `\\.\pipe\a2dpwb-<user SID>`. KikuLink serves *
 
 ### The socket on Linux and macOS {#socket}
 
-Support for Linux and macOS is experimental, and Linux has no window or tray icon yet. Start the core with `kikulink-core` and stop it with `kikulink-core --quit`. The core listens on a Unix domain stream socket:
+Support for Linux and macOS is experimental. Start the core with `kikulink-core` and stop it with `kikulink-core --quit`. The core listens on a Unix domain stream socket:
 
 | System | Path |
 |:-------|:-----|
@@ -111,7 +111,7 @@ Frames over 4 MiB are refused.
    {"type": "welcome", "protocol": 1, "server": "kikulink-core/3.1.9", "features": ["rfcomm", "media_button", "tool_controls", ...]}
    {"type": "reject", "reason": "protocol 2 not supported (core speaks 1)"}
    ```
-3. The core sends a `snapshot` with its whole state, then `event`s.
+3. Once it is ready, the core sends a `snapshot` with its whole state, then `event`s. This can take several seconds if the core has just started. Wait for the `snapshot` before you send requests.
 
 The protocol version must match exactly. Backward-compatible additions are announced in `features` instead (see [Compatibility](#compatibility)).
 
@@ -154,7 +154,7 @@ A client needs no state of its own. The client keeps the last snapshot and appli
 | `update` | `update` |
 | `capture` | `capture` |
 | `hid_check` | `hid_checks` and `hid_rolled_back` |
-| `v1_running`, `verbose`, `crashes`, `hotkeys_failed`, `audio_endpoints`, `outputs`, `outputs_channel`, `sink`, `pc_link`, `gaia`, `rate_test`, `hid_devices`, `hid_candidates`, `hid_passkey`, `hid_health` | the field of that name |
+| `v1_running`, `verbose`, `crashes`, `works_report`, `hotkeys_failed`, `tray`, `tray_menu`, `audio_endpoints`, `outputs`, `outputs_channel`, `sink`, `le_sink`, `pc_link`, `gaia`, `rate_test`, `hid_devices`, `hid_candidates`, `hid_passkey`, `hid_health` | the field of that name |
 
 - `stream.state` is one of `idle`, `connecting`, `streaming`, `reconnecting`, `error`.
 - `stream.message` says why, as a [message key](#errors-and-messages).
@@ -192,11 +192,13 @@ A client needs no state of its own. The client keeps the last snapshot and appli
 - Every state event carries the next revision (`rev` + 1).
 - A gap means an event was lost: send `state.snapshot` for a new one.
 - If a client reads too slowly, the core also sends the client a new `snapshot` unprompted.
-- Non-state events (`link`, `log`, `receiver`, `rfcomm_data`, `rfcomm_closed`, `gatt_notification`, `gatt_closed`, `media_button`, `ui_close`) carry the current revision and do not advance it.
+- Non-state events (`link`, `log`, `receiver`, `rfcomm_data`, `rfcomm_closed`, `gatt_notification`, `gatt_closed`, `media_button`, `notification`, `ui_close`) carry the current revision and do not advance it.
 
 When the core shuts down, it sends the event `bye` and closes the pipe.
 
 `ui_close` asks the KikuLink window to close while the core keeps running as a service. Tools can ignore this event.
+
+`notification` carries a message for the KikuLink window to show as a macOS notification. Tools can ignore this event.
 
 ## Requests
 
@@ -396,7 +398,7 @@ Available when `welcome.features` contains `"media_button"`. Every client receiv
 | `le_audio` | `true` when the event came from LE Audio headphones |
 
 - Headphones send `play` or `pause` depending on whether they think audio is playing. That guess can be out of date. To toggle playback, treat both the same.
-- KikuLink still passes play/pause, next, previous and stop to Windows as media keys. If your tool handles the buttons itself, ask the user to turn off **Audio Devices > Control playback with the audio device's buttons**. The events still arrive when that setting is off.
+- KikuLink still passes play/pause, next, previous and stop to Windows as media keys. On Linux, these buttons control the media player directly. On macOS, KikuLink does not pass them on yet. If your tool handles the buttons itself, ask the user to turn off **Audio Devices > Control playback with the audio device's buttons**. The events still arrive when that setting is off.
 
 ## Quick controls
 
@@ -435,6 +437,7 @@ An incompatible change to these methods replaces `"tool_controls"` with a new fe
 - **Unknown requests.** A request the core cannot read (an unknown method, bad parameters) is answered with the error `ipc.bad_request`, and the connection stays open.
   - Cores before 2.0.2-beta.10 close the connection instead.
   - Any other unreadable frame closes the connection.
+- **Requests while the core starts.** Before the `snapshot`, each client can have up to 16 requests waiting, 256 KiB in total. The core answers further requests with the error `ipc.busy`. A single request larger than 256 KiB does not get this error: the core answers it once it has started.
 - **New fields.** The core adds fields to the state and to events over time.
   - Ignore unknown fields; do not reject a message because of them.
   - New event kinds are added the same way: skip an event whose `kind` you do not know.

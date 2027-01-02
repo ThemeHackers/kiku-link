@@ -1,7 +1,8 @@
-//! One adapter's TCP port: a host stack connects and talks H4.
+//! The hosts of the adapters: programs that connect to an adapter's TCP port,
+//! or the Linux system itself. All of them talk H4.
 
 use std::io::Read;
-use std::net::{TcpListener, TcpStream};
+use std::net::TcpListener;
 use std::sync::mpsc::Sender;
 
 use bt_virtual_controller::{ControllerId, packet_end};
@@ -27,8 +28,39 @@ pub fn serve(listener: &TcpListener, id: ControllerId, inputs: &Sender<Input>) {
     }
 }
 
+/// A new adapter of this Linux system. Returns the system's name for it
+#[cfg(target_os = "linux")]
+pub fn attach(id: ControllerId, inputs: &Sender<Input>) -> Result<String, String> {
+    use std::io::Write;
+
+    const NODE: &str = "/dev/vhci";
+    /// The device's own packets: they make the controller, and tell its number
+    const OWN: u8 = 0xFF;
+
+    let failed = |e: std::io::Error| format!("{NODE}: {e} (needs root, and the kernel module hci_vhci)");
+    let mut node = std::fs::OpenOptions::new().read(true).write(true).open(NODE).map_err(failed)?;
+    let writer = node.try_clone().map_err(failed)?;
+    node.write_all(&[OWN, 0]).map_err(failed)?;
+    let mut answer = [0; 4];
+    node.read_exact(&mut answer).map_err(failed)?;
+    let [OWN, _, low, high] = answer else { return Err(format!("{NODE}: unexpected answer")) };
+    let inputs = inputs.clone();
+    std::thread::spawn(move || {
+        if inputs.send(Input::HostArrived(id, Outlet::to(writer, || {}))).is_ok() {
+            let end = read(node, id, &inputs);
+            let _ = inputs.send(Input::HostLeft(id, end));
+        }
+    });
+    Ok(format!("hci{}", u16::from_le_bytes([low, high])))
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn attach(_: ControllerId, _: &Sender<Input>) -> Result<String, String> {
+    Err("vhci: only Linux can have a virtual adapter of its own".into())
+}
+
 /// Passes packets on until the host is gone; why, if it is its fault
-fn read(mut stream: TcpStream, id: ControllerId, inputs: &Sender<Input>) -> Option<String> {
+fn read(mut stream: impl Read, id: ControllerId, inputs: &Sender<Input>) -> Option<String> {
     let mut buffer = Vec::with_capacity(8192);
     let mut chunk = [0; 4096];
     loop {

@@ -209,6 +209,36 @@ fn old(from_a: bool, p: &mut [u8]) {
 }
 
 #[test]
+fn as_a_legacy_responder_this_side_keeps_the_key_it_gives() {
+    let request = Features { auth: auth::BONDING, ..offer(LE) };
+    let mut b = Pairing::respond(T0, LE, B, A, fill, request);
+    let Some(Output::Send(Message::Response(response))) = b.next_output() else { panic!() };
+    let x = Exchange { request: coded(1, request), response: coded(2, response), initiator: A, responder: B };
+    let theirs = [7; 16];
+    b.on_message(T0, &Message::Confirm(crypto::c1(&[0; 16], theirs, &x)).encode());
+    b.on_message(T0, &Message::Random(theirs).encode());
+    let [Some(Output::Send(Message::Confirm(_))), Some(Output::Send(Message::Random(ours))), None] =
+        [b.next_output(), b.next_output(), b.next_output()]
+    else {
+        panic!()
+    };
+    assert_eq!(b.responder_key(), Some(crypto::s1(&[0; 16], ours, theirs)));
+    b.on_encrypted(T0, Ok(()));
+    let Some(Output::Send(Message::EncryptionInformation(ltk))) = b.next_output() else { panic!() };
+    let Some(Output::Send(Message::CentralIdentification { ediv, rand })) = b.next_output() else { panic!() };
+    for m in [
+        Message::EncryptionInformation([9; 16]),
+        Message::CentralIdentification { ediv: !ediv, rand: [5; 8] },
+        Message::IdentityInformation([8; 16]),
+        Message::IdentityAddress { random: false, addr: A.addr },
+    ] {
+        b.on_message(T0, &m.encode());
+    }
+    let Some(Output::Done(Ok(bond))) = std::iter::from_fn(|| b.next_output()).last() else { panic!() };
+    assert_eq!((bond.ltk, bond.ediv, bond.rand), (Some(ltk), ediv, rand));
+}
+
+#[test]
 fn legacy_pairing_takes_the_responders_key() {
     // The initiator's request goes unchanged into both confirm values, so
     // only a device that is old from the start pairs

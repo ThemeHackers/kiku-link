@@ -59,7 +59,7 @@ use le_audio::defs::{
     UUID_CHR_TMAP_ROLE, UUID_CHR_UGG_FEATURES, UUID_CHR_UGT_FEATURES, UUID_SERVICE_GMAS, UUID_SERVICE_TMAS,
 };
 use le_audio::plan::DuplexSinks;
-use le_audio::presets::{low_latency_first, short_frames_first};
+use le_audio::presets::{GAME, low_latency_first, short_frames_first};
 
 use super::super::core::{LeCtx, LeDone};
 use super::super::gatt_server::{ATT_PROPERTY_READ, ATT_SECURITY_NONE, AttRead, AttUuid, GattServerBuilder};
@@ -540,11 +540,63 @@ fn game_duplex_open(request: &LeStreamRequest) -> bool {
     request.conversational && !request.duplex_refused && request.duplex_sinks.is_none()
 }
 
+/// Every device's PAC records actually support the vendor game duplex the
+/// planner would stream — the game sink (`game_48` / `game_48_tws`) and a
+/// `game_mic_16_*` microphone, by the planner's own capability check, not the
+/// codec id alone. The planner then streams the game codec next to its own
+/// microphone, so this module leaves the duplex to it rather than LC3 LL. A
+/// headset the planner would not give the vendor duplex still gets the LC3 "on
+/// all chips" game duplex ([`stereo_headset_game`]). `mic_octets` is the
+/// configured game-microphone octets (`tuning::game_mic`).
+fn lists_game_duplex(host: &BtHost, devices: &[LeDeviceId], mic_octets: u16) -> bool {
+    let ids = devices.to_vec();
+    host.le_run(RUN_TIMEOUT, move |ctx| {
+        !ids.is_empty()
+            && ids.iter().all(|&id| {
+                ctx.device(id).is_some_and(|d| {
+                    le_audio::plan::supports_vendor_game_duplex(&d.sink_pacs, &d.source_pacs, mic_octets)
+                })
+            })
+    })
+    .unwrap_or(false)
+}
+
+/// The request leads with Game Mode and the planner would stream its own game
+/// duplex (game_48 with game_mic) on every device: it is left for the planner
+/// instead of LC3 LL. This lets Game Mode play its vendor codec next to the
+/// microphone right away, without a device profile, whenever the headset
+/// supports it. Gated on the tuning the planner itself requires: Game Mode is
+/// on (else it adds no `game_48` preset) and the game microphone's octets are
+/// configured (else it adds no `game_mic` preset, `le/core.rs plan_for`).
+/// Without both, the planner has no vendor duplex to stream and falling back to
+/// the LC3 duplex (`48_5_1`, stereo on Qualcomm, #799) must not be skipped.
+fn game_vendor_duplex(host: &BtHost, devices: &[LeDeviceId], request: &LeStreamRequest) -> bool {
+    // The vendor duplex was tried and failed (or stayed silent): step aside so
+    // the LC3 game duplex is tried before the microphone is dropped (#799).
+    if request.vendor_duplex_refused {
+        return false;
+    }
+    let Some(mic_octets) = bt_api::tuning::game_mic().filter(|_| bt_api::tuning::game_mode()) else {
+        return false;
+    };
+    request.preset_order.first().is_some_and(|p| p.as_str() == GAME) && lists_game_duplex(host, devices, mic_octets)
+}
+
 /// Low latency off: [`stereo_headset_game`] into the request, with the
 /// microphone and the sinks free to follow it (no preset of their own, no
 /// duplex sinks asked already), until a stream with it failed
 fn mic_game(host: &BtHost, devices: &[LeDeviceId], request: &mut LeStreamRequest) {
     if !game_duplex_open(request) || !request.sinks_follow_microphone {
+        return;
+    }
+    // Game Mode asked for, and the headset lists the vendor game codec on the
+    // sink and the microphone: leave the duplex to the planner (game_48 with
+    // game_mic), not LC3 LL. The "on all chips" game duplex is for headsets
+    // without the codec.
+    if game_vendor_duplex(host, devices, request) {
+        tracing::info!(
+            "LE Audio: Game Mode listed on the sink and the microphone: its own game codec stays next to the microphone"
+        );
         return;
     }
     let ids = devices.to_vec();
@@ -602,6 +654,15 @@ impl LeGroupHooks for TmapGmapHooks {
         let infos: Vec<_> = devices.iter().map(|&id| (id, info_of(&self.shared, id))).collect();
         tracing::debug!("LE Audio: GMAP: device roles {infos:?}");
         if let Some(why) = low_latency_refusal(&infos) {
+            // Game Mode asked for, and the headset lists the vendor game codec
+            // on the sink and the microphone: keep game_48 first and let the
+            // planner stream its own game duplex, not LC3 LL
+            if game_vendor_duplex(host, devices, request) {
+                tracing::info!(
+                    "LE Audio: Game Mode listed on the sink and the microphone: its own game codec stays first next to the microphone"
+                );
+                return;
+            }
             // Still low latency, the BAP way: every BAP sink takes the "_1"
             // presets (issue #86: EarFun earbuds have no GMAP role), 7.5 ms
             // frames first where the sink PAC records allow them (#828)

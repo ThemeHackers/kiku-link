@@ -83,7 +83,7 @@ fn bench_mixer() {
         best(&format!("{what}, outputs"), || {
             for s in direct.iter_mut() {
                 m.map_outputs(s);
-                m.post(s);
+                m.post(s, true);
                 m.limit(s);
             }
             black_box(&direct);

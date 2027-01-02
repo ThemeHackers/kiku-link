@@ -14,8 +14,9 @@
 //!    which starts the core.
 //!
 //! Only an installed copy with an updater key updates itself. The portable
-//! copy (no unins000.exe next to it) and builds without a key show the
-//! release page instead (Phase::Unavailable).
+//! copy (no unins000.exe next to it), builds without a key and the other
+//! systems, which have no installer, show the release page instead
+//! (Phase::Unavailable).
 //!
 //! A window connected to the service add-on updates the user's own install
 //! as well: the service runs its own copy of the core from Program Files,
@@ -113,8 +114,9 @@ const USER_AGENT: &str = concat!("kikulink-ui/", env!("CARGO_PKG_VERSION"));
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "state", rename_all = "snake_case")]
 pub enum Phase {
-    /// No in-app update: "portable" (nothing installed to update) or
-    /// "unsigned" (built without the updater key)
+    /// No in-app update: "portable" (nothing installed to update),
+    /// "unsigned" (built without the updater key) or "manual" (a system
+    /// without an installer: the user replaces the app)
     Unavailable {
         reason: &'static str,
     },
@@ -155,15 +157,16 @@ fn has_pubkey() -> bool {
 }
 
 /// Installed by the Inno Setup installer (installer/KikuLink.iss), which
-/// leaves its uninstaller here. There is no installer for other systems, so
-/// nothing updates itself there
+/// leaves its uninstaller here
 fn installed() -> bool {
-    cfg!(windows) && std::env::current_exe().map(|e| e.with_file_name("unins000.exe").is_file()).unwrap_or(false)
+    std::env::current_exe().map(|e| e.with_file_name("unins000.exe").is_file()).unwrap_or(false)
 }
 
 impl Updates {
     pub(crate) fn new() -> Updates {
-        let phase = if !installed() {
+        let phase = if !cfg!(windows) {
+            Phase::Unavailable { reason: "manual" }
+        } else if !installed() {
             Phase::Unavailable { reason: "portable" }
         } else if !has_pubkey() {
             Phase::Unavailable { reason: "unsigned" }
@@ -669,7 +672,8 @@ mod tests {
     }
 
     /// Only the configured release storage's manifests are fetched; a test build
-    /// (no uninstaller beside it) has no in-app update at all
+    /// (no uninstaller beside it) has no in-app update at all, nor has any
+    /// build for a system without an installer
     #[test]
     fn only_release_manifests_are_accepted() {
         let base = update_base_url();
@@ -696,7 +700,8 @@ mod tests {
         assert!(!redirect_allowed(&manifest, &other, 0));
         assert!(!redirect_allowed(&manifest, &same, MAX_REDIRECTS));
         let err = host.update_install("https://example.invalid/latest.json".into()).unwrap_err();
-        assert!(err.contains("portable") || err.contains("not a manifest"), "{err}");
+        let reason = if cfg!(windows) { "portable" } else { "manual" };
+        assert!(err.contains(reason) || err.contains("not a manifest"), "{err}");
         assert!(!host.update_busy());
     }
 }

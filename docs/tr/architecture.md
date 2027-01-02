@@ -18,12 +18,12 @@ nav_order: 4
 
 ## Genel bakış {#overview}
 
-KikuLink, yüksek kaliteli Bluetooth codec'lerini çekirdek modu sürücüsü olmadan Windows'a getirir.
+KikuLink, yüksek kaliteli Bluetooth codec'lerini Windows'a getirir. KikuLink varsayılan olarak Windows ile birlikte gelen WinUSB sürücüsünü kullanır. Bu nedenle ayrı bir çekirdek modu sürücüsü yüklemeniz gerekmez.
 
-- **Codec'ler**: LHDC V5, LDAC, aptX Adaptive, aptX HD, aptX Low Latency, aptX, Opus, AAC, SBC XQ ve SBC; ayrıca LE Audio üzerinden LC3 (deneysel).
+- **Codec'ler**: LHDC V5, LDAC, aptX Adaptive, aptX HD, aptX Low Latency, aptX, Opus, AAC, SBC XQ ve SBC; ayrıca LE Audio üzerinden LC3.
 - **Windows'un kendi Bluetooth yığını**: A2DP için yalnızca SBC, klasik aptX ve AAC'yi (yalnızca Windows 11'de) destekler. Diğer codec'leri KikuLink ekler.
-- **Aktarım**: **BTstack + WinUSB**. Her şey kullanıcı modunda çalışır, bu nedenle sürücü imzalamaya gerek yoktur.
-  - KikuLink'ın bağdaştırıcılar için kendi sürücüsü, geliştirici modunda deneysel bir seçenek olarak geliştiriliyor. Ayrıntılar [geliştirici notunda](../driver-method-dev).
+- **Aktarım**: varsayılan olarak **BTstack + WinUSB**. Bu durumda KikuLink'ın tüm kodu kullanıcı modunda çalışır, bu nedenle sürücü imzalamaya gerek yoktur.
+  - KikuLink'ın bağdaştırıcı için kendi çekirdek modu sürücüsü, geliştirici modunda deneysel bir seçenek olarak geliştiriliyor. Bu sürücü WinUSB'nin yerini alır. Ayrıntılar [geliştirici notunda](../driver-method-dev).
 - **Dil**: KikuLink, 2.0 sürümünden beri Rust ile yazılmaktadır.
   - Değiştirilemeyen C kitaplıkları (BTstack ve codec kodlayıcıları) kaynak koddan derlenir ve küçük FFI crate'leri üzerinden çağrılır.
   - SBC kodlayıcısı dahil geri kalan her şey Rust'tır.
@@ -36,7 +36,7 @@ KikuLink en fazla üç program olarak çalışır:
 |:--------|:-----|:-----|
 | `kikulink-core.exe` | KikuLink çalıştığı sürece (pencere, Başlat menüsü veya **Windows ile başlat** tarafından başlatılır) | Bluetooth, ses yakalama ve kodlama, profiller ve ayarlar, bildirim alanı simgesi ve menüsü, IPC sunucusu. `--cli`, aynı çekirdeği bunun yerine bir konsolda çalıştırır |
 | `kikulink.exe` | Yalnızca bir pencere açıkken (son pencere kapatıldıktan 3 dakika sonra çıkar) | Ana pencere ve bildirim alanı açılır paneli (Rust, GPUI). Kendine ait durum tutmaz |
-| `kikulink-driver.exe` | Sürücü değişikliği veya anahtar içe aktarma için kısa süreliğine, yönetici haklarıyla (UAC) | Bir bağdaştırıcıya WinUSB atar, bağdaştırıcının önceki sürücüsünü geri yükler veya Windows Bluetooth'unun bir bağdaştırıcı için sakladığı bağlantı anahtarlarını okur (`windows-keys`), ardından çıkar |
+| `kikulink-driver.exe` | Sürücü değişikliği veya anahtar içe aktarma için kısa süreliğine, yönetici haklarıyla (UAC) | Bir bağdaştırıcıya WinUSB'yi (veya KikuLink'ın deneysel olan kendi sürücüsünü) atar, bağdaştırıcının önceki sürücüsünü geri yükler veya Windows Bluetooth'unun bir bağdaştırıcı için sakladığı bağlantı anahtarlarını okur (`windows-keys`), ardından çıkar. Ayrıca KikuLink'ın kendi sanal ses sürücüsünün kablolarını yönetir ([`audio-cable`](../virtual-audio-driver-dev#commands-of-kikulinks-helper), deneysel) |
 
 ```mermaid
 ---
@@ -61,7 +61,7 @@ flowchart TB
     src --> cap
     bt -->|"WinUSB (nusb)"| usb["USB Bluetooth bağdaştırıcısı<br>(WinUSB sürücüsü)"]
     usb -. Bluetooth .-> hp["Kulaklık / hoparlör"]
-    svc -->|UAC| drv["kikulink-driver.exe<br>(yönetici haklarıyla):<br>WinUSB atama / geri yükleme,<br>Windows bağlantı anahtarlarını okuma"]
+    svc -->|UAC| drv["kikulink-driver.exe<br>(yönetici haklarıyla):<br>bağdaştırıcı sürücüsünü atama / geri yükleme,<br>Windows bağlantı anahtarlarını okuma"]
     drv -->|SetupAPI| usb
 ```
 
@@ -70,15 +70,17 @@ flowchart TB
   - Oturum başına bir mutex yalnızca tek bir örneğe izin verir. Çekirdek ikinci kez başlatıldığında pencere açılır.
   - [KikuLink hizmeti](integration#the-service-pipe) bu kuralın istisnasıdır. Bu hizmet, oturum açma ekranında Bluetooth klavye ve fareleri kullanmak için bir geliştirici modu prototipidir. Çekirdeği hizmet çalıştırır, sesi ise kullanıcının oturumundaki bir oturum aracısı yakalar ve çalar.
 - **Bildirim alanı çekirdeğe aittir.**
-  - Bildirim alanı simgesinin sağ tık menüsü (aç, ilk 10 cihaz, bağlantıyı kes, çıkış) pencereyi başlatmadan anında açılır.
+  - Bildirim alanı simgesinin sağ tık menüsü (aç, cihazlar, akış ve bağdaştırıcı işlemleri, çıkış) pencereyi başlatmadan anında açılır.
   - Sol tık, Ayarlar'a bağlı olarak açılır paneli veya ana pencereyi açar.
 - **Pencere yalnızca durumu gösterir.**
   - Pencere, çekirdeğin durumunun bir anlık görüntüsünü, ardından her değişikliği alır.
   - Pencereyi kapatmak veya pencerenin çökmesi sesi durdurmaz.
   - Kapatma pencereyi yalnızca gizler, bu nedenle pencere bildirim alanından anında yeniden açılır.
 - **Linux ve macOS, Windows'tan farklıdır.**
-  - Linux'ta henüz pencere veya bildirim alanı simgesi yoktur.
+  - Linux'ta çekirdek, simgesini yalnızca masaüstünde bildirim alanı varsa gösterir. Simgeye tıklamak pencereyi açar. Simge de pencere de henüz gerçek bir Linux masaüstünde test edilmedi.
+  - Wayland'da bir pencerenin öne gelip gelemeyeceğine masaüstü karar verir. Simgeye tıkladığınızda çekirdek, masaüstünün iznini (etkinleştirme belirteci) pencereye iletir. Masaüstü belirteç sağlamazsa pencere diğer pencerelerin arkasında kalabilir.
   - macOS'ta bildirim alanı simgesi yerine menü çubuğunda bir simge vardır. Bu simgeyi kullanarak KikuLink'dan çıktığınızda çekirdek de durur.
+  - macOS'ta çekirdeğin bildirimlerini pencere işlemi gösterir, kısayol tuşlarını da o kaydeder. Çünkü macOS bu iki özelliği yalnızca uygulamalara sunar. Oturum açıldığında başlatma, bildirimler ve kısayol tuşları henüz bir Mac'te test edilmedi.
   - `kikulink-core`, `--cli` olmadan başlatıldığında çalışmaya devam eder ve diğer programlar çekirdeği yuvası üzerinden denetler.
   - Yuvaya yalnızca tek bir çekirdek sahip olabilir. İkinci bir çekirdek başlatılırsa KikuLink'ın zaten çalıştığını bildirir.
   - `kikulink-core --quit`, Ctrl+C ve `SIGTERM` akışı durdurur, bağdaştırıcıyı serbest bırakır ve yuvayı kaldırır.
@@ -140,9 +142,10 @@ USB aktarımı, gerçek bağdaştırıcıların v1'de ihtiyaç duyduğu kurtarma
 KikuLink'ın kendi yığını (`bt-stack-host`) aynı USB aktarımını kullanır. Windows dışındaki tek yığın budur. Windows'ta `KIKULINK_STACK=rust` ortam değişkeni, geliştirme için bu yığını seçer.
 
 - **Linux**: Aktarım, bağdaştırıcıyı usbfs üzerinden Linux çekirdeğinin Bluetooth sürücüsünden devralır ve kapanırken bağdaştırıcıyı bu sürücüye geri verir. Kulaklık seti mikrofonu izokron transferleri kullanır. KikuLink ile gelen `nusb` kopyasına bu transferlerin desteği eklenmiştir.
+- **macOS**: Aktarım, bağdaştırıcıya IOKit üzerinden erişir. Kulaklık seti mikrofonu, Linux'ta olduğu gibi izokron transferleri kullanır. Mikrofon henüz bir bağdaştırıcıyla test edilmedi.
 - **Üretici yazılımı**: `bt-stack`, denetleyiciyi kurmadan önce `bt-chips` içindeki yonga yükleyicilerini çalıştırır. `realtek_common` çoğu Realtek yongasını (RTL8761B ve diğerleri) kapsar. `bt-stack`, yükleyicisi olmayan Realtek yongalarını reddeder.
 - **Paket sırası**: Olaylar ve ACL verileri farklı USB uç noktalarından gelir, bu nedenle sırasız gelebilir. `bt-engine`, yeni bir bağlantının verilerini o bağlantıyı bildiren olay gelene kadar bekletir.
-- **LE Audio**: `bt-stack-host` ayrıca LE Audio, Auracast yayınları ve işitme cihazları (ASHA) üzerinden ses çalmayı destekler. Bu bölüm şimdiye kadar yalnızca emülatörle çalıştırıldı. `bt-engine`, bulk kanalından alınan ISO verilerini akış tanıtıcısından (handle) tanır.
+- **LE Audio**: `bt-stack-host` ayrıca LE Audio, Auracast yayınları ve işitme cihazları (ASHA) üzerinden ses çalmayı destekler. LE Audio alıcısı aracı da bu yığında çalışır. Bu bölüm şimdiye kadar yalnızca emülatörle çalıştırıldı. `bt-engine`, bulk kanalından alınan ISO verilerini akış tanıtıcısından (handle) tanır.
 
 ### Çekirdeğin Bluetooth sürücüsü üzerinde KikuLink'ın kendi yığını (Linux) {#kikulinks-own-stack-over-the-kernels-bluetooth-driver-linux}
 
@@ -154,7 +157,7 @@ Bu yolda bağdaştırıcı Linux çekirdeğinin Bluetooth sürücüsünde kalır
 - **Desteklenmeyen**: Ses bağlantıları. Linux çekirdeği paketleri kabul eder ama bağdaştırıcıya göndermez.
 - **Geri verme**: Yuva kapandığında, çökmeden sonra bile, Linux çekirdeği denetleyiciyi kapalı durumda sisteme geri verir. Normal çıkışta KikuLink önce denetleyiciyi sıfırlar. Çökmeden sonra bağlı kulaklıklar, denetleyici yeniden açılana kadar bağlı kalır.
 
-`tools/emu/hci_socket_test.py`, bu yolu Linux çekirdeğindeki sanal bir USB bağdaştırıcısıyla test eder. `tools/emu/usb_voice_test.py`, aynı sanal bağdaştırıcıyla usbfs üzerinden ses bağlantılarını test eder.
+`kikulink-emu-test` programının `hci-socket` test grubu, bu yolu Linux çekirdeğindeki sanal bir USB bağdaştırıcısıyla test eder. `usb` grubu, aynı sanal bağdaştırıcıyla usbfs üzerinden ses bağlantılarını test eder.
 
 ### İki yol arasında seçim (Linux) {#choosing-between-the-two-paths-linux}
 
@@ -219,14 +222,15 @@ Diğer crate'ler, işletim sisteminden gerekenleri bir hook veya trait aracılı
 
 | Klasör | Crate | Ne yapar |
 |:--|:--|:--|
-| `crates/audio` | `audio-capture` | WASAPI yakalama (`wasapi` crate'i): sistem geri döngüsü, sanal cihaz, tek uygulama (işlem geri döngüsü); Linux'ta PipeWire yakalama (`pipewire` crate'i): varsayılan çıkış cihazı, KikuLink'ın kendi çıkış cihazı; macOS'ta Core Audio yakalama (`cpal` crate'i): bir çıkış veya giriş cihazı; uygulama listesi, test sesi, duran bir kaynağın yeniden açılması (`supervise`) |
-| `crates/audio` | `audio-render` | Windows ve macOS'ta çalma: kulaklık seti mikrofonunu ve A2DP alıcı aracının müziğini bir çıkış cihazında çalma (WASAPI veya Core Audio), WAV dosyaları, ikinci bir çıkışta test sinyalleri |
-| `crates/audio` | `audio-devices` | Sistemin ses cihazları: cihaz listeleri, varsayılan cihaz, çıkış ses düzeyi, uygulama başına ses düzeyi (Ses karıştırıcısı, yalnızca Windows) |
+| `crates/audio` | `audio-capture` | WASAPI yakalama (`wasapi` crate'i): sistem geri döngüsü, sanal cihaz, tek uygulama (işlem geri döngüsü), KikuLink'ın kendi sanal kablosu; Linux'ta PipeWire yakalama (`pipewire` crate'i): varsayılan çıkış cihazı, KikuLink'ın kendi çıkış cihazı, tek uygulama; macOS'ta Core Audio yakalama (`cpal` crate'i): bir çıkış veya giriş cihazı, tek bir uygulama; uygulama listesi, test sesi, duran bir kaynağın yeniden açılması (`supervise`) |
+| `crates/audio` | `audio-render` | Çalma: kulaklık seti mikrofonunu ve A2DP alıcı aracının müziğini bir çıkış cihazında çalma (WASAPI, Core Audio veya PipeWire), Linux'ta KikuLink'ın kendi mikrofon cihazı, WAV dosyaları, ikinci bir çıkışta test sinyalleri |
+| `crates/audio` | `audio-devices` | Sistemin ses cihazları: cihaz listeleri, varsayılan cihaz, çıkış ses düzeyi, uygulama başına ses düzeyi (Ses karıştırıcısı, yalnızca Windows ve Linux) |
 | `crates/audio` | `audio-driver-proto` | Uygulama ile KikuLink'ın kendi sanal ses sürücüsü arasındaki iletiler |
 | `crates/audio` | `pcm-link` | İki işlem arasında PCM: paylaşılan bellekte kilitsiz bir halka arabellek ve bir uyandırma olayı |
 | `crates/audio` | `resample` | Ses API'si örnekleme hızını dönüştürmeyen sistemlerde akış sesinin hızını dönüştürür. Bant sınırlıdır ve bir ses geri çağrısında güvenle çalışabilir |
 | `crates/audio` | `test-signal` | Ölçümler için test sinyalleri (ton, tarama, gürültü, tıklama) ve bunların WAV dosyaları |
 | `crates/codecs` | `ldac-sys`, `openaptx-sys`, `fdkaac-sys`, `lhdcv5-sys`, `opus-sys`, `ssc-sys`, `lc3-sys` | C kodlayıcılarını derler ve kullanıma sunar. Her kitaplık için ayrı bir crate vardır, böylece her lisans ayrı kalır |
+| `crates/codecs` | `ldacdec-sys`, `lhdcv5-dec-sys` | A2DP alıcı aracının LDAC ve LHDC V5 kod çözücülerini derler ve kullanıma sunar |
 | `crates/codecs` | `sbc-voice-sys` | BTstack ile gelen codec'leri yığından ayrı derler: SBC kod çözücüsü, mSBC kodlayıcısı ve kod çözücüsü, CVSD paket kaybı gizleme |
 | `crates/codecs` | `a2dp-caps` | Kodlayıcılar olmadan A2DP codec'lerinin kimlikleri ve anlaşmanın türleri: codec tablosu (`CodecKind`), SBC ve AAC Codec Information düzeni, `Negotiate` trait'i ve okuduğu `Offer`, yapılandırma türleri, geliştirici modunun geçersiz kılma ayarları |
 | `crates/codecs` | `codec-api` | Kodlayıcı sözleşmesi: yapılandırma ve hata türleriyle birlikte `Encoder` trait'i ve codec tanımlayıcısı trait'i `Codec`; tek bir codec'e özgü hiçbir şey içermez |
@@ -244,9 +248,9 @@ Diğer crate'ler, işletim sisteminden gerekenleri bir hook veya trait aracılı
 | `crates/processing` | `dsp`, `speaker-layout` | Ekolayzer, gürültü kapısı ve sınırlayıcı; her kanalın hoparlörü ve stereoya indirme |
 | `crates/profiles` | `le-audio` | LE Audio: BTstack ve Windows olmadan mantık (atanmış numaralar, LTV, PACS / ASCS PDU'ları, ön ayarlar, CSIP / VCP / MCP / CCP modelleri) |
 | `crates/profiles` | `auracast` | Auracast yayınları: yayının yapılandırması ve ses düzeyi, iki bağdaştırıcıdan gönderilen 5.1, alıcılara yayını çalmalarını söyleyen yardımcı |
-| `crates/profiles` | `voice-link` | Kulaklık seti mikrofonunun sesi: yukarı bağlantı için kanal sayısı azaltılan yakalama ve SCO yükleri üzerinden CVSD / mSBC / LC3-SWB ses codec'leri. Mikrofon sesini seçilen çıkış cihazında `audio-render` çalar |
+| `crates/profiles` | `voice-link` | Kulaklık seti mikrofonunun sesi: yukarı bağlantı için kanal sayısı azaltılan yakalama ve SCO yükleri üzerinden CVSD / mSBC / LC3-SWB ses codec'leri. `audio-render`, mikrofon sesini seçilen çıkış cihazında çalar veya Linux'ta uygulamalara giriş cihazı olarak sunar |
 | `crates/profiles` | `lan-audio` | PC ses bağlantısı: yerel ağ üzerinden bir PC'den diğerine PCM, eşleştirilmiş ve şifreli |
-| `crates/profiles` | `hid-types`, `hid-input`, `input-helper` | Klavyeler ve fareler: HID raporları tuş ve fare olaylarına çözülür. Kullanıcının oturumundaki bir yardımcı işlem bunları Windows'a iletir. `hid-types`, `bt-api`'nin kullandığı giriş türlerini içerir |
+| `crates/profiles` | `hid-types`, `hid-input`, `hid-bridge`, `input-helper` | Klavyeler ve fareler: HID raporları tuş ve fare olaylarına çözülür. Kullanıcının oturumundaki bir yardımcı işlem bunları Windows'a iletir. `hid-types`, `bt-api`'nin kullandığı giriş türlerini içerir. `hid-bridge`, oyun kumandalarını ve dokunmatik yüzeyleri Windows'ta USB cihazı olarak gösterir. |
 | `crates/profiles` | `link-api` | Yığının üstündeki kodun bağlı bir cihazla iletişim kurmak için kullandığı API: RFCOMM, L2CAP, GATT ve SDP için birer trait ve veri türleri. Bunların tümü `bt-api` içinde de bulunur |
 | `crates/profiles` | `vendor-control` | Kulaklık üreticilerinin kendi denetim protokolleri (gürültü denetimi, ekolayzer, çoklu bağlantı, pil, codec ayarları); RFCOMM, klasik L2CAP ve GATT üzerinden |
 | `crates/stack` | `btstack-sys` | BTstack'i `cc` (MSVC) ile derler; elle yazılmış FFI bildirimleri ve güvenli sarmalayıcılar, `btstack_config.h`. BTstack yalnızca kendi çalışma döngüsü iş parçacığında çağrılabilir; bunu `!Send` olan `Stack` belirteci zorunlu kılar |
@@ -255,20 +259,20 @@ Diğer crate'ler, işletim sisteminden gerekenleri bir hook veya trait aracılı
 | `crates/stack` | `bt-api` | Yığının üstündeki kodun kullandığı, yığından bağımsız API: her rol için bir trait (A2DP akışı, ses düzeyi ve düğmeler, ses bağlantısı, LE Audio, yayınlar, işitme cihazları, klavyeler ve fareler, eşleştirme, cihaz arama, RFCOMM, L2CAP, GATT, SDP), bunların veri türleri ve ham codec bilgisi olarak A2DP akış uç noktaları. Trait'leri `bt-host` (`BtHost`) ve `bt-stack-host` (`StackHost`) uygular |
 | `crates/stack` | `bt-store` | Eşleştirme dosyaları: bağlantı anahtarları, LE bağları, Windows'tan alınan LE anahtarları, koordineli kümeler, GATT önbelleği ve HID tanımlayıcıları. Bu dosyaları çalışan yığın kullanır; yığın durdurulmuşken ise çekirdek değiştirir |
 | `crates/stack` | `bt-stack-host` | `bt-api` arkasında KikuLink'ın kendi yığını: bağlantı ilkesi, bağlantı anahtarları, olaylar ve günlük satırları |
-| `crates/stack` | `bt-stack` | `bt-engine`'i aktarım, HCI yakalama, zamanlayıcılar ve medya kuyruğuyla birlikte kendi iş parçacığında çalıştırır. Önce `bt-chips` içindeki yonga yükleyicilerini çalıştırır |
+| `crates/stack` | `bt-stack` | `bt-engine`'i aktarım, HCI yakalama, zamanlayıcılar ve medya kuyruğuyla birlikte kendi iş parçacığında çalıştırır. Önce `bt-chips` içindeki yonga yükleyicilerini çalıştırır. Yonga yoklamasını ve yonga betiklerini de çalıştırır |
 | `crates/stack` | `bt-engine` | KikuLink'ın kendi yığınının G/Ç, iş parçacığı ve saat içermeyen durum makineleri: HCI, ACL bağlantıları, L2CAP, SDP, AVDTP kaynağı ve alıcısı, AVRCP, RFCOMM, HFP, HID ana bilgisayarı ve GATT istemcisi, eşleştirme ve ISO akışlarını içeren LE |
 | `crates/stack` | `bt-proto` | `bt-engine` için Bluetooth paketlerini oluşturur ve ayrıştırır: HCI, L2CAP, SDP, AVDTP, AVRCP, RFCOMM, HFP, ATT, SMP, RTP. Durum tutmaz |
 | `crates/transport` | `bt-hci` | Yığın ile HCI aktarımları arasındaki sözleşme: paketler, USB denetim istekleri, yığına dönüş yolu; HCI yakalama (`.pklg`) |
-| `crates/transport` | `hci-transport` | `nusb` ile (WinUSB, macOS'ta IOKit, Linux'ta usbfs) veya KikuLink'ın kendi Windows sürücüsü üzerinden USB HCI ("H2"), sanal bir denetleyiciye (`tools/emu`) TCP üzerinden H4 ve Linux'ta `kikulink-hci-open` programının açtığı ham yuva üzerinden HCI. Ayrıca bir bağdaştırıcıyı sistemin kendi Bluetooth yığınıyla paylaşır (`shared`, deneysel) |
+| `crates/transport` | `hci-transport` | `nusb` ile (WinUSB, macOS'ta IOKit, Linux'ta usbfs) veya KikuLink'ın kendi Windows sürücüsü üzerinden USB HCI ("H2"), sanal bir denetleyiciye (`tools/kikulink-emu`) TCP üzerinden H4 ve Linux'ta `kikulink-hci-open` programının açtığı ham yuva üzerinden HCI. Ayrıca bir bağdaştırıcıyı sistemin kendi Bluetooth yığınıyla paylaşır (`shared`, deneysel) |
 | `crates/transport` | `bt-chips` | HCI başlatmasından önce denetleyiciyi hazırlama: yonga yükleyicileri (`bringup`), üretici yazılımı arama, yonga yoklaması ve yonga betikleri, yonga algılama |
-| `crates/transport` | `hci-socket-sys` | Bir denetleyiciyi Linux çekirdeğinin Bluetooth sürücüsünden devralan Linux sistem çağrıları: yuvayı açma, denetleyiciyi kapatma, bağlama (bind). Yalnızca `kikulink-hci-open` kullanır |
+| `crates/transport` | `hci-socket-sys` | Bir denetleyiciyi Linux çekirdeğinin Bluetooth sürücüsünden devralan Linux sistem çağrıları: yuvayı açma, denetleyiciyi kapatma, bağlama (bind). `kikulink-hci-open` ve test alıcısı `kikulink-sink` kullanır |
 | `crates/transport` | `hci-open-proto` | KikuLink çekirdeğinin `kikulink-hci-open` programına verdiği bağımsız değişkenler ve yardımcı programın yanıtları |
 | `crates/transport` | `driver-proto` | Uygulama ile KikuLink'ın kendi USB sürücüsü arasındaki iletiler |
 | `crates/transport` | `driver-logic` | KikuLink'ın kendi USB sürücüsünün Windows'u çağırmadan verdiği kararlar. Böylece bu kararlar sürücü geliştirme seti olmadan test edilebilir. Yalnızca sürücü kullanır |
 | `crates/transport` | `driver-info` | Windows'un bir USB bağdaştırıcısı ve sürücüsü hakkında bildikleri, düz veri olarak: kimlikleri ve durumuyla aygıt, sürücü paketlerinin INF dosyaları, Zadig gibi araçların oluşturduğu paketler, yüklü sürücü. `win-sys` bu verileri okur, `bt-chips` ve çekirdek kullanır |
 | `crates/platform` | `win-sys` | Rust kitaplığı olmayan Win32 API'leri: MMCSS, varsayılan ses cihazı (IPolicyConfig), WLAN API (AFH), güç bildirimleri, Run anahtarı, medya tuşları, kanalın DACL'si, yetki yükseltme, WinUSB sürücü ataması (SetupAPI) ve Windows'un kendi Bluetooth'u (radyoları, eşleştirilmiş cihazları ve bağlantı anahtarları) |
-| `crates/platform` | `mac-sys` | Güvenli bir Rust kitaplığı olmayan macOS API'leri: ses iş parçacıklarının zamanlanması, bir ses cihazının nasıl bağlı olduğu, ses düzeyi, varsayılan cihaz, cihazlar değiştiğinde gelen bildirimler, ortak saat, uyku ve uyanma, güç kaynağı, macOS sürümü, işlemin CPU süresi ve iş parçacıkları. Diğer sistemlerde boştur |
-| `crates/platform` | `linux-sys` | Linux'ta ses iş parçacıklarının önceliğini yükseltir: D-Bus üzerinden RealtimeKit ile veya Linux çekirdeğini doğrudan çağırarak. Diğer sistemlerde boştur |
+| `crates/platform` | `mac-sys` | Güvenli bir Rust kitaplığı olmayan macOS API'leri: ses iş parçacıklarının zamanlanması, bir ses cihazının nasıl bağlı olduğu, ses düzeyi, varsayılan cihaz, cihazlar değiştiğinde gelen bildirimler, ortak saat, uyku ve uyanma, güç kaynağı, macOS sürümü, işlemin CPU süresi ve iş parçacıkları, App Nap'in işlem için devre dışı bırakılması, Wi-Fi kanalları, menü çubuğundaki simge, vurgu rengi, kayıt yapan uygulamalar, bir uygulamanın veya cihazın çaldığı sesi kaydeden tap'ler, uygulamanın bildirimleri, her uygulamada çalışan kısayol tuşları ve medya tuşlarına basılması. Diğer sistemlerde boştur |
+| `crates/platform` | `linux-sys` | Güvenli bir Rust kitaplığı olmayan Linux hizmetleri: ses iş parçacıklarının önceliğini yükseltir (D-Bus üzerinden RealtimeKit ile veya Linux çekirdeğini doğrudan çağırarak); uyku ve uyanma, sistemle eşleştirilmiş cihazlar, medya oynatıcılar, masaüstü bildirimleri, bildirim alanı simgesi ve Wi-Fi frekansları (NetworkManager'dan) için D-Bus kullanır. Diğer sistemlerde boştur |
 | `crates/platform` | `os-api` | Çekirdeğin işletim sisteminden ihtiyaç duydukları: her rol için bir trait (şifreli dosyalar, USB bağdaştırıcıları, Windows'un kendi Bluetooth'u, Wi-Fi, güç, sistem bilgileri, işlem, giriş, adlar) ve veri türleri |
 | `crates/platform` | `os-host` | `os-api` trait'lerini uygular: Windows'ta `win-sys`, macOS'ta `mac-sys`, Linux'ta ise `linux-sys`, Linux çekirdeği ve D-Bus ile |
 | `crates/platform` | `ipc` | Çekirdek ve pencerenin paylaştığı protokol türleri (serde; TypeScript türleri `ts-rs` ile üretilir), iletilerin çerçevelenmesi ve Linux ile macOS için Unix etki alanı yuvası |
@@ -277,11 +281,11 @@ Diğer crate'ler, işletim sisteminden gerekenleri bir hook veya trait aracılı
 | `crates/platform` | `extern-version` | Derleme sırasında `extern/` içindeki her kitaplığın `extern/versions.txt` dosyasındaki commit'te olduğunu denetler |
 | `crates/app` | `kikulink-core` (`core` klasörü) | Durum makinesi, yeniden bağlanmalar, uyku / devam etme, profiller, ayarlar ve v1'den geçiş, ses düzeyi eşitleme, çıkışı sessize alma, güncelleştirme denetimi, Realtek üretici yazılımı indirme, alıcı test istemcisi, istatistikler |
 | `crates/app` | `ui-model` | Pencere olmadan pencerenin mantığı: çekirdeğin durumunun pencereden göründüğü hâli, çeviriler, biçimlendirme ve ekranların kuralları. Bunların tümünü düz `cargo test` kapsar |
-| `crates/app` | `ui-host` | Pencere işleminin arayüz dışı işleri: çekirdeğe bağlantı, uygulama içi güncelleştirmeler (imzalar `minisign-verify` ile denetlenir), hizmet eklentisi, tek örnek denetimi ve günlük. Windows dışında yalnızca bağlantı, tek örnek denetimi ve günlük çalışır |
+| `crates/app` | `ui-host` | Pencere işleminin arayüz dışı işleri: çekirdeğe bağlantı, uygulama içi güncelleştirmeler (imzalar `minisign-verify` ile denetlenir), hizmet eklentisi, tek örnek denetimi ve günlük. Windows dışında hizmet eklentisi yoktur; güncelleştirmeler duyurulur ama yüklenmez |
 | `crates/vendored` | `nusb`, `gpui-pre-windows`, `accesskit-windows` | KikuLink'ın değiştirdiği üçüncü taraf crate'ler; crates.io sürümlerinin yerine kullanılır |
-| `app/src` | `kikulink-core-exe` (`app/src/core`) | `kikulink-core.exe`: çekirdek, bildirim alanı (`tao` olay döngüsü üzerinde `tray-icon`), IPC sunucusu, `--cli` |
+| `app/src` | `kikulink-core-exe` (`app/src/core`) | `kikulink-core.exe`: çekirdek, bildirim alanı (`tao` olay döngüsü üzerinde `tray-icon`, Linux'ta D-Bus), IPC sunucusu, `--cli` |
 | `app/src` | `kikulink-ui` (`app/src/ui`) | `kikulink.exe`: GPUI (`gpui-kit`) üzerine kurulu ekranlar, denetimler ve tema, ayrıca bildirim alanı açılır paneli. macOS'ta menü çubuğunda bir simge (`os/macos`) vardır, açılır panel yoktur. Farklı olan kod `os/windows` ve `os/portable` içindedir |
-| `app/src` | `kikulink-driver` (`app/src/driver`) | `kikulink-driver.exe`: yönetici haklarıyla çalışan yardımcı program |
+| `app/src` | `kikulink-driver` (`app/src/driver`) | `kikulink-driver.exe`: yönetici haklarıyla çalışan yardımcı program. `audio-cable` komutları, ses sürücüsünün çalışma alanındaki `audio-cables` crate'ini (`drivers/kikulink-audio/cables`) kullanır |
 | `app/src` | `kikulink-hci-open` (`app/src/hci-open`) | KikuLink çekirdeği için bir denetleyiciyi Linux çekirdeğinin Bluetooth sürücüsünden devralan Linux yardımcı programı. Bağdaştırıcı paylaşılırken Linux çekirdeğinin sanal denetleyicilere yönelik aygıt düğümünü de açar |
 
 ## Ses yolu ve iş parçacıkları {#audio-path-and-threads}
@@ -400,6 +404,12 @@ Windows 8 ve sonraki sürümler, Microsoft tarafından imzalanmış WinUSB sür�
 - Atama veya geri yükleme için çekirdek, yardımcı programı bir UAC istemiyle (`ShellExecuteEx` "runas") başlatır ve yardımcı programın JSON sonucunu okur.
 - Bağdaştırıcıları ve sürücülerini listelemek için yönetici hakları gerekmez.
 
+**KikuLink'ın kendi sürücüsü** (deneysel, geliştirici modu):
+- `assign --method driver`, bağdaştırıcıya WinUSB yerine KikuLink'ın kendi sürücüsünü yükler. `--method` verilmezse yardımcı program WinUSB atar.
+- Sürücü paketi, `kikulink-driver.exe` dosyasının yanındaki `driver` klasöründe olmalıdır. Henüz hiçbir sürüm bu paketi içermediğinden atama `driver_package_missing` hatasıyla başarısız olur.
+- **Geri yükleme** her iki sürücüde de aynı şekilde çalışır.
+- Sürücü ve güncel durumu [geliştirici notunda](../driver-method-dev) açıklanır.
+
 ```mermaid
 sequenceDiagram
     participant Core as kikulink-core
@@ -508,14 +518,28 @@ Windows'ta `audio-capture`, Windows Audio Session API'yi kullanır:
 - **Kaynaklar**: varsayılan çıkış cihazının sistem geri döngüsü, seçilen (sanal) bir cihazın geri döngüsü veya tek bir uygulama ile alt işlemlerinin işlem geri döngüsü (Windows 10 derleme 19041 veya sonrası)
 - **Biçim**: cihazın paylaşılan moddaki karıştırma biçimini (genellikle float32) verir. Kodlama hattı bu biçimi kodlayıcı için dönüştürür.
 - **Uygulama modu**: uygulamanın başlamasını bekler ve uygulama yeniden başlatıldıktan sonra yakalamaya devam eder
-- **macOS'ta** (`src/macos/`) sesi Core Audio üzerinden yakalar (`cpal` crate'i). Tek bir uygulama için kaynak yoktur. Bir çıkış cihazını yakalamak için macOS 14.6 veya üzeri gerekir.
-- **Linux'ta** (`src/linux/`) sesi PipeWire üzerinden yakalar (`pipewire` crate'i). Tek bir uygulama için kaynak yoktur.
+- **macOS'ta** (`src/macos/`) sesi Core Audio üzerinden yakalar (`cpal` crate'i). Bir çıkış cihazını veya uygulamayı yakalamak için macOS 14.6 veya üzeri gerekir.
+  - Uygulama modu, uygulamanın işlemlerinin sesini bir Core Audio tap'i üzerinden kaydeder ve işlemlerin başlayıp sona ermesini takip eder. Uygulamanın paketindeki yardımcı programlar da uygulamaya dahildir.
+  - Girişi de olan bir çıkış cihazı `mac-sys` içindeki bir tap ile kaydedilir, çünkü `cpal` onun yerine mikrofonu kaydederdi.
+  - Bu iki tap türü de henüz bir Mac'te test edilmedi.
+- **Linux'ta** (`src/linux/`) sesi PipeWire üzerinden yakalar (`pipewire` crate'i).
+  - Uygulama modu, uygulamanın tüm PipeWire akışlarını yakalama akışına bağlar. Uygulamanın sesi kendi çıkış cihazında çalmaya devam eder.
   - Sistem geri döngüsü varsayılan çıkış cihazını kaydeder ve varsayılan cihaz değişince yeni cihaza geçer.
   - Sanal cihaz, KikuLink'ın kendi sanal ses cihazıdır (yalnızca hoparlör). Cihaz, yakalama akışının kendisidir. Bu nedenle yalnızca yakalama sırasında vardır ve sürücü gerektirmez. Aynı amaçlı [Windows sürücüsü](../virtual-audio-driver-dev) geliştirme aşamasındadır.
   - PipeWire sesi istenen örnekleme hızına dönüştürür ve float32 olarak kendi gerçek zamanlı iş parçacığında verir.
-- **Uygulama ses düzeyi** (`audio-devices`): Windows'un ses karıştırıcısı gibi, bir uygulamanın varsayılan çıkıştaki ses düzeyini ve sessize alma durumunu ayarlar.
+- **Uygulama ses düzeyi** (`audio-devices`): Windows'un ses karıştırıcısı gibi, bir uygulamanın varsayılan çıkıştaki ses düzeyini ve sessize alma durumunu ayarlar. Linux'ta, uygulamanın PipeWire akışlarının ses düzeyini tüm çıkışlarda ayarlar.
   - Bir oturumun ses düzeyi geri döngü yakalamasına da uygulanır.
   - Bu kural, çekirdek **Varsayılan cihaz** kaynağıyla akış yaparken o çıkışı sessize aldığında da geçerlidir (`kikulink-core::mute_output`).
+
+### Ses çalma (`audio-render`) {#audio-playback-audio-render}
+
+- **Windows'ta** WASAPI üzerinden, paylaşılan modda çalar. Örnekleme hızını Windows dönüştürür.
+- **macOS'ta** (`src/macos/`) Core Audio üzerinden (`cpal` crate'i), cihazın geçerli hızında çalar. Örnekleme hızını KikuLink dönüştürür.
+- **Linux'ta** (`src/linux/`) PipeWire üzerinden çalar (`pipewire` crate'i). Örnekleme hızını PipeWire dönüştürür.
+  - Cihaz seçilmediyse ses, varsayılan çıkış cihazında çalar ve varsayılan cihaz değişince yeni cihaza geçer.
+  - Kulaklık seti mikrofonunun kendi giriş cihazı vardır: **KikuLink Microphone**. Cihaz, çalma akışının kendisidir. Bu nedenle yalnızca mikrofon açıkken vardır ve sürücü gerektirmez.
+  - Hiçbir uygulama bu cihazdan kayıt yapmıyorken KikuLink mikrofonun sesini okumayı sürdürür, ancak okuduğu sesi kullanmadan atar. Böylece kayda başlayan bir uygulama güncel sesi alır.
+  - Çalma şimdiye kadar yalnızca sessiz cihazların bulunduğu bir PipeWire oturumunda test edildi, ses kartı olan bir masaüstünde henüz test edilmedi.
 
 ### Üretici protokolleri (`vendor-control`) {#vendor-protocols-kikulink-corevendor}
 
@@ -587,6 +611,7 @@ Bazı üreticilerin uygulamaları bir codec'i gizleyebilir (`vendor::APP_HINTS`)
 - `pairing\` içindeki anahtar dosyaları (bağlantı anahtarları, LE bağları, koordineli kümeler, Windows'tan alınan LE anahtarları, Windows'un değiştirilen anahtarları) Windows kullanıcısı için DPAPI ile şifrelenir (`win-sys::dpapi`).
 - Bu dosyaları diğer kullanıcılar okuyamaz; dosyalar başka bir bilgisayara kopyalanırsa o bilgisayar da okuyamaz.
 - Önceki sürümlerin düz metin dosyaları okunur ve şifrelenmiş olarak yeniden yazılır.
+- Linux ve macOS'ta KikuLink bu dosyaları, masaüstünün anahtarlığında veya macOS anahtar zincirinde saklanan bir anahtarla şifreler (`os-host::secret_store`). Anahtarlığı olmayan bir Linux sisteminde dosyalar düz metin olarak kalır, ancak onları yalnızca kullanıcının kendisi okuyabilir.
 - Şifresi çözülemeyen bir dosya `<name>.undecryptable` olarak saklanır ve dosyadaki cihazlar yeniden eşleştirilir.
 - KikuLink, BTstack'in LE TLV'sini kendisi saklar (`bt-store` içindeki `TlvFile`; içeriği `btstack_tlv_windows`'un yazdığıyla aynıdır).
 - Yönetici haklarıyla çalışan yardımcı programın geri yükleme sırasında okuduğu `keys_for_windows.json` düz metin olarak kalır, çünkü yardımcı program başka bir yönetici hesabıyla çalışabilir. Dosya, yardımcı program çıktığında silinir.
@@ -607,14 +632,18 @@ Bazı üreticilerin uygulamaları bir codec'i gizleyebilir (`vendor::APP_HINTS`)
 | SBC XQ | aynı SBC kodlayıcısı | ~385/505/552 kbps | Dual channel, 44,1 / 48 kHz'de bitpool 47 / 43 (Yüksek); yalnızca alıcının SBC'si dual channel'a ve en az 29 bitpool'a izin veriyorsa (bitpool bu durumda PipeWire'daki gibi alıcının üst sınırıyla sınırlanır); akış uç noktasını, medya yükü üst bilgisini ve RTP üst bilgisini SBC ile paylaşır |
 | SBC | Bluedroid kodlayıcısının Rust aktarımı | ~345 kbps'ye kadar | Zorunlu A2DP temeli; C kodlayıcısıyla bit düzeyinde aynı (tüm yapılandırmalarda test edildi) |
 | FastStream | aynı SBC kodlayıcısı | 198/216 kbps (44,1/48 kHz) | CSR üretici codec'i, yalnızca müzik yönü (ses geri kanalı yok): SBC joint stereo bitpool 29, 72 bayta doldurulmuş çerçeveler, paket başına 3, medya yükü üst bilgisi ve RTP üst bilgisi yok (PipeWire'daki gibi); Otomatik tarafından hiçbir zaman seçilmez |
+| LC3 | liblc3 | Kanal başına 32–124 kbps | LE Audio: 16/24/32/48 kHz, 16 bit, 7,5 veya 10 ms çerçeveler, kanal başına bir çerçeve, RTP üst bilgisi olmadan eşzamanlı (isochronous) kanallardan gönderilir |
+| LC3 LL | aynı LC3 kodlayıcısı | Kanal başına 64–124 kbps | 32/48 kHz düşük gecikme ön ayarları: kulaklık seti GMAP destekliyorsa GMAP'inkiler, aksi halde BAP'inkiler |
+| Oyun modu | le-game-codec | Stereo 328 kbps veya kulaklık teki başına 138 kbps | LE Audio, 48 kHz: 5 ms stereo çerçeveler veya her kulaklık teki için 6,25 ms çerçeveler; yalnızca geliştirici modunda, Otomatik tarafından hiçbir zaman seçilmez |
 
 #### LHDC V5 kuyruk koruması {#lhdc-v5-queue-guard}
 
 Düşük gecikme açık ve ABR kapalıyken geçerlidir.
 
+- **Başlangıç**: kodlayıcı 500 kbps ile başlar ve ilk düşüşe kadar, sakin geçen her 10 saniyenin ardından bir düzey yükselir.
 - **Düşürme**: gönderim kuyruğu bir saniye boyunca ortalama 12 veya daha fazla paket içerdiği sürece kodlayıcı, aralarında en az 2 s olacak şekilde bir düzey düşer (1000, 900, ardından 500 kbps).
-- **Yükseltme**: sakin geçen bir dakikanın ardından kodlayıcı bir düzey geri yükselir.
-- **Geri çekilme**: bir yükseltme 30 s dayanmazsa bekleme süresi iki katına çıkar (en fazla 10 dakika).
+- **Yükseltme**: bir düşüşten sonra kodlayıcı 20 saniyenin sakin geçmesini bekler ve bir düzey geri yükselir.
+- **Geri çekilme**: bir yükseltme 30 s dayanmazsa bekleme süresi iki katına çıkar (en fazla 10 dakika). Bir yükseltme dayandığında bekleme süresi yeniden 20 s olur.
 
 #### LHDC V5 ABR {#lhdc-v5-abr}
 
@@ -726,19 +755,20 @@ Her şey ayarlar klasöründe saklanır: Windows'ta `%APPDATA%\KikuLink`, Linux'
 | `eq_presets.json` | Ekolayzerin kayıtlı ön ayarları, tüm cihazlar için ortak |
 | `devices\devices.txt` | Bilinen cihazlar |
 | `devices\le_audio_devices.txt` | LE Audio: cihaz listesindeki LE Audio girdileri |
+| `devices\play_record.json` | Her cihazın hangi codec ve bağdaştırıcı modeliyle ne kadar süre sorunsuz çaldığı; cihaz raporu sorusu için kullanılır ve yalnızca bilgisayarda tutulur |
 | `devices\le_audio_sets.txt` | LE Audio: kaydedilen cihazların koordineli kümeleri (yalnızca üye adresleri; bir çiftin iki kulaklığı tek bir cihazdır) |
 | `devices\device_codecs.json` | Her klasik cihazın son bağlantısında sundukları (ayrıca OPPO kulaklıktan Hi-Res istenip istenmediği, cihazda LE Audio denetimi yapılıp yapılmadığı ve bir üretici ayarının hangi codec'leri getirmediği) |
 | `pairing\link_keys.txt` | Bağlantı anahtarları: v1 veya 2.0.x ile eşleştirilmiş kulaklıklar yeniden eşleştirme olmadan bağlanır |
 | `pairing\le_audio_bonds.tlv`, `pairing\le_audio_csip.txt` | LE Audio: LE bağları (GATT sunucusunun kalıcı CCC değerleriyle) ve koordineli kümeler |
 | `pairing\windows_le_keys.txt`, `pairing\replaced_windows_keys.json` | Windows'tan alınan ve bir yığının eklemesini bekleyen LE anahtarları; **Orijinal sürücüyü geri yükle** işleminin değiştirdiği Windows anahtarları |
-| `adapters\adapter_caps.json` | Yığının her bağdaştırıcı hakkında öğrendikleri (LE Audio desteği, adres, HCI sürümü, Windows'taki adı) |
-| `adapters\driver\<instance id>.json` | WinUSB atanmış her bağdaştırıcının önceki sürücüsü |
+| `adapters\adapter_caps.json` | Yığının her bağdaştırıcı hakkında öğrendikleri (LE Audio desteği, adres, HCI sürümü, Windows'taki adı; Linux ve macOS'ta ayrıca USB seri numarası) |
+| `adapters\driver\<instance id>.json` | KikuLink'ın sürücüsünü değiştirdiği her bağdaştırıcının önceki sürücüsü |
 | `firmware\` | Üretici yazılımı dosyaları (`*.bin`, `*.hcd`, `ibt-*`; Intel'in dosyaları linux-firmware düzeninde `firmware\intel\` içinde de bulunur); önceki sürümlerin doğrudan ayarlar klasöründe tuttuğu dosyalar buraya taşınır |
 | `logs\<YYYY-MM-DD>\core.log`, `ui.log`, `driver.log` | Çekirdeğin, pencerenin ve sürücü yardımcı programının günlükleri, gün başına bir klasör (UTC); maskelenmez |
-| `hci_<date>_<time>.pklg` | Kendiniz başlattığınız HCI yakalamaları (Tanılama). Eşleştirme anahtarlarını içerdikleri için tanılama paketlerine eklenmezler |
+| `hci_<date>_<time>.pklg` | Kendiniz başlattığınız HCI yakalamaları (Tanılama). Tanılama paketlerine yalnızca maskelenmiş yakalamalar eklenir: ses, adres, ad, anahtar, klavye veya fare girişi içermezler |
 | `logs\hci\*.pklg` | HCI yakalamaları: bir akış başarısız olduğunda veya bağlantı koptuğunda uçuş kaydedicisinin yazdıkları (en yeni 10 tanesi) |
 | `logs\probe\` | Yonga yoklaması ve yonga betiği raporları (en yeni 10 tanesi) |
-| `logs\crash\` | Kilitlenme raporları: her kilitlenme için bir minidump (`*.dmp`) ve bir metin dosyası (her program için en yeni 5 tanesi) |
+| `logs\crash\` | Kilitlenme raporları: her kilitlenme için bir metin dosyası, Windows'ta ayrıca bir minidump (`*.dmp`) (her program için en yeni 5 tanesi) |
 | `logs\bundles\*.zip` | Tanılama paketleri (en yeni 3 tanesi) |
 | `backup\v1\` | v2'nin ilk başlatılmasında bir kez alınan v1 ayarlarının kopyası |
 | `backup\v2\` | 3.0.0'ın ilk başlatılmasında bir kez alınan 2.0.x ayarlarının ve eşleştirmelerinin kopyası |
@@ -761,7 +791,7 @@ Her şey ayarlar klasöründe saklanır: Windows'ta `%APPDATA%\KikuLink`, Linux'
   - CMake ile yalnızca geliştirici aracı `tools/a2dp_decode` derlenir.
 - Üçüncü taraf araçlar için **TypeScript türleri**: `cargo test -p ipc export_bindings`, IPC protokolünün TypeScript türlerini Rust türlerinden `crates/platform/ipc/bindings` içine üretir.
 - **Dil dosyalarını** (`app/lang/*.json`) hem pencere hem de çekirdeğin bildirim alanı menüsü kullanır.
-- **Sürüm**: `installer/build-release.ps1`, kurulum programını (Inno Setup, `installer/KikuLink.iss`), taşınabilir zip dosyasını, sembol zip dosyasını ve güncelleştirici bildirimini oluşturur. macOS'ta `packaging/macos/build-bundle.sh` uygulama paketini ve `.dmg` dosyasını oluşturur. Bkz. [Derleme](building).
+- **Sürüm**: `installer/build-release.ps1`, kurulum programını (Inno Setup, `installer/KikuLink.iss`), taşınabilir zip dosyasını, sembol zip dosyasını ve güncelleştirici bildirimini oluşturur. macOS'ta `packaging/macos/build-bundle.sh` uygulama paketini ve `.dmg` dosyasını oluşturur. Linux'ta `packaging/linux/build-deb.sh` iki Debian paketi oluşturur: çekirdeği ve yardımcı programını içeren `kikulink-core` ile pencereyi içeren `kikulink`. Masaüstü olmayan bir bilgisayarda yalnızca `kikulink-core` gerekir. Bkz. [Derleme](building).
 
 ## Önemli noktalar {#important-considerations}
 

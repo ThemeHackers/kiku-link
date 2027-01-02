@@ -5,11 +5,12 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, Sender};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use bt_hci::capture::HciCapture;
 use hci_transport::UsbSelector;
 use kikulink_core::{Service, ServiceEvent, ServiceOptions};
+use tokio::sync::watch;
 
 use crate::state::CoreState;
 
@@ -49,8 +50,30 @@ pub(crate) fn watch(state: &Arc<CoreState>, events: Receiver<ServiceEvent>) {
         std::thread::Builder::new()
             .name("service-events".into())
             .spawn(move || {
+                #[cfg(not(windows))]
                 while let Ok(e) = events.recv() {
                     state.on_service_event(e);
+                }
+                #[cfg(windows)]
+                {
+                    use std::time::Instant;
+                    let interval = Duration::from_secs(5);
+                    let mut check = Instant::now() + interval;
+                    loop {
+                        let transition = match events.recv_timeout(check.saturating_duration_since(Instant::now())) {
+                            Ok(e) => {
+                                let change = matches!(e, ServiceEvent::State(..));
+                                state.on_service_event(e);
+                                change
+                            }
+                            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                            Err(mpsc::RecvTimeoutError::Timeout) => false,
+                        };
+                        if transition || Instant::now() >= check {
+                            state.refresh_audio_priority();
+                            check = Instant::now() + interval;
+                        }
+                    }
                 }
             })
             .expect("spawning the service event thread");
@@ -84,9 +107,7 @@ pub(crate) fn watch(state: &Arc<CoreState>, events: Receiver<ServiceEvent>) {
 /// (a cable installed by its own setup, outside KikuLink), a burst of
 /// them (one install adds several devices) taken as one
 fn watch_audio_endpoints(state: &Arc<CoreState>) {
-    if let Ok(devices) = session_host::devices::render_devices() {
-        state.watch_cables(&devices);
-    }
+    let _ = state.look_at_outputs();
     let (tx, rx) = mpsc::channel::<()>();
     // In this process, or in the session agent (watched again by each new one)
     let _watch = match session_host::endpoints::watch_endpoints(move || {
@@ -105,12 +126,51 @@ fn watch_audio_endpoints(state: &Arc<CoreState>) {
     }
 }
 
-/// The IPC's thread: the sampler, and `serve` with the state until the
-/// process ends
-pub(crate) fn spawn_ipc<F: Future<Output = ()>>(
-    state: Arc<CoreState>,
-    serve: impl FnOnce(Arc<CoreState>) -> F + Send + 'static,
-) {
+/// The core's state for the IPC's thread, which runs before there is one:
+/// reading the adapters takes seconds on a busy PC, and a client that finds
+/// no pipe takes the core for missing. A client is welcomed at once; its
+/// snapshot and its requests wait for [`Starting::ready`], so none ever sees
+/// a state without the adapters.
+#[derive(Clone)]
+pub(crate) struct Starting(watch::Receiver<Option<Arc<CoreState>>>);
+
+/// The other end of [`Starting`], for the thread that starts the core
+pub(crate) struct Start {
+    state: watch::Sender<Option<Arc<CoreState>>>,
+    since: Instant,
+}
+
+impl Starting {
+    pub(crate) fn new() -> (Start, Starting) {
+        let (state, starting) = watch::channel(None);
+        (Start { state, since: Instant::now() }, Starting(starting))
+    }
+
+    /// The state once the core has started; None when it ended before that
+    pub(crate) async fn ready(&self) -> Option<Arc<CoreState>> {
+        let mut state = self.0.clone();
+        state.wait_for(Option::is_some).await.ok()?.clone()
+    }
+}
+
+/// A core that has started
+impl From<Arc<CoreState>> for Starting {
+    fn from(state: Arc<CoreState>) -> Starting {
+        Starting(watch::channel(Some(state)).1)
+    }
+}
+
+impl Start {
+    /// Everything runs: the clients get `state` from here on
+    pub(crate) fn done(self, state: &Arc<CoreState>) {
+        tracing::info!("IPC: ready for clients, {} ms after the start began", self.since.elapsed().as_millis());
+        self.state.send_replace(Some(state.clone()));
+    }
+}
+
+/// The IPC's thread: `serve` until the process ends, and the sampler once
+/// the core has started
+pub(crate) fn spawn_ipc<F: Future<Output = ()>>(state: Starting, serve: impl FnOnce(Starting) -> F + Send + 'static) {
     std::thread::Builder::new()
         .name("ipc".into())
         .spawn(move || {
@@ -122,7 +182,12 @@ pub(crate) fn spawn_ipc<F: Future<Output = ()>>(
                 }
             };
             rt.block_on(async move {
-                tokio::spawn(crate::sampler::sampler(state.clone()));
+                let started = state.clone();
+                tokio::spawn(async move {
+                    if let Some(state) = started.ready().await {
+                        crate::sampler::sampler(state).await;
+                    }
+                });
                 serve(state).await;
             });
         })

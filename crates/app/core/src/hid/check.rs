@@ -130,6 +130,11 @@ impl Check {
         if self.addrs.iter().any(|a| delivered(a).is_some_and(|at| at >= self.started)) {
             return Verdict::Confirmed;
         }
+        // Nobody is left without input by a gamepad or touch device: it
+        // stays without the check
+        if self.kind.is_some_and(|k| (k.game_controller || k.touch) && !k.keyboard && !k.pointer) {
+            return Verdict::Confirmed;
+        }
         match self.deadline {
             Some(d) if now >= d => {
                 Verdict::RollBack(if self.connected { Reason::NoInput } else { Reason::Disconnected })
@@ -298,7 +303,7 @@ mod tests {
     fn input_of_that_device_confirms() {
         let t0 = Instant::now();
         let mut c = check(t0);
-        c.on_ready(InputKind { keyboard: true, pointer: false }, t0);
+        c.on_ready(InputKind { keyboard: true, pointer: false, ..Default::default() }, t0);
         assert_eq!(c.kind(), "keyboard");
         assert!(c.waiting());
         let t = t0 + Duration::from_secs(3);
@@ -324,15 +329,29 @@ mod tests {
         assert_eq!(c.decide(ready + W, &never), Verdict::RollBack(Reason::NoInput));
     }
 
+    /// Its buttons are no input of Windows, so waiting for some would remove
+    /// it. A device that is a keyboard or mouse too is checked.
+    #[test]
+    fn a_game_controller_stays_without_the_check() {
+        let t0 = Instant::now();
+        let mut c = check(t0);
+        assert_eq!(c.decide(t0, &never), Verdict::Wait);
+        c.on_ready(InputKind { game_controller: true, ..Default::default() }, t0);
+        assert_eq!(c.decide(t0, &never), Verdict::Confirmed);
+        let mut c = check(t0);
+        c.on_ready(InputKind { game_controller: true, pointer: true, ..Default::default() }, t0);
+        assert_eq!(c.decide(t0, &never), Verdict::Wait);
+    }
+
     #[test]
     fn a_device_that_comes_back_in_time_keeps_its_deadline() {
         let t0 = Instant::now();
         let mut c = check(t0);
-        c.on_ready(InputKind { keyboard: false, pointer: true }, t0);
+        c.on_ready(InputKind { keyboard: false, pointer: true, ..Default::default() }, t0);
         c.on_disconnected();
         assert_eq!(c.decide(t0 + Duration::from_secs(5), &never), Verdict::Wait);
         // Back: the countdown goes on, not anew
-        c.on_ready(InputKind { keyboard: false, pointer: true }, t0 + Duration::from_secs(20));
+        c.on_ready(InputKind { keyboard: false, pointer: true, ..Default::default() }, t0 + Duration::from_secs(20));
         assert_eq!(c.kind(), "mouse");
         assert_eq!(c.remaining(t0 + Duration::from_secs(20)), Duration::from_secs(10));
         let t = t0 + Duration::from_secs(25);

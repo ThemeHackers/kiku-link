@@ -2,25 +2,26 @@
 //! [`cable::Cable`] with its lock and its memory. Every device has one, in
 //! its context.
 //!
-//! Lock order: a stream's own lock first, then the cable's. The code inside
-//! runs at DISPATCH_LEVEL and only copies non-paged memory.
+//! Lock order: a stream's own lock or the reader's first, then the cable's.
+//! The code inside runs at DISPATCH_LEVEL and only copies non-paged memory.
 
 use core::cell::UnsafeCell;
 use core::ptr::{null, null_mut};
 use core::slice;
 
-use audio_driver_proto::Status;
+use audio_driver_proto::volume::{self, Control};
+use audio_driver_proto::{Status, WriteHeader, Written};
 use packet_clock::cable::{self, Player, Recorder};
 use packet_clock::rights::Protection;
 use wdk_sys::{_POOL_TYPE, NTSTATUS, PVOID, WDFDEVICE, WDFMEMORY, WDFSPINLOCK, call_unsafe_wdf_function_binding};
 
-use crate::packets::{self, POOL_TAG, now};
+use crate::packets::{self, POOL_TAG, WAITING_EVERY, now};
 use crate::wdf::{attributes_parent, check, locked};
 
-/// The audio on its way through the cable: 85 ms of the largest format. The
+/// The audio on its way through the cable: 170 ms of the largest format. The
 /// streams come for it every few milliseconds, so this only has to cover a
-/// processor that is held up.
-const MEMORY: usize = 64 * 1024;
+/// processor that is held up, and what a program that writes is ahead.
+const MEMORY: usize = 128 * 1024;
 
 pub struct Cable {
     /// Guards `state` and the memory
@@ -106,14 +107,21 @@ impl Cable {
         self.locked(|state| state.cable.hold.time(now()))
     }
 
-    /// Whether the time stands still for a late program
-    pub fn waits(&self) -> bool {
-        self.locked(|state| state.cable.hold.waits())
+    /// How long a stream's timer has to wait for `span` of the cable's time to
+    /// pass, both in 100 ns units
+    pub fn wait_for(&self, span: u64) -> u64 {
+        self.locked(|state| if state.cable.hold.waits() { WAITING_EVERY } else { state.cable.hold.real(span) })
+    }
+
+    /// Makes the cable faster than the PC's clock, in parts per billion
+    pub fn set_rate(&self, ppb: i32) {
+        // The counter is read under the lock, as in time()
+        self.locked(|state| state.cable.hold.set_rate(now(), ppb));
     }
 
     /// The performance counter at a time of the cable that is not long ago
     pub fn counter(&self, time: u64) -> u64 {
-        time + self.locked(|state| state.cable.hold.held())
+        self.locked(|state| state.cable.hold.counter(time))
     }
 
     /// A stream plays from now on; its packets stay valid until stop().
@@ -185,19 +193,60 @@ impl Cable {
     pub fn complete(&self, recorder: &mut Recorder, now: u64) -> Option<(u64, u64)> {
         self.locked(|state| {
             let (packet, time) = recorder.complete(now, &mut state.cable)?;
-            Some((packet, time + state.cable.hold.held()))
+            Some((packet, state.cable.hold.counter(time)))
         })
     }
 
-    pub fn status(&self, reader: bool) -> Status {
-        self.locked(|state| Status {
-            speaker: state.cable.playing(),
-            protected: state.cable.protected(),
-            microphone: state.cable.recording(),
-            reader,
-            missed: state.cable.missed,
-            lost: state.cable.lost,
-            held_ms: u32::try_from(state.cable.hold.held() / (packets::frequency() / 1000)).unwrap_or(u32::MAX),
+    /// Puts a program's audio on the microphone, in place of what plays
+    pub fn write(&self, header: &WriteHeader, audio: &[u8]) -> Written {
+        // SAFETY: as above.
+        self.locked(|state| unsafe {
+            state.with(self.memory, |cable, memory, _| {
+                // The counter is read under the lock, as in time()
+                let time = cable.hold.time(now());
+                cable.write(time, packets::frequency(), memory, header, audio)
+            })
+        })
+    }
+
+    /// The program that wrote is gone, and its rate with it.
+    pub fn end_writer(&self) {
+        self.locked(|state| state.cable.end_writer());
+    }
+
+    /// Runs `f` on the speaker's volume and mute.
+    pub fn volume<R>(&self, f: impl FnOnce(&mut Control) -> R) -> R {
+        self.locked(|state| f(&mut state.cable.volume))
+    }
+
+    /// How loud the audio is meant to be, as the reader is told it
+    pub fn levels(&self) -> [i32; volume::CHANNELS] {
+        self.volume(|control| control.levels())
+    }
+
+    /// What the cable does; the reader's part is [`crate::reader`]'s
+    pub fn status(&self) -> Status {
+        self.locked(|state| {
+            // Asking for the time also counts as a look at the streams, so it
+            // is left alone without need
+            let writer = state.cable.writing();
+            let time = if writer.is_some() { state.cable.hold.time(now()) } else { 0 };
+            let written = state.cable.written(time);
+            Status {
+                speaker: state.cable.playing(),
+                protected: state.cable.protected(),
+                microphone: state.cable.recording(),
+                missed: state.cable.missed,
+                lost: state.cable.lost,
+                held_ms: u32::try_from(state.cable.hold.held() / (packets::frequency() / 1000)).unwrap_or(u32::MAX),
+                levels: state.cable.volume.levels(),
+                rate_ppb: state.cable.hold.pace().ppb(),
+                writer,
+                fill: written.fill,
+                restarts: written.restarts,
+                skipped: written.skipped,
+                ..Status::default()
+            }
         })
     }
 }

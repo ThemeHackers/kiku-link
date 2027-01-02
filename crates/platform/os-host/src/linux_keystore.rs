@@ -4,7 +4,7 @@
 //! oo7 is async, and `secret_store` is not. Each question runs on a thread
 //! of its own, and the caller waits for it: a caller inside an async runtime
 //! blocks as it does for the file itself, and nothing here needs that
-//! runtime to go on (zbus has its own thread).
+//! runtime to go on (`zbus::block_on` drives the connection).
 //!
 //! Every wait has an end: [`CALLS`] for the keyring's own answers,
 //! [`PROMPT`] while the user is asked for the keyring's password, and
@@ -18,7 +18,7 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 use oo7::dbus::{Collection, Error, Item, Service, ServiceError};
-use oo7::zbus;
+use oo7::zbus::{self, DBusError};
 
 use crate::secret_store::{FileKey, ItemName, Keystore, KeystoreError};
 
@@ -63,7 +63,7 @@ fn ask<T: Send + 'static>(
     std::thread::Builder::new()
         .name("keyring".into())
         .spawn(move || {
-            let _ = tx.send(futures_lite::future::block_on(question));
+            let _ = tx.send(zbus::block_on(question));
         })
         .map_err(|_| KeystoreError::Failed("no thread".to_owned()))?;
     rx.recv_timeout(QUESTION).map_err(|e| match e {
@@ -191,10 +191,6 @@ fn is_missing(e: &Error) -> bool {
         Some(zbus::Error::Connection(e, _) | zbus::Error::InputOutput(e)) => {
             matches!(e.kind(), NotFound | ConnectionRefused)
         }
-        Some(zbus::Error::MethodError(name, ..)) => matches!(
-            name.as_str(),
-            "org.freedesktop.DBus.Error.ServiceUnknown" | "org.freedesktop.DBus.Error.NameHasNoOwner"
-        ),
         Some(zbus::Error::FDO(e)) => {
             matches!(**e, zbus::fdo::Error::ServiceUnknown(_) | zbus::fdo::Error::NameHasNoOwner(_))
         }
@@ -212,6 +208,7 @@ fn failed(e: Error) -> KeystoreError {
         Error::Crypto(_) => "decryption",
         Error::ZBus(_) | Error::Service(ServiceError::ZBus(_)) => match bus_error(&e) {
             Some(zbus::Error::MethodError(name, ..)) => return KeystoreError::Failed(name.to_string()),
+            Some(zbus::Error::FDO(e)) => return KeystoreError::Failed(e.name().to_string()),
             Some(zbus::Error::InputOutput(e)) if e.kind() == std::io::ErrorKind::TimedOut => {
                 return KeystoreError::NoAnswer;
             }
@@ -277,6 +274,20 @@ mod tests {
             prompts.ask(async { Ok(()) }).await
         })
         .unwrap();
+    }
+
+    #[test]
+    fn an_error_reply_keeps_its_meaning() {
+        let reply = |name: &str| -> Error {
+            let call = zbus::Message::method_call("/", "Get").build(&()).unwrap();
+            zbus::Error::from(zbus::Message::error(&call.header(), name).build(&"why").unwrap()).into()
+        };
+        assert!(is_missing(&reply("org.freedesktop.DBus.Error.ServiceUnknown")));
+        assert!(is_missing(&reply("org.freedesktop.DBus.Error.NameHasNoOwner")));
+        for name in ["org.freedesktop.DBus.Error.AccessDenied", "org.example.Error.Other"] {
+            assert!(!is_missing(&reply(name)));
+            assert_eq!(failed(reply(name)), KeystoreError::Failed(name.to_owned()));
+        }
     }
 
     #[test]

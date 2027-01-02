@@ -1634,3 +1634,40 @@ mod tests {
         assert_eq!(out.status.noise, Some(NoiseMode::Off));
     }
 }
+
+#[cfg(test)]
+mod fuzz {
+    use super::*;
+    use crate::fuzz;
+
+    const SOURCE: &str = include_str!("pixelbuds.rs");
+
+    fn known() -> Vec<Vec<u8>> {
+        fuzz::byte_strings(SOURCE)
+    }
+
+    fn reply(sent: &[u8], own: Option<(u16, u8)>, payload: &[u8]) -> Vec<u8> {
+        // The request's own packet, turned into its answer
+        let asked = sent.get(1..sent.len().saturating_sub(1)).and_then(unframe).and_then(|m| Packet::decode(&m));
+        let asked = asked.unwrap_or(Packet { channel: 18, service: SERVICE_ID, ..Packet::default() });
+        let (kind, call) = match own {
+            Some((c, s)) => (if s & 1 == 0 { SERVER_STREAM } else { u32::from(s) }, u32::from(c % 16)),
+            None => (RESPONSE, asked.call),
+        };
+        let p = Packet { kind, call, status: OK, payload: payload.to_vec(), ..asked };
+        frame(address(PEER_CASE, PEER_A), &p.encode())
+    }
+
+    #[test]
+    fn any_answer() {
+        fuzz::earbuds_that_answer_anything(|| (CONTROL.protocol)(&[]), known(), &reply);
+    }
+
+    #[test]
+    fn pieces() {
+        fuzz::pieces_read_as_the_whole(SOURCE, &reply, |pieces| {
+            let mut r = Frames::default();
+            pieces.iter().flat_map(|p| r.feed(p)).collect()
+        });
+    }
+}

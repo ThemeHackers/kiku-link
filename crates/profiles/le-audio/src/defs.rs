@@ -47,6 +47,7 @@ pub const UUID_CHR_DEVICE_NAME: u16 = 0x2A00;
 pub const UUID_CHR_APPEARANCE: u16 = 0x2A01;
 pub const UUID_CHR_SERVICE_CHANGED: u16 = 0x2A05;
 pub const UUID_CHR_DATABASE_HASH: u16 = 0x2B2A;
+pub const UUID_CHR_SERVER_SUPPORTED_FEATURES: u16 = 0x2B3A;
 pub const UUID_CHR_SINK_ASE: u16 = 0x2BC4;
 pub const UUID_CHR_SOURCE_ASE: u16 = 0x2BC5;
 pub const UUID_CHR_ASE_CONTROL_POINT: u16 = 0x2BC6;
@@ -199,6 +200,36 @@ pub const ASE_OP_DISABLE: u8 = 0x05;
 pub const ASE_OP_RECEIVER_STOP_READY: u8 = 0x06;
 pub const ASE_OP_UPDATE_METADATA: u8 = 0x07;
 pub const ASE_OP_RELEASE: u8 = 0x08;
+
+// ASE Control Point response codes (ASCS 1.0 Table 3.3)
+pub const ASE_RESP_SUCCESS: u8 = 0x00;
+pub const ASE_RESP_UNSUPPORTED_OPCODE: u8 = 0x01;
+pub const ASE_RESP_INVALID_LENGTH: u8 = 0x02;
+pub const ASE_RESP_INVALID_ASE_ID: u8 = 0x03;
+pub const ASE_RESP_INVALID_ASE_STATE: u8 = 0x04;
+pub const ASE_RESP_INVALID_ASE_DIRECTION: u8 = 0x05;
+pub const ASE_RESP_UNSUPPORTED_AUDIO_CAPABILITIES: u8 = 0x06;
+pub const ASE_RESP_UNSUPPORTED_CONFIG_PARAMETER: u8 = 0x07;
+pub const ASE_RESP_REJECTED_CONFIG: u8 = 0x08;
+pub const ASE_RESP_INVALID_CONFIG_PARAMETER: u8 = 0x09;
+pub const ASE_RESP_UNSUPPORTED_METADATA: u8 = 0x0A;
+pub const ASE_RESP_REJECTED_METADATA: u8 = 0x0B;
+pub const ASE_RESP_INVALID_METADATA: u8 = 0x0C;
+pub const ASE_RESP_INSUFFICIENT_RESOURCES: u8 = 0x0D;
+pub const ASE_RESP_UNSPECIFIED: u8 = 0x0E;
+
+// ASE Control Point response reasons (ASCS 1.0 Table 3.4)
+pub const ASE_REASON_NONE: u8 = 0x00;
+pub const ASE_REASON_CODEC_ID: u8 = 0x01;
+pub const ASE_REASON_CODEC_SPECIFIC_CONFIGURATION: u8 = 0x02;
+pub const ASE_REASON_SDU_INTERVAL: u8 = 0x03;
+pub const ASE_REASON_FRAMING: u8 = 0x04;
+pub const ASE_REASON_PHY: u8 = 0x05;
+pub const ASE_REASON_MAX_SDU_SIZE: u8 = 0x06;
+pub const ASE_REASON_RETRANSMISSION_NUMBER: u8 = 0x07;
+pub const ASE_REASON_MAX_TRANSPORT_LATENCY: u8 = 0x08;
+pub const ASE_REASON_PRESENTATION_DELAY: u8 = 0x09;
+pub const ASE_REASON_INVALID_ASE_CIS_MAPPING: u8 = 0x0A;
 
 // PHY bits (Target_PHY uses 0x01 1M, 0x02 2M, 0x03 Coded; QoS uses a bitfield)
 pub const PHY_1M: u8 = 0x01;

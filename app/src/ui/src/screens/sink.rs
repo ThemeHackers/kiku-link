@@ -205,7 +205,7 @@ impl Render for Sink {
         };
         let headphones = (!receiving_on.is_empty()).then(|| {
             ui::setting_row(cx)
-                .child(div().child(t("ui.dev.sink_adapter_headphones")))
+                .child(div().min_w_0().child(t("ui.dev.sink_adapter_headphones")))
                 .child(ui::mono(headphones.unwrap_or_else(|| "\u{2013}".to_string())))
         });
         // While on: the codecs the running tool offers
@@ -221,7 +221,9 @@ impl Render for Sink {
             .child(codecs)
             .when_some(state.as_ref(), |d, s| {
                 d.child(ui::setting_row(cx).child(div().child(Self::status_line(s))))
-                    .when(s.relaying, |d| d.child(ui::setting_row(cx).child(div().child(t("ui.dev.sink_relaying")))))
+                    .when(s.relaying, |d| {
+                        d.child(ui::setting_row(cx).child(div().min_w_0().child(t("ui.dev.sink_relaying"))))
+                    })
                     .when(s.codec.is_some(), |d| d.children(Self::figures(s, cx)))
             });
         let stopped = state
@@ -293,7 +295,8 @@ mod tests {
         h.on(cx, w, |_, cx| sink.update(cx, |s, cx| s.switch(true, cx)));
         h.settle(cx);
         let sent = |h: &Harness| h.calls("sink.start").last().unwrap()["codecs"].clone();
-        let default = json!(["sbc", "aac", "aptx", "aptxhd", "aptxll", "faststream", "opus05", "ssc"]);
+        let default =
+            json!(["sbc", "aac", "aptx", "aptxhd", "aptxll", "faststream", "opus05", "ssc", "ldac", "lhdcv5"]);
         assert_eq!(sent(&h), default);
         // Opus added, SBC cannot be taken out
         h.on(cx, w, |_, cx| {
@@ -305,7 +308,10 @@ mod tests {
         });
         h.on(cx, w, |_, cx| sink.update(cx, |s, cx| s.switch(true, cx)));
         h.settle(cx);
-        assert_eq!(sent(&h), json!(["sbc", "aac", "aptx", "aptxhd", "aptxll", "faststream", "opus", "opus05"]));
+        assert_eq!(
+            sent(&h),
+            json!(["sbc", "aac", "aptx", "aptxhd", "aptxll", "faststream", "opus", "opus05", "ldac", "lhdcv5"])
+        );
         // On: the screen shows what the running tool offers
         h.edit(cx, |s| {
             s["sink"] = json!({"visible": true, "connected": false, "streaming": false, "packets": 0, "lost": 0,

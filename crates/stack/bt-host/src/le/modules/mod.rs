@@ -3,6 +3,7 @@
 //! below is fixed.
 
 pub mod asha;
+pub mod bap_sink;
 pub mod bas;
 pub mod ccp;
 pub mod csip;
@@ -31,6 +32,7 @@ pub fn create_all(setup: &mut LeModuleSetup) -> Vec<LeModuleEntry> {
             ccp::create(setup),
             tmap_gmap::create(setup),
             bas::create(setup),
+            bap_sink::create(setup),
         ]);
     }
     if setup.asha {

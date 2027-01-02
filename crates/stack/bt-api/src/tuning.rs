@@ -167,6 +167,51 @@ pub fn send_lead() -> Option<u8> {
     Some(SEND_LEAD.load(Ordering::Acquire)).filter(|&n| n != 0)
 }
 
+/// The highest ASHA connection-event length a knob may ask for (0.625 ms
+/// units). The shim sends it as both the minimum and the maximum, and the
+/// specification wants both non-zero, so the knob is kept in 1..=this; 0 or
+/// empty means the module's default
+pub const ASHA_CE_MAX: u16 = 31;
+
+/// The highest ASHA peripheral latency a 1 s supervision timeout allows at the
+/// 20 ms interval: timeout > (1 + latency) * interval * 2, so latency <= 23.
+/// The controller rejects more, so the knob is clamped to keep the asked value
+/// the one that actually takes effect
+pub const ASHA_LATENCY_MAX: u16 = 23;
+
+/// Developer > Debug: ASHA connection-event length (0.625 ms units) asked of
+/// the controller for each hearing-aid link; u16::MAX: the module's default
+static ASHA_CE: AtomicU16 = AtomicU16::new(u16::MAX);
+
+/// Sets the ASHA connection-event length (0.625 ms units), kept in
+/// 1..=[`ASHA_CE_MAX`]; a larger value lets a busy link drain its queue in one
+/// event. Read when a hearing aid's connection is set up (reconnect to apply).
+/// None or 0 (u16::MAX): the module's own default
+pub fn set_asha_ce(ce: Option<u16>) {
+    ASHA_CE.store(ce.filter(|&c| c != 0).map_or(u16::MAX, |c| c.min(ASHA_CE_MAX)), Ordering::Release);
+}
+
+/// [`set_asha_ce`]'s value; None: the default
+pub fn asha_ce() -> Option<u16> {
+    Some(ASHA_CE.load(Ordering::Acquire)).filter(|&n| n != u16::MAX)
+}
+
+/// Developer > Debug: ASHA peripheral latency (connection events a hearing
+/// aid may skip); u16::MAX: the module's default
+static ASHA_LATENCY: AtomicU16 = AtomicU16::new(u16::MAX);
+
+/// Sets the ASHA peripheral latency, capped at [`ASHA_LATENCY_MAX`]; 0 keeps
+/// the aid listening every interval. Read when a hearing aid's connection is
+/// set up (reconnect to apply). None (u16::MAX): the module's own default
+pub fn set_asha_latency(latency: Option<u16>) {
+    ASHA_LATENCY.store(latency.map_or(u16::MAX, |l| l.min(ASHA_LATENCY_MAX)), Ordering::Release);
+}
+
+/// [`set_asha_latency`]'s value; None: the default
+pub fn asha_latency() -> Option<u16> {
+    Some(ASHA_LATENCY.load(Ordering::Acquire)).filter(|&n| n != u16::MAX)
+}
+
 /// Developer > Stream > LE Audio: the jitter buffer gives back what it holds beyond its
 /// first prefill
 static BUFFER_TRIM: AtomicBool = AtomicBool::new(false);
@@ -220,4 +265,56 @@ pub fn set_le_side_names(on: bool) {
 /// [`set_le_side_names`]'s value
 pub fn le_side_names() -> bool {
     LE_SIDE_NAMES.load(Ordering::Relaxed)
+}
+
+/// A manual LC3 preset the codec tester injects for a "build any variant" test:
+/// the raw QoS the stream plan otherwise reads from a named preset. Held
+/// process-wide (like the Game Mode presets) and added to the plan's table only
+/// while set; a normal stream never references the reserved name, so it is inert.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CustomPreset {
+    /// The reserved name the force request references (e.g. "lc3_custom").
+    pub name: String,
+    pub rate_hz: u32,
+    /// 7500 or 10000.
+    pub frame_us: u16,
+    /// Per codec frame and channel.
+    pub octets: u16,
+    pub rtn: u8,
+    pub max_transport_latency_ms: u16,
+    pub presentation_delay_us: u32,
+}
+
+static CUSTOM_PRESETS: Mutex<Vec<CustomPreset>> = Mutex::new(Vec::new());
+
+/// Sets the manual LC3 presets the next streams add to the plan's table (the
+/// codec tester's manual panel); an empty list (the default) adds none.
+pub fn set_custom_presets(presets: Vec<CustomPreset>) {
+    *CUSTOM_PRESETS.lock().unwrap_or_else(|e| e.into_inner()) = presets;
+}
+
+/// [`set_custom_presets`]'s value.
+pub fn custom_presets() -> Vec<CustomPreset> {
+    CUSTOM_PRESETS.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn asha_values_stay_within_what_a_controller_takes() {
+        for (set, kept) in [(None, None), (Some(0), None), (Some(1), Some(1)), (Some(99), Some(ASHA_CE_MAX))] {
+            set_asha_ce(set);
+            assert_eq!(asha_ce(), kept);
+        }
+        // 0 is a value of its own
+        for (set, kept) in [(None, None), (Some(0), Some(0)), (Some(99), Some(ASHA_LATENCY_MAX))] {
+            set_asha_latency(set);
+            assert_eq!(asha_latency(), kept);
+        }
+        // A 1 s supervision timeout: more than (1 + latency) * 20 ms * 2
+        assert!((1 + u32::from(ASHA_LATENCY_MAX)) * 40 < 1000);
+        set_asha_latency(None);
+    }
 }

@@ -230,7 +230,7 @@ fn gatt_services_read_and_written_as_before() {
     assert_eq!(le_gatt_cache::load(&file, "00:A2:D0:00:00:10"), Some(with_hash.clone()));
     assert_eq!(le_gatt_cache::load(&file, "C0:A2:D0:00:00:11"), Some(without.clone()));
     let new = dir.0.join("new.txt");
-    assert!(le_gatt_cache::store(&new, with_hash) && le_gatt_cache::store(&new, without));
+    assert!(le_gatt_cache::store(&new, with_hash, None) && le_gatt_cache::store(&new, without, None));
     assert_eq!(std::fs::read_to_string(&new).unwrap(), text("le_gatt_cache.txt"));
 }
 

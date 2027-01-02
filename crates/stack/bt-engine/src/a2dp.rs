@@ -433,8 +433,11 @@ impl A2dp {
             ChannelEvent::Open { cid, handle, mtu } => self.on_open(now, core, cid, handle, mtu),
             ChannelEvent::Data { cid, data } => {
                 let Some(i) = self.peers.iter().position(|p| p.signaling == Some(cid)) else { return };
+                let addr = self.peers[i].addr;
                 if let Some(s) = self.peers[i].session.as_mut() {
                     s.on_packet(now, &data);
+                    let refused = s.take_refusal().map(Note::StreamCommandRefused);
+                    self.out.extend(refused.map(|note| A2dpEvent::Note { addr, note }));
                     self.run_session(now, core, i);
                 }
             }

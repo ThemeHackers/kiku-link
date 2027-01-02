@@ -13,6 +13,11 @@ use crate::offers::Offers;
 /// What the screens offer here
 pub const OFFERS: Offers = Offers::WINDOWS;
 
+/// Windows comes with voices
+pub fn has_voice() -> bool {
+    true
+}
+
 /// The icon resource build.rs embeds app.ico as
 const ICON_RESOURCE: u16 = 101;
 
@@ -85,6 +90,9 @@ pub fn to_front(hwnd: isize, cx: &App) {
         }
     });
 }
+
+/// Windows has no such tokens: `to_front` does it
+pub fn activate_with(_window: &Window, _token: &str) {}
 
 /// Whether this Windows can capture one application (build 19041 or
 /// later); the core still refuses the stream on an older one

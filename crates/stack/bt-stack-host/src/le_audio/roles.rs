@@ -1,4 +1,4 @@
-//! LE Audio for the core: the roles `LeUnicast` and `Auracast`. Each call
+//! LE Audio for the core: the roles `LeUnicast`, `Auracast` and `LeSinkTool`. Each call
 //! has the LE Audio thread do its part and waits for it.
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -6,7 +6,7 @@ use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use bt_api::{Auracast, LeReconfigureError, LeUnicast};
+use bt_api::{Auracast, LeReconfigureError, LeSinkSetup, LeSinkShared, LeSinkTool, LeUnicast};
 use le_audio::broadcast::{BroadcastConfig, BroadcastGroup};
 use le_audio::plan::StreamPlan;
 use le_audio::sdu_queue::{SduQueue, SduSet};
@@ -15,7 +15,7 @@ use media_queue::LeSduSink;
 use super::core::{LeCtx, LeDone, LeShared};
 use super::iso_recv::{LeRxHandle, LeRxStats, LeRxStream, RX_RING_SDUS};
 use super::iso_send::{cis_prefill_base, queue_depth};
-use super::modules::mcp;
+use super::modules::{bap_sink, mcp};
 use super::{LeDeviceId, LeStreamRequest, LeStreamStarted, LeStreamStats, LeStreamStatus};
 use crate::StackHost;
 
@@ -146,6 +146,7 @@ impl LeUnicast for StackHost {
         }
         le.stream_lost.store(false, Ordering::Release);
         le.duplex_failed.store(false, Ordering::Release);
+        le.vendor_duplex_failed.store(false, Ordering::Release);
         le.split_failed.store(false, Ordering::Release);
         le.short_frames_failed.store(false, Ordering::Release);
         le.set_members_missing.store(0, Ordering::Release);
@@ -183,6 +184,7 @@ impl LeUnicast for StackHost {
         };
 
         let duplex = request.planned_duplex(&plan);
+        let vendor_duplex = !duplex && plan.is_vendor_duplex();
         let short_frames = request.short_frames_first && plan.preset.frame_us == 7500;
         // Two CIS to one device: would one do? (asked now, as a failed
         // start may take the link with it)
@@ -259,6 +261,7 @@ impl LeUnicast for StackHost {
             let reason = self.le_why(&why);
             tracing::error!("LE Audio: stream setup failed: {reason}");
             le.duplex_failed.store(duplex, Ordering::Release);
+            le.vendor_duplex_failed.store(vendor_duplex, Ordering::Release);
             le.split_failed.store(split, Ordering::Release);
             le.short_frames_failed.store(short_frames, Ordering::Release);
             self.le_stop_stream();
@@ -290,6 +293,10 @@ impl LeUnicast for StackHost {
 
     fn le_duplex_failed(&self) -> bool {
         self.le_flag(|s| &s.duplex_failed)
+    }
+
+    fn le_vendor_duplex_failed(&self) -> bool {
+        self.le_flag(|s| &s.vendor_duplex_failed)
     }
 
     fn le_split_failed(&self) -> bool {
@@ -330,6 +337,24 @@ impl LeUnicast for StackHost {
             tracing::debug!("LE Audio: low latency (GMAP) {on}");
             p.shared.low_latency.store(on, Ordering::Release);
         }
+    }
+}
+
+impl LeSinkTool for StackHost {
+    /// The PC as an LE Audio speaker. None: LE Audio is not running, or the
+    /// controller cannot do it. The radio shared with Windows cannot either:
+    /// Windows takes the devices that connect.
+    fn le_sink_enable(&self, setup: LeSinkSetup) -> Option<Arc<LeSinkShared>> {
+        self.le_running()?;
+        let able = self.stack.controller().commands.extended_advertising() && self.le_iso_buffers().1 > 0;
+        if self.shares_radio || !able {
+            return None;
+        }
+        self.le_run(RUN_TIMEOUT, |ctx| bap_sink::enable(ctx, setup)).flatten()
+    }
+
+    fn le_sink_disable(&self) {
+        self.le_run(RUN_TIMEOUT, bap_sink::disable);
     }
 }
 

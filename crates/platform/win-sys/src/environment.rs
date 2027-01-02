@@ -18,7 +18,13 @@ use windows::Win32::Devices::DeviceAndDriverInstallation::{
     CM_GETIDLIST_FILTER_ENUMERATOR, CM_GETIDLIST_FILTER_PRESENT, CM_Get_Device_ID_List_SizeW, CM_Get_Device_ID_ListW,
     CM_Open_DevNode_Key, CM_REGISTRY_HARDWARE, CR_SUCCESS, RegDisposition_OpenExisting,
 };
-use windows::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_SUCCESS, HLOCAL, LocalFree, WIN32_ERROR};
+use windows::Win32::Foundation::{
+    ERROR_FILE_NOT_FOUND, ERROR_INSUFFICIENT_BUFFER, ERROR_NO_MORE_ITEMS, ERROR_SUCCESS, HLOCAL, LocalFree, WIN32_ERROR,
+};
+use windows::Win32::System::EventLog::{
+    DeregisterEventSource, EVENTLOG_ERROR_TYPE, EVT_HANDLE, EvtClose, EvtNext, EvtQuery, EvtQueryChannelPath,
+    EvtQueryReverseDirection, EvtRender, EvtRenderEventXml, RegisterEventSourceW, ReportEventW,
+};
 use windows::Win32::System::Power::{
     CallNtPowerInformation, GetPwrCapabilities, GetSystemPowerStatus, LastSleepTime, LastWakeTime,
     POWER_INFORMATION_LEVEL, PowerGetActiveScheme, PowerReadACValueIndex, PowerReadDCValueIndex,
@@ -30,11 +36,24 @@ use windows::Win32::System::Registry::{
 };
 use windows::Win32::System::SystemInformation::{GetTickCount64, IMAGE_FILE_MACHINE};
 use windows::Win32::System::Threading::{GetCurrentProcess, IsWow64Process2};
-use windows::core::{GUID, HSTRING, PCWSTR};
+use windows::core::{GUID, HSTRING, PCWSTR, w};
 
 pub use driver_info::usb::{UsbNode, is_root_hub};
-pub use os_api::power::{PlanUsb, PowerSource, SleepSetup};
+pub use os_api::power::{PlanUsb, PowerSource, SleepSetup, WakeKind};
 pub use os_api::system::{Hive, ProductKind, ProductState, RegValue, SecurityProduct, WindowsVersion};
+
+/// Writes `text` to Windows' Application log as an error of `source`: for
+/// what stops the service before it has a log of its own
+pub fn write_error_event(source: &str, text: &str) {
+    let (source, text) = (HSTRING::from(source), HSTRING::from(text));
+    // SAFETY: a NUL-terminated name; the handle is closed below.
+    let Ok(log) = (unsafe { RegisterEventSourceW(PCWSTR::null(), &source) }) else { return };
+    // SAFETY: log is the handle from above, text a NUL-terminated string
+    // that lives for the call.
+    let _ = unsafe { ReportEventW(log, EVENTLOG_ERROR_TYPE, 0, 1, None, 0, Some(&[PCWSTR(text.as_ptr())]), None) };
+    // SAFETY: opened above, closed once.
+    let _ = unsafe { DeregisterEventSource(log) };
+}
 
 // ---------------------------------------------------------------------------
 // Registry
@@ -203,6 +222,93 @@ fn interrupt_time(level: POWER_INFORMATION_LEVEL) -> Option<u64> {
 /// too); None if it has not slept since Windows started
 pub fn since_last_wake() -> Option<Duration> {
     since(interrupt_time(LastWakeTime)?)
+}
+
+/// The wake and the event of the start it belongs to are this close
+const BOOT_EVENT_SLACK: Duration = Duration::from_secs(120);
+
+/// What the last wake was: the kernel logs the kind of each start, a fast
+/// startup's and a resume from hibernation too, but nothing for sleep.
+pub fn last_wake_kind() -> WakeKind {
+    let Some(ago) = since_last_wake() else { return WakeKind::Unknown };
+    // The event log measures the time since the event itself
+    let within = (ago + BOOT_EVENT_SLACK).as_millis();
+    let query = format!(
+        "*[System[Provider[@Name='Microsoft-Windows-Kernel-Boot'] and EventID=27 \
+         and TimeCreated[timediff(@SystemTime) <= {within}]]]"
+    );
+    match newest_system_event(&query) {
+        Ok(event) => wake_kind(event.as_deref()),
+        Err(e) => {
+            tracing::debug!("power: the kind of the last start is not readable: {e}");
+            WakeKind::Unknown
+        }
+    }
+}
+
+/// From the kernel's event of the start (XML), if there was one
+fn wake_kind(event: Option<&str>) -> WakeKind {
+    let Some(event) = event else { return WakeKind::Sleep };
+    let value = event.split_once("Name='BootType'>").and_then(|(_, rest)| rest.split_once('<')).map(|(v, _)| v.trim());
+    match value.map(|v| v.trim_start_matches("0x")) {
+        // A full start, and sleep since
+        Some("0") => WakeKind::Sleep,
+        Some("1") => WakeKind::FastStartup,
+        Some("2") => WakeKind::Hibernation,
+        _ => WakeKind::Unknown,
+    }
+}
+
+/// Closes an event log handle
+struct Event(EVT_HANDLE);
+
+impl Drop for Event {
+    fn drop(&mut self) {
+        // SAFETY: a handle EvtQuery or EvtNext returned, closed only here
+        let _ = unsafe { EvtClose(self.0) };
+    }
+}
+
+/// The newest event of the System log that `query` (XPath) finds, as XML
+fn newest_system_event(query: &str) -> windows::core::Result<Option<String>> {
+    // SAFETY: NUL-terminated strings that live for the call
+    let found = Event(unsafe {
+        EvtQuery(None, w!("System"), &HSTRING::from(query), EvtQueryChannelPath.0 | EvtQueryReverseDirection.0)
+    }?);
+    let (mut events, mut count) = ([0isize; 1], 0u32);
+    // SAFETY: an array for one handle, and its count
+    match unsafe { EvtNext(found.0, &mut events, 2_000, 0, &mut count) } {
+        Err(e) if e.code() == ERROR_NO_MORE_ITEMS.to_hresult() => return Ok(None),
+        r => r?,
+    }
+    let event = Event(EVT_HANDLE(events[0]));
+    let (mut used, mut properties) = (0u32, 0u32);
+    let mut text = vec![0u16; 4096];
+    loop {
+        let size = (text.len() * size_of::<u16>()) as u32;
+        // SAFETY: a buffer of `size` bytes; the counts are out parameters
+        let rendered = unsafe {
+            EvtRender(
+                None,
+                event.0,
+                EvtRenderEventXml.0,
+                size,
+                Some(text.as_mut_ptr().cast()),
+                &mut used,
+                &mut properties,
+            )
+        };
+        match rendered {
+            Err(e) if e.code() == ERROR_INSUFFICIENT_BUFFER.to_hresult() && used > size => {
+                text.resize(used as usize / size_of::<u16>() + 1, 0);
+            }
+            r => {
+                r?;
+                let end = text.iter().position(|c| *c == 0).unwrap_or(text.len());
+                return Ok(Some(String::from_utf16_lossy(&text[..end])));
+            }
+        }
+    }
 }
 
 /// How long ago the PC last went to sleep; None if it has not
@@ -486,6 +592,30 @@ mod tests {
         assert!(!reg_key_exists(Hive::User, r"Software\KikuLink-test-no-such-key"));
     }
 
+    #[test]
+    fn the_kernels_event_tells_a_fast_startup_from_sleep() {
+        let event = |v: &str| {
+            format!(
+                "<Event><EventData><Data Name='BootType'>{v}</Data><Data Name='LoadOptions'> NOVGA</Data></EventData></Event>"
+            )
+        };
+        assert_eq!(wake_kind(Some(&event("1"))), WakeKind::FastStartup);
+        assert_eq!(wake_kind(Some(&event("0x1"))), WakeKind::FastStartup);
+        assert_eq!(wake_kind(Some(&event("2"))), WakeKind::Hibernation);
+        assert_eq!(wake_kind(Some(&event("0"))), WakeKind::Sleep);
+        assert_eq!(wake_kind(Some(&event("7"))), WakeKind::Unknown);
+        assert_eq!(wake_kind(Some("<Event/>")), WakeKind::Unknown);
+        // Sleep leaves no such event
+        assert_eq!(wake_kind(None), WakeKind::Sleep);
+    }
+
+    #[test]
+    fn the_system_log_is_read() {
+        let text = newest_system_event("*").expect("readable without administrator rights");
+        assert!(text.is_some_and(|t| t.starts_with("<Event") && t.ends_with("</Event>")));
+        assert_eq!(newest_system_event("*[System[Provider[@Name='KikuLink-test-none']]]"), Ok(None));
+    }
+
     /// Read-only: this PC's values (cargo test -p win-sys
     /// environment_reads -- --ignored --nocapture)
     #[test]
@@ -494,6 +624,7 @@ mod tests {
         println!("{:?}", windows_version());
         println!("native machine {:04X?}", native_machine());
         println!("uptime {:?}, last wake {:?}, last sleep {:?}", uptime(), since_last_wake(), since_last_sleep());
+        println!("last wake from {:?}", last_wake_kind());
         println!("{:?} {:?} {:?}", sleep_setup(), power_source(), plan_usb());
         println!("{:?}", security_products());
         println!("CFA {:?}, HVCI {:?}", controlled_folder_access(), memory_integrity());
@@ -508,7 +639,7 @@ mod tests {
         let v = windows_version();
         assert!(v.build.is_some_and(|b| b >= 10240), "{v:?}");
         assert!(uptime() > Duration::ZERO);
-        let _ = since_last_wake();
+        let _ = (since_last_wake(), last_wake_kind());
         let _ = sleep_setup();
         let _ = plan_usb();
         let _ = usb_nodes();

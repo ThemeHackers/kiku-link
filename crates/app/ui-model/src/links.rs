@@ -37,6 +37,8 @@ pub struct Links {
     /// VB-CABLE's origin, which VB-Audio asks to be named where it is
     /// installed with another application
     pub vb_cable_home: &'static str,
+    /// usbip-win2's setups
+    pub usbip_releases: &'static str,
     pub vb_audio_home: &'static str,
     /// VB-Audio's terms for its donationware
     pub vb_audio_licensing: &'static str,
@@ -62,6 +64,7 @@ pub const LINKS: Links = Links {
     sponsor: "https://github.com/sponsors/ThemeHackers",
     vb_cable: "https://vb-audio.com/Cable/",
     vb_cable_home: "https://vb-cable.com/",
+    usbip_releases: "https://github.com/vadimgrn/usbip-win2/releases",
     vb_audio_home: "https://vb-audio.com/",
     vb_audio_licensing: "https://vb-audio.com/Services/licensing.htm",
     hifi_cable: "https://vb-audio.com/Cable/#DownloadASIOBridge",
@@ -215,9 +218,10 @@ fn wifi_option(band: &str) -> Option<&'static str> {
 /// "TP-Link UB500 Adapter (Realtek RTL8761BU, 2357:0604)": the issue
 /// forms' adapter field, as their placeholder has it. The product name is
 /// the one Windows or the device reports (AdapterInfo::windows_name), never
-/// a name the user gave; the chip is the Realtek chip or the vendor.
+/// a name the user gave; the chip is the Realtek chip or the vendor. An
+/// adapter that is no USB device goes by its name alone.
 pub fn adapter_field(a: &ipc::AdapterInfo) -> String {
-    let id = format!("{:04X}:{:04X}", a.vid, a.pid);
+    let Some(id) = a.usb_id() else { return crate::view::adapter::adapter_name(a) };
     let chip = match (&a.realtek_chip, a.vendor.as_str()) {
         (Some(chip), _) => format!("Realtek {chip}"),
         (None, "" | "Unknown") => String::new(),
@@ -330,7 +334,7 @@ pub const BUNDLE_NOT_ATTACHED: &str = "\u{26a0}\u{fe0f} Not attached yet";
 fn bundle_placeholder(name: &str) -> String {
     format!(
         "{BUNDLE_NOT_ATTACHED}: drag {name} into this box.\n\
-         The file's folder is open in File Explorer (check the taskbar).\n\
+         KikuLink opened the file's folder. The folder window may be behind your browser.\n\
          If the upload fails or you'd rather keep the file private, email the file instead. \
          The address is on the maintainer's GitHub profile."
     )
@@ -370,7 +374,7 @@ pub struct ChipReport {
 /// The chip report's "What happens" field when the probe report did not
 /// fit in the link: the app put it on the clipboard (the form's own field
 /// stays empty, so GitHub asks for it)
-pub const CHIP_PROBE_PASTE_NOTE: &str = "(KikuLink copied the probe report to the clipboard: paste it into \"Probe report\" above, or drag the probe-....json file from the Explorer window it opened.)\n\n";
+pub const CHIP_PROBE_PASTE_NOTE: &str = "(KikuLink copied the probe report to the clipboard: paste it into \"Probe report\" above, or drag the probe-....json file from the folder that KikuLink opened.)\n\n";
 
 /// Characters of the whole query of a chip report: GitHub refuses very long
 /// URLs (a bug report's info is cut at MAX_INFO_CHARS, plus the other fields)
@@ -405,7 +409,7 @@ pub fn chip_report_url(r: &ChipReport) -> ChipReportLink {
     if let Some(os) = given(&r.windows).map(str::to_owned).or_else(|| windows_line(&r.info)) {
         q.set("windows", &os);
     }
-    if let Some(driver) = driver_text(&r.info, r.vid, r.pid) {
+    if let Some(driver) = driver_text(&r.info, &r.adapter, r.vid, r.pid) {
         q.set("driver", &driver);
     }
     let mut attach = true;
@@ -445,6 +449,10 @@ pub struct DeviceReport {
     pub version: String,
     /// [`adapter_field`]
     pub adapter: Option<String>,
+    /// ReportFacts::windows
+    pub windows: Option<String>,
+    /// The codecs that played without trouble, for how long
+    pub worked: Vec<ipc::WorksCodec>,
 }
 
 /// A new device report with what the app knows filled in
@@ -452,6 +460,21 @@ pub fn device_report_url(r: &DeviceReport) -> String {
     let mut q = Query::new(&[("template", "device_report.yml"), ("version", &r.version)]);
     if let Some(a) = given(&r.adapter) {
         q.set("adapter", a);
+    }
+    if let Some(w) = given(&r.windows) {
+        q.set("windows", w);
+    }
+    // Left open otherwise: only the user knows whether it was tried
+    if r.worked.iter().any(|c| c.le_audio) {
+        q.set("le_audio", "Yes");
+    }
+    if !r.worked.is_empty() {
+        // The form's codec checkboxes cannot be ticked from a URL
+        let mut text = "Played without dropouts, as measured by KikuLink:\n".to_owned();
+        for c in &r.worked {
+            text.push_str(&format!("- {}: {} minutes\n", c.codec, c.minutes));
+        }
+        q.set("verification", &text);
     }
     format!("{REPO}/issues/new?{}", q.to_query())
 }
@@ -461,11 +484,19 @@ pub fn device_report_url(r: &DeviceReport) -> String {
 /// oem12.inf ...; vendor package ...") has after the first "; ", one item
 /// per line, then the lines of its block indented below it ("State: ...",
 /// "Firmware: ...", kikulink_core::diag::adapter_block). None when the
-/// info has no such line or nothing to tell.
-fn driver_text(info: &str, vid: u16, pid: u16) -> Option<String> {
-    let id = format!("[{vid:04X}:{pid:04X}]");
+/// info has no such line or nothing to tell. The line of an adapter that is
+/// no USB device starts with its `name` alone, and may end there.
+fn driver_text(info: &str, name: &str, vid: u16, pid: u16) -> Option<String> {
+    let id = ipc::usb_id(vid, pid).map(|id| format!("[{id}]"));
+    let is_its = |l: &str| match &id {
+        Some(id) => l.contains(id),
+        None => {
+            let after = l.trim().strip_prefix(name).filter(|_| !name.is_empty());
+            after.is_some_and(|r| r.is_empty() || r.starts_with([',', ';']))
+        }
+    };
     let indent = |l: &str| l.len() - l.trim_start().len();
-    let mut lines = info.lines().skip_while(|l| !l.contains(&id));
+    let mut lines = info.lines().skip_while(|l| !is_its(l));
     let line = lines.next()?;
     let mut out: Vec<&str> = line.split_once("; ").map(|(_, d)| d.split("; ").collect()).unwrap_or_default();
     out.extend(lines.take_while(|l| indent(l) > indent(line) && !l.trim().is_empty()).map(str::trim));
@@ -675,6 +706,10 @@ mod tests {
         let bundle = get(&url, "bundle").unwrap();
         assert!(bundle.starts_with(BUNDLE_NOT_ATTACHED), "{bundle}");
         assert!(bundle.contains("kikulink-diag-20261022_120000.zip"), "{bundle}");
+        // The same text goes out on every system
+        for text in [bundle.as_str(), CHIP_PROBE_PASTE_NOTE] {
+            assert!(!text.contains("Explorer") && !text.contains("taskbar"), "{text}");
+        }
         assert!(
             bundle.ends_with("email the file instead. The address is on the maintainer's GitHub profile."),
             "{bundle}"
@@ -756,8 +791,8 @@ mod tests {
             )
         );
         // An adapter without details, or not in the info
-        assert_eq!(driver_text(info, 0x0BDA, 0xA729), None);
-        assert_eq!(driver_text(info, 0x1234, 0x5678), None);
+        assert_eq!(driver_text(info, "", 0x0BDA, 0xA729), None);
+        assert_eq!(driver_text(info, "", 0x1234, 0x5678), None);
     }
 
     #[test]
@@ -790,7 +825,16 @@ mod tests {
         assert_eq!(get(&link.url, "windows"), windows);
         assert_eq!(get(&link.url, "notes").as_deref(), Some(CHIP_PROBE_PASTE_NOTE));
         // No driver details on its line: its block's lines alone
-        assert_eq!(driver_text(info, 0x8087, 0x0033).as_deref(), Some("State: enabled"));
+        assert_eq!(driver_text(info, "", 0x8087, 0x0033).as_deref(), Some("State: enabled"));
+        // No USB device: by its name
+        let info = "[Adapter]\n  Setting: x\n  Bluetooth adapter (hci1), a\n    State: other\n  \
+                    Bluetooth adapter (hci0), b\n    State: enabled\n";
+        assert_eq!(driver_text(info, "Bluetooth adapter (hci0)", 0, 0).as_deref(), Some("State: enabled"));
+        assert_eq!(driver_text(info, "", 0, 0), None);
+        // A system that does not tell the driver
+        let info = "[Adapter]\n  Bluetooth adapter (hci0)\n    State: enabled\n";
+        assert_eq!(driver_text(info, "Bluetooth adapter (hci0)", 0, 0).as_deref(), Some("State: enabled"));
+        assert_eq!(driver_text(info, "Bluetooth adapter", 0, 0), None);
     }
 
     #[test]
@@ -933,6 +977,17 @@ mod tests {
         assert_eq!(adapter_field(&intel), "インテル(R) ワイヤレス Bluetooth(R) (Intel, 8087:0033)");
         let bare = ipc::AdapterInfo { vendor: "Unknown".into(), realtek_chip: None, windows_name: None, ..a };
         assert_eq!(adapter_field(&bare), "2357:0604");
+        // Linux's own adapter that is no USB device: no made-up USB ID
+        let system = ipc::AdapterInfo {
+            vid: 0,
+            pid: 0,
+            display_name: "Bluetooth adapter (hci0)".into(),
+            vendor: "Unknown".into(),
+            realtek_chip: None,
+            windows_name: None,
+            ..adapter_info()
+        };
+        assert_eq!(adapter_field(&system), "Bluetooth adapter (hci0)");
         // Never the address or the instance ID
         assert!(!adapter_field(&adapter_info()).contains("E848"));
     }
@@ -950,12 +1005,28 @@ mod tests {
 
     #[test]
     fn device_report_has_version_and_adapter() {
-        let url =
-            device_report_url(&DeviceReport { version: "3.1.5".into(), adapter: Some(adapter_field(&adapter_info())) });
+        let worked = |codec: &str, le_audio, minutes| ipc::WorksCodec { codec: codec.into(), le_audio, minutes };
+        let url = device_report_url(&DeviceReport {
+            version: "3.1.5".into(),
+            adapter: Some(adapter_field(&adapter_info())),
+            windows: Some("Windows 11 Pro 24H2 (build 26100.2605, x64)".into()),
+            worked: vec![worked("LDAC", false, 45), worked("AAC", false, 31)],
+        });
         assert_eq!(get(&url, "template").as_deref(), Some("device_report.yml"));
         assert_eq!(get(&url, "version").as_deref(), Some("3.1.5"));
         assert_eq!(get(&url, "adapter").as_deref(), Some("TP-Link UB500 Adapter (Realtek RTL8761BU, 2357:0604)"));
         assert_eq!(get(&url, "headphones"), None);
-        assert_eq!(get(&device_report_url(&DeviceReport::default()), "adapter"), None);
+        assert_eq!(
+            get(&url, "verification").as_deref(),
+            Some("Played without dropouts, as measured by KikuLink:\n- LDAC: 45 minutes\n- AAC: 31 minutes\n")
+        );
+        let bare = device_report_url(&DeviceReport::default());
+        assert_eq!((get(&bare, "adapter"), get(&bare, "verification")), (None, None));
+        assert_eq!((get(&bare, "windows"), get(&bare, "le_audio")), (None, None));
+        // LE Audio: only told when it played
+        assert_eq!(get(&url, "windows").as_deref(), Some("Windows 11 Pro 24H2 (build 26100.2605, x64)"));
+        assert_eq!(get(&url, "le_audio"), None);
+        let le = device_report_url(&DeviceReport { worked: vec![worked("LC3", true, 30)], ..Default::default() });
+        assert_eq!(get(&le, "le_audio").as_deref(), Some("Yes"));
     }
 }

@@ -212,6 +212,8 @@ See [Building from Source](docs/building.md) for ARM64 cross-compile notes, subm
 | [USB Driver Dev](docs/driver-method-dev.md) · [Audio Driver Dev](docs/virtual-audio-driver-dev.md) | Experimental `KikuLinkUsb` and `KikuLinkAudio` KMDF driver notes |
 | [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) | Release history, contribution workflow, and security policy |
 
+On Windows x64, developers can also [test the optional Blood PCM converter](crates/processing/pipeline/blood/README.md).
+
 ## License
 
 The KikuLink source code is dual-licensed under the **Apache License 2.0** ([LICENSE-APACHE](LICENSE-APACHE)) or the **MIT License** ([LICENSE-MIT](LICENSE-MIT)), at your option. See [LICENSE](LICENSE).

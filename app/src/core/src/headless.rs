@@ -23,9 +23,11 @@
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 
-use session_host::shell::{BalloonModel, ToCore, TrayItem, TrayModel, UiPage};
+use session_host::shell::{BalloonModel, ToCore, TrayModel, UiPage};
 
+use crate::running::Starting;
 use crate::state::{BalloonRequest, CoreState, TrayView};
+use crate::tray_menu::{TrayCore, first_view, tray_action, tray_model};
 
 /// The argument that runs the core headless
 pub const HEADLESS_ARG: &str = "--headless";
@@ -47,6 +49,7 @@ pub(crate) fn service_data_arg(args: &[String]) -> Option<Result<std::path::Path
 /// Service mode, before anything reads a path: the folder of
 /// `--service-data` created for the service's account alone
 /// (win_sys::acl), then made the data root. Some(exit code): it cannot run.
+/// The log is not there yet: [`log_moved_aside`] follows once it is.
 pub(crate) fn enter_service_mode(args: &[String]) -> Option<i32> {
     let dir = match service_data_arg(args)? {
         Ok(d) => d,
@@ -56,15 +59,86 @@ pub(crate) fn enter_service_mode(args: &[String]) -> Option<i32> {
             return Some(2);
         }
     };
-    if let Err(e) = win_sys::acl::create_service_dir(&dir) {
-        win_sys::console::attach_parent();
-        eprintln!("cannot prepare the service data folder: {e}");
-        return Some(1);
+    let as_system = win_sys::pipe::current_user_sid().is_ok_and(|s| s == win_sys::acl::SYSTEM_SID);
+    match win_sys::acl::create_service_dir(&dir) {
+        Ok(moved) => {
+            // Only what the service itself does goes into Windows' log
+            if as_system {
+                tell_moved_aside(&dir, &moved);
+            } else if moved.any() {
+                let _ = kikulink_core::service_data::note_set_aside(&dir, &moved.to);
+            }
+            *MOVED_ASIDE.lock().unwrap_or_else(|e| e.into_inner()) = Some(moved);
+        }
+        Err(e) => {
+            let what = data_folder_error(&dir, &e);
+            win_sys::console::attach_parent();
+            eprintln!("{what}");
+            // The service has no console, and no log without its folder
+            if as_system {
+                win_sys::environment::write_error_event("KikuLink", &what);
+            }
+            return Some(1);
+        }
     }
     kikulink_core::paths::set_service_data(dir);
+    // Also when the service mode is started by hand (else os::install did)
+    crate::os::use_signed_firmware();
     // The pairing keys are the service account's from here on
     win_sys::dpapi::use_service_scope();
     None
+}
+
+/// What the service's folder held and [`enter_service_mode`] did not trust
+static MOVED_ASIDE: std::sync::Mutex<Option<win_sys::acl::MovedAside>> = std::sync::Mutex::new(None);
+
+/// The service's data in `root` was moved aside: said in Windows'
+/// Application log, for administrators, and in the window (a note in `root`)
+pub(crate) fn tell_moved_aside(root: &std::path::Path, moved: &win_sys::acl::MovedAside) {
+    if !moved.any() {
+        return;
+    }
+    win_sys::environment::write_error_event("KikuLink", &moved_aside_text(moved));
+    if let Err(e) = kikulink_core::service_data::note_set_aside(root, &moved.to) {
+        tracing::warn!("service data: the window cannot say that data was moved aside ({})", e.kind());
+    }
+}
+
+fn moved_aside_text(moved: &win_sys::acl::MovedAside) -> String {
+    let to: Vec<String> = moved.to.iter().map(|p| p.display().to_string()).collect();
+    format!(
+        "Another account could change some of the KikuLink service's data, so KikuLink moved that data to {} and \
+         no longer uses it. If devices, keyboards or settings are missing, set them up again. Adapters keep their \
+         current driver. To return an adapter to Windows, open KikuLink and choose Restore original driver on the \
+         Adapters page.",
+        to.join(" and ")
+    )
+}
+
+/// Why the service cannot use its data folder, and what an administrator
+/// can do about it
+fn data_folder_error(dir: &std::path::Path, e: &std::io::Error) -> String {
+    let dir = dir.display();
+    if e.kind() == std::io::ErrorKind::InvalidInput {
+        return format!("KikuLink's data folder {dir} is a link. Delete the link, then start KikuLink again.");
+    }
+    format!(
+        "KikuLink cannot secure its data folder {dir} ({e}). Rename or delete the folder, then start KikuLink again."
+    )
+}
+
+fn log_moved_aside() {
+    let moved = MOVED_ASIDE.lock().unwrap_or_else(|e| e.into_inner()).take().unwrap_or_default();
+    if moved.folder {
+        tracing::warn!(
+            "service data: other accounts could change the folder, so it was moved aside and the service starts with a new one"
+        );
+    } else if moved.any() {
+        tracing::warn!(
+            "service data: other accounts could change {} files or folders, so these were moved aside",
+            moved.items
+        );
+    }
 }
 
 /// How long the move waits for the agent that just connected
@@ -151,99 +225,8 @@ pub(crate) fn request_stop() {
 /// Called once the headless core runs (the service then reports running)
 type Running = Box<dyn FnOnce() + Send>;
 
-/// The tray before the core's first view (the resident mode's)
-fn first_view() -> TrayView {
-    TrayView {
-        streaming: false,
-        tooltip: "KikuLink".into(),
-        profiles: Vec::new(),
-        labels: Vec::new(),
-        active_profile: None,
-        language: "en".into(),
-        noise_modes: Vec::new(),
-        noise: None,
-        battery: None,
-    }
-}
-
-fn tr(lang: &str, key: &str, default: &str) -> String {
-    kikulink_core::messages::translate(lang, key, default)
-}
-
-/// The tray's menu, as the resident mode builds it (resident.rs
-/// `build_menu`): open, the profiles by their device, disconnect, exit
-pub(crate) fn tray_model(view: &TrayView) -> TrayModel {
-    let lang = view.language.as_str();
-    let item = |id: &str, label: String, enabled: bool| TrayItem::Item { id: id.into(), label, enabled };
-    let mut items = vec![item("open", tr(lang, "tray.open", "Open KikuLink"), true), TrayItem::Separator];
-    for (i, (name, label)) in view.profiles.iter().zip(&view.labels).take(crate::resident::TRAY_PROFILES).enumerate() {
-        let checked = view.streaming && view.active_profile.as_deref() == Some(name.as_str());
-        items.push(TrayItem::Check { id: format!("profile:{i}"), label: label.clone(), enabled: true, checked });
-    }
-    if !view.profiles.is_empty() {
-        items.push(TrayItem::Separator);
-    }
-    if let Some(noise) = crate::resident::noise_menu(view) {
-        items.push(item("noise", noise.title, false));
-        for m in noise.modes {
-            items.push(TrayItem::Check { id: m.id, label: m.label, enabled: true, checked: m.checked });
-        }
-        items.push(TrayItem::Separator);
-    }
-    items.push(item("disconnect", tr(lang, "tray.disconnect", "Disconnect"), view.streaming));
-    items.push(TrayItem::Separator);
-    items.push(item("exit", tr(lang, "tray.exit", "Exit"), true));
-    TrayModel { tooltip: view.tooltip.clone(), items, battery: view.battery }
-}
-
 fn balloon_model(b: BalloonRequest) -> BalloonModel {
     BalloonModel { title: b.title, text: b.text, url: b.url, level: b.level }
-}
-
-/// What the tray's actions do in the core
-pub(crate) trait TrayCore {
-    fn start_profile(&self, name: &str);
-    fn stop(&self);
-    /// The streaming earbuds' listening mode (AirPods)
-    fn set_noise_control(&self, mode: ipc::NoiseMode);
-    fn quit(&self);
-    fn launch_ui(&self, page: UiPage);
-    /// A click on the icon opens the flyout, not the main window
-    fn click_opens_flyout(&self) -> bool;
-    /// The flyout opens above Quick Settings
-    fn flyout_with_quick_settings(&self) -> bool;
-    /// A new agent: the tray as it is now, the Run values looked at
-    fn agent_ready(&self);
-}
-
-/// An action of the agent's tray, as the resident mode's tray does it
-/// (`view`: the tray's last view, whose profiles the menu lists)
-pub(crate) fn tray_action(core: &dyn TrayCore, view: &TrayView, action: ToCore) {
-    match action {
-        ToCore::Ready => core.agent_ready(),
-        ToCore::Click => core.launch_ui(if core.click_opens_flyout() { UiPage::Flyout } else { UiPage::Main }),
-        ToCore::QuickSettingsOpened => {
-            if core.flyout_with_quick_settings() {
-                core.launch_ui(UiPage::QuickSettings);
-            }
-        }
-        ToCore::Menu { id } => match id.as_str() {
-            "open" => core.launch_ui(UiPage::Main),
-            "disconnect" => core.stop(),
-            "exit" => core.quit(),
-            other if other.starts_with("noise:") => match crate::resident::noise_mode_of(view, other) {
-                Some(mode) => core.set_noise_control(mode),
-                None => tracing::debug!("tray: listening mode of an older menu"),
-            },
-            other => match other.strip_prefix("profile:").and_then(|i| i.parse::<usize>().ok()) {
-                Some(i) => match view.profiles.get(i) {
-                    Some(name) => core.start_profile(name),
-                    None => tracing::debug!("tray: profile {i} of an older menu"),
-                },
-                None => tracing::debug!("tray: unknown menu item"),
-            },
-        },
-    }
 }
 
 /// The core's side of the agent's tray: the last view, sent again to each
@@ -330,44 +313,19 @@ struct Core {
     replaces_v1: bool,
 }
 
-impl Core {
-    fn with(&self, f: impl FnOnce(&Arc<CoreState>)) {
-        if let Some(s) = self.state.upgrade() {
-            f(&s);
-        }
-    }
-}
-
 impl TrayCore for Core {
-    fn start_profile(&self, name: &str) {
-        self.with(|s| {
-            if let Err(e) = s.start_profile(name) {
-                tracing::warn!("tray: the profile did not start: {}", e.code);
-            }
-        });
-    }
-
-    fn stop(&self) {
-        self.with(|s| s.stop());
-    }
-
-    fn set_noise_control(&self, mode: ipc::NoiseMode) {
-        self.with(|s| {
-            if !s.service.set_noise_control(mode) {
-                tracing::info!("tray: the earbuds take no {mode:?} now");
-            }
-        });
+    fn state(&self) -> Option<Arc<CoreState>> {
+        self.state.upgrade()
     }
 
     fn quit(&self) {
+        let Some(s) = self.state.upgrade() else { return };
         // Service mode: Windows starts and stops the service
         if kikulink_core::paths::service_mode() {
-            self.with(close_for_user);
+            close_for_user(&s);
         } else {
-            self.with(|s| {
-                s.auto_restore_on_exit();
-                s.quit();
-            });
+            s.auto_restore_on_exit();
+            s.quit();
         }
     }
 
@@ -377,14 +335,6 @@ impl TrayCore for Core {
         }
     }
 
-    fn click_opens_flyout(&self) -> bool {
-        self.state.upgrade().is_some_and(|s| s.tray_click_opens_flyout())
-    }
-
-    fn flyout_with_quick_settings(&self) -> bool {
-        self.state.upgrade().is_some_and(|s| s.flyout_with_quick_settings())
-    }
-
     fn agent_ready(&self) {
         tracing::info!("tray: a session agent shows it now");
         // A new agent (a new session): an Exit of the last one is over
@@ -392,7 +342,9 @@ impl TrayCore for Core {
             self.tray.resend();
         }
         // The agent's user's Run values: missing, v1's, or a copy gone
-        self.with(|s| s.refresh_autostart(self.replaces_v1));
+        if let Some(s) = self.state.upgrade() {
+            s.refresh_autostart(self.replaces_v1);
+        }
     }
 }
 
@@ -408,9 +360,11 @@ pub(crate) fn run_with(args: &[String], running: Option<Running>) -> i32 {
         tracing::error!("headless: {} is a test switch of debug builds", crate::agent::TEST_SHELL_ARG);
         return 2;
     }
-    if std::env::var_os(crate::agent::TEST_SESSIONS_VAR).is_some() && !crate::agent::TEST_SWITCHES {
-        tracing::error!("headless: {} is a test switch of debug builds", crate::agent::TEST_SESSIONS_VAR);
-        return 2;
+    for var in [crate::agent::TEST_SESSIONS_VAR, crate::agent::TEST_START_DELAY_VAR] {
+        if std::env::var_os(var).is_some() && !crate::agent::TEST_SWITCHES {
+            tracing::error!("headless: {var} is a test switch of debug builds");
+            return 2;
+        }
     }
     crate::resident::run_at_full_speed();
     let _instance = match win_sys::single_instance::SingleInstance::acquire(&ipc::core_mutex_name()) {
@@ -441,16 +395,57 @@ pub(crate) fn run_with(args: &[String], running: Option<Running>) -> i32 {
     }
     tracing::info!("headless: the tray is the session agent's");
 
+    // Before the adapters are read: a client finds the core at once
+    static IPC_FAILED: OnceLock<()> = OnceLock::new();
+    let (start, starting) = Starting::new();
+    crate::running::spawn_ipc(starting, move |state| async move {
+        if watches_v1 {
+            tokio::spawn(crate::resident::watch_v1(state.clone()));
+        }
+        if !holds_old_core_mutex {
+            tokio::spawn(crate::resident::hold_old_core_mutex());
+        }
+        let quit = state.clone();
+        // Service mode: one pipe for every user, and the request rules
+        // (crate::rules)
+        let served = if kikulink_core::paths::service_mode() {
+            crate::server::serve_service(state, ipc::service_pipe_name()).await
+        } else {
+            let (name, old_name) = match win_sys::pipe::current_user_sid() {
+                Ok(sid) => (ipc::pipe_name(&sid), ipc::old_pipe_name(&sid)),
+                Err(e) => {
+                    tracing::error!("cannot read the user SID: {e}");
+                    return;
+                }
+            };
+            crate::server::serve(state, name, old_name).await
+        };
+        if let Err(e) = served {
+            tracing::error!("IPC server: {e}");
+            let _ = IPC_FAILED.set(());
+            // As for Exit, once there is a core to end
+            if let Some(state) = quit.ready().await {
+                state.quit();
+            }
+        }
+    });
+
     let (tx, rx) = mpsc::channel();
     let config_dir = kikulink_core::paths::config_dir();
     if let Some(note) = kikulink_core::paths::take_folder_note() {
         tracing::info!("{note}");
     }
+    log_moved_aside();
     // Service mode: the user's data comes with the first agent (nobody may
     // be signed in yet); what the service writes until then is replaceable
     let service_mode = kikulink_core::paths::service_mode();
     if service_mode && let Err(e) = kikulink_core::service_data::note_pending(&config_dir) {
         tracing::warn!("migration: the folder's files were not recorded ({})", e.kind());
+    }
+    if crate::agent::TEST_SWITCHES
+        && let Some(ms) = std::env::var(crate::agent::TEST_START_DELAY_VAR).ok().and_then(|v| v.parse().ok())
+    {
+        std::thread::sleep(std::time::Duration::from_millis(ms));
     }
     let service = crate::running::service(config_dir, tx);
     // Keyboards and mice: through the input helper (as SYSTEM on every
@@ -502,39 +497,20 @@ pub(crate) fn run_with(args: &[String], running: Option<Running>) -> i32 {
             .expect("spawning the tray action thread");
     }
     crate::running::watch(&state, rx);
+    #[cfg(windows)]
+    if service_mode {
+        let weak = Arc::downgrade(&state);
+        crate::os::follow_up_firmware(move || {
+            if let Some(s) = weak.upgrade() {
+                s.refresh_adapters();
+            }
+        });
+    }
     // Service mode: when the user's agent connects (below)
     if !service_mode {
         state.resume_last_session();
     }
-    static IPC_FAILED: OnceLock<()> = OnceLock::new();
-    crate::running::spawn_ipc(state.clone(), move |state| async move {
-        if watches_v1 {
-            tokio::spawn(crate::resident::watch_v1(state.clone()));
-        }
-        if !holds_old_core_mutex {
-            tokio::spawn(crate::resident::hold_old_core_mutex());
-        }
-        let quit = state.clone();
-        // Service mode: one pipe for every user, and the request rules
-        // (crate::rules)
-        let served = if kikulink_core::paths::service_mode() {
-            crate::server::serve_service(state, ipc::service_pipe_name()).await
-        } else {
-            let (name, old_name) = match win_sys::pipe::current_user_sid() {
-                Ok(sid) => (ipc::pipe_name(&sid), ipc::old_pipe_name(&sid)),
-                Err(e) => {
-                    tracing::error!("cannot read the user SID: {e}");
-                    return;
-                }
-            };
-            crate::server::serve(state, name, old_name).await
-        };
-        if let Err(e) = served {
-            tracing::error!("IPC server: {e}");
-            let _ = IPC_FAILED.set(());
-            quit.quit();
-        }
-    });
+    start.done(&state);
     // Not in service mode: the window looks for updates of the app, and the
     // set-up tool updates the service. The check also saves the settings
     // (its date) from the copy in memory, which at this point may still be
@@ -617,117 +593,15 @@ pub(crate) fn run_with(args: &[String], running: Option<Running>) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::cell::RefCell;
-
-    fn view(streaming: bool) -> TrayView {
-        TrayView {
-            streaming,
-            tooltip: "KikuLink\nSony WH".into(),
-            profiles: vec!["p1".into(), "p2".into()],
-            labels: vec!["Sony WH".into(), "Buds".into()],
-            active_profile: Some("p2".into()),
-            language: "en".into(),
-            noise_modes: Vec::new(),
-            noise: None,
-            battery: None,
-        }
-    }
-
-    /// AirPods: their listening modes between the profiles and Disconnect,
-    /// under a heading, the one in force checked; a click asks for one
-    #[test]
-    fn noise_control_in_the_menu() {
-        use ipc::NoiseMode::*;
-        let v = TrayView {
-            noise_modes: vec![Off, NoiseCancellation, Transparency],
-            noise: Some(Transparency),
-            ..view(true)
-        };
-        let m = tray_model(&v);
-        assert_eq!(
-            m.item_ids().collect::<Vec<_>>(),
-            ["open", "profile:0", "profile:1", "noise", "noise:0", "noise:1", "noise:2", "disconnect", "exit"]
-        );
-        assert!(m.items.contains(&TrayItem::Item {
-            id: "noise".into(),
-            label: "Noise control".into(),
-            enabled: false
-        }));
-        let checked: Vec<&str> = m
-            .items
-            .iter()
-            .filter_map(|i| match i {
-                TrayItem::Check { id, checked: true, .. } => Some(id.as_str()),
-                _ => None,
-            })
-            .collect();
-        assert_eq!(checked, ["profile:1", "noise:2"]);
-        assert!(m.items.contains(&TrayItem::Check {
-            id: "noise:1".into(),
-            label: "Noise cancellation".into(),
-            enabled: true,
-            checked: false
-        }));
-        let fake = Fake::default();
-        for id in ["noise:1", "noise:9", "noise:x", "noise"] {
-            tray_action(&fake, &v, ToCore::Menu { id: id.into() });
-        }
-        assert_eq!(*fake.did.borrow(), ["noise NoiseCancellation"]);
-    }
-
-    #[test]
-    fn the_model_is_the_resident_menu() {
-        let m = tray_model(&view(true));
-        assert_eq!(m.tooltip, "KikuLink\nSony WH");
-        assert_eq!(m.item_ids().collect::<Vec<_>>(), ["open", "profile:0", "profile:1", "disconnect", "exit"]);
-        let checked: Vec<bool> = m
-            .items
-            .iter()
-            .filter_map(|i| if let TrayItem::Check { checked, .. } = i { Some(*checked) } else { None })
-            .collect();
-        assert_eq!(checked, [false, true]);
-        assert!(m.items.contains(&TrayItem::Item {
-            id: "disconnect".into(),
-            label: "Disconnect".into(),
-            enabled: true
-        }));
-        // Not streaming: nothing checked, nothing to disconnect
-        let idle = tray_model(&view(false));
-        assert!(idle.items.iter().all(|i| !matches!(i, TrayItem::Check { checked: true, .. })));
-        assert!(idle.items.contains(&TrayItem::Item {
-            id: "disconnect".into(),
-            label: "Disconnect".into(),
-            enabled: false
-        }));
-        // No profiles: one separator fewer
-        let first = tray_model(&first_view());
-        assert_eq!(first.item_ids().collect::<Vec<_>>(), ["open", "disconnect", "exit"]);
-        assert_eq!(first.items.len(), 5);
-        // At most TRAY_PROFILES profiles
-        let many = TrayView {
-            profiles: (0..15).map(|i| format!("p{i}")).collect(),
-            labels: (0..15).map(|i| format!("d{i}")).collect(),
-            ..view(false)
-        };
-        assert_eq!(tray_model(&many).item_ids().filter(|i| i.starts_with("profile:")).count(), 10);
-    }
-
-    /// The streaming device's battery goes to the agent, which draws it as
-    /// the icon (#807)
-    #[test]
-    fn the_battery_level_goes_to_the_agent() {
-        assert_eq!(tray_model(&view(true)).battery, None);
-        let v = TrayView { battery: Some(55), ..view(true) };
-        assert_eq!(tray_model(&v).battery, Some(55));
-        assert_eq!(shown_model(&v, true).battery, None);
-    }
 
     /// After the user's Exit in service mode the agent gets a tray without
     /// items: no icon
     #[test]
     fn a_closed_tray_has_no_items() {
-        assert!(shown_model(&view(true), true).items.is_empty());
-        assert_eq!(shown_model(&view(true), false), tray_model(&view(true)));
+        let view = TrayView { battery: Some(55), ..first_view() };
+        let closed = shown_model(&view, true);
+        assert!(closed.items.is_empty() && closed.battery.is_none());
+        assert_eq!(shown_model(&view, false), tray_model(&view));
         let t = Tray::new();
         assert!(!t.closed());
         assert!(t.set_closed(true) && t.closed());
@@ -735,67 +609,18 @@ mod tests {
         assert!(t.set_closed(false) && !t.closed());
     }
 
-    #[derive(Default)]
-    struct Fake {
-        flyout: bool,
-        quick_settings: bool,
-        did: RefCell<Vec<String>>,
-    }
-
-    impl TrayCore for Fake {
-        fn start_profile(&self, name: &str) {
-            self.did.borrow_mut().push(format!("start {name}"));
-        }
-        fn stop(&self) {
-            self.did.borrow_mut().push("stop".into());
-        }
-        fn set_noise_control(&self, mode: ipc::NoiseMode) {
-            self.did.borrow_mut().push(format!("noise {mode:?}"));
-        }
-        fn quit(&self) {
-            self.did.borrow_mut().push("quit".into());
-        }
-        fn launch_ui(&self, page: UiPage) {
-            self.did.borrow_mut().push(format!("ui {page:?}"));
-        }
-        fn click_opens_flyout(&self) -> bool {
-            self.flyout
-        }
-        fn flyout_with_quick_settings(&self) -> bool {
-            self.quick_settings
-        }
-        fn agent_ready(&self) {
-            self.did.borrow_mut().push("ready".into());
-        }
-    }
-
+    /// Windows' log and the window both name the folder
     #[test]
-    fn actions_do_what_the_resident_tray_does() {
-        let v = view(true);
-        let menu = |id: &str| ToCore::Menu { id: id.into() };
-        let fake = Fake::default();
-        for a in [
-            ToCore::Ready,
-            menu("open"),
-            menu("profile:1"),
-            menu("profile:7"),
-            menu("profile:x"),
-            menu("nonsense"),
-            menu("disconnect"),
-            ToCore::Click,
-            ToCore::QuickSettingsOpened,
-            menu("exit"),
-        ] {
-            tray_action(&fake, &v, a);
+    fn data_moved_aside_is_told_with_its_place() {
+        let base = std::env::temp_dir().join(format!("bc-aside-{}", std::process::id()));
+        let (root, to) = (base.join("data"), base.join("data.untrusted-1"));
+        for d in [&root, &to] {
+            std::fs::create_dir_all(d).unwrap();
         }
-        assert_eq!(*fake.did.borrow(), ["ready", "ui Main", "start p2", "stop", "ui Main", "quit"]);
-        // Settings: the click opens the flyout, or the flyout opens with
-        // Quick Settings (then the click opens the window)
-        let flyout = Fake { flyout: true, ..Fake::default() };
-        tray_action(&flyout, &v, ToCore::Click);
-        let qs = Fake { quick_settings: true, ..Fake::default() };
-        tray_action(&qs, &v, ToCore::QuickSettingsOpened);
-        assert_eq!(*flyout.did.borrow(), ["ui Flyout"]);
-        assert_eq!(*qs.did.borrow(), ["ui QuickSettings"]);
+        let moved = win_sys::acl::MovedAside { folder: true, items: 0, to: vec![to.clone()] };
+        assert!(moved_aside_text(&moved).contains(&*to.to_string_lossy()));
+        kikulink_core::service_data::note_set_aside(&root, &moved.to).unwrap();
+        assert_eq!(kikulink_core::service_data::set_aside(&root), [to.display().to_string()]);
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

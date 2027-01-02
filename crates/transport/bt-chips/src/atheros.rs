@@ -647,7 +647,7 @@ pub fn from_windows_driver(name: &str) -> Option<Vec<u8>> {
     let package = |n: &str| n.starts_with("btfilter.inf") || n.starts_with("qca_btusb.inf");
     crate::driver_files::find(&windows, crate::driver_files::Names::Exact(&names), &package, &[]).iter().find_map(
         |path| {
-            let data = std::fs::read(path).ok().filter(|d| !d.is_empty())?;
+            let data = crate::driver_files::read(path).filter(|d| !d.is_empty())?;
             tracing::info!(target: LOG_TARGET,
                 "atheros: {name} from Qualcomm Atheros' driver ({}), {} bytes",
                 crate::driver_files::file_name(path),
@@ -660,7 +660,7 @@ pub fn from_windows_driver(name: &str) -> Option<Vec<u8>> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::collections::HashMap;
 
     use super::*;
@@ -681,14 +681,14 @@ mod tests {
     }
 
     /// A patch for `rom` with this RAM version and `size` bytes of code
-    fn patch(rom: u32, ram: u32, size: usize) -> Vec<u8> {
+    pub(crate) fn patch(rom: u32, ram: u32, size: usize) -> Vec<u8> {
         let mut body: Vec<u8> = (0..size).map(|n| (n * 3) as u8).collect();
         body.extend_from_slice(&rom.to_le_bytes());
         body.extend_from_slice(&ram.to_le_bytes());
         file(KIND_PATCH, &body)
     }
 
-    fn syscfg(size: usize) -> Vec<u8> {
+    pub(crate) fn syscfg(size: usize) -> Vec<u8> {
         file(KIND_SYSCFG, &(0..size).map(|n| (n * 7) as u8).collect::<Vec<u8>>())
     }
 
@@ -804,6 +804,12 @@ mod tests {
                 other => panic!("unexpected control transfer {other:?}"),
             }
         }
+    }
+
+    /// A chip that takes the files, and the loader with them (crate::fuzz)
+    pub(crate) fn working() -> (Box<dyn SimController>, Box<dyn crate::bringup::ChipLoader>) {
+        let files = ar3012_files();
+        (Box::new(Chip::new(AR3012)), Box::new(Loader::new(Box::new(move |name| files.get(name).cloned()))))
     }
 
     fn run(chip: &mut Chip, files: HashMap<String, Vec<u8>>) -> sim::SimRun {

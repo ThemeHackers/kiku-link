@@ -4,7 +4,7 @@
 
 use bt_stack::{BdAddr, HidEvent, Stack};
 use hid_input::Decoder;
-use hid_types::VirtualKeyboard;
+use hid_types::{ToDevice, VirtualKeyboard};
 
 use super::State;
 use super::engine::{DeviceDecoder, Engine};
@@ -54,6 +54,11 @@ impl State {
     pub fn on_classic(&mut self, addr: Addr, event: &HidEvent) {
         match event {
             HidEvent::Report(report) => self.on_report(addr, report),
+            HidEvent::Feature { id, data } => {
+                if let Some(b) = &self.engine.bridge {
+                    b.feature(addr, 0, *id, data.as_deref());
+                }
+            }
             HidEvent::Asked { accepted } => {
                 tracing::info!(
                     "hid: a device opens its channels, {}",
@@ -145,7 +150,9 @@ impl State {
             self.engine.note_delivery(addr);
             return;
         }
-        self.engine.input(addr, link.decoder.decoder.as_mut(), |d| d.decode(report));
+        if !self.engine.bridged(addr, 0, link.decoder.decoder.as_mut(), report) {
+            self.engine.input(addr, link.decoder.decoder.as_mut(), |d| d.decode(report));
+        }
     }
 
     pub fn remove_usb(&mut self) {
@@ -163,6 +170,21 @@ impl State {
                 stack.hid_send_output(BdAddr(usb.addr), report);
             }
         }
+    }
+
+    /// A report Windows sent a device the bridge shows it; false: it is not a
+    /// classic one that is connected
+    pub fn to_classic(&self, stack: &Stack, addr: Addr, report: &ToDevice) -> bool {
+        if !self.links.iter().any(|l| l.addr == addr && l.opened) {
+            return false;
+        }
+        let whole = |id: u8, data: &[u8]| if id == 0 { data.to_vec() } else { [&[id], data].concat() };
+        match report {
+            ToDevice::Output { id, data } => stack.hid_send_output(BdAddr(addr), whole(*id, data)),
+            ToDevice::SetFeature { id, data } => stack.hid_set_feature(BdAddr(addr), whole(*id, data)),
+            ToDevice::GetFeature { id } => stack.hid_get_feature(BdAddr(addr), *id),
+        }
+        true
     }
 
     /// Sends the keyboard lights to every connected keyboard that was not

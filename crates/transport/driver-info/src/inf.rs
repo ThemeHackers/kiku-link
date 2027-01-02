@@ -19,6 +19,26 @@
 //!   services; `Needs` pulls in sections of this INF
 
 use std::collections::HashMap;
+use std::io::{self, Read as _};
+use std::path::Path;
+
+/// The largest INF read: Windows' own and the vendors' are 5 MB at most. The
+/// Users group can add files to most packages of the driver store.
+pub const MAX_FILE: u64 = 16 << 20;
+
+/// The content of the INF at `path`; one larger than [`MAX_FILE`] is an error
+pub fn read(path: &Path) -> io::Result<Vec<u8>> {
+    let file = std::fs::File::open(path)?;
+    let mut data = Vec::new();
+    // It may grow while it is read
+    if file.metadata()?.len() <= MAX_FILE {
+        file.take(MAX_FILE + 1).read_to_end(&mut data)?;
+        if data.len() as u64 <= MAX_FILE {
+            return Ok(data);
+        }
+    }
+    Err(io::ErrorKind::FileTooLarge.into())
+}
 
 /// An INF's text: UTF-16 with its byte order mark, else UTF-8 or ANSI
 pub fn text(data: &[u8]) -> String {

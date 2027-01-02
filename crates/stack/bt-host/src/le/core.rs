@@ -21,8 +21,10 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 
 use bt_api::tuning::le_side_names;
+use bt_api::{LeSinkFeed, LeSinkShared};
+use bt_store::saver::Saver;
 use btstack_sys::consts::*;
-use btstack_sys::{AttWriteRequest, CigParams, ConnectionType, Remote, Stack, events};
+use btstack_sys::{AttWriteRequest, CigParams, ConnectionType, Remote, Stack, events, set_ctkd_from_le};
 use le_audio::defs::{
     AD_APPEARANCE, AD_NAME_COMPLETE, AD_NAME_SHORT, AD_RSI, AD_SERVICE_DATA_UUID16, AD_UUID16_COMPLETE,
     AD_UUID16_INCOMPLETE, UUID_SERVICE_ASCS, UUID_SERVICE_CAS, UUID_SERVICE_GMAS, UUID_SERVICE_PACS, UUID_SERVICE_TMAS,
@@ -202,6 +204,9 @@ pub struct LeDevice {
     /// Connected bare (`BtHost::le_connect_bare`): the modules leave it
     /// alone, no PACS / ASCS are read
     pub bare: bool,
+    /// Connected to the LE Audio sink tool (peripheral role): the modules
+    /// leave it alone, no PACS / ASCS are read
+    pub sink: bool,
 
     // ---- link ----
     /// ACL handle, CON_HANDLE_INVALID when down
@@ -259,6 +264,7 @@ impl LeDevice {
             name: String::new(),
             hid: false,
             bare: false,
+            sink: false,
             acl: CON_HANDLE_INVALID,
             encrypted: false,
             pairing: false,
@@ -361,6 +367,9 @@ pub(crate) struct LeShared {
     /// The last stream start failed with the sinks apart from the
     /// microphone (LeStreamRequest::duplex_sinks)
     pub duplex_failed: AtomicBool,
+    /// The last stream start failed with the vendor Game Mode duplex
+    /// (StreamPlan::is_vendor_duplex)
+    pub vendor_duplex_failed: AtomicBool,
     /// The last stream start failed with a device's channels over two CIS
     /// while one CIS would do (LeStreamRequest::one_cis_per_device)
     pub split_failed: AtomicBool,
@@ -413,6 +422,9 @@ pub(crate) struct ConnectResult {
     pub error: String,
     /// The HCI status or reason that ended the attempt (0: none)
     pub reason: u8,
+    /// Where the setup failed ([`LeCtx::connect_stage`]), taken while the
+    /// link was still up
+    pub stage: Option<String>,
 }
 
 pub use bt_api::central::LeLinkParams;
@@ -450,6 +462,8 @@ struct ConnectAttempt {
     error: String,
     /// The HCI status or reason that ended the attempt (0: none)
     reason: u8,
+    /// See [`ConnectResult::stage`]
+    stage: Option<String>,
     /// No pairing or encryption: GATT discovery as soon as the link is up
     /// (the probe, for a receiver that pairs with its phone only)
     open: bool,
@@ -550,6 +564,8 @@ pub struct LeCore {
     /// `<bond_dir>\le_gatt_cache.txt` (crate::le::gatt_cache); None: no
     /// bond folder, every connection discovers
     gatt_cache_file: Option<PathBuf>,
+    /// Writes the files; None: the BTstack thread does
+    pub(crate) saver: Option<Arc<Saver>>,
     /// The shared bonds file and the LE keys taken from Windows, for
     /// [`LeCore::use_adapter_bonds`]; None: no bonds file configured
     bonds_paths: Option<(PathBuf, Option<PathBuf>)>,
@@ -563,6 +579,19 @@ pub struct LeCore {
     pub(crate) rx_producer: Option<rtrb::Producer<RxSdu>>,
     pub(crate) rx_stats: Arc<LeRxStats>,
     pub(crate) rx: Option<IsoRx>,
+    /// The LE Audio unicast sink tool while it is on: its decoder's queue,
+    /// shared state and CIS handles
+    pub(crate) sink: Option<SinkLink>,
+}
+
+/// The LE Audio unicast sink tool's stack side
+pub(crate) struct SinkLink {
+    /// To the decoder and the code above
+    pub(crate) feed: LeSinkFeed,
+    /// CIS handle -> stream index (ASE id - 1), None: being disconnected
+    pub(crate) cis: Vec<(u16, Option<u8>)>,
+    /// The ACL handle of the source connected now
+    pub(crate) acl: Option<u16>,
 }
 
 /// The LE core for one hook or callback (BTstack thread)
@@ -708,8 +737,8 @@ impl<'a> LeCtx<'a> {
     /// [`LeCtx::each_module`] for a device's hooks: a keyboard or mouse goes
     /// to the HID module(s) only, every other device to the others
     pub(crate) fn each_module_for(&mut self, dev: LeDeviceId, mut f: impl FnMut(&mut dyn LeModule, &mut LeCtx<'_>)) {
-        let Some((hid, bare)) = self.device(dev).map(|d| (d.hid, d.bare)) else { return };
-        if bare {
+        let Some((hid, bare, sink)) = self.device(dev).map(|d| (d.hid, d.bare, d.sink)) else { return };
+        if bare || sink {
             return;
         }
         self.each_module(|m, ctx| {
@@ -951,6 +980,7 @@ impl<'a> LeCtx<'a> {
             o.hid |= from.hid;
             // As this link was asked for, not as the device's last one was
             o.bare = from.bare;
+            o.sink = from.sink;
             o.acl = from.acl;
             o.encrypted = from.encrypted;
             o.pairing = from.pairing;
@@ -972,12 +1002,16 @@ impl<'a> LeCtx<'a> {
             d.secured = false;
             d.gatt_ready = false;
             d.ready = false;
+            d.sink = false;
         }
         if let Some(c) = self.core.connect.as_mut()
             && c.device == dev
         {
             c.device = other;
             c.result.lock().unwrap_or_else(|e| e.into_inner()).id = Some(other.0);
+        }
+        if from.sink {
+            self.each_module(|m, ctx| m.on_sink_device_changed(ctx, dev, other));
         }
         self.each_module_for(other, |m, ctx| m.on_connected(ctx, other));
     }
@@ -1066,6 +1100,7 @@ impl<'a> LeCtx<'a> {
                 } else if events::cig_created(p).is_some() {
                     self.with_unicast(|u, env| u.on_cig_created(env, p));
                 } else if events::cis_created(p).is_some() {
+                    self.each_module(|m, ctx| m.on_cis_created(ctx, p));
                     self.with_unicast(|u, env| u.on_cis_created(env, p));
                 } else if let Some(b) = events::bonding_deleted(p) {
                     tracing::debug!("LE Audio: bonding deleted (le_device_db index {})", b.index);
@@ -1076,6 +1111,11 @@ impl<'a> LeCtx<'a> {
                         self.forget_identity(&e.addr);
                         super::modules::csip::forget_stored(self, e.addr);
                     }
+                }
+            }
+            HCI_EVENT_LE_META => {
+                if events::le_cis_request(p).is_some() {
+                    self.each_module(|m, ctx| m.on_cis_request(ctx, p));
                 }
             }
             HCI_EVENT_ENCRYPTION_CHANGE | HCI_EVENT_ENCRYPTION_CHANGE_V2 => {
@@ -1327,6 +1367,7 @@ impl<'a> LeCtx<'a> {
                     done,
                     error: String::new(),
                     reason: 0,
+                    stage: None,
                     open,
                     bare: if needs_profiles { false } else { was_bare },
                     link,
@@ -1384,6 +1425,7 @@ impl<'a> LeCtx<'a> {
             done,
             error: String::new(),
             reason: 0,
+            stage: None,
             open,
             bare,
             link,
@@ -1573,6 +1615,12 @@ impl<'a> LeCtx<'a> {
             self.refresh_background();
             return;
         }
+        // A central connected to the LE Audio sink tool
+        if role == 1 && status == ERROR_CODE_SUCCESS && self.core.sink.is_some() {
+            self.sink_connected(handle, addr);
+            self.refresh_background();
+            return;
+        }
         let stray = match attempt {
             None => true,
             Some((dev, target)) => {
@@ -1617,6 +1665,42 @@ impl<'a> LeCtx<'a> {
         self.link_up(dev, handle, addr);
     }
 
+    /// A central connected to the LE Audio sink tool: a device entry of its
+    /// own (SM needs it for pairing), security, no GATT client discovery
+    fn sink_connected(&mut self, handle: u16, addr: LeAddr) {
+        if let Some(old) = self.core.sink.as_ref().and_then(|l| l.acl)
+            && old != handle
+        {
+            self.stack.disconnect(old);
+        }
+        let Some(dev) = self.device_for_addr(addr, true) else { return };
+        let Some(d) = self.device_mut(dev) else { return };
+        d.sink = true;
+        d.bare = false;
+        d.hid = false;
+        d.acl = handle;
+        d.remote_company = None;
+        d.peer_addr = addr;
+        d.services_kept = false;
+        d.encrypted = false;
+        d.pairing = false;
+        d.secured = false;
+        d.gatt_ready = false;
+        d.ready = false;
+        d.services.clear();
+        tracing::info!("LE Audio sink: {addr} connected (handle 0x{handle:04x})");
+        self.core.gatt.attach(handle);
+        self.stack.gatt_listen(handle);
+        if let Some(link) = self.core.sink.as_mut() {
+            link.acl = Some(handle);
+            link.feed.connected(addr.addr);
+        }
+        self.each_module(|m, ctx| m.on_sink_connected(ctx, dev));
+        // The central initiates pairing / encryption: phones bond with an
+        // LE Audio sink themselves, and asking again on a bonded reconnect
+        // would start a second pairing
+    }
+
     /// The link of a device is up: secure it (pairing, or encryption with
     /// the stored keys), then GATT
     fn link_up(&mut self, dev: LeDeviceId, handle: u16, addr: LeAddr) {
@@ -1625,6 +1709,7 @@ impl<'a> LeCtx<'a> {
         let stored_keys = self.has_bond(&addr);
         let Some(d) = self.device_mut(dev) else { return };
         d.bare = bare;
+        d.sink = false;
         d.acl = handle;
         d.remote_company = None;
         d.peer_addr = addr;
@@ -1936,6 +2021,7 @@ impl<'a> LeCtx<'a> {
         if self.device(dev).is_some_and(|d| d.services_kept && !d.ready) {
             self.forget_kept_services(dev, "the setup with them failed");
         }
+        let stage = self.connect_stage(Some(dev.0));
         if let Some(d) = self.device(dev) {
             tracing::warn!("LE Audio: {}: {why}", d.shown());
             if d.connected() {
@@ -1944,6 +2030,7 @@ impl<'a> LeCtx<'a> {
         }
         if let Some(c) = self.core.connect.as_mut() {
             c.error = why;
+            c.stage = Some(stage);
         }
         self.finish_connect(dev, false);
     }
@@ -1994,6 +2081,7 @@ impl<'a> LeCtx<'a> {
             if !ok {
                 r.error = c.error;
                 r.reason = c.reason;
+                r.stage = c.stage;
             }
         }
         (c.done)(ok);
@@ -2026,6 +2114,11 @@ impl<'a> LeCtx<'a> {
             return;
         }
         d.secured = true;
+        if d.sink {
+            // The sink tool's source: the PC is the GATT server, nothing
+            // to discover
+            return;
+        }
         let con = d.acl;
         tracing::debug!("LE Audio: device {} secured, GATT discovery on 0x{con:04X}", id.0);
         let hid = d.hid;
@@ -2108,7 +2201,7 @@ impl<'a> LeCtx<'a> {
         let (Some(file), Some((addr, _))) = (self.core.gatt_cache_file.clone(), d_identity(self, id)) else {
             return;
         };
-        if super::gatt_cache::remove(&file, &addr) {
+        if super::gatt_cache::remove(&file, &addr, self.core.saver.as_ref()) {
             tracing::info!("LE Audio: {addr}: kept services dropped ({why})");
         }
     }
@@ -2185,19 +2278,22 @@ impl<'a> LeCtx<'a> {
             } else {
                 "discovered on every connection"
             };
-            if !super::gatt_cache::store(&file, db.clone()) && !services.iter().any(|s| s.primary) {
+            if !super::gatt_cache::store(&file, db.clone(), self.core.saver.as_ref())
+                && !services.iter().any(|s| s.primary)
+            {
                 tracing::info!("LE Audio: device {}: discovery found no service, the kept ones stay", id.0);
             }
             match super::gatt_cache::hash_handle(&services) {
                 Some(handle) => self.core.gatt.read(
                     con,
                     handle,
-                    Box::new(move |_, status, value| {
+                    Box::new(move |ctx, status, value| {
                         let hash = <[u8; 16]>::try_from(value).ok().filter(|_| status == 0);
                         match hash {
                             Some(_) => {
                                 tracing::info!("LE Audio: {}: services kept with their Database Hash", db.address);
-                                super::gatt_cache::store(&file, super::gatt_cache::CachedDb { hash, ..db });
+                                let db = super::gatt_cache::CachedDb { hash, ..db };
+                                super::gatt_cache::store(&file, db, ctx.core.saver.as_ref());
                             }
                             None => tracing::info!(
                                 "LE Audio: {}: no usable Database Hash (0x{status:02x}, {} bytes): {kept_without}",
@@ -2262,6 +2358,12 @@ impl<'a> LeCtx<'a> {
     }
 
     fn on_disconnected(&mut self, handle: u16, reason: u8) {
+        // A CIS of the sink tool (not an ACL link)
+        if self.core.sink_has_cis(handle) {
+            self.core.sink_detach_cis(handle);
+            self.each_module(|m, ctx| m.on_cis_down(ctx, handle));
+            return;
+        }
         if let Some(id) = self.device_by_handle(handle).map(|d| d.id) {
             let refused = self.device(id).map_or(0, |d| d.pair_refused);
             self.core.gatt.detach(handle);
@@ -2282,6 +2384,16 @@ impl<'a> LeCtx<'a> {
                 }
             }
             self.each_module_for(id, |m, ctx| m.on_disconnected(ctx, id, reason));
+            if self.device(id).is_some_and(|d| d.sink) {
+                self.each_module(|m, ctx| m.on_sink_disconnected(ctx, id));
+                if let Some(link) = self.core.sink.as_mut().filter(|l| l.acl == Some(handle)) {
+                    link.acl = None;
+                    link.feed.disconnected();
+                }
+                if let Some(d) = self.device_mut(id) {
+                    d.sink = false;
+                }
+            }
             if self.retry_connect(id, reason) {
                 // Connected again: the attempt goes on
             } else if let Some(c) = self.core.connect.as_mut()
@@ -2622,6 +2734,21 @@ impl<'a> LeCtx<'a> {
         }
         *self.core.shared.supported_presets.lock().unwrap_or_else(|e| e.into_inner()) =
             le_audio::plan::supported_presets(&devs, &presets);
+        // Manual LC3 presets of the codec tester's "build any variant" panel:
+        // the full QoS by hand, under reserved names a custom force references.
+        // Added after the supported list, which is kept with the device and
+        // offered in its LC3 choices.
+        for c in bt_api::tuning::custom_presets() {
+            presets.add(le_audio::presets::custom(
+                &c.name,
+                c.rate_hz,
+                c.frame_us,
+                c.octets,
+                c.rtn,
+                c.max_transport_latency_ms,
+                c.presentation_delay_us,
+            ));
+        }
         let plan = plan_stream(&devs, request, &presets, IsoLimits { packet_length, packet_count });
         tracing::debug!(
             "LE Audio: plan for devices {:?} ({request:?}, ISO {packet_count} x {packet_length}): {plan:?}",
@@ -2751,12 +2878,12 @@ impl<'a> LeCtx<'a> {
 
     fn att_write(&mut self, w: &AttWriteRequest<'_>) -> u8 {
         tracing::debug!(
-            "LE Audio: ATT write 0x{:04X} on 0x{:04X} (mode {}, offset {}): {:02X?}",
+            "LE Audio: ATT write 0x{:04X} on 0x{:04X} (mode {}, offset {}), {} octet(s)",
             w.handle,
             w.con,
             w.mode,
             w.offset,
-            w.value
+            w.value.len()
         );
         match self.core.server.write(w.con, w.handle, w.mode, w.offset, w.value) {
             WriteAction::Done(status) => status,
@@ -3214,13 +3341,79 @@ impl LeCore {
             timers_changed: false,
             gatt_retry: None,
             gatt_cache_file: None,
+            saver: None,
             bonds_paths: None,
             sink_pacs_by_char: BTreeMap::new(),
             source_pacs_by_char: BTreeMap::new(),
             rx_producer: None,
             rx_stats: Arc::default(),
             rx: None,
+            sink: None,
         }
+    }
+
+    /// `cis` is a CIS of the sink tool, also one being disconnected
+    pub(crate) fn sink_has_cis(&self, cis: u16) -> bool {
+        self.sink.as_ref().is_some_and(|l| l.cis.iter().any(|&(h, _)| h == cis))
+    }
+
+    /// Maps a CIS to its stream index
+    pub(crate) fn sink_attach_cis(&mut self, cis: u16, stream: u8) {
+        if let Some(link) = self.sink.as_mut() {
+            link.cis.retain(|(h, _)| *h != cis);
+            link.cis.push((cis, Some(stream)));
+        }
+    }
+
+    /// A CIS of the sink tool is being disconnected: its SDUs are ignored
+    pub(crate) fn sink_close_cis(&mut self, cis: u16) {
+        if let Some(link) = self.sink.as_mut() {
+            link.cis.retain(|(h, _)| *h != cis);
+            link.cis.push((cis, None));
+        }
+    }
+
+    /// The LE Audio sink tool is on
+    pub(crate) fn sink_on(&self) -> bool {
+        self.sink.is_some()
+    }
+
+    /// Drops a CIS of the sink tool
+    pub(crate) fn sink_detach_cis(&mut self, cis: u16) {
+        if let Some(link) = self.sink.as_mut() {
+            link.cis.retain(|(h, _)| *h != cis);
+        }
+    }
+
+    /// Turns the LE Audio sink tool on: its shared state, the module's
+    /// advertising and GATT services
+    pub(crate) fn sink_enable(&mut self, stack: &Stack, setup: bt_api::LeSinkSetup) -> Option<Arc<LeSinkShared>> {
+        if !self.audio {
+            return None;
+        }
+        self.sink_disable(stack);
+        // No BR/EDR link key from LE pairings while the sink runs: a phone
+        // must not consolidate a classic bond and try Classic SDP/A2DP
+        set_ctkd_from_le(false);
+        // Page scan goes off too (HostApp::update_page_scan): a phone must not
+        // take the Classic A2DP path instead
+        // A LE Audio sink looks like an audio device over GAP too
+        self.server.set_appearance(le_audio::sink_server::SINK_APPEARANCE);
+        let feed = LeSinkFeed::new(setup);
+        let shared = feed.shared();
+        self.sink = Some(SinkLink { feed, cis: Vec::new(), acl: None });
+        self.run(stack, |ctx| ctx.each_module(|m, ctx| m.on_sink_enable(ctx)));
+        Some(shared)
+    }
+
+    /// Turns the LE Audio sink tool off: advertising stops, the source's
+    /// links close
+    pub(crate) fn sink_disable(&mut self, stack: &Stack) {
+        let Some(link) = self.sink.take() else { return };
+        set_ctkd_from_le(true);
+        self.server.set_appearance(0x0080);
+        link.feed.end();
+        self.run(stack, |ctx| ctx.each_module(|m, ctx| m.on_sink_disable(ctx)));
     }
 
     pub(crate) fn initialized(&self) -> bool {
@@ -3250,6 +3443,9 @@ impl LeCore {
         if self.initialized {
             return;
         }
+        // Classic-device CTKD from BR/EDR stays on; CTKD from LE is only
+        // stopped while the LE Audio sink runs (see sink_enable)
+        set_ctkd_from_le(true);
         if self.audio {
             tracing::info!("LE Audio: initializing (SM, GATT client / server, ISO)");
         } else {
@@ -3267,7 +3463,7 @@ impl LeCore {
             .as_ref()
             .and_then(|c| c.bonds_file.clone())
             .unwrap_or_else(|| std::env::temp_dir().join("le_audio_bonds.tlv"));
-        stack.le_init(Box::new(crate::le_bond_file::TlvFile::open(&path)));
+        stack.le_init(Box::new(crate::le_bond_file::TlvFile::open(&path).saved_by(self.saver.clone())));
         // The adapter's own bonds once HCI init has read its address
         // (use_adapter_bonds); the keys taken from Windows go there too
         if let Some(c) = self.config.as_ref() {
@@ -3277,8 +3473,12 @@ impl LeCore {
         // The modules (once per BtHost)
         if let Some(cfg) = self.config.take() {
             self.gatt_cache_file = cfg.bond_dir.as_ref().map(|d| d.join(super::gatt_cache::FILE_NAME));
+            if let Some(file) = &self.gatt_cache_file {
+                super::gatt_cache::prepare(file);
+            }
             let mut setup = LeModuleSetup {
                 bond_dir: cfg.bond_dir,
+                saver: self.saver.clone(),
                 media: cfg.media,
                 ccp_sim: cfg.ccp_sim,
                 ccp_console: cfg.ccp_console,
@@ -3348,9 +3548,10 @@ impl LeCore {
     /// client configurations against the database again
     pub(crate) fn use_adapter_bonds(&mut self, stack: &Stack, local: &[u8; 6]) {
         let Some((shared, imported)) = self.bonds_paths.clone() else { return };
-        stack.le_replace_store(Box::new(crate::le_bond_file::TlvFile::open_for_adapter(&shared, local)));
+        let own = crate::le_bond_file::TlvFile::open_for_adapter(&shared, local);
+        stack.le_replace_store(Box::new(own.saved_by(self.saver.clone())));
         if let Some(imported) = imported.as_deref() {
-            crate::le_import::apply(stack, imported);
+            crate::le_import::apply(stack, imported, self.saver.as_ref());
         }
         self.server.check_stored_client_configs(stack);
         self.run(stack, |ctx| ctx.each_module(|m, ctx| m.on_bonds_loaded(ctx)));
@@ -3390,6 +3591,9 @@ impl LeCore {
         }
         self.initialized = false;
         self.unicast = None;
+        if let Some(link) = self.sink.take() {
+            link.feed.end();
+        }
         self.gatt.detach_all();
         // Callbacks of operations cut short are dropped: no BTstack calls
         // any more
@@ -3473,6 +3677,7 @@ impl LeCore {
             if let Some(rx) = self.rx.as_mut() {
                 rx.on_packet(packet);
             }
+            self.on_sink_iso(packet);
             return;
         }
         if packet_type == HCI_EVENT_PACKET {
@@ -3484,6 +3689,15 @@ impl LeCore {
                 self.run(stack, |ctx| ctx.on_slow_broadcast(&why));
             }
         }
+    }
+
+    /// HCI ISO data of the LE Audio sink tool: (handle, sequence, status,
+    /// SDU) to its decoder
+    fn on_sink_iso(&mut self, packet: &[u8]) {
+        let Some(link) = self.sink.as_ref() else { return };
+        let Some(d) = super::iso_recv::parse_iso_data(packet) else { return };
+        let Some(stream) = link.cis.iter().find_map(|&(h, s)| if h == d.handle { s } else { None }) else { return };
+        link.feed.sdu(stream, d.sequence, d.status, d.sdu.to_vec());
     }
 
     /// A stopping broadcast's last round is out: the stop goes on

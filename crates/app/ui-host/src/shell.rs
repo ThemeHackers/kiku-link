@@ -120,6 +120,20 @@ fn save_folder_in(home: Option<PathBuf>) -> PathBuf {
     if documents.is_dir() { documents } else { home }
 }
 
+/// The file a Save dialog of the other systems answered with, with
+/// `extension` (without the dot) added to a name typed without one, as
+/// Windows' dialog does. The dialog asked before replacing the file of the
+/// name typed, not the one with the extension: if that one is there
+/// (`exists`), the name stays as typed, so that nothing is replaced unasked.
+#[cfg(any(not(windows), test))]
+pub fn with_extension(path: PathBuf, extension: &str, exists: impl Fn(&Path) -> bool) -> PathBuf {
+    if path.extension().is_some_and(|e| !e.is_empty()) {
+        return path;
+    }
+    let named = path.with_extension(extension);
+    if exists(&named) { path } else { named }
+}
+
 /// A text file's contents: UTF-16 with its byte order mark (as Notepad may
 /// save it), else UTF-8 (a BOM dropped, anything invalid replaced)
 fn decode_text(bytes: &[u8]) -> String {
@@ -162,15 +176,15 @@ pub fn licenses_dir() -> Option<PathBuf> {
     dir.is_dir().then_some(dir)
 }
 
-/// Windows' accent colour for each theme ("#rrggbb")
+/// The system's accent colour for each theme ("#rrggbb")
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Accent {
     pub light: String,
     pub dark: String,
 }
 
-/// Windows' accent colours (read again when the window gets the focus, so a
-/// change in Settings shows); None keeps the UI's default
+/// The system's accent colours (read again when the window gets the focus, so
+/// a change in its settings shows); None keeps the UI's default
 pub fn accent_colors() -> Option<Accent> {
     system::accent_colors()
 }
@@ -232,6 +246,20 @@ mod tests {
         assert_eq!(save_folder_in(None), PathBuf::from("/"));
         assert_eq!(save_folder_in(Some(PathBuf::from("relative"))), PathBuf::from("/"));
         let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn a_name_typed_without_an_extension_gets_one() {
+        let named = |typed: &str| with_extension(PathBuf::from(typed), "zip", |_| false);
+        assert_eq!(named("/d/backup"), PathBuf::from("/d/backup.zip"));
+        assert_eq!(named("/d.x/my backup."), PathBuf::from("/d.x/my backup.zip"));
+        // One of the user's own stays
+        for typed in ["/d/backup.zip", "/d/backup.ZIP", "/d/backup.old"] {
+            assert_eq!(named(typed), PathBuf::from(typed));
+        }
+        // The dialog did not ask about this file
+        let there = |p: &Path| p == Path::new("/d/backup.zip");
+        assert_eq!(with_extension("/d/backup".into(), "zip", there), PathBuf::from("/d/backup"));
     }
 
     #[test]

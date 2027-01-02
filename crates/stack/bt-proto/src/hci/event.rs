@@ -137,6 +137,13 @@ pub enum Event {
     IoCapabilityRequest {
         addr: BdAddr,
     },
+    /// What the device can show and type, and what it asks of the pairing
+    IoCapabilityResponse {
+        addr: BdAddr,
+        io_capability: u8,
+        oob_present: u8,
+        auth_requirements: u8,
+    },
     UserConfirmationRequest {
         addr: BdAddr,
     },
@@ -178,6 +185,17 @@ pub enum Event {
         lmp: u8,
         company: u16,
         subversion: u16,
+    },
+    /// The answer to QoS Setup, without the values
+    QosSetup {
+        status: u8,
+        handle: u16,
+    },
+    /// The answer to Change Connection Packet Type
+    PacketTypes {
+        status: u8,
+        handle: u16,
+        types: u16,
     },
     ModeChange {
         status: u8,
@@ -228,6 +246,7 @@ impl std::fmt::Debug for Event {
             Event::LinkKeyRequest { .. } => f.write_str("LinkKeyRequest"),
             Event::LinkKeyNotification { key_type, .. } => write!(f, "LinkKeyNotification(type {key_type})"),
             Event::IoCapabilityRequest { .. } => f.write_str("IoCapabilityRequest"),
+            Event::IoCapabilityResponse { .. } => f.write_str("IoCapabilityResponse"),
             Event::UserConfirmationRequest { .. } => f.write_str("UserConfirmationRequest"),
             Event::UserPasskeyRequest { .. } => f.write_str("UserPasskeyRequest"),
             Event::UserPasskeyNotification { .. } => f.write_str("UserPasskeyNotification"),
@@ -241,6 +260,12 @@ impl std::fmt::Debug for Event {
             }
             Event::RemoteVersion { status, handle, .. } => {
                 write!(f, "RemoteVersion(status 0x{status:02X}, handle 0x{handle:04X})")
+            }
+            Event::QosSetup { status, handle } => {
+                write!(f, "QosSetup(status 0x{status:02X}, handle 0x{handle:04X})")
+            }
+            Event::PacketTypes { status, handle, types } => {
+                write!(f, "PacketTypes(status 0x{status:02X}, handle 0x{handle:04X}, 0x{types:04X})")
             }
             Event::ModeChange { handle, mode, .. } => write!(f, "ModeChange(handle 0x{handle:04X}, mode {mode})"),
         }
@@ -309,6 +334,12 @@ impl Event {
             0x17 => Event::LinkKeyRequest { addr: p.addr()? },
             0x18 => Event::LinkKeyNotification { addr: p.addr()?, key: p.array()?, key_type: p.u8()? },
             0x31 => Event::IoCapabilityRequest { addr: p.addr()? },
+            0x32 => Event::IoCapabilityResponse {
+                addr: p.addr()?,
+                io_capability: p.u8()?,
+                oob_present: p.u8()?,
+                auth_requirements: p.u8()?,
+            },
             0x33 => Event::UserConfirmationRequest { addr: p.addr()? },
             0x34 => Event::UserPasskeyRequest { addr: p.addr()? },
             0x3B => Event::UserPasskeyNotification { addr: p.addr()?, passkey: p.u32_le()? },
@@ -332,9 +363,11 @@ impl Event {
                 company: p.u16_le()?,
                 subversion: p.u16_le()?,
             },
+            0x0D => Event::QosSetup { status: p.u8()?, handle: handle(&mut p)? },
             0x14 => {
                 Event::ModeChange { status: p.u8()?, handle: handle(&mut p)?, mode: p.u8()?, interval: p.u16_le()? }
             }
+            0x1D => Event::PacketTypes { status: p.u8()?, handle: handle(&mut p)?, types: p.u16_le()? },
             code => Event::Other { code },
         })
     }
@@ -481,6 +514,13 @@ mod tests {
             Event::parse(&[0x14, 6, 0, 1, 0, 2, 0x20, 3]).unwrap(),
             Event::ModeChange { status: 0, handle: 1, mode: 2, interval: 800 }
         );
+        assert_eq!(
+            Event::parse(&[0x1D, 5, 0, 1, 0, 0x18, 0xCC]).unwrap(),
+            Event::PacketTypes { status: 0, handle: 1, types: 0xCC18 }
+        );
+        let mut qos = vec![0x0D, 21, 0x11, 1, 0];
+        qos.resize(23, 0);
+        assert_eq!(Event::parse(&qos).unwrap(), Event::QosSetup { status: 0x11, handle: 1 });
     }
 
     #[test]

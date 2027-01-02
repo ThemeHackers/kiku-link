@@ -7,8 +7,8 @@
 use std::collections::BTreeMap;
 
 use ipc::{
-    ActiveAdapter, AdapterInfo, AdapterState, AdapterStatus, BindingMethod, DriverKind, LoaderStatus, Method, Msg,
-    RepairAction, ScriptCheck, Settings,
+    ActiveAdapter, AdapterInfo, AdapterState, AdapterStatus, AdapterWay, BindingMethod, DriverKind, LoaderStatus,
+    Method, Msg, RepairAction, ScriptCheck, Settings,
 };
 
 use crate::chips::{
@@ -24,10 +24,12 @@ pub fn chip_setting(s: &Settings) -> ChipSetting<'_> {
 }
 
 /// The adapters KikuLink can use first (WinUSB), the ones without a driver
-/// and then the ones it cannot use at all last
+/// and then the ones it cannot use at all last, after them what is no
+/// Bluetooth adapter
 pub fn usable_first(list: &[AdapterInfo]) -> Vec<AdapterInfo> {
     let rank = |a: &AdapterInfo| {
-        (if adapter_supported(a) { 0 } else { 3 })
+        (if a.not_bluetooth() { 6 } else { 0 })
+            + (if adapter_supported(a) { 0 } else { 3 })
             + match a.driver {
                 DriverKind::Winusb | DriverKind::OwnDriver => 0,
                 DriverKind::None => 2,
@@ -40,15 +42,11 @@ pub fn usable_first(list: &[AdapterInfo]) -> Vec<AdapterInfo> {
     sorted
 }
 
-fn hex4(n: u16) -> String {
-    format!("{n:04X}")
-}
-
 /// The adapter KikuLink has open (AdapterState::active, which the core
 /// takes from this list): the listed one with its VID:PID on WinUSB, and of
 /// two such the one at `instance` (AdapterState::active_instance)
 pub fn is_active_adapter(a: &AdapterInfo, active: Option<&ActiveAdapter>, instance: Option<&str>) -> bool {
-    active.is_some_and(|active| a.vid == active.vid && a.pid == active.pid && a.driver.usable())
+    active.is_some_and(|active| a.vid == active.vid && a.pid == active.pid && a.usable())
         && instance.is_none_or(|i| a.instance_id.eq_ignore_ascii_case(i))
 }
 
@@ -92,7 +90,7 @@ pub fn adapter_use_button(
     active: Option<&ActiveAdapter>,
     instance: Option<&str>,
 ) -> Option<UseButton> {
-    if !a.driver.usable() {
+    if !a.usable() {
         return None;
     }
     if is_chosen_adapter(a, chosen) {
@@ -106,13 +104,13 @@ pub fn adapter_use_button(
 
 /// A chosen adapter that is not on WinUSB (unplugged, or its driver changed)
 pub fn chosen_missing(list: &[AdapterInfo], chosen: &str) -> bool {
-    !chosen.trim().is_empty() && !list.iter().any(|a| a.driver.usable() && is_chosen_adapter(a, chosen))
+    !chosen.trim().is_empty() && !list.iter().any(|a| a.usable() && is_chosen_adapter(a, chosen))
 }
 
 /// The buttons choosing the adapter to use show: once two are on WinUSB or
 /// while one is chosen
 pub fn show_choice(list: &[AdapterInfo], chosen: &str) -> bool {
-    list.iter().filter(|a| a.driver.usable()).count() > 1 || !chosen.trim().is_empty()
+    list.iter().filter(|a| a.usable()).count() > 1 || !chosen.trim().is_empty()
 }
 
 /// `s` without the first " (0x0BDA:0xA729)" (any case)
@@ -155,7 +153,9 @@ pub fn adapter_name(a: &AdapterInfo) -> String {
     let name = a.windows_name.as_deref().map(str::trim).unwrap_or_default();
     if name.is_empty() {
         let chip = without_unsupported(&without_usb_ids(&a.display_name)).trim().to_owned();
-        if a.vendor.is_empty() || chip.to_lowercase().starts_with(&a.vendor.to_lowercase()) {
+        // One that is no USB device has a name, whoever made it
+        let unknown = a.vendor == "Unknown" && a.usb_id().is_none();
+        if a.vendor.is_empty() || unknown || chip.to_lowercase().starts_with(&a.vendor.to_lowercase()) {
             return chip;
         }
         return format!("{} {chip}", a.vendor);
@@ -192,6 +192,16 @@ pub fn adapter_title(a: &AdapterInfo, s: &Settings) -> String {
     adapter_title_in(a, &s.adapter_labels)
 }
 
+/// [`adapter_title_in`] with the address, or the USB ID while the address is
+/// not known: two adapters can share a name
+pub fn adapter_choice_label(a: &AdapterInfo, labels: &BTreeMap<String, String>) -> String {
+    let title = adapter_title_in(a, labels);
+    match a.address.clone().or_else(|| a.usb_id()) {
+        Some(at) => format!("{title} · {at}"),
+        None => title,
+    }
+}
+
 /// [`adapter_title`] from Settings.adapter_labels alone
 pub fn adapter_title_in(a: &AdapterInfo, labels: &BTreeMap<String, String>) -> String {
     label_in(a, labels).map(str::to_owned).unwrap_or_else(|| adapter_name(a))
@@ -210,13 +220,14 @@ pub fn set_adapter_label(s: &mut Settings, a: &AdapterInfo, label: &str) {
     }
 }
 
-/// "8C:88:4B:46:DD:AE | 0BDA:A729 | v5.1": what is known of it
+/// "8C:88:4B:46:DD:AE | 0BDA:A729 | v5.1": what is known of it, and nothing
+/// for an adapter that is no USB device until its address is
 pub fn adapter_ids(a: &AdapterInfo) -> String {
     let mut parts: Vec<String> = Vec::new();
     if let Some(address) = a.address.as_deref().filter(|s| !s.is_empty()) {
         parts.push(address.to_owned());
     }
-    parts.push(format!("{}:{}", hex4(a.vid), hex4(a.pid)));
+    parts.extend(a.usb_id());
     if let Some(v) = a.bt_version.as_deref().filter(|s| !s.is_empty()) {
         parts.push(format!("v{v}"));
     }
@@ -358,6 +369,12 @@ pub fn package_line(a: &AdapterInfo, name: &str) -> String {
     }
 }
 
+/// What restoring the original driver means for the device. KikuLink never
+/// streams through one that is no Bluetooth adapter, before or after.
+pub fn restore_explain(a: &AdapterInfo) -> &'static str {
+    if a.not_bluetooth() { "error.adapter_not_bluetooth" } else { "ui.adapter.restore_explain" }
+}
+
 /// Why "Restore original driver" will leave the adapter on WinUSB although
 /// nothing in the dialog removes the cause: a generated package another
 /// present adapter uses (the message to show), None otherwise
@@ -401,7 +418,9 @@ pub struct HealthLine {
 
 /// [`HealthLine`] of an adapter; None while nothing keeps it from working.
 /// Moving the driver assigns WinUSB, so it is offered only where an
-/// assignment is.
+/// assignment is. An adapter that does not answer gets the whole advice once
+/// its restart is no longer offered, as in its error
+/// ([`crate::view::stream::error_text`]).
 pub fn health_line(a: &AdapterInfo, developer: bool) -> Option<HealthLine> {
     let h = a.health.as_ref()?;
     let removable = packages_for(a, Some(RepairAction::RemovePackages)).len();
@@ -414,7 +433,12 @@ pub fn health_line(a: &AdapterInfo, developer: bool) -> Option<HealthLine> {
             RepairAction::RemovePackages => (f, remove_packages_label(removable)),
             _ => (f, t(repair_label_key(f))),
         });
-    Some(HealthLine { text: crate::i18n::tm(Some(&h.message)), fix })
+    let text = if h.issue == ipc::AdapterIssue::NotResponding && fix.is_some() {
+        t(crate::view::stream::NOT_RESPONDING)
+    } else {
+        crate::i18n::tm(Some(&h.message))
+    };
+    Some(HealthLine { text, fix })
 }
 
 /// The line under another vendor's firmware tag that says what to do. One
@@ -480,6 +504,63 @@ pub fn restart_tag(a: &AdapterInfo) -> bool {
 /// (issue #86) and the core has no device notification, so an adapter
 /// plugged in or out shows up by itself
 pub const ADAPTER_POLL_MS: u64 = 5000;
+
+/// The adapter that KikuLink has open, else the one it would open next: the
+/// chosen one, one it opens itself, then the first (adapter_way::pick in the
+/// core)
+pub fn current_adapter<'a>(state: &'a AdapterState, s: &Settings) -> Option<&'a AdapterInfo> {
+    let list = &state.adapters;
+    let active = |a: &&AdapterInfo| is_active_adapter(a, state.active.as_ref(), state.active_instance.as_deref());
+    let usable = || list.iter().filter(|a| a.usable() && a.way.is_some());
+    list.iter()
+        .find(active)
+        .or_else(|| usable().find(|a| is_chosen_adapter(a, &s.adapter_id)))
+        .or_else(|| usable().find(|a| a.way == Some(AdapterWay::Direct)))
+        .or_else(|| usable().next())
+}
+
+/// The choice of how KikuLink reaches the adapters (Linux)
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WayChoice {
+    /// The one in force: Settings::adapter_way, or the command line's
+    pub value: String,
+    /// (value, label), Automatic with what it picks for the adapter
+    pub options: Vec<(String, String)>,
+    /// The command line set it: no choice until KikuLink ends
+    pub forced: bool,
+}
+
+/// [`WayChoice`], Automatic's value the one for `a`
+pub fn way_choice(state: &AdapterState, s: &Settings, a: Option<&AdapterInfo>) -> WayChoice {
+    let label = |way: AdapterWay| {
+        t(match way {
+            AdapterWay::Direct => "ui.adapter.way_direct",
+            AdapterWay::System => "ui.adapter.way_driver",
+        })
+    };
+    let auto = match a.and_then(|a| a.way_auto) {
+        Some(way) => t!("codec.auto_value", label(way)),
+        None => t("codec.auto"),
+    };
+    let known = |v: &&str| ["direct", "system"].contains(v);
+    WayChoice {
+        value: Some(state.way_forced.as_deref().unwrap_or(&s.adapter_way)).filter(known).unwrap_or("auto").into(),
+        options: vec![
+            ("auto".into(), auto),
+            ("direct".into(), label(AdapterWay::Direct)),
+            ("system".into(), label(AdapterWay::System)),
+        ],
+        forced: state.way_forced.is_some(),
+    }
+}
+
+/// The text about a headset microphone that the adapter in use does not
+/// carry (Linux: the system's driver takes no voice links). It names the way
+/// out where there is one.
+pub fn microphone_limit(state: &AdapterState, s: &Settings) -> Option<&'static str> {
+    let a = current_adapter(state, s).filter(|a| a.way == Some(AdapterWay::System))?;
+    Some(if a.direct_possible { "status.headset_mic_system_driver" } else { "ui.mic_adapter_unsupported" })
+}
 
 /// The card the chip choice goes in (an index into the sorted list); none
 /// for an adapter KikuLink cannot use, the choice then stands on its own
@@ -776,6 +857,8 @@ mod tests {
             health: None,
             driver_packages: None,
             way: None,
+            way_auto: None,
+            direct_possible: false,
             firmware_source: None,
         }
     }
@@ -844,6 +927,15 @@ mod tests {
         let known = AdapterInfo { bt_version: Some("5.1".into()), ..addressed };
         assert_eq!(adapter_ids_hint(&known), None);
         assert_eq!(adapter_ids(&known), "00:E0:4C:23:99:87 | 0BDA:A729 | v5.1");
+        // Linux's own adapter that is no USB device: its name in the
+        // system, and no made-up USB ID
+        let system = AdapterInfo { vid: 0, pid: 0, ..adapter("Bluetooth adapter (hci0)", "Unknown") };
+        assert_eq!(adapter_name(&system), "Bluetooth adapter (hci0)");
+        assert_eq!(adapter_ids(&system), "");
+        assert_eq!(adapter_choice_label(&system, &BTreeMap::new()), "Bluetooth adapter (hci0)");
+        let used = AdapterInfo { address: known.address.clone(), bt_version: known.bt_version.clone(), ..system };
+        assert_eq!(adapter_ids(&used), "00:E0:4C:23:99:87 | v5.1");
+        assert_eq!(adapter_choice_label(&used, &BTreeMap::new()), "Bluetooth adapter (hci0) · 00:E0:4C:23:99:87");
         // The driver in two names only, whatever the manufacturer
         assert_eq!(driver_text(DriverKind::Bluetooth).text, "Original driver");
         assert_eq!(driver_text(DriverKind::Other).text, "Original driver");
@@ -922,6 +1014,38 @@ mod tests {
         assert!(show_choice(&[rtl.clone(), winusb("B", 3, 4)], ""));
         let windows = AdapterInfo { driver: DriverKind::Bluetooth, ..winusb("B", 3, 4) };
         assert!(!show_choice(&[rtl, windows], " "));
+    }
+
+    #[test]
+    fn a_network_adapter_on_winusb_says_so_and_cannot_be_chosen() {
+        let network = AdapterInfo {
+            instance_id: "NET".into(),
+            health: Some(ipc::AdapterHealth {
+                issue: ipc::AdapterIssue::NotBluetooth,
+                message: Msg::new("error.adapter_not_bluetooth"),
+                fix: None,
+            }),
+            ..winusb("NET", 0x0BDA, 0x8152)
+        };
+        let line = health_line(&network, false).unwrap();
+        assert!(line.text.contains("not a Bluetooth adapter"), "{}", line.text);
+        assert_eq!(line.fix, None);
+        assert!(network.driver.usable() && !network.usable());
+        // The restore dialog promises no streaming through it either
+        assert_eq!(restore_explain(&network), "error.adapter_not_bluetooth");
+        assert_eq!(restore_explain(&winusb("A", 1, 2)), "ui.adapter.restore_explain");
+        // No button on it, nor on a real one for its sake
+        let real = winusb("A", 1, 2);
+        assert_eq!(adapter_use_button(&network, "", None, None), None);
+        assert_eq!(adapter_use_button(&network, "NET", None, None), None);
+        assert!(!show_choice(&[network.clone(), real.clone()], ""));
+        assert!(chosen_missing(std::slice::from_ref(&network), "NET"));
+        // It comes last, and the setup leaves it out
+        let ids = |l: Vec<AdapterInfo>| l.into_iter().map(|a| a.instance_id).collect::<Vec<_>>();
+        assert_eq!(ids(usable_first(&[network.clone(), real.clone()])), ["A", "NET"]);
+        assert_eq!(ids(crate::view::setup::supported_first(&[network.clone(), real])), ["A"]);
+        assert!(crate::view::setup::chosen_adapter(std::slice::from_ref(&network), Some("NET")).is_none());
+        assert!(crate::view::setup::needs_setup(&[crate::profile::new_profile()], &[network]));
     }
 
     // ---- adapter firmware (the card's rules) ----
@@ -1149,6 +1273,18 @@ mod tests {
         let line = health_line(&faulty, false).unwrap();
         assert!(line.text.contains("(code 43)") && line.text.contains("another USB port"), "{}", line.text);
         assert_eq!(line.fix, None);
+        // A chip that does not answer: the advice to unplug it only once its
+        // restart did not help (issue #1162)
+        let silent = |fix| {
+            let mut a = unhealthy("error.btstack_no_answer", &[], fix);
+            a.health.as_mut().unwrap().issue = ipc::AdapterIssue::NotResponding;
+            health_line(&a, false).unwrap()
+        };
+        let line = silent(Some(RepairAction::Restart));
+        assert_eq!(line.text, "The Bluetooth adapter is not responding.");
+        assert_eq!(line.fix, Some((RepairAction::Restart, "Restart device".to_string())));
+        let line = silent(None);
+        assert_eq!((line.text, line.fix), (crate::i18n::t("error.btstack_no_answer"), None));
         // Moving the driver assigns WinUSB: not for an adapter KikuLink
         // cannot use, but in developer mode
         let moved = AdapterInfo { vendor_note: note("firmware.vendor_unsupported"), ..mediatek() };
@@ -1364,5 +1500,64 @@ mod tests {
         assert!(error_on_card(std::slice::from_ref(&disabled), None, &Msg::new("error.adapter_disabled")));
         assert!(!error_on_card(std::slice::from_ref(&disabled), None, &remedy));
         assert!(!error_on_card(std::slice::from_ref(&found), None, &Msg::new("error.btstack_init")));
+    }
+
+    /// The adapter in use, else the one the core would open next
+    #[test]
+    fn the_current_adapter_is_the_one_in_use_or_the_next_to_open() {
+        let on = |id: &str, way| AdapterInfo { way, ..winusb(id, 0x0A12, 0x0001) };
+        let (direct, system) = (Some(AdapterWay::Direct), Some(AdapterWay::System));
+        let mut state =
+            AdapterState { adapters: vec![on("A", None), on("B", system), on("C", direct)], ..Default::default() };
+        let current = |state: &AdapterState, chosen: &str| {
+            let s = Settings { adapter_id: chosen.into(), ..settings() };
+            current_adapter(state, &s).map(|a| a.instance_id.clone())
+        };
+        assert_eq!(current(&state, "").as_deref(), Some("C"), "one opened directly first");
+        assert_eq!(current(&state, "b").as_deref(), Some("B"), "the chosen one");
+        assert_eq!(current(&state, "A").as_deref(), Some("C"), "one that cannot be used is not taken");
+        state.active = Some(ActiveAdapter {
+            display_name: String::new(),
+            windows_name: None,
+            vid: 0x0A12,
+            pid: 0x0001,
+            vendor: String::new(),
+            chip: None,
+            bt_version: None,
+        });
+        state.active_instance = Some("B".into());
+        assert_eq!(current(&state, "C").as_deref(), Some("B"), "the one in use");
+        assert_eq!(current(&AdapterState::default(), ""), None);
+    }
+
+    #[test]
+    fn a_microphone_behind_the_systems_driver_is_told_of() {
+        let limit = |way, direct_possible| {
+            let a = AdapterInfo { way, direct_possible, ..winusb("A", 0x0BDA, 0x8771) };
+            microphone_limit(&AdapterState { adapters: vec![a], ..Default::default() }, &settings())
+        };
+        assert_eq!(limit(Some(AdapterWay::System), true), Some("status.headset_mic_system_driver"));
+        assert_eq!(limit(Some(AdapterWay::System), false), Some("ui.mic_adapter_unsupported"));
+        assert_eq!(limit(Some(AdapterWay::Direct), true), None);
+        // Windows and macOS: no ways to tell apart
+        assert_eq!(limit(None, false), None);
+        assert_eq!(microphone_limit(&AdapterState::default(), &settings()), None);
+    }
+
+    #[test]
+    fn automatic_shows_what_it_picks_and_the_command_lines_way_counts() {
+        let a = AdapterInfo { way_auto: Some(AdapterWay::System), ..winusb("A", 0x0BDA, 0x8771) };
+        let mut state = AdapterState::default();
+        let mut s = Settings { adapter_way: "direct".into(), ..settings() };
+        let c = way_choice(&state, &s, Some(&a));
+        assert_eq!((c.value.as_str(), c.forced), ("direct", false));
+        let labels: Vec<_> = c.options.iter().map(|(_, l)| l.as_str()).collect();
+        assert_eq!(labels, ["Auto (System driver)", "Direct", "System driver"]);
+        assert_eq!(way_choice(&state, &s, None).options[0].1, "Auto", "no adapter to tell of");
+        s.adapter_way = "unknown".into();
+        assert_eq!(way_choice(&state, &s, None).value, "auto");
+        state.way_forced = Some("system".into());
+        let c = way_choice(&state, &s, Some(&a));
+        assert_eq!((c.value.as_str(), c.forced), ("system", true));
     }
 }

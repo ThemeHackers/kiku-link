@@ -22,7 +22,7 @@ nav_order: 3
 - "C++ ile masaüstü geliştirme" iş yükünü içeren **Visual Studio 2022 veya üzeri** (ya da Build Tools). C kitaplıklarını (BTstack, codec'ler) MSVC derler
 - **Git** (alt modüller için)
 - `build.ps1` / `build.bat` için **PowerShell 7** (`pwsh`) (`winget install Microsoft.PowerShell`)
-- Denetimler (`tools/check_lang.py`) ve [öykünücü testi](#emu) için **Python 3.11 veya üzeri**
+- Denetimler (`tools/check_lang.py`) için **Python 3.11 veya üzeri**
 - **ARM64 derlemeleri için**:
   - "MSVC v143 - VS 2022 C++ ARM64 build tools" Visual Studio bileşeni
   - x64 bilgisayarda ayrıca "C++ Clang Compiler for Windows". rustls'in kullandığı `ring`, ARM64 kodunu clang ile derler. `installer/build-release.ps1`, Visual Studio'nun clang'ını otomatik olarak bulur.
@@ -43,10 +43,12 @@ Ya da Dosya Gezgini'nde `build.bat` dosyasına çift tıklayın. `build.bat`, `b
 |:--------|:-----|
 | `kikulink-core.exe` | Arka planda çalışan çekirdek: Bluetooth, ses, bildirim alanı. `kikulink-core.exe --cli` pencere olmadan akış yapar |
 | `kikulink.exe` | Pencere |
-| `kikulink-driver.exe` | WinUSB sürücüsünü atayan ve geri yükleyen, yönetici haklarıyla çalışan yardımcı program |
+| `kikulink-driver.exe` | Bir bağdaştırıcıya sürücü atayan ve önceki sürücüyü geri yükleyen, yönetici haklarıyla çalışan yardımcı program: varsayılan olarak WinUSB'yi, `--method driver` ile KikuLink'ın kendi sürücüsünü atar. [`audio-cable` komutları](../virtual-audio-driver-dev#commands-of-kikulinks-helper), KikuLink'ın henüz deneysel olan kendi sanal ses kablolarını yönetir |
 
 {: .note }
 Üç programı da aynı klasörde tutun.
+
+`kikulink-driver.exe assign <instance-id> --method driver` komutu için programın yanındaki `driver` klasöründe KikuLink'ın kendi sürücü paketi bulunmalıdır. `build.ps1` bu paketi derlemez. Henüz deneysel olan bu sürücü [geliştirici notunda](../driver-method-dev) açıklanır.
 
 ### Anahtarlar {#switches}
 
@@ -66,20 +68,28 @@ cargo build --release -p kikulink-core-exe -p kikulink-driver -p kikulink-ui
 
 ## Linux'ta derleme {#linux}
 
-Linux'ta komut satırı programı `kikulink-core`'u ve yardımcı programı `kikulink-hci-open`'ı derleyebilirsiniz. Pencere yoktur. Ubuntu 24.04 veya Debian'da gerekli paketleri yükleyin, ardından derleyin:
+Linux'ta pencereyi (`kikulink`), komut satırı programını (`kikulink-core`) ve onun yardımcı programını (`kikulink-hci-open`) derleyebilirsiniz. Pencere henüz gerçek bir Linux masaüstünde test edilmedi. Ubuntu 24.04 veya Debian'da gerekli paketleri yükleyin, ardından derleyin:
 
 ```bash
-sudo apt install build-essential cmake pkg-config libpipewire-0.3-dev libclang-dev
-cargo build --release -p kikulink-core-exe -p kikulink-hci-open
+sudo apt install build-essential cmake pkg-config libpipewire-0.3-dev libclang-dev \
+    libwayland-dev libxkbcommon-x11-dev libfontconfig-dev fonts-dejavu-core
+cargo build --release -p kikulink-ui -p kikulink-core-exe -p kikulink-hci-open
 ```
 
-Ses yakalayan testler için `pipewire`, `pipewire-bin` ve `wireplumber` paketleri de gerekir. Testler, masaüstünüzün oturumundan ayrı, kendi PipeWire oturumlarında çalışır:
+Ses yakalayan ve çalan testler için `pipewire`, `pipewire-bin` ve `wireplumber` paketleri de gerekir. Testler, masaüstünüzün oturumundan ayrı, kendi PipeWire oturumlarında çalışır:
 
 ```bash
-python3 tools/emu/pipewire_session.py cargo test -p audio-capture --test pipewire -- --test-threads 1
+cargo build --release -p kikulink-emu-test
+target/release/kikulink-emu-pipewire cargo test -p audio-capture -p audio-render --test pipewire -- --test-threads 1
+target/release/kikulink-emu-pipewire cargo test -p audio-devices --test pipewire -- --test-threads 1
+target/release/kikulink-emu-pipewire cargo test -p kikulink-core --test pipewire_volume -- --test-threads 1
 ```
 
-Programı `target/release/kikulink-core --cli` komutuyla başlatın. Bağdaştırıcı erişiminin nasıl ayarlanacağı ve gönderilecek sesin nasıl seçileceği [kurulum kılavuzunda](setup#linux) açıklanır.
+Pencereyi `target/release/kikulink` komutuyla açın. Pencereyi kapattığınızda ses kesilmez. KikuLink'dan çıkmak için `target/release/kikulink-core --quit` komutunu çalıştırın.
+
+KikuLink'ı komut satırından kullanmak için `target/release/kikulink-core --cli` komutunu çalıştırın. Bağdaştırıcı erişiminin nasıl ayarlanacağı ve gönderilecek sesin nasıl seçileceği [kurulum kılavuzunda](setup#linux) açıklanır.
+
+KikuLink'ın uygulama menüsünde görünmesi için [Debian paketlerini](setup#linux-package) oluşturup yükleyin.
 
 ## macOS'ta derleme {#macos}
 
@@ -116,7 +126,7 @@ KikuLink/
 │   ├── src/
 │   │   ├── core/           kikulink-core.exe: resident core, tray, IPC server, --cli
 │   │   ├── ui/             kikulink.exe: the window and the tray flyout (GPUI)
-│   │   ├── driver/         kikulink-driver.exe: WinUSB assign / restore (elevated)
+│   │   ├── driver/         kikulink-driver.exe: adapter driver assign / restore, virtual audio cables (elevated)
 │   │   └── hci-open/       kikulink-hci-open: takes over a controller from the kernel (Linux)
 │   ├── lang/               Localization (en.json is the source; tools/check_lang.py checks the others)
 │   └── resources/          Icon and manifest
@@ -125,7 +135,7 @@ KikuLink/
 │   ├── codecs/             codec, codec-api, codec-sbc … codec-g722, a2dp-caps, a2dp-sink, aptx-adaptive (aptX Adaptive encoder), le-game-codec,
 │   │                       sbc-voice-sys and the encoders' -sys crates
 │   ├── processing/         pipeline, media-queue, le-stream, multi-output, chain-api, spatial-matrix, dsp, speaker-layout
-│   ├── profiles/           le-audio, auracast, voice-link, lan-audio, hid-types, hid-input, input-helper, link-api, vendor-control
+│   ├── profiles/           le-audio, auracast, voice-link, lan-audio, hid-types, hid-input, hid-bridge, input-helper, link-api, vendor-control
 │   ├── stack/              bt-api, bt-config, bt-store, bt-host, btstack-sys, bt-stack-host, bt-stack, bt-engine, bt-proto
 │   ├── transport/          bt-hci, bt-chips, hci-transport, driver-proto, driver-logic, driver-info, hci-open-proto, hci-socket-sys
 │   ├── platform/           win-sys, mac-sys, linux-sys, os-api, os-host, ipc, service-trust, session-host, extern-version
@@ -136,7 +146,7 @@ KikuLink/
 │   ├── kikulink-usb/     USB driver for the Bluetooth adapter
 │   └── kikulink-audio/   Virtual audio cable
 ├── installer/              Release script, Inno Setup script, updater notes (installer/README.md)
-├── packaging/              Linux: udev rule and scripts for adapter access; macOS: app bundle script
+├── packaging/              Linux: Debian package script, desktop and service files, udev rule, scripts for adapter access; macOS: app bundle script
 ├── compat/                 MSVC compatibility headers for the AOSP code
 ├── docs/                   Documentation (this site)
 ├── extern/                 Third-party C libraries (git submodules)
@@ -146,19 +156,24 @@ KikuLink/
 │   ├── fdk-aac/            Fraunhofer AAC encoder
 │   ├── lhdcv5-enc/         LHDC V5 encoder
 │   ├── opus/               libopus (Opus encoder)
-│   └── ssc-enc/            SSC encoder (Samsung Scalable Codec)
+│   ├── ssc-enc/            SSC encoder (Samsung Scalable Codec)
+│   └── libldacdec/         LDAC decoder
 └── tools/
     ├── a2dp_decode/        kikulink_decode: checks / decodes the media stream in an HCI capture (.pklg)
     ├── kikulink-emu/     Virtual Bluetooth adapters for tests without hardware
-    ├── kikulink-emu-test/ Test runner that replaces emu/run_test.py step by step
+    ├── kikulink-emu-*/   Emulated Bluetooth devices, and the test runner (kikulink-emu-test)
+    ├── kikulink-lea-probe/ LE Audio kulaklığı gibi davranır; kaynağın yaptığı ayarları ve gönderdiği verileri kaydeder
+    ├── kikulink-sink/   Linux çalıştıran ikinci bir bilgisayar için ölçüm amaçlı A2DP alıcısı
     ├── bt-virtual-controller/ Virtual Bluetooth controllers, the library behind kikulink-emu
-    ├── emu/                End-to-end test against a virtual Bluetooth sink (Python)
-    ├── linux_sink/         kikulink_sink: measuring A2DP receiver on Linux (Python, Bumble)
+    ├── emu/                Scenarios and virtual machine scripts for the emulator tests
     ├── nrf5340-hci/        Firmware that turns an nRF5340 DK into an adapter for Auracast
     ├── sign-update/        Signs the installer for in-app updates
     ├── ui-shot/            Takes screenshots of the window's screens
+    ├── check_docs.py       Checks the links and the translations of docs/
     ├── check_lang.py       Checks the language files
-    └── check_layers.py     Checks the dependencies between the crate layers
+    ├── check_layers.py     Checks the dependencies between the crate layers
+    ├── check_lproj.py      Checks the permission texts of the macOS app
+    └── check_macos.sh      Checks the macOS code on Linux
 ```
 
 ## Testler {#tests}
@@ -167,11 +182,15 @@ KikuLink/
 cargo fmt --all --check
 cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
+python tools/check_docs.py
 python tools/check_lang.py
 python tools/check_layers.py
+python tools/check_lproj.py
 ```
 
 `cargo test --workspace` pencereyi de test eder. Ekranların kuralları, çeviriler ve biçimlendirme `ui-model` içindedir ve bu kodun testleri için pencere gerekmez.
+
+Linux'ta veya WSL'de `sh tools/check_macos.sh`, macOS kodunu Clippy ile denetler. Bunun için Mac gerekmez. CI bu betiği her pull request'te çalıştırır.
 
 ### Çekirdek veya bağdaştırıcı olmadan ekranlar {#screens-without-a-core-or-an-adapter}
 
@@ -200,98 +219,75 @@ Betik, `target/dist` klasörüne şu dosyaları yazar:
 
 Uygulama içi güncelleştirmelerin imzalanması ve diğer ayrıntılar `installer/README.md` dosyasında açıklanır.
 
-## Donanım olmadan test (tools/emu) {#emu}
+## Donanım olmadan test {#emu}
 
-`tools/emu`, KikuLink'dan her codec ile aynı bilgisayardaki sanal bir Bluetooth alıcısına akış yapar. Bağdaştırıcı veya kulaklık gerekmez.
+`kikulink-emu-test`, KikuLink'dan aynı bilgisayardaki öykünülmüş bir kulaklığa ses akışı yapar. Bluetooth bağdaştırıcısı veya kulaklık gerekmez.
 
-- Windows, Linux ve macOS'ta çalışır. Aşağıdaki komutlar Windows içindir. CI, Linux'ta yalnızca birkaç SBC ve [hata ayıklama eşi](../debug-peer) senaryosunu, macOS'ta ise yalnızca bir SBC senaryosunu çalıştırır.
+- Windows, Linux ve macOS'ta çalışır. Aşağıdaki komutlar Windows içindir.
 - Kod çözücü aracı için **CMake** gerekir (Visual Studio ile birlikte gelir).
 
 ```bash
-python tools/emu/setup_env.py                       # once: creates tools/emu/.venv with pinned packages
 cmake -S tools/a2dp_decode -B build/a2dp_decode     # once: the decoder tool
 cmake --build build/a2dp_decode --config Release
-cargo build --release -p kikulink-core-exe
-python tools/emu/run_test.py                        # every codec and negotiation case
-python tools/emu/run_test.py --jobs 8               # same, but 8 cases at a time
+cargo build --release -p kikulink-core-exe -p kikulink-emu -p kikulink-emu-headset -p kikulink-emu-test
+target/release/kikulink-emu-test "codecs/*"             # every codec
+target/release/kikulink-emu-test "codecs/*" --jobs 8    # the same, 8 cases at a time
+target/release/kikulink-emu-test sbc ldac               # only these cases
 ```
 
 ### Nasıl çalışır {#how-it-works}
 
 ```mermaid
 flowchart LR
-    subgraph emu["emu_sink.py (Bumble)"]
-        c1["Sanal denetleyici 1"] <-->|"işlem içi<br>bağlantı"| c2["Sanal denetleyici 2"]
-        c2 <--> sink["A2DP alıcısı"]
+    subgraph emu["kikulink-emu"]
+        c1["Sanal bağdaştırıcı 1"] <-->|"sanal bağlantı"| c2["Sanal bağdaştırıcı 2"]
     end
     core["kikulink-core.exe<br>--cli"] <-->|"TCP üzerinden H4<br>(127.0.0.1)"| c1
+    c2 <--> sink["Öykünülmüş kulaklık<br>(kikulink-emu-headset)"]
     core -->|"kikulink.pklg"| dec["kikulink_decode"]
     sink -->|"sink.pklg"| dec
 ```
 
-1. `emu_sink.py`, aynı işlem içinde birbirine bağlı iki [Bumble](https://github.com/google/bumble) sanal denetleyicisi çalıştırır.
-   - Alıcı SBC (SBC XQ destekli), AAC, aptX, aptX HD, aptX LL, LDAC, LHDC V5, FastStream, Opus, Opus 05, aptX Adaptive ve SSC sunar.
-2. `run_test.py`, her codec için `kikulink-core.exe --cli` programını geliştirme seçenekleriyle çalıştırır:
-   - `--hci-tcp`: WinUSB yerine sanal denetleyici
-   - `--test-tone`: sistem sesi yerine solda 1 kHz / sağda 1,5 kHz
-   - `--duration`
-   - `--hci-capture`
-   - `KIKULINK_CONFIG_DIR` ortam değişkeni, KikuLink'ı ayrı bir ayarlar klasörüne yönlendirir. Böylece sanal alıcıyla eşleştirme, gerçek bağlantı anahtarlarınıza hiçbir zaman dokunmaz.
-3. Ardından `kikulink_decode`, iki HCI yakalamasını da denetler (alıcı tarafını `--received` ile).
+1. `kikulink-emu` iki sanal bağdaştırıcı sağlar: biri KikuLink, diğeri öykünülmüş kulaklık içindir.
+2. `kikulink-emu-test`, her senaryo için `kikulink-core.exe --cli` programını başlatır. KikuLink, sistem sesi yerine bir test sinyali (solda 1 kHz, sağda 1,5 kHz) çalar.
+3. `kikulink_decode`, KikuLink'ın gönderdiklerini ve kulaklığın aldıklarını denetler.
+
+Her senaryonun kendi ayar klasörü vardır. Testler gerçek eşleştirme anahtarlarınıza hiçbir zaman dokunmaz.
 
 ### Bir codec ne zaman testi geçer {#when-a-codec-passes}
 
 Aşağıdaki koşulların tümü sağlandığında codec testi geçer:
 
-- istenen codec üzerinde anlaşılmıştır
-- `kikulink_decode`, gönderen veya alan tarafta hiçbir sorun bulmaz
-- alıcı, KikuLink'ın gönderdiği tüm medya paketlerini ve çerçeveleri almıştır ve istenen ses süresinin en az %90'ı gönderilmiştir
-- çözülen ses iki tarafta da aynıdır ve test sinyaliyle eşleşir (açık kaynak kod çözücüsü olmayan LDAC, LHDC V5 ve aptX Adaptive hariç)
+- KikuLink ve kulaklık, istenen codec üzerinde anlaşmıştır.
+- `kikulink_decode` iki tarafta da sorun bulmaz.
+- Kulaklık tüm paketleri almıştır ve istenen sürenin en az %90'ı gönderilmiştir.
+- Çözülen ses iki tarafta da aynıdır ve test sinyaliyle eşleşir. `kikulink_decode` LDAC, LHDC V5 ve aptX Adaptive seslerini çözemediğinden bunlar karşılaştırılmaz.
 
 ### Seçenekler {#options}
 
 | Seçenek | Açıklama |
 |:-------|:------------|
-| `--codecs sbc aac ...` | Yalnızca bu codec'leri (`sbc sbcxq aac aptx aptxhd aptxll ldac lhdcv5 faststream opus opus05`) veya anlaşma senaryolarını (örnekleme hızları, düşük bitpool değerleri, SBC çerçeve yapılandırmaları, aptX Adaptive, SSC, ...; `-h` bunları listeler) test eder; varsayılan: tümü |
-| `--le-audio [case ...]` | Bunun yerine LE Audio senaryolarını çalıştırır (varsayılan: tümü) |
-| `--auracast [case ...]` | Bunun yerine Auracast senaryolarını çalıştırır (varsayılan: tümü) |
-| `--scan [case ...]` | Bunun yerine cihaz tarama senaryolarını çalıştırır (`eir`, `name-request`, `le-audio`) |
-| `--sink [case ...]` | Bunun yerine A2DP alıcı aracının senaryolarını çalıştırır: benzetimli bir telefon her codec'in akışını KikuLink'a yeniden gönderir. Ses düzeyi, aynı anda kulaklığa akış ve KikuLink'dan KikuLink'a akış da test edilir |
-| `--link [case ...]` | Bunun yerine bağlantı senaryolarını çalıştırır (bağlantı kesilmeleri, yeniden bağlanmalar, cihazın açtığı bağlantılar; `-h` bunları listeler) |
-| `--voice [case ...]` | Bunun yerine kulaklık seti mikrofonu senaryolarını çalıştırır (HFP) |
-| `--le-pairing [case ...]` | Bunun yerine tek bir cihazı hem LE hem Classic üzerinden eşleştiren senaryoları çalıştırır |
-| `--multi [case ...]` | Bunun yerine birden fazla kulaklık içeren senaryoları çalıştırır |
-| `--asha [case ...]` | Bunun yerine işitme cihazı senaryolarını çalıştırır |
-| `--hid [case ...]` | Bunun yerine klavye ve fare senaryolarını çalıştırır |
-| `--peer [case ...]` | Bunun yerine [hata ayıklama eşi](../debug-peer) senaryolarını çalıştırır |
+| `<case> ...` | Yalnızca bu senaryoları çalıştırır. `*` herhangi bir metinle eşleşir, `"link/*"` bütün bir grubu seçer |
+| `--list` | Tüm senaryoları gruplara göre listeler |
 | `--jobs <n>` | Aynı anda çalıştırılacak senaryo sayısı (varsayılan 1) |
-| `--duration <s>` | Codec başına saniye cinsinden akış süresi (varsayılan 5) |
-| `--max-packet <bytes>` | KikuLink'a aktarılır (en büyük medya paketi boyutu, bkz. [Kullanım](usage)) |
-| `--kikulink <exe>` | Test edilecek çekirdek (varsayılan `target/release/kikulink-core.exe`) |
-| `--decoder <exe>` | Kod çözücü aracı (varsayılan `<build-dir>/a2dp_decode/<config>/kikulink_decode.exe`) |
-| `--rust-controller <program>` | Senaryoları Bumble'ınkiler yerine bu `kikulink-emu`'nun sanal bağdaştırıcılarında çalıştırır (yalnızca bazı senaryolar; `-h` bunları listeler) |
-| `--build-dir <dir>`, `--config <cfg>` | Kod çözücü aracının derlendiği yer (varsayılan `build`, `Release`) |
-| `--base-port <port>` | İlk TCP bağlantı noktası (varsayılan 9101; LE Audio senaryoları +100 kullanır). Birden çok testi aynı anda çalıştırmak için değiştirin |
-| `--out <dir>` | Çıktı klasörü (varsayılan `tools/emu/out`) |
+| `--duration <s>` | Senaryo başına saniye cinsinden akış süresi (varsayılan 5) |
+| `--kikulink <file>` | Test edilecek `kikulink-core` |
+| `--decoder <file>` | Kod çözücü aracı (varsayılan `build/a2dp_decode/Release/kikulink_decode.exe`) |
+| `--out <folder>` | Çıktı klasörü (varsayılan `tools/emu/out`) |
+
+`--help` tüm seçenekleri gösterir. Diğer gruplar LE Audio, Auracast, kulaklık mikrofonu, işitme cihazları, klavyeler ve daha fazlasını test eder. [Test programı notu](../emu-test-dev), her grubu ve gereken programları açıklar.
 
 ### Sonuçlar {#results}
 
-- Her codec için `tools/emu/out/<codec>/` klasöründe yakalamalar (`kikulink.pklg`, `sink.pklg`), günlükler, `kikulink_decode` raporları ve çözülen WAV dosyaları bulunur.
-- Tüm codec'ler testi geçtiğinde çıkış kodu 0 olur.
+- `tools/emu/out/<case>/` klasöründe Bluetooth yakalamaları, günlükler, `kikulink_decode` raporları ve çözülen WAV dosyaları bulunur.
+- Hiçbir senaryo başarısız olmadığında çıkış kodu 0 olur.
 
 {: .note }
-Sanal bağlantıda radyo yoktur. Test; kodlamayı, paketlemeyi, AVDTP / L2CAP sinyallemesini ve bağımsız bir Bluetooth yığınıyla (Bumble) birlikte çalışabilirliği denetler. Radyo koşullarını, gerçek donanımdaki zamanlamayı veya gerçek kulaklıkların sesi nasıl çaldığını denetlemez.
+Sanal bağlantı radyo sinyali kullanmaz. Testler, sinyal zayıfken KikuLink'ın nasıl davrandığını veya gerçek kulaklıkların sesi nasıl çaldığını göstermez.
 
-Bumble paketleri yalnızca test araçlarıdır ve KikuLink'ın parçası değildir (bkz. THIRD_PARTY_LICENSES.md).
+### Linux alıcısı {#linux-receiver}
 
-### Linux alıcısı (emu_vhci.py) {#linux-receiver-emu_vhcipy}
-
-`emu_vhci.py`, aynı işi Linux Bluetooth yığını için yapar.
-
-- Linux'ta `emu_vhci.py`, `/dev/vhci` üzerinden BlueZ'ye sanal bir bağdaştırıcı ekler.
-- Ardından ölçüm alıcısı `tools/linux_sink`, bu bağdaştırıcıyı gerçek bir bağdaştırıcı gibi kullanır.
-- Böylece alıcı donanım olmadan, isteğe bağlı olarak kaybolan veya geciktirilen medya paketleriyle (`--drop`, `--stall`) test edilir.
-- Bkz. `tools/linux_sink/README.md`.
+`kikulink-emu`, Linux'un kendisine de sanal bir bağdaştırıcı sağlayabilir. Ölçüm alıcısı `tools/kikulink-sink` bu bağdaştırıcıyı gerçek bir bağdaştırıcı gibi kullanır. Böylece alıcıyı donanım olmadan test edebilirsiniz. Bkz. `tools/kikulink-sink/README.md`.
 
 ## Bağımlılıklar {#dependencies}
 
@@ -308,6 +304,8 @@ Rust crate'lerini Cargo indirir. Crate sürümleri `Cargo.lock` içinde sabitlen
 | libopenaptx | git alt modülü | 0.2.0 (güncelleştirmeyin) | LGPL-2.1+ |
 | fdk-aac | git alt modülü | v3.0.0 | FDK AAC License |
 | LHDC V5 kodlayıcısı | git alt modülü | sabitlendiği gibi | Apache-2.0 |
+| LHDC V5 kod çözücüsü | `crates/codecs/lhdcv5-dec-sys` içindeki kopya | kopyalandığı gibi | Apache-2.0 |
+| LDAC kod çözücüsü (libldacdec) | git alt modülü | sabitlendiği gibi | MIT |
 | libopus | git alt modülü | v1.6.1 | BSD-3-Clause |
 | SSC kodlayıcısı | git alt modülü | sabitlendiği gibi | BSD-3-Clause |
 | GPUI, Rust crate'leri | Cargo | `Cargo.lock` | MIT / Apache-2.0 ve diğerleri (sürümdeki `licenses/third-party/rust-crates.txt`) |

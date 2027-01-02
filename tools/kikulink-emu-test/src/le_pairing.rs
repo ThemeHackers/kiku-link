@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::time::Duration;
 
-use crate::case::LogCheck;
+use crate::case::{Headset, LogCheck};
 use crate::headphones::describe;
 use crate::process::{Exit, Running};
 use crate::stage::{Outcome, Stage};
@@ -71,7 +71,7 @@ const ONLY_ON_WINDOWS: &[&str] = &["h6 key", "h7 key"];
 
 #[derive(Debug, Clone, Copy)]
 pub struct LePairingCase {
-    /// The headphones, as options of `emu_sink.py`
+    /// Options of the headphones (`headphones.rs`)
     pub sink: &'static [&'static [&'static str]],
     pub runs: &'static [Run],
     pub key: LinkKey,
@@ -105,7 +105,7 @@ fn keys_of(config: &Path) -> Result<Keys, String> {
 }
 
 pub fn run(stage: &Stage, case: &LePairingCase) -> Result<Outcome, String> {
-    let (mut devices, ports) = stage.headphones(&describe(&strings(case.sink))?)?;
+    let (mut devices, ports) = stage.headphones(&Headset::new(describe(&strings(case.sink))?))?;
     let config = stage.out.join("config");
     let mut outcome = Outcome::default();
     let mut keys = Vec::new();

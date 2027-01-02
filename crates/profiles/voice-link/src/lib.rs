@@ -30,6 +30,9 @@ pub use audio_render::{
     StereoFrame, StereoProducer, StereoRenderer, WavSink, pcm_channel,
 };
 
+#[cfg(target_os = "linux")]
+pub use audio_render::{OWN_MICROPHONE, OWN_MICROPHONE_NAME};
+
 pub use dsp::mic_live::{MicDsp, MicSettings};
 
 mod codec;
@@ -38,7 +41,7 @@ mod resample;
 mod uplink;
 
 pub use codec::{DecoderStats, EncoderStats, FirstSound, VoiceCodec, VoiceDecoder, VoiceEncoder, set_decoded_tap};
-pub use uplink::{PREFILL_MS as UPLINK_PREFILL_MS, UplinkConsumer, UplinkSink, UplinkStats, Watch};
+pub use uplink::{PREFILL_MS as UPLINK_PREFILL_MS, SourceClock, UplinkConsumer, UplinkSink, UplinkStats, Watch};
 
 /// The processing `settings` ask for, for PCM at `rate` Hz
 /// ([`PcmProducer::set_processing`]). The settings may change at any time;

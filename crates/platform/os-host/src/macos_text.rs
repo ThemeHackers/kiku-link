@@ -35,9 +35,23 @@ pub(crate) fn program_names(text: &str) -> Vec<String> {
     text.lines().map(str::trim).filter(|l| !l.is_empty()).map(str::to_owned).collect()
 }
 
+/// macOS' version ("14.6.1") and build ("23G93") as one text
+pub(crate) fn version(product: &str, build: Option<&str>) -> String {
+    match build {
+        Some(build) => format!("macOS {product}, build {build}"),
+        None => format!("macOS {product}"),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_version_names_its_build() {
+        assert_eq!(version("14.6.1", Some("23G93")), "macOS 14.6.1, build 23G93");
+        assert_eq!(version("15.1", None), "macOS 15.1");
+    }
 
     #[test]
     fn the_languages_in_their_order() {

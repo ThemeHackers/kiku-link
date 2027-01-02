@@ -868,3 +868,37 @@ mod tests {
         assert!(link_api::parse_uuid(CONTROL_SERVICE).is_some());
     }
 }
+
+#[cfg(test)]
+mod fuzz {
+    use super::*;
+    use crate::fuzz;
+    use crate::fuzz::byte;
+
+    const SOURCE: &str = include_str!("haylou.rs");
+
+    fn known() -> Vec<Vec<u8>> {
+        // The battery's item and the listening mode's
+        let more = [vec![4, ITEM_BATTERY, 80, 70, 60], vec![2, ITEM_NOISE, 1]];
+        [fuzz::byte_strings(SOURCE), more.to_vec()].concat()
+    }
+
+    fn reply(sent: &[u8], own: Option<(u16, u8)>, payload: &[u8]) -> Vec<u8> {
+        let (kind, op, first) = match own {
+            Some((_, s)) => (s, OP_REPORT, vec![s]),
+            None => (TYPE_ANSWER, byte(sent, 4), vec![STATUS_DONE, 0x01]),
+        };
+        let mut f = START.to_vec();
+        f.extend([kind, op]);
+        f.extend(((first.len() + payload.len()) as u16).to_be_bytes());
+        f.extend(first);
+        f.extend(payload);
+        f.extend(END);
+        f
+    }
+
+    #[test]
+    fn any_answer() {
+        fuzz::earbuds_that_answer_anything(|| (CONTROL.protocol)(&[]), known(), &reply);
+    }
+}

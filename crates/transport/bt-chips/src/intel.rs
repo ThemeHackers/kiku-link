@@ -990,6 +990,12 @@ impl Loader {
             State::LegacyVersion => match parse_legacy_version(ret) {
                 Some(v) => self.legacy(v),
                 None if status != 0 => self.finish(Err(LoadError::Command { opcode, status })),
+                // The answer to a Read Version (0xFF) that was sent again:
+                // the legacy one is still to come, or the timer
+                None if parse_version(ret).is_ok() => {
+                    self.state = State::LegacyVersion;
+                    Vec::new()
+                }
                 None => self.finish(Err(LoadError::BadVersion)),
             },
             State::BootParams(v) => self.legacy_download(v, ret),

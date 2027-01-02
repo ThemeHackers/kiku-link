@@ -22,7 +22,7 @@ nav_order: 3
 - **Visual Studio 2022 o posterior** (o sus Build Tools) con la carga de trabajo "Desarrollo para el escritorio con C++", porque MSVC compila las bibliotecas en C (BTstack, los códecs)
 - **Git** (para los submódulos)
 - **PowerShell 7** (`pwsh`) para `build.ps1` / `build.bat` (`winget install Microsoft.PowerShell`)
-- **Python 3.11 o posterior** para las comprobaciones (`tools/check_lang.py`) y la [prueba con el emulador](#emu)
+- **Python 3.11 o posterior** para las comprobaciones (`tools/check_lang.py`)
 - **Para compilaciones ARM64**:
   - El componente de Visual Studio "MSVC v143 - VS 2022 C++ ARM64 build tools"
   - En un PC x64, también "C++ Clang Compiler for Windows". `ring`, de rustls, ensambla su código ARM64 con clang; `installer/build-release.ps1` encuentra automáticamente el clang de Visual Studio.
@@ -43,10 +43,12 @@ O haga doble clic en `build.bat` en el Explorador de archivos. `build.bat` ejecu
 |:--------|:-----|
 | `kikulink-core.exe` | El núcleo residente: Bluetooth, audio, bandeja. `kikulink-core.exe --cli` transmite sin la ventana |
 | `kikulink.exe` | La ventana |
-| `kikulink-driver.exe` | El auxiliar elevado que asigna / restaura el controlador WinUSB |
+| `kikulink-driver.exe` | El auxiliar elevado que asigna el controlador de un adaptador y restaura el anterior: WinUSB de forma predeterminada, o el controlador propio de KikuLink con `--method driver`. Sus [comandos `audio-cable`](../virtual-audio-driver-dev#commands-of-kikulinks-helper) administran los cables de audio virtuales propios de KikuLink, que todavía son experimentales |
 
 {: .note }
 Mantenga los tres programas en la misma carpeta.
+
+`kikulink-driver.exe assign <instance-id> --method driver` necesita el paquete del controlador propio de KikuLink en una carpeta `driver` junto al programa. `build.ps1` no compila este paquete. La [nota para desarrolladores](../driver-method-dev) describe el controlador, que todavía es experimental.
 
 ### Opciones {#switches}
 
@@ -66,20 +68,28 @@ cargo build --release -p kikulink-core-exe -p kikulink-driver -p kikulink-ui
 
 ## Compilar en Linux {#linux}
 
-En Linux puede compilar el programa de línea de comandos, `kikulink-core`, y su programa auxiliar `kikulink-hci-open`. No hay ventana. En Ubuntu 24.04 o Debian, instale los paquetes necesarios y después compile:
+En Linux puede compilar la ventana (`kikulink`), el programa de línea de comandos (`kikulink-core`) y su programa auxiliar (`kikulink-hci-open`). La ventana aún no se ha probado en un escritorio Linux real. En Ubuntu 24.04 o Debian, instale los paquetes necesarios y después compile:
 
 ```bash
-sudo apt install build-essential cmake pkg-config libpipewire-0.3-dev libclang-dev
-cargo build --release -p kikulink-core-exe -p kikulink-hci-open
+sudo apt install build-essential cmake pkg-config libpipewire-0.3-dev libclang-dev \
+    libwayland-dev libxkbcommon-x11-dev libfontconfig-dev fonts-dejavu-core
+cargo build --release -p kikulink-ui -p kikulink-core-exe -p kikulink-hci-open
 ```
 
-Las pruebas que capturan sonido necesitan además los paquetes `pipewire`, `pipewire-bin` y `wireplumber`. Las pruebas se ejecutan en su propia sesión de PipeWire, separada de la del escritorio:
+Las pruebas que capturan y reproducen sonido necesitan además los paquetes `pipewire`, `pipewire-bin` y `wireplumber`. Las pruebas se ejecutan en su propia sesión de PipeWire, separada de la del escritorio:
 
 ```bash
-python3 tools/emu/pipewire_session.py cargo test -p audio-capture --test pipewire -- --test-threads 1
+cargo build --release -p kikulink-emu-test
+target/release/kikulink-emu-pipewire cargo test -p audio-capture -p audio-render --test pipewire -- --test-threads 1
+target/release/kikulink-emu-pipewire cargo test -p audio-devices --test pipewire -- --test-threads 1
+target/release/kikulink-emu-pipewire cargo test -p kikulink-core --test pipewire_volume -- --test-threads 1
 ```
 
-Inicie el programa con `target/release/kikulink-core --cli`. La [guía de instalación](setup#linux) explica cómo preparar el acceso al adaptador y elegir qué enviar.
+Abra la ventana con `target/release/kikulink`. Al cerrar la ventana, el audio no se detiene. Para salir de KikuLink, ejecute `target/release/kikulink-core --quit`.
+
+Si prefiere usar KikuLink desde la línea de comandos, ejecute `target/release/kikulink-core --cli`. La [guía de instalación](setup#linux) explica cómo preparar el acceso al adaptador y elegir qué enviar.
+
+Para que KikuLink aparezca en el menú de aplicaciones, cree e instale los [paquetes Debian](setup#linux-package).
 
 ## Compilar en macOS {#macos}
 
@@ -116,7 +126,7 @@ KikuLink/
 │   ├── src/
 │   │   ├── core/           kikulink-core.exe: núcleo residente, bandeja, servidor IPC, --cli
 │   │   ├── ui/             kikulink.exe: la ventana y el panel desplegable de la bandeja (GPUI)
-│   │   ├── driver/         kikulink-driver.exe: asignar / restaurar WinUSB (elevado)
+│   │   ├── driver/         kikulink-driver.exe: asignar / restaurar el controlador del adaptador, cables de audio virtuales (elevado)
 │   │   └── hci-open/       kikulink-hci-open: toma un controlador HCI del kernel (Linux)
 │   ├── lang/               Localización (en.json es el original; tools/check_lang.py comprueba los demás)
 │   └── resources/          Icono y manifiesto
@@ -125,7 +135,7 @@ KikuLink/
 │   ├── codecs/             codec, codec-api, codec-sbc … codec-g722, a2dp-caps, a2dp-sink, aptx-adaptive (codificador aptX Adaptive), le-game-codec,
 │   │                       sbc-voice-sys y los crates -sys de los codificadores
 │   ├── processing/         pipeline, media-queue, le-stream, multi-output, chain-api, spatial-matrix, dsp, speaker-layout
-│   ├── profiles/           le-audio, auracast, voice-link, lan-audio, hid-types, hid-input, input-helper, link-api, vendor-control
+│   ├── profiles/           le-audio, auracast, voice-link, lan-audio, hid-types, hid-input, hid-bridge, input-helper, link-api, vendor-control
 │   ├── stack/              bt-api, bt-config, bt-store, bt-host, btstack-sys, bt-stack-host, bt-stack, bt-engine, bt-proto
 │   ├── transport/          bt-hci, bt-chips, hci-transport, driver-proto, driver-logic, driver-info, hci-open-proto, hci-socket-sys
 │   ├── platform/           win-sys, mac-sys, linux-sys, os-api, os-host, ipc, service-trust, session-host, extern-version
@@ -136,7 +146,7 @@ KikuLink/
 │   ├── kikulink-usb/     Controlador USB para el adaptador Bluetooth
 │   └── kikulink-audio/   Cable de audio virtual
 ├── installer/              Script de versión, script de Inno Setup, notas del actualizador (installer/README.md)
-├── packaging/              Linux: regla de udev y scripts para el acceso al adaptador; macOS: script para empaquetar la aplicación
+├── packaging/              Linux: script del paquete Debian, archivos de escritorio y de servicio, regla de udev, scripts para el acceso al adaptador; macOS: script para empaquetar la aplicación
 ├── compat/                 Encabezados de compatibilidad MSVC para el código de AOSP
 ├── docs/                   Documentación (este sitio)
 ├── extern/                 Bibliotecas de terceros en C (submódulos de git)
@@ -146,19 +156,24 @@ KikuLink/
 │   ├── fdk-aac/            Codificador AAC de Fraunhofer
 │   ├── lhdcv5-enc/         Codificador LHDC V5
 │   ├── opus/               libopus (codificador Opus)
-│   └── ssc-enc/            Codificador SSC (Samsung Scalable Codec)
+│   ├── ssc-enc/            Codificador SSC (Samsung Scalable Codec)
+│   └── libldacdec/         LDAC decoder
 └── tools/
     ├── a2dp_decode/        kikulink_decode: comprueba / decodifica el flujo multimedia de una captura HCI (.pklg)
     ├── kikulink-emu/     Adaptadores Bluetooth virtuales para pruebas sin hardware
-    ├── kikulink-emu-test/ Ejecutor de pruebas que sustituye poco a poco a emu/run_test.py
+    ├── kikulink-emu-*/   Dispositivos Bluetooth emulados y el programa de pruebas (kikulink-emu-test)
+    ├── kikulink-lea-probe/ Se hace pasar por unos auriculares LE Audio y registra lo que configura y envía una fuente
+    ├── kikulink-sink/   Receptor A2DP de medición para un segundo PC con Linux
     ├── bt-virtual-controller/ Controladores Bluetooth virtuales, la biblioteca que usa kikulink-emu
-    ├── emu/                Prueba de extremo a extremo frente a un receptor Bluetooth virtual (Python)
-    ├── linux_sink/         kikulink_sink: receptor A2DP de medición en Linux (Python, Bumble)
+    ├── emu/                Escenarios y scripts de máquina virtual para las pruebas con el emulador
     ├── nrf5340-hci/        Firmware que convierte un nRF5340 DK en un adaptador para Auracast
     ├── sign-update/        Firma el instalador para las actualizaciones desde la aplicación
     ├── ui-shot/            Hace capturas de las pantallas de la ventana
+    ├── check_docs.py       Comprueba los enlaces de la documentación y sus traducciones
     ├── check_lang.py       Comprueba los archivos de idioma
-    └── check_layers.py     Comprueba las dependencias entre las capas de crates
+    ├── check_layers.py     Comprueba las dependencias entre las capas de crates
+    ├── check_lproj.py      Comprueba los textos de permisos de la aplicación de macOS
+    └── check_macos.sh      Comprueba el código de macOS en Linux
 ```
 
 ## Pruebas {#tests}
@@ -167,11 +182,15 @@ KikuLink/
 cargo fmt --all --check
 cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
+python tools/check_docs.py
 python tools/check_lang.py
 python tools/check_layers.py
+python tools/check_lproj.py
 ```
 
 `cargo test --workspace` también prueba la ventana. `ui-model` contiene las reglas de las pantallas, las traducciones y el formato, y no necesita ninguna ventana para ejecutarse.
+
+En Linux o en WSL, `sh tools/check_macos.sh` comprueba el código de macOS con Clippy, sin necesidad de un Mac. La CI ejecuta este script en cada pull request.
 
 ### Pantallas sin núcleo ni adaptador {#screens-without-a-core-or-an-adapter}
 
@@ -200,98 +219,75 @@ El script genera estos archivos en `target/dist`:
 
 `installer/README.md` explica la firma de las actualizaciones desde la aplicación y otros detalles.
 
-## Pruebas sin hardware (tools/emu) {#emu}
+## Pruebas sin hardware {#emu}
 
-`tools/emu` transmite todos los códecs desde KikuLink a un receptor Bluetooth virtual en el mismo PC, sin adaptador ni auriculares.
+`kikulink-emu-test` transmite audio desde KikuLink a unos auriculares emulados en el mismo PC. No necesita adaptador Bluetooth ni auriculares.
 
-- Funciona en Windows, Linux y macOS. Los comandos siguientes son para Windows. En Linux, la CI solo ejecuta algunos casos de SBC y del [dispositivo de depuración](../debug-peer); en macOS, solo un caso de SBC.
-- Necesita **CMake** (incluido con Visual Studio) para la herramienta de decodificación.
+- Funciona en Windows, Linux y macOS. Los comandos siguientes son para Windows.
+- La herramienta de decodificación necesita **CMake** (incluido con Visual Studio).
 
 ```bash
-python tools/emu/setup_env.py                       # una vez: crea tools/emu/.venv con paquetes de versión fija
 cmake -S tools/a2dp_decode -B build/a2dp_decode     # una vez: la herramienta de decodificación
 cmake --build build/a2dp_decode --config Release
-cargo build --release -p kikulink-core-exe
-python tools/emu/run_test.py                        # todos los códecs y casos de negociación
-python tools/emu/run_test.py --jobs 8               # lo mismo, pero 8 casos a la vez
+cargo build --release -p kikulink-core-exe -p kikulink-emu -p kikulink-emu-headset -p kikulink-emu-test
+target/release/kikulink-emu-test "codecs/*"             # todos los códecs
+target/release/kikulink-emu-test "codecs/*" --jobs 8    # lo mismo, pero 8 casos a la vez
+target/release/kikulink-emu-test sbc ldac               # solo estos casos
 ```
 
 ### Cómo funciona {#how-it-works}
 
 ```mermaid
 flowchart LR
-    subgraph emu["emu_sink.py (Bumble)"]
-        c1["Controlador virtual 1"] <-->|"enlace dentro<br>del proceso"| c2["Controlador virtual 2"]
-        c2 <--> sink["Receptor A2DP"]
+    subgraph emu["kikulink-emu"]
+        c1["Adaptador virtual 1"] <-->|"enlace virtual"| c2["Adaptador virtual 2"]
     end
     core["kikulink-core.exe<br>--cli"] <-->|"H4 over TCP<br>(127.0.0.1)"| c1
+    c2 <--> sink["Auriculares emulados<br>(kikulink-emu-headset)"]
     core -->|"kikulink.pklg"| dec["kikulink_decode"]
     sink -->|"sink.pklg"| dec
 ```
 
-1. `emu_sink.py` ejecuta dos controladores virtuales de [Bumble](https://github.com/google/bumble) sobre un enlace dentro del proceso.
-   - El receptor ofrece SBC (compatible con SBC XQ), AAC, aptX, aptX HD, aptX LL, LDAC, LHDC V5, FastStream, Opus, Opus 05, aptX Adaptive y SSC.
-2. `run_test.py` ejecuta `kikulink-core.exe --cli` para cada códec con opciones de desarrollo:
-   - `--hci-tcp`: controlador virtual en lugar de WinUSB
-   - `--test-tone`: 1 kHz a la izquierda / 1.5 kHz a la derecha en lugar del audio del sistema
-   - `--duration`
-   - `--hci-capture`
-   - La variable de entorno `KIKULINK_CONFIG_DIR` hace que KikuLink use una carpeta de configuración aparte, de modo que el emparejamiento con el receptor virtual nunca toca sus claves de enlace reales.
-3. Después, `kikulink_decode` comprueba ambas capturas HCI (la del receptor con `--received`).
+1. `kikulink-emu` proporciona dos adaptadores virtuales: uno para KikuLink y otro para los auriculares emulados.
+2. `kikulink-emu-test` inicia `kikulink-core.exe --cli` para cada caso. KikuLink reproduce un tono de prueba (1 kHz a la izquierda, 1,5 kHz a la derecha) en lugar del sonido del sistema.
+3. `kikulink_decode` comprueba lo que envió KikuLink y lo que recibieron los auriculares.
+
+Cada caso tiene su propia carpeta de ajustes, así que las pruebas nunca tocan sus claves de emparejamiento reales.
 
 ### Cuándo supera la prueba un códec {#when-a-codec-passes}
 
 Un códec supera la prueba cuando se cumple todo esto:
 
-- se negoció el códec solicitado
-- `kikulink_decode` no encuentra ningún problema ni en el lado emisor ni en el receptor
-- el receptor recibió todos los paquetes multimedia y todas las tramas que envió KikuLink, y se envió al menos el 90 % de la duración de audio solicitada
-- el audio decodificado es idéntico en ambos lados y coincide con el tono de prueba (salvo en LDAC, LHDC V5 y aptX Adaptive, que no tienen decodificador de código abierto)
+- KikuLink y los auriculares acordaron usar el códec solicitado.
+- `kikulink_decode` no encuentra ningún problema en ninguno de los dos lados.
+- Los auriculares recibieron todos los paquetes y se envió al menos el 90 % de la duración solicitada.
+- El audio decodificado es idéntico en ambos lados y coincide con el tono de prueba. El audio de LDAC, LHDC V5 y aptX Adaptive no se compara, porque `kikulink_decode` no puede decodificarlo.
 
 ### Opciones {#options}
 
 | Opción | Descripción |
 |:-------|:------------|
-| `--codecs sbc aac ...` | Probar solo estos códecs (`sbc sbcxq aac aptx aptxhd aptxll ldac lhdcv5 faststream opus opus05`) o casos de negociación (frecuencias de muestreo, bitpools bajos, configuraciones de tramas SBC, aptX Adaptive, SSC, ...; `-h` los enumera); predeterminado: todos |
-| `--le-audio [case ...]` | Ejecutar en su lugar los casos de LE Audio (predeterminado: todos) |
-| `--auracast [case ...]` | Ejecutar en su lugar los casos de Auracast (predeterminado: todos) |
-| `--scan [case ...]` | Ejecutar en su lugar los casos de búsqueda de dispositivos (`eir`, `name-request`, `le-audio`) |
-| `--sink [case ...]` | Ejecutar en su lugar los casos de la herramienta de receptor A2DP: un teléfono simulado envía a KikuLink la transmisión de cada códec. También se prueban el volumen, una transmisión simultánea a unos auriculares y la transmisión de KikuLink a KikuLink |
-| `--link [case ...]` | Ejecutar en su lugar los casos de enlace (desconexiones, reconexiones, conexiones que abre el dispositivo; `-h` los enumera) |
-| `--voice [case ...]` | Ejecutar en su lugar los casos del micrófono del auricular (HFP) |
-| `--le-pairing [case ...]` | Ejecutar en su lugar los casos que emparejan un mismo dispositivo por LE y por Classic |
-| `--multi [case ...]` | Ejecutar en su lugar los casos con varios auriculares a la vez |
-| `--asha [case ...]` | Ejecutar en su lugar los casos de audífonos |
-| `--hid [case ...]` | Ejecutar en su lugar los casos de teclados y ratones |
-| `--peer [case ...]` | Ejecutar en su lugar los casos del [dispositivo de depuración](../debug-peer) |
+| `<case> ...` | Ejecuta solo estos casos. `*` equivale a cualquier texto y `"link/*"` selecciona un grupo entero |
+| `--list` | Muestra todos los casos por grupo |
 | `--jobs <n>` | Número de casos que se ejecutan a la vez (predeterminado 1) |
-| `--duration <s>` | Segundos de transmisión por códec (predeterminado 5) |
-| `--max-packet <bytes>` | Se pasa a KikuLink (tamaño máximo del paquete multimedia, consulte [Uso](usage)) |
-| `--kikulink <exe>` | El núcleo que se prueba (predeterminado `target/release/kikulink-core.exe`) |
-| `--decoder <exe>` | La herramienta de decodificación (predeterminado `<build-dir>/a2dp_decode/<config>/kikulink_decode.exe`) |
-| `--rust-controller <program>` | Ejecutar los casos con los adaptadores virtuales de este `kikulink-emu` en lugar de los de Bumble (solo algunos casos; `-h` los enumera) |
-| `--build-dir <dir>`, `--config <cfg>` | Dónde se compiló la herramienta de decodificación (predeterminado `build`, `Release`) |
-| `--base-port <port>` | Primer puerto TCP (predeterminado 9101; los casos de LE Audio usan +100); cámbielo para ejecutar varias pruebas a la vez |
-| `--out <dir>` | Carpeta de salida (predeterminado `tools/emu/out`) |
+| `--duration <s>` | Segundos de transmisión por caso (predeterminado 5) |
+| `--kikulink <file>` | El `kikulink-core` que se va a probar |
+| `--decoder <file>` | La herramienta de decodificación (predeterminado `build/a2dp_decode/Release/kikulink_decode.exe`) |
+| `--out <folder>` | Carpeta de salida (predeterminado `tools/emu/out`) |
+
+`--help` muestra todas las opciones. Otros grupos prueban LE Audio, Auracast, el micrófono de los auriculares, los audífonos, los teclados y más. La [nota sobre el programa de pruebas](../emu-test-dev) describe cada grupo y los programas que necesita.
 
 ### Resultados {#results}
 
-- Para cada códec, `tools/emu/out/<codec>/` contiene las capturas (`kikulink.pklg`, `sink.pklg`), los registros, los informes de `kikulink_decode` y los archivos WAV decodificados.
-- El código de salida es 0 cuando todos los códecs superan la prueba.
+- `tools/emu/out/<case>/` contiene las capturas Bluetooth, los registros, los informes de `kikulink_decode` y los archivos WAV decodificados.
+- El código de salida es 0 cuando no falla ningún caso.
 
 {: .note }
-El enlace virtual no tiene radio. La prueba comprueba la codificación, la paquetización, la señalización AVDTP / L2CAP y la interoperabilidad con una pila Bluetooth independiente (Bumble). No comprueba las condiciones de radio, la temporización en hardware real ni cómo reproducen el audio unos auriculares reales.
+El enlace virtual no usa radio. Las pruebas no muestran cómo se comporta KikuLink con mala recepción ni cómo reproducen el audio unos auriculares reales.
 
-Los paquetes de Bumble son solo herramientas de prueba y no forman parte de KikuLink (consulte THIRD_PARTY_LICENSES.md).
+### Receptor en Linux {#linux-receiver}
 
-### Receptor en Linux (emu_vhci.py) {#linux-receiver-emu_vhcipy}
-
-`emu_vhci.py` hace lo mismo con la pila Bluetooth de Linux.
-
-- En Linux, `emu_vhci.py` conecta un adaptador virtual a BlueZ a través de `/dev/vhci`.
-- El receptor de medición `tools/linux_sink` usa entonces ese adaptador como uno real.
-- Así se prueba el receptor sin hardware, opcionalmente con paquetes multimedia perdidos o retenidos (`--drop`, `--stall`).
-- Consulte `tools/linux_sink/README.md`.
+`kikulink-emu` también puede ofrecer un adaptador virtual al propio Linux. El receptor de medición `tools/kikulink-sink` lo usa entonces como si fuera real, lo que permite probar el receptor sin hardware. Consulte `tools/kikulink-sink/README.md`.
 
 ## Dependencias {#dependencies}
 
@@ -308,6 +304,8 @@ Cargo descarga los crates de Rust. Sus versiones están fijadas en `Cargo.lock`,
 | libopenaptx | submódulo de git | 0.2.0 (no actualizar) | LGPL-2.1+ |
 | fdk-aac | submódulo de git | v3.0.0 | FDK AAC License |
 | Codificador LHDC V5 | submódulo de git | la fijada | Apache-2.0 |
+| Decodificador LHDC V5 | copia en `crates/codecs/lhdcv5-dec-sys` | la copiada | Apache-2.0 |
+| Decodificador LDAC (libldacdec) | submódulo de git | la fijada | MIT |
 | libopus | submódulo de git | v1.6.1 | BSD-3-Clause |
 | Codificador SSC | submódulo de git | la fijada | BSD-3-Clause |
 | GPUI, crates de Rust | Cargo | `Cargo.lock` | MIT / Apache-2.0 y otras (`licenses/third-party/rust-crates.txt` en la versión publicada) |

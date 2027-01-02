@@ -3711,3 +3711,75 @@ mod tests {
         assert_eq!(rock.len(), 22);
     }
 }
+
+#[cfg(test)]
+mod fuzz {
+    use super::*;
+    use crate::fuzz;
+    use crate::fuzz::byte;
+
+    const SOURCE: &str = include_str!("soundcore.rs");
+
+    fn known() -> Vec<Vec<u8>> {
+        fuzz::byte_strings(SOURCE)
+    }
+
+    fn reply(sent: &[u8], own: Option<(u16, u8)>, payload: &[u8]) -> Vec<u8> {
+        let command = own.map_or_else(|| [byte(sent, 5), byte(sent, 6)], |(c, _)| c.to_be_bytes());
+        let mut p = packet(command, payload);
+        p[..5].copy_from_slice(&FROM_EARBUDS);
+        let last = p.len() - 1;
+        p[last] = checksum(&p[..last]);
+        p
+    }
+
+    /// A state as `model` lays it out, with `changes` (place, value) in it
+    fn state(model: u32, changes: &[u8]) -> Vec<u8> {
+        let info = Model::of(Some(model));
+        let lengths = info.map_or(&[160][..], |m| m.lengths);
+        let mut state = vec![0; lengths[changes.len() % lengths.len()]];
+        for &[at, value] in changes.as_chunks::<2>().0 {
+            let at = usize::from(at) % state.len();
+            state[at] = value;
+        }
+        let mut put = |at: usize, bytes: &[u8]| state[at..at + bytes.len()].copy_from_slice(bytes);
+        if let Some(m) = info {
+            put(m.head.serial(), &m.number[..]);
+            if let Some((at, to)) = m.block {
+                put(at, &[(to - at) as u8]);
+            }
+        }
+        if let Some((l, length_at)) = Layout::of(Some(model)).and_then(|l| Some((l, l.length_at?))) {
+            put(length_at, &[(l.at - length_at) as u8]);
+        }
+        if let Some(serial) = EqLayout::of(Some(model)).and_then(|l| l.serial) {
+            put(serial, format!("{:04X}", model & 0xFFFF).as_bytes());
+        }
+        state
+    }
+
+    #[test]
+    fn any_answer() {
+        let layouts = LAYOUTS.iter().map(|l| l.model).chain(EQ_LAYOUTS.iter().map(|l| l.model));
+        let models: std::collections::BTreeSet<u32> = layouts.chain(MODELS.iter().map(|m| m.id)).collect();
+        let count = models.len() as u32;
+        for model in models {
+            let reply = |sent: &[u8], own: Option<(u16, u8)>, payload: &[u8]| {
+                if own.is_none() && sent.get(5..7) == Some(&STATE) && payload.first() != Some(&1) {
+                    return reply(sent, own, &state(model, payload));
+                }
+                reply(sent, own, payload)
+            };
+            let make = || Box::new(Noise::new(Some(model))) as Box<dyn Protocol>;
+            fuzz::one_of_many_that_answer_anything(count, make, known(), &reply);
+        }
+    }
+
+    #[test]
+    fn pieces() {
+        fuzz::pieces_read_as_the_whole(SOURCE, &reply, |pieces| {
+            let mut r = Packets::default();
+            pieces.iter().flat_map(|p| r.feed(p)).collect()
+        });
+    }
+}

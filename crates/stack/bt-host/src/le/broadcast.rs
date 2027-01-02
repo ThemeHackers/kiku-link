@@ -15,9 +15,9 @@
 //! lost stream and ends the others.
 //!
 //! Slow sending (the controller takes only some of the rounds for a while,
-//! seen on a Realtek RTL8761 at half the rate): the BIGs are terminated and
-//! created again with the same parameters while the advertising stays, at
-//! most [`MAX_RECREATES`] times per broadcast.
+//! seen on a Realtek RTL8761 at half the rate, or none at all): the BIGs
+//! are terminated and created again with the same parameters while the
+//! advertising stays, at most [`MAX_RECREATES`] times per broadcast.
 //!
 //! Another configuration of the same broadcast (quality, latency: the same
 //! broadcasts and BIS): the BASE in the periodic advertising is replaced,
@@ -55,6 +55,9 @@ const CREATE_TRIES: u32 = 50;
 /// BIGs created again that are not all up after this long: the stream is
 /// lost (nothing waits for them as a start does)
 const RECREATE_TIMEOUT_MS: u32 = 5000;
+/// The sender is checked this often while it sends: rounds that stopped
+/// bring no event of their own
+const WATCH_MS: u32 = 1000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum State {
@@ -101,6 +104,8 @@ pub(crate) struct Broadcast {
     /// BIGs set up again: LE Create BIG asked again after a refusal, then
     /// the wait for them to come up
     retry_timer: Option<LeTimerId>,
+    /// The next check of the sender ([`WATCH_MS`])
+    watch_timer: Option<LeTimerId>,
 }
 
 impl Broadcast {
@@ -212,6 +217,7 @@ impl LeCtx<'_> {
             stopped: Vec::new(),
             terminate_timer: None,
             retry_timer: None,
+            watch_timer: None,
         });
         if let Some(reason) = failed {
             self.fail_start(&reason);
@@ -605,11 +611,40 @@ impl LeCtx<'_> {
                 }
                 let queue = self.core.queue.clone().unwrap_or_default();
                 self.core.iso.start_bigs(self.stack, &all, queue, frame_us, depth);
+                self.watch_rounds();
                 note_big_set_up();
                 if let Some((start, _)) = start {
                     start(true);
                 }
             }
+        }
+    }
+
+    /// Checks the sender every [`WATCH_MS`] while the broadcast sends
+    fn watch_rounds(&mut self) {
+        if self.core.broadcast.as_ref().is_none_or(|b| b.watch_timer.is_some()) {
+            return;
+        }
+        let timer = self.run_after(
+            WATCH_MS,
+            Box::new(|ctx| {
+                let Some(b) = ctx.core.broadcast.as_mut() else { return };
+                b.watch_timer = None;
+                if b.state != State::Streaming {
+                    // Goes on once the BIGs are up again
+                    return;
+                }
+                ctx.core.iso.check_rounds(ctx.stack.time_ms());
+                if let Some(why) = ctx.core.iso.take_slow() {
+                    ctx.on_slow_broadcast(&why);
+                }
+                if ctx.broadcast_streaming() {
+                    ctx.watch_rounds();
+                }
+            }),
+        );
+        if let Some(b) = self.core.broadcast.as_mut() {
+            b.watch_timer = Some(timer);
         }
     }
 
@@ -620,7 +655,7 @@ impl LeCtx<'_> {
         for g in &b.groups {
             self.stack.broadcast_advertise_stop(g.big_handle);
         }
-        for t in [b.terminate_timer.take(), b.retry_timer.take()].into_iter().flatten() {
+        for t in [b.terminate_timer.take(), b.retry_timer.take(), b.watch_timer.take()].into_iter().flatten() {
             self.cancel_timer(t);
         }
         if let Some((start, why)) = b.started.take() {

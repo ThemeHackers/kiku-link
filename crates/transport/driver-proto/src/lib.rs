@@ -510,8 +510,14 @@ pub struct DeviceInfo {
     pub speed: u8,
     /// Index of the active configuration (0 for nearly every device)
     pub active_configuration: u8,
+    /// The configurations [`ioctl::GET_CONFIG_DESCRIPTOR`] has, by index
+    /// from 0. Early drivers report the device descriptor's
+    /// bNumConfigurations here, which can be more.
     pub num_configurations: u8,
-    pub reserved: u8,
+    /// Interfaces of the active configuration that the driver has no room
+    /// for, so [`ioctl::CLAIM_INTERFACE`] refuses them. Drivers before
+    /// 2026-12-28 always report 0.
+    pub interfaces_left_out: u8,
     /// The 18-byte device descriptor
     pub device_descriptor: [u8; 18],
     pub reserved2: [u8; 2],
@@ -523,7 +529,7 @@ impl Wire for DeviceInfo {
         b[0] = self.speed;
         b[1] = self.active_configuration;
         b[2] = self.num_configurations;
-        b[3] = self.reserved;
+        b[3] = self.interfaces_left_out;
         put(b, 4, &self.device_descriptor);
         put(b, 22, &self.reserved2);
     }
@@ -535,7 +541,7 @@ impl Wire for DeviceInfo {
                 speed: b[0],
                 active_configuration: b[1],
                 num_configurations: b[2],
-                reserved: b[3],
+                interfaces_left_out: b[3],
                 device_descriptor,
                 reserved2: [b[22], b[23]],
             }
@@ -1127,6 +1133,7 @@ mod tests {
         assert_eq!(offset_of!(VersionInfo, protocol_minor), 6);
         assert_eq!(offset_of!(VersionInfo, driver_version), 8);
         assert_eq!(offset_of!(VersionInfo, capabilities), 16);
+        assert_eq!(offset_of!(DeviceInfo, interfaces_left_out), 3);
         assert_eq!(offset_of!(DeviceInfo, device_descriptor), 4);
         assert_eq!(offset_of!(DeviceInfo, reserved2), 22);
         assert_eq!(offset_of!(PipeEntry, max_packet_size), 4);
@@ -1197,7 +1204,13 @@ mod tests {
     #[test]
     fn structures_round_trip() {
         round_trip(VersionInfo::current([1, 2, 3, 4]));
-        round_trip(DeviceInfo { speed: 3, num_configurations: 1, device_descriptor: [7; 18], ..Default::default() });
+        round_trip(DeviceInfo {
+            speed: 3,
+            num_configurations: 1,
+            interfaces_left_out: 2,
+            device_descriptor: [7; 18],
+            ..Default::default()
+        });
         round_trip(ConfigRequest { index: 2, ..Default::default() });
         round_trip(InterfaceRequest { interface: 1, alt: 5, ..Default::default() });
         round_trip(PipeEntry {

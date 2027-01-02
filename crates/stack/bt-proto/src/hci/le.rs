@@ -1,7 +1,7 @@
 //! The commands and events of Bluetooth LE (Core Vol 4 Part E, 7.8 and
 //! 7.7.65): scanning, connections and their encryption.
 
-use super::iso::{BigCreated, CisEstablished, IsoCommand};
+use super::iso::{BigCreated, CisEstablished, CisRequest, IsoCommand};
 use super::{HANDLE_MASK, Role};
 use crate::wire::{Put, Reader};
 use crate::{BdAddr, ParseError};
@@ -16,6 +16,7 @@ pub mod opcode {
     pub const CREATE_CONNECTION_CANCEL: u16 = 0x200E;
     pub const CONNECTION_UPDATE: u16 = 0x2013;
     pub const ENABLE_ENCRYPTION: u16 = 0x2019;
+    pub const LONG_TERM_KEY_REPLY: u16 = 0x201A;
     pub const LONG_TERM_KEY_NEGATIVE_REPLY: u16 = 0x201B;
     pub const CONNECTION_PARAMETER_REPLY: u16 = 0x2020;
     pub const SET_DATA_LENGTH: u16 = 0x2022;
@@ -137,6 +138,12 @@ pub enum LeCommand {
         ediv: u16,
         key: [u8; 16],
     },
+    /// The key a central encrypts the link with, most significant octet
+    /// first
+    LongTermKeyReply {
+        handle: u16,
+        key: [u8; 16],
+    },
     LongTermKeyNegativeReply {
         handle: u16,
     },
@@ -169,6 +176,7 @@ impl LeCommand {
             LeCommand::CreateConnectionCancel => opcode::CREATE_CONNECTION_CANCEL,
             LeCommand::ConnectionUpdate { .. } => opcode::CONNECTION_UPDATE,
             LeCommand::EnableEncryption { .. } => opcode::ENABLE_ENCRYPTION,
+            LeCommand::LongTermKeyReply { .. } => opcode::LONG_TERM_KEY_REPLY,
             LeCommand::LongTermKeyNegativeReply { .. } => opcode::LONG_TERM_KEY_NEGATIVE_REPLY,
             LeCommand::ConnectionParameterReply { .. } => opcode::CONNECTION_PARAMETER_REPLY,
             LeCommand::Iso(c) => c.opcode(),
@@ -224,6 +232,10 @@ impl LeCommand {
                 p.put_u16_le(*ediv);
                 p.extend_from_slice(&reversed(*key));
             }
+            LeCommand::LongTermKeyReply { handle, key } => {
+                p.put_u16_le(*handle);
+                p.extend_from_slice(&reversed(*key));
+            }
             LeCommand::LongTermKeyNegativeReply { handle } => p.put_u16_le(*handle),
             LeCommand::Iso(c) => c.params(p),
         }
@@ -233,6 +245,7 @@ impl LeCommand {
         match self {
             LeCommand::ConnectionUpdate { handle, .. }
             | LeCommand::EnableEncryption { handle, .. }
+            | LeCommand::LongTermKeyReply { handle, .. }
             | LeCommand::LongTermKeyNegativeReply { handle }
             | LeCommand::ConnectionParameterReply { handle, .. } => Some(*handle),
             _ => None,
@@ -265,15 +278,40 @@ impl std::fmt::Debug for AdvReport {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LeEvent {
-    ConnectionComplete { status: u8, handle: u16, role: Role, peer: LeAddr, interval: u16 },
+    ConnectionComplete {
+        status: u8,
+        handle: u16,
+        role: Role,
+        peer: LeAddr,
+        interval: u16,
+    },
     Reports(Vec<AdvReport>),
-    ConnectionUpdate { status: u8, handle: u16, interval: u16 },
-    LongTermKeyRequest { handle: u16 },
-    ParameterRequest { handle: u16, params: ConnectionParams },
+    ConnectionUpdate {
+        status: u8,
+        handle: u16,
+        interval: u16,
+    },
+    /// A central encrypts the link with the key of this name, `rand` most
+    /// significant octet first
+    LongTermKeyRequest {
+        handle: u16,
+        rand: [u8; 8],
+        ediv: u16,
+    },
+    ParameterRequest {
+        handle: u16,
+        params: ConnectionParams,
+    },
     CisEstablished(CisEstablished),
+    CisRequest(CisRequest),
     BigCreated(BigCreated),
-    BigTerminated { big_handle: u8, reason: u8 },
-    Other { code: u8 },
+    BigTerminated {
+        big_handle: u8,
+        reason: u8,
+    },
+    Other {
+        code: u8,
+    },
 }
 
 impl LeEvent {
@@ -308,7 +346,7 @@ impl LeEvent {
                 LeEvent::Reports(reports)
             }
             0x03 => LeEvent::ConnectionUpdate { status: p.u8()?, handle: handle(p)?, interval: p.u16_le()? },
-            0x05 => LeEvent::LongTermKeyRequest { handle: handle(p)? },
+            0x05 => LeEvent::LongTermKeyRequest { handle: handle(p)?, rand: reversed(p.array()?), ediv: p.u16_le()? },
             0x06 => LeEvent::ParameterRequest {
                 handle: handle(p)?,
                 params: ConnectionParams {
@@ -319,6 +357,7 @@ impl LeEvent {
                 },
             },
             0x19 | 0x2A => LeEvent::CisEstablished(CisEstablished::parse(p)?),
+            0x1A => LeEvent::CisRequest(CisRequest::parse(p)?),
             0x1B => LeEvent::BigCreated(BigCreated::parse(p)?),
             0x1C => LeEvent::BigTerminated { big_handle: p.u8()?, reason: p.u8()? },
             code => LeEvent::Other { code },
@@ -450,7 +489,8 @@ mod tests {
 
     #[test]
     fn requests_of_a_device() {
-        assert_eq!(event(&[&[0x05, 0x40, 0], &[0; 10]]), LeEvent::LongTermKeyRequest { handle: 0x40 });
+        let request = LeEvent::LongTermKeyRequest { handle: 0x40, rand: [8, 7, 6, 5, 4, 3, 2, 1], ediv: 0x0A09 };
+        assert_eq!(event(&[&[0x05, 0x40, 0], &[1, 2, 3, 4, 5, 6, 7, 8, 9, 10]]), request);
         assert_eq!(
             event(&[&[0x06, 0x40, 0, 8, 0, 24, 0, 0, 0, 0xF4, 1]]),
             LeEvent::ParameterRequest { handle: 0x40, params: PARAMS }

@@ -10,7 +10,7 @@
 //! A command left without any answer would hold BTstack's command slot for
 //! good (BTstack has no command timeout once HCI is up): RSSI, AFH and every
 //! later command would stop. A controller can list a command and still never
-//! answer it (Bumble with Read Remote Version). After [`COMMAND_TIMEOUT`]
+//! answer it (one did so with Read Remote Version). After [`COMMAND_TIMEOUT`]
 //! with no Command Complete / Status of any kind, [`LinkTracker::overdue`]
 //! counts the command as unsupported for this HCI session and the app frees
 //! the slot (see `HostApp::link_command_timeout`).
@@ -40,6 +40,15 @@ pub(crate) const COMMAND_TIMEOUT: Duration = Duration::from_millis(1500);
 /// 1.5 s for the reading once the stream is set up.
 pub(crate) const CENTRAL_WAIT: Duration = Duration::from_millis(1000);
 
+/// The poll interval a stream asks for ([`LinkRead::ShortPoll`]), in µs, and
+/// the token rate that goes with it, in bytes/s. An RTL8761BU refuses both a
+/// shorter one and a stream's real rate (0x2D, QoS Rejected).
+const SHORT_POLL_US: u32 = 7500;
+const SHORT_POLL_TOKEN_RATE: u32 = 20_000;
+
+/// HCI event: QoS Setup Complete
+const HCI_EVENT_QOS_SETUP_COMPLETE: u8 = 0x0D;
+
 /// A reading of a link, or a setting given to it again
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum LinkRead {
@@ -52,7 +61,10 @@ pub(crate) enum LinkRead {
     /// Change Connection Packet Type with every type BTstack asks for at
     /// set-up, after a voice link (eSCO) ended: a controller can stay on
     /// slower packets afterwards (issue #86, A2DP at under half its rate
-    /// after some eSCO links, the next eSCO link fixing it again)
+    /// after some eSCO links, the next eSCO link fixing it again). Also once
+    /// a stream starts on a link the device opened: only Create Connection
+    /// names packet types, accepting a connection does not
+    /// ([`Acl::types_due`])
     PacketTypes,
     /// Write Link Policy Settings without sniff, while a stream runs and
     /// from a voice link's end until the stream runs again. Earbuds ask
@@ -66,10 +78,16 @@ pub(crate) enum LinkRead {
     /// Sniff allowed again, as at connection set-up: the stream stopped,
     /// or a voice link is up
     SniffOn,
+    /// QoS Setup with a short latency, once a stream starts. A central
+    /// polls an idle link every 40 slots (25 ms) unless asked for less, and
+    /// an RTL8761BU sends nothing before that poll, also when audio came in
+    /// meanwhile: each time its queue ran dry the next packet waited about
+    /// 21 ms with the air free
+    ShortPoll,
 }
 
 impl LinkRead {
-    const ALL: [LinkRead; 8] = [
+    const ALL: [LinkRead; 9] = [
         LinkRead::PiconetClock,
         LinkRead::FailedContacts,
         LinkRead::LinkQuality,
@@ -78,6 +96,7 @@ impl LinkRead {
         LinkRead::PacketTypes,
         LinkRead::SniffOff,
         LinkRead::SniffOn,
+        LinkRead::ShortPoll,
     ];
 
     fn opcode(self) -> u16 {
@@ -89,6 +108,7 @@ impl LinkRead {
             LinkRead::SupervisionTimeout => HCI_OPCODE_READ_LINK_SUPERVISION_TIMEOUT,
             LinkRead::PacketTypes => HCI_OPCODE_CHANGE_CONNECTION_PACKET_TYPE,
             LinkRead::SniffOff | LinkRead::SniffOn => HCI_OPCODE_WRITE_LINK_POLICY_SETTINGS,
+            LinkRead::ShortPoll => HCI_OPCODE_QOS_SETUP,
         }
     }
 
@@ -102,6 +122,7 @@ impl LinkRead {
             LinkRead::SupervisionTimeout => (11, 0),
             LinkRead::PacketTypes => (1, 6),
             LinkRead::SniffOff | LinkRead::SniffOn => (5, 2),
+            LinkRead::ShortPoll => (4, 6),
         }
     }
 
@@ -115,6 +136,7 @@ impl LinkRead {
             LinkRead::PacketTypes => stack.cmd_restore_acl_packet_types(handle),
             LinkRead::SniffOff => stack.cmd_allow_sniff(handle, false),
             LinkRead::SniffOn => stack.cmd_allow_sniff(handle, true),
+            LinkRead::ShortPoll => stack.cmd_qos_setup(handle, SHORT_POLL_TOKEN_RATE, SHORT_POLL_US),
         }
     }
 }
@@ -135,6 +157,11 @@ struct Acl {
     central_asked: Option<Instant>,
     /// Switch Role was asked for on this link already (once per link)
     central_tried: bool,
+    /// The device opened the link, and the controller was not told its
+    /// packet types since (or since the roles were switched): they go out
+    /// with the next stream start. A Barrot adapter carried 82 packets/s on
+    /// each such link and 187 on those the PC opened (issue #1298)
+    types_due: bool,
     /// An LE link: only its remote version is read. A dual-mode device has
     /// the same address on its classic link, which address lookups mean.
     le: bool,
@@ -177,10 +204,15 @@ impl LinkTracker {
         self.supported.is_none_or(|s| s[octet] & (1 << bit) != 0)
     }
 
-    /// A link came up (Connection Complete, success)
-    pub fn connected(&mut self, stack: &Stack, handle: u16, addr: [u8; 6]) {
-        let d =
-            LinkDetails { central: stack.acl_role_central(handle), mode: Some(LinkMode::Active), ..Default::default() };
+    /// A link came up (Connection Complete, success), opened by the device
+    /// or by this PC
+    pub fn connected(&mut self, stack: &Stack, handle: u16, addr: [u8; 6], by_device: bool) {
+        let d = LinkDetails {
+            central: stack.acl_role_central(handle),
+            by_device: Some(by_device),
+            mode: Some(LinkMode::Active),
+            ..Default::default()
+        };
         self.links.insert(
             handle,
             Acl {
@@ -191,6 +223,7 @@ impl LinkTracker {
                 clock_wanted: false,
                 central_asked: None,
                 central_tried: false,
+                types_due: by_device,
                 le: false,
             },
         );
@@ -211,6 +244,7 @@ impl LinkTracker {
                 clock_wanted: false,
                 central_asked: None,
                 central_tried: false,
+                types_due: false,
                 le: true,
             },
         );
@@ -287,8 +321,9 @@ impl LinkTracker {
         }
     }
 
-    /// The stream started: the per-stream counts start over, and sniff is
-    /// refused while it runs ([`LinkRead::SniffOff`])
+    /// The stream started: the per-stream counts start over, sniff is
+    /// refused while it runs ([`LinkRead::SniffOff`]), and a link the device
+    /// opened gets its packet types ([`Acl::types_due`])
     pub fn stream_started(&mut self, handle: Option<u16>) {
         if let Some(acl) = handle.and_then(|h| self.links.get_mut(&h)) {
             acl.d.role_changes = 0;
@@ -297,6 +332,22 @@ impl LinkTracker {
         }
         if let Some(h) = handle {
             self.allow_sniff(h, false);
+            self.give_packet_types(h);
+        }
+    }
+
+    fn give_packet_types(&mut self, handle: u16) {
+        if self.links.get_mut(&handle).is_some_and(|acl| std::mem::take(&mut acl.types_due)) {
+            self.queue(LinkRead::PacketTypes, handle);
+        }
+    }
+
+    /// The stream that started runs on a controller that leaves an idle link
+    /// alone until its next poll ([`LinkRead::ShortPoll`]). Only the central
+    /// sets the poll interval.
+    pub fn short_poll(&mut self, handle: Option<u16>) {
+        if let Some(h) = handle.filter(|h| self.links.get(h).is_some_and(|acl| acl.d.central != Some(false))) {
+            self.queue(LinkRead::ShortPoll, h);
         }
     }
 
@@ -458,6 +509,13 @@ impl LinkTracker {
             self.in_flight = None;
         }
         match ev {
+            HCI_EVENT_QOS_SETUP_COMPLETE => {
+                match u8_at(p, 2) {
+                    Some(ERROR_CODE_SUCCESS) => tracing::info!("link details: poll interval of 7.5 ms accepted"),
+                    status => tracing::info!("link details: short poll interval refused ({status:02X?})"),
+                }
+                false
+            }
             HCI_EVENT_COMMAND_COMPLETE => {
                 let (Some(opcode), Some(status)) = (le16(p, 3), u8_at(p, 5)) else { return false };
                 if opcode == HCI_OPCODE_READ_LOCAL_SUPPORTED_COMMANDS {
@@ -615,6 +673,7 @@ impl LinkTracker {
                     // The piconet is the other device's now, and so is its
                     // clock: the reading is of the old one
                     acl.d.piconet_clock = None;
+                    acl.types_due |= acl.d.by_device == Some(true);
                 }
                 acl.d.central = Some(central);
                 acl.central_asked = None;
@@ -627,6 +686,9 @@ impl LinkTracker {
                 if read_clock {
                     self.queue(LinkRead::PiconetClock, handle);
                 }
+                if streaming {
+                    self.give_packet_types(handle);
+                }
                 true
             }
             HCI_EVENT_CONNECTION_PACKET_TYPE_CHANGED => {
@@ -638,7 +700,7 @@ impl LinkTracker {
             }
             HCI_EVENT_MAX_SLOTS_CHANGED => {
                 let (Some(handle), Some(slots)) = (le16(p, 2), u8_at(p, 4)) else { return false };
-                tracing::debug!("ACL link 0x{:04x}: up to {slots}-slot packets", handle & 0x0FFF);
+                tracing::info!("ACL link 0x{:04x}: up to {slots}-slot packets", handle & 0x0FFF);
                 false
             }
             HCI_EVENT_MODE_CHANGE => {
@@ -735,10 +797,18 @@ mod tests {
                 clock_wanted: false,
                 central_asked: None,
                 central_tried: false,
+                types_due: false,
                 le: false,
             },
         );
         t
+    }
+
+    fn role_change(addr: [u8; 6], role: u8) -> Vec<u8> {
+        let mut p = vec![HCI_EVENT_ROLE_CHANGE, 8, 0];
+        p.extend(addr.iter().rev());
+        p.push(role);
+        p
     }
 
     fn command_complete(opcode: u16, ret: &[u8]) -> Vec<u8> {
@@ -916,6 +986,42 @@ mod tests {
         assert!(t.reads.is_empty());
     }
 
+    /// Issue #1298: accepting a connection names no packet types
+    #[test]
+    fn a_link_the_device_opened_gets_its_packet_types_with_the_stream() {
+        let types = (LinkRead::PacketTypes, 0x0B);
+        let by_device = |by_device: bool| {
+            let mut t = tracker_with(0x0B, [1; 6]);
+            let acl = t.links.get_mut(&0x0B).unwrap();
+            (acl.d.by_device, acl.d.central, acl.types_due) = (Some(by_device), Some(!by_device), by_device);
+            t
+        };
+        let mut t = by_device(true);
+        // The headphones hand over the central's role before the stream
+        assert!(t.on_hci(HCI_EVENT_ROLE_CHANGE, &role_change([1; 6], 0), false));
+        assert!(!t.reads.contains(&types));
+        t.stream_started(Some(0x0B));
+        assert!(t.reads.contains(&types));
+        // Once: not with each start
+        t.reads.clear();
+        t.stream_stopped(Some(0x0B));
+        t.stream_started(Some(0x0B));
+        assert!(!t.reads.contains(&types));
+        // The roles switched while it plays: again, at once
+        assert!(t.on_hci(HCI_EVENT_ROLE_CHANGE, &role_change([1; 6], 1), true));
+        assert!(t.reads.contains(&types));
+        // The same role told again is no switch
+        t.reads.clear();
+        assert!(t.on_hci(HCI_EVENT_ROLE_CHANGE, &role_change([1; 6], 1), true));
+        assert!(!t.reads.contains(&types));
+
+        // A link the PC opened named them when it was created
+        let mut t = by_device(false);
+        t.on_hci(HCI_EVENT_ROLE_CHANGE, &role_change([1; 6], 1), false);
+        t.stream_started(Some(0x0B));
+        assert!(!t.reads.contains(&types));
+    }
+
     #[test]
     fn sniff_is_refused_while_a_stream_runs() {
         let mut t = tracker_with(0x0B, [1; 6]);
@@ -939,6 +1045,30 @@ mod tests {
         // No link, or another one: nothing
         t.stream_stopped(None);
         t.stream_started(Some(0x0C));
+        assert!(t.reads.is_empty());
+    }
+
+    #[test]
+    fn a_stream_asks_once_for_a_short_poll_interval() {
+        let mut t = tracker_with(0x0B, [1; 6]);
+        t.short_poll(Some(0x0B));
+        t.short_poll(Some(0x0B));
+        assert_eq!(t.reads, [(LinkRead::ShortPoll, 0x0B)]);
+        // No link, or another one: nothing
+        t.reads.clear();
+        t.short_poll(None);
+        t.short_poll(Some(0x0C));
+        assert!(t.reads.is_empty());
+        // The headphones are the central: theirs to decide
+        t.links.get_mut(&0x0B).unwrap().d.central = Some(false);
+        t.short_poll(Some(0x0B));
+        assert!(t.reads.is_empty());
+        // A controller that does not list QoS Setup (octet 4, bit 6)
+        let mut t = tracker_with(0x0B, [1; 6]);
+        let mut listed = [0xFF; 64];
+        listed[4] = 0xBF;
+        t.supported = Some(listed);
+        t.short_poll(Some(0x0B));
         assert!(t.reads.is_empty());
     }
 

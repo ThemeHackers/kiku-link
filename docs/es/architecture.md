@@ -18,12 +18,12 @@ nav_order: 4
 
 ## Descripción general {#overview}
 
-KikuLink lleva los códecs Bluetooth de alta calidad a Windows sin un controlador de kernel.
+KikuLink lleva los códecs Bluetooth de alta calidad a Windows. De forma predeterminada, KikuLink usa el controlador WinUSB que incluye Windows, así que no hace falta instalar un controlador de kernel aparte.
 
-- **Códecs**: LHDC V5, LDAC, aptX Adaptive, aptX HD, aptX Low Latency, aptX, Opus, AAC, SBC XQ y SBC, y LC3 sobre LE Audio (experimental).
+- **Códecs**: LHDC V5, LDAC, aptX Adaptive, aptX HD, aptX Low Latency, aptX, Opus, AAC, SBC XQ y SBC, y LC3 sobre LE Audio.
 - **La pila Bluetooth propia de Windows**: solo admite SBC, aptX clásico y AAC (solo en Windows 11) para A2DP. KikuLink añade los demás.
-- **Transporte**: **BTstack + WinUSB**. Todo se ejecuta en modo de usuario, así que no hace falta firmar controladores.
-  - Un controlador propio de KikuLink para adaptadores está en desarrollo como opción experimental del modo de desarrollador. Consulte la [nota para desarrolladores](../driver-method-dev).
+- **Transporte**: **BTstack + WinUSB** de forma predeterminada. En ese caso, todo el código de KikuLink se ejecuta en modo de usuario, así que no hace falta firmar controladores.
+  - Un controlador de kernel propio de KikuLink para el adaptador está en desarrollo como opción experimental del modo de desarrollador. Este controlador sustituye a WinUSB. Consulte la [nota para desarrolladores](../driver-method-dev).
 - **Lenguaje**: KikuLink está escrito en Rust desde la versión 2.0.
   - Las bibliotecas en C que no se pueden sustituir (BTstack y los codificadores de los códecs) se compilan desde el código fuente y se llaman a través de pequeños crates FFI.
   - Todo lo demás es Rust, incluido el codificador SBC.
@@ -36,7 +36,7 @@ KikuLink se ejecuta como hasta tres programas:
 |:--------|:-----|:-----|
 | `kikulink-core.exe` | Mientras KikuLink está en ejecución (lo inician la ventana, el menú Inicio o **Iniciar con Windows**) | Bluetooth, captura y codificación del audio, perfiles y configuración, el icono de la bandeja y su menú, el servidor IPC. `--cli` ejecuta el mismo núcleo desde una consola |
 | `kikulink.exe` | Solo mientras hay una ventana abierta (se cierra 3 minutos después de cerrar la última) | La ventana principal y el panel desplegable de la bandeja (Rust, GPUI). No guarda ningún estado propio |
-| `kikulink-driver.exe` | Brevemente, con derechos de administrador (UAC), para un cambio de controlador o una importación de claves | Asigna WinUSB a un adaptador, restaura el controlador anterior del adaptador o lee las claves de enlace que el Bluetooth de Windows guarda para un adaptador (`windows-keys`), y se cierra |
+| `kikulink-driver.exe` | Brevemente, con derechos de administrador (UAC), para un cambio de controlador o una importación de claves | Asigna WinUSB (o el controlador propio de KikuLink, experimental) a un adaptador, restaura el controlador anterior del adaptador o lee las claves de enlace que el Bluetooth de Windows guarda para un adaptador (`windows-keys`), y se cierra. También administra los cables del controlador de audio virtual propio de KikuLink ([`audio-cable`](../virtual-audio-driver-dev#commands-of-kikulinks-helper), experimental) |
 
 ```mermaid
 ---
@@ -61,7 +61,7 @@ flowchart TB
     src --> cap
     bt -->|"WinUSB (nusb)"| usb["Adaptador Bluetooth USB<br>(controlador WinUSB)"]
     usb -. Bluetooth .-> hp["Auriculares / altavoces"]
-    svc -->|UAC| drv["kikulink-driver.exe (elevado):<br>asignar / restaurar WinUSB,<br>leer las claves de enlace de Windows"]
+    svc -->|UAC| drv["kikulink-driver.exe (elevado):<br>asignar / restaurar el controlador del adaptador,<br>leer las claves de enlace de Windows"]
     drv -->|SetupAPI| usb
 ```
 
@@ -70,15 +70,17 @@ flowchart TB
   - Un mutex por sesión permite una sola instancia. Si se vuelve a iniciar el núcleo, se abre la ventana.
   - La excepción es el [servicio de KikuLink](integration#the-service-pipe), un prototipo del modo de desarrollador para usar teclados y ratones Bluetooth en la pantalla de inicio de sesión. El servicio ejecuta el núcleo, y un agente en la sesión del usuario captura y reproduce el audio.
 - **La bandeja pertenece al núcleo.**
-  - El menú contextual del icono de la bandeja (abrir, los 10 primeros dispositivos, desconectar, salir) se abre al instante, sin iniciar la ventana.
+  - El menú contextual del icono de la bandeja (abrir, dispositivos, acciones de la transmisión y del adaptador, salir) se abre al instante, sin iniciar la ventana.
   - Un clic izquierdo abre el panel desplegable o la ventana principal, según la Configuración.
 - **La ventana solo muestra el estado.**
   - La ventana recibe una instantánea del estado del núcleo y después cada cambio.
   - Cerrar la ventana, o que la ventana se bloquee, no detiene el audio.
   - Cerrar la ventana solo la oculta, así que volver a abrirla desde la bandeja es instantáneo.
 - **Linux y macOS se diferencian de Windows.**
-  - En Linux todavía no hay ventana ni icono de la bandeja.
+  - En Linux, el núcleo muestra su icono solo si el escritorio tiene una bandeja del sistema. Al hacer clic en el icono se abre la ventana. Ni el icono ni la ventana se han probado aún en un escritorio Linux real.
+  - En Wayland, el escritorio decide si una ventana puede pasar al primer plano. Al hacer clic en el icono, el núcleo pasa a la ventana el permiso del escritorio (un token de activación). Si el escritorio no proporciona ningún token, la ventana puede quedar detrás de otras.
   - En macOS, la ventana tiene un icono en la barra de menús en lugar del icono de la bandeja. En ese sistema, al salir de KikuLink también se detiene el núcleo.
+  - En macOS, el proceso de la ventana muestra las notificaciones del núcleo y registra los atajos de teclado, porque macOS reserva ambas funciones a las aplicaciones. La apertura al iniciar sesión, las notificaciones y los atajos de teclado aún no se han probado en un Mac.
   - `kikulink-core` sin `--cli` sigue en ejecución, y otros programas controlan el núcleo a través de su socket.
   - Solo un núcleo puede usar el socket. Si se inicia un segundo núcleo, este indica que KikuLink ya está en ejecución.
   - `kikulink-core --quit`, Ctrl+C y `SIGTERM` detienen la transmisión, liberan el adaptador y eliminan el socket.
@@ -140,9 +142,10 @@ El transporte USB conserva los pasos de recuperación que necesitaron los adapta
 La pila propia de KikuLink (`bt-stack-host`) usa el mismo transporte USB. Es la única pila fuera de Windows. En Windows, la variable de entorno `KIKULINK_STACK=rust` selecciona esta pila para el desarrollo.
 
 - **Linux**: El transporte toma el adaptador del controlador Bluetooth del kernel a través de usbfs y, al cerrar, lo devuelve a ese controlador. El micrófono de los auriculares usa transferencias isócronas. La copia de `nusb` incluida en KikuLink añade compatibilidad con ellas.
+- **macOS**: El transporte accede al adaptador a través de IOKit. El micrófono de los auriculares usa transferencias isócronas, como en Linux. El micrófono todavía no se ha probado con un adaptador.
 - **Firmware**: `bt-stack` ejecuta los cargadores de chips de `bt-chips` antes de configurar el controlador HCI. `realtek_common` cubre la mayoría de los chips Realtek (RTL8761B y otros). `bt-stack` rechaza los chips Realtek que no tienen cargador.
 - **Orden de los paquetes**: Los eventos y los datos ACL llegan por endpoints USB distintos, así que pueden llegar desordenados. `bt-engine` retiene los datos de un enlace nuevo hasta que llega el evento que anuncia ese enlace.
-- **LE Audio**: `bt-stack-host` también reproduce LE Audio, transmisiones Auracast y audio para audífonos (ASHA). Por ahora, esta parte solo se ha ejecutado con el emulador. `bt-engine` usa el identificador (handle) de la transmisión para reconocer los datos ISO que llegan por la canalización bulk.
+- **LE Audio**: `bt-stack-host` también reproduce LE Audio, transmisiones Auracast y audio para audífonos (ASHA). También incluye la herramienta Receptor LE Audio. Por ahora, esta parte solo se ha ejecutado con el emulador. `bt-engine` usa el identificador (handle) de la transmisión para reconocer los datos ISO que llegan por la canalización bulk.
 
 ### La pila propia de KikuLink sobre el controlador Bluetooth del kernel (Linux) {#kikulinks-own-stack-over-the-kernels-bluetooth-driver-linux}
 
@@ -154,7 +157,7 @@ En esta ruta, el controlador Bluetooth del kernel conserva el adaptador y carga 
 - **No compatible**: Los enlaces de voz. El kernel acepta los paquetes, pero no los envía al adaptador.
 - **Devolución**: Cuando el socket se cierra, incluso tras un fallo, el kernel devuelve el controlador HCI al sistema, apagado. En una salida normal, KikuLink restablece antes el controlador HCI. Tras un fallo, los auriculares conectados siguen conectados hasta que el controlador HCI se vuelve a encender.
 
-`tools/emu/hci_socket_test.py` prueba esta ruta con un adaptador USB virtual en el kernel. `tools/emu/usb_voice_test.py` usa el mismo adaptador virtual para probar los enlaces de voz sobre usbfs.
+El grupo de pruebas `hci-socket` de `kikulink-emu-test` comprueba esta ruta con un adaptador USB virtual en el kernel. El grupo `usb` usa el mismo adaptador virtual para probar los enlaces de voz sobre usbfs.
 
 ### Elección entre las dos rutas (Linux) {#choosing-between-the-two-paths-linux}
 
@@ -219,14 +222,15 @@ Los demás crates obtienen lo que necesitan del sistema operativo mediante un ho
 
 | Carpeta | Crate | Función |
 |:--|:--|:--|
-| `crates/audio` | `audio-capture` | Captura WASAPI (crate `wasapi`): loopback del sistema, dispositivo virtual, una aplicación (loopback de proceso); en Linux, captura PipeWire (crate `pipewire`): dispositivo de salida predeterminado, dispositivo de salida propio de KikuLink; en macOS, captura Core Audio (crate `cpal`): un dispositivo de salida o de entrada; lista de aplicaciones, tono de prueba, reapertura de una fuente que se detuvo (`supervise`) |
-| `crates/audio` | `audio-render` | Reproducción en Windows y macOS: el micrófono del auricular y la música de la herramienta de receptor A2DP en un dispositivo de salida (WASAPI o Core Audio), archivos WAV, señales de prueba en una segunda salida |
-| `crates/audio` | `audio-devices` | Los dispositivos de audio del sistema: listas de dispositivos, dispositivo predeterminado, volumen de salida, volumen por aplicación (Mezclador de volumen, solo en Windows) |
+| `crates/audio` | `audio-capture` | Captura WASAPI (crate `wasapi`): loopback del sistema, dispositivo virtual, una aplicación (loopback de proceso), el cable virtual propio de KikuLink; en Linux, captura PipeWire (crate `pipewire`): dispositivo de salida predeterminado, dispositivo de salida propio de KikuLink, una aplicación; en macOS, captura Core Audio (crate `cpal`): un dispositivo de salida o de entrada, una aplicación; lista de aplicaciones, tono de prueba, reapertura de una fuente que se detuvo (`supervise`) |
+| `crates/audio` | `audio-render` | Reproducción: el micrófono del auricular y la música de la herramienta de receptor A2DP en un dispositivo de salida (WASAPI, Core Audio o PipeWire), el dispositivo de micrófono propio de KikuLink en Linux, archivos WAV, señales de prueba en una segunda salida |
+| `crates/audio` | `audio-devices` | Los dispositivos de audio del sistema: listas de dispositivos, dispositivo predeterminado, volumen de salida, volumen por aplicación (Mezclador de volumen, solo en Windows y Linux) |
 | `crates/audio` | `audio-driver-proto` | Los mensajes entre la aplicación y el controlador de audio virtual propio de KikuLink |
 | `crates/audio` | `pcm-link` | PCM entre dos procesos: un búfer circular sin bloqueos en memoria compartida y un evento de activación |
 | `crates/audio` | `resample` | Convierte la frecuencia de muestreo del audio en transmisión en los sistemas cuya API de audio no lo hace. De banda limitada y apto para ejecutarse en un callback de audio |
 | `crates/audio` | `test-signal` | Señales de prueba para mediciones (tono, barrido, ruido, clics) y sus archivos WAV |
 | `crates/codecs` | `ldac-sys`, `openaptx-sys`, `fdkaac-sys`, `lhdcv5-sys`, `opus-sys`, `ssc-sys`, `lc3-sys` | Compilan los codificadores en C y los exponen; un crate por biblioteca, para que cada licencia quede separada |
+| `crates/codecs` | `ldacdec-sys`, `lhdcv5-dec-sys` | Compilan los decodificadores LDAC y LHDC V5 de la herramienta de receptor A2DP y los exponen |
 | `crates/codecs` | `sbc-voice-sys` | Compila los códecs que incluye BTstack, aparte de la pila: el decodificador SBC, el codificador y decodificador mSBC, la ocultación de paquetes perdidos de CVSD |
 | `crates/codecs` | `a2dp-caps` | Las identidades de los códecs A2DP y los tipos de la negociación, sin codificadores: la tabla de códecs (`CodecKind`), el formato de Codec Information de SBC y AAC, el trait `Negotiate` con la `Offer` que lee, la configuración, los ajustes del modo de desarrollador |
 | `crates/codecs` | `codec-api` | El contrato de los codificadores: el trait `Encoder` con sus tipos de configuración y de error, y el trait `Codec`, que describe un códec; nada propio de un solo códec |
@@ -244,9 +248,9 @@ Los demás crates obtienen lo que necesitan del sistema operativo mediante un ho
 | `crates/processing` | `dsp`, `speaker-layout` | Ecualizador, puerta de ruido y limitador; el altavoz de cada canal y la mezcla a estéreo |
 | `crates/profiles` | `le-audio` | LE Audio: la lógica sin BTstack ni Windows (números asignados, LTV, PDU de PACS / ASCS, preajustes, los modelos CSIP / VCP / MCP / CCP) |
 | `crates/profiles` | `auracast` | Transmisiones Auracast: la configuración y el volumen de una transmisión, 5.1 desde dos adaptadores, el asistente que indica a los receptores que reproduzcan la transmisión |
-| `crates/profiles` | `voice-link` | El audio del micrófono del auricular: la captura mezclada a mono para el sentido de subida y los códecs de voz CVSD / mSBC / LC3-SWB sobre cargas SCO. `audio-render` reproduce el micrófono en el dispositivo de salida elegido |
+| `crates/profiles` | `voice-link` | El audio del micrófono del auricular: la captura mezclada a mono para el sentido de subida y los códecs de voz CVSD / mSBC / LC3-SWB sobre cargas SCO. `audio-render` reproduce el micrófono en el dispositivo de salida elegido o, en Linux, lo ofrece a las aplicaciones como dispositivo de entrada |
 | `crates/profiles` | `lan-audio` | Enlace de audio entre PC: PCM de un PC a otro por la red local, emparejado y cifrado |
-| `crates/profiles` | `hid-types`, `hid-input`, `input-helper` | Teclados y ratones: decodifica los informes HID en eventos de teclas y de ratón. Un proceso auxiliar en la sesión del usuario los pasa a Windows. `hid-types` contiene los tipos de entrada que usa `bt-api` |
+| `crates/profiles` | `hid-types`, `hid-input`, `hid-bridge`, `input-helper` | Teclados y ratones: decodifica los informes HID en eventos de teclas y de ratón. Un proceso auxiliar en la sesión del usuario los pasa a Windows. `hid-types` contiene los tipos de entrada que usa `bt-api`. `hid-bridge` muestra a Windows los mandos y paneles táctiles como dispositivos USB. |
 | `crates/profiles` | `link-api` | Cómo se comunica con un dispositivo conectado el código que está por encima de la pila: un trait para cada uno de RFCOMM, L2CAP, GATT y SDP, y sus tipos de datos. `bt-api` también lo incluye todo |
 | `crates/profiles` | `vendor-control` | Los protocolos de control propios de los fabricantes de auriculares (control de ruido, ecualizador, multipunto, batería, ajustes de códec) sobre RFCOMM, L2CAP clásico y GATT |
 | `crates/stack` | `btstack-sys` | Compila BTstack con `cc` (MSVC), declaraciones FFI escritas a mano y envoltorios seguros, `btstack_config.h`. BTstack solo puede llamarse en el hilo de su bucle de ejecución, algo que garantiza el token `!Send` `Stack` |
@@ -255,20 +259,20 @@ Los demás crates obtienen lo que necesitan del sistema operativo mediante un ho
 | `crates/stack` | `bt-api` | La API independiente de la pila para el código que está por encima de ella: un trait por función (la transmisión A2DP, el volumen y los botones, el enlace de voz, LE Audio, las difusiones, los audífonos, los teclados y ratones, el emparejamiento, la búsqueda de dispositivos, RFCOMM, L2CAP, GATT, SDP), sus tipos de datos y los extremos de transmisión A2DP como información de códec sin procesar. `bt-host` (`BtHost`) y `bt-stack-host` (`StackHost`) implementan los traits |
 | `crates/stack` | `bt-store` | Los archivos de emparejamiento: claves de enlace, vínculos LE, claves LE tomadas de Windows, conjuntos coordinados, la caché GATT y los descriptores HID. La pila los usa mientras está en ejecución, y el núcleo los modifica mientras la pila está detenida |
 | `crates/stack` | `bt-stack-host` | La pila propia de KikuLink detrás de `bt-api`: la política de conexión, las claves de enlace, los eventos y las líneas del registro |
-| `crates/stack` | `bt-stack` | Ejecuta `bt-engine` en su propio hilo, con el transporte, la captura HCI, los temporizadores y la cola multimedia. Antes ejecuta los cargadores de chips de `bt-chips` |
+| `crates/stack` | `bt-stack` | Ejecuta `bt-engine` en su propio hilo, con el transporte, la captura HCI, los temporizadores y la cola multimedia. Antes ejecuta los cargadores de chips de `bt-chips`. También ejecuta el sondeo del chip y los scripts de chip |
 | `crates/stack` | `bt-engine` | Las máquinas de estados de la pila propia de KikuLink, sin E/S, hilos ni reloj: HCI, enlaces ACL, L2CAP, SDP, fuente y receptor AVDTP, AVRCP, RFCOMM, HFP, host HID y LE con un cliente GATT, emparejamiento y transmisiones ISO |
 | `crates/stack` | `bt-proto` | Codifica y analiza los paquetes Bluetooth para `bt-engine`: HCI, L2CAP, SDP, AVDTP, AVRCP, RFCOMM, HFP, ATT, SMP, RTP. No guarda ningún estado |
 | `crates/transport` | `bt-hci` | El contrato entre la pila y sus transportes HCI: paquetes, solicitudes de control USB, el camino de vuelta a la pila; la captura HCI (`.pklg`) |
-| `crates/transport` | `hci-transport` | HCI sobre USB («H2») con `nusb` (WinUSB, IOKit en macOS, usbfs en Linux) o a través del controlador de Windows propio de KikuLink, H4 sobre TCP hacia un controlador virtual (`tools/emu`) y, en Linux, HCI sobre el socket sin procesar que abre `kikulink-hci-open`. También comparte un adaptador con la pila Bluetooth propia del sistema (`shared`, experimental) |
+| `crates/transport` | `hci-transport` | HCI sobre USB («H2») con `nusb` (WinUSB, IOKit en macOS, usbfs en Linux) o a través del controlador de Windows propio de KikuLink, H4 sobre TCP hacia un controlador virtual (`tools/kikulink-emu`) y, en Linux, HCI sobre el socket sin procesar que abre `kikulink-hci-open`. También comparte un adaptador con la pila Bluetooth propia del sistema (`shared`, experimental) |
 | `crates/transport` | `bt-chips` | La puesta en marcha del controlador antes de iniciar HCI: los cargadores de chips (`bringup`), la búsqueda del firmware, la lectura de datos del chip y los scripts de chip, la detección de chips |
-| `crates/transport` | `hci-socket-sys` | Las llamadas al sistema de Linux que toman un controlador HCI del controlador Bluetooth del kernel: abrir el socket, apagar el controlador HCI, enlazar. Solo lo usa `kikulink-hci-open` |
+| `crates/transport` | `hci-socket-sys` | Las llamadas al sistema de Linux que toman un controlador HCI del controlador Bluetooth del kernel: abrir el socket, apagar el controlador HCI, enlazar. Lo usan `kikulink-hci-open` y el receptor de pruebas `kikulink-sink` |
 | `crates/transport` | `hci-open-proto` | Los argumentos que el núcleo pasa a `kikulink-hci-open` y las respuestas del programa auxiliar |
 | `crates/transport` | `driver-proto` | Los mensajes entre la aplicación y el controlador USB propio de KikuLink |
 | `crates/transport` | `driver-logic` | Lo que el controlador USB propio de KikuLink decide sin llamar a Windows, para poder probarlo sin el kit de controladores. Solo lo usa ese controlador |
 | `crates/transport` | `driver-info` | Lo que Windows sabe de un adaptador USB y de su controlador, como datos simples: el dispositivo con sus identificadores y su estado, los INF de los paquetes de controladores, los paquetes generados por herramientas como Zadig y el controlador instalado. `win-sys` lee los datos; `bt-chips` y el núcleo los utilizan |
 | `crates/platform` | `win-sys` | API de Win32 sin biblioteca de Rust: MMCSS, el dispositivo de audio predeterminado (IPolicyConfig), la API WLAN (AFH), las notificaciones de energía, la clave Run, las teclas multimedia, la DACL de la canalización, la elevación, la asignación del controlador WinUSB (SetupAPI) y el Bluetooth propio de Windows (sus radios, dispositivos emparejados y claves de enlace) |
-| `crates/platform` | `mac-sys` | API de macOS sin una biblioteca segura de Rust: la planificación de los hilos de audio, el tipo de conexión de un dispositivo de audio, su volumen, el dispositivo predeterminado, los avisos cuando cambian los dispositivos, el reloj compartido, la suspensión y la reactivación, la fuente de alimentación, la versión de macOS, y el tiempo de CPU y los hilos del proceso. Vacío en los demás sistemas |
-| `crates/platform` | `linux-sys` | Aumenta la prioridad de los hilos de audio en Linux, ya sea con RealtimeKit a través de D-Bus o llamando directamente al kernel. Vacío en los demás sistemas |
+| `crates/platform` | `mac-sys` | API de macOS sin una biblioteca segura de Rust: la planificación de los hilos de audio, el tipo de conexión de un dispositivo de audio, su volumen, el dispositivo predeterminado, los avisos cuando cambian los dispositivos, el reloj compartido, la suspensión y la reactivación, la fuente de alimentación, la versión de macOS, el tiempo de CPU y los hilos del proceso, la desactivación de App Nap para el proceso, los canales Wi-Fi, el icono de la barra de menús, el color de énfasis, las aplicaciones que están grabando, los taps que graban lo que reproduce una aplicación o un dispositivo, las notificaciones de la aplicación, los atajos de teclado que funcionan en todas las aplicaciones y la pulsación de teclas multimedia. Vacío en los demás sistemas |
+| `crates/platform` | `linux-sys` | Servicios de Linux sin una biblioteca segura de Rust: aumenta la prioridad de los hilos de audio (con RealtimeKit a través de D-Bus o llamando directamente al kernel) y usa D-Bus para la suspensión y la reactivación, los dispositivos emparejados con el sistema, los reproductores multimedia, las notificaciones del escritorio, el icono de la bandeja y las frecuencias de la Wi-Fi (desde NetworkManager). Vacío en los demás sistemas |
 | `crates/platform` | `os-api` | Lo que el núcleo necesita del sistema operativo, con un trait por función (archivos cifrados, adaptadores USB, el Bluetooth propio de Windows, Wi-Fi, energía, información del sistema, el proceso, entrada y nombres), y sus tipos de datos |
 | `crates/platform` | `os-host` | Implementa los traits de `os-api`: con `win-sys` en Windows, con `mac-sys` en macOS, y con `linux-sys`, el kernel y D-Bus en Linux |
 | `crates/platform` | `ipc` | Los tipos del protocolo compartidos por el núcleo y la ventana (serde; tipos de TypeScript generados con `ts-rs`), la delimitación de los mensajes en tramas y el socket de dominio Unix para Linux y macOS |
@@ -277,11 +281,11 @@ Los demás crates obtienen lo que necesitan del sistema operativo mediante un ho
 | `crates/platform` | `extern-version` | Comprueba al compilar que cada biblioteca de `extern/` está en el commit indicado en `extern/versions.txt` |
 | `crates/app` | `kikulink-core` (directorio `core`) | La máquina de estados, las reconexiones, suspensión / reanudación, los perfiles, la configuración y la migración desde la v1, la sincronización de volumen, el silencio de la salida, la búsqueda de actualizaciones, la descarga del firmware de Realtek, el cliente de la prueba con receptor, las estadísticas |
 | `crates/app` | `ui-model` | La lógica de la ventana sin la ventana: el estado del núcleo tal como lo ve la ventana, las traducciones, el formato y las reglas de las pantallas; un simple `cargo test` lo cubre todo |
-| `crates/app` | `ui-host` | El trabajo del proceso de la ventana que no es interfaz: la conexión con el núcleo, las actualizaciones desde la aplicación (firmas comprobadas con `minisign-verify`), el complemento de servicio, el control de instancia única y el registro. Fuera de Windows solo funcionan la conexión, el control de instancia única y el registro |
+| `crates/app` | `ui-host` | El trabajo del proceso de la ventana que no es interfaz: la conexión con el núcleo, las actualizaciones desde la aplicación (firmas comprobadas con `minisign-verify`), el complemento de servicio, el control de instancia única y el registro. Fuera de Windows no hay complemento de servicio, y las actualizaciones se anuncian pero no se instalan |
 | `crates/vendored` | `nusb`, `gpui-pre-windows`, `accesskit-windows` | Crates de terceros con cambios de KikuLink, que sustituyen a sus versiones de crates.io |
-| `app/src` | `kikulink-core-exe` (`app/src/core`) | `kikulink-core.exe`: núcleo, bandeja (`tray-icon` sobre un bucle de eventos `tao`), servidor IPC, `--cli` |
+| `app/src` | `kikulink-core-exe` (`app/src/core`) | `kikulink-core.exe`: núcleo, bandeja (`tray-icon` sobre un bucle de eventos `tao`; D-Bus en Linux), servidor IPC, `--cli` |
 | `app/src` | `kikulink-ui` (`app/src/ui`) | `kikulink.exe`: las pantallas, los controles y el tema, creados sobre GPUI (`gpui-kit`), y la ventana del panel desplegable de la bandeja. En macOS, la ventana tiene un icono en la barra de menús (`os/macos`) y no hay panel desplegable; `os/windows` y `os/portable` contienen el código que difiere |
-| `app/src` | `kikulink-driver` (`app/src/driver`) | `kikulink-driver.exe`: el auxiliar elevado |
+| `app/src` | `kikulink-driver` (`app/src/driver`) | `kikulink-driver.exe`: el auxiliar elevado. Sus comandos `audio-cable` usan el crate `audio-cables` del espacio de trabajo del controlador de audio (`drivers/kikulink-audio/cables`) |
 | `app/src` | `kikulink-hci-open` (`app/src/hci-open`) | El programa auxiliar de Linux que toma un controlador HCI del controlador Bluetooth del kernel para el núcleo. Con un adaptador compartido, también abre el nodo de dispositivo del kernel para controladores HCI virtuales |
 
 ## Ruta del audio e hilos {#audio-path-and-threads}
@@ -400,6 +404,12 @@ Windows 8 y posteriores incluyen el controlador WinUSB firmado por Microsoft (`w
 - Para una asignación o una restauración, el núcleo inicia el auxiliar con una solicitud de UAC (`ShellExecuteEx` "runas") y lee el resultado JSON del auxiliar.
 - Enumerar los adaptadores y sus controladores no requiere elevación.
 
+**Controlador propio de KikuLink** (experimental, modo de desarrollador):
+- `assign --method driver` instala en el adaptador el controlador propio de KikuLink en lugar de WinUSB. Sin `--method`, el auxiliar asigna WinUSB.
+- El paquete del controlador debe estar en la carpeta `driver`, junto a `kikulink-driver.exe`. Ninguna versión incluye todavía el paquete, así que la asignación falla con `driver_package_missing`.
+- La **restauración** funciona igual con ambos controladores.
+- La [nota para desarrolladores](../driver-method-dev) describe el controlador y su estado actual.
+
 ```mermaid
 sequenceDiagram
     participant Core as kikulink-core
@@ -508,14 +518,28 @@ En Windows, `audio-capture` usa Windows Audio Session API:
 - **Orígenes**: loopback del sistema del dispositivo de salida predeterminado, loopback de un dispositivo (virtual) elegido, o loopback de proceso de una aplicación y sus procesos secundarios (Windows 10 compilación 19041 o posterior)
 - **Formato**: entrega el formato de mezcla del modo compartido del dispositivo (normalmente float32). El pipeline lo convierte para el codificador.
 - **Modo Aplicación**: espera a que se inicie la aplicación y vuelve a capturarla tras un reinicio
-- **En macOS** (`src/macos/`), captura a través de Core Audio (crate `cpal`), sin origen de una sola aplicación. Capturar un dispositivo de salida requiere macOS 14.6 o posterior.
-- **En Linux** (`src/linux/`), captura a través de PipeWire (crate `pipewire`), sin origen de una sola aplicación.
+- **En macOS** (`src/macos/`), captura a través de Core Audio (crate `cpal`). Capturar un dispositivo de salida o una aplicación requiere macOS 14.6 o posterior.
+  - El modo Aplicación graba el sonido de los procesos de la aplicación mediante un tap de Core Audio y se adapta cuando se inician o terminan. Los programas auxiliares incluidos en el paquete de la aplicación forman parte de ella.
+  - Un dispositivo de salida que también tiene entrada se graba mediante un tap de `mac-sys`, porque `cpal` grabaría el micrófono en su lugar.
+  - Ninguno de los dos tipos de tap se ha probado aún en un Mac.
+- **En Linux** (`src/linux/`), captura a través de PipeWire (crate `pipewire`).
+  - El modo de aplicación conecta todos los flujos de PipeWire de la aplicación a la captura. La aplicación sigue sonando en su propio dispositivo de salida.
   - El loopback del sistema graba el dispositivo de salida predeterminado y sigue al nuevo dispositivo cuando el predeterminado cambia.
   - El dispositivo virtual es el dispositivo de audio virtual propio de KikuLink (solo altavoz). El dispositivo es el propio flujo de captura, así que solo existe durante una captura y no necesita controlador. El [controlador de Windows](../virtual-audio-driver-dev) con el mismo fin está en desarrollo.
   - PipeWire convierte el sonido a la frecuencia solicitada y entrega float32 en su hilo de tiempo real.
-- **Volumen de la aplicación** (`audio-devices`): ajusta el volumen y el silencio de una aplicación en la salida predeterminada, como hace el mezclador de volumen de Windows.
+- **Volumen de la aplicación** (`audio-devices`): ajusta el volumen y el silencio de una aplicación en la salida predeterminada, como hace el mezclador de volumen de Windows. En Linux, ajusta el volumen de los flujos de PipeWire de la aplicación en todas las salidas.
   - El volumen de una sesión se aplica a la captura loopback.
   - Esto se mantiene incluso mientras el núcleo silencia esa salida durante una transmisión con Loopback del sistema (`kikulink-core::mute_output`).
+
+### Reproducción de audio (`audio-render`) {#audio-playback-audio-render}
+
+- **En Windows**, reproduce a través de WASAPI en modo compartido. Windows convierte la frecuencia de muestreo.
+- **En macOS** (`src/macos/`), reproduce a través de Core Audio (crate `cpal`) a la frecuencia actual del dispositivo. KikuLink convierte la frecuencia de muestreo.
+- **En Linux** (`src/linux/`), reproduce a través de PipeWire (crate `pipewire`), que convierte la frecuencia de muestreo.
+  - Si no se elige un dispositivo, la reproducción sigue al dispositivo de salida predeterminado.
+  - El micrófono del auricular tiene su propio dispositivo de entrada, **KikuLink Microphone**. El dispositivo es el propio flujo de reproducción, así que solo existe mientras el micrófono está activado y no necesita controlador.
+  - Mientras ninguna aplicación graba de ese dispositivo, KikuLink sigue leyendo el sonido del micrófono y lo descarta. Así, una aplicación que empieza a grabar recibe el sonido actual.
+  - La reproducción solo se ha probado en una sesión de PipeWire con dispositivos silenciosos, todavía no en un escritorio con tarjeta de sonido.
 
 ### Protocolos de fabricante (`vendor-control`) {#vendor-protocols-kikulink-corevendor}
 
@@ -587,6 +611,7 @@ A veces, el códec elegido se sustituye por otro y el Device ID o el servicio pr
 - Los archivos de claves de `pairing\` (claves de enlace, vínculos LE, conjuntos coordinados, claves LE tomadas de Windows, claves de Windows reemplazadas) se cifran con DPAPI para el usuario de Windows (`win-sys::dpapi`).
 - Otros usuarios no pueden leerlos, ni tampoco otro PC al que se copien.
 - Los archivos en texto plano de versiones anteriores se leen y se reescriben cifrados.
+- En Linux y macOS, KikuLink cifra estos archivos con una clave guardada en el depósito de claves del escritorio o en el llavero de macOS (`os-host::secret_store`). Si el sistema Linux no tiene depósito de claves, los archivos quedan en texto plano, pero solo el usuario puede leerlos.
 - Un archivo que no se puede descifrar se conserva como `<name>.undecryptable`, y sus dispositivos se emparejan de nuevo.
 - KikuLink guarda por su cuenta el TLV LE de BTstack (el `TlvFile` de `bt-store`, con el contenido que escribía `btstack_tlv_windows`).
 - `keys_for_windows.json`, que el auxiliar elevado lee durante una restauración, sigue en texto plano, porque el auxiliar puede ejecutarse como otro administrador. El archivo se borra cuando el auxiliar termina.
@@ -607,14 +632,18 @@ A veces, el códec elegido se sustituye por otro y el Device ID o el servicio pr
 | SBC XQ | el mismo codificador SBC | ~385/505/552 kbps | Canal dual, bitpool 47 / 43 a 44.1 / 48 kHz (Alta); solo cuando el SBC del receptor admite canal dual y un bitpool de al menos 29 (el bitpool se limita entonces al máximo del receptor, como PipeWire); comparte con SBC el extremo de transmisión, el encabezado de carga útil multimedia y el encabezado RTP |
 | SBC | Port en Rust del codificador de Bluedroid | hasta ~345 kbps | Base obligatoria de A2DP; idéntico bit a bit al codificador en C (probado en todas las configuraciones) |
 | FastStream | el mismo codificador SBC | 198/216 kbps (44.1/48 kHz) | Códec de fabricante de CSR, solo en la dirección de música (sin canal de retorno de voz): SBC joint stereo con bitpool 29, tramas rellenadas hasta 72 bytes, 3 por paquete, sin encabezado de carga útil multimedia ni encabezado RTP (como PipeWire); Automático nunca lo elige |
+| LC3 | liblc3 | 32–124 kbps por canal | LE Audio: 16/24/32/48 kHz, 16 bits, tramas de 7.5 o 10 ms, una trama por canal, enviadas por canales isócronos sin encabezado RTP |
+| LC3 LL | el mismo codificador LC3 | 64–124 kbps por canal | Los preajustes de baja latencia a 32/48 kHz: los de GMAP si los auriculares admiten GMAP; si no, los de BAP |
+| Modo juego | le-game-codec | 328 kbps en estéreo o 138 kbps por auricular | LE Audio, 48 kHz: tramas estéreo de 5 ms o tramas de 6.25 ms para cada auricular; solo en el modo de desarrollador, Automático nunca lo elige |
 
 #### Control de la cola de LHDC V5 {#lhdc-v5-queue-guard}
 
 Se aplica cuando la baja latencia está activada y ABR está desactivado.
 
+- **Inicio**: el codificador empieza en 500 kbps y sube un nivel cada 10 segundos sin problemas, hasta la primera bajada.
 - **Bajada**: mientras la cola de envío tiene de media 12 paquetes o más durante un segundo, el codificador baja un nivel (1000, 900 y después 500 kbps), con al menos 2 s entre cambios.
-- **Subida**: tras un minuto sin problemas, el codificador vuelve a subir un nivel.
-- **Espera creciente**: si una subida no se mantiene 30 s, la espera se duplica, hasta un máximo de 10 minutos.
+- **Subida**: tras una bajada, el codificador espera 20 segundos sin problemas y vuelve a subir un nivel.
+- **Espera creciente**: si una subida no se mantiene 30 s, la espera se duplica, hasta un máximo de 10 minutos. Cuando una subida se mantiene, la espera vuelve a ser de 20 s.
 
 #### ABR de LHDC V5 {#lhdc-v5-abr}
 
@@ -726,19 +755,20 @@ Todo se guarda en la carpeta de configuración: `%APPDATA%\KikuLink` en Windows,
 | `eq_presets.json` | Preajustes guardados del ecualizador, comunes a todos los dispositivos |
 | `devices\devices.txt` | Dispositivos conocidos |
 | `devices\le_audio_devices.txt` | LE Audio: las entradas LE Audio de la lista de dispositivos |
+| `devices\play_record.json` | Cuánto tiempo ha reproducido cada dispositivo sin problemas con cada códec y modelo de adaptador, para la pregunta sobre el informe del dispositivo; no sale del PC |
 | `devices\le_audio_sets.txt` | LE Audio: los conjuntos coordinados de los dispositivos guardados (solo las direcciones de sus miembros; los dos auriculares de un par son un solo dispositivo) |
 | `devices\device_codecs.json` | Lo que ofreció cada dispositivo clásico en su última conexión (y si se pidió Hi-Res a unos auriculares OPPO, si se comprobó LE Audio en el dispositivo y qué códecs no aparecieron tras cambiar el ajuste del fabricante) |
 | `pairing\link_keys.txt` | Claves de enlace: los auriculares emparejados con la v1 o la 2.0.x se reconectan sin volver a emparejar |
 | `pairing\le_audio_bonds.tlv`, `pairing\le_audio_csip.txt` | LE Audio: los vínculos LE (con los valores CCC persistentes del servidor GATT) y los conjuntos coordinados |
 | `pairing\windows_le_keys.txt`, `pairing\replaced_windows_keys.json` | Claves LE tomadas de Windows hasta que una pila las añade; las claves de Windows que reemplazó **Restaurar el controlador original** |
-| `adapters\adapter_caps.json` | Lo que la pila averiguó de cada adaptador (compatibilidad con LE Audio, dirección, versión HCI, el nombre que le da Windows) |
-| `adapters\driver\<instance id>.json` | El controlador anterior de cada adaptador al que se asignó WinUSB |
+| `adapters\adapter_caps.json` | Lo que la pila averiguó de cada adaptador (compatibilidad con LE Audio, dirección, versión HCI, el nombre que le da Windows y, en Linux y macOS, su número de serie USB) |
+| `adapters\driver\<instance id>.json` | El controlador anterior de cada adaptador cuyo controlador cambió KikuLink |
 | `firmware\` | Archivos de firmware (`*.bin`, `*.hcd`, `ibt-*`; los de Intel también en `firmware\intel\`, como los organiza linux-firmware); los archivos que versiones anteriores dejaban sueltos en la carpeta de configuración se mueven aquí |
 | `logs\<YYYY-MM-DD>\core.log`, `ui.log`, `driver.log` | Los registros del núcleo, de la ventana y del auxiliar del controlador, una carpeta por día (UTC); sin enmascarar |
-| `hci_<date>_<time>.pklg` | Capturas HCI que inicia usted mismo (Diagnóstico). Conservan las claves de emparejamiento, por eso los paquetes de diagnóstico no las incluyen |
+| `hci_<date>_<time>.pklg` | Capturas HCI que inicia usted mismo (Diagnóstico). Los paquetes de diagnóstico solo incluyen capturas enmascaradas: sin audio, direcciones, nombres, claves ni entradas de teclado o ratón |
 | `logs\hci\*.pklg` | Capturas HCI: las del registrador de vuelo, escritas cuando falla una transmisión o se pierde una conexión (las 10 más recientes) |
 | `logs\probe\` | Informes de la lectura de datos del chip y de los scripts de chip (los 10 más recientes) |
-| `logs\crash\` | Informes de bloqueo: un minivolcado (`*.dmp`) y un archivo de texto por bloqueo (los 5 más recientes por programa) |
+| `logs\crash\` | Informes de bloqueo: un archivo de texto por bloqueo y, en Windows, también un minivolcado (`*.dmp`) (los 5 más recientes por programa) |
 | `logs\bundles\*.zip` | Paquetes de diagnóstico (los 3 más recientes) |
 | `backup\v1\` | Una copia de la configuración de la v1, creada una sola vez en el primer inicio de la v2 |
 | `backup\v2\` | Una copia de la configuración y los emparejamientos de la 2.0.x, creada una sola vez en el primer inicio de la 3.0.0 |
@@ -761,7 +791,7 @@ Todo se guarda en la carpeta de configuración: `%APPDATA%\KikuLink` en Windows,
   - Solo la herramienta para desarrolladores `tools/a2dp_decode` se compila con CMake.
 - **Tipos de TypeScript** para herramientas de terceros: `cargo test -p ipc export_bindings` genera los tipos de TypeScript del protocolo IPC a partir de los tipos de Rust en `crates/platform/ipc/bindings`.
 - **Archivos de idioma** (`app/lang/*.json`): los usan tanto la ventana como el menú de la bandeja del núcleo.
-- **Versión publicada**: `installer/build-release.ps1` genera el instalador (Inno Setup, `installer/KikuLink.iss`), el zip portable, el zip de símbolos y el manifiesto del actualizador. En macOS, `packaging/macos/build-bundle.sh` genera el paquete de la aplicación y el `.dmg`. Consulte [Compilación](building).
+- **Versión publicada**: `installer/build-release.ps1` genera el instalador (Inno Setup, `installer/KikuLink.iss`), el zip portable, el zip de símbolos y el manifiesto del actualizador. En macOS, `packaging/macos/build-bundle.sh` genera el paquete de la aplicación y el `.dmg`. En Linux, `packaging/linux/build-deb.sh` genera dos paquetes Debian: `kikulink-core`, con el núcleo y su programa auxiliar, y `kikulink`, con la ventana. Un equipo sin escritorio solo necesita `kikulink-core`. Consulte [Compilación](building).
 
 ## Consideraciones importantes {#important-considerations}
 

@@ -30,6 +30,8 @@ use super::core::LeCtx;
 
 /// Status of the operations still queued or running when a link goes down
 pub const ATT_ERROR_HCI_DISCONNECT_RECEIVED: u8 = 0x1F;
+/// Status of a query the device did not answer in 30 s
+const ATT_ERROR_TIMEOUT: u8 = 0x7F;
 
 /// ATT_PROPERTY_* of a characteristic declaration (those the core checks)
 pub const PROPERTY_NOTIFY: u16 = 0x10;
@@ -119,8 +121,11 @@ impl Completion {
     pub(crate) fn run(self, ctx: &mut LeCtx<'_>) {
         match self {
             Completion::Value { done, status, value, handle } => {
-                tracing::trace!("LE Audio: GATT read of 0x{handle:04x} done (0x{status:02x})");
-                tracing::trace!("LE Audio: GATT value 0x{handle:04X}: {value:02X?}");
+                // Not the value: it may be a key
+                tracing::trace!(
+                    "LE Audio: GATT read of 0x{handle:04x} done (0x{status:02x}), {} octet(s)",
+                    value.len()
+                );
                 if let Some(f) = done {
                     f(ctx, status, &value)
                 }
@@ -144,7 +149,7 @@ impl Completion {
                 }
             }
             Completion::Notify { con, handle, value } => {
-                tracing::trace!("LE Audio: GATT notification 0x{handle:04X} on 0x{con:04X}: {value:02X?}");
+                tracing::trace!("LE Audio: GATT notification 0x{handle:04X} on 0x{con:04X}, {} octet(s)", value.len());
                 ctx.core.gatt.send_to_watchers(con, handle, &value);
                 let Some(mut listeners) = ctx.core.gatt.take_listeners(con, handle) else { return };
                 for cb in listeners.iter_mut() {
@@ -286,6 +291,25 @@ impl Op {
         }
     }
 
+    /// What it asks for, for the log
+    fn describe(&self) -> String {
+        match self {
+            Op::Read { handle, .. } => format!("read of 0x{handle:04X}"),
+            Op::Write { handle, .. } => format!("write to 0x{handle:04X}"),
+            Op::ReadByType { uuid16, .. } => format!("read of type 0x{uuid16:04X}"),
+            Op::Subscribe { chr, .. } => format!("subscription to 0x{:04X}", chr.value_handle),
+            Op::Discover { step, .. } => format!(
+                "discovery of the {}",
+                match step {
+                    Step::Primary => "primary services",
+                    Step::Included => "included services",
+                    Step::Chars => "characteristics",
+                }
+            ),
+            Op::Barrier { .. } => "barrier".into(),
+        }
+    }
+
     /// Completes without a QUERY_COMPLETE event
     fn immediate(&self) -> bool {
         matches!(self, Op::Barrier { .. })
@@ -404,6 +428,10 @@ struct Conn {
     running: bool,
     /// The last start found gatt_client busy: try again shortly
     retry: bool,
+    /// The first request that timed out or was cut off by the end of the
+    /// link, until the device answers another: it is no longer queued, and
+    /// still what the connection is stuck at
+    unanswered: Option<String>,
     listeners: HashMap<u16, Vec<GattNotify>>,
     /// Channels that receive a value's notifications (BtHost::le_watch);
     /// one whose receiver is gone is dropped at the next notification
@@ -509,25 +537,15 @@ impl GattClient {
         self.conns.get(&con).map_or(0, |c| c.queue.len())
     }
 
-    /// For the log: the request `con` waits for (the first one queued), and
-    /// how many are queued. None: nothing queued.
+    /// For the log: the request `con` waits for (one it never got an
+    /// answer to, else the first one queued), and how many are queued. None:
+    /// neither.
     pub(crate) fn waiting_for(&self, con: u16) -> Option<String> {
         let c = self.conns.get(&con)?;
-        let what = match c.queue.front()? {
-            Op::Read { handle, .. } => format!("read of 0x{handle:04X}"),
-            Op::Write { handle, .. } => format!("write to 0x{handle:04X}"),
-            Op::ReadByType { uuid16, .. } => format!("read of type 0x{uuid16:04X}"),
-            Op::Subscribe { chr, .. } => format!("subscription to 0x{:04X}", chr.value_handle),
-            Op::Discover { step, .. } => format!(
-                "discovery of the {}",
-                match step {
-                    Step::Primary => "primary services",
-                    Step::Included => "included services",
-                    Step::Chars => "characteristics",
-                }
-            ),
-            Op::Barrier { .. } => "barrier".into(),
-        };
+        if let Some(what) = &c.unanswered {
+            return Some(format!("{what} (sent, no answer), {} queued", c.queue.len()));
+        }
+        let what = c.queue.front()?.describe();
         let state = if c.running {
             "sent, no answer"
         } else if c.retry {
@@ -605,7 +623,7 @@ impl GattClient {
                 "LE Audio: GATT {} on 0x{con:04X} started (0x{status:02X}), {} queued",
                 match op {
                     Op::Read { handle, .. } => format!("read 0x{handle:04X}"),
-                    Op::Write { handle, value, .. } => format!("write 0x{handle:04X} {value:02X?}"),
+                    Op::Write { handle, value, .. } => format!("write 0x{handle:04X}, {} octet(s)", value.len()),
                     Op::ReadByType { start, end, uuid16, .. } =>
                         format!("read by type 0x{uuid16:04X} in 0x{start:04X}-0x{end:04X}"),
                     Op::Subscribe { chr, config, .. } => format!("CCC 0x{config:04X} of 0x{:04X}", chr.value_handle),
@@ -675,6 +693,13 @@ impl GattClient {
     fn complete_front(&mut self, b: &dyn GattBackend, con: u16, status: u8) {
         let Some(c) = self.conns.get_mut(&con) else { return };
         let Some(op) = c.queue.front_mut() else { return };
+        match status {
+            ERROR_CODE_SUCCESS => c.unanswered = None,
+            ATT_ERROR_TIMEOUT | ATT_ERROR_HCI_DISCONNECT_RECEIVED if c.unanswered.is_none() => {
+                c.unanswered = Some(op.describe());
+            }
+            _ => {}
+        }
         let next = if status == ERROR_CODE_SUCCESS { op.on_complete(b, con) } else { Next::Done(status) };
         c.running = false;
         match next {
@@ -777,6 +802,28 @@ mod tests {
         let mut u = [0u8, 0, 0, 0, 0, 0, 0x10, 0, 0x80, 0, 0, 0x80, 0x5F, 0x9B, 0x34, 0xFB];
         u[2..4].copy_from_slice(&uuid.to_be_bytes());
         u.iter().rev().copied().collect()
+    }
+
+    /// A keyboard's input, a set's key and a broadcast's code go through
+    /// these files, and the service's log is open to every user: no line in
+    /// them prints a value
+    #[test]
+    fn no_log_line_holds_a_value() {
+        let files = [
+            include_str!("gatt_client.rs"),
+            include_str!("gatt_server.rs"),
+            include_str!("core.rs"),
+            include_str!("../../../btstack-sys/src/le.rs"),
+        ];
+        // Pieced together, so that this test does not find itself
+        let dumps = [["{value", ":02X?}"], ["w", ".value\n"], ["packet", ":02X?}"]].map(|p| p.concat());
+        for (i, file) in files.iter().enumerate() {
+            let file = file.replace("\r\n", "\n");
+            for line in file.lines().filter(|l| dumps.iter().any(|d| format!("{l}\n").contains(d.as_str()))) {
+                // Not a characteristic of a keyboard, nor a key
+                assert!(line.contains("Service Changed") || line.contains("ASE control point"), "file {i}: {line}");
+            }
+        }
     }
 
     #[test]
@@ -954,6 +1001,37 @@ mod tests {
         g.on_event(&b, &complete(0x40, 0));
         g.pump_all(&b);
         assert_eq!(g.waiting_for(0x40).as_deref(), Some("write to 0x0011 (sent, no answer), 1 queued"));
+    }
+
+    #[test]
+    fn a_request_without_an_answer_is_still_named() {
+        let b = Fake::default();
+        let mut g = GattClient::new();
+        g.attach(0x40);
+        g.discover_all(0x40, Box::new(|_, _, _| {}));
+        g.pump_all(&b);
+        g.on_event(&b, &complete(0x40, ATT_ERROR_TIMEOUT));
+        let discovery = "discovery of the primary services (sent, no answer)";
+        assert_eq!(g.waiting_for(0x40), Some(format!("{discovery}, 0 queued")));
+        // The first one counts
+        read(&mut g, 0x40, 0x10);
+        read(&mut g, 0x40, 0x11);
+        g.pump_all(&b);
+        g.on_event(&b, &complete(0x40, ATT_ERROR_TIMEOUT));
+        assert_eq!(g.waiting_for(0x40), Some(format!("{discovery}, 1 queued")));
+        // The device answers again
+        g.on_event(&b, &complete(0x40, 0));
+        assert_eq!(g.waiting_for(0x40), None);
+        // Another error is an answer
+        read(&mut g, 0x40, 0x12);
+        g.pump_all(&b);
+        g.on_event(&b, &complete(0x40, 0x0A));
+        assert_eq!(g.waiting_for(0x40), None);
+        // The query's end is told before that of its link
+        read(&mut g, 0x40, 0x13);
+        g.pump_all(&b);
+        g.on_event(&b, &complete(0x40, super::ATT_ERROR_HCI_DISCONNECT_RECEIVED));
+        assert_eq!(g.waiting_for(0x40).as_deref(), Some("read of 0x0013 (sent, no answer), 0 queued"));
     }
 
     #[test]

@@ -11,6 +11,8 @@ use crate::elevation::ElevatedError;
 use crate::endpoints::{Changed, EndpointsWatch, Msg, stopper};
 use crate::media::{Key, smtc};
 
+mod result_file;
+use result_file::ResultFile;
 mod ui_program;
 pub(crate) use ui_program::ui_program;
 
@@ -45,6 +47,17 @@ pub(crate) fn run_elevated(program: &Path, args: &[String]) -> Result<u32, Eleva
     Ok(win_sys::elevation::run_elevated(program, args)?)
 }
 
+/// The driver helper as administrator, with `--out` for a file of ours: its
+/// exit code and what it wrote ("" if nothing)
+pub(crate) fn run_driver_helper(program: &Path, args: &[String]) -> Result<(u32, String), ElevatedError> {
+    let mut out =
+        ResultFile::new(&std::env::temp_dir()).map_err(|e| ElevatedError::Failed(format!("no result file: {e}")))?;
+    let mut args = args.to_vec();
+    args.extend(["--out".to_string(), out.path.to_string_lossy().into_owned()]);
+    let code = win_sys::elevation::run_elevated(program, &args)?;
+    Ok((code, out.read()))
+}
+
 /// Shows Windows' volume indicator; false if the key did not go in
 pub(crate) fn show_volume_indicator(up: bool) -> bool {
     win_sys::volume_indicator::show(up).is_ok()
@@ -55,9 +68,10 @@ pub(crate) fn media_backend() -> Box<dyn MediaBackend> {
     Box::new(smtc::WindowsMedia::default())
 }
 
-/// Presses and releases a media key (SendInput)
+/// Presses and releases a media key, or under a replacement shell asks
+/// Windows' media session first
 pub(crate) fn send_media_key(key: Key) -> Result<(), String> {
-    win_sys::media_keys::send(key.into()).map_err(|e| e.to_string())
+    smtc::send_media_key(key)
 }
 
 /// Who records from a capture side. Bound to the thread that opened it (COM).

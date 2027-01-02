@@ -639,7 +639,14 @@ pub fn repair(
                 state.driver_changed();
                 return Ok(serde_json::to_value(state.snapshot().1.adapter.adapters).unwrap_or(Value::Null));
             }
-            let goal = if action == ipc::RepairAction::Enable { "enable" } else { "restart" };
+            // Its chip hangs while Windows sees nothing wrong: the helper's
+            // other steps would find a device that runs
+            let silent = adapter.health.as_ref().filter(|h| h.issue == ipc::AdapterIssue::NotResponding);
+            let goal = match action {
+                ipc::RepairAction::Enable => "enable",
+                _ if silent.is_some() => "reset_port",
+                _ => "restart",
+            };
             let (code, result) = run(&config, &["repair", instance_id, "--action", goal])?;
             tracing::info!(
                 "driver: repair: exit {code}, fixed by {:?}",
@@ -647,10 +654,18 @@ pub fn repair(
             );
             match code {
                 0 => {
+                    if silent.is_some() {
+                        kikulink_core::silent_adapter::was_reset(instance_id);
+                    }
                     forget_repair(instance_id);
                     state.refresh_adapters();
                     state.driver_changed();
                     Ok(serde_json::to_value(state.snapshot().1.adapter.adapters).unwrap_or(Value::Null))
+                }
+                5 if let Some(h) = silent => {
+                    kikulink_core::silent_adapter::reset_failed(instance_id);
+                    state.refresh_adapters();
+                    Err(ErrorInfo { code: "adapter.repair_failed".into(), message: h.message.clone() })
                 }
                 // Each step ran once: no repair is offered again, the
                 // adapter's line says what the user can do
@@ -875,10 +890,13 @@ fn retry_without_progress(ran: &Result<(u32, Value), ErrorInfo>) -> bool {
 }
 
 /// adapter.assign (and adapter.assign_winusb, with WinUSB): the adapter
-/// bound to KikuLink by `method` through the helper
+/// bound to KikuLink by `method` through the helper. Only a listed one: the
+/// helper would give any USB device's driver away.
 pub fn assign(state: &Arc<CoreState>, instance_id: &str, method: ipc::BindingMethod) -> Result<Value, ErrorInfo> {
     method_allowed(&state.service.settings(), method)?;
-    let adapter = listed(state, instance_id);
+    let Some(adapter) = listed(state, instance_id) else {
+        return Err(err("adapter.device_gone", "error.adapter_gone"));
+    };
     // The stack must let go of the adapter (it may be ours already)
     state.service.release_adapter();
     // The helper writes which step it is at, and the window shows them: a
@@ -917,7 +935,7 @@ pub fn assign(state: &Arc<CoreState>, instance_id: &str, method: ipc::BindingMet
     let unverified = unverified_with_record(code, &result);
     if code != 0 && !unverified {
         state.refresh_adapters();
-        let e = with_filters(assign_error(code, &result), adapter.as_ref());
+        let e = with_filters(assign_error(code, &result), Some(&adapter));
         tracing::warn!("driver: assignment failed (exit {code}): {}", e.message.key);
         return Err(e);
     }
@@ -1275,6 +1293,34 @@ mod tests {
 
     const TPLINK: &str = r"USB\VID_2357&PID_0604\E848B8C82000";
     const INTEL: &str = r"USB\VID_8087&PID_0033\5&3B72E4CF&0&14";
+
+    /// Without a prompt: both end before the adapter is released and the
+    /// helper starts
+    #[test]
+    fn a_device_that_is_not_listed_is_neither_assigned_nor_repaired() {
+        crate::os::install();
+        let dir = std::env::temp_dir().join(format!("kikulink-not-listed-{}", std::process::id()));
+        let (tx, _rx) = std::sync::mpsc::channel();
+        let options = kikulink_core::ServiceOptions {
+            config_dir: dir.clone(),
+            hci_tcp: None,
+            capture: bt_hci::capture::HciCapture::new(),
+            afh: None,
+            usb: Default::default(),
+        };
+        let service = Arc::new(kikulink_core::Service::new(options, tx));
+        let state = CoreState::new(service, Box::new(|_| {}), Box::new(|| {}), Box::new(|_| {}));
+        // No device has this ID, whatever is plugged into this PC
+        let id = r"USB\VID_0000&PID_0000\NOT_LISTED";
+        let assigned = assign(&state, id, ipc::BindingMethod::Winusb).unwrap_err();
+        let repaired = repair(&state, id, ipc::RepairAction::Restart, &[]).unwrap_err();
+        for e in [assigned, repaired] {
+            assert_eq!((e.code.as_str(), e.message.key.as_str()), ("adapter.device_gone", "error.adapter_gone"));
+        }
+        assert!(!helper_running());
+        drop(state);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn the_stage_file_is_read_as_the_window_shows_it() {

@@ -377,7 +377,8 @@ fn names<'a>(first: Option<&'a str>, known: &'a [&'a str]) -> impl Iterator<Item
 
 /// A file outside the search by name, checked as that one does
 fn pick_path(path: &Path, folder: bool) -> Picked {
-    let Ok(data) = std::fs::read(path) else { return Picked { data: None, rejected: Vec::new() } };
+    let data = if folder { std::fs::read(path).ok() } else { driver_files::read(path) };
+    let Some(data) = data else { return Picked { data: None, rejected: Vec::new() } };
     let file = file_name(path);
     // Realtek's driver has the same file under other extensions, too
     let check = if folder { check_file } else { |_: &str, data: &[u8]| image::check_firmware(data) };
@@ -536,4 +537,4 @@ pub fn preflight(chip: Option<&Chip>, files: &Files, dir: &Path, system: Option<
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

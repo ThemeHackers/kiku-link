@@ -1,11 +1,11 @@
 ---
-title: Keyboards and mice (developer note)
+title: Input devices (developer note)
 layout: default
 nav_exclude: true
 english_only: true
 ---
 
-# Keyboards and mice (developer note)
+# Input devices: keyboards, mice, game controllers, touchpads (developer note)
 
 {: .note }
 Status: prototype for issue #413. Developer mode only, off by default.
@@ -86,6 +86,9 @@ Turning the feature off:
 | Guard against held keys | `input-helper/src/windows/guard.rs`, `win-sys/src/hid_guard.rs`, `crates/app/core/src/hid.rs` |
 | Where input goes (this process, the input helper, or counted only) | `hid-types/src/lib.rs`, `crates/profiles/input-helper`, `win-sys/src/input_desktop.rs` |
 | Magic Keyboard shown in Windows as a USB keyboard (separate switch, one model only, needs usbip-win2) | `hci-transport/src/usb_hid.rs`, `crates/app/core/src/hid.rs` |
+| Game controllers and touchpads shown in Windows as USB devices: which ones, and how | `crates/profiles/hid-bridge`, `crates/app/core/src/hid.rs` |
+| The virtual USB devices | `hci-transport/src/usb_device.rs` |
+| Install button for usbip-win2 | `app/src/core/src/usbip.rs`, `app/src/ui/src/ui/usbip_row.rs` |
 | Setting, device list, confirmation, keeping the stack up | `crates/app/core/src/hid.rs` |
 | IPC (`hid.*`), settings rules | `crates/platform/ipc/src/protocol.rs`, `core/src/state.rs` |
 | UI | `ui/src/screens/hid_host.rs`, `hid_enable_dialog.rs` |
@@ -116,6 +119,41 @@ The code follows these rules:
 
 With the feature on and LE Audio off, the stack starts LE for keyboards and
 mice only. No LE Audio service, scan entry or UI state appears.
+
+## Game controllers and touchpads
+
+`SendInput` can only press keys and move the mouse. Game controllers and
+touchpads therefore appear in Windows as virtual USB devices, which need
+usbip-win2. Two switches turn this on, and both are off by default:
+
+| Switch | Setting | What Windows sees |
+| --- | --- | --- |
+| **Show game controllers in Windows as Xbox 360 controllers** | `hid_xbox360` | A wired Xbox 360 controller, for PlayStation 4, PlayStation 5, Switch Pro and Xbox controllers. Rumble works too: KikuLink translates the rumble commands from Windows for the controller. |
+| **Show game controllers and touchpads in Windows as USB devices** | `hid_as_usb` | The device with its own report descriptor, vendor and product number. Output and feature reports are passed on. |
+
+- With both switches on, a controller that KikuLink knows becomes an Xbox
+  360 controller. Every other game controller or touchpad is passed on
+  unchanged.
+- KikuLink recognizes a controller by its Device ID, never by its name. A
+  device without a Device ID gets the vendor number `FFFF`.
+- Keyboards and mice continue to use `SendInput`.
+- With both switches off, game controllers and touchpads stay connected, but
+  their input does not reach Windows.
+- A PlayStation controller that is passed on unchanged still sends its
+  Bluetooth reports. An app that expects the USB reports of that model may not
+  understand them, so use the Xbox 360 switch for these controllers.
+
+To look at the virtual devices without a Bluetooth device, install usbip-win2
+and run this example. It shows an Xbox 360 controller and a gamepad whose
+button and stick change every half second:
+
+```
+cargo run -p hci-transport --example virtual_input -- 30
+```
+
+The emulator cases `peer-gamepad-usb` and `peer-gamepad-usb-le` test the path
+from the Bluetooth device to the virtual USB device, with a recorder in place
+of Windows.
 
 ## Checks that undo a change
 
@@ -290,9 +328,12 @@ buttons still held if the core exits or crashes.
 ## Testing
 
 ```
-pwsh ./build.ps1 -Decoder
-python tools/emu/run_test.py --hid
+cargo build --release -p kikulink-core-exe -p kikulink-emu -p kikulink-emu-peer -p kikulink-emu-test
+target/release/kikulink-emu-test "hid/*"
 ```
+
+The `-helper` cases need Windows and a debug build of `kikulink-core`
+([test runner](emu-test-dev.md)).
 
 The emulator test never types into the PC: over `--hci-tcp`, KikuLink
 only decodes and counts input. This also applies when the settings turn
@@ -350,8 +391,14 @@ Other tests:
   screen, UAC prompts or administrator windows. The input helper in the
   service (stage 4) has not been tested on these screens yet.
 - Games with anti-cheat may ignore injected input.
-- KikuLink does not pass input from gamepads or absolute pointing devices
-  to Windows.
+- Absolute pointing devices other than touchpads do not work.
+- Game controllers and touchpads:
+  - The virtual devices have been tested with Windows in a virtual machine
+    (2027-01-01), but no real controller or touchpad has been tested.
+  - The headset jack, motion sensors, touchpad and lights of a controller do
+    not work when it appears as an Xbox 360 controller.
+  - The sticks of a Switch Pro Controller use typical values instead of the
+    controller's own calibration.
 - If an LE device has changed its report handles since the last connection,
   KikuLink may drop input that arrives before the device's services are
   read again.
@@ -372,6 +419,12 @@ Other tests:
 - [ ] Several streams in a row with a mouse connected: does the stutter of
       issue #84 return?
 - [ ] An adapter without Bluetooth LE.
+- [ ] PlayStation 4, PlayStation 5, Switch Pro and Xbox controllers (classic
+      and LE) as Xbox 360 controllers: every button, both sticks, both
+      triggers, rumble, reconnect after power off.
+- [ ] The same controllers, and one of another brand, passed on unchanged.
+- [ ] A touchpad: pointer, two-finger scrolling, gestures.
+- [ ] A controller in use while audio plays: dropouts, input delay.
 - [ ] Add a keyboard and do nothing: KikuLink removes it after 30 s and
       shows **Try again**.
 - [ ] Add a keyboard and type: the keyboard stays.
@@ -383,6 +436,61 @@ Other tests:
       service's log shows whether Windows registered the input.
 - [ ] Turn the feature on with an administrator window in front (without
       the service): the self-test fails, and the feature turns off again.
+
+## Linux: design, not built
+
+Keyboards and mice work only on Windows today. On Linux, `/dev/uinput` would
+take the place of `SendInput`: a program opens the device node, describes a
+keyboard or mouse, and writes its events. This section describes what that
+needs. No code and no udev rule for it exists.
+
+### Access to `/dev/uinput`
+
+Most distributions let only root open `/dev/uinput`. There are three ways to
+give KikuLink access:
+
+| Way | Who can then create input devices |
+| --- | --- |
+| A udev rule with `TAG+="uaccess"` | Every program of the user signed in at the computer |
+| A udev rule with a group, and the user in that group | Every program of that user, also over SSH |
+| A helper with the right to open the node, as `kikulink-hci-open` has for the adapter | The helper only. It creates the device itself and accepts nothing but decoded key and pointer events |
+
+{: .warning }
+Either udev rule lets any program of the user type into every window, a root
+terminal and the lock screen included. On Wayland, programs normally cannot do
+that. The rule would stay in force while the feature is off.
+
+The helper is the narrowest way, but not a complete protection: a program of
+the user that can start the helper can also send events to it. Asking for an
+administrator's password at each start (polkit) would prevent that.
+
+KikuLink's package must not ship a udev rule for `/dev/uinput` until the
+project's owner has decided on one of these ways.
+
+### What fits the existing safeguards
+
+| Safeguard | On Linux |
+| --- | --- |
+| Turning the feature on (`hid.enable`, the code, both check boxes) | Unchanged. The access above comes in addition, and never replaces it |
+| Device list, removal of a device that sends nothing | Unchanged |
+| Input counts as delivered | When the kernel took every event of the batch |
+| Self-test | Needs a different one: the kernel drops a pointer move of zero. Creating the device and finding its event node is the closest |
+| Guard against held keys | Not needed: the kernel releases the keys of a device that disappears, and the device disappears with the process |
+| Keyboard lights | The kernel writes them to the created device, so nothing has to be polled |
+
+A created device also works on the sign-in and lock screens, as long as the
+core is running. KikuLink's core runs in the user's session, so it does not
+run before the user signs in.
+
+### Parts to write
+
+- A sink next to `LocalSink` that creates one keyboard and one mouse and
+  writes `Inject` values as kernel events. `Inject` holds PS/2 scan codes and
+  Windows' virtual key codes, so the sink needs a table to the kernel's key
+  codes.
+- The helper, if that way is chosen.
+- Tests: the table and the event stream can be tested without `/dev/uinput`.
+  Creating a real device needs root, so it belongs in a virtual machine.
 
 ## Moving to a Windows service (in progress)
 
@@ -498,10 +606,64 @@ core keeps all its data in that folder instead of the user's folder.
 - The service will pass `%ProgramData%\KikuLink`.
 - Only SYSTEM, the Administrators and the service's own account can open the
   folder (`win-sys/src/acl.rs`).
+- Any user can create a folder in `%ProgramData%`, even before the service is
+  added. The core therefore checks the folder at every start. If another
+  account owns the folder or can change it, the core moves it to
+  `KikuLink.untrusted-1` (or another free number) and starts with a new,
+  empty folder.
+- The core checks every file and folder inside the same way and moves only
+  the ones that another account could change. The log says how many it moved.
+- After every move, Windows' Application log and a notice in the window both
+  show where the data is now. The notice stays until the user closes it
+  (`data_set_aside.json`).
+- Do not open the data folder in Explorer. When an administrator chooses
+  **Continue** there, Windows permanently gives that administrator's own account
+  full access. Programs that run without administrator rights then have this
+  access too. The core therefore moves the whole folder at its next start. Use an
+  elevated prompt instead.
+- If the folder is a link or cannot be secured, the service does not start.
+  Windows' Application log then says what an administrator can do.
+- Users can add files to most driver packages in the driver store. They can also
+  create folders such as `%ProgramData%\Realtek\Patch` on a PC without that
+  driver. In service mode, the core therefore uses a driver's firmware file only
+  if the signed catalog of an installed driver package lists the file's content,
+  or if KikuLink downloads the same file itself. The log says how many files
+  the core did not use.
+- The core looks up the catalogs through the Windows service "Cryptographic
+  Services". If that service does not respond, the core waits up to 20 seconds in
+  total. After that, the files stay unused until the service responds. In
+  the first ten minutes after the core starts, the core also checks eight times
+  whether the service responds. When a check gets a response, the core
+  automatically looks for the firmware files again. The
+  KikuLink service is deliberately not registered as dependent on Cryptographic
+  Services. Otherwise, stopping Cryptographic Services would also stop Bluetooth
+  keyboards on the sign-in screen.
+- This check does not compare versions. A user can still place an older firmware
+  file that comes from a genuine signed driver package.
 - In service mode, the core encrypts the pairing keys for its own account
   (`dpapi::Scope::Service`).
 - The window keeps its log in the user's folder.
 - `crates/app/core/src/service_data.rs` lists where each file lives.
+
+#### Restoring moved data
+
+Other accounts could change this data. Only use it if you know why they had
+access, for example because you opened the folder in Explorer. Run these commands
+from an elevated Command Prompt. Replace `<account>` with your own account name
+and `KikuLink.untrusted-1` with the folder shown in the notice. After the first
+command, wait until `sc query KikuLink` shows `STOPPED`.
+
+```bat
+sc stop KikuLink
+cd /d "%ProgramData%"
+ren KikuLink KikuLink.new
+ren KikuLink.untrusted-1 KikuLink
+icacls KikuLink /remove:g "<account>" /T
+sc start KikuLink
+```
+
+If the service moves the folder again, another account still has access or owns
+part of it.
 
 #### Moving the user's data
 
@@ -515,6 +677,32 @@ through the agent (group `migration`):
 - The user's files stay where they are.
 - The move skips the keyboard and mouse list and turns the feature off.
 - Driver records, Windows' replaced keys and firmware stay behind too.
+- Any program that the user runs can change the user's files, but the service
+  runs as SYSTEM for every user of the PC. The move therefore resets these settings,
+  and an administrator can turn them on again in the service:
+  - developer mode, because the service then lets every user use the
+    developer tools
+  - the KikuLink driver, sharing the adapter with Windows, and the network
+    receiver
+  - the PC audio link with its paired PCs, whose keys are not moved
+  - the log settings, the Debug options and the packet dump
+  - makers' own commands, sent to headphones that did not ask for them
+  - developer features that receive audio, accept other devices, send raw
+    commands or change pairing keys, the adapter or a cable
+  - settings that this version does not know
+- The choice of tools in developer mode stays, so **Peripherals** comes back
+  once developer mode is on.
+- The adapter's chip, firmware and channel (AFH) choices go back to automatic.
+  The firmware files stay with the user, so an adapter with a chosen file would
+  start without firmware. To use the file again, an administrator copies
+  it from an elevated Command Prompt with
+  `copy <file> "%ProgramData%\KikuLink\firmware"`, then chooses the chip again.
+- A profile whose microphone output is a `.wav` file loses that output. The
+  service does not write files that a user names.
+- The tables in `service_data.rs` (`SETTINGS`, `PROFILE` and the tables they
+  name) have a row for every value of the settings and the profiles. A new
+  value without a row does not compile. Keys that this version does not know
+  are left out.
 - Run `cargo test -p kikulink-core-exe --test service_data` to test the move
   with a real agent.
 
@@ -535,7 +723,7 @@ Adding a request without a class breaks the build.
 | Class | Requests |
 | --- | --- |
 | Open | Streaming, scanning, profiles, ordinary settings, developer mode's codec and stream overrides (codec settings, LE Audio presets and stream parameters, crossfeed, TWS, Measure, Services), the Volume Mixer, turning this feature off, the code for turning it on (`hid.code`), Exit (`app.close`) |
-| Needs an administrator | Turning this feature on, adding or removing a keyboard or mouse, developer mode itself and its settings that reach past the stream (logging, vendor protocols, MediaTek commands, LE keys for Windows, Peripherals, pairing keys, chip tools, AFH, Windows sharing), raw adapter commands, driver changes, VB-CABLE setup, reading pairing keys, captures and bundles, turning on the A2DP sink tool, pairing another PC for the PC audio link, adding more headphones to a stream, connecting to a network receiver |
+| Needs an administrator | Turning this feature on, adding or removing a keyboard or mouse, developer mode itself and its settings that reach past the stream (logging, vendor protocols, MediaTek commands, LE keys for Windows, the packet dump, Peripherals, pairing keys, chip tools, AFH, Windows sharing), raw adapter commands, driver changes, VB-CABLE setup, reading pairing keys, captures and bundles, a more detailed log, turning on the A2DP sink tool, pairing another PC for the PC audio link or searching for one by its address, adding more headphones to a stream, connecting to a network receiver |
 | Refused | Quitting the core, backing up, restoring or resetting the settings, and any file path from the client |
 
 When a request needs an administrator:
@@ -815,21 +1003,39 @@ keyboards and mice add the service.
 
 #### The set-up tool
 
-`kikulink-core.exe --service-setup <install|update|remove> [--remove-data]`
+`kikulink-core.exe --service-setup <install|update|remove> [--restore-adapters] [--remove-data]`
 (`core/src/service_setup.rs`) runs elevated from the per-user folder. The
 window starts the tool (`crates/app/ui-host/src/service.rs`), so Windows shows its
 own prompt.
 
 - **Install and update**: the tool copies the files from its own folder into
   the service folder, then registers or updates the service and starts it.
+  - Install first creates the data folder or secures the existing one, so that no
+    other account can create the folder in the meantime.
   - Each copy is read back and compared before it replaces the old file.
   - A failed step undoes what the run did.
 - **Remove**: the tool stops the service, deletes it and deletes the service folder.
-- `--remove-data` also deletes `%ProgramData%\KikuLink`.
+- `--remove-data` also deletes `%ProgramData%\KikuLink` and the
+  `KikuLink.untrusted-<n>` folders beside it. The tool secures
+  the folder first, as the core does at every start. If that fails, the tool
+  deletes no data and exits with code 27, or 26 with `--restore-adapters`.
+- `--restore-adapters` returns to Windows the adapters that were assigned while
+  the service ran.
+  - The tool stops the service, then runs the service folder's
+    `kikulink-driver.exe restore` with the records in
+    `%ProgramData%\KikuLink\adapters\driver`. It removes the service
+    afterwards.
+  - If an adapter cannot be restored, the tool still removes the service and
+    exits with code 26. The driver records stay, even with `--remove-data`, so
+    that the adapters can be restored later.
+  - The uninstaller passes this option when the user checks **Restore the
+    original Bluetooth driver**. **Remove** in the app does not.
 - Adding the service again after a remove that kept `%ProgramData%\KikuLink`
   copies the user's files again when the first agent connects, because the
   user worked in their own folder in the meantime (`service_data::move_again`).
   Files the user has no copy of stay, including the keyboard and mouse list.
+  The service also keeps its own pairing keys for the devices on that list,
+  including a device that is listed with a private address.
 - The tool refuses to install or update from the service folder itself.
 - Stage 4's `--install-service` and `--uninstall-service` now run install and
   remove the same way.
@@ -837,15 +1043,17 @@ own prompt.
 | Exit code | Meaning |
 | --- | --- |
 | 0 | done |
-| 1 | failed (everything undone) |
+| 1 | failed (install and update undo everything) |
 | 2 | bad arguments |
 | 5 | not elevated |
 | 20 | a file to copy is missing |
 | 21 | a program is not signed by the tool's publisher |
-| 22 | the service folder or something in it is a link |
+| 22 | the service folder or something in it is a link, or the data folder is a link or cannot be secured |
 | 23 | a copy failed |
 | 24 | the service could not be registered, stopped, started or deleted |
 | 25 | run from the service folder |
+| 26 | the service was removed, but not every adapter was restored (`--restore-adapters`) |
+| 27 | the service was removed, but some of its data could not be deleted (`--remove-data`) |
 | 1060 | nothing to update |
 
 #### Signatures
@@ -937,13 +1145,13 @@ The service pipe, its access rules and the new errors are documented in
 3. Sign the releases. This needs a certificate that Windows trusts. Until
    then, releases carry no Authenticode signature, and the set-up tool
    copies their files without checking them.
-4. Driver records.
-   - In service mode the core keeps the adapters' driver records in the
-     service's folder, and the uninstaller cannot read that folder.
-   - The uninstaller then shows **Restore the original Bluetooth driver**
-     only in its no-record form, which is off by default.
-   - `--remove-data` deletes the records.
-   - Decide whether `--service-setup remove` restores those adapters first.
+4. Decide what happens to the adapters by default when the service is removed.
+   - The uninstaller cannot read the service's driver records. With the
+     service installed, **Restore the original Bluetooth driver** is therefore
+     off by default, unless the user's own folder has records too.
+   - **Remove** in the app leaves the adapters on the WinUSB or KikuLink
+     driver. The user's own core does not know their original drivers, because the records stay in
+     the service's folder.
 5. Decide what Windows users on the same PC share. Today, the core moves
    only the first user's data, and every user sees the same devices.
 6. Decide whether to split the service into a low-privilege process for the
@@ -1016,7 +1224,7 @@ step 1, and run the newer one's setup in step 9. The version comes from
    windows**, then confirm.
    - Look at:
      - exactly one UAC prompt, for `kikulink-core.exe` from the per-user folder
-     - afterwards the row shows **Added**
+     - once developer mode is on again (step 3), the row shows **Added**
      - `sc qc KikuLink` shows `AUTO_START`, `LocalSystem` and the program in
        the service folder
      - the folder holds `kikulink-core.exe` and `kikulink-driver.exe` and
@@ -1026,8 +1234,10 @@ step 1, and run the newer one's setup in step 9. The version comes from
        same as on the per-user files (signed builds only)
      - the window reconnects, and the agent's tray icon appears
      - headphones still play
+     - developer mode is off, and **Tools** is gone from the window
    - Undo: step 11.
-3. **Turn on keyboards and mice and add one.** Turn on keyboards and mice on
+3. **Turn on keyboards and mice and add one.** Turn developer mode on again
+   (one UAC prompt). Turn on keyboards and mice on
    **Tools > Peripherals** (one UAC prompt, no further confirmation). Add a
    Bluetooth keyboard and a mouse. Type in Notepad.
    - Look at: the text appears in Notepad, and the mouse moves the pointer.
@@ -1107,9 +1317,9 @@ step 1, and run the newer one's setup in step 9. The version comes from
       - the window closes
       - the service and its folder are gone
       - `%ProgramData%\KikuLink` is gone too if **Delete user data** was checked
-      - **Restore the original Bluetooth driver** works as it does without
-        the service, except for adapters assigned while the service ran (see
-        "Still to do", item 4)
+      - with **Restore the original Bluetooth driver** checked, an adapter
+        assigned while the service ran is back on its original driver, without
+        a second UAC prompt
     - Undo: install again.
 
 {: .warning }

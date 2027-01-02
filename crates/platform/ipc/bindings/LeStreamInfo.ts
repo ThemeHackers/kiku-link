@@ -45,11 +45,28 @@ presentation_delay_us: number,
 codec_delay_us: number, 
 /**
  * The shift between the channels set for this stream
- * (stream.set_channel_shift), us: positive, the left one later. 0
- * again for the next stream
+ * (stream.set_channel_shift), us: positive, the left one later
  */
 channel_shift_us: number, 
 /**
+ * The loudness balance between the channels set for this stream
+ * (stream.set_channel_balance), millidecibels: positive, the right one
+ * louder
+ */
+channel_balance_mdb: number, 
+/**
  * Both channels play the mix of the two (stream.set_mono)
  */
-mono: boolean, };
+mono: boolean, 
+/**
+ * The microphone (source) preset applied in a duplex, "" when there is no
+ * microphone side; its frame and octets below. 0 / "" from an older core.
+ */
+mic_preset: string, mic_frame_us: number, mic_octets: number, 
+/**
+ * The sink sampling rate (Hz) and the configured max transport latency
+ * (ms), for the FlooCast/FMA120 read-out (rate | encode + transport +
+ * decode); 0 from an older core. mic_rate_hz is the microphone side's
+ * rate (0 when there is no microphone).
+ */
+rate_hz: number, transport_ms: number, mic_rate_hz: number, };

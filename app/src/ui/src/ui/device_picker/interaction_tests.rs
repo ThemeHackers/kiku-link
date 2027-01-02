@@ -162,6 +162,27 @@ fn add_saves_the_typed_address_and_empties_the_field(cx: &mut TestAppContext) {
     assert_eq!(cx.read(|cx| picker.read(cx).manual.read(cx).value().to_string()), "");
 }
 
+/// Windows' Bluetooth may have the device too: a question first. The other
+/// systems never show it, whatever the core answers.
+#[gpui_kit::test]
+fn a_device_paired_in_windows_is_asked_about_on_windows_only(cx: &mut TestAppContext) {
+    use crate::offers::Offers;
+    for (offers, asks) in [(Offers::WINDOWS, true), (Offers::PORTABLE, false)] {
+        let (mut h, w, picker) = open(cx);
+        cx.update(|cx| crate::host::set_offers(offers, cx));
+        h.answer("device.windows_paired", Answer::Ok(json!(["AA:BB:CC:DD:EE:01"])));
+        h.answer("audio.devices", Answer::Ok(json!([])));
+        h.answer("device.rename", Answer::Ok(serde_json::Value::Null));
+        h.answer("stream.start", Answer::Ok(serde_json::Value::Null));
+        type_address(&mut h, cx, w, &picker, "AA:BB:CC:DD:EE:01");
+        h.on(cx, w, |window, cx| window.click("use-address", cx));
+        h.settle(cx);
+        assert_eq!(open_dialog(&mut h, cx, w), asks);
+        assert_eq!(h.calls("device.windows_paired").is_empty(), !asks);
+        assert_eq!(h.calls("device.rename").is_empty(), asks);
+    }
+}
+
 #[gpui_kit::test]
 fn adding_a_hearing_aid_saves_its_profile_as_one(cx: &mut TestAppContext) {
     // A hearing aid is listed with hearing aids on, also with LE Audio off,

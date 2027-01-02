@@ -38,3 +38,9 @@ pub(crate) fn core_address(_data_dir: &Path, instance: &str) -> Result<String, S
 pub(crate) async fn open_core(address: &str) -> io::Result<NamedPipeClient> {
     win_sys::pipe_peer::open_client(address)
 }
+
+/// The window that is started next may come to the front: after a click on
+/// the tray's menu or a shortcut key, which let this process do so
+pub(crate) fn allow_foreground() {
+    win_sys::notify::allow_foreground_for_click();
+}

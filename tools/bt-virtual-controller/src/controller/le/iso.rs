@@ -1,6 +1,6 @@
-//! Connected isochronous streams: groups, streams, and their data paths
+//! Connected isochronous streams: groups, streams, and the data paths of all
 //! (7.8.95 to 7.8.103, 7.8.109, 7.8.110, 7.7.65.25, 7.7.65.26; Vol 6 Part G).
-//! Their data is in `pacing.rs`.
+//! Their data is in `pacing.rs`, broadcast ones are in `broadcast.rs`.
 //!
 //! A stream loses nothing on air: retransmissions, sub-events and flush
 //! timeouts are told and not carried out.
@@ -30,6 +30,17 @@ pub struct Stream {
 
 pub enum Kind {
     Cis(Cis),
+    Bis(Broadcast),
+}
+
+/// A stream of a broadcast group
+pub struct Broadcast {
+    /// The broadcaster's handle of the group
+    pub big: u8,
+    /// From 1 on
+    pub index: u8,
+    /// Who sends it; None: this controller
+    pub from: Option<BdAddr>,
 }
 
 pub struct Cis {
@@ -88,6 +99,11 @@ impl Stream {
         Stream { kind: Kind::Cis(cis), paths: [false; 2], sending }
     }
 
+    pub fn broadcast(stream: Broadcast, sdu_interval: u32, latency_ms: u16, max_sdu: u16) -> Stream {
+        let sending = Sending::new(sdu_interval, latency_ms, max_sdu);
+        Stream { kind: Kind::Bis(stream), paths: [false; 2], sending }
+    }
+
     /// Whether data from the host goes anywhere
     pub fn sends(&self) -> bool {
         self.paths[0]
@@ -95,24 +111,49 @@ impl Stream {
 
     /// Whom its data goes to; None: whoever hears it
     pub fn to(&self) -> Option<BdAddr> {
-        let Kind::Cis(cis) = &self.kind;
-        cis.state.peer()
+        self.as_cis()?.state.peer()
     }
 
     /// What both ends know it by
     pub fn name(&self) -> StreamName {
-        let Kind::Cis(cis) = &self.kind;
-        StreamName::Cis { group: cis.group, stream: cis.id }
+        match &self.kind {
+            Kind::Cis(cis) => StreamName::Cis { group: cis.group, stream: cis.id },
+            Kind::Bis(bis) => StreamName::Bis { big: bis.big, index: bis.index },
+        }
     }
 
-    fn as_cis(&self) -> &Cis {
-        let Kind::Cis(cis) = &self.kind;
-        cis
+    fn as_cis(&self) -> Option<&Cis> {
+        match &self.kind {
+            Kind::Cis(cis) => Some(cis),
+            Kind::Bis(_) => None,
+        }
     }
 
-    fn as_cis_mut(&mut self) -> &mut Cis {
-        let Kind::Cis(cis) = &mut self.kind;
-        cis
+    fn as_cis_mut(&mut self) -> Option<&mut Cis> {
+        match &mut self.kind {
+            Kind::Cis(cis) => Some(cis),
+            Kind::Bis(_) => None,
+        }
+    }
+
+    /// Whether data can go from the host (0) or to it (1)
+    fn carries(&self, direction: usize) -> bool {
+        match &self.kind {
+            Kind::Cis(cis) => {
+                // Data comes in and goes out in opposite directions of the stream
+                let carried = if direction == 0 { cis.sends() } else { 1 - cis.sends() };
+                cis.is_up() && cis.parameters.directions[carried].burst != 0
+            }
+            Kind::Bis(bis) => bis.from.is_some() == (direction == 1),
+        }
+    }
+
+    /// Whether the row of SDU intervals goes on for it
+    fn uses_intervals(&self) -> bool {
+        match &self.kind {
+            Kind::Cis(cis) => cis.is_up(),
+            Kind::Bis(bis) => bis.from.is_none(),
+        }
     }
 }
 
@@ -226,9 +267,9 @@ fn read_test_group(r: &mut Reader<'_>) -> Option<Streams> {
 
 impl Controller {
     pub fn le_streams(&self) -> impl Iterator<Item = LeStreamState> {
-        self.le.streams.iter().map(|(&handle, s)| {
-            let cis = s.as_cis();
-            LeStreamState {
+        self.le.streams.iter().filter_map(|(&handle, s)| {
+            let cis = s.as_cis()?;
+            Some(LeStreamState {
                 handle,
                 peer: cis.state.peer(),
                 group: cis.group,
@@ -236,7 +277,7 @@ impl Controller {
                 role: cis.role,
                 up: cis.is_up(),
                 buffers_used: s.sending.buffers_used(),
-            }
+            })
         })
     }
 
@@ -259,7 +300,7 @@ impl Controller {
             cmd::LE_REMOVE_CIG => {
                 let group = r.u8()?;
                 let handles = self.group(group);
-                let busy = handles.iter().any(|h| self.le.streams[h].as_cis().state != State::Configured);
+                let busy = handles.iter().any(|&h| self.cis(h).state != State::Configured);
                 let status = if handles.is_empty() {
                     error::UNKNOWN_CONNECTION
                 } else if busy {
@@ -320,19 +361,23 @@ impl Controller {
     }
 
     fn cis(&mut self, handle: u16) -> &mut Cis {
-        self.le.streams.get_mut(&handle).expect("the stream was found by its handle or its name").as_cis_mut()
+        self.stream_as_cis(handle).expect("the stream was found by its handle or its name")
+    }
+
+    fn stream_as_cis(&mut self, handle: u16) -> Option<&mut Cis> {
+        self.le.streams.get_mut(&handle)?.as_cis_mut()
     }
 
     /// The central's streams of a group, in the order they were set
     fn group(&self, group: u8) -> Vec<u16> {
-        let of_group = |s: &Stream| s.as_cis().role == Role::Central && s.as_cis().group == group;
+        let of_group = |s: &Stream| s.as_cis().is_some_and(|c| c.role == Role::Central && c.group == group);
         self.le.streams.iter().filter(|(_, s)| of_group(s)).map(|(&h, _)| h).collect()
     }
 
     fn set_group(&mut self, opcode: u16, group: u8, streams: Streams) {
         let old = self.group(group);
-        let used = old.iter().any(|h| self.le.streams[h].as_cis().used);
-        let busy = old.iter().any(|h| self.le.streams[h].as_cis().state != State::Configured);
+        let used = old.iter().any(|&h| self.cis(h).used);
+        let busy = old.iter().any(|&h| self.cis(h).state != State::Configured);
         let refused = |status| Params::new().u8(status).u8(group).u8(0);
         let result = match streams {
             _ if used || busy => refused(error::COMMAND_DISALLOWED),
@@ -340,7 +385,7 @@ impl Controller {
             Ok(streams) => {
                 let mut handles = Vec::new();
                 for (id, parameters) in streams {
-                    let known = old.iter().find(|h| self.le.streams[h].as_cis().id == id);
+                    let known = old.iter().find(|&&h| self.cis(h).id == id);
                     let handle = known.copied().unwrap_or_else(|| self.free_handle());
                     let stream = Stream::cis(group, id, Role::Central, parameters, State::Configured);
                     self.le.streams.insert(handle, stream);
@@ -356,7 +401,7 @@ impl Controller {
     fn create_streams(&mut self, opcode: u16, pairs: &[(u16, u16)]) {
         let mut peers = Vec::new();
         for &(handle, connection) in pairs {
-            let state = self.le.streams.get(&handle).map(Stream::as_cis).filter(|c| c.role == Role::Central);
+            let state = self.le.streams.get(&handle).and_then(Stream::as_cis).filter(|c| c.role == Role::Central);
             let peer = self.le_peer_of(connection).filter(|p| self.le.links[p].role == Role::Central);
             let status = match (state.map(|c| c.state), peer) {
                 (None, _) | (_, None) => error::UNKNOWN_CONNECTION,
@@ -372,7 +417,7 @@ impl Controller {
         }
         // One command after the other (7.8.99)
         let requested = |c: &Cis| c.role == Role::Central && matches!(c.state, State::Requested { .. });
-        if self.le.streams.values().map(Stream::as_cis).any(requested) {
+        if self.le.streams.values().filter_map(Stream::as_cis).any(requested) {
             self.mistake("streams created while others are not up yet");
             self.status(opcode, error::COMMAND_DISALLOWED);
             return;
@@ -390,12 +435,8 @@ impl Controller {
             let withheld = self.take_fault(|f| matches!(*f, Fault::LeStreamNeverCompletes { stream } if stream == i));
             let attempt = self.next_count();
             let stream = self.le.streams.get_mut(&handle).expect("found above");
-            stream.sending.returns = match withheld {
-                Some(_) => Returns::Never,
-                None if after.is_zero() => Returns::AtOnce,
-                None => Returns::After(after),
-            };
-            let cis = stream.as_cis_mut();
+            stream.sending.returns = if withheld.is_some() { Returns::Never } else { after.into() };
+            let cis = self.cis(handle);
             cis.state = State::Requested { peer, attempt };
             let (group, id, parameters) = (cis.group, cis.id, cis.parameters.clone());
             self.send(peer, Ll::CisRequest { group, stream: id, parameters });
@@ -407,7 +448,7 @@ impl Controller {
     /// answer is refused
     fn asked_for(&mut self, opcode: u16, handle: u16) -> Option<BdAddr> {
         match self.le.streams.get(&handle).map(Stream::as_cis) {
-            Some(Cis { role: Role::Peripheral, state: State::Requested { peer, .. }, .. }) => Some(*peer),
+            Some(Some(Cis { role: Role::Peripheral, state: State::Requested { peer, .. }, .. })) => Some(*peer),
             Some(_) => {
                 self.answer(opcode, error::COMMAND_DISALLOWED);
                 None
@@ -420,8 +461,9 @@ impl Controller {
     }
 
     fn reject_stream(&mut self, handle: u16, peer: BdAddr, reason: u8) {
-        let Some(stream) = self.le.streams.remove(&handle) else { return };
-        let StreamName::Cis { group, stream } = stream.name();
+        let Some(cis) = self.stream_as_cis(handle) else { return };
+        let (group, stream) = (cis.group, cis.id);
+        self.le.streams.remove(&handle);
         self.send(peer, Ll::CisRejected { group, stream, reason });
     }
 
@@ -431,10 +473,7 @@ impl Controller {
             return None;
         }
         let Some(stream) = self.le.streams.get_mut(&handle) else { return Some(error::UNKNOWN_CONNECTION) };
-        let cis = stream.as_cis();
-        // Data comes in and goes out in opposite directions of the stream
-        let carried = if direction == 0 { cis.sends() } else { 1 - cis.sends() };
-        Some(if !cis.is_up() || cis.parameters.directions[carried].burst == 0 || stream.paths[direction] {
+        Some(if !stream.carries(direction) || stream.paths[direction] {
             error::COMMAND_DISALLOWED
         } else {
             stream.paths[direction] = true;
@@ -462,7 +501,11 @@ impl Controller {
 
     /// Disconnect with the handle of a stream
     pub(in crate::controller) fn disconnect_stream(&mut self, opcode: u16, handle: u16, reason: u8) {
-        let cis = self.cis(handle);
+        let Some(cis) = self.stream_as_cis(handle) else {
+            // One of a broadcast is no connection
+            self.status(opcode, error::UNKNOWN_CONNECTION);
+            return;
+        };
         let (state, group, stream) = (cis.state, cis.group, cis.id);
         match state {
             State::Configured => self.status(opcode, error::UNKNOWN_CONNECTION),
@@ -493,17 +536,21 @@ impl Controller {
 
     /// The handle stays with the central's group
     fn release(&mut self, handle: u16) {
-        let Some(stream) = self.le.streams.get_mut(&handle) else { return };
-        let cis = stream.as_cis();
+        let Some(cis) = self.stream_as_cis(handle) else { return };
         if cis.role == Role::Peripheral {
             self.le.streams.remove(&handle);
         } else {
-            let mut fresh = Stream::cis(cis.group, cis.id, cis.role, cis.parameters.clone(), State::Configured);
-            fresh.as_cis_mut().used = cis.used;
-            *stream = fresh;
+            let used = cis.used;
+            let fresh = Stream::cis(cis.group, cis.id, cis.role, cis.parameters.clone(), State::Configured);
+            self.le.streams.insert(handle, fresh);
+            self.cis(handle).used = used;
         }
-        // The next stream begins a new row of intervals
-        if !self.le.streams.values().any(|s| s.as_cis().is_up()) {
+        self.streams_ended();
+    }
+
+    /// The next stream begins a new row of intervals, unless there is another
+    pub(super) fn streams_ended(&mut self) {
+        if !self.le.streams.values().any(Stream::uses_intervals) {
             self.le.anchor = None;
         }
     }
@@ -520,7 +567,7 @@ impl Controller {
     /// first (Vol 4 Part E, 7.7.5)
     pub(super) fn drop_streams_of(&mut self, peer: BdAddr, reason: u8) {
         for handle in self.streams_of(peer) {
-            match self.le.streams[&handle].as_cis() {
+            match self.cis(handle) {
                 Cis { state: State::Up { .. }, .. } => self.drop_stream(handle, reason),
                 Cis { role: Role::Peripheral, state: State::Requested { .. }, .. } => self.release(handle),
                 _ => self.stream_failed(handle, reason),
@@ -540,12 +587,12 @@ impl Controller {
     }
 
     pub(super) fn cis_unanswered(&mut self, handle: u16, attempt: u64) {
-        let Some(stream) = self.le.streams.get(&handle) else { return };
-        let State::Requested { peer, attempt: a } = stream.as_cis().state else { return };
+        let Some(&mut Cis { state, role, .. }) = self.stream_as_cis(handle) else { return };
+        let State::Requested { peer, attempt: a } = state else { return };
         if a != attempt {
             return;
         }
-        if stream.as_cis().role == Role::Peripheral {
+        if role == Role::Peripheral {
             self.reject_stream(handle, peer, error::CONNECTION_ACCEPT_TIMEOUT);
         } else {
             self.stream_failed(handle, error::LMP_RESPONSE_TIMEOUT);
@@ -633,7 +680,7 @@ impl Controller {
 
     /// Unless the stream has ended since
     pub(super) fn cis_told(&mut self, handle: u16, params: Vec<u8>) {
-        if self.le.streams.get(&handle).is_some_and(|s| s.as_cis().is_up()) {
+        if self.stream_as_cis(handle).is_some_and(|c| c.is_up()) {
             self.le_event(le_event::CIS_ESTABLISHED, Params(params));
         }
     }
@@ -644,6 +691,18 @@ impl Controller {
             Some(handle) => self.sdu_to_host(handle, frame),
             // Nobody listens
             None => self.counters.iso_dropped += 1,
+        }
+    }
+
+    /// An SDU of a broadcast, which this host may not be interested in
+    pub(super) fn on_broadcast(&mut self, sender: BdAddr, frame: &IsoFrame) {
+        let takes = |s: &Stream| {
+            let heard = matches!(&s.kind, Kind::Bis(Broadcast { from: Some(from), .. }) if *from == sender);
+            heard && s.paths[1] && s.name() == frame.stream
+        };
+        let handles: Vec<u16> = self.le.streams.iter().filter(|(_, s)| takes(s)).map(|(&h, _)| h).collect();
+        for handle in handles {
+            self.sdu_to_host(handle, frame);
         }
     }
 }

@@ -96,7 +96,7 @@ unsafe fn add_device(mut init: PWDFDEVICE_INIT) -> Result<(), NTSTATUS> {
             ],
         };
         device_context(device.cast()).write(context);
-        reader::create_device(device)
+        reader::create_devices(device)
     }
 }
 

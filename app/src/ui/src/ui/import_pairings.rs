@@ -52,6 +52,10 @@ impl ImportPairings {
 
     /// Asks for the list again when the adapter changed, or `always`
     fn refetch(&mut self, always: bool, cx: &mut Context<Self>) {
+        // Without a state (a new connection) the adapter is not gone
+        if self.core.read(cx).snap().is_none() {
+            return;
+        }
         let offered = crate::host::offers(cx).adapter_drivers;
         let adapter = self.core.read(cx).snap().filter(|_| offered).and_then(winusb_adapter);
         if adapter == self.asked && !always {
@@ -222,7 +226,7 @@ fn ui_row(cx: &Context<ImportPairings>) -> gpui_kit::Div {
             .flex_col()
             .flex_1()
             .min_w_0()
-            .child(div().child(t("ui.adapter.import_windows")))
+            .child(div().min_w_0().child(t("ui.adapter.import_windows")))
             .child(super::hint(t("ui.devices.import_hint"), cx)),
     )
 }

@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use bt_engine::Time;
 use bt_proto::BdAddr;
 use media_queue::LinkStats;
-use media_queue::media::{MediaPacket, RTP_HEADER_SIZE, StreamingFlag, drop_stale};
+use media_queue::media::{MediaPacket, RTP_HEADER_SIZE, StreamingFlag, drop_stale_later};
 use media_queue::stats::MEDIA_QUEUE_PACKETS;
 
 /// How often a running stream is looked at
@@ -35,6 +35,8 @@ pub struct Media {
     delay_from: Option<BdAddr>,
     /// Bytes an ACL packet holds
     acl_len: usize,
+    /// How much longer than usual a packet may wait
+    spared: Duration,
     /// Since when the next packet waits for room in the controller
     waiting: Option<Instant>,
     last_sent: Option<Instant>,
@@ -65,6 +67,7 @@ impl Media {
             addr: None,
             delay_from: None,
             acl_len: 0,
+            spared: Duration::ZERO,
             waiting: None,
             last_sent: None,
             completed: 0,
@@ -94,6 +97,11 @@ impl Media {
         self.waiting.is_some() && self.playing().is_some()
     }
 
+    /// How much longer than usual a packet may wait in the queue from now on
+    pub fn spare(&mut self, wait: Duration) {
+        self.spared = wait;
+    }
+
     /// The encode thread queued audio
     pub fn on_queued(&mut self) {
         // Before looking into the queue: what comes after wakes again
@@ -102,7 +110,7 @@ impl Media {
     }
 
     fn drop_stale(&mut self) {
-        let dropped = drop_stale(&mut self.queue, &self.stats, Instant::now());
+        let dropped = drop_stale_later(&mut self.queue, &self.stats, Instant::now(), self.spared);
         if dropped > 0 {
             let n = self.stats.queue_drops.load(Ordering::Relaxed);
             if n <= 10 || n.is_power_of_two() {

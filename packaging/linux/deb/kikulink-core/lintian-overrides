@@ -1,0 +1,3 @@
+# The function names stay in the programs, for crash reports
+kikulink-core: unstripped-binary-or-object [usr/bin/kikulink-core]
+kikulink-core: unstripped-binary-or-object [usr/libexec/kikulink/kikulink-hci-open]

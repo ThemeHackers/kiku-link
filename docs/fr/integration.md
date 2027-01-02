@@ -48,7 +48,7 @@ Jusqu'à la 2.0.x, le canal s'appelait `\\.\pipe\a2dpwb-<user SID>`. KikuLink se
 
 ### Le socket sous Linux et macOS {#socket}
 
-La prise en charge de Linux et macOS est expérimentale, et il n'y a encore ni fenêtre ni icône de zone de notification sous Linux. Démarrez le cœur avec `kikulink-core` et arrêtez-le avec `kikulink-core --quit`. Le cœur écoute sur un socket de domaine Unix de type flux :
+La prise en charge de Linux et macOS est expérimentale. Démarrez le cœur avec `kikulink-core` et arrêtez-le avec `kikulink-core --quit`. Le cœur écoute sur un socket de domaine Unix de type flux :
 
 | Système | Chemin |
 |:-------|:-----|
@@ -112,7 +112,7 @@ Les trames de plus de 4 Mio sont refusées.
    {"type": "welcome", "protocol": 1, "server": "kikulink-core/3.1.9", "features": ["rfcomm", "media_button", "tool_controls", ...]}
    {"type": "reject", "reason": "protocol 2 not supported (core speaks 1)"}
    ```
-3. Le cœur envoie un `snapshot` avec tout son état, puis des `event`.
+3. Une fois prêt, le cœur envoie un `snapshot` avec tout son état, puis des `event`. Si le cœur vient de démarrer, cela peut prendre plusieurs secondes. Attendez le `snapshot` avant d'envoyer des requêtes.
 
 La version du protocole doit correspondre exactement. Les ajouts rétrocompatibles sont annoncés dans `features` à la place (voir [Compatibilité](#compatibility)).
 
@@ -155,7 +155,7 @@ Un client n'a pas besoin de gérer son propre état. Le client garde le dernier 
 | `update` | `update` |
 | `capture` | `capture` |
 | `hid_check` | `hid_checks` et `hid_rolled_back` |
-| `v1_running`, `verbose`, `crashes`, `hotkeys_failed`, `audio_endpoints`, `outputs`, `outputs_channel`, `sink`, `pc_link`, `gaia`, `rate_test`, `hid_devices`, `hid_candidates`, `hid_passkey`, `hid_health` | le champ du même nom |
+| `v1_running`, `verbose`, `crashes`, `works_report`, `hotkeys_failed`, `tray`, `tray_menu`, `audio_endpoints`, `outputs`, `outputs_channel`, `sink`, `le_sink`, `pc_link`, `gaia`, `rate_test`, `hid_devices`, `hid_candidates`, `hid_passkey`, `hid_health` | le champ du même nom |
 
 - `stream.state` vaut `idle`, `connecting`, `streaming`, `reconnecting` ou `error`.
 - `stream.message` en donne la raison, sous forme de [clé de message](#errors-and-messages).
@@ -193,11 +193,13 @@ Un client n'a pas besoin de gérer son propre état. Le client garde le dernier 
 - Chaque événement d'état porte la révision suivante (`rev` + 1).
 - Un écart signifie qu'un événement a été perdu : envoyez `state.snapshot` pour en obtenir un nouveau.
 - Si un client lit trop lentement, le cœur lui envoie aussi de lui-même un nouveau `snapshot`.
-- Les événements qui ne sont pas des états (`link`, `log`, `receiver`, `rfcomm_data`, `rfcomm_closed`, `gatt_notification`, `gatt_closed`, `media_button`, `ui_close`) portent la révision actuelle et ne la font pas avancer.
+- Les événements qui ne sont pas des états (`link`, `log`, `receiver`, `rfcomm_data`, `rfcomm_closed`, `gatt_notification`, `gatt_closed`, `media_button`, `notification`, `ui_close`) portent la révision actuelle et ne la font pas avancer.
 
 Quand le cœur s'arrête, il envoie l'événement `bye` et ferme le canal.
 
 `ui_close` demande à la fenêtre de KikuLink de se fermer pendant que le cœur continue de s'exécuter en tant que service. Les outils peuvent ignorer cet événement.
+
+`notification` contient un message que la fenêtre de KikuLink affiche comme notification macOS. Les outils peuvent ignorer cet événement.
 
 ## Requêtes {#requests}
 
@@ -397,7 +399,7 @@ Disponible quand `welcome.features` contient `"media_button"`. Chaque fois qu'un
 | `le_audio` | `true` quand l'événement vient d'un casque LE Audio |
 
 - Les casques envoient `play` ou `pause` selon qu'ils pensent ou non qu'une lecture est en cours. Cette information peut être périmée. Pour basculer la lecture, traitez les deux de la même façon.
-- KikuLink continue de transmettre lecture/pause, suivant, précédent et arrêt à Windows sous forme de touches multimédias. Si votre outil gère lui-même les boutons, demandez à l'utilisateur de désactiver **Périphériques audio > Contrôler la lecture avec les boutons de l'appareil audio**. Les événements arrivent aussi quand ce réglage est désactivé.
+- KikuLink continue de transmettre lecture/pause, suivant, précédent et arrêt à Windows sous forme de touches multimédias. Sous Linux, ces boutons contrôlent directement le lecteur multimédia. Sous macOS, KikuLink ne les transmet pas encore. Si votre outil gère lui-même les boutons, demandez à l'utilisateur de désactiver **Périphériques audio > Contrôler la lecture avec les boutons de l'appareil audio**. Les événements arrivent aussi quand ce réglage est désactivé.
 
 ## Commandes rapides {#quick-controls}
 
@@ -436,6 +438,7 @@ Une modification incompatible de ces méthodes remplace `"tool_controls"` par un
 - **Requêtes inconnues.** Une requête que le cœur ne peut pas lire (méthode inconnue, paramètres incorrects) reçoit l'erreur `ipc.bad_request`, et la connexion reste ouverte.
   - Les cœurs antérieurs à 2.0.2-beta.10 ferment plutôt la connexion.
   - Toute autre trame illisible ferme la connexion.
+- **Requêtes pendant le démarrage.** Avant le `snapshot`, chaque client peut avoir jusqu'à 16 requêtes en attente, pour un total de 256 Kio au maximum. Le cœur répond aux suivantes par l'erreur `ipc.busy`. Une requête qui dépasse à elle seule 256 Kio ne reçoit pas cette erreur : le cœur y répond une fois démarré.
 - **Nouveaux champs.** Le cœur ajoute au fil du temps des champs à l'état et aux événements.
   - Ignorez les champs que vous ne connaissez pas ; ne rejetez pas un message à cause d'eux.
   - De nouveaux types d'événement s'ajoutent de la même façon : ignorez un événement dont vous ne connaissez pas le `kind`.

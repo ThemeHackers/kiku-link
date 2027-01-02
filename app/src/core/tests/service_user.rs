@@ -30,7 +30,9 @@ const WAIT: Duration = Duration::from_secs(40);
 fn temp(name: &str) -> PathBuf {
     let d = std::env::temp_dir().join(format!("kikulink-user-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
-    std::fs::create_dir_all(&d).unwrap();
+    // Not with the temp folder's own rules: the service trusts no folder that
+    // others can write to
+    win_sys::acl::create_service_dir(&d).unwrap();
     d
 }
 
@@ -230,6 +232,8 @@ fn the_service_core_closes_for_the_user_and_keeps_running() {
             .args(["--headless", "--test-shell", "--service-data"])
             .arg(&svc)
             .env("KIKULINK_INSTANCE", &inst)
+            // The most detailed log
+            .env("KIKULINK_LOG", "info,kikulink_core=trace")
             .env("KIKULINK_CONFIG_DIR", &user)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
@@ -257,6 +261,11 @@ fn the_service_core_closes_for_the_user_and_keeps_running() {
             c.ask("diag.set_verbose", Some(json!({"level": "debug"})), &mut events).await,
             ipc::access::NEEDS_ADMIN
         );
+        // The most detailed log names a request without its arguments
+        c.ask("pc_link.forget", Some(json!({"id": "an-argument-to-hide"})), &mut events).await;
+        let log = wait_log(&svc, |l| l.contains("pc_link.forget"), &mut core.0);
+        assert!(log.lines().any(|l| l.contains("TRACE") && l.contains("pc_link.forget")), "{log}");
+        assert!(!log.contains("an-argument-to-hide"), "{log}");
         // The tray is the agent's; wait until it shows the menu
         wait_log(&svc, |l| tray_items(l).last().is_some_and(|&n| n > 0), &mut core.0);
         // Windows stops a service: app.quit is refused, app.close is not

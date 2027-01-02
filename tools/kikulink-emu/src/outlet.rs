@@ -2,7 +2,7 @@ use std::io::Write;
 use std::net::{Shutdown, TcpStream};
 use std::sync::mpsc::{Sender, channel};
 
-/// Writes to one TCP client on a thread of its own, so that a client that
+/// Writes to one host or control client on a thread of its own, so that a client that
 /// does not read never holds up the others
 pub struct Outlet {
     queue: Sender<Vec<u8>>,
@@ -11,7 +11,17 @@ pub struct Outlet {
 impl Outlet {
     /// The connection is closed once the outlet is dropped and everything is
     /// written
-    pub fn new(mut stream: TcpStream) -> Outlet {
+    pub fn new(stream: TcpStream) -> Outlet {
+        let end = stream.try_clone();
+        Outlet::to(stream, move || {
+            if let Ok(end) = end {
+                let _ = end.shutdown(Shutdown::Both);
+            }
+        })
+    }
+
+    /// `end` is called once nothing more is written
+    pub fn to(mut stream: impl Write + Send + 'static, end: impl FnOnce() + Send + 'static) -> Outlet {
         let (queue, packets) = channel::<Vec<u8>>();
         std::thread::spawn(move || {
             for packet in packets {
@@ -19,7 +29,7 @@ impl Outlet {
                     break;
                 }
             }
-            let _ = stream.shutdown(Shutdown::Both);
+            end();
         });
         Outlet { queue }
     }

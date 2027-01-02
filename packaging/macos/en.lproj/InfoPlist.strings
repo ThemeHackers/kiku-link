@@ -1,0 +1,3 @@
+"NSAudioCaptureUsageDescription" = "KikuLink sends your Mac's sound to your Bluetooth headphones.";
+"NSLocalNetworkUsageDescription" = "KikuLink shares sound with other computers on your network.";
+"NSMicrophoneUsageDescription" = "KikuLink sends sound from a microphone or other audio input to your Bluetooth headphones.";

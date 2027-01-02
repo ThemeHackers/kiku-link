@@ -16,7 +16,8 @@
 //! - `logs/<YYYY-MM-DD>/`: the core's, the window's and the driver helper's
 //!   log files of each day, the newest first (the last [`MAX_LOG_BYTES`] of
 //!   each, [`LOG_BUDGET`] in all)
-//! - `logs/crash/`: crash reports (win_sys::crash)
+//! - `logs/crash/`: crash reports (win_sys::crash, on other systems
+//!   kikulink_core::crash_report)
 //! - `logs/hci/`: the flight recorder now, its saved files and the newest
 //!   captures started by hand (unless left out). Only masked ones
 //!   (bt_hci::capture::HciCapture::is_masked_file): no audio, Bluetooth addresses,
@@ -398,26 +399,9 @@ fn system_text(config: &Path) -> String {
         }
     }
 
-    s.push_str("\n== Windows' paired Bluetooth devices ==\n");
-    match crate::system::bt_paired::paired_devices() {
-        Ok(devices) if devices.is_empty() => s.push_str("none (or Windows' Bluetooth is off)\n"),
-        Ok(devices) => {
-            for d in devices {
-                let _ = writeln!(
-                    s,
-                    "{} {}: class 0x{:06X}, connected {}, remembered {}, authenticated {}",
-                    d.address_string(),
-                    quoted(&d.name),
-                    d.class_of_device,
-                    d.connected,
-                    d.remembered,
-                    d.authenticated
-                );
-            }
-        }
-        Err(e) => {
-            let _ = writeln!(s, "cannot list them: {e}");
-        }
+    // Only read on Windows
+    if cfg!(windows) {
+        windows_paired(&mut s);
     }
 
     s.push_str("\n== Audio output devices ==\n");
@@ -476,6 +460,31 @@ fn redact_settings(raw: &str) -> String {
         return serde_json::to_string_pretty(&val).unwrap_or_else(|_| raw.to_owned());
     }
     raw.to_owned()
+}
+
+/// The devices paired with Windows' own Bluetooth
+fn windows_paired(s: &mut String) {
+    s.push_str("\n== Windows' paired Bluetooth devices ==\n");
+    match crate::system::bt_paired::paired_devices() {
+        Ok(devices) if devices.is_empty() => s.push_str("none (or Windows' Bluetooth is off)\n"),
+        Ok(devices) => {
+            for d in devices {
+                let _ = writeln!(
+                    s,
+                    "{} {}: class 0x{:06X}, connected {}, remembered {}, authenticated {}",
+                    d.address_string(),
+                    quoted(&d.name),
+                    d.class_of_device,
+                    d.connected,
+                    d.remembered,
+                    d.authenticated
+                );
+            }
+        }
+        Err(e) => {
+            let _ = writeln!(s, "cannot list them: {e}");
+        }
+    }
 }
 
 #[cfg(test)]

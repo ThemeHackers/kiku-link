@@ -3,7 +3,7 @@
 use std::fmt;
 use std::time::{Duration, Instant};
 
-use crate::gatt_server::{CHARACTERISTIC, CLIENT_CONFIGURATION, OWN_MTU, PRIMARY_SERVICE, code, error};
+use crate::gatt_server::{self, CHARACTERISTIC, CLIENT_CONFIGURATION, DATABASE_HASH, PRIMARY_SERVICE, code, error};
 use crate::runtime::{Application, Runtime};
 use crate::wire::Reader;
 use crate::{Failure, Reply};
@@ -72,7 +72,7 @@ impl<A: Application> Gatt<'_, A> {
 
     /// Agrees on longer packets
     pub fn exchange_mtu(&self) -> Result<(), GattError> {
-        let [low, high] = OWN_MTU.to_le_bytes();
+        let [low, high] = self.runtime.with(|_, host| host.database.mtu).to_le_bytes();
         match self.request(&[code::MTU_REQUEST, low, high]) {
             // It stays with the short ones
             Ok(_) | Err(GattError::Refused(_)) => Ok(()),
@@ -169,27 +169,76 @@ impl<A: Application> Gatt<'_, A> {
         Ok(found)
     }
 
+    /// Handle and UUID of all attributes; None: one of 128 bits
+    fn attributes(&self) -> Result<Vec<(u16, Option<u16>)>, GattError> {
+        let mut found = Vec::new();
+        self.all(Range { first: 1, last: u16::MAX }, code::FIND_INFORMATION, &[], |answer| {
+            let (&format, entries) = answer.split_first()?;
+            let mut last = None;
+            for entry in entries.chunks_exact(if format == 1 { 4 } else { 18 }) {
+                let mut r = Reader(entry);
+                let handle = r.u16()?;
+                found.push((handle, r.rest().try_into().ok().map(u16::from_le_bytes)));
+                last = Some(handle);
+            }
+            last
+        })?;
+        Ok(found)
+    }
+
+    /// The Database Hash the server gives, if it has one, and the one its
+    /// attributes make
+    pub fn database_hashes(&self) -> Result<(Option<Vec<u8>>, [u8; 16]), GattError> {
+        let attributes = self.attributes()?;
+        let mut values = Vec::new();
+        for (handle, kind) in attributes {
+            // The values of the others do not count, and may not be readable
+            let value = match kind {
+                Some(0x2800..=0x2803 | 0x2900) => self.read(handle)?,
+                _ => Vec::new(),
+            };
+            values.extend(kind.map(|kind| (handle, kind, value)));
+        }
+        let place = values.iter().find(|(_, kind, _)| *kind == DATABASE_HASH).map(|(handle, ..)| *handle);
+        let given = place.map(|handle| self.read(handle)).transpose()?;
+        Ok((given, gatt_server::hash(values.iter().map(|(handle, kind, value)| (*handle, *kind, value.as_slice())))))
+    }
+
+    /// Reads as much of a value as fits in one packet
+    pub fn read_start(&self, handle: u16) -> Result<Vec<u8>, GattError> {
+        Ok(self.request(&[&[code::READ], &handle.to_le_bytes()[..]].concat())?.split_off(1))
+    }
+
+    /// Reads what comes after `offset`, as much as fits in one packet
+    pub fn read_from(&self, handle: u16, offset: u16) -> Result<Vec<u8>, GattError> {
+        let request = [&[code::READ_BLOB], &handle.to_le_bytes()[..], &offset.to_le_bytes()].concat();
+        Ok(self.request(&request)?.split_off(1))
+    }
+
     /// Reads a value of any length
     pub fn read(&self, handle: u16) -> Result<Vec<u8>, GattError> {
-        let at = handle.to_le_bytes();
-        let mut value = self.request(&[&[code::READ], &at[..]].concat())?.split_off(1);
+        let mut value = self.read_start(handle)?;
         let full = self.runtime.with(|_, host| host.att_mtu(self.link)).saturating_sub(1);
         let mut last = value.len();
         while last == full && full > 0 {
-            let offset = (value.len() as u16).to_le_bytes();
-            let part = match self.request(&[&[code::READ_BLOB], &at[..], &offset].concat()) {
+            let part = match self.read_from(handle, value.len() as u16) {
                 // It was just as long as the packets
                 Err(GattError::Refused(error::INVALID_OFFSET | 0x0B)) => break,
                 part => part?,
             };
-            last = part.len() - 1;
-            value.extend_from_slice(&part[1..]);
+            last = part.len();
+            value.extend(part);
         }
         Ok(value)
     }
 
     pub fn write(&self, handle: u16, value: &[u8]) -> Result<(), GattError> {
         self.request(&[&[code::WRITE], &handle.to_le_bytes()[..], value].concat()).map(drop)
+    }
+
+    /// Writes without an answer
+    pub fn write_command(&self, handle: u16, value: &[u8]) {
+        self.runtime.with(|_, host| host.att_command(self.link, handle, value));
     }
 
     /// Turns on the notifications of a characteristic

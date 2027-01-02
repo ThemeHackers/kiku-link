@@ -65,7 +65,7 @@ const COMMANDS: &[Command] = &[
     Command { name: "received", arguments: "since=0", turn: Turn::Now, run: Commands::received,
         does: "Only what the peer received" },
     Command { name: "start_role", arguments: "role, le_address=\"public\"", turn: Turn::Now, run: Commands::start_role,
-        does: "Becomes a keyboard and mouse, \"hid\" (classic) or \"hogp\" (LE), or a \"gamepad\" (classic)" },
+        does: "Becomes a keyboard and mouse, \"hid\" (classic) or \"hogp\" (LE), or a \"gamepad\" (classic) or \"le-gamepad\"" },
     Command { name: "stop_role", arguments: "role", turn: Turn::Now, run: Commands::stop_role,
         does: "Stops being one, and closes its channels or link" },
     Command { name: "crowd", arguments: "devices=200, seconds=5", turn: Turn::Now, run: Commands::crowd,
@@ -135,6 +135,16 @@ const COMMANDS: &[Command] = &[
         does: "Sends an HCI command as given in hex (opcode first) to the virtual controller" },
     Command { name: "broker", arguments: "since=0, source=null, opcode=null, limit=null, count_only=false", turn: Turn::Now, run: Commands::broker,
         does: "What KikuLink's broker did with each packet (needs --broker-trace)" },
+    Command { name: "broker_wait", arguments: "to=null, event=null, opcode=null, status=null, count=1, seconds=10", turn: Turn::Now, run: Commands::broker_wait,
+        does: "Waits until that many such packets went from the broker to \"windows\", \"kikulink\" or the \"controller\"" },
+    Command { name: "voice_take", arguments: "on=true, tone=1000", turn: Turn::Now, run: Commands::voice_take,
+        does: "Takes voice links other devices open, and sends them a tone" },
+    Command { name: "voice_open", arguments: "address=null, tone=1000, connect_timeout=20", turn: Turn::Now, run: Commands::voice_open,
+        does: "Opens a voice link and sends a tone; connects to the classic device and pairs first if needed" },
+    Command { name: "voice_close", arguments: "", turn: Turn::Now, run: Commands::voice_close,
+        does: "Ends the voice link; the classic link stays" },
+    Command { name: "voice_listen", arguments: "tone=1000, seconds=3", turn: Turn::Now, run: Commands::voice_listen,
+        does: "Listens to the voice link that long and tells whether this tone came in" },
 ];
 
 type Job = Box<dyn FnOnce() + Send>;
@@ -199,7 +209,7 @@ impl Commands {
                 .into_iter()
                 .map(|role| {
                     let (active, ready) = (peer.is_active(role), peer.is_ready(role));
-                    let held = if active || role != Role::Gamepad { peer.input(role).held() } else { json!({}) };
+                    let held = if active || !role.is_gamepad() { peer.input(role).held() } else { json!({}) };
                     (role.name().to_string(), json!({"active": active, "ready": ready, "held": held}))
                 })
                 .collect();
@@ -212,6 +222,7 @@ impl Commands {
                 "pc_address": self.pc_address,
                 "roles": roles,
                 "links": links,
+                "voice": peer.voice.json(),
                 "serving": peer.serving.as_ref().map(|s| s.json()),
                 "files": peer.inbox.as_ref().map_or(0, |i| i.files.len()),
                 "private_address": peer.le.next_private.to_string(),
@@ -254,12 +265,12 @@ impl Commands {
         let role = Role::parse(&Arguments::required(a.text("role"), "role")?)?;
         a.end()?;
         if self.runtime.with(|peer, _| peer.is_active(role)) {
-            if role != Role::Hogp {
+            if !role.is_le() {
                 self.close_hid_channels();
             }
             let link = self.runtime.with(|peer, host| {
                 peer.stop(host, role);
-                peer.le.link.filter(|_| role == Role::Hogp)
+                peer.le.link.filter(|_| role.is_le())
             });
             if let Some(link) = link {
                 let _ = self.runtime.ask(TEN_SECONDS, |host| host.close_link(link));
@@ -278,8 +289,8 @@ impl Commands {
             Address::random([0xC1, 0, a, b, c, d])
         };
         self.runtime.with(|peer, host| {
-            if peer.is_active(Role::Hogp) {
-                return Err("stop the role hogp first".to_string());
+            if let Some(role) = Role::ALL.into_iter().find(|r| r.is_le() && peer.is_active(*r)) {
+                return Err(format!("stop the role {} first", role.name()));
             }
             if std::mem::replace(&mut peer.crowd, true) {
                 return Err("wait for the event crowd_done first".into());
@@ -320,10 +331,14 @@ impl Commands {
         if connectable.is_some() != discoverable.is_some() {
             return Err("give both, or none".into());
         }
-        let (connectable, discoverable) = self.runtime.with(|peer, host| {
+        let ((connectable, discoverable), ticket) = self.runtime.with(|peer, host| {
             peer.scans = connectable.zip(discoverable);
-            peer.update_visibility(host)
+            peer.tell_services(host);
+            let (connectable, discoverable) = peer.visibility();
+            ((connectable, discoverable), host.set_scan_and_tell(connectable, discoverable))
         });
+        // Whoever is told next to connect must find it so
+        self.runtime.wait(ticket, Duration::from_secs(5)).map_err(|e| format!("the scans were not set ({e})"))?;
         Ok(json!({"connectable": connectable, "discoverable": discoverable}))
     }
 
@@ -637,7 +652,9 @@ impl Commands {
         a.end()?;
         let [low, high] = buttons.to_le_bytes();
         let report = [&[4, low, high, hat as u8][..], &left, &right, &triggers].concat();
-        self.input(Some(Role::Gamepad.name().into()), Duration::ZERO, |_| Ok(vec![report]))
+        let le = self.runtime.with(|peer, _| peer.is_active(Role::LeGamepad));
+        let role = if le { Role::LeGamepad } else { Role::Gamepad };
+        self.input(Some(role.name().into()), Duration::ZERO, |_| Ok(vec![report]))
     }
 
     fn report(&self, mut a: Arguments) -> Outcome {

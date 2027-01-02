@@ -7,7 +7,7 @@ nav_order: 3.5
 
 # Añadir compatibilidad con chips
 
-KikuLink controla directamente el adaptador Bluetooth (WinUSB). Por eso, KikuLink tiene que hacer lo mismo que el controlador de Windows del fabricante para que el adaptador funcione. En muchos chips, eso significa cargar el firmware en cada inicio.
+KikuLink controla directamente el adaptador Bluetooth (en Windows, mediante WinUSB). Por eso, KikuLink tiene que hacer lo mismo que el controlador de Windows del fabricante para que el adaptador funcione. En muchos chips, eso significa cargar el firmware en cada inicio.
 
 | Fabricante | Compatibles | Aún sin probar en el hardware | Todavía sin cargador |
 |:--|:--|:--|:--|
@@ -33,7 +33,7 @@ En Linux, KikuLink carga el firmware de Realtek con otro cargador (`realtek_comm
 
 La mayoría de las distribuciones incluyen los archivos de firmware en `/lib/firmware/rtl_bt`. Si la suya no los incluye, copie los archivos de la carpeta `rtl_bt/` de linux-firmware en `~/.config/kikulink/firmware`. El TP-Link UB500 necesita `rtl8761bu_fw.bin` y `rtl8761bu_config.bin`.
 
-Si un archivo termina en `.zst` o `.xz`, descomprímalo en `~/.config/kikulink/firmware`.
+KikuLink puede leer archivos comprimidos (`.zst`, `.xz`) en `/lib/firmware`. Si copia uno a `~/.config/kikulink/firmware`, descomprímalo antes.
 
 ### Añadir un cargador {#adding-a-loader}
 
@@ -56,6 +56,32 @@ La [nota para desarrolladores](../chip-bringup-dev) explica el diseño y lo que 
 - El adaptador, conectado a un PC con Windows 10 / 11
 - KikuLink 3.0 o posterior (los pasos siguientes solo necesitan la aplicación)
 - Para escribir el cargador: un entorno de compilación como en [Compilación](building), y [USBPcap](https://desowin.org/usbpcap/) con [Wireshark](https://www.wireshark.org/) para grabar lo que hace el propio controlador de Windows
+
+### Linux y macOS {#linux-macos}
+
+Los pasos 1 a 3 que siguen son para Windows. En Linux y macOS también puede leer los datos del chip y ejecutar [scripts de chip](#chip-scripts). Estas herramientas aún no se han probado con adaptadores reales en Linux ni en macOS.
+
+1. Compile KikuLink desde el código fuente en [Linux](building#linux) o [macOS](building#macos).
+2. Asegúrese de que KikuLink pueda abrir el adaptador. No hace falta instalar ningún controlador.
+   - **Linux:** Instale la [regla de udev](setup#linux-direct) y, después, desconecte el adaptador y vuelva a conectarlo. El paquete Debian `kikulink-core` ya incluye esta regla. Las herramientas siempre abren el adaptador USB directamente, así que no basta con el programa auxiliar del controlador del sistema.
+   - **macOS:** Si el Bluetooth del sistema está usando el adaptador, [desactive Bluetooth](setup#macos-adapter).
+3. En la ventana de KikuLink, active **Modo de desarrollador** y **Herramientas del chip y adaptadores no compatibles**, como en el paso 1. Luego continúe con el [paso 2](#step-2-read-what-the-chip-says-chip-probe).
+
+Si prefiere la línea de comandos, salga primero de KikuLink. Después, ejecute el sondeo desde la carpeta del código fuente:
+
+```bash
+target/release/kikulink-core --quit
+target/release/kikulink-core --cli -u 0e8d:7961 --probe
+```
+
+Los informes y el firmware están en estas carpetas:
+
+| | Linux | macOS |
+|:--|:--|:--|
+| Informes | `~/.config/kikulink/logs/probe` | `~/Library/Application Support/KikuLink/logs/probe` |
+| Firmware | `~/.config/kikulink/firmware` | `~/Library/Application Support/KikuLink/firmware` |
+
+Si el informe dice `could not open the Bluetooth adapter`, KikuLink no pudo abrir el adaptador. Cierre los demás programas que lo usen y revise el punto 2 de la lista anterior.
 
 ## Paso 1: Ceder el adaptador a KikuLink {#step-1-give-the-adapter-to-kikulink}
 
@@ -272,7 +298,7 @@ Funciones auxiliares, para que el cargador no tenga que analizar bytes a mano:
 
 **Archivos de firmware**: el cargador recibe un `FileReader` y le pide un archivo por su **nombre, sin carpeta** (`"BT_RAM_CODE_MT7961_1_2_hdr.bin"`). `firmware_pick`, en `bt-chips`, lo busca en estos sitios, por este orden:
 
-1. la carpeta de firmware (`%APPDATA%\KikuLink\firmware`) y después la subcarpeta del fabricante dentro de ella (`firmware\mediatek\`)
+1. la carpeta de firmware (`%APPDATA%\KikuLink\firmware`; en [Linux y macOS](#linux-macos), otra ruta) y después la subcarpeta del fabricante dentro de ella (`firmware\mediatek\`)
 2. el controlador de Windows del fabricante, si está instalado
 3. en Linux, `/lib/firmware`
 

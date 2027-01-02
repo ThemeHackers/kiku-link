@@ -61,7 +61,7 @@ pub(crate) fn sink_format(info: &[u8]) -> SinkFormat {
         SSC_UHQ => (96000, 24),
         _ => (0, 0),
     };
-    SinkFormat { rate, channels: 2, detail: format!(", {bits}-bit") }
+    SinkFormat { rate, channels: 2, bits, detail: format!(", {bits}-bit") }
 }
 
 /// The modes and flags of an offer (byte 6, `SSC_*`)

@@ -3,10 +3,14 @@
 //! in turn, on the transport the stack goes on to use.
 
 use std::collections::VecDeque;
+use std::sync::mpsc::Sender;
 use std::time::Duration;
 
 use bt_chips::bringup::{Action, ChipLoader, ControlRequest, LoadError, LoaderHook, LoaderProgress, Outcome};
+use bt_chips::probe::ProbeReport;
+use bt_chips::tool::TOO_LATE;
 use bt_engine::Time;
+use bt_hci::UsbDescriptors;
 
 /// A firmware download takes seconds. Beyond every timer of the loaders:
 /// only so that a start always ends.
@@ -18,6 +22,20 @@ pub struct LoaderSetup {
     pub make: Box<dyn FnOnce() -> Box<dyn ChipLoader> + Send>,
     /// Told of each step of it, on the stack's thread
     pub progress: Option<LoaderHook>,
+    /// It is a chip tool ([`crate::run_tool`]): the stack ends after it
+    pub(crate) report: Option<ReportTo>,
+}
+
+impl LoaderSetup {
+    pub fn new(make: Box<dyn FnOnce() -> Box<dyn ChipLoader> + Send>, progress: Option<LoaderHook>) -> LoaderSetup {
+        LoaderSetup { make, progress, report: None }
+    }
+}
+
+/// Where a chip tool's report goes, and how long the tool may take
+pub(crate) struct ReportTo {
+    pub to: Sender<ProbeReport>,
+    pub limit: Duration,
 }
 
 /// Why the firmware could not be loaded
@@ -30,6 +48,8 @@ pub struct LoadFailure {
     pub missing: Vec<String>,
     /// The last step that ran; empty: none did
     pub step: &'static str,
+    /// The controller answered the loader at least once
+    pub answered: bool,
 }
 
 /// What the loader wants done now
@@ -40,17 +60,21 @@ pub enum Next {
     Control(ControlRequest),
     Bootloader(bool),
     Done(Result<(), LoadFailure>),
+    /// A chip tool is done ([`Loading::report`])
+    Report(Option<LoadError>),
 }
 
 /// A loader at work
 pub struct Loading {
     loader: Box<dyn ChipLoader>,
     progress: Option<LoaderHook>,
+    report: Option<ReportTo>,
     actions: VecDeque<Action>,
     /// When the loader is told that its time is up
     timer: Option<Time>,
     limit: Time,
     step: &'static str,
+    answered: bool,
     shown: Option<(&'static str, Option<u8>)>,
 }
 
@@ -58,8 +82,18 @@ impl Loading {
     pub fn start(now: Time, setup: LoaderSetup) -> Loading {
         let mut loader = (setup.make)();
         let actions = loader.start().into();
-        let limit = now + LOADER_TIMEOUT;
-        let mut l = Loading { loader, progress: setup.progress, actions, timer: None, limit, step: "", shown: None };
+        let limit = now + setup.report.as_ref().map_or(LOADER_TIMEOUT, |r| r.limit);
+        let mut l = Loading {
+            loader,
+            progress: setup.progress,
+            report: setup.report,
+            actions,
+            timer: None,
+            limit,
+            step: "",
+            answered: false,
+            shown: None,
+        };
         l.show();
         l
     }
@@ -87,12 +121,14 @@ impl Loading {
                     self.timer = Some(now + Duration::from_millis(ms.into()));
                     continue;
                 }
+                Action::Done(result) if self.report.is_some() => Next::Report(result.err()),
                 Action::Done(result) => Next::Done(self.done(result)),
             });
         }
     }
 
     pub fn on_event(&mut self, event: &[u8]) {
+        self.answered = true;
         self.actions.extend(self.loader.on_event(event));
         self.show();
     }
@@ -100,6 +136,7 @@ impl Loading {
     /// The answer to a [`Next::Control`]: what the loader makes of it comes
     /// before the steps it had already asked for
     pub fn on_control(&mut self, result: Result<Vec<u8>, String>) {
+        self.answered |= result.is_ok();
         for a in self.loader.on_control(result).into_iter().rev() {
             self.actions.push_front(a);
         }
@@ -113,7 +150,8 @@ impl Loading {
 
     pub fn on_timeout(&mut self, now: Time) {
         if self.limit <= now {
-            return self.give_up("the firmware was not loaded in time");
+            let tool = self.report.is_some();
+            return self.give_up(if tool { TOO_LATE } else { "the firmware was not loaded in time" });
         }
         if self.actions.is_empty() && self.timer.is_some_and(|t| t <= now) {
             self.timer = None;
@@ -125,6 +163,16 @@ impl Loading {
     /// The transport failed the loader
     pub fn give_up(&mut self, why: &'static str) {
         self.actions = [Action::Done(Err(LoadError::Host(why)))].into();
+    }
+
+    /// Hands over what a chip tool read, also of one cut short by `error`.
+    /// Nothing for a loader of firmware.
+    pub fn report(mut self, error: Option<String>, usb: Option<UsbDescriptors>) {
+        let Some(ReportTo { to, .. }) = self.report.take() else { return };
+        let mut report = self.loader.take_report().unwrap_or_default();
+        report.error = error.or(report.error);
+        report.usb = usb;
+        let _ = to.send(report);
     }
 
     fn show(&mut self) {
@@ -185,7 +233,7 @@ impl Loading {
             e => tracing::error!("{vendor} firmware download failed at the step \"{}\": {e}", self.step),
         }
         self.tell(said, None, Some(false));
-        Err(LoadFailure { vendor, error, missing, step: self.step })
+        Err(LoadFailure { vendor, error, missing, step: self.step, answered: self.answered })
     }
 }
 
@@ -195,4 +243,30 @@ pub enum Need {
     Command,
     Data,
     Quiet,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_chip_tool_out_of_time_keeps_what_it_read() {
+        let (to, reports) = std::sync::mpsc::channel();
+        let limit = Duration::from_secs(20);
+        let make = Box::new(|| bt_chips::tool::Tool::probe().loader("".as_ref()));
+        let mut l = Loading::start(
+            Time::ZERO,
+            LoaderSetup { report: Some(ReportTo { to, limit }), ..LoaderSetup::new(make, None) },
+        );
+        assert!(matches!(l.next(Time::ZERO), Some(Next::Bootloader(true))));
+        assert!(matches!(l.next(Time::ZERO), Some(Next::Command(_))));
+        l.on_timeout(limit - Duration::from_millis(1));
+        assert!(!matches!(l.next(Time::ZERO), Some(Next::Report(_))));
+        l.on_timeout(limit);
+        let Some(Next::Report(Some(error))) = l.next(limit) else { panic!("it goes on") };
+        l.report(Some(error.to_string()), None);
+        let report = reports.recv().unwrap();
+        assert_eq!(report.error.as_deref(), Some(TOO_LATE));
+        assert!(!report.steps.is_empty());
+    }
 }

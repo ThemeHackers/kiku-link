@@ -10,6 +10,7 @@
  * SPDX-License-Identifier: Apache-2.0 OR MIT
  */
 
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -23,11 +24,32 @@ static int kikulink_fclose(FILE *file) {
 }
 #define fclose kikulink_fclose
 
+/* For tests: the memory blocks the driver holds */
+static uint32_t kikulink_blocks;
+
+static void *kikulink_malloc(size_t size) {
+    void *block = malloc(size);
+    if (block != NULL) kikulink_blocks++;
+    return block;
+}
+
+static void kikulink_free(void *block) {
+    if (block != NULL) kikulink_blocks--;
+    free(block);
+}
+
+uint32_t kikulink_realtek_blocks(void) {
+    return kikulink_blocks;
+}
+#define malloc kikulink_malloc
+#define free   kikulink_free
+
 /* build.rs writes it to OUT_DIR: BTstack's file with a "RTBTCore" firmware
  * accepted on chips without a security key (patched_realtek) */
 #include "btstack_chipset_realtek_patched.c"
 
 #undef fclose
+#undef malloc
 
 /* The firmware name (no extension, e.g. "rtl8852bu_fw") of entry `index` of
  * btstack_chipset_realtek_get_vendor_product_id's table */
@@ -84,6 +106,10 @@ static void kikulink_realtek_name_files(void) {
 }
 
 static void kikulink_realtek_init(const void *config) {
+    /* A start that ended during the download left the firmware here, and the
+     * driver's next load_firmware_and_config asserts that there is none */
+    free(patch_buffer);
+    patch_buffer = NULL;
     chipset_init(config);
     /* The USB lookup by product ID: it only names the files here, loading
      * them later (the UART lookup has loaded them already) */
@@ -107,8 +133,6 @@ uint32_t kikulink_realtek_patch_length(uint16_t pid, const char *firmware, const
     rtb_cfg.lmp_subversion = entry->lmp_sub;
     rtb_cfg.chip_type = entry->chip_type;
     rom_version = rom;
-    firmware_size = 0;
-    config_size = 0;
     if (!load_firmware_and_config(firmware, config)) return 0;
     uint32_t length = firmware_size + config_size;
     free(patch_buffer);

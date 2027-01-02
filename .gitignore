@@ -52,12 +52,17 @@ app/src/ui/src-tauri/
 .temp/
 .dev/
 
-# Python (tools/emu, tools/linux_sink)
+# Python scripts in tools/
 .venv/
 __pycache__/
 *.pyc
+
+# Test results
 tools/emu/out/
-tools/linux_sink/kikulink_sink_keys.json
+
+# tools/kikulink-sink/setup.sh, and what the receiver writes there
+tools/kikulink-sink/kikulink-sink
+tools/kikulink-sink/*_sink_keys.json
 
 # IDE / editor
 .vs/

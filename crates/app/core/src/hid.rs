@@ -28,6 +28,7 @@ use input_helper::local::LocalSink;
 
 use crate::messages::Msg;
 use crate::service::{Inner, Service, ServiceEvent};
+use crate::settings::Settings;
 
 mod check;
 pub use check::{CONNECT_LIMIT, Health, Reason, WINDOW};
@@ -121,6 +122,12 @@ pub(crate) struct HidState {
     helper_config: Mutex<Option<input_helper::HelperConfig>>,
     /// The input helper's sink while input goes through it
     helper: Mutex<Option<Arc<input_helper::HelperSink>>>,
+    /// Shows game controllers and touch devices to Windows, from the first
+    /// stack with HID on; None: not on this PC
+    router: std::sync::OnceLock<Option<Arc<hid_bridge::Router>>>,
+    /// Where a stand-in for Windows records what it is shown (a test switch
+    /// of debug builds)
+    usb_record: std::sync::OnceLock<PathBuf>,
     /// The devices being added, until their input reaches Windows
     checks: Mutex<Vec<Check>>,
     /// The device removed again last, until the user adds again or
@@ -293,6 +300,17 @@ fn parse_line(line: &str) -> Option<Entry> {
     Some(Entry { address: address.to_uppercase(), name: name.to_string(), le })
 }
 
+/// The address of every line of the list, also of one this version does not
+/// read. No list: none; one that cannot be read is an error.
+pub(crate) fn listed_addresses(config: &Path) -> std::io::Result<Vec<[u8; 6]>> {
+    let text = match std::fs::read(devices_file(config)) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+        text => text?,
+    };
+    let address = |l: &str| bt_api::parse_addr(l.split('|').next()?.trim());
+    Ok(String::from_utf8_lossy(&text).lines().filter_map(address).collect())
+}
+
 fn load(config: &Path) -> Vec<Entry> {
     let Ok(text) = std::fs::read_to_string(devices_file(config)) else { return Vec::new() };
     text.lines().filter_map(parse_line).take(MAX_DEVICES).collect()
@@ -398,6 +416,138 @@ fn virtual_keyboard_serves(_source: u16, _vendor: u16, _product: u16) -> bool {
     false
 }
 
+/// Starts the devices the router wants Windows to see
+#[cfg(windows)]
+mod usb_devices {
+    use hci_transport::usb_device::{self, Shape};
+    use hid_bridge::{FromHost, Router, Spec, UsbDevice, router::OnHost};
+
+    struct Device(usb_device::UsbDevice);
+
+    impl UsbDevice for Device {
+        fn live(&self) -> bool {
+            self.0.live()
+        }
+
+        fn push(&self, report: &[u8]) {
+            self.0.push(report);
+        }
+
+        fn feature(&self, id: u8, report: Option<&[u8]>) {
+            self.0.feature(id, report);
+        }
+    }
+
+    fn start(spec: Spec, on_host: OnHost) -> Option<Box<dyn UsbDevice>> {
+        let shape = match spec {
+            Spec::Hid { id, descriptor } => {
+                Shape::Hid { vendor: id.vendor, product: id.product, version: id.version, descriptor }
+            }
+            Spec::Xbox360 => Shape::Xbox360,
+        };
+        let told = move |sent| {
+            on_host(match sent {
+                usb_device::FromHost::Output(r) => FromHost::Output(r),
+                usb_device::FromHost::SetFeature(r) => FromHost::SetFeature(r),
+                usb_device::FromHost::GetFeature(id) => FromHost::GetFeature(id),
+            });
+        };
+        Some(Box::new(Device(usb_device::UsbDevice::start(shape, Box::new(told))?)))
+    }
+
+    pub fn router() -> Option<Router> {
+        Router::new(Box::new(start))
+            .inspect_err(|e| tracing::warn!("input devices: none is shown as a USB device ({e})"))
+            .ok()
+    }
+}
+
+/// None: no devices of this kind on this system
+#[cfg(not(windows))]
+mod usb_devices {
+    pub fn router() -> Option<hid_bridge::Router> {
+        None
+    }
+}
+
+/// The emulator test's stand-in for Windows (--hid-usb-record, debug
+/// builds): writes down what it is shown, reads feature report 5, sets it
+/// with its bytes turned around and sends output report 6. Nothing reaches
+/// Windows.
+mod usb_recorder {
+    use std::io::Write as _;
+    use std::path::{Path, PathBuf};
+    use std::sync::mpsc::{self, Sender};
+    use std::time::Duration;
+
+    use hid_bridge::router::OnHost;
+    use hid_bridge::{FromHost, Router, Spec, UsbDevice};
+
+    struct Recorder {
+        file: PathBuf,
+        answer: Sender<Vec<u8>>,
+    }
+
+    fn note(file: &Path, line: &str) {
+        let opened = std::fs::File::options().create(true).append(true).open(file);
+        if let Err(e) = opened.and_then(|mut f| writeln!(f, "{line}")) {
+            tracing::warn!("input devices: the record could not be written ({e})");
+        }
+    }
+
+    fn hex(data: &[u8]) -> String {
+        data.iter().map(|b| format!("{b:02x}")).collect::<Vec<_>>().join(" ")
+    }
+
+    impl UsbDevice for Recorder {
+        fn live(&self) -> bool {
+            true
+        }
+
+        fn push(&self, report: &[u8]) {
+            note(&self.file, &format!("input {}", hex(report)));
+        }
+
+        fn feature(&self, _: u8, report: Option<&[u8]>) {
+            note(&self.file, &report.map_or("no feature".into(), |r| format!("feature {}", hex(r))));
+            let _ = self.answer.send(report.unwrap_or_default().to_vec());
+        }
+    }
+
+    impl Drop for Recorder {
+        fn drop(&mut self) {
+            note(&self.file, "unplugged");
+        }
+    }
+
+    pub fn router(file: PathBuf) -> Option<Router> {
+        let start = move |spec: Spec, on_host: OnHost| -> Option<Box<dyn UsbDevice>> {
+            note(
+                &file,
+                &match &spec {
+                    Spec::Hid { id, .. } => format!("hid {:04x}:{:04x}", id.vendor, id.product),
+                    Spec::Xbox360 => "xbox360".into(),
+                },
+            );
+            let (answer, answered) = mpsc::channel::<Vec<u8>>();
+            std::thread::spawn(move || {
+                // Once the router has the device
+                std::thread::sleep(Duration::from_millis(100));
+                on_host(FromHost::GetFeature(5));
+                if let Ok(mut r) = answered.recv_timeout(Duration::from_secs(5))
+                    && r.len() > 1
+                {
+                    r[1..].reverse();
+                    on_host(FromHost::SetFeature(r));
+                }
+                on_host(FromHost::Output(vec![6, 1, 2]));
+            });
+            Some(Box::new(Recorder { file: file.clone(), answer }))
+        };
+        Router::new(Box::new(start)).ok()
+    }
+}
+
 impl Inner {
     /// What the next stack runs HID with: None, no HID at all
     pub(crate) fn hid_config(&self) -> Option<bt_config::HidConfig> {
@@ -413,6 +563,15 @@ impl Inner {
         #[cfg(windows)]
         if let Some(c) = &mut config {
             c.virtual_keyboard = Some(start_virtual_keyboard);
+        }
+        let record = self.hid.usb_record.get().cloned();
+        if let Some(c) = config.as_mut().filter(|c| !c.dry_run || record.is_some()) {
+            let router = self.hid.router.get_or_init(|| match record {
+                Some(file) => usb_recorder::router(file).map(Arc::new),
+                None => usb_devices::router().map(Arc::new),
+            });
+            c.bridge = router.clone().map(|r| r as Arc<dyn hid_bridge::InputBridge>);
+            self.hid_bridge_modes();
         }
         let helper = self.hid.helper_config.lock().unwrap_or_else(|e| e.into_inner()).clone();
         match (config.as_mut(), helper) {
@@ -471,7 +630,7 @@ impl Inner {
             || self.settings.lock().unwrap_or_else(|e| e.into_inner()).hid_host()
     }
 
-    pub(crate) fn on_hid_event(&self, e: bt_api::HidEvent) {
+    pub(crate) fn on_hid_event(self: &Arc<Self>, e: bt_api::HidEvent) {
         // The number to type: to the UI only, never to the log
         match e {
             bt_api::HidEvent::Passkey(a, k) => {
@@ -492,6 +651,7 @@ impl Inner {
                 if kind.keyboard {
                     self.hid_virtual_keyboard_check(a);
                 }
+                self.hid_bridge_identify(a);
                 let mut changed = false;
                 for c in self.hid.checks.lock().unwrap_or_else(|e| e.into_inner()).iter_mut().filter(|c| c.is(&a)) {
                     let first = !c.waiting();
@@ -566,6 +726,69 @@ impl Inner {
                     "keyboards and mice: a keyboard stays on SendInput (not a model the USB keyboard serves)"
                 );
             }
+        });
+    }
+
+    /// The router has the two settings; None: this PC has none
+    fn hid_bridge_modes(&self) -> Option<&Arc<hid_bridge::Router>> {
+        let router = self.hid.router.get()?.as_ref()?;
+        let (as_usb, xbox360) = {
+            let s = self.settings.lock().unwrap_or_else(|e| e.into_inner());
+            let all = self.hid.usb_record.get().is_some();
+            (all || s.hid_as_usb(), all || s.hid_xbox360())
+        };
+        router.set_modes(as_usb, xbox360);
+        Some(router)
+    }
+
+    /// The settings changed: what is connected now is shown, or no more
+    pub(crate) fn hid_bridge_changed(self: &Arc<Self>, old: &Settings) {
+        let modes = |s: &Settings| (s.hid_as_usb(), s.hid_xbox360());
+        let now = modes(&self.settings.lock().unwrap_or_else(|e| e.into_inner()));
+        if now != modes(old) && self.hid_bridge_modes().is_some() {
+            let connected = self.hid.connected.lock().unwrap_or_else(|e| e.into_inner()).clone();
+            connected.into_iter().for_each(|a| self.hid_bridge_identify(a));
+        }
+    }
+
+    /// Tells the router the Device ID of a classic device that may be shown,
+    /// read over SDP in the background (the stack reads an LE device's).
+    /// Asked again while the stack is busy with another query or a connect.
+    fn hid_bridge_identify(self: &Arc<Self>, addr: [u8; 6]) {
+        let Some(router) = self.hid.router.get().and_then(|r| r.clone()).filter(|r| r.wants_id(addr)) else { return };
+        if !addresses(&self.hid_list()).0.contains(&addr) {
+            return;
+        }
+        let weak = Arc::downgrade(self);
+        let _ = std::thread::Builder::new().name("hid-device-id".into()).spawn(move || {
+            const TRIES: u32 = 8;
+            let ask = || {
+                let host = weak.upgrade()?.host.try_lock().ok()?.clone()?;
+                host.device_services(addr).ok()
+            };
+            let mut records = ask();
+            for _ in 1..TRIES {
+                if records.is_some() {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(700));
+                // Gone meanwhile, or told by another thread like this one
+                if !router.wants_id(addr) {
+                    return;
+                }
+                records = ask();
+            }
+            let id = records.and_then(|r| bt_api::device_id(&r)).map(|i| hid_bridge::DeviceId {
+                source: i.source,
+                vendor: i.vendor,
+                product: i.product,
+                // Not read: nothing tells one version from another by it
+                version: 0x0100,
+            });
+            if id.is_none() {
+                tracing::info!("input devices: a device gave no Device ID");
+            }
+            hid_bridge::InputBridge::identify(&*router, addr, id);
         });
     }
 
@@ -829,7 +1052,7 @@ impl Inner {
                 Verdict::Confirmed => {
                     let saw = c.addrs().iter().filter_map(&delivered).find_map(|d| d.windows_saw);
                     tracing::info!(
-                        "keyboards and mice: the new device is confirmed, its input reached Windows (Windows registered input: {})",
+                        "keyboards and mice: the new device is confirmed (Windows registered input: {})",
                         match saw {
                             Some(true) => "yes",
                             Some(false) => "not yet",
@@ -945,6 +1168,12 @@ impl Service {
     pub fn set_hid_cli(&self, devices: Vec<[u8; 6]>, le_devices: Vec<bt_api::LeAddr>, dry_run: bool) {
         *self.inner.hid.cli.lock().unwrap_or_else(|e| e.into_inner()) =
             Some(bt_config::HidConfig { devices, le_devices, dry_run, ..Default::default() });
+    }
+
+    /// Game controllers are shown to a recorder in place of Windows, which
+    /// writes to `file` (--hid-usb-record, debug builds)
+    pub fn set_hid_usb_record(&self, file: PathBuf) {
+        let _ = self.inner.hid.usb_record.set(file);
     }
 
     /// The command line's keyboard lights (--hid-leds), used instead of
@@ -1433,7 +1662,7 @@ mod tests {
             let addr = [0, 0x11, 0x22, 0x33, 0x44, a];
             let mut c =
                 Check::new(addr, format!("00:11:22:33:44:{a:02X}"), "K".into(), None, Duration::from_secs(1), t0);
-            c.on_ready(hid_input::InputKind { keyboard: true, pointer: false }, t0);
+            c.on_ready(hid_input::InputKind { keyboard: true, pointer: false, ..Default::default() }, t0);
             c
         };
         service.inner.hid.checks.lock().unwrap().extend([check(0x55), check(0x66)]);

@@ -210,7 +210,7 @@ impl Render for HidEnableDialog {
                     .flex_col()
                     .gap(theme::S2)
                     .mt(theme::S2)
-                    .child(div().child(t("ui.dev.hid_code_prompt")))
+                    .child(div().min_w_0().child(t("ui.dev.hid_code_prompt")))
                     // Read and typed, never copied
                     .child(
                         div()

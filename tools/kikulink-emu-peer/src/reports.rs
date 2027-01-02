@@ -28,7 +28,8 @@ pub const KEYBOARD_AND_MOUSE: &[u8] = &[
 ];
 
 /// Gamepad (ID 4): 16 buttons, a hat switch of eight directions (8: none)
-/// and four bits of padding, two sticks and two triggers of 8 bits each
+/// and four bits of padding, two sticks and two triggers of 8 bits each. Its
+/// maker's own: a feature of four bytes (ID 5) and an output of two (ID 6)
 #[rustfmt::skip]
 pub const GAMEPAD: &[u8] = &[
     0x05, 0x01, 0x09, 0x05, 0xA1, 0x01, 0x85, 0x04,
@@ -39,11 +40,21 @@ pub const GAMEPAD: &[u8] = &[
     0x09, 0x30, 0x09, 0x31, 0x09, 0x32, 0x09, 0x35, 0x15, 0x81, 0x25, 0x7F, 0x35, 0x00, 0x45, 0x00,
     0x75, 0x08, 0x95, 0x04, 0x81, 0x02,
     0x05, 0x02, 0x09, 0xC5, 0x09, 0xC4, 0x15, 0x00, 0x26, 0xFF, 0x00, 0x75, 0x08, 0x95, 0x02, 0x81, 0x02,
+    0x06, 0x00, 0xFF, 0x85, 0x05, 0x09, 0x01, 0x95, 0x04, 0xB1, 0x02,
+    0x85, 0x06, 0x09, 0x02, 0x95, 0x02, 0x91, 0x02,
     0xC0,
 ];
 
 /// The input reports over LE: ID and length without it
 pub const LE_REPORTS: [(u8, usize); 3] = [(1, 8), (2, 6), (3, 1)];
+
+/// The same of the gamepad, and its other reports
+pub const LE_GAMEPAD_REPORTS: [(u8, usize); 1] = [(4, 9)];
+pub const GAMEPAD_FEATURE: u8 = 5;
+pub const GAMEPAD_FEATURE_DATA: [u8; 4] = [0x0A, 0x0B, 0x0C, 0x0D];
+pub const GAMEPAD_OUTPUT: u8 = 6;
+/// The gamepad's Device ID over LE: as in [`device_id_record`]
+pub const PNP_ID: [u8; 7] = [2, 0x09, 0x12, 0x01, 0x00, 0x00, 0x01];
 
 pub fn keyboard(modifiers: u8, keys: &[u8]) -> Vec<u8> {
     let mut report = [&[1, modifiers, 0], keys].concat();
@@ -65,6 +76,7 @@ pub const INTERRUPT_PSM: u16 = 0x13;
 
 pub const HID_RECORD: u32 = 0x0001_0002;
 pub const OBJECT_PUSH_RECORD: u32 = 0x0001_0003;
+pub const DEVICE_ID_RECORD: u32 = 0x0001_0004;
 
 fn sequence(elements: impl IntoIterator<Item = Element>) -> Element {
     Element::Sequence(elements.into_iter().collect())
@@ -103,6 +115,22 @@ pub fn hid_record(name: &str, subclass: u8, descriptor: &[u8]) -> Record {
         (0x020C, Element::U16(0x0C80)), // supervision timeout
         (0x020D, yes.clone()),          // normally connectable
         (0x020E, yes),                  // boot device
+    ])
+}
+
+/// Device ID 1.3: a product of nobody's (0x1209 is pid.codes, 0x0001 its
+/// number for tests)
+pub fn device_id_record() -> Record {
+    const PNP_INFORMATION: u16 = 0x1200;
+    Record::from([
+        (attribute::SERVICE_CLASSES, uuids(&[PNP_INFORMATION])),
+        (attribute::BROWSE_GROUPS, uuids(&[uuid::PUBLIC_BROWSE_ROOT])),
+        (0x0200, Element::U16(0x0103)), // version of the specification
+        (0x0201, Element::U16(0x1209)),
+        (0x0202, Element::U16(0x0001)),
+        (0x0203, Element::U16(0x0100)), // version of the product
+        (0x0204, Element::Bool(true)),  // the only record of its kind
+        (0x0205, Element::U16(2)),      // the vendor is a USB one
     ])
 }
 

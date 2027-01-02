@@ -8,15 +8,15 @@ english_only: true
 # The emulator test runner (developer note)
 
 `kikulink-emu-test` runs KikuLink against emulated Bluetooth devices, then
-checks what KikuLink sent and what the device received. It is written in Rust
-and will replace `tools/emu/run_test.py` suite by suite. Until then, both exist.
+checks what KikuLink sent and what the device received. The devices are
+separate programs that share no code with KikuLink.
 
 ## Running it
 
 Build KikuLink, the virtual adapters and the runner:
 
 ```
-cargo build --release -p kikulink-core-exe -p kikulink-emu -p kikulink-emu-headset -p kikulink-emu-le-headset -p kikulink-emu-hearing-aid -p kikulink-emu-peer -p kikulink-emu-test
+cargo build --release -p kikulink-core-exe -p kikulink-emu -p kikulink-emu-headset -p kikulink-emu-le-headset -p kikulink-emu-broadcast-sink -p kikulink-emu-hearing-aid -p kikulink-emu-peer -p kikulink-sink -p kikulink-lea-probe -p kikulink-emu-test
 ```
 
 Then run some cases:
@@ -26,6 +26,7 @@ target/release/kikulink-emu-test --list              # every case, by suite
 target/release/kikulink-emu-test "b2b/*"
 target/release/kikulink-emu-test sbc aac "huawei-*"
 target/release/kikulink-emu-test "codecs/*" --jobs 8
+target/release/kikulink-emu-test "asha/*" --except asha-new-address
 target/release/kikulink-emu-test "peer/*" --kikulink target/debug/kikulink-core
 ```
 
@@ -35,25 +36,55 @@ target/release/kikulink-emu-test "peer/*" --kikulink target/debug/kikulink-core
 | Suite | Needs |
 |---|---|
 | `b2b` | `kikulink-emu` |
-| `codecs` | `kikulink-emu`, `kikulink-emu-headset` and `kikulink_decode` (see [Building](building.md)) |
+| `codecs` | `kikulink-emu`, `kikulink-emu-headset` and `kikulink_decode` (see [Building](building.md)). The `sbc-agent*` cases, `aac-agent` and `sbcxq-44k-agent` need Windows, `sbc-system-sound` and `sbc-own-device` need Linux. |
+| `link`, `scan` | `kikulink-emu` and `kikulink-emu-headset`. `link` also needs `kikulink_decode`, and its case `avrcp-keys-agent` needs Windows. |
+| `multi`, `sink` | `kikulink-emu`, `kikulink-emu-headset`, `kikulink-emu-phone` and `kikulink_decode`. `sink` also needs `kikulink-emu-broadcast-sink`. |
+| `receiver` | `kikulink-emu` and `kikulink-sink`. `receiver-auto` does not run on Windows. |
+| `voice` | `kikulink-emu`, `kikulink-emu-headset` and `kikulink_decode`. The cases with `agent` in their name need Windows. |
 | `peer` | `kikulink-emu`, `kikulink-emu-peer`, and a debug build of `kikulink-core` for most cases. The cases that stream audio, such as `share-audio`, also need `kikulink-emu-headset`. |
-| `hid` | `kikulink-emu`, `kikulink-emu-peer` and Windows. The two `-helper` cases need a debug build. |
-| `le-audio` | `kikulink-emu`, `kikulink-emu-le-headset` and `kikulink_decode`. `stereo-agent` needs Windows. |
+| `hid` | `kikulink-emu` and `kikulink-emu-peer`. The `-helper` cases need Windows and a debug build. |
+| `le-audio` | `kikulink-emu`, `kikulink-emu-le-headset` and `kikulink_decode`. The four `*-agent` cases need Windows. |
+| `le-probe` | `kikulink-emu` and `kikulink-lea-probe` |
+| `auracast` | `kikulink-emu`, `kikulink-emu-broadcast-sink` and `kikulink_decode` |
 | `le-pairing` | `kikulink-emu` and `kikulink-emu-headset` |
 | `asha` | `kikulink-emu`, `kikulink-emu-hearing-aid` and `kikulink-emu-headset` |
+| `stack` | `kikulink-emu`, `kikulink-emu-headset`, `kikulink_decode` and the `host_smoke` example of `bt-stack-host` |
+| `window` | A built window, see [The window](#the-window) |
+| `usb`, `hci-socket`, `share-linux` | Linux and root, see [Linux's own Bluetooth](#linux-own-bluetooth) |
 
-None of the suites needs Python. The runner looks for the other programs in its
-own folder first, then in `target/release`.
-
-To compare the results with the old Python devices, run the cases with
-`--python-headset` or `--python-peer`. These options need the Python environment. In a git worktree without `tools/emu/.venv`, set
-`KIKULINK_EMU_VENV` to an existing environment.
+Building `kikulink-emu-headset` also builds `kikulink-emu-phone`. The
+runner looks for the other programs in its own folder first, then in
+`target/release`. If a program is missing, the runner names it and stops. The
+suites in the last three rows are skipped instead.
 
 Each case writes its logs, captures and audio to its own folder under `--out`.
 With `--jobs` above 1, a failed case is retried once on its own, because the
 load from other cases can cause failures. Files from the first attempt are kept
 in a folder ending in `-try1`. The summary names the cases that needed
 a second attempt.
+
+## What CI runs {#ci}
+
+The workflow `ci` runs these suites:
+
+| Job | When | Suites |
+|---|---|---|
+| Emulator short set (Windows) | Pull requests | Some cases of `codecs` and `voice`, all of `b2b`, `hid` and `peer`, except the cases that need a debug build |
+| Emulator links and LE (Windows) | Pull requests | All of `link`, `scan`, `multi`, `sink`, `receiver`, `le-audio`, `le-probe`, `auracast`, `le-pairing` and `asha` |
+| Emulator end to end (Windows) | Pushes to the main branches, nightly, manual runs | Every suite that runs on Windows, except `window`. Nightly and manual runs also break real cases on purpose to check that they fail, see [Adding a case](#adding-a-case). |
+| Check (Windows x64) | Pull requests, pushes to the main branches, nightly, manual runs | `window` |
+| Window (Linux) | Pull requests, pushes to the main branches, nightly, manual runs | `window`, except `window-picture` |
+| Linux's own Bluetooth | Nightly, manual runs | `usb`, `hci-socket` and `share-linux`, in a virtual machine |
+| Check (Linux) | Pull requests, pushes to the main branches, nightly, manual runs | All of `codecs`, `b2b`, `receiver`, `le-probe`, `link`, `scan`, `voice`, `le-audio`, `le-pairing`, `asha`, `stack`, `sink`, `multi`, `auracast`, `hid` and `peer`, except the cases that need Windows |
+
+On Windows, all suites except `stack` use BTstack. On Linux, all suites use
+KikuLink's own Bluetooth stack.
+
+The case `hci-installed` never runs in CI, because it needs an installed helper.
+
+The `macos` workflow runs `codecs/sbc` and the `window` suite on a Mac. This
+workflow only runs when you start it manually. For pull requests, `ci` checks
+the macOS code with Clippy on Linux (see [Building](building.md#tests)).
 
 ## Processes
 
@@ -62,8 +93,30 @@ group on Linux and macOS. When the case ends, the runner terminates the whole
 group.
 This also happens when the runner itself crashes or is killed.
 
+On Windows, the emulated devices run at high priority, because a real device does
+not slow down when the PC is busy. KikuLink runs at normal priority.
+
 If a program is still running 5 seconds after its case ends, the case fails and
-the result names the program. `run_test.py` does not check this.
+the result names the program.
+
+### Audio that starts late {#late-start}
+
+When the test tone starts, or resumes after a voice connection, `kikulink.log`
+shows how long each audio thread took to handle its first audio:
+
+```
+test tone: first block 0.4 ms after the start (running 0.2, priority 0.2 ms)
+encode thread: first audio 0.7 ms after the start (running 0.2, priority 0.2, set up 0.2, waiting 0.1 ms)
+```
+
+The values in parentheses are the time spent on each step:
+
+- **running:** the operating system starts the new thread. If all CPU cores are
+  busy, this can take more than 200 ms, for any program. Repeat the case on an idle PC.
+- **priority:** the thread asks for a higher priority. On Linux, the thread
+  waits up to 50 ms for RealtimeKit, then continues without an answer.
+- **set up:** the encode thread prepares its buffers.
+- **waiting:** the encode thread waits for audio from the source.
 
 ## The emulated headphones
 
@@ -78,159 +131,258 @@ SBC and AAC and report a delay of 150 ms:
 For the full list of fields, see `src/description.rs` in
 `tools/kikulink-emu-headset`. Unknown fields cause an error.
 
-The runner builds the description from the arguments in `codec_table.rs`. These
-are the same arguments that `emu_sink.py` takes. `src/headphones.rs` translates
-them. A case with an unknown argument fails.
+In the tables of cases, short options such as `--delay-report 150` describe the
+headphones. `src/headphones.rs` turns them into the description. A case with an
+unknown option fails.
 
 The headphones do not decode audio. They record the Bluetooth traffic for
 `kikulink_decode` to check. They also count the audio packets themselves. A
 case fails if the count differs from the recording. It also fails if packets are
 lost or out of order.
 
+For the suite `link`, the description also covers unusual behavior: headphones that
+connect first, open the audio stream themselves, stop responding after a pause,
+or collide with KikuLink when the link is encrypted. For faults in the
+adapter, the headphones install a [fault rule](virtual-controller-dev.md)
+in their own virtual adapter.
+
+### Their microphone
+
+With `"hands_free": { "codec": "msbc" }`, the headphones have a hands-free
+service with CVSD and mSBC. The value `lc3_swb` adds LC3-SWB, and `cvsd` turns
+off codec negotiation. Voice connections also require adapters with the
+`--sco-buffers` option.
+
+During a voice connection, the headphones send a 1.5 kHz tone. For mSBC and
+LC3-SWB, that tone is a set of prepared frames in `src/voice_frames.rs`,
+because the headphones have no voice codec. The headphones check the audio that
+KikuLink sends:
+
+- With CVSD, 90% of the last 3 seconds must be the test tone. The runner also
+  checks the received voice data (`sink.pklg`): the tone must be unbroken from
+  its first sound to its last. Up to two silent gaps are allowed, because a busy
+  PC can cause them. `cvsd-roundtrip` skips this check because its voice link
+  closes during the test.
+- With mSBC and LC3-SWB, the frame headers must be in sequence. At most 2% may
+  be wrong.
+
+The headphones print the result every second in a line that starts with
+`HFP rx:`.
+
+Noise suppression would remove a steady tone, so the
+`cvsd-noise-suppression` case uses a different microphone sound: synthetic speech
+with pauses and constant background noise (`src/speech.rs`). The runner checks
+that KikuLink keeps the speech and makes the noise in the pauses much quieter.
+
+## The emulated phone
+
+`kikulink-emu-phone` finds KikuLink, pairs with it and plays audio to the
+A2DP sink tool. The phone has no encoder. The runner first runs a case of the suite
+`codecs` and takes the encoded audio from the headphones' recording. The phone
+then sends the same packets at the stream's average pace. If the codec case fails, the
+`sink` case fails too, and the result gives that reason.
+
+The runner calculates the pace from the timestamps in the recording. The emulated
+devices read the system time only once, when a recording starts, and use a
+monotonic clock from then on. Changing the system time during a test therefore
+does not affect the pace.
+
+## The measuring receiver
+
+In the suite `receiver`, KikuLink streams to
+[`kikulink-sink`](advanced.md#receiver) and reads its statistics. The packets
+that KikuLink sent, the packets that the receiver counted, and the numbers
+that KikuLink read must match. The receiver must also find no errors in the
+stream. Dropouts do not count, because a busy PC can cause them. If the system
+has a decoder library for the codec, the runner checks the test tone too.
+
+`receiver-auto` finds the receiver with a broadcast. On Windows, this would open
+a firewall prompt, so the case is skipped there.
+
+## The LE Audio probe {#le-probe}
+
+In the suite `le-probe`, KikuLink streams to
+[`kikulink-lea-probe`](../tools/kikulink-lea-probe/README.md), which records
+the setup and the SDUs. The recorded SDUs must be the ones in KikuLink's own
+capture. `probe-game` then sends them again with `--le-replay` and compares both
+recordings. `probe-again` restarts both programs, the probe without its
+microphone. The probe must still know KikuLink and report that the services
+changed.
+
 ## The emulated LE Audio headphones
 
 `kikulink-emu-le-headset` emulates a headset, one earbud or a mono headset.
 Its options set what the device supports and which problems it simulates. To list
-them, use `--help`. In the runner, `src/le_audio/devices.rs` translates the
-arguments of `emu_le_audio_sink.py` into these options. Adapter problems, such as
+them, use `--help`. In the runner, `src/le_audio/devices.rs` converts the
+options in the table of cases to these options. Adapter problems, such as
 a refused stream, are [faults](virtual-controller-dev.md#control-channel) that the runner installs
 in the virtual controller.
+
+With `--microphone`, the headphones send a 1 kHz tone back to KikuLink. The
+runner looks for the tone in the WAV file that KikuLink writes. It also
+compares the number of audio packets at each step.
+
+With `--sony-quality`, the headphones have the connection quality setting of
+Sony earbuds. A change ends the link. The case `sony-quality` changes the
+setting over IPC and checks that the stream comes back with the new mode. It
+uses `--le-app`, which streams as the app does. The other LE Audio cases use the
+command line's own flow.
+
+With `--set`, the headphones belong to a coordinated set, like a pair of
+earbuds. With `--set-change`, they change the set's key, its size or their rank
+while they are connected. With `--volume`, they have a volume that KikuLink and simulated buttons
+can change.
+
+With `--client`, the headphones use one of KikuLink's own services, for
+example to pause a media player or accept a call. The option takes a list of
+steps, such as `read`, `subscribe` and `ask`. The headphones print the raw
+values in hexadecimal. In the runner, `src/le_audio/scripts.rs` writes the steps
+and decodes the values. `src/le_audio/services.rs` checks the values.
 
 A case fails if KikuLink sends audio data too late for its interval. Heavy
 load on the PC can cause this. If a case fails only for this reason and
 `--jobs` is 1, the runner retries it once.
 
+A busy disk can hold up a single write for a second or more. KikuLink does not
+wait for the disk while it streams: the runner writes KikuLink's log file, and
+separate threads write the captures and the trace of the shared adapter. The
+emulated devices still write their own files, so put the `--out` folder on an SSD.
+
+## The emulated Auracast receiver
+
+`kikulink-emu-broadcast-sink` listens to one Auracast broadcast. With
+`--follow`, it picks the broadcast whose name ends with the given text. With
+`--assisted`, it waits until an Auracast assistant tells it which broadcast and which streams to
+play.
+
+The receiver prints the broadcast's announcements and the amount of audio data
+it received. The runner decodes each receiver's capture with
+`kikulink_decode --broadcast` and checks that every stream contains its part of
+the test tone.
+
+The receiver also prints a checksum of one audio packet from every stream.
+Streams that carry the same channel must have the same checksum, and the left
+and right checksums must differ.
+
+A case fails if KikuLink sends audio data too late, as described above.
+
 ## Adding a case
 
-Until `run_test.py` is gone, add codec cases to both programs: to its tables, and
-to `tools/kikulink-emu-test/src/suites/codec_table.rs`. The test
-`python_table.rs` compares the two and lists every difference.
+The cases are in `tools/kikulink-emu-test/src/suites`. For the suites
+`codecs`, `link` and `multi`, add a row to the table (`codec_table.rs`,
+`link_table.rs`, `multi_table.rs`).
 
-Other cases are `Case` values (`src/case.rs`). Each one defines the programs to
+Each case becomes a `Case` value (`src/case.rs`). It defines the programs to
 start, when to stop them, and what to check. `src/suites/b2b.rs` is the shortest example.
 
 The runner's own tests are in `tests/broken_cases.rs`. They run cases that must
 fail and check the reason for each failure. If you add a check, add a case there that breaks it.
-These tests use a stand-in for KikuLink and need neither Python nor a
-Bluetooth stack. One more test breaks real cases:
+These tests use a stand-in for KikuLink and need no Bluetooth stack. One more test breaks real cases:
 
 ```
 KIKULINK_EMU_TEST_ARGS="--kikulink PATH --controllers PATH --decoder PATH" \
     cargo test -p kikulink-emu-test --test broken_cases -- --ignored --nocapture
 ```
 
-## Porting status
+## KikuLink's own Bluetooth stack
 
-| `run_test.py` | Cases | In the runner | Devices |
-|---|---|---|---|
-| Default (`--codecs`) | 199 | 197, suite `codecs` | `kikulink-emu-headset`, no Python |
-| `--sink b2b-*` | 3 | 3, suite `b2b` | `kikulink-emu` and a second KikuLink, no Python |
-| Other `--sink` cases | 32 | – | |
-| `--peer` | 21 | 20, suite `peer` | `kikulink-emu-peer` and `kikulink-emu-headset`, no Python |
-| `--le-audio` | 73 | 26, suite `le-audio` | `kikulink-emu-le-headset`, no Python |
-| `--link` | 40 | – | |
-| `--hid` | 25 | 25, suite `hid` | `kikulink-emu-peer`, no Python |
-| `--auracast` | 16 | – | |
-| `--voice` | 13 | – | |
-| `--multi` | 13 | – | |
-| `--asha` | 7 | 7, suite `asha` | `kikulink-emu-hearing-aid`, no Python |
-| `--le-pairing` | 6 | 6, suite `le-pairing` | `kikulink-emu-headset`, no Python |
-| `--scan` | 3 | – | |
+The `stack` suite tests `bt-stack-host` without the rest of KikuLink. The
+`host_smoke` example connects to the emulated headphones and plays SBC. Build it
+first:
 
-The remaining case of `--peer`, `peer-unit`, runs the unit tests of the Python
-peer. For the Rust peer, run
-`cargo test -p kikulink-emu-peer -p kikulink-emu-host`. `peer-gamepad` exists
-only in the runner.
+```
+cargo build --release -p bt-stack-host --example host_smoke
+target/release/kikulink-emu-test "stack/*"
+```
 
-The other 47 cases of `--le-audio` need features that
-`kikulink-emu-le-headset` does not have yet:
+In the `stack-busy` case, the PC's virtual adapter reports Realtek as its
+manufacturer, and the stream is set up as one that needs most of the radio time. The case checks
+that page scan is off only while the stream plays, and that the stack asks for a
+short poll interval.
 
-| Cases | Missing feature |
+The `chip-probe` and `chip-script` cases run `kikulink-core` with `--probe` and
+`--script`. They use the stack the core runs on: BTstack on Windows, unless
+`KIKULINK_STACK=rust` is set, and KikuLink's own stack elsewhere.
+
+## Sound from PipeWire
+
+On Linux, the cases `sbc-system-sound` and `sbc-own-device` play the test tone
+in another program and let KikuLink capture it. They run in a separate PipeWire
+session, so they do not affect your desktop's sound. They need the packages
+`pipewire`, `pipewire-bin` and `wireplumber`.
+
+`kikulink-emu-pipewire` runs any command in such a session:
+
+```
+cargo build --release -p kikulink-emu-test
+target/release/kikulink-emu-pipewire cargo test -p audio-capture -p audio-render --test pipewire -- --test-threads 1
+target/release/kikulink-emu-pipewire cargo test -p audio-devices --test pipewire -- --test-threads 1
+target/release/kikulink-emu-pipewire cargo test -p kikulink-core --test pipewire_volume -- --test-threads 1
+```
+
+## The window
+
+The `window` suite opens KikuLink's window on your desktop, so it runs only with
+the `--window` option:
+
+```
+target/release/kikulink-emu-test "window/*" --window path/to/copy/kikulink
+```
+
+First, copy the window's executable to a folder that does not contain
+`kikulink-core`. Otherwise the window may start that core instead of finding the one under test.
+
+The window must find a running core, and start one if there is none.
+`window-picture` also takes a screenshot. That case needs a window built with
+the `ui-shot` feature. On macOS, the menu bar icon is checked too, as far as the
+system allows it.
+
+## Linux's own Bluetooth {#linux-own-bluetooth}
+
+These suites use the Bluetooth drivers of the system they run on. They run only
+on Linux, as root, and with the `--system` option:
+
+| Suite | What it tests |
 |---|---|
-| `mic-*` (9) | Microphone streams |
-| `csip-*` (8) | Sets of two earbuds |
-| `mcp-*` (8) and `ccp-*` (4) | Reading and controlling media and calls on the PC |
-| `tmap-*` and `gmap-*` (7) | The roles for telephony, media and gaming |
-| `vcp-*` (6) | Volume control |
-| `gatt-*` (5) | Services that change, and a device that does not respond |
+| `usb` | Voice connections, the debug peer and the LE Audio probe on a USB adapter, including one that needs firmware |
+| `hci-socket` | KikuLink on an adapter that the system's driver controls, with the helper `kikulink-hci-open`. `hci-receiver` and `hci-probe` run `kikulink-sink` and `kikulink-lea-probe` on such an adapter. |
+| `share-linux` | Sharing the adapter with the system ([sharing note](shared-radio-dev.md#linux)) |
 
-`--auracast` needs broadcast support in the virtual controller and an emulated
-device that receives broadcasts.
+The adapter is an emulated USB adapter that the runner attaches to the kernel.
 
-### Python files to remove
+{: .warning }
+These suites load kernel modules and take over the system's Bluetooth. Run them
+in a virtual machine.
 
-The suites `peer` and `hid` cover everything that `run_test.py --peer` and
-`run_test.py --hid` check, except `peer-unit`. CI no longer runs either option.
+Two scripts start such a machine with QEMU. Each one lists what it needs at the
+top of the file:
 
-You can remove these now:
+```
+sudo tools/emu/hci_socket_test.sh                       # suites usb and hci-socket
+sudo ROOT=/path/to/system tools/emu/share_linux_test.sh
+```
 
-- `peer_scenario.py`. `kikulink-emu-scenario` replaces it. Only a comment in
-  `debug_peer.py` still mentions it.
-- The code behind `--hid` in `run_test.py`: everything from `HID_ADDRESS` to
-  `main_hid`, except `run_cli`, which `asha_tests.py` uses, and the
-  `PASSKEY_LINE` that `run_cli` needs. `peer_tests.py` uses `parse_hid_line`, so remove the code behind `--peer` first or keep that function.
-- The code behind `--peer` in `run_test.py`, and `peer_tests.py` except for
-  `start_peer` and `HEADSET_ADDRESS`. `share_linux_test.py` imports these two, so
-  move them there first. Then remove `peer_tests.py` completely.
+`hci_socket_test.sh` is for WSL's kernel. On a regular distribution kernel,
+such as Ubuntu's, use `share_linux_test.sh` for all three suites, as CI does:
 
-When you remove `--hid` and `--peer`, also remove them from `building.md` and its
-translations, `hid-host-dev.md`, `virtual-controller-dev.md` and `debug-peer.md`.
+```
+sudo tools/emu/share_linux_test.sh 'usb/*' 'hci-socket/*'
+sudo tools/emu/share_linux_test.sh
+```
 
-The suites `le-pairing` and `asha` replace the following code, so you can
-remove it too:
+## Good to know
 
-- `asha_tests.py` and `g722.py`, with the option `--asha` in `run_test.py`
-- `emu_asha.py`, with `--asha` and `--asha-out` in `emu_sink.py`
-- The code behind `--le-pairing` in `run_test.py`
-
-When you remove them, also remove `tests/python_le_tables.rs` in
-`kikulink-emu-test`, except for its LE Audio part.
-
-Keep these for now:
-
-- `debug_peer.py` and all of `peer/*.py`. `share_linux_test.py` starts the Python peer
-  and uses `peer/keys.py`. The option `--python-peer` and the
-  [steps for a real adapter](debug-peer.md#using-a-real-adapter-or-a-second-pc) need them too.
-- `emu_hid.py` and `emu_hid_le.py`. `peer/device.py` imports parts of both.
-- `hid_reports.py`. `peer/keys.py` and the two files above import it.
-
-Remove these files together once `share_linux_test.py` uses
-`kikulink-emu-peer`. `kikulink-emu-peer` must also be able to open a real
-adapter, unless nobody needs that. Remove the option `--python-peer` at the same
-time. Keep `peer/scenarios/`, which the runner uses.
-
-In the suite `codecs`, `sbc-system-sound` and `sbc-own-device` still need
-`run_test.py`.
-
-The suites that are not ported still need `emu_sink.py`, `emu_headset2.py`, the
-rest of `run_test.py` and the Bumble environment. LE Audio and Auracast still need
-`emu_le_audio_sink.py`, `le_audio/` and `le_audio_tests/`. These features of
-`emu_sink.py` are not ported to Rust yet:
-
-- Calls and the microphone (`--hfp`, `--phone`), for `--voice`
-- Links that fail or connect at a bad moment, such as `--opens-a2dp`,
-  `--pages-first` and `--hangs-after-suspend`, for `--link`
-- Noise control and equalizer settings (`--sony-nc`, `--sony-eq`,
-  `--earfun-nc`, `--tozo`) and buttons (`--avrcp-key`)
-- The names that a device scan finds, for `--scan`
-
-`emu_headset2.py` is the second headset of `--multi`. Once the runner supports
-`--multi`, a second `kikulink-emu-headset` can replace it.
-
-`sbc-system-sound` and `sbc-own-device` are listed but always skipped. They play
-audio through PipeWire on Linux, which the runner does not support yet.
-
-## Behavior kept from `run_test.py`
-
-The checks and their limits are the same as in Python, with one exception: in
-the `b2b` cases, the receiver must decode every packet that was sent. Python
-accepts up to 5 missing packets.
-
-These details are also the same:
-
+- In the four `*-agent` cases of the `le-audio` suite, the runner accepts up to
+  1 second of silence at the start. The virtual controllers connect so quickly
+  that the stream starts before the session agent is ready. For the same reason,
+  `mic.wav` may lack audio that the headphones sent before the agent was ready.
+- In the `mcp-*` cases, the headphones wait 1.5 seconds before they use the media
+  player. In two of these cases, the player runs in the session agent, which
+  must be ready first.
+- In `msbc-reopen`, the headphones report a few out-of-sequence frames. BTstack
+  fills the controller's 8 buffers with silence before the encoder starts. The
+  check ignores only the silence before the first voice connection.
 - The `b2b` cases continue if the receiver never reports that it is ready.
-- `airpods-other-vendor` and `airpods-developer-off` search for `(?m)^Buds:` as
-  plain text, so that check can never fail.
 - The `peer` cases always run one at a time.
 - With a release build, a `peer` case that needs a debug build is skipped, or
   fails if you requested the case by name.

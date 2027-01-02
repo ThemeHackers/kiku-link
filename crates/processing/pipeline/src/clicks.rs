@@ -104,44 +104,6 @@ pub fn click_sample(i: usize, len: usize) -> f32 {
     (LEVEL as f64 * window * phase.sin()) as f32
 }
 
-/// The tone under the clicks: speakers that sleep in silence (and miss a
-/// click's start waking) get audio all along. Deep (below what small
-/// speakers play), far below the clicks' sweep: the microphone's match does
-/// not take it for a click
-pub const WAKE_HZ: f64 = 40.0;
-const WAKE_LEVEL: f64 = 0.03;
-
-/// The tone set (Hz, level as a fraction of full scale; 0 Hz: none)
-static WAKE: Mutex<(f64, f64)> = Mutex::new((WAKE_HZ, WAKE_LEVEL));
-
-/// Sets the tone: `hz` (none: off) at `db` dBFS
-pub fn set_wake(tone: Option<(u32, i16)>) {
-    let w = tone.map_or((0.0, 0.0), |(hz, db)| (f64::from(hz), 10f64.powf(f64::from(db) / 20.0)));
-    *WAKE.lock().unwrap_or_else(|e| e.into_inner()) = w;
-}
-
-/// The tone in force: none when off or above what `rate` carries
-fn wake(rate: u32) -> Option<(f64, f64)> {
-    let (hz, level) = *WAKE.lock().unwrap_or_else(|e| e.into_inner());
-    (hz > 0.0 && level > 0.0 && hz < f64::from(rate) / 2.0).then_some((hz, level))
-}
-
-/// Adds the wake tone to a round (both channels), its phase from the
-/// capture time, so rounds join up
-pub fn apply_wake(rate: u32, first_us: u64, frames: usize, mut add: impl FnMut(usize, usize, f32)) {
-    let Some((hz, level)) = wake(rate) else { return };
-    // The phase at the round's first frame, from the time within the tone's
-    // whole cycles (no precision lost on a large clock)
-    let cycle_us = 1e6 / hz;
-    let t0 = (first_us as f64 % cycle_us) / 1e6;
-    for f in 0..frames {
-        let t = t0 + f as f64 / f64::from(rate);
-        let v = (level * (std::f64::consts::TAU * hz * t).sin()) as f32;
-        add(f, 0, v);
-        add(f, 1, v);
-    }
-}
-
 /// The click at `rate` (Hz) as samples
 pub fn click(rate: u32) -> Vec<f32> {
     let len = (f64::from(rate) * CLICK_MS / 1000.0).round() as usize;
@@ -186,37 +148,6 @@ pub fn apply(s: &Schedule, rate: u32, first_us: u64, frames: usize, mut add: imp
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_wake_tone_is_quiet_and_joins_up_between_rounds() {
-        let rate = 48_000;
-        // One round of 481 frames, and a round starting at its last frame
-        let mut a = vec![0f32; 481];
-        apply_wake(rate, 1_000_000, 481, |f, c, v| {
-            if c == 0 {
-                a[f] = v;
-            }
-        });
-        let mut b = 0f32;
-        apply_wake(rate, 1_010_000, 1, |_, c, v| {
-            if c == 0 {
-                b = v;
-            }
-        });
-        assert!(a.iter().all(|v| v.abs() <= 0.0301));
-        assert!(a.iter().any(|v| v.abs() > 0.029));
-        assert!((b - a[480]).abs() < 1e-3, "{b} {}", a[480]);
-        // Set: off adds nothing; 100 Hz at -20 dBFS peaks at a tenth
-        set_wake(None);
-        let mut n = 0;
-        apply_wake(rate, 1_000_000, 480, |_, _, _| n += 1);
-        assert_eq!(n, 0);
-        set_wake(Some((100, -20)));
-        let mut peak = 0f32;
-        apply_wake(rate, 1_000_000, 480, |_, _, v| peak = peak.max(v.abs()));
-        assert!((0.099..=0.1001).contains(&peak), "{peak}");
-        set_wake(Some((40, -30)));
-    }
 
     #[test]
     fn a_click_lands_on_the_frame_captured_at_its_time() {

@@ -50,8 +50,8 @@ fn as_reported(mut info: Vec<u8>) -> Vec<u8> {
     info
 }
 
-/// The emulator's aptX Adaptive sinks (tools/emu/emu_sink.py APTXAD_R1 /
-/// APTXAD_R2), after the vendor header
+/// The emulator's aptX Adaptive sinks (R1 and R2),
+/// after the vendor header
 fn aptxad_r1() -> Vec<u8> {
     let mut v = from_hex("19 0A 37 6A 00 AF 64 4B 00 00 AA");
     v.resize(34, 0);
@@ -99,8 +99,7 @@ fn emu_aac() -> AacCapabilities {
     AacCapabilities { object_types: 0xC0, sampling_frequency: 0x018, channels: 0x0C, bit_rate: 320_000, vbr: true }
 }
 
-/// The emulator's typical high-end headset (emu_sink.py
-/// sink_codec_capabilities with its defaults)
+/// The emulator's typical high-end headset
 fn emu_full() -> Vec<Sep> {
     vec![
         Sep::Sbc(sbc_caps(0x0F, 53)),
@@ -122,7 +121,7 @@ fn fixtures() -> Vec<Fixture> {
     let f = |name, seps| Fixture { name, seps, audio_sinks: 0, in_use: 0 };
     vec![
         f("emu_full", emu_full()),
-        // emu_sink.py with sbc_dual=False, sbc_max_bitpool=35, aptxad_r2,
+        // The emulator's with sbc_dual=False, sbc_max_bitpool=35, aptxad_r2,
         // aptxad_rates 96 + 48 kHz, lhdcv5_limited, aptxll_ext, ssc_flags
         // 0x31 (44.1, 48 kHz, no UHQ)
         f(

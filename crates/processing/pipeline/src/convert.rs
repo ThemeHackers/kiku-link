@@ -98,6 +98,61 @@ impl Dither {
     }
 }
 
+#[cfg(feature = "blood-pcm")]
+struct FloatConverter {
+    bytes: fn(&[u8], &mut [i32]) -> bool,
+    samples: fn(&[f32], &mut [i32]) -> bool,
+}
+
+#[cfg(feature = "blood-pcm")]
+static CONVERTER: std::sync::OnceLock<FloatConverter> = std::sync::OnceLock::new();
+
+/// Installed by the core before starting any audio threads. No DLL loading
+/// or allocation on the capture or encoding path.
+#[cfg(feature = "blood-pcm")]
+pub fn set_float_converter(bytes: fn(&[u8], &mut [i32]) -> bool, samples: fn(&[f32], &mut [i32]) -> bool) {
+    let _ = CONVERTER.set(FloatConverter { bytes, samples });
+}
+
+#[cfg(feature = "blood-pcm")]
+fn try_append(out: &mut Vec<i32>, n: usize, write: impl FnOnce(&FloatConverter, &mut [i32]) -> bool) -> bool {
+    let Some(converter) = CONVERTER.get() else { return false };
+    let start = out.len();
+    if n < 128 || n > out.capacity() - start {
+        return false;
+    }
+    out.resize(start + n, 0);
+    if write(converter, &mut out[start..]) {
+        return true;
+    }
+    // Discard any partial write. Earlier encoder leftovers are still valid.
+    out.truncate(start);
+    false
+}
+
+/// The samples that are sent of `raw` (interleaved, `in_ch` channels of `B`
+/// bytes a sample), whole frames only, each through `convert`: `out_ch`
+/// channels, those beyond the input's from its last one (mono input sent as
+/// stereo: the one channel on both). The sample type is known where this is
+/// called, so that nothing is decided per sample.
+#[inline]
+fn append<const B: usize, T>(
+    raw: &[u8],
+    in_ch: usize,
+    out_ch: usize,
+    out: &mut Vec<T>,
+    convert: impl Fn([u8; B]) -> T,
+) {
+    let frames = raw.as_chunks::<B>().0.chunks_exact(in_ch);
+    if in_ch == out_ch {
+        out.extend(frames.flatten().map(|&s| convert(s)));
+        return;
+    }
+    for frame in frames {
+        out.extend((0..out_ch).map(|c| convert(frame[c.min(in_ch - 1)])));
+    }
+}
+
 #[inline]
 fn f32_to_i16_round(s: f32) -> i16 {
     if !s.is_finite() {
@@ -307,6 +362,13 @@ pub fn append_i32(raw: &[u8], t: SampleType, in_ch: usize, out_ch: usize, out: &
     if in_ch == 0 || out_ch == 0 {
         return;
     }
+    #[cfg(feature = "blood-pcm")]
+    if t == SampleType::F32 && in_ch == out_ch {
+        let n = raw.len() / 4 / in_ch * in_ch;
+        if try_append(out, n, |c, dst| (c.bytes)(&raw[..n * 4], dst)) {
+            return;
+        }
+    }
     let frames = raw.len() / (in_ch * t.bytes());
     // Fast bit-exact integer paths when no downmix is needed
     if (t == SampleType::I32 || t == SampleType::I16) && (in_ch == out_ch || (in_ch == 1 && out_ch == 2)) {
@@ -390,6 +452,10 @@ pub fn append_f32_as_i16_dithered(src: &[f32], out: &mut Vec<i16>, dither: &mut 
 
 /// Float samples appended as 32-bit MSB-aligned with round-to-nearest-even.
 pub fn append_f32_as_i32(src: &[f32], out: &mut Vec<i32>) {
+    #[cfg(feature = "blood-pcm")]
+    if try_append(out, src.len(), |c, dst| (c.samples)(src, dst)) {
+        return;
+    }
     out.extend(src.iter().map(|&s| f32_to_i32_round(s)));
 }
 

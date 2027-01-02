@@ -237,6 +237,50 @@ impl AuracastMixer {
         self.state.as_ref()
     }
 
+    /// The TWS tool's two-earbud mixer takes a shift or balance set by ear:
+    /// the stream that plays runs through it. Its switch counts from the next
+    /// connection on, so it does not tell
+    pub fn tws_pair_ready(&self) -> bool {
+        self.tws() && self.state.as_ref().is_some_and(|s| s.live)
+    }
+
+    /// The shift between the two earbuds of the TWS stream from their delays
+    /// (us; positive: the left one later, the sound moves right — as the LE
+    /// shift)
+    pub fn pair_shift_us(&self) -> i32 {
+        self.mix().map_or(0, pair_shift_us)
+    }
+
+    /// The loudness balance between the two earbuds from their levels (mdB;
+    /// positive: the right one louder — as the LE balance)
+    pub fn pair_balance_mdb(&self) -> i32 {
+        self.mix().map_or(0, pair_balance_mdb)
+    }
+
+    /// Both earbuds play the front pair's mean, set by ear (mix.pair_mono),
+    /// apart from the matrix's own Mono
+    pub fn pair_mono(&self) -> bool {
+        self.mix().is_some_and(|m| m.pair_mono)
+    }
+
+    /// Sets the shift set by ear ([`Self::pair_shift_us`]), apart from the
+    /// matrix's own delays
+    pub fn set_pair_shift(&mut self, us: i32, cx: &mut Context<Self>) {
+        self.edit(|mix| set_pair_shift(mix, us), cx);
+    }
+
+    /// Sets the balance set by ear ([`Self::pair_balance_mdb`]), apart from the
+    /// matrix's own levels
+    pub fn set_pair_balance(&mut self, mdb: i32, cx: &mut Context<Self>) {
+        self.edit(|mix| set_pair_balance(mix, mdb), cx);
+    }
+
+    /// Both earbuds play the front pair's mean, or not, set by ear
+    /// (mix.pair_mono), apart from the matrix's own Mono
+    pub fn set_pair_mono(&mut self, on: bool, cx: &mut Context<Self>) {
+        self.edit(|mix| mix.pair_mono = on, cx);
+    }
+
     fn mix(&self) -> Option<&AuracastMix> {
         self.state.as_ref().map(|s| &s.mix)
     }
@@ -457,10 +501,11 @@ impl AuracastMixer {
             let invert = st.mix.invert.get(r).copied().unwrap_or(false);
             Some(
                 ui::row()
+                    .flex_wrap()
                     .justify_start()
                     .gap(theme::S3)
                     .child(div().w(px(48.)).font_weight(gpui_kit::FontWeight::SEMIBOLD).child(out))
-                    .child(div().child(t("ui.dev.auracast_mix_delay")))
+                    .child(div().min_w_0().child(t("ui.dev.auracast_mix_delay")))
                     .child(
                         Input::new(&self.input(MixField::Delay(r)))
                             .aria_label(SharedString::from(format!("{} {out}", t("ui.dev.auracast_mix_delay"))))
@@ -674,7 +719,8 @@ impl AuracastMixer {
         if !p.builtin {
             self.preset_name.update(cx, |s, cx| s.set_value(p.name.clone(), window, cx));
         }
-        // Solo and mute stay as they are (a preset has none). A built-in
+        // Solo, mute and the trim set by ear stay as they are (a preset has
+        // none). A built-in
         // preset has no delays, levels or polarity either: the speakers'
         // own stay (set by hand or by the calibration to where they stand).
         // A saved preset brings its own.
@@ -686,6 +732,9 @@ impl AuracastMixer {
                     mute_in: cur.mute_in,
                     solo_out: cur.solo_out,
                     mute_out: cur.mute_out,
+                    pair_balance_mdb: cur.pair_balance_mdb,
+                    pair_shift_us: cur.pair_shift_us,
+                    pair_mono: cur.pair_mono,
                     delay_ms: if keep { cur.delay_ms } else { p.mix.delay_ms.clone() },
                     out_db: if keep { cur.out_db } else { p.mix.out_db.clone() },
                     invert: if keep { cur.invert } else { p.mix.invert.clone() },
@@ -1423,6 +1472,65 @@ fn width_percents() -> Vec<Choice<u32>> {
 
 fn width_splits() -> Vec<Choice<u32>> {
     WIDTH_SPLIT_CHOICES.iter().map(|hz| Choice::new(*hz, format!("{hz} Hz"))).collect()
+}
+
+/// The front pair's shift set by ear (us; positive: the left earbud later, the
+/// sound moves right). Its own value, apart from the matrix's own delays.
+fn pair_shift_us(mix: &AuracastMix) -> i32 {
+    mix.pair_shift_us
+}
+
+/// The front pair's balance set by ear (mdB; positive: the right earbud louder).
+/// Its own value, apart from the matrix's own levels.
+fn pair_balance_mdb(mix: &AuracastMix) -> i32 {
+    mix.pair_balance_mdb
+}
+
+/// Sets the front pair's shift set by ear, apart from the matrix's own delays
+fn set_pair_shift(mix: &mut AuracastMix, us: i32) {
+    mix.pair_shift_us = us;
+}
+
+/// Sets the front pair's balance set by ear, apart from the matrix's own levels
+fn set_pair_balance(mix: &mut AuracastMix, mdb: i32) {
+    mix.pair_balance_mdb = mdb;
+}
+
+#[cfg(test)]
+mod pair_tests {
+    use super::*;
+
+    fn mix() -> AuracastMix {
+        AuracastMix::default()
+    }
+
+    #[test]
+    fn a_pair_shift_is_its_own_value_apart_from_the_matrix() {
+        let mut m = mix();
+        // The matrix's own delays, which the by-ear shift must not touch
+        m.delay_ms = vec![2.0, 2.0];
+        set_pair_shift(&mut m, 5_000);
+        assert_eq!(pair_shift_us(&m), 5_000);
+        assert_eq!(m.delay_ms, vec![2.0, 2.0]);
+        set_pair_shift(&mut m, -3_000);
+        assert_eq!(pair_shift_us(&m), -3_000);
+        assert_eq!(m.delay_ms, vec![2.0, 2.0]);
+        // Back to centre, the matrix still its own
+        set_pair_shift(&mut m, 0);
+        assert_eq!((pair_shift_us(&m), m.delay_ms), (0, vec![2.0, 2.0]));
+    }
+
+    #[test]
+    fn a_pair_balance_is_its_own_value_apart_from_the_matrix() {
+        let mut m = mix();
+        // The matrix's own levels, which the by-ear balance must not touch
+        m.out_db = vec![1.0, 1.0];
+        set_pair_balance(&mut m, 6_000);
+        assert_eq!(pair_balance_mdb(&m), 6_000);
+        assert_eq!(m.out_db, vec![1.0, 1.0]);
+        set_pair_balance(&mut m, 0);
+        assert_eq!((pair_balance_mdb(&m), m.out_db), (0, vec![1.0, 1.0]));
+    }
 }
 
 #[cfg(test)]

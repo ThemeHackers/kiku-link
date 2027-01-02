@@ -16,6 +16,12 @@ pub struct Config {
     /// the controller buffers
     pub acl_length: u16,
     pub acl_packets: u16,
+    /// Voice: bytes of data in an SCO packet from the host, and how many
+    /// packets the controller buffers. None: it has neither SCO nor eSCO.
+    pub sco: Option<(u8, u16)>,
+    /// How much faster than the computer's clock the slots of voice pass, in
+    /// millionths
+    pub sco_clock_ppm: i32,
     /// The longest encryption key it can do, in bytes
     pub key_size: u8,
     pub link_quality: u8,
@@ -29,6 +35,9 @@ pub struct Config {
     /// Commands (opcodes) this controller does not have: not listed, and
     /// answered as unknown
     pub without_commands: Vec<u16>,
+    /// How long it takes to answer a new host's first command. What the host
+    /// sends meanwhile waits, and is then carried out in order.
+    pub first_answer_after: Time,
 }
 
 /// The LE side of a dual-mode controller
@@ -73,8 +82,12 @@ const FEATURES: [u8; 26] = [
     27, 42, 52, // enhanced inquiry scan, pause encryption, encapsulated PDUs
 ];
 
+/// Those that come with [`Config::sco`]: SCO with HV2 and HV3 packets, CVSD and
+/// transparent data, eSCO with EV3 to EV5 packets, and EDR for it
+const VOICE_FEATURES: [u8; 11] = [11, 12, 13, 16, 19, 31, 32, 33, 45, 46, 47];
+
 impl Config {
-    /// An ordinary USB adapter without LE and SCO
+    /// An ordinary USB adapter without LE and voice
     pub fn new(address: BdAddr) -> Config {
         let mut features = [0; 8];
         for bit in FEATURES {
@@ -90,13 +103,28 @@ impl Config {
             secure_connections: false,
             acl_length: 1021,
             acl_packets: 8,
+            sco: None,
+            sco_clock_ppm: 0,
             key_size: 16,
             link_quality: 255,
             rssi: 0,
             seed: 0,
             le: None,
             without_commands: Vec::new(),
+            first_answer_after: Time::ZERO,
         }
+    }
+
+    /// LMP features, page 0, with those of what it has
+    pub(crate) fn lmp_features(&self) -> [u8; 8] {
+        let mut features = self.features;
+        // LE, and at the same time as BR/EDR
+        let le: &[u8] = if self.le.is_some() { &[38, 49] } else { &[] };
+        let voice: &[u8] = if self.sco.is_some() { &VOICE_FEATURES } else { &[] };
+        for bit in le.iter().chain(voice) {
+            features[usize::from(bit / 8)] |= 1 << (bit % 8);
+        }
+        features
     }
 
     /// Whether the controller lists a command and carries it out
@@ -108,5 +136,6 @@ impl Config {
             && (self.le.is_some() || !commands::is_le(opcode))
             && (extended || !commands::is_extended_advertising(opcode))
             && (iso || !commands::is_isochronous(opcode))
+            && (self.sco.is_some() || !commands::is_synchronous(opcode))
     }
 }

@@ -24,6 +24,7 @@ pub(crate) fn to_ipc(b: status::BudsStatus) -> ipc::BudsStatus {
         eq_preset,
         noise_raw,
         source,
+        le_quality,
     } = b;
     ipc::BudsStatus {
         left: left.map(battery),
@@ -43,6 +44,26 @@ pub(crate) fn to_ipc(b: status::BudsStatus) -> ipc::BudsStatus {
         eq_preset,
         noise_raw,
         source,
+        le_quality: le_quality.map(|status::LeQualityStatus { mode, modes }| ipc::LeQualityStatus {
+            mode: quality_to_ipc(mode),
+            modes: modes.into_iter().map(quality_to_ipc).collect(),
+        }),
+    }
+}
+
+fn quality_to_ipc(q: status::LeQuality) -> ipc::LeQuality {
+    match q {
+        status::LeQuality::HighReliability => ipc::LeQuality::HighReliability,
+        status::LeQuality::LowLatency => ipc::LeQuality::LowLatency,
+        status::LeQuality::LowLatencyLimitedEq => ipc::LeQuality::LowLatencyLimitedEq,
+    }
+}
+
+pub(crate) fn quality_from_ipc(q: ipc::LeQuality) -> status::LeQuality {
+    match q {
+        ipc::LeQuality::HighReliability => status::LeQuality::HighReliability,
+        ipc::LeQuality::LowLatency => status::LeQuality::LowLatency,
+        ipc::LeQuality::LowLatencyLimitedEq => status::LeQuality::LowLatencyLimitedEq,
     }
 }
 
@@ -111,6 +132,10 @@ mod tests {
             eq_preset: Some(2),
             noise_raw: Some([1, 2, 3]),
             source: Some("gatt".into()),
+            le_quality: Some(status::LeQualityStatus {
+                mode: status::LeQuality::HighReliability,
+                modes: vec![status::LeQuality::HighReliability, status::LeQuality::LowLatencyLimitedEq],
+            }),
         };
         // The same names and values on both sides
         assert_eq!(format!("{:?}", to_ipc(b.clone())), format!("{b:?}"));
@@ -121,6 +146,9 @@ mod tests {
         use ipc::NoiseMode::*;
         for m in [Off, NoiseCancellation, Transparency, Adaptive] {
             assert_eq!(mode_to_ipc(mode_from_ipc(m)), m);
+        }
+        for q in [ipc::LeQuality::HighReliability, ipc::LeQuality::LowLatency, ipc::LeQuality::LowLatencyLimitedEq] {
+            assert_eq!(quality_to_ipc(quality_from_ipc(q)), q);
         }
     }
 }

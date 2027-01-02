@@ -14,5 +14,18 @@ tracing.workspace = true
 # driver_package.rs: the kept list of the driver store's USB INFs
 serde_json.workspace = true
 
+# compressed.rs: firmware files as Linux distributions may ship them. Without
+# their encoders and the parts with unsafe code that can be left out
+[target.'cfg(target_os = "linux")'.dependencies]
+lzma-rust2 = { version = "0.27", default-features = false, features = ["std", "xz"] }
+ruzstd = { version = "0.9.1", default-features = false, features = ["hash", "std"] }
+
+[dev-dependencies]
+# fuzz.rs: every firmware file and every answer of a chip
+proptest = "1"
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+lzma-rust2 = { version = "0.27", default-features = false, features = ["encoder"] }
+
 [lints]
 workspace = true

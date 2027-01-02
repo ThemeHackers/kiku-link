@@ -307,8 +307,7 @@ impl Pairing {
     }
 
     /// The key the link is to be encrypted with, which a peripheral's
-    /// controller asks for: this side is none, only the tests' device is
-    #[cfg(test)]
+    /// controller asks for
     pub fn responder_key(&self) -> Option<Key> {
         (!self.initiator && self.state == State::Encryption).then_some(self.key)
     }
@@ -636,11 +635,17 @@ impl Pairing {
     fn give_keys(&mut self) {
         let ours = self.agreed(self.initiator);
         if ours & dist::ENCRYPTION != 0 && !self.secure_connections {
-            // For a link on which the roles are the other way round: there
-            // is none, so nothing is kept of it
-            self.send(Message::EncryptionInformation(self.shortened(random(self.fill))));
+            let ltk = self.shortened(random(self.fill));
             let [a, b] = random(self.fill);
-            self.send(Message::CentralIdentification { ediv: u16::from_le_bytes([a, b]), rand: random(self.fill) });
+            let (ediv, rand) = (u16::from_le_bytes([a, b]), random(self.fill));
+            self.send(Message::EncryptionInformation(ltk));
+            self.send(Message::CentralIdentification { ediv, rand });
+            // The peripheral's is used. The central's is for a link on which
+            // the roles are the other way round: there is none, so nothing
+            // is kept of it.
+            if !self.initiator {
+                (self.bond.ltk, self.bond.ediv, self.bond.rand) = (Some(ltk), ediv, rand);
+            }
         }
         if ours & dist::IDENTITY != 0 {
             // This side never hides behind resolvable addresses: no key
@@ -655,6 +660,8 @@ impl Pairing {
         };
         self.awaited.remove(i);
         match m {
+            // See Pairing::give_keys
+            Message::EncryptionInformation(_) | Message::CentralIdentification { .. } if !self.initiator => {}
             Message::EncryptionInformation(key) => self.bond.ltk = Some(key),
             Message::CentralIdentification { ediv, rand } => (self.bond.ediv, self.bond.rand) = (ediv, rand),
             // All zero: it has none

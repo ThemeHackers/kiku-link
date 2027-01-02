@@ -48,7 +48,7 @@ Kanalın adı şöyledir:
 
 ### Linux ve macOS'taki yuva {#socket}
 
-Linux ve macOS desteği deneyseldir ve Linux'ta henüz pencere veya bildirim alanı simgesi yoktur. Çekirdeği `kikulink-core` ile başlatın ve `kikulink-core --quit` ile durdurun. Çekirdek, akış türünde bir Unix etki alanı yuvasını dinler:
+Linux ve macOS desteği deneyseldir. Çekirdeği `kikulink-core` ile başlatın ve `kikulink-core --quit` ile durdurun. Çekirdek, akış türünde bir Unix etki alanı yuvasını dinler:
 
 | Sistem | Yol |
 |:-------|:-----|
@@ -112,7 +112,7 @@ Her iki yöndeki her ileti tek bir çerçevedir:
    {"type": "welcome", "protocol": 1, "server": "kikulink-core/3.1.9", "features": ["rfcomm", "media_button", "tool_controls", ...]}
    {"type": "reject", "reason": "protocol 2 not supported (core speaks 1)"}
    ```
-3. Çekirdek, durumunun tamamını içeren bir `snapshot` ve ardından `event` iletileri gönderir.
+3. Çekirdek hazır olduğunda, durumunun tamamını içeren bir `snapshot` ve ardından `event` iletileri gönderir. Çekirdek yeni başlatıldıysa bu birkaç saniye sürebilir. İstek göndermeden önce `snapshot` iletisini bekleyin.
 
 Protokol sürümü tam olarak eşleşmelidir. Geriye dönük uyumlu eklemeler ise `features` içinde duyurulur (bkz. [Uyumluluk](#compatibility)).
 
@@ -155,7 +155,7 @@ sequenceDiagram
 | `update` | `update` |
 | `capture` | `capture` |
 | `hid_check` | `hid_checks` ve `hid_rolled_back` |
-| `v1_running`, `verbose`, `crashes`, `hotkeys_failed`, `audio_endpoints`, `outputs`, `outputs_channel`, `sink`, `pc_link`, `gaia`, `rate_test`, `hid_devices`, `hid_candidates`, `hid_passkey`, `hid_health` | aynı adlı alan |
+| `v1_running`, `verbose`, `crashes`, `works_report`, `hotkeys_failed`, `tray`, `tray_menu`, `audio_endpoints`, `outputs`, `outputs_channel`, `sink`, `le_sink`, `pc_link`, `gaia`, `rate_test`, `hid_devices`, `hid_candidates`, `hid_passkey`, `hid_health` | aynı adlı alan |
 
 - `stream.state`, şu değerlerden biridir: `idle`, `connecting`, `streaming`, `reconnecting`, `error`.
 - `stream.message`, nedeni bir [ileti anahtarı](#errors-and-messages) olarak bildirir.
@@ -193,11 +193,13 @@ sequenceDiagram
 - Her durum olayı bir sonraki revizyon numarasını (`rev` + 1) taşır.
 - Numaralarda boşluk varsa bir olay kaybolmuştur: yeni bir anlık görüntü almak için `state.snapshot` gönderin.
 - İstemci çok yavaş okursa çekirdek, istenmeden de istemciye yeni bir `snapshot` gönderir.
-- Durumla ilgili olmayan olaylar (`link`, `log`, `receiver`, `rfcomm_data`, `rfcomm_closed`, `gatt_notification`, `gatt_closed`, `media_button`, `ui_close`) geçerli revizyonu taşır ve revizyonu artırmaz.
+- Durumla ilgili olmayan olaylar (`link`, `log`, `receiver`, `rfcomm_data`, `rfcomm_closed`, `gatt_notification`, `gatt_closed`, `media_button`, `notification`, `ui_close`) geçerli revizyonu taşır ve revizyonu artırmaz.
 
 Çekirdek kapanırken `bye` olayını gönderir ve kanalı kapatır.
 
 `ui_close`, çekirdek hizmet olarak çalışmaya devam ederken KikuLink penceresinin kapanmasını ister. Araçlar bu olayı yok sayabilir.
+
+`notification`, KikuLink penceresinin macOS bildirimi olarak gösterdiği bir ileti taşır. Araçlar bu olayı yok sayabilir.
 
 ## İstekler {#requests}
 
@@ -397,7 +399,7 @@ Oturum, adlandırılmış kanal bağlantısı sona erdiğinde veya bir `gatt_clo
 | `le_audio` | Olay LE Audio kulaklıktan geldiğinde `true` |
 
 - Kulaklık, sesin çalındığını düşünüp düşünmediğine göre `play` veya `pause` gönderir. Kulaklığın bu tahmini güncel olmayabilir. Çalmayı açıp kapatmak için iki değeri de aynı şekilde işleyin.
-- KikuLink, oynat/duraklat, sonraki, önceki ve durdur düğmelerini Windows'a medya tuşları olarak iletmeye devam eder. Aracınız düğmeleri kendisi işliyorsa kullanıcıdan **Ses cihazları > Çalmayı ses cihazının düğmeleriyle denetle** ayarını kapatmasını isteyin. Bu ayar kapalıyken de olaylar gelmeye devam eder.
+- KikuLink, oynat/duraklat, sonraki, önceki ve durdur düğmelerini Windows'a medya tuşları olarak iletmeye devam eder. Linux'ta bu düğmeler medya oynatıcıyı doğrudan denetler. macOS'ta KikuLink bu düğmeleri henüz iletmez. Aracınız düğmeleri kendisi işliyorsa kullanıcıdan **Ses cihazları > Çalmayı ses cihazının düğmeleriyle denetle** ayarını kapatmasını isteyin. Bu ayar kapalıyken de olaylar gelmeye devam eder.
 
 ## Hızlı denetimler {#quick-controls}
 
@@ -436,6 +438,7 @@ Bu yöntemlerde uyumsuz bir değişiklik olursa `"tool_controls"` yerine yeni bi
 - **Bilinmeyen istekler.** Çekirdeğin okuyamadığı bir isteğe (bilinmeyen yöntem, hatalı parametreler) `ipc.bad_request` hatasıyla yanıt verilir ve bağlantı açık kalır.
   - 2.0.2-beta.10'dan eski çekirdekler bunun yerine bağlantıyı kapatır.
   - Okunamayan diğer tüm çerçeveler bağlantıyı kapatır.
+- **Başlatma sırasındaki istekler.** `snapshot` gelmeden önce her istemcinin, toplamı 256 KiB'ı aşmamak üzere en fazla 16 isteği bekleyebilir. Çekirdek, bu sınırı aşan isteklere `ipc.busy` hatasıyla yanıt verir. Tek başına 256 KiB'tan büyük bir istek bu hatayı almaz; çekirdek bu isteği başlatma tamamlandıktan sonra yanıtlar.
 - **Yeni alanlar.** Çekirdek zamanla duruma ve olaylara yeni alanlar ekler.
   - Bilinmeyen alanları yok sayın ve bir iletiyi bu alanlar yüzünden reddetmeyin.
   - Yeni olay türleri de aynı şekilde eklenir: `kind` değerini tanımadığınız olayları atlayın.

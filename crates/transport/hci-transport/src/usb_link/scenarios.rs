@@ -194,6 +194,7 @@ on_both_links!(
     idle_adapter_tells_its_address,
     shared_radio_opens_its_adapter_through_the_link,
     shared_radio_waits_for_an_adapter_that_restarts,
+    shared_radio_opens_the_voice_pipes_for_its_links,
 );
 
 fn generic_adapter_opens_and_closes<H: Harness>() {
@@ -424,6 +425,71 @@ fn shared_radio_opens_its_adapter_through_the_link<H: Harness>() {
     wait_logged(&state, "command [03, 0c, 00]");
 }
 
+/// Voice links over a shared adapter: the alternate setting follows them, the
+/// data goes both ways, and each packet of a host is told once it is out
+fn shared_radio_opens_the_voice_pipes_for_its_links<H: Harness>() {
+    use bt_hci::consts::HCI_SCO_DATA_PACKET;
+    let (link, state) = H::make(vec![adapter::<H>(0x8087, 0x0033, false)]);
+    let mut link = Some(link);
+    let opener: crate::shared::AdapterOpener = Box::new(move |selector: UsbSelector| {
+        let usb = UsbTransport::with_link(link.take().expect("opened once"), selector);
+        Box::new(usb.with_sco(true).with_sco_counts(true)) as Box<dyn HciBackend>
+    });
+    let radio = crate::shared::SharedRadio::new("8087:0033", &[], None).with_link(H::METHOD);
+    let mut radio = radio.with_voice(true).with_opener(opener);
+    let received = Arc::new(Received::default());
+    radio.open(Upstream::for_test(received.clone())).expect("open");
+    assert!(radio.carries_sco() && !radio.is_h2());
+
+    // The buffers of the adapter are 64 bytes; the count is that of the queue
+    assert!(radio.send(HCI_COMMAND_DATA_PACKET, &[0x05, 0x10, 0x00]));
+    wait_logged(&state, "command [05, 10, 00]");
+    state.push_in(0x81, &[0x0E, 11, 1, 0x05, 0x10, 0, 0xFD, 3, 64, 8, 0, 1, 0]);
+    assert!(received.wait_for((HCI_EVENT_PACKET, vec![0x0E, 11, 1, 0x05, 0x10, 0, 0xFD, 3, 64, 6, 0, 8, 0])));
+    // The flow control is the way's own
+    assert!(radio.send(HCI_COMMAND_DATA_PACKET, &[0x2F, 0x0C, 1, 1]));
+    assert!(received.wait_for((HCI_EVENT_PACKET, vec![0x0E, 4, 1, 0x2F, 0x0C, 0])));
+
+    let before = state.log().len();
+    let mut setup = vec![0x28, 0x04, 17, 7, 0];
+    setup.extend([0x40, 0x1F, 0, 0, 0x40, 0x1F, 0, 0, 12, 0, 0x60, 0, 2, 0x88, 3]);
+    assert!(radio.send(HCI_COMMAND_DATA_PACKET, &setup));
+    state.push_in(0x81, &[0x0F, 4, 0, 1, 0x28, 0x04]);
+    let up = vec![0x2C, 17, 0, 1, 0, 1, 2, 3, 4, 5, 6, 2, 12, 2, 60, 0, 60, 0, 2];
+    state.push_in(0x81, &up);
+    assert!(received.wait_for((HCI_EVENT_PACKET, up)));
+    let pipes = strings(&["alt 1=2", "isoch_in 0x83 8x3x17", "isoch_out 0x03 20x258"]);
+    let log = state.log()[before..].to_vec();
+    assert!(log.windows(3).any(|w| w == pipes), "{log:?}");
+    assert!(radio.sco_ready());
+
+    state.push_isoch(0x83, in_packets(&sco_packet(7)));
+    assert!(received.wait_for((HCI_SCO_DATA_PACKET, sco_packet(7))));
+    // Two packets of 24 bytes are one on USB, and both are told with it
+    let half = [vec![1, 0, 24], vec![9; 24]].concat();
+    assert!(radio.send(HCI_SCO_DATA_PACKET, &half) && radio.send(HCI_SCO_DATA_PACKET, &half));
+    // (The fake driver ends no isochronous writes)
+    if H::METHOD == LinkMethod::WinUsb {
+        let sent = Instant::now();
+        while state.isoch_writes() == 0 {
+            assert!(sent.elapsed() < Duration::from_secs(5), "no voice went out");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        state.finish_isoch_write();
+        assert!(received.wait_for((HCI_EVENT_PACKET, vec![0x13, 5, 1, 1, 0, 2, 0])));
+    }
+
+    // The link ends while data comes in: neither waits for the other
+    (0..20).for_each(|_| state.push_isoch(0x83, in_packets(&sco_packet(8))));
+    let down = vec![0x05, 4, 0, 1, 0, 0x13];
+    state.push_in(0x81, &down);
+    assert!(received.wait_for((HCI_EVENT_PACKET, down)));
+    wait_logged(&state, "alt 1=0");
+    radio.close();
+    let no_token = |p: &(u8, Vec<u8>)| p.0 != HCI_EVENT_PACKET || p.1[0] != 0x6F;
+    assert!(received.packets.lock().unwrap().iter().all(no_token));
+}
+
 /// After its firmware loader an adapter may leave USB for a moment: the
 /// shared radio looks for it again, but only for one this process had open
 fn shared_radio_waits_for_an_adapter_that_restarts<H: Harness>() {
@@ -524,6 +590,36 @@ fn newer_driver_of_the_same_protocol_works() {
     port.version.protocol_minor += 5;
     let (result, _) = open_driver(port);
     assert_eq!(result, Ok(()));
+}
+
+/// The driver has at most 4 configurations, and fewer when one could not be
+/// read, but may report as many as the device descriptor says
+#[test]
+fn a_configuration_the_driver_does_not_have_does_not_stop_the_open() {
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    for (reported, readable, listed) in [(1, 1, 1), (0, 1, 1), (2, 1, 1), (6, 4, 4), (3, 3, 3)] {
+        let mut port = FakeDriverPort::new(vec![adapter::<Driver>(0x0A12, 0x0001, false)]);
+        (port.configs_reported, port.configs_readable) = (reported, readable);
+        let link = DriverLink::with_port(port.clone());
+        let device = link.open(&link.list().unwrap()[0]).expect("open");
+        assert_eq!(device.configurations().len(), listed, "{reported} reported, {readable} readable");
+        assert!(device.active_configuration().is_ok());
+        drop(device);
+        // The whole transport too
+        let (result, _) = open_driver(port);
+        assert_eq!(result, Ok(()), "{reported} reported, {readable} readable");
+    }
+}
+
+#[test]
+fn an_adapter_without_its_first_configuration_is_refused() {
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let mut port = FakeDriverPort::new(vec![adapter::<Driver>(0x0A12, 0x0001, false)]);
+    port.configs_readable = 0;
+    let (result, state) = open_driver(port);
+    let e = result.unwrap_err();
+    assert!(e.contains("cannot read the configuration descriptor"), "{e}");
+    assert_eq!(state.log(), strings(&["open 0A12:0001"]));
 }
 
 #[test]

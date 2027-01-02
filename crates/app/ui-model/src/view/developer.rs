@@ -28,6 +28,24 @@ pub fn a2dp_sink(s: &Settings) -> bool {
     feature(s, |f| f.a2dp_sink)
 }
 
+/// KikuLink's own virtual audio cable is offered as a source, as the core
+/// has it
+pub fn own_cable(s: &Settings) -> bool {
+    feature(s, |f| f.own_cable)
+}
+
+/// The headphones' buttons act as media keys where that is a feature of
+/// developer mode (macOS), as the core has it
+pub fn media_keys(s: &Settings) -> bool {
+    feature(s, |f| f.media_keys)
+}
+
+/// Developer > Tools > LE Audio sink: the PC as a Bluetooth LE Audio
+/// speaker (BAP unicast sink, LC3 over CIS)
+pub fn le_audio_sink(s: &Settings) -> bool {
+    feature(s, |f| f.le_audio_sink)
+}
+
 /// A switch of Developer > Features bound to a setting
 #[derive(Clone, Copy)]
 pub struct FeatureSwitch {
@@ -94,6 +112,20 @@ pub fn feature_groups() -> Vec<FeatureGroup> {
                     Some("ui.dev.crossfeed_hint"),
                     |s| s.dev_features.crossfeed,
                     |s, v| s.dev_features.crossfeed = v,
+                ),
+                switch(
+                    "dev-feature-own-cable",
+                    "ui.dev.feature_own_cable",
+                    Some("ui.dev.feature_own_cable_hint"),
+                    |s| s.dev_features.own_cable,
+                    |s, v| s.dev_features.own_cable = v,
+                ),
+                switch(
+                    "dev-feature-media-keys",
+                    "settings.media_keys",
+                    Some("ui.dev.feature_media_keys_hint"),
+                    |s| s.dev_features.media_keys,
+                    |s, v| s.dev_features.media_keys = v,
                 ),
             ],
         },
@@ -192,6 +224,13 @@ pub fn tool_switches() -> Vec<FeatureSwitch> {
             |s, v| s.dev_features.a2dp_sink = v,
         ),
         switch(
+            "dev-feature-le-sink",
+            "ui.dev.le_sink",
+            Some("ui.dev.feature_le_sink_hint"),
+            |s| s.dev_features.le_audio_sink,
+            |s, v| s.dev_features.le_audio_sink = v,
+        ),
+        switch(
             "dev-feature-multi",
             "ui.dev.multi",
             Some("ui.dev.feature_multi_hint"),
@@ -218,6 +257,13 @@ pub fn tool_switches() -> Vec<FeatureSwitch> {
             Some("ui.dev.feature_rate_test_hint"),
             |s| s.dev_features.rate_test,
             |s, v| s.dev_features.rate_test = v,
+        ),
+        switch(
+            "dev-feature-codec-test",
+            "ui.dev.codec_test",
+            Some("ui.dev.feature_codec_test_hint"),
+            |s| s.dev_features.codec_test,
+            |s, v| s.dev_features.codec_test = v,
         ),
     ]
     .into_iter()
@@ -295,16 +341,31 @@ pub fn pairing_keys_switch() -> FeatureSwitch {
     ))
 }
 
-/// Keyboards and mice, while they are on: a Magic Keyboard shows in
-/// Windows as a USB keyboard
-pub fn virtual_keyboard_switch() -> FeatureSwitch {
-    setting(switch(
+/// Input devices, while they are on: which of them show in Windows as USB
+/// devices
+pub fn input_device_switches() -> [FeatureSwitch; 3] {
+    let xbox360 = setting(switch(
+        "hid-xbox360",
+        "ui.dev.hid_xbox360",
+        Some("ui.dev.hid_xbox360_hint"),
+        |s| s.dev_features.hid_xbox360,
+        |s, v| s.dev_features.hid_xbox360 = v,
+    ));
+    let as_usb = setting(switch(
+        "hid-as-usb",
+        "ui.dev.hid_as_usb",
+        Some("ui.dev.hid_as_usb_hint"),
+        |s| s.dev_features.hid_as_usb,
+        |s, v| s.dev_features.hid_as_usb = v,
+    ));
+    let keyboard = setting(switch(
         "hid-virtual-keyboard",
         "ui.dev.hid_virtual_keyboard",
         Some("ui.dev.hid_virtual_keyboard_hint"),
         |s| s.dev_features.virtual_keyboard,
         |s, v| s.dev_features.virtual_keyboard = v,
-    ))
+    ));
+    [xbox360, as_usb, keyboard]
 }
 
 /// Every switch of Developer, wherever it is
@@ -312,7 +373,8 @@ pub fn every_switch() -> Vec<FeatureSwitch> {
     let mut all: Vec<FeatureSwitch> = feature_groups().into_iter().flat_map(|g| g.items).map(setting).collect();
     all.extend(tool_switches());
     all.extend(adapter_switches());
-    all.extend([developer_codecs_switch(), services_switch(), pairing_keys_switch(), virtual_keyboard_switch()]);
+    all.extend([developer_codecs_switch(), services_switch(), pairing_keys_switch()]);
+    all.extend(input_device_switches());
     all
 }
 
@@ -371,6 +433,8 @@ pub enum Tool {
     Measure,
     /// The A2DP sink: the PC as a Bluetooth speaker
     Sink,
+    /// The LE Audio sink: the PC as a Bluetooth LE Audio speaker
+    LeSink,
     /// More headphones: further headphones play the stream's audio too
     MoreHeadphones,
     /// PC audio link: another PC's audio over the local network
@@ -379,6 +443,8 @@ pub enum Tool {
     Gaia,
     /// The stream steps through bit rates, the drops of each counted
     RateTest,
+    /// Codec tester: which codecs and settings really work per headphone
+    CodecTest,
 }
 
 /// The tools the Tools screen offers, in their order: those turned on in
@@ -395,10 +461,12 @@ pub fn tools(s: &Settings) -> Vec<Tool> {
         (Tool::Chip, f.chip_tools),
         (Tool::Measure, f.measure),
         (Tool::Sink, f.a2dp_sink),
+        (Tool::LeSink, f.le_audio_sink),
         (Tool::MoreHeadphones, f.multi_output),
         (Tool::PcLink, f.pc_link),
         (Tool::Gaia, f.gaia),
         (Tool::RateTest, f.rate_test),
+        (Tool::CodecTest, f.codec_test),
     ]
     .into_iter()
     .filter_map(|(t, on)| on.then_some(t))
@@ -539,6 +607,11 @@ pub fn granted_priority_key(s: &Settings) -> Option<&'static str> {
     if s.dev_debug.process_priority == ProcessPriority::Normal {
         return None;
     }
+    current_priority_key(s)
+}
+
+/// Priority Windows actually granted, including automatic playback boosts.
+pub fn current_priority_key(s: &Settings) -> Option<&'static str> {
     match s.core_priority.as_str() {
         "Realtime" => Some("ui.dev.core_priority.realtime"),
         "High" => Some("ui.dev.core_priority.high"),
@@ -797,25 +870,28 @@ mod tests {
                 Tool::Chip,
                 Tool::Measure,
                 Tool::Sink,
+                Tool::LeSink,
                 Tool::MoreHeadphones,
                 Tool::PcLink,
                 Tool::Gaia,
-                Tool::RateTest
+                Tool::RateTest,
+                Tool::CodecTest
             ]
         );
         s.dev_features.developer_codecs = false;
         s.dev_features.auracast = false;
         s.dev_features.measure = false;
         s.dev_features.a2dp_sink = false;
+        s.dev_features.le_audio_sink = false;
         s.dev_features.multi_output = false;
         s.dev_features.pc_link = false;
         s.dev_features.gaia = false;
         s.dev_features.rate_test = false;
         assert!(!developer_codecs(&s));
-        assert_eq!(tools(&s), [Tool::Hid, Tool::Tws, Tool::Receiver, Tool::Chip]);
+        assert_eq!(tools(&s), [Tool::Hid, Tool::Tws, Tool::Receiver, Tool::Chip, Tool::CodecTest]);
         // The PC audio link's tab comes with its switch alone
         s.dev_features.pc_link = true;
-        assert_eq!(tools(&s), [Tool::Hid, Tool::Tws, Tool::Receiver, Tool::Chip, Tool::PcLink]);
+        assert_eq!(tools(&s), [Tool::Hid, Tool::Tws, Tool::Receiver, Tool::Chip, Tool::PcLink, Tool::CodecTest]);
         s.dev_features.pc_link = false;
         s.dev_features = DevFeatures::ALL_ON;
         s.developer_mode = false;

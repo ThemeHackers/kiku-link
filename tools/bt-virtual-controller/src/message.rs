@@ -1,8 +1,7 @@
 //! What controllers send each other over the virtual link.
 //!
 //! Not the packets of a radio: a message stands for the exchange that a
-//! host can tell apart by its events. SCO gets a variant of its own in
-//! [`Message`].
+//! host can tell apart by its events.
 
 use crate::{BdAddr, LeAddr, LeParameters};
 
@@ -22,6 +21,13 @@ pub enum Message {
     },
     /// To every controller, once in an advertising interval
     Advertisement(Advertisement),
+    /// To every controller, once in a periodic advertising interval
+    PeriodicAdvertisement(PeriodicAdvertisement),
+    /// To every controller: a broadcast isochronous group is over
+    BigEnded {
+        big: u8,
+        reason: u8,
+    },
     Advertising(Advertising),
     Ll(Ll),
     /// ACL data of an LE connection
@@ -32,6 +38,8 @@ pub enum Message {
     /// An SDU of an isochronous stream. It is sent once: a controller that
     /// hangs misses it.
     Iso(IsoFrame),
+    /// A packet of voice, as the host cut it. Sent once, too.
+    Sco(Vec<u8>),
 }
 
 impl Message {
@@ -44,7 +52,15 @@ impl Message {
 /// What both ends know an isochronous stream by; handles are each end's own
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StreamName {
-    Cis { group: u8, stream: u8 },
+    Cis {
+        group: u8,
+        stream: u8,
+    },
+    /// The broadcaster's handle of the group, and the number of the stream
+    Bis {
+        big: u8,
+        index: u8,
+    },
 }
 
 /// A whole SDU: how a host cut it does not show at the other end
@@ -96,6 +112,57 @@ impl CisParameters {
     }
 }
 
+/// One event of periodic advertising
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PeriodicAdvertisement {
+    /// The advertising set it belongs to
+    pub set: u8,
+    pub advertiser: LeAddr,
+    pub sid: u8,
+    /// In units of 1.25 ms
+    pub interval: u16,
+    pub phy: u8,
+    pub data: Vec<u8>,
+    /// The broadcast isochronous group it tells of
+    pub group: Option<BigParameters>,
+    pub rssi: i8,
+}
+
+/// What the broadcaster decided for a broadcast isochronous group
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BigParameters {
+    pub big: u8,
+    /// Its streams have the numbers 1 to this one
+    pub count: u8,
+    /// The ISO interval, in units of 1.25 ms
+    pub interval: u16,
+    pub sub_events: u8,
+    /// PDUs of a stream in an ISO interval
+    pub burst: u8,
+    /// How often each is sent
+    pub repetitions: u8,
+    pub max_pdu: u16,
+    /// In µs
+    pub sdu_interval: u32,
+    pub max_sdu: u16,
+    /// 1 or 2
+    pub phy: u8,
+    pub framing: u8,
+    /// µs from the first packet of an event to its reference point
+    pub sync_delay: u32,
+    /// The Broadcast_Code of an encrypted group. The real one does not tell
+    /// it: it shows when a packet cannot be decrypted. Here the codes are
+    /// compared.
+    pub code: Option<[u8; 16]>,
+}
+
+impl BigParameters {
+    /// In µs, without pre-transmissions (Core Vol 6 Part G, 3.2.2)
+    pub fn transport_latency(&self) -> u32 {
+        (self.sync_delay + u32::from(self.interval) * 1250).saturating_sub(self.sdu_interval)
+    }
+}
+
 /// What an advertising set sends, or its answer to a scan request
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Advertisement {
@@ -112,6 +179,8 @@ pub struct Advertisement {
     pub sid: u8,
     /// If the set tells
     pub tx_power: Option<i8>,
+    /// Of the periodic advertising of the set, in units of 1.25 ms
+    pub periodic_interval: Option<u16>,
     pub rssi: i8,
 }
 
@@ -323,6 +392,48 @@ pub enum Lmp {
         key_size: u8,
         aes: bool,
     },
+    /// The sender wants a synchronous connection: eSCO, or SCO
+    SyncRequest {
+        esco: bool,
+        air_mode: u8,
+        class_of_device: u32,
+        terms: SyncTerms,
+    },
+    SyncAccepted(SyncParameters),
+    SyncRejected {
+        reason: u8,
+    },
+    /// Other parameters for the eSCO connection
+    SyncChange(SyncParameters),
+    SyncChangeTaken(SyncParameters),
+    SyncRemove {
+        reason: u8,
+    },
+    SyncRemoveTaken,
+}
+
+/// What a host asks of a synchronous connection; None: it does not care
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SyncTerms {
+    /// From and to the central's host, or the acceptor's: in bytes a second
+    pub bandwidth: [Option<u32>; 2],
+    /// The interval and its window, in slots
+    pub latency: Option<u16>,
+    /// Retransmissions of a packet
+    pub effort: Option<u8>,
+    /// The packet types that may be used, a bit each
+    pub types: u16,
+}
+
+/// What the controllers agreed on
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct SyncParameters {
+    /// From one packet to the next, in slots
+    pub interval: u16,
+    /// Slots for retransmissions
+    pub window: u16,
+    /// Bytes in a packet, each way
+    pub length: u16,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

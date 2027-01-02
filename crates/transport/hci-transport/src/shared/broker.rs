@@ -11,6 +11,7 @@
 //! and data packet is routed to this host or to Windows by its handle, or by
 //! its address while there is no handle. Commands to the controller go one
 //! at a time, whoever sent them. Its data buffers are split ([`credits`]).
+//! One host at a time has voice links ([`voice`]).
 //!
 //! Packets are H4: the packet type first.
 
@@ -18,12 +19,14 @@ use std::collections::{HashSet, VecDeque};
 use std::time::{Duration, Instant};
 
 use super::{HostDevices, SharedPeerLink};
-use classic::{Classic, Owner};
+use classic::{ADDRESS_COMMANDS, Classic, Owner, address_answer};
 use credits::Credits;
 use identities::{Identities, LeAddress};
 use le::{Attempt, Create};
 use nearby::Nearby;
 use on_air::OnAir;
+use voice::Voice;
+pub(crate) use voice::Way;
 
 mod classic;
 mod credits;
@@ -32,16 +35,26 @@ mod incoming;
 mod le;
 mod nearby;
 mod on_air;
+mod voice;
 
 /// Windows' links at a time, LE and classic: each takes airtime from audio
 pub(crate) const MAX_LINKS: usize = 3;
 /// The RSSI of each Windows link is read this often
 const RSSI_EVERY: Duration = Duration::from_secs(2);
+/// "Unspecified Error": the adapter never carried out Windows' command
+const UNSPECIFIED: u8 = 0x1F;
+/// The adapter answers a command within milliseconds. One it leaves
+/// unanswered must not hold up what waits behind it for longer than this
+const ANSWER_MAX: Duration = Duration::from_secs(3);
+/// This host gave up its command and sends the next one: KikuLink's own
+/// stack does so after 1.5 s, for a command nothing depends on
+const HOST_GAVE_UP: Duration = Duration::from_millis(1400);
 /// Commands waiting for the controller at most
 const QUEUE_MAX: usize = 128;
 
 const CMD: u8 = 1;
 const ACL: u8 = 2;
+const SCO: u8 = 3;
 const EVENT: u8 = 4;
 
 const OP_DISCONNECT: u16 = 0x0406;
@@ -65,10 +78,10 @@ const OP_LE_EXT_CREATE: u16 = 0x2043;
 
 /// Commands whose first argument is a connection handle: this host's are
 /// refused on Windows' links, Windows' are let through only on them
-pub(crate) const LINK_COMMANDS: [u16; 30] = [
+pub(crate) const LINK_COMMANDS: [u16; 32] = [
     0x0406, 0x040F, 0x0411, 0x0413, 0x041B, 0x041C, 0x041D, 0x041F, 0x0803, 0x0804, 0x0807, 0x0809, 0x080C, 0x080D,
-    0x0C2D, 0x0C36, 0x0C37, 0x1403, 0x1405, 0x1408, 0x2013, 0x2016, 0x2019, 0x201A, 0x201B, 0x2020, 0x2021, 0x2022,
-    0x2030, 0x2032,
+    0x0C27, 0x0C28, 0x0C2D, 0x0C36, 0x0C37, 0x1403, 0x1405, 0x1408, 0x2013, 0x2016, 0x2019, 0x201A, 0x201B, 0x2020,
+    0x2021, 0x2022, 0x2030, 0x2032,
 ];
 /// Of those, the ones answered with Command Status
 const ASYNC_COMMANDS: [u16; 15] = [
@@ -76,9 +89,24 @@ const ASYNC_COMMANDS: [u16; 15] = [
     0x2032,
 ];
 
+/// The other commands that go to the adapter for Windows and are answered
+/// with Command Status: Inquiry, Create Connection, Accept and Reject
+/// Connection Request, Remote Name Request, Setup, Accept and Reject
+/// Synchronous Connection, Switch Role
+const ANSWERED_BY_STATUS: [u16; 9] = [0x0401, 0x0405, 0x0409, 0x040A, 0x0419, 0x0428, 0x0429, 0x042A, 0x080B];
+
 /// The LE events of Windows' links this host's stack may leave off: Read
 /// Remote Features Complete, Data Length Change, PHY Update Complete
 const WINDOWS_LE_EVENTS: u64 = 1 << 3 | 1 << 6 | 1 << 11;
+
+/// What a command is about: its first arguments, a handle or an address
+fn about(packet: &[u8]) -> [u8; 6] {
+    let mut about = [0; 6];
+    for (a, p) in about.iter_mut().zip(packet.iter().skip(4)) {
+        *a = *p;
+    }
+    about
+}
 
 fn is_create(op: u16) -> bool {
     op == OP_LE_CREATE || op == OP_LE_EXT_CREATE
@@ -117,6 +145,32 @@ pub(crate) fn complete_with(op: u16, ret: &[u8]) -> Vec<u8> {
     let mut p = vec![EVENT, 0x0E, (3 + ret.len()) as u8, 1, lo, hi];
     p.extend_from_slice(ret);
     p
+}
+
+/// The answer to a command that failed with `status`, in the format of its
+/// success: with the handle or address it is about (the command's first
+/// arguments, `about`), the rest zero. Windows drops a shorter answer and
+/// logs "expected an HCI event with a certain size" (BTHUSB event 5, #983)
+fn failure(op: u16, status: u8, about: &[u8]) -> Vec<u8> {
+    if ADDRESS_COMMANDS.contains(&op) {
+        return address_answer(op, status, about.try_into().unwrap_or_default());
+    }
+    if is_create(op) || ANSWERED_BY_STATUS.contains(&op) || ASYNC_COMMANDS.contains(&op) {
+        return status_event(op, status);
+    }
+    if !LINK_COMMANDS.contains(&op) {
+        return complete(op, status);
+    }
+    // What follows the handle
+    let more = match op {
+        // Role, transmit power, link quality, RSSI, encryption key size
+        0x0809 | 0x0C2D | 0x1403 | 0x1405 | 0x1408 => 1,
+        // Link policy, both timeouts, the PHYs
+        0x080C | 0x0C27 | 0x0C36 | 0x2030 => 2,
+        _ => 0,
+    };
+    let [lo, hi] = u16_at(about, 0).to_le_bytes();
+    complete_with(op, &[status, lo, hi, 0, 0][..3 + more])
 }
 
 pub(crate) fn status_event(op: u16, status: u8) -> Vec<u8> {
@@ -261,6 +315,9 @@ impl Peer {
 enum Origin {
     Primary,
     Guest,
+    /// Windows, which has left or reset its controller since: it hears no
+    /// answer
+    Gone,
     /// The broker's own (scan pause, RSSI, cancel); answers are dropped
     Internal,
     /// An LE connection of Windows' that waited for its device: Windows had
@@ -275,9 +332,20 @@ pub(crate) type Clock = Box<dyn Fn() -> Instant + Send>;
 
 pub(crate) struct Broker {
     pub peers: Vec<Peer>,
+    /// LE links being ended because Windows left or reset its controller,
+    /// and their peers: nobody hears of them any more
+    leaving: Vec<(u16, usize)>,
     clock: Clock,
     cmdq: VecDeque<(Origin, Vec<u8>)>,
     inflight: Option<(Origin, u16)>,
+    /// The handle or address it is about ([`failure`])
+    inflight_about: [u8; 6],
+    /// When the last command went to the controller
+    sent: Instant,
+    /// Windows' LE connection command was given up
+    unanswered_create: bool,
+    /// Commands given up, whose answers may still come
+    given_up: Vec<(Origin, u16)>,
     /// Commands the controller takes now
     slots: u8,
     /// Windows' LE connection, and the adapter's attempt at it ([`le`])
@@ -297,6 +365,7 @@ pub(crate) struct Broker {
     classic: Classic,
     credits: Credits,
     on_air: OnAir,
+    voice: Voice,
 }
 
 impl Broker {
@@ -311,9 +380,14 @@ impl Broker {
         }
         Broker {
             peers: list,
+            leaving: Vec::new(),
+            sent: clock(),
+            given_up: Vec::new(),
+            unanswered_create: false,
             clock,
             cmdq: VecDeque::new(),
             inflight: None,
+            inflight_about: [0; 6],
             slots: 1,
             create: None,
             attempt: None,
@@ -330,6 +404,7 @@ impl Broker {
             classic: Classic::default(),
             credits: Credits::default(),
             on_air: OnAir::default(),
+            voice: Voice::default(),
         }
     }
 
@@ -354,7 +429,16 @@ impl Broker {
     }
 
     fn links(&self) -> usize {
-        self.peers.iter().filter(|p| p.handle.is_some()).count() + self.classic.links()
+        self.peers.iter().filter(|p| p.handle.is_some()).count() + self.leaving.len() + self.classic.links()
+    }
+
+    fn is_leaving(&self, handle: u16) -> bool {
+        self.leaving.iter().any(|&(h, _)| h == handle & 0x0FFF)
+    }
+
+    /// The link to this peer is being ended
+    fn peer_leaves(&self, peer: usize) -> bool {
+        self.leaving.iter().any(|&(_, p)| p == peer)
     }
 
     /// Of [`MAX_LINKS`]: Windows' links, and the classic ones being made
@@ -362,7 +446,7 @@ impl Broker {
         self.links() + self.classic.pages() + self.classic.incoming.of_windows()
     }
 
-    /// The link is Windows'
+    /// The data link is Windows'
     fn of_windows(&self, handle: u16) -> bool {
         self.link(handle).is_some() || self.classic.owner(handle) == Some(Owner::Windows)
     }
@@ -370,7 +454,8 @@ impl Broker {
     /// The link is not this host's: Windows', or being ended after Windows
     /// left
     fn not_ours(&self, handle: u16) -> bool {
-        self.link(handle).is_some() || matches!(self.classic.owner(handle), Some(Owner::Windows | Owner::Nobody))
+        let owner = self.classic.owner(handle).or_else(|| self.voice.owner(handle));
+        self.link(handle).is_some() || self.is_leaving(handle) || matches!(owner, Some(Owner::Windows | Owner::Nobody))
     }
 
     pub(crate) fn any_link(&self) -> bool {
@@ -392,8 +477,121 @@ impl Broker {
         }
         let Some((origin, packet)) = self.cmdq.pop_front() else { return };
         self.inflight = Some((origin, u16_at(&packet, 1)));
+        self.inflight_about = about(&packet);
+        self.sent = (self.clock)();
         self.slots -= 1;
         io.physical(&packet);
+    }
+
+    /// The commands of both hosts wait for one the adapter does not answer:
+    /// they go on without its answer. `next`: this host sends a command now
+    fn give_up_unanswered(&mut self, io: &mut dyn Io, next: bool) {
+        let waited = (self.clock)().saturating_duration_since(self.sent);
+        let Some((origin, op)) = self.inflight else {
+            // It said that it takes no command, and not that it does again
+            if self.slots == 0 && !self.cmdq.is_empty() && waited >= ANSWER_MAX {
+                self.slots = 1;
+                self.pump(io);
+            }
+            return;
+        };
+        let host = origin == Origin::Primary;
+        let over = if host && next {
+            waited >= HOST_GAVE_UP
+        } else {
+            // This host may load firmware until the adapter is ready
+            waited >= ANSWER_MAX && (!host || self.audio_ready)
+        };
+        // A host repeats its reset itself
+        if !over || op == OP_RESET {
+            return;
+        }
+        tracing::warn!(target: "shared_radio", "the adapter left command {op:04x} unanswered");
+        io.decided("command given up: no answer");
+        self.given_up.retain(|g| g.1 != op);
+        self.given_up.push((origin, op));
+        self.slots = self.slots.max(1);
+        if host {
+            // It has a timeout of its own
+            self.inflight = None;
+            self.pump(io);
+        } else {
+            let answer = failure(op, UNSPECIFIED, &self.inflight_about);
+            let attempt = self.attempt.filter(|_| is_create(op));
+            if attempt.is_some() {
+                // It may have started all the same: the cancel tells
+                self.queue(io, Origin::Internal, cmd(OP_LE_CREATE_CANCEL, &[]));
+            }
+            self.answered(io, origin, &answer);
+            if let Some(mut a) = attempt {
+                a.abandoned = true;
+                self.attempt = Some(a);
+                self.unanswered_create = true;
+            }
+        }
+    }
+
+    /// The late answer of a command given up: true when nobody waits for it
+    fn late_answer(&mut self, op: u16) -> bool {
+        let Some(i) = self.given_up.iter().position(|g| g.1 == op) else { return false };
+        self.given_up.remove(i).0 != Origin::Primary
+    }
+
+    /// This host resets the adapter: what waits for it is void, and Windows
+    /// hears so. Returns whether the reset repeats one that has no answer yet
+    fn void_commands(&mut self, io: &mut dyn Io) -> bool {
+        let is_reset = |origin: Origin, op: u16| origin == Origin::Primary && op == OP_RESET;
+        self.unanswered_create = false;
+        let mut repeated = self.inflight.is_some_and(|(origin, op)| is_reset(origin, op));
+        for (h, _) in self.leaving.drain(..) {
+            self.credits.link_down(h);
+        }
+        for (origin, packet) in std::mem::take(&mut self.cmdq) {
+            let op = u16_at(&packet, 1);
+            repeated |= is_reset(origin, op);
+            if origin == Origin::Guest {
+                self.refuse_unsent(io, op, about(&packet));
+            }
+        }
+        if !repeated {
+            self.given_up.clear();
+        }
+        repeated
+    }
+
+    /// Windows' command never goes to the adapter
+    fn refuse_unsent(&mut self, io: &mut dyn Io, op: u16, about: [u8; 6]) {
+        if is_create(op) {
+            // Its Command Status has the opcode Windows sent. No completion
+            // follows a refusal
+            let alias = self.create_alias.take().unwrap_or(op);
+            (self.create, self.attempt) = (None, None);
+            io.guest(&status_event(alias, UNSPECIFIED));
+        } else {
+            io.guest(&failure(op, UNSPECIFIED, &about));
+        }
+    }
+
+    /// This host got no answer to its HCI Reset and sends it again, as a host
+    /// does to an adapter that was not ready for the first one. It goes to
+    /// the adapter at once: in the queue it would wait for the answer that
+    /// does not come. An adapter that was only slow answers each of them.
+    /// This host gets the first answer only: a late one can stop BTstack's
+    /// start-up for good.
+    fn repeat_reset(&mut self, io: &mut dyn Io, packet: &[u8]) {
+        tracing::info!(target: "shared_radio", "no answer to HCI Reset: sent again");
+        io.decided("reset repeated");
+        match self.inflight {
+            // The first one waited behind this command, whose answer is lost
+            Some((Origin::Guest, op)) => self.refuse_unsent(io, op, self.inflight_about),
+            // Its answer, if it still comes, is one too many
+            Some((Origin::Primary, OP_RESET)) => self.given_up.push((Origin::Internal, OP_RESET)),
+            _ => {}
+        }
+        self.inflight = Some((Origin::Primary, OP_RESET));
+        self.sent = (self.clock)();
+        self.slots = 0;
+        io.physical(packet);
     }
 
     /// A packet of this host's. True: it went to the controller as it is
@@ -401,11 +599,14 @@ impl Broker {
     pub(crate) fn primary_packet(&mut self, io: &mut dyn Io, packet: &[u8]) -> bool {
         match packet.first() {
             Some(&CMD) => {
+                self.give_up_unanswered(io, true);
                 let op = u16_at(packet, 1);
                 if LINK_COMMANDS.contains(&op) && self.not_ours(u16_at(packet, 4)) {
-                    io.primary(&if ASYNC_COMMANDS.contains(&op) { status_event(op, 0x02) } else { complete(op, 0x02) });
+                    io.primary(&failure(op, 0x02, &packet[4..]));
                     return false;
                 }
+                let Some(for_voice) = self.voice_primary(io, op, packet) else { return false };
+                let packet = &for_voice[..];
                 if op == OP_LE_SCAN_ENABLE || op == OP_LE_EXT_SCAN_ENABLE {
                     self.scan_enable = Some(packet.to_vec());
                     if self.resume_scan.is_some() {
@@ -414,8 +615,9 @@ impl Broker {
                     }
                 }
                 if op == OP_RESET {
-                    self.audio_ready = false;
                     let had_links = self.any_link();
+                    let repeated = self.void_commands(io);
+                    self.audio_ready = false;
                     for i in 0..self.peers.len() {
                         if let Some(h) = self.peers[i].handle {
                             let [lo, hi] = h.to_le_bytes();
@@ -424,6 +626,7 @@ impl Broker {
                             self.credits.link_down(h);
                         }
                     }
+                    self.voice_reset(io);
                     self.classic_reset(io);
                     self.on_air.reset();
                     if had_links {
@@ -434,6 +637,12 @@ impl Broker {
                         self.connection_failed(io, 0x02);
                     }
                     self.attempt = None;
+                    if repeated {
+                        self.repeat_reset(io, packet);
+                    } else {
+                        self.queue(io, Origin::Primary, packet.to_vec());
+                    }
+                    return false;
                 }
                 if packet.len() < 4 {
                     self.queue(io, Origin::Primary, packet.to_vec());
@@ -466,14 +675,6 @@ impl Broker {
         }
     }
 
-    fn deny(&self, io: &mut dyn Io, op: u16, code: u8) {
-        io.guest(&if is_create(op) || ASYNC_COMMANDS.contains(&op) {
-            status_event(op, code)
-        } else {
-            complete(op, code)
-        });
-    }
-
     /// A packet of Windows'. True: the broker took it; false: the virtual
     /// controller answers it
     pub(crate) fn guest_packet(&mut self, io: &mut dyn Io, packet: &[u8]) -> bool {
@@ -490,6 +691,9 @@ impl Broker {
                 self.send_guest_data(io);
             }
             return true;
+        }
+        if packet.first() == Some(&SCO) {
+            return self.windows_voice_data(io, packet);
         }
         if packet.first() != Some(&CMD) || packet.len() < 4 {
             return false;
@@ -547,10 +751,13 @@ impl Broker {
             io.guest(&complete_with(op, &answer));
             return true;
         }
+        if self.voice_command(io, op, packet) {
+            return true;
+        }
         if LINK_COMMANDS.contains(&op) {
             tracing::debug!(target: "shared_radio", "Windows link command {op:04x}");
             if p.len() < 2 || !self.of_windows(u16_at(p, 0)) {
-                self.deny(io, op, 0x02);
+                io.guest(&failure(op, 0x02, p));
             } else {
                 self.queue(io, Origin::Guest, packet.to_vec());
             }
@@ -578,15 +785,31 @@ impl Broker {
     /// Windows let the virtual controller go (or reset it): its connection
     /// attempt and links end
     pub(crate) fn guest_closed(&mut self, io: &mut dyn Io) {
+        let origins = self.inflight.iter_mut().map(|i| &mut i.0);
+        for origin in origins.chain(self.cmdq.iter_mut().map(|c| &mut c.0)) {
+            if matches!(origin, Origin::Guest | Origin::Waited) {
+                *origin = Origin::Gone;
+            }
+        }
+        self.create_alias = None;
         self.le_guest_closed(io);
-        let handles: Vec<u16> = self.peers.iter().filter_map(|p| p.handle).collect();
-        for h in handles {
-            let [lo, hi] = h.to_le_bytes();
-            self.queue(io, Origin::Internal, cmd(OP_DISCONNECT, &[lo, hi, 0x13]));
+        for i in 0..self.peers.len() {
+            if let Some(h) = self.peers[i].handle {
+                self.peers[i].link_down();
+                self.end_le_link(io, h, i);
+            }
         }
         self.on_air.windows_gone();
+        self.voice_guest_closed();
         self.classic_guest_closed(io);
         self.classic_step(io);
+    }
+
+    /// Windows' LE link ends without Windows
+    fn end_le_link(&mut self, io: &mut dyn Io, handle: u16, peer: usize) {
+        self.leaving.push((handle, peer));
+        let [lo, hi] = handle.to_le_bytes();
+        self.queue(io, Origin::Internal, cmd(OP_DISCONNECT, &[lo, hi, 0x13]));
     }
 
     // ---- what Diagnostics shows ----------------------------------------
@@ -594,6 +817,7 @@ impl Broker {
     /// Now and then (once a second): read the links' RSSI
     pub(crate) fn tick(&mut self, io: &mut dyn Io) {
         let now = (self.clock)();
+        self.give_up_unanswered(io, false);
         self.classic_step(io);
         self.le_step(io, now);
         for i in 0..self.peers.len() {
@@ -661,6 +885,9 @@ impl Broker {
 
     fn route(&mut self, io: &mut dyn Io, packet: &[u8]) {
         if packet.first() == Some(&ACL) {
+            if self.is_leaving(u16_at(packet, 1)) {
+                return;
+            }
             match self.link(u16_at(packet, 1)) {
                 Some(i) => {
                     let p = &mut self.peers[i];
@@ -676,23 +903,36 @@ impl Broker {
             }
             return;
         }
+        if packet.first() == Some(&SCO) && self.voice_data(io, packet) {
+            return;
+        }
         if packet.first() != Some(&EVENT) || packet.len() < 3 {
             io.primary(packet);
             return;
         }
         let ev = packet[1];
-        if (ev == 0x0E || ev == 0x0F) && packet.len() >= 7 && self.command_answer(io, packet) {
+        // An answer to no command has no status
+        let no_command = ev == 0x0E && packet.len() == 6 && u16_at(packet, 4) == 0;
+        if (((ev == 0x0E || ev == 0x0F) && packet.len() >= 7) || no_command) && self.command_answer(io, packet) {
             return;
         }
         if ev == 0x13 && packet.len() >= 4 && packet.len() == 4 + packet[3] as usize * 4 {
-            let items: Vec<(u16, u16)> =
-                packet[4..].as_chunks::<4>().0.iter().map(|c| (u16_at(c, 0), u16_at(c, 2))).collect();
-            let (mut guest, primary): (Vec<_>, Vec<_>) = items.into_iter().partition(|(h, _)| self.not_ours(*h));
-            for &(h, n) in &guest {
-                self.credits.completed(h & 0x0FFF, n);
+            let (mut guest, mut primary) = (Vec::new(), Vec::new());
+            for (h, n) in packet[4..].as_chunks::<4>().0.iter().map(|c| (u16_at(c, 0), u16_at(c, 2))) {
+                match self.voice_completed(h, n) {
+                    Some((Owner::Windows, true)) => guest.push((h, n)),
+                    Some((Owner::KikuLink, true)) => primary.push((h, n)),
+                    Some(_) => {}
+                    None if self.not_ours(h) => {
+                        self.credits.completed(h & 0x0FFF, n);
+                        if self.of_windows(h) {
+                            guest.push((h, n));
+                        }
+                    }
+                    None => primary.push((h, n)),
+                }
             }
             self.send_guest_data(io);
-            guest.retain(|(h, _)| self.of_windows(*h));
             if !guest.is_empty() {
                 io.guest(&completed(&guest));
             }
@@ -702,6 +942,16 @@ impl Broker {
             return;
         }
         if ev == 0x3E && packet.len() >= 5 && self.le_meta(io, packet) {
+            return;
+        }
+        if matches!(ev, 0x05 | 0x08 | 0x0C | 0x30 | 0x59) && packet.len() >= 6 && self.is_leaving(u16_at(packet, 4)) {
+            if ev == 0x05 && packet[3] == 0 {
+                let handle = u16_at(packet, 4) & 0x0FFF;
+                self.leaving.retain(|&(h, _)| h != handle);
+                self.credits.link_down(handle);
+                self.send_guest_data(io);
+                io.links_changed(self.any_link());
+            }
             return;
         }
         if matches!(ev, 0x05 | 0x08 | 0x0C | 0x30 | 0x59)
@@ -742,10 +992,23 @@ impl Broker {
         let complete_ev = packet[1] == 0x0E;
         let op = u16_at(packet, if complete_ev { 4 } else { 5 });
         self.slots = packet[if complete_ev { 3 } else { 4 }];
-        let Some((origin, inflight_op)) = self.inflight else { return false };
-        if inflight_op != op {
-            return false;
+        match self.inflight {
+            Some((origin, sent)) if sent == op => self.answered(io, origin, packet),
+            _ => {
+                // Of a command given up, or of none: the adapter says how
+                // many it takes now
+                let late = self.late_answer(op);
+                self.pump(io);
+                return late;
+            }
         }
+        true
+    }
+
+    /// The command in flight, of `origin`, has its answer
+    fn answered(&mut self, io: &mut dyn Io, origin: Origin, packet: &[u8]) {
+        let complete_ev = packet[1] == 0x0E;
+        let op = u16_at(packet, if complete_ev { 4 } else { 5 });
         self.inflight = None;
         let status = packet[if complete_ev { 6 } else { 3 }];
         let mut out = std::borrow::Cow::Borrowed(packet);
@@ -757,6 +1020,13 @@ impl Broker {
         }
         if origin == Origin::Guest {
             tracing::debug!(target: "shared_radio", "controller response {op:04x} status={status:02x}");
+            // An adapter may leave out the rest of an answer without success
+            if complete_ev && status != 0 {
+                let whole = failure(op, status, &self.inflight_about);
+                if whole.len() > packet.len() {
+                    out = whole.into();
+                }
+            }
         }
         if origin == Origin::Internal && op == OP_READ_RSSI && packet.len() >= 10 {
             if let Some(i) = self.link(u16_at(packet, 7))
@@ -768,6 +1038,7 @@ impl Broker {
             tracing::warn!(target: "shared_radio", "controller management command {op:04x} returned {status:02x}");
         }
         self.classic_answer(io, origin, op, status);
+        self.voice_answer(origin, op, status);
         if status != 0 {
             self.classic.incoming.answer_refused(op, origin);
         }
@@ -775,6 +1046,16 @@ impl Broker {
             tracing::info!(target: "shared_radio", "LE connection command refused with 0x{status:02x}");
             self.attempt = None;
             self.create = None;
+            self.restore_scan(io);
+        }
+        // The connection of the Windows that left never started, or was over
+        // when its cancel came
+        if self.attempt.is_some_and(|a| a.abandoned)
+            && status != 0
+            && (origin == Origin::Gone && is_create(op) || self.unanswered_create && op == OP_LE_CREATE_CANCEL)
+        {
+            self.attempt = None;
+            self.unanswered_create = false;
             self.restore_scan(io);
         }
         if origin == Origin::Waited && status != 0 {
@@ -794,6 +1075,8 @@ impl Broker {
             let count = self.credits.adapter(u16_at(packet, 7), u16_at(packet, 10));
             let mut p = out.into_owned();
             p[10..12].copy_from_slice(&count.to_le_bytes());
+            let (_, count) = self.voice_adapter(io, packet[9], u16_at(packet, 12));
+            p[12..14].copy_from_slice(&count.to_le_bytes());
             out = p.into();
         }
         if origin == Origin::Primary
@@ -814,7 +1097,6 @@ impl Broker {
             _ => {}
         }
         self.pump(io);
-        true
     }
 
     /// LE Meta: true when it was Windows' (or the broker's)
@@ -832,6 +1114,9 @@ impl Broker {
         };
         if packet.len() < pos + 2 {
             return false;
+        }
+        if self.is_leaving(u16_at(packet, pos)) {
+            return true;
         }
         let Some(i) = self.link(u16_at(packet, pos)) else { return false };
         if sub == 3 && packet[4] == 0 && packet.len() >= 13 {
@@ -997,6 +1282,10 @@ mod tests {
         cmd(OP_LE_CREATE, &p)
     }
 
+    fn accept_list_with(raw: [u8; 6]) -> Vec<u8> {
+        cmd(OP_LE_ADD_ACCEPT, &[&[0][..], &raw].concat())
+    }
+
     pub(super) fn one_peer() -> Rig {
         let mut r = Rig::new(&[PEER]);
         r.b.peers[0].address_type = Some(0);
@@ -1116,6 +1405,166 @@ mod tests {
         assert_eq!(r.io.primary, vec![complete(0x0C14, 0)]);
     }
 
+    /// An adapter that was not ready yet lost the first reset
+    #[test]
+    fn a_repeated_reset_reaches_the_adapter() {
+        let mut r = one_peer();
+        let reset = cmd(OP_RESET, &[]);
+        for sent in 1..=3 {
+            r.primary(&reset);
+            assert_eq!(r.io.phy, vec![reset.clone(); sent]);
+        }
+        r.controller(&complete(OP_RESET, 0));
+        assert_eq!(r.io.primary, vec![complete(OP_RESET, 0)]);
+        // None is left over
+        r.primary(&cmd(0x1001, &[]));
+        assert_eq!(r.io.phy[3..], [cmd(0x1001, &[])]);
+        // One that was only slow answers each: the host does not hear it twice
+        for _ in 0..2 {
+            r.controller(&complete(OP_RESET, 0));
+        }
+        assert_eq!(r.io.primary.len(), 1);
+        r.controller(&complete(0x1001, 0));
+        assert_eq!(r.io.primary.last(), Some(&complete(0x1001, 0)));
+        // The next reset has an answer of its own
+        r.primary(&reset);
+        r.controller(&complete(OP_RESET, 0));
+        assert_eq!(r.io.primary.len(), 3);
+        assert_eq!(r.io.primary.last(), Some(&complete(OP_RESET, 0)));
+    }
+
+    /// A chip that restarts by a command does not answer it
+    #[test]
+    fn a_repeated_reset_does_not_wait_for_another_command() {
+        let mut r = one_peer();
+        r.primary(&cmd(0xFC00, &[1]));
+        r.primary(&cmd(OP_RESET, &[]));
+        assert_eq!(r.io.phy.len(), 1);
+        r.primary(&cmd(OP_RESET, &[]));
+        assert_eq!(r.io.phy[1..], [cmd(OP_RESET, &[])]);
+        r.controller(&complete(OP_RESET, 0));
+        r.primary(&cmd(0x1001, &[]));
+        assert_eq!(r.io.phy.len(), 3);
+    }
+
+    #[test]
+    fn a_reset_answers_the_commands_windows_waits_for() {
+        let mut r = one_peer();
+        r.b.peers[0].handle = Some(0x40);
+        let read = |op| cmd(op, &[0x40, 0]);
+        r.guest(&read(OP_READ_RSSI));
+        r.guest(&read(0x2016));
+        r.b.queue(&mut r.io, Origin::Internal, read(OP_READ_RSSI));
+        r.primary(&cmd(OP_RESET, &[]));
+        // The one at the adapter may still be answered
+        assert!(r.told().contains(&status_event(0x2016, UNSPECIFIED)));
+        assert_eq!(r.io.phy, vec![read(OP_READ_RSSI)]);
+        r.primary(&cmd(OP_RESET, &[]));
+        assert!(r.told().contains(&complete_with(OP_READ_RSSI, &[UNSPECIFIED, 0x40, 0, 0])));
+        assert_eq!(r.io.phy[1..], [cmd(OP_RESET, &[])]);
+        r.controller(&complete(OP_RESET, 0));
+        assert_eq!(r.io.phy.len(), 2);
+    }
+
+    /// Windows' connection waits for the pause of the scan as this host
+    /// resets the adapter
+    #[test]
+    fn a_reset_ends_a_connection_that_was_not_sent() {
+        let mut r = one_peer();
+        r.seen(0, 0, -60);
+        r.b.scan_enable = Some(cmd(OP_LE_SCAN_ENABLE, &[1, 0]));
+        r.guest(&accept_list_with(r.raw(0)));
+        r.guest(&accept_list_create());
+        assert_eq!(r.io.phy, vec![cmd(OP_LE_SCAN_ENABLE, &[0, 0])]);
+        r.primary(&cmd(OP_RESET, &[]));
+        assert_eq!(r.told().last(), Some(&status_event(OP_LE_CREATE, UNSPECIFIED)));
+        r.controller(&complete(OP_LE_SCAN_ENABLE, 0));
+        r.controller(&complete(OP_RESET, 0));
+        assert_eq!(r.io.phy[1..], [cmd(OP_RESET, &[])]);
+    }
+
+    #[test]
+    fn an_unanswered_command_does_not_stop_the_others() {
+        let mut r = one_peer();
+        r.b.peers[0].handle = Some(0x40);
+        let (read, disconnect) = (cmd(OP_READ_RSSI, &[0x40, 0]), cmd(OP_DISCONNECT, &[0x40, 0, 0x13]));
+        // The broker's own, Windows' and this host's
+        r.b.tick(&mut r.io);
+        r.guest(&read);
+        r.primary(&cmd(0x0C14, &[]));
+        r.guest(&disconnect);
+        r.advance(2000);
+        r.b.tick(&mut r.io);
+        assert_eq!(r.io.phy, vec![read.clone()]);
+        r.advance(1000);
+        r.b.tick(&mut r.io);
+        assert_eq!(r.io.phy, vec![read.clone(); 2]);
+        assert!(r.told().is_empty());
+        r.advance(3000);
+        r.b.tick(&mut r.io);
+        assert_eq!(r.told(), vec![complete_with(OP_READ_RSSI, &[UNSPECIFIED, 0x40, 0, 0])]);
+        assert_eq!(r.io.phy.last(), Some(&cmd(0x0C14, &[])));
+        r.advance(3000);
+        r.b.tick(&mut r.io);
+        assert_eq!(r.io.phy.last(), Some(&disconnect));
+        // This host waits for its answer itself
+        assert!(r.io.primary.is_empty());
+        // Late ones: Windows had its answer, and this host gets its own
+        r.controller(&complete_with(OP_READ_RSSI, &[0, 0x40, 0, 0xC4]));
+        r.controller(&complete(0x0C14, 0));
+        assert!(r.told().is_empty());
+        assert_eq!(r.io.primary, vec![complete(0x0C14, 0)]);
+        r.controller(&status_event(OP_DISCONNECT, 0));
+        assert_eq!(r.told(), vec![status_event(OP_DISCONNECT, 0)]);
+    }
+
+    /// Its own stack does not wait 3 s for a command nothing depends on, and
+    /// the adapter gets no other command while it loads firmware
+    #[test]
+    fn this_host_gives_up_its_own_command() {
+        let mut r = one_peer();
+        r.b.audio_ready = false;
+        r.primary(&cmd(0xFC20, &[]));
+        r.b.queue(&mut r.io, Origin::Internal, cmd(0x0C2F, &[1]));
+        r.advance(60_000);
+        r.b.tick(&mut r.io);
+        assert_eq!(r.io.phy.len(), 1);
+        r.controller(&complete(0xFC20, 0));
+        r.controller(&complete(0x0C2F, 0));
+        r.primary(&cmd(0x1408, &[1, 0, 0]));
+        r.advance(1000);
+        r.primary(&cmd(0x0C14, &[]));
+        assert_eq!(r.io.phy.len(), 3);
+        r.advance(500);
+        r.primary(&cmd(0x1001, &[]));
+        assert_eq!(r.io.phy[3..], [cmd(0x0C14, &[])]);
+        r.controller(&complete(0x0C14, 0));
+        assert_eq!(r.io.phy[4..], [cmd(0x1001, &[])]);
+    }
+
+    /// An adapter that is busy says so, and tells later that it takes
+    /// commands again, with an answer to no command
+    #[test]
+    fn commands_go_on_when_the_adapter_takes_them_again() {
+        let mut r = one_peer();
+        let busy = |op: u16| [&[EVENT, 0x0E, 4, 0], &op.to_le_bytes()[..], &[0]].concat();
+        let ready = [EVENT, 0x0E, 3, 1, 0, 0];
+        for op in [0x0C14, 0x1001, 0x1002] {
+            r.primary(&cmd(op, &[]));
+        }
+        r.controller(&busy(0x0C14));
+        assert_eq!(r.io.phy.len(), 1);
+        r.controller(&ready);
+        assert_eq!(r.io.phy.len(), 2);
+        // Or it does not tell
+        r.controller(&busy(0x1001));
+        r.b.tick(&mut r.io);
+        assert_eq!(r.io.phy.len(), 2);
+        r.advance(3000);
+        r.b.tick(&mut r.io);
+        assert_eq!(r.io.phy.len(), 3);
+    }
+
     #[test]
     fn two_links_route_by_handle() {
         let mut r = two_peers();
@@ -1202,7 +1651,7 @@ mod tests {
         r.seen(0, 0, -60);
         let read = |handle: u8| cmd(0x0C2D, &[handle, 0, 0]);
         assert!(r.guest(&read(0x40)));
-        assert_eq!(r.io.guest.pop(), Some(complete(0x0C2D, 0x02)));
+        assert_eq!(r.io.guest.pop(), Some(complete_with(0x0C2D, &[0x02, 0x40, 0, 0])));
         assert!(r.io.phy.is_empty());
         r.guest(&accept_list_create());
         r.controller(&status_event(OP_LE_CREATE, 0));

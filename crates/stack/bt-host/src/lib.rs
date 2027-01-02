@@ -21,7 +21,7 @@ mod chip_setup;
 // Controller bring-up (crate bt-chips, no stack in it) at its old paths
 pub use bt_chips::{
     atheros, bringup, broadcom, chips, driver_facts, driver_package, firmware_pick, intel, mediatek, probe, qualcomm,
-    realtek_btnic, script,
+    realtek_btnic, script, tool,
 };
 use bt_chips::{driver_files, mtk_debug_steps};
 // The HCI capture (crate bt-hci) at its old path
@@ -55,10 +55,8 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use chip_setup::Controller;
-
 pub use bt_api::a2dp::{self, A2dpSetup, CapsObserver, EndpointDef, RawSep, RemoteSeps, SepHint, SetConfiguration};
-pub use bt_api::a2dp::{ConfigureError, ConnectFailure, ReconnectError, Reconnected};
+pub use bt_api::a2dp::{BusyStart, ConfigureError, ConnectFailure, ReconnectError, Reconnected};
 pub use bt_api::adapter::{Canceller, FirmwareFailure, InitFailure};
 pub use bt_api::avrcp::VolumeWatch;
 pub use bt_api::discovery::DiscoveredDevice;
@@ -74,11 +72,13 @@ pub use bt_api::tuning::{
     set_cig_overrides, set_fast_realign, set_game_flush_timeout, set_game_mic, set_game_mode,
     set_game_presentation_delay, set_le_side_names, set_mic_game_any_chip, set_realign_off, set_send_lead,
 };
-use bt_hci::{TransportKind, TransportSource, UsbNeeds};
+use bt_hci::{Controller, TransportKind, TransportSource, UsbNeeds};
+use bt_store::saver::{SAVE_LIMIT, Saver};
 use btstack_sys::{AclState, Remote, Stack};
 
 use app::{HostApp, Job, Setup};
 pub use btstack_sys::{CtkdOutcome, ImportedLeBond, LeBondAdded, LeKeys, expect_transport_loss, set_ctkd};
+use tool::Tool;
 
 pub use bt_store::le_sets::{forget as le_forget_stored_sirk, stored_sets as le_stored_sets};
 pub use capture::{HciCapture, Keep as CaptureKeep, MASKED_NOTE};
@@ -154,34 +154,13 @@ const DEVICE_A2DP_TIMEOUT: Duration = Duration::from_secs(2);
 const DEVICE_ENCRYPTION_WAIT: Duration = Duration::from_secs(6);
 /// A job the run loop should take at once
 const JOB_TIMEOUT: Duration = Duration::from_secs(5);
-/// The whole chip probe: every step timing out takes 8 s
-const PROBE_TIMEOUT: Duration = Duration::from_secs(20);
 
-/// Makes a tool's loader on the BtHost thread, from the firmware folder
-/// (BtHost::probe, BtHost::run_script)
-pub(crate) type ToolLoader = Box<dyn FnOnce(&std::path::Path) -> Box<dyn bringup::ChipLoader> + Send>;
-
-/// How long a chip script may take: its waits and every step timing out,
-/// and 5 minutes per upload (thousands of acknowledged commands)
 /// What wakes the BTstack thread after the encode thread queued a media
 /// packet ([`media::queue`])
 pub(crate) fn media_wake(remote: Remote) -> media::WakeFn {
     Arc::new(move || remote.wake())
 }
 
-fn script_timeout(script: &script::Script) -> Duration {
-    let ms: u64 = script
-        .lines
-        .iter()
-        .map(|l| match &l.step {
-            script::Step::Wait(ms) => *ms as u64,
-            script::Step::Expect { timeout, .. } => *timeout as u64,
-            script::Step::Upload { .. } => 300_000,
-            script::Step::Hci { .. } | script::Step::Usb(_) | script::Step::Bootloader(_) => 3_000,
-        })
-        .sum();
-    Duration::from_millis(10_000 + ms)
-}
 /// An RFCOMM channel open: the BTstack thread answers by its deadline
 /// (rfcomm::OPEN_DEADLINE); this only guards against a run loop that hangs
 const RFCOMM_OPEN_TIMEOUT: Duration = Duration::from_secs(22);
@@ -203,6 +182,20 @@ const THREAD_END_STEP: Duration = Duration::from_millis(20);
 const THREAD_END_STEPS: u32 = 500;
 /// connect_retrying: attempts in all
 pub const CONNECT_ATTEMPTS: u32 = 3;
+
+/// A long unanswered page has already used up a full connection wait.
+/// A lost link or a simultaneous incoming page can still recover quickly.
+/// `unanswered`: the time spent on attempts without an answer. Pairing again
+/// and waiting for the device's own link do not count.
+fn retry_transient(failure: ConnectFailure, attempt: u32, unanswered: Duration) -> bool {
+    attempt < CONNECT_ATTEMPTS
+        && match failure {
+            ConnectFailure::NoAnswer => unanswered < CONNECT_TIMEOUT,
+            ConnectFailure::LinkLost | ConnectFailure::Crossed => true,
+            _ => false,
+        }
+}
+
 /// How long the link a device opens itself may take to come up after the
 /// controller refused our page for it
 const CROSSED_LINK_TIMEOUT: Duration = Duration::from_secs(5);
@@ -234,6 +227,14 @@ pub(crate) struct Controls {
     pub media_keys: AtomicBool,
     afh_policy: Mutex<String>,
     pub afh_version: AtomicU32,
+    /// [`BtHost::set_busy_start`]
+    busy_start: Mutex<Option<BusyStart>>,
+    /// The stream on the link needs the radio time page scan takes
+    pub quiet_scan: AtomicBool,
+    /// It has to get off channels that lose packets
+    pub leave_bad_channels: AtomicBool,
+    /// The stream was just set up: its first Start is still to come
+    first_start: AtomicBool,
     /// Upper limit of the media payload, for streams established afterwards
     pub media_payload_limit: AtomicU32,
 }
@@ -241,6 +242,10 @@ pub(crate) struct Controls {
 impl Controls {
     pub fn afh_policy(&self) -> String {
         self.afh_policy.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    fn busy_start(&self) -> Option<BusyStart> {
+        *self.busy_start.lock().unwrap_or_else(|e| e.into_inner())
     }
 }
 
@@ -324,6 +329,30 @@ fn device_opened_stream(s: &shared::State) -> bool {
     s.stream_done == Some(true) && s.stream_config.is_some()
 }
 
+/// Why the wait for AFH before a stream's first Start is over
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum AfhWait {
+    /// The link went down or the user cancelled
+    Ended,
+    /// The device started the stream itself
+    Streaming,
+    /// The link hops over a map as asked for
+    InForce,
+}
+
+/// What ended the wait for AFH on the link `handle`; None: it goes on
+fn afh_wait_over(s: &shared::State, handle: u16) -> Option<AfhWait> {
+    if s.cancel || !s.connected || s.a2dp_con_handle != Some(handle) {
+        Some(AfhWait::Ended)
+    } else if s.streaming {
+        Some(AfhWait::Streaming)
+    } else if s.afh_in_force {
+        Some(AfhWait::InForce)
+    } else {
+        None
+    }
+}
+
 pub struct BtHost {
     shared: Arc<Shared>,
     controls: Arc<Controls>,
@@ -358,6 +387,8 @@ pub struct BtHost {
     le: Arc<le::core::LeShared>,
     /// More headphones (developer mode): the further headphones' slots
     outputs: Arc<outputs::OutputsShared>,
+    /// Writes the pairing files; None: the BTstack thread does
+    saver: Option<Arc<Saver>>,
 }
 
 /// What this stack tells a USB transport; `voice` (HostConfig::voice): USB
@@ -366,7 +397,9 @@ pub struct BtHost {
 fn usb_needs(voice: bool) -> UsbNeeds {
     // Realtek controllers BTstack's driver knows, and a few others that do
     // not identify as Bluetooth class
-    let mut known: Vec<(u16, u16)> = btstack_sys::realtek_usb_ids().into_iter().collect();
+    let mut known = btstack_sys::realtek_usb_ids();
+    // Network adapters have some of these IDs, too: there the class decides
+    known.retain(|&(vid, pid)| !chips::also_network(vid, pid));
     known.extend([(0x0A12, 0x0001), (0x8087, 0x0029), (0x8087, 0x0032)]);
     UsbNeeds { sco: voice, known, mediatek: chips::mediatek_usb_ids().collect() }
 }
@@ -401,6 +434,18 @@ pub fn set_check_failed_hook(hook: CheckFailedHook) {
     let _ = CHECK_FAILED_HOOK.set(hook);
 }
 
+/// On the BTstack thread
+fn check_failed(reason: &str) {
+    // A crash report that names the check: at once, the disk may hang
+    if let Some(hook) = CHECK_FAILED_HOOK.get() {
+        hook(reason);
+    }
+    // On Windows the hook has waited, and no time is left for this one
+    if !bt_store::saver::settle_in_a_crash() {
+        tracing::error!("the pairing files were not saved in time");
+    }
+}
+
 fn exe_dir() -> PathBuf {
     std::env::current_exe().ok().and_then(|p| p.parent().map(|p| p.to_path_buf())).unwrap_or_else(|| ".".into())
 }
@@ -428,63 +473,33 @@ impl BtHost {
         }
     }
 
-    /// The chip probe (crate::probe) on the adapter `transport` opens, in
-    /// place of HCI init: read commands only. The stack is shut down
+    /// A chip tool (crate::tool: the probe, a script) on the adapter
+    /// `transport` opens, in place of HCI init. The stack is shut down
     /// afterwards, releasing the adapter. Err only when no stack could run
     /// at all.
-    pub fn probe(config: HostConfig, transport: Box<dyn TransportSource>) -> Result<probe::ProbeReport, InitFailure> {
-        BtHost::run_tool(config, transport, Box::new(|_| Box::new(probe::Probe::new())), PROBE_TIMEOUT)
-    }
-
-    /// A chip script (crate::script) on the adapter `transport` opens, in
-    /// place of HCI init; its uploads read the firmware folder. Whether the
-    /// script may run (writes, denied opcodes) is the caller's to decide.
-    /// The stack is shut down afterwards.
-    pub fn run_script(
+    pub fn run_tool(
         config: HostConfig,
         transport: Box<dyn TransportSource>,
-        script: script::Script,
-    ) -> Result<probe::ProbeReport, InitFailure> {
-        let timeout = script_timeout(&script);
-        BtHost::run_tool(
-            config,
-            transport,
-            Box::new(move |dir| {
-                let dir = dir.to_path_buf();
-                let reader = Box::new(move |name: &str| std::fs::read(dir.join(name)).ok());
-                Box::new(script::ScriptLoader::new(script, reader))
-            }),
-            timeout,
-        )
-    }
-
-    fn run_tool(
-        config: HostConfig,
-        transport: Box<dyn TransportSource>,
-        tool: ToolLoader,
-        timeout: Duration,
+        tool: Tool,
     ) -> Result<probe::ProbeReport, InitFailure> {
         let (tx, rx) = mpsc::channel();
+        let limit = tool.limit();
         let host = BtHost::launch(config, transport, Arc::new(LinkStats::default()), Some((tx, tool)))?;
-        let report = rx.recv_timeout(timeout).unwrap_or_else(|_| probe::ProbeReport {
-            error: Some("it did not finish in time".into()),
-            ..probe::ProbeReport::default()
-        });
+        let report = rx.recv_timeout(limit).unwrap_or_else(|_| tool::failed(tool::TOO_LATE));
         drop(host);
         Ok(report)
     }
 
     /// BTstack on its thread with the transport: HCI init (or the Intel
-    /// loader first), or with `tool` that loader instead (the probe, a
-    /// script), its report to the sender
+    /// loader first), or with `tool` that instead, its report to the sender
     fn launch(
         mut config: HostConfig,
         transport: Box<dyn TransportSource>,
         stats: Arc<LinkStats>,
-        tool: Option<(mpsc::Sender<probe::ProbeReport>, ToolLoader)>,
+        tool: Option<(mpsc::Sender<probe::ProbeReport>, Tool)>,
     ) -> Result<BtHost, InitFailure> {
         let (probe, tool) = match tool {
-            Some((tx, make)) => (Some(tx), Some(make)),
+            Some((tx, tool)) => (Some(tx), Some(tool)),
             None => (None, None),
         };
         let shared = Arc::new(Shared::default());
@@ -497,10 +512,20 @@ impl BtHost {
             media_keys: AtomicBool::new(true),
             afh_policy: Mutex::new("auto".into()),
             afh_version: AtomicU32::new(0),
+            busy_start: Mutex::new(None),
+            quiet_scan: AtomicBool::new(false),
+            leave_bad_channels: AtomicBool::new(false),
+            first_start: AtomicBool::new(false),
             media_payload_limit: AtomicU32::new(
                 media::clamp_media_payload_limit(config.media_payload_limit as u32) as u32
             ),
         });
+        let saver = Saver::start()
+            .map_err(|e| {
+                tracing::warn!("no thread to save the pairing files ({e}), audio may stop while they are saved")
+            })
+            .ok()
+            .map(Arc::new);
         let (jobs_tx, jobs_rx) = mpsc::channel::<Job>();
         let (events_tx, events_rx) = mpsc::channel::<HostEvent>();
         let (remote_tx, remote_rx) = mpsc::channel::<(Remote, MediaSink)>();
@@ -549,6 +574,7 @@ impl BtHost {
             let outputs_app = outputs_shared.clone();
             let le_events = events_tx.clone();
             let hid_events = events_tx.clone();
+            let saver = saver.clone();
             std::thread::Builder::new()
                 .name("bt-runloop".into())
                 .spawn(move || {
@@ -590,10 +616,8 @@ impl BtHost {
                         a2dp,
                     } = config;
                     let failed_shared = shared.clone();
-                    // A failed BTstack check: a crash report that names it
-                    if let Some(hook) = CHECK_FAILED_HOOK.get() {
-                        btstack_sys::on_check_failed(*hook);
-                    }
+                    btstack_sys::on_check_failed(check_failed);
+                    let app_saver = saver.clone();
                     let result = btstack_sys::run(move |stack, remote| {
                         // LE Audio, keyboards and mice, or the LE keys of
                         // classic devices (SM): the controller's LE support
@@ -610,7 +634,13 @@ impl BtHost {
                             stack.set_address_resolution_hidden(false);
                         }
                         let hid_engine =
-                            hid::HidEngine::new_shared(hid.as_ref(), hid_counters_app, hid_profiler_app, hid_events);
+                            hid::HidEngine::new_shared(hid.as_ref(), hid_counters_app, hid_profiler_app, hid_events, app_saver.clone());
+                        let bridge_jobs = le_jobs.clone();
+                        hid_engine.borrow_mut().start_bridge(move || {
+                            if bridge_jobs.send(Box::new(|app, stack| app.flush_bridge(stack))).is_ok() {
+                                remote.wake();
+                            }
+                        });
                         // HFP audio: HCI init's SCO commands (flow control,
                         // erroneous data reporting) only for a stack with voice
                         if voice {
@@ -643,6 +673,7 @@ impl BtHost {
                                 hid.as_ref().map(|_| hid_engine.clone()),
                             );
                             core.capture = capture.clone();
+                            core.saver = app_saver.clone();
                             core
                         });
                         capture.reset_tracking();
@@ -651,6 +682,37 @@ impl BtHost {
                         stack.set_packet_logger(Some(Box::new(move |t, incoming, p| {
                             closes.track_l2cap_closes(t, incoming, p);
                             closes.track_l2cap_configs(t, incoming, p);
+                            // What the controller actually set for a link (vs
+                            // what was asked): the CE-length hint is not
+                            // reported back, so this shows whether an interval
+                            // or latency change took
+                            if incoming && t == btstack_sys::consts::HCI_EVENT_PACKET {
+                                if let Some(u) = btstack_sys::events::le_connection_update_complete(p) {
+                                    if u.status == 0 {
+                                        tracing::info!(
+                                            "LE connection update complete: handle 0x{:04x}, granted interval {:.2} ms, latency {}, supervision {} ms",
+                                            u.handle,
+                                            f64::from(u.interval) * 1.25,
+                                            u.latency,
+                                            u32::from(u.timeout) * 10,
+                                        );
+                                    } else {
+                                        tracing::warn!(
+                                            "LE connection update rejected: handle 0x{:04x}, status 0x{:02x} (the link keeps its old parameters)",
+                                            u.handle,
+                                            u.status,
+                                        );
+                                    }
+                                }
+                                // A Command Status that rejects the update
+                                // (opcode 0x2013) yields no completion event,
+                                // so the rejection would otherwise be silent
+                                if let Some((status, 0x2013)) = btstack_sys::events::command_status(p)
+                                    && status != 0
+                                {
+                                    tracing::warn!("LE connection update command rejected: status 0x{status:02x}");
+                                }
+                            }
                             logger.log_packet(t, incoming, p)
                         })));
                         let (sink, consumer, media_streaming) = media::queue(stats.clone(), media_wake(remote));
@@ -659,6 +721,7 @@ impl BtHost {
                             controller,
                             shared_radio,
                             link_key_file,
+                            saver: app_saver,
                             firmware_dir: folder,
                             realtek_pid: if controller.is_adapter() { realtek_pid } else { 0 },
                             realtek_files,
@@ -694,11 +757,11 @@ impl BtHost {
                         driver_files::reset_loaded();
                         set_firmware_failure(None);
                         let backend = transport.backend(usb_needs(voice));
-                        if let Some(make) = tool {
+                        if let Some(tool) = tool {
                             // A tool, no HCI init (also over TCP: the
                             // emulator's controller)
                             stack.install_transport(backend);
-                            app.start_tool(stack, make);
+                            app.start_tool(stack, tool);
                         } else if let Some(loader) = loader {
                             // A shared radio's adapter: the loader has it to
                             // itself, through the adapter's link; the shared
@@ -718,6 +781,11 @@ impl BtHost {
                     });
                     if result.is_err() {
                         failed_shared.update(|s| s.init_done = Some(Err(InitFailure::Busy)));
+                    }
+                    // The stores are gone: nothing is handed over any more.
+                    // Here too, as nobody may wait for this thread by now.
+                    if let Some(saver) = saver {
+                        saver.finish();
                     }
                     tracing::info!("BTstack run loop exited");
                 })
@@ -754,6 +822,7 @@ impl BtHost {
             hid_sink,
             le: le_shared,
             outputs: outputs_shared,
+            saver,
         };
         Ok(host)
     }
@@ -1726,7 +1795,12 @@ impl BtHost {
         // The key that just failed is one an LE pairing derived
         let mut failed_key_from_le = false;
         let mut attempt = 1;
+        let mut unanswered = Duration::ZERO;
         loop {
+            if cancelled() {
+                return Err(ConnectFailure::Cancelled);
+            }
+            let started = Instant::now();
             // A link already up: the one a codec switch kept, which the
             // device may still be closing
             let reused = self.shared.lock().acl_link_to(&addr).is_some();
@@ -1895,9 +1969,14 @@ impl BtHost {
                 );
                 continue;
             }
-            let transient =
-                matches!(err, ConnectFailure::NoAnswer | ConnectFailure::LinkLost | ConnectFailure::Crossed);
-            if !transient || attempt >= CONNECT_ATTEMPTS {
+            if err == ConnectFailure::NoAnswer {
+                unanswered += started.elapsed();
+            }
+            if !retry_transient(err, attempt, unanswered) {
+                tracing::debug!(
+                    "connect: stopping after {attempt} attempt(s), {} ms without an answer ({err:?})",
+                    unanswered.as_millis()
+                );
                 return Err(err);
             }
             tracing::warn!("connection attempt {attempt}/{CONNECT_ATTEMPTS} failed ({err:?}), trying again");
@@ -2046,7 +2125,7 @@ impl BtHost {
         let Some(handle) = self.shared.lock().acl_link_to(&addr) else {
             return false;
         };
-        tracing::info!("{}: closing its classic link, its LE side to connect", addr_str(&addr));
+        tracing::info!("{}: closing its classic link", addr_str(&addr));
         let ours = self.call(Duration::from_secs(2), move |app, _| app.remote_addr == Some(addr)) == Some(true);
         if ours {
             self.drop_acl_link(Duration::from_secs(3));
@@ -2142,6 +2221,7 @@ impl BtHost {
         let caps = s.remote_caps.clone();
         drop(s);
         tracing::debug!("configure: stream established, media payload {mtu}");
+        self.controls.first_start.store(true, Ordering::Release);
         self.remember_stream(config, caps);
         SetConfigOutcome::Configured(mtu)
     }
@@ -2257,11 +2337,83 @@ impl BtHost {
         }
     }
 
-    /// AVDTP Start; waits until it is acknowledged
+    /// How the streams set up from now on start ([`BusyStart`]), reconnects
+    /// included
+    pub fn set_busy_start(&self, busy: Option<BusyStart>) {
+        *self.controls.busy_start.lock().unwrap_or_else(|e| e.into_inner()) = busy;
+    }
+
+    /// Waits until the link hops over a channel map as asked for, `timeout`
+    /// at most: a busy stream leaves a Realtek controller no air time to
+    /// assess the channels, and AFH may then never come on. The stream starts
+    /// either way; false only when the link went down or the user cancelled.
+    /// Other makers' controllers were not tried: they start at once. So does a
+    /// link whose central is the device (headphones that connected to the PC
+    /// themselves): the channel map is theirs to decide, and may never leave
+    /// out what we ask for.
+    fn wait_for_afh(&self, timeout: Duration) -> bool {
+        if self.controller_company() != Some(btstack_sys::consts::COMPANY_ID_REALTEK) {
+            return true;
+        }
+        let Some(handle) = self.shared.update(|s| {
+            s.afh_in_force = false;
+            s.a2dp_con_handle
+        }) else {
+            return true;
+        };
+        if self.call(JOB_TIMEOUT, move |_, stack| stack.acl_role_central(handle)).flatten() == Some(false) {
+            tracing::info!("start stream: the device is the central of the link, not waiting for AFH");
+            return true;
+        }
+        let started = Instant::now();
+        tracing::debug!("start stream: waiting for AFH on 0x{handle:04X}");
+        loop {
+            let left = timeout.saturating_sub(started.elapsed());
+            if left.is_zero() {
+                tracing::warn!("start stream: AFH not on after {} ms, starting without", started.elapsed().as_millis());
+                return true;
+            }
+            self.post(move |app, stack| app.read_afh_map(stack, handle));
+            self.shared.wait(left.min(Duration::from_millis(250)), true, |s| afh_wait_over(s, handle).is_some());
+            match afh_wait_over(&self.shared.lock(), handle) {
+                Some(AfhWait::Ended) => return false,
+                Some(AfhWait::Streaming) => {
+                    tracing::info!("start stream: the device started it after {} ms", started.elapsed().as_millis());
+                    return true;
+                }
+                Some(AfhWait::InForce) => {
+                    tracing::info!("start stream: AFH on after {} ms", started.elapsed().as_millis());
+                    return true;
+                }
+                None => {}
+            }
+        }
+    }
+
+    /// AVDTP Start; waits until it is acknowledged. The first one of a busy
+    /// stream ([`BtHost::set_busy_start`]) waits for AFH before.
     pub fn start_stream(&self) -> bool {
         if !self.shared.lock().connected {
             tracing::debug!("start stream: not connected");
             return false;
+        }
+        if self.controls.first_start.swap(false, Ordering::AcqRel) {
+            let busy = self.controls.busy_start();
+            // KIKULINK_AFH_LEARN=0 leaves the channels to the controller,
+            // KIKULINK_QUIET_SCAN=0 keeps page scan on
+            let on = |name| std::env::var(name).map_or(true, |v| v.trim() != "0");
+            let leave = busy.is_some_and(|b| b.leave_bad_channels) && on("KIKULINK_AFH_LEARN");
+            self.controls.leave_bad_channels.store(leave, Ordering::Release);
+            self.controls.quiet_scan.store(busy.is_some() && on("KIKULINK_QUIET_SCAN"), Ordering::Release);
+            if busy.is_some_and(|b| !self.wait_for_afh(b.afh_wait)) {
+                tracing::debug!("start stream: link lost or cancelled while waiting for AFH");
+                return false;
+            }
+            // The device sent its own Start meanwhile: BTstack drops ours on
+            // a stream that plays, and no answer would come
+            if self.shared.lock().streaming {
+                return true;
+            }
         }
         self.shared.update(|s| s.start_done = None);
         match self.call(JOB_TIMEOUT, |app, s| app.start_stream(s)) {
@@ -2323,11 +2475,11 @@ impl BtHost {
     /// [`VoiceEvent::Established`] until [`VoiceEvent::Released`] or
     /// [`BtHost::voice_stop`]. The result of the connection comes as
     /// [`HostEvent::Voice`].
-    pub fn voice_start(&self, tx: Box<dyn VoiceTx>, rx: Box<dyn VoiceRx>) -> Result<(), HostError> {
+    pub fn voice_start(&self, tx: Box<dyn VoiceTx>, rx: Box<dyn VoiceRx>, as_call: bool) -> Result<(), HostError> {
         self.call(JOB_TIMEOUT, move |app, s| {
             let enabled = app.setup.voice;
             let acl = app.hfp_acl;
-            app.voice.start(s, enabled, acl, tx, rx)
+            app.voice.start(s, enabled, acl, tx, rx, as_call)
         })
         .unwrap_or(Err(HostError::NoAnswer))
     }
@@ -2518,6 +2670,8 @@ impl BtHost {
     }
 
     pub fn disconnect(&self) {
+        self.controls.quiet_scan.store(false, Ordering::Release);
+        self.controls.leave_bad_channels.store(false, Ordering::Release);
         self.stop_stream();
         // The Suspend is answered before its channels close: they used to
         // close 1 ms after it (issue #602)
@@ -2547,14 +2701,45 @@ impl BtHost {
         // Without LE Audio the LE keys derived from the link key go with it
         // (with it they are the LE Audio device's bond, forgotten there)
         let le_keys_too = !self.le_on;
-        self.call(Duration::from_secs(2), move |app, s| {
-            s.drop_link_key(&addr);
-            app.forget_link_key_in_other_files(&addr);
+        self.forget_link_key_and(addr, move |s| {
             if le_keys_too {
                 s.delete_le_keys_of_classic(&addr);
             }
         })
-        .is_some()
+    }
+
+    /// Drops the link key and does `more` on the BTstack thread, then drops
+    /// the key from the other adapters' files on this one
+    fn forget_link_key_and(&self, addr: [u8; 6], more: impl FnOnce(&Stack) + Send + 'static) -> bool {
+        let until = Instant::now() + SAVE_LIMIT;
+        let files = self.call(SAVE_LIMIT, move |app, s| {
+            s.drop_link_key(&addr);
+            more(s);
+            let files = app.link_key_files();
+            if let Some(files) = &files {
+                files.forget_link_key_in_shared(&addr);
+            }
+            files
+        });
+        let answered = files.is_some();
+        // Dropped before the wait
+        if let Some(files) = files.flatten() {
+            files.forget_link_key_in_others(&addr);
+        }
+        self.wait_saved(until);
+        answered
+    }
+
+    /// The pairing files are on the disk after this, unless that takes until
+    /// `until`. For the calls that change them for a user, on the caller's
+    /// thread, [`SAVE_LIMIT`] after they began. With a disk that takes longer
+    /// they still say what the stack did: it has done it, and the saver's
+    /// thread writes the files once it can. As "no answer" the caller would
+    /// edit the files as well, or lose the keys it took out.
+    fn wait_saved(&self, until: Instant) {
+        if let Some(saver) = &self.saver {
+            saver.wait_until(until);
+        }
     }
 
     /// Takes the pairing keys of `addr` out of the running stack, the
@@ -2564,7 +2749,8 @@ impl BtHost {
     /// other adapters' keys of the device stay (they may still work there).
     /// None when the stack did not answer.
     pub fn take_pairing(&self, addr: [u8; 6], classic: bool, le: bool) -> Option<PairingBackup> {
-        self.call(Duration::from_secs(2), move |app, s| {
+        let until = Instant::now() + SAVE_LIMIT;
+        let taken = self.call(SAVE_LIMIT, move |app, s| {
             let link_key = if classic { s.link_key(&addr) } else { None };
             if link_key.is_some() {
                 s.drop_link_key(&addr);
@@ -2580,7 +2766,9 @@ impl BtHost {
                 le_bonds.len()
             );
             PairingBackup { addr, adapter: app.adapter_address(), link_key, le_bonds }
-        })
+        });
+        self.wait_saved(until);
+        taken
     }
 
     /// Puts back what [`BtHost::take_pairing`] took, where the device has
@@ -2589,7 +2777,8 @@ impl BtHost {
     /// answer, or it runs another adapter): the caller keeps the backup.
     pub fn restore_pairing(&self, backup: &PairingBackup) -> Option<usize> {
         let backup = backup.clone();
-        self.call(Duration::from_secs(2), move |app, s| {
+        let until = Instant::now() + SAVE_LIMIT;
+        let back = self.call(SAVE_LIMIT, move |app, s| {
             if backup.adapter.is_some() && app.adapter_address() != backup.adapter {
                 tracing::warn!("pairing of {}: another adapter runs now, not put back", addr_str(&backup.addr));
                 return None;
@@ -2606,8 +2795,9 @@ impl BtHost {
             }
             tracing::info!("pairing of {}: {back} key(s) put back", addr_str(&backup.addr));
             Some(back)
-        })
-        .flatten()
+        });
+        self.wait_saved(until);
+        back.flatten()
     }
 
     /// Drops the LE bond of the identity `addr` (and the SIRK kept with it)
@@ -2615,9 +2805,10 @@ impl BtHost {
     /// stack with LE holds the bonds: the caller edits the files
     /// ([`le_bond_file::forget`], [`le_forget_stored_sirk`]).
     pub fn forget_le_bond(&self, addr: [u8; 6]) -> bool {
-        self.call(Duration::from_secs(2), move |app, s| {
+        let until = Instant::now() + SAVE_LIMIT;
+        let files = self.call(SAVE_LIMIT, move |app, s| {
             if !s.le_initialized() {
-                return false;
+                return None;
             }
             let entries: Vec<_> = (0..s.le_device_db_max_count())
                 .filter_map(|i| s.le_device_db_info(i))
@@ -2626,31 +2817,35 @@ impl BtHost {
             for e in &entries {
                 s.le_delete_bonding(e.addr_type, &e.addr);
             }
-            app.forget_le_bond_in_other_files(&addr);
+            let files = app.le_bond_files();
             if let Some(le) = app.le.as_mut().filter(|le| le.initialized()) {
                 le.run(s, |ctx| le::modules::csip::forget_stored(ctx, addr));
             }
-            true
-        })
-        .unwrap_or(false)
+            Some(files)
+        });
+        let Some(files) = files.flatten() else { return false };
+        if let Some(files) = files {
+            files.forget_le_bond_in_others(&addr);
+        }
+        self.wait_saved(until);
+        true
     }
 
     /// Drops `addr`'s link key alone from the running stack and its file
     /// (one from an LE pairing, issue #86). False when the stack did not
     /// answer.
     pub fn forget_link_key_only(&self, addr: [u8; 6]) -> bool {
-        self.call(Duration::from_secs(2), move |app, s| {
-            s.drop_link_key(&addr);
-            app.forget_link_key_in_other_files(&addr);
-        })
-        .is_some()
+        self.forget_link_key_and(addr, |_| {})
     }
 
     /// Stores a link key in the running stack and its file (one taken from
     /// Windows): the device connects with it from then on. False when the
     /// stack did not answer.
     pub fn store_link_key(&self, addr: [u8; 6], key: [u8; 16], key_type: i32) -> bool {
-        self.call(Duration::from_secs(2), move |_, s| s.store_link_key(&addr, &key, key_type)).is_some()
+        let until = Instant::now() + SAVE_LIMIT;
+        let stored = self.call(SAVE_LIMIT, move |_, s| s.store_link_key(&addr, &key, key_type));
+        self.wait_saved(until);
+        stored.is_some()
     }
 
     /// The LE keys of the classic device `addr` (derived from its link key,
@@ -2664,7 +2859,10 @@ impl BtHost {
     /// (see [`le_import`] while LE is off); None when the stack did not
     /// answer
     pub fn add_le_bond(&self, classic: [u8; 6], bond: ImportedLeBond) -> Option<LeBondAdded> {
-        self.call(Duration::from_secs(2), move |_, s| s.add_le_bond_of_classic(&classic, &bond))
+        let until = Instant::now() + SAVE_LIMIT;
+        let added = self.call(SAVE_LIMIT, move |_, s| s.add_le_bond_of_classic(&classic, &bond));
+        self.wait_saved(until);
+        added
     }
 
     /// The service records `addr` lists in SDP, asked over the link the
@@ -3023,6 +3221,7 @@ impl BtHost {
             s.last_connect_failure = None;
         });
         let mtu = self.media_mtu();
+        self.controls.first_start.store(true, Ordering::Release);
         self.remember_stream(&config, remote.clone());
         // Set up during our capability discovery: BTstack would take the
         // START accept for the answer it still waits for, and never stream
@@ -3203,6 +3402,9 @@ impl BtHost {
         } else {
             tracing::error!("the BTstack thread did not end");
         }
+        if let Some(saver) = &self.saver {
+            saver.finish();
+        }
         self.shared.update(|s| {
             s.hci_ready = false;
             s.connected = false;
@@ -3243,6 +3445,32 @@ impl Drop for BtHost {
 }
 
 #[cfg(test)]
+mod retry_tests {
+    use super::*;
+
+    #[test]
+    fn short_unanswered_pages_retry_until_the_budget_or_attempts_run_out() {
+        use ConnectFailure::NoAnswer;
+        assert!(retry_transient(NoAnswer, 1, Duration::from_secs(5)));
+        assert!(!retry_transient(NoAnswer, 1, CONNECT_TIMEOUT));
+        assert!(!retry_transient(NoAnswer, 2, CONNECT_TIMEOUT + Duration::from_millis(1)));
+        assert!(!retry_transient(NoAnswer, CONNECT_ATTEMPTS, Duration::ZERO));
+    }
+
+    #[test]
+    fn interrupted_links_keep_their_retries_and_permanent_failures_have_none() {
+        use ConnectFailure::*;
+        for reason in [LinkLost, Crossed] {
+            assert!(retry_transient(reason, 1, CONNECT_TIMEOUT));
+            assert!(!retry_transient(reason, CONNECT_ATTEMPTS, Duration::ZERO));
+        }
+        for reason in [Refused, AuthFailed, Cancelled, Stalled] {
+            assert!(!retry_transient(reason, 1, Duration::ZERO));
+        }
+    }
+}
+
+#[cfg(test)]
 mod collision_tests {
     use super::{auth_collision, encryption_collision};
 
@@ -3278,5 +3506,30 @@ mod a2dp_from_device_tests {
         let configured = (6u8, None);
         s.stream_config = Some(configured.clone());
         assert!(matches!(a2dp_up_from_state(&s), Some(A2dpUp::Stream(c)) if c == configured));
+    }
+}
+
+#[cfg(test)]
+mod afh_wait_tests {
+    use super::*;
+
+    #[test]
+    fn the_wait_for_afh_ends_with_the_link_the_map_or_the_devices_own_start() {
+        let mut s = shared::State { connected: true, a2dp_con_handle: Some(0x0B), ..Default::default() };
+        assert_eq!(afh_wait_over(&s, 0x0B), None);
+        s.afh_in_force = true;
+        assert_eq!(afh_wait_over(&s, 0x0B), Some(AfhWait::InForce));
+        // The device sent its own Start, with AFH on or not
+        s.streaming = true;
+        assert_eq!(afh_wait_over(&s, 0x0B), Some(AfhWait::Streaming));
+        s.afh_in_force = false;
+        assert_eq!(afh_wait_over(&s, 0x0B), Some(AfhWait::Streaming));
+        // Another link, none, or cancelled
+        assert_eq!(afh_wait_over(&s, 0x0C), Some(AfhWait::Ended));
+        s.cancel = true;
+        assert_eq!(afh_wait_over(&s, 0x0B), Some(AfhWait::Ended));
+        s.cancel = false;
+        s.connected = false;
+        assert_eq!(afh_wait_over(&s, 0x0B), Some(AfhWait::Ended));
     }
 }

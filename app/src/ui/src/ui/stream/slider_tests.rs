@@ -38,6 +38,27 @@ fn wire(pct: u32) -> u64 {
     u64::from(percent_to_volume(pct).min(127))
 }
 
+/// The limit of headphones and speakers; a broadcast has its own, on its tab
+#[gpui_kit::test]
+fn the_slider_ends_at_the_volume_limit(cx: &mut TestAppContext) {
+    let (mut h, w, v) = open(cx);
+    let max = |cx: &TestAppContext| cx.read(|cx| slider_max(app::core(cx).read(cx).snap().unwrap()));
+    assert_eq!(max(cx), 100);
+    h.edit(cx, |s| s["settings"]["volume_limit"] = json!(30));
+    assert_eq!(max(cx), 30);
+    h.on(cx, w, |_, cx| v.update(cx, |v, cx| v.set_max_percent(30, cx)));
+    let near = track_at(&mut h, cx, w, 0.9);
+    h.on(cx, w, |window, cx| {
+        window.pointer_move(near, None, cx);
+        window.pointer_down(near, MouseButton::Left, cx);
+    });
+    let pressed = shown(&v, cx);
+    assert!((26..=28).contains(&pressed), "{pressed}");
+    assert_eq!(sent(&h), [wire(pressed)]);
+    h.edit(cx, |s| s["stream"]["broadcast"] = json!("Room"));
+    assert_eq!(max(cx), 100);
+}
+
 #[gpui_kit::test]
 fn a_drag_sends_at_most_ten_a_second_and_the_last_value(cx: &mut TestAppContext) {
     let (mut h, w, v) = open(cx);

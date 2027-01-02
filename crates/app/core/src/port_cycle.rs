@@ -51,7 +51,7 @@ pub enum Outcome {
 }
 
 /// Failures whose advice is to unplug the adapter and plug it in again
-fn replug_may_help(failure: InitFailure) -> bool {
+pub(crate) fn replug_may_help(failure: InitFailure) -> bool {
     match failure {
         InitFailure::NoAnswer | InitFailure::NeedsReplug | InitFailure::FirmwareFailed => true,
         InitFailure::Failed
@@ -262,8 +262,13 @@ mod tests {
     #[test]
     fn the_link_of_the_transport_decides() {
         let usb = |link| TransportConfig::Usb(UsbSelector { link, ..Default::default() });
-        let shared =
-            |link| TransportConfig::SharedRadio { adapter: "8087:0032".into(), peers: Vec::new(), all: false, link };
+        let shared = |link| TransportConfig::SharedRadio {
+            adapter: "8087:0032".into(),
+            peers: Vec::new(),
+            all: false,
+            voice: false,
+            link,
+        };
         assert!(on_own_driver(&usb(LinkMethod::Driver)));
         assert!(!on_own_driver(&usb(LinkMethod::WinUsb)));
         assert!(on_own_driver(&shared(LinkMethod::Driver)));

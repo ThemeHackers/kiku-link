@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use bt_engine::hfp::{HfpEvent, Refusal};
 use bt_engine::{Engine, Time};
+use bt_proto::hci::LinkType;
 
 use crate::{Message, Stack};
 
@@ -168,6 +169,16 @@ impl Voice {
                     codec_name(*codec),
                     link.rx_len,
                     link.tx_len
+                );
+                // To tell a link that sounds bad from one that does not
+                tracing::info!(
+                    "SCO link: {}, interval {} slots, retransmission window {} slots, rx {} / tx {} bytes, air mode {}",
+                    if link.link_type == LinkType::Esco { "eSCO" } else { "SCO" },
+                    link.interval,
+                    link.window,
+                    link.rx_len,
+                    link.tx_len,
+                    link.air_mode
                 );
                 if self.data.is_none() {
                     tracing::info!("HFP: audio connection opened by the headphones, nothing to send");

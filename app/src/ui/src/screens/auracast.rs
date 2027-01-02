@@ -26,8 +26,8 @@ use ui_model::view::adapter::{adapter_title, is_active_adapter};
 use ui_model::view::auracast::{
     Arrangement, Channels, Choices, DeviceNames, Latency, MAX_BIGS, PairMode, Quality, ReceiverPick, SOURCE_SETTLE_MS,
     Session, SingleLayout, Source, SourceParams, arrangements, auracast_adapter_choices,
-    auracast_assist_adapter_choices, followable, receiver_options, settled_source, show_adapter, source_of_info,
-    source_options, source_params,
+    auracast_assist_adapter_choices, followable, followed_source, receiver_options, settled_source, show_adapter,
+    source_of_info, source_options, source_params,
 };
 
 use crate::app;
@@ -48,6 +48,9 @@ pub struct AuracastSession {
     names: DeviceNames,
     /// The last broadcast started was asked for (auracast.last_start)
     restored: bool,
+    /// The last broadcast's source as the core had it when last known here:
+    /// the core follows its device over a driver update
+    core_source: Option<Source>,
     _follow: Subscription,
 }
 
@@ -58,8 +61,10 @@ struct Sessions {
 
 impl Global for Sessions {}
 
-fn stream_of(core: &Entity<Core>, cx: &App) -> StreamStatus {
-    core.read(cx).snap().map(|s| s.stream.clone()).unwrap_or_default()
+/// The core's stream; None until its state is here (it starts, or the
+/// connection to it is new)
+fn stream_of(core: &Entity<Core>, cx: &App) -> Option<StreamStatus> {
+    core.read(cx).snap().map(|s| s.stream.clone())
 }
 
 fn session(core: &Entity<Core>, cx: &mut App) -> Entity<AuracastSession> {
@@ -68,7 +73,8 @@ fn session(core: &Entity<Core>, cx: &mut App) -> Entity<AuracastSession> {
     }
     let session = cx.new(|cx| {
         let follow = cx.observe(core, |this: &mut AuracastSession, core, cx| {
-            let st = stream_of(&core, cx);
+            // Not idle: a broadcast of ours may still run
+            let Some(st) = stream_of(&core, cx) else { return };
             let before = this.s.clone();
             this.s.follow(&st);
             if this.s != before {
@@ -80,6 +86,7 @@ fn session(core: &Entity<Core>, cx: &mut App) -> Entity<AuracastSession> {
             s: Session::default(),
             names: DeviceNames::new(),
             restored: false,
+            core_source: None,
             _follow: follow,
         }
     });
@@ -106,6 +113,9 @@ pub struct Auracast {
     /// broadcast's receivers do (auracast.receivers, read every second)
     candidates: Vec<AuracastReceiverCandidate>,
     live_receivers: Vec<AuracastReceiverStatus>,
+    /// Rear channels (5.1 on two adapters) still to be confirmed by hand
+    /// before the front starts (auracast.receivers' waiting)
+    waiting: Vec<String>,
     /// The receivers chosen, or those of the broadcast running: state,
     /// outputs, own volume, Reconnect
     rx_list: Entity<ReceiverList>,
@@ -114,6 +124,9 @@ pub struct Auracast {
     classic: Option<ClassicStatus>,
     classic_on: bool,
     classic_asking: bool,
+    /// Restart sets both broadcasts of a 5.1-on-two-adapters up again (the
+    /// rear too), not only the front
+    restart_both: bool,
     /// The recording device the delays are measured with (empty: the first)
     classic_mic: String,
     front_shift: Entity<ChannelShift>,
@@ -181,6 +194,9 @@ impl Auracast {
         let audio_key = ui::audio_devices_key(core.read(cx).snap());
         let subs = vec![
             cx.observe(&core, |this: &mut Self, core, cx| {
+                if core.read(cx).snap().is_none() {
+                    return;
+                }
                 let key = ui::audio_devices_key(core.read(cx).snap());
                 if key != this.audio_key {
                     this.audio_key = key;
@@ -235,9 +251,13 @@ impl Auracast {
                 if let Ok(r) = task.await {
                     let gone = this
                         .update(cx, |this, cx| {
-                            if this.candidates != r.candidates || this.live_receivers != r.live {
+                            if this.candidates != r.candidates
+                                || this.live_receivers != r.live
+                                || this.waiting != r.waiting
+                            {
                                 this.candidates = r.candidates;
                                 this.live_receivers = r.live;
+                                this.waiting = r.waiting;
                                 cx.notify();
                             }
                         })
@@ -263,10 +283,12 @@ impl Auracast {
             seen_source: None,
             candidates: Vec::new(),
             live_receivers: Vec::new(),
+            waiting: Vec::new(),
             rx_list: cx.new(|_| ReceiverList::new("auracast-rx", false)),
             classic: None,
             classic_on: false,
             classic_asking: false,
+            restart_both: false,
             classic_mic: String::new(),
             front_shift: cx.new(|cx| ChannelShift::for_target(channel_shift::Target::Classic { rear: false }, cx)),
             rear_shift: cx.new(|cx| ChannelShift::for_target(channel_shift::Target::Classic { rear: true }, cx)),
@@ -295,6 +317,7 @@ impl Auracast {
         cx.spawn_in(window, async move |this: WeakEntity<Self>, cx: &mut AsyncWindowContext| {
             let Ok(Some(last)) = task.await else { return };
             let Some(mut c) = Choices::from_start(&last) else { return };
+            let source = c.source.clone();
             let name = match &last {
                 Method::StreamStartBroadcast { source_id: Some(id), source_name: Some(n), .. } => {
                     Some((id.clone(), n.clone()))
@@ -302,6 +325,9 @@ impl Auracast {
                 _ => None,
             };
             let _ = this.update_in(cx, |this, window, cx| {
+                this.session.update(cx, |s, _| {
+                    s.core_source.get_or_insert(source);
+                });
                 let untouched = {
                     let now = &this.session.read(cx).choices;
                     *now == Choices { follow: now.follow, ..Choices::default() }
@@ -326,7 +352,7 @@ impl Auracast {
     }
 
     fn stream(&self, cx: &App) -> StreamStatus {
-        stream_of(&self.core, cx)
+        stream_of(&self.core, cx).unwrap_or_default()
     }
 
     /// classic.status read: the choice of the tab the first time
@@ -390,6 +416,9 @@ impl Auracast {
                 source: sent.source,
                 source_id: sent.source_id,
                 source_name: sent.source_name,
+                // Start the four speakers and Windows at the master slider;
+                // while nobody set it, each keeps its own volume
+                volume: self.volume.read(cx).chosen(),
             }
         };
         self.classic_asking = true;
@@ -419,6 +448,12 @@ impl Auracast {
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let outputs = outputs.await.ok();
             let inputs = inputs.await.ok();
+            // After the lists: reading them has the core follow the devices
+            let Ok(last) = this.update(cx, |_, cx| app::request::<Option<Method>>(Method::AuracastLastStart, cx))
+            else {
+                return;
+            };
+            let last = last.await.ok().flatten().as_ref().and_then(Source::from_start);
             let _ = this.update(cx, |this, cx| {
                 this.session.update(cx, |s, _| {
                     for d in outputs.iter().chain(inputs.iter()).flatten() {
@@ -431,10 +466,25 @@ impl Auracast {
                 if let Some(list) = inputs {
                     this.inputs = list;
                 }
+                if let Some(now) = last {
+                    this.follow_device(now, cx);
+                }
                 cx.notify();
             });
         })
         .detach();
+    }
+
+    /// The last broadcast's source is `now` in the core: the form follows
+    /// its device to a new ID ([`followed_source`])
+    fn follow_device(&mut self, now: Source, cx: &mut Context<Self>) {
+        let s = self.session.read(cx);
+        let before = s.core_source.as_ref();
+        let followed = before.and_then(|b| followed_source(&s.choices.source, b, &now, &self.outputs, &self.inputs));
+        self.session.update(cx, |s, _| s.core_source = Some(now));
+        if let Some(source) = followed {
+            self.set(cx, |c| c.source = source);
+        }
     }
 
     /// The core keeps "follow" between broadcasts and windows: the switch shows it
@@ -463,6 +513,9 @@ impl Auracast {
     /// The mixer shows with a matrix, its fronts' EQ and width without; it
     /// reads its state again when the rear or the broadcast's state changes
     fn sync_mixer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.core.read(cx).snap().is_none() {
+            return;
+        }
         let st = self.stream(cx);
         let s = self.session.read(cx);
         let live = s.s.live(&st);
@@ -501,7 +554,8 @@ impl Auracast {
             .detach();
             return;
         }
-        let sent = self.params_of(&session.read(cx).choices.source, cx);
+        let source = session.read(cx).choices.source.clone();
+        let sent = self.params_of(&source, cx);
         let request = session.update(cx, |s, cx| {
             s.s.asking = true;
             s.s.failed = None;
@@ -520,14 +574,38 @@ impl Auracast {
         cx.spawn(async move |_, cx: &mut AsyncApp| {
             let ok = task.await.is_some();
             session.update(cx, |s, cx| {
-                if !ok {
+                if ok {
+                    s.core_source = Some(source);
+                } else {
                     s.s.mine = false;
                 }
                 s.s.asking = false;
-                let st = stream_of(&core, cx);
-                s.s.follow(&st);
+                if let Some(st) = stream_of(&core, cx) {
+                    s.s.follow(&st);
+                }
                 cx.notify();
             });
+        })
+        .detach();
+    }
+
+    /// Quick restart: the running broadcast is set up again in place, with no
+    /// change (auracast.restart, like set_quality) — a 5.1-on-two-adapters
+    /// re-syncs its front and rear BIGs without dropping the receivers' links,
+    /// to clear the drift a long wait left between the two broadcasts.
+    fn restart(&mut self, cx: &mut Context<Self>) {
+        let st = self.stream(cx);
+        if self.classic_on || !self.session.read(cx).s.live(&st) {
+            return;
+        }
+        let method = if self.restart_both && self.session.read(cx).choices.two_halves() {
+            Method::AuracastRestartBoth
+        } else {
+            Method::AuracastRestart
+        };
+        let task = app::run(app::request::<bool>(method, cx), cx);
+        cx.spawn(async move |_, _cx: &mut AsyncApp| {
+            let _ = task.await;
         })
         .detach();
     }
@@ -581,6 +659,9 @@ impl Auracast {
                 });
                 return;
             }
+            let _ = this.update(cx, |this, cx| {
+                this.session.update(cx, |s, _| s.core_source = Some(source.clone()));
+            });
             // A source that cannot be captured: the broadcast goes on with
             // the one before, which its stream info then still names
             cx.background_executor().timer(Duration::from_millis(SOURCE_SETTLE_MS)).await;
@@ -750,11 +831,19 @@ impl Render for Auracast {
         let allowed = snap.settings.dev_debug.auracast_control_receivers.clone();
         let apart = snap.settings.dev_debug.auracast_set_volume_apart;
         let sync = snap.settings.dev_debug.auracast_sync_master_volume;
+        let wait = snap.settings.dev_debug.auracast_wait_channels.clone();
+        let waiting = self.waiting.clone();
+        // Hold the master slider within the limit of what it sets, so its
+        // thumb cannot move past it: the classic speakers' or the broadcast's
+        let limit = if classic_on { snap.settings.volume_limit } else { snap.settings.dev_debug.auracast_volume_limit };
+        self.volume.update(cx, |v, cx| v.set_max_percent(limit.unwrap_or(100).into(), cx));
         self.rx_list.update(cx, |l, cx| {
             l.set_apart(apart, cx);
             l.set_sync(sync, cx);
             l.set(rows, live, cx);
             l.set_allowed(&allowed, cx);
+            l.set_wait(&wait, cx);
+            l.set_waiting(&waiting, cx);
         });
 
         let start = ui::button(
@@ -766,6 +855,46 @@ impl Render for Auracast {
         .loading(if classic_on { self.classic_asking } else { s.asking })
         .disabled(if classic_on { !live && !self.classic_ready() } else { c.start_disabled(live) })
         .on_click(cx.listener(|this, _, _, cx| this.start_stop(cx)));
+
+        // Quick restart beside Stop: set the running broadcast up again in
+        // place. The "restart both" check sets the rear up again too (5.1 on
+        // two adapters), re-aligning both; off, only the front is.
+        // The front is still held for a hand-tuned rear (the gate): restart
+        // does nothing for a front that has not started, and "restart both"
+        // would interrupt the subwoofer while it is being tuned — so it waits
+        let waiting_front = !self.waiting.is_empty();
+        let restart = (live && !classic_on).then(|| {
+            let this = cx.entity().downgrade();
+            let both = self.restart_both;
+            div()
+                .flex()
+                .items_center()
+                .gap(theme::S2)
+                .child(
+                    ui::button("auracast-restart", t("ui.dev.auracast_restart"), ButtonKind::Default)
+                        .icon(icon(IconName::ArrowReset))
+                        .loading(s.asking)
+                        .disabled(waiting_front)
+                        .tooltip(t("ui.dev.auracast_restart_hint"))
+                        .on_click(cx.listener(|this, _, _, cx| this.restart(cx))),
+                )
+                .children(c.two_halves().then(|| {
+                    ui::check(
+                        "auracast-restart-both",
+                        t("ui.dev.auracast_restart_both"),
+                        both,
+                        s.asking || waiting_front,
+                        move |v: &bool, _, cx| {
+                            let v = *v;
+                            let _ = this.update(cx, |this, cx| {
+                                this.restart_both = v;
+                                cx.notify();
+                            });
+                        },
+                    )
+                }))
+        });
+        let action = div().flex().items_center().gap(theme::S2).children(restart).child(start);
 
         // The adapter the broadcast goes on: offered while several adapters
         // are on WinUSB, or while one is chosen (to go back to the current one)
@@ -875,7 +1004,7 @@ impl Render for Auracast {
         let this = cx.entity().downgrade();
         let this_follow = this.clone();
         let title = if classic_on { t("ui.dev.classic_on") } else { t("ui.dev.auracast") };
-        let form = ui::section(title, Some(start.into_any_element()), cx)
+        let form = ui::section(title, Some(action.into_any_element()), cx)
             .when_some(iso_unsupported, |d, a| {
                 d.child(ui::banner(
                     crate::ui::BannerKind::Warn,
@@ -1099,8 +1228,49 @@ impl Render for Auracast {
                         ui::cell(t("ui.dev.auracast_volume"), None, div().w_full().child(self.volume.clone()), cx)
                             .w(ui::CELL_COLUMN),
                     )
-                    .when(!classic_on, |d| {
+                    .when(classic_on, |d| {
+                        // Classic surround: the "Sync with Windows" toggle sits
+                        // by the master slider, like the Auracast toggles below
+                        let cls = self.classic.clone().unwrap_or_default();
                         d.child(ui::cell(
+                            t("ui.dev.auracast_volume_limit"),
+                            None,
+                            div().child(crate::ui::stream::volume_limit("classic-volume-limit", &snap.settings, true)),
+                            cx,
+                        ))
+                        .child(ui::cell(
+                            t("ui.dev.classic_master_sync_windows"),
+                            None,
+                            self.master_sync_row(&cls, cx),
+                            cx,
+                        ))
+                    })
+                    .when(!classic_on, |d| {
+                        // A safety ceiling for the overall Auracast volume,
+                        // by the master slider; always in force, every mode
+                        let limit = snap.settings.dev_debug.auracast_volume_limit.unwrap_or(100);
+                        let limit_choices: Vec<_> =
+                            (0..=10).rev().map(|i| Choice::new((i * 10) as u8, format!("{}%", i * 10))).collect();
+                        d.child(ui::cell(
+                            t("ui.dev.auracast_volume_limit"),
+                            None,
+                            div().child(ui::select_wide(
+                                "auracast-volume-limit-sel",
+                                t("ui.dev.auracast_volume_limit"),
+                                &limit,
+                                limit_choices,
+                                false,
+                                |v: &u8, _, cx| {
+                                    let v = *v;
+                                    app::save_settings(
+                                        move |s| s.dev_debug.auracast_volume_limit = (v < 100).then_some(v),
+                                        cx,
+                                    );
+                                },
+                            )),
+                            cx,
+                        ))
+                        .child(ui::cell(
                             t("ui.dev.auracast_sync_master_volume"),
                             None,
                             div()
@@ -1261,18 +1431,41 @@ impl Auracast {
         let locked = st.on || self.classic_asking;
         let none = Choice::new(String::new(), t("ui.dev.classic_none"));
         let named = |a: &str, n: &str| if n.trim().is_empty() { a.to_string() } else { n.to_string() };
-        let front: Vec<(String, String)> = snap
-            .devices
-            .iter()
-            .filter(|d| d.saved && d.audio)
-            .map(|d| (d.address.clone(), named(&d.address, &d.name)))
-            .collect();
+        // The name the main saved list (Codecs / Audio Devices) knows for an
+        // address, so the rear adapter's own list and the scan show the same
+        // names; else the name given here, else the address
+        let main_name = |a: &str, n: &str| {
+            snap.devices
+                .iter()
+                .find(|d| d.saved && d.address.eq_ignore_ascii_case(a))
+                .map(|d| d.name.clone())
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or_else(|| named(a, n))
+        };
+        // Classic surround plays A2DP, so the classic (not LE Audio) side. The
+        // full list: saved classic speakers plus any a scan found (rssi), so
+        // one not paired yet can still be picked and pairs on its first
+        // connection.
+        let speakers_here = || {
+            snap.devices
+                .iter()
+                .filter(|d| !d.le_audio && d.audio && (d.saved || d.rssi.is_some()))
+                .map(|d| (d.address.as_str(), d.name.as_str()))
+        };
+        let front = crate::ui::classic_speakers::choices(speakers_here());
         // The rear's stereo device on this adapter: from this adapter's
         let here = st.config.rear_here();
-        let rear: Vec<(String, String)> = if here {
+        // The full list to choose a rear speaker from: any the second adapter
+        // saved or found itself, plus the speakers the fronts offer. One not
+        // paired on that adapter yet pairs on its first connection.
+        let rear = if here {
             front.clone()
         } else {
-            st.rear_devices.iter().map(|d| (d.address.clone(), named(&d.address, &d.name))).collect()
+            // Named as on the main saved list, else as on the second adapter
+            let saved = snap.devices.iter().filter(|d| !d.le_audio && d.audio && d.saved);
+            let saved = saved.map(|d| (d.address.as_str(), d.name.as_str()));
+            let there = st.rear_devices.iter().chain(&st.rear_found).map(|d| (d.address.as_str(), d.name.as_str()));
+            crate::ui::classic_speakers::choices(saved.chain(there).chain(speakers_here()))
         };
         let pick = |id: &'static str,
                     label: &'static str,
@@ -1445,8 +1638,10 @@ impl Auracast {
             .filter(|_| scanning || self.rear_found_until.is_some_and(|t| std::time::Instant::now() < t))
             .enumerate()
             .map(|(n, d)| {
-                let (address, name) = (d.address.clone(), d.name.clone());
-                let shown = if name.trim().is_empty() { address.clone() } else { format!("{name} ({address})") };
+                let address = d.address.clone();
+                // Prefer the name the main saved list knows (the scan's own otherwise)
+                let name = main_name(&address, &d.name);
+                let shown = if name == address { address.clone() } else { format!("{name} ({address})") };
                 div().flex().items_center().gap(theme::S3).child(div().w(px(360.)).truncate().child(shown)).child(
                     ui::button(
                         gpui_kit::SharedString::from(format!("classic-add-rear-{n}")),
@@ -1574,75 +1769,48 @@ impl Auracast {
             )
             .children(found.filter(|_| !here))
             .child(self.measure_section(&st, cx))
-            // Each pair's shift (a stereo device's in the mixer)
+            // Each pair's shift (a stereo device's in the mixer). The
+            // "Sync with Windows" toggle now sits by the master volume slider.
             .child(self.front_shift.clone())
             .child(self.classic_levels.clone())
             .child(self.rear_shift.clone())
     }
 
-    /// The measurement's background tone: on or off, its pitch and level
-    /// (changed at once, also while it plays)
-    fn wake_row(&self, st: &ClassicStatus, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let c = &st.config;
-        let hz = if c.wake_hz == 0 { ipc::CLASSIC_WAKE_HZ } else { c.wake_hz };
-        let db = if c.wake_db == 0 { ipc::CLASSIC_WAKE_DB } else { c.wake_db };
-        let off = c.wake_off;
+    /// Auto calibration: set only the delays, leaving the speakers' volumes
+    /// as they are (for speakers already matched by ear)
+    fn calib_row(&self, st: &ClassicStatus, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let delay_only = st.config.calib_delay_only;
         let this = cx.entity().downgrade();
-        let set = move |patch: Box<dyn FnOnce(&mut ClassicConfig)>, cx: &mut App| {
-            let _ = this.update(cx, |this, cx| this.classic_set(patch, cx));
-        };
-        let set = std::rc::Rc::new(set);
-        let on = {
-            let set = set.clone();
-            ui::check("classic-wake", t("ui.dev.classic_wake"), !off, false, move |v: &bool, _, cx| {
-                let v = *v;
-                set(Box::new(move |c| c.wake_off = !v), cx);
-            })
-        };
-        let mut hzs: Vec<u32> = vec![20, 25, 30, 35, 40, 50, 60, 70, 80, 100, 120, 150, 200];
-        if !hzs.contains(&hz) {
-            hzs.push(hz);
-            hzs.sort_unstable();
-        }
-        let pitch = {
-            let set = set.clone();
-            div().w(px(140.)).child(ui::select_wide(
-                "classic-wake-hz",
-                t("ui.dev.classic_wake_hz"),
-                &hz,
-                hzs.into_iter().map(|v| Choice::new(v, format!("{v} Hz"))).collect(),
-                off,
-                move |v: &u32, _, cx| {
+        div().id("classic-calib-row").tooltip(crate::ui::stream::tip(t("ui.dev.classic_calib_delay_only_hint"))).child(
+            ui::check(
+                "classic-calib-delay-only",
+                t("ui.dev.classic_calib_delay_only"),
+                delay_only,
+                false,
+                move |v: &bool, _, cx| {
                     let v = *v;
-                    set(Box::new(move |c| c.wake_hz = v), cx);
+                    let _ = this.update(cx, |this, cx| {
+                        this.classic_set(Box::new(move |c: &mut ClassicConfig| c.calib_delay_only = v), cx)
+                    });
                 },
-            ))
-        };
-        let mut dbs: Vec<i16> = vec![-60, -55, -50, -45, -40, -35, -30, -25, -20, -15, -10];
-        if !dbs.contains(&db) {
-            dbs.push(db);
-            dbs.sort_unstable();
-        }
-        let level = div().w(px(140.)).child(ui::select_wide(
-            "classic-wake-db",
-            t("ui.dev.classic_wake_db"),
-            &db,
-            dbs.into_iter().rev().map(|v| Choice::new(v, format!("{v} dB"))).collect(),
-            off,
-            move |v: &i16, _, cx| {
-                let v = *v;
-                set(Box::new(move |c| c.wake_db = v), cx);
-            },
-        ));
+            ),
+        )
+    }
+
+    /// The four together follow the Windows volume (their own volumes stay
+    /// independent). Off: the Windows volume leaves the surround alone.
+    fn master_sync_row(&self, st: &ClassicStatus, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let sync = !st.config.master_windows_off;
+        let this = cx.entity().downgrade();
         div()
-            .id("classic-wake-row")
-            .tooltip(crate::ui::stream::tip(t("ui.dev.classic_wake_hint")))
-            .flex()
-            .items_center()
-            .gap(theme::S3)
-            .child(on)
-            .child(pitch)
-            .child(level)
+            .id("classic-master-sync-row")
+            .tooltip(crate::ui::stream::tip(t("ui.dev.classic_master_sync_windows_hint")))
+            .child(ui::check("classic-master-sync-windows", t("ui.state_on"), sync, false, move |v: &bool, _, cx| {
+                let off = !*v;
+                let _ = this.update(cx, |this, cx| {
+                    this.classic_set(Box::new(move |c: &mut ClassicConfig| c.master_windows_off = off), cx)
+                });
+            }))
     }
 
     /// Classic surround's delay measurement: the microphone, Start / Stop,
@@ -1698,7 +1866,7 @@ impl Auracast {
             let method = Method::ClassicCalibrate { mic: (!calibrating).then(|| mic_for_calib.clone()) };
             drop(app::run(app::request::<serde_json::Value>(method, cx), cx));
         });
-        let wake = self.wake_row(st, cx);
+        let calib_opt = self.calib_row(st, cx);
         let calibration = calib.map(|c| {
             let text = match c.phase.as_str() {
                 "measuring" => t!("ui.dev.classic_calibrating", c.cycles.min(c.needed), c.needed),
@@ -1754,7 +1922,7 @@ impl Auracast {
             .flex_col()
             .gap(theme::S2)
             .child(div().flex().items_center().gap(theme::S3).child(picker).child(go).child(calibrate))
-            .child(wake)
+            .child(calib_opt)
             .child(ui::hint(t("ui.dev.classic_measure_hint"), cx))
             .children(calibration)
             .children(table)
@@ -1807,6 +1975,7 @@ impl Auracast {
                 volume: st.as_ref().and_then(|s| s.volume).or_else(|| kept(&address)),
                 status: st,
                 pick: Some(Picker { key: key.to_owned(), value: address.clone(), choices, locked, on_pick }),
+                waitable: c.slot_can_wait(&slot),
             });
             if address.is_empty() {
                 continue;

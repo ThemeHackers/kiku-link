@@ -40,6 +40,34 @@ each signature. A signed set-up tool of the service add-on copies only files
 signed with the tool's own certificate; an unsigned build skips that check.
 signtool.exe comes from the Windows SDK (or $env:SIGNTOOL).
 
+KikuLink driver (-DriverPackageDir, off by default): the folder of a
+KikuLinkUsb package that Microsoft already signed for this architecture
+(kikulinkusb.inf, .sys and .cat). The Package step checks the package
+(installer/driver-package.ps1) and puts it into the driver folder beside
+kikulink-driver.exe, in the installer and the portable zip. Without it the
+release has no driver folder.
+
+Virtual audio cable (-AudioDriverPackageDir, off by default): the folder of a
+signed KikuLinkAudio package. The Package step only checks the package: the
+cable is a feature of developer mode, no installer can install its driver yet,
+and the release stays without it.
+
+Steps (-Step, default All):
+
+    Programs   build the programs and lay out the package folder (stage-<arch>
+               under -OutDir), the licence documents and the symbols zip
+    Package    sign the programs (KIKULINK_SIGN_THUMBPRINT) or check the
+               signatures they already carry, then the portable zip and the
+               installer, from the package folder of the Programs step
+    Updater    the updater signature (.sig) of the installer in -OutDir and
+               latest.json, on the release machine
+    All        the three in turn
+
+A Programs step on its own builds KIKULINK_UPDATER_PUBKEY into the window
+without the private key: the Updater step then signs the installer and checks
+the signature with the same public key.
+
+
 Needs: Rust (with the target), the submodules under extern/, cargo-about
 (cargo install cargo-about), and Inno Setup 7.1.0 (winget install
 JRSoftware.InnoSetup.7 --version 7.1.0; ISCC.exe is found in its default
@@ -60,8 +88,12 @@ param(
     [string]$Repo = 'ThemeHackers/kiku-link',
     # Public HTTPS base URL of the Cloudflare R2 release Worker hosting releases (no trailing slash)
     [string]$UpdateBaseUrl = $(if ($env:KIKULINK_UPDATE_BASE_URL) { $env:KIKULINK_UPDATE_BASE_URL } else { 'https://kikulink-releases.themehackers.workers.dev' }),
+    [ValidateSet('All', 'Programs', 'Package', 'Updater')]
+    [string]$Step = 'All',
     # Optional KikuLinkUsb driver package signed by Microsoft, for -Arch
-    [string]$DriverPackageDir
+    [string]$DriverPackageDir,
+    # A KikuLinkAudio package signed by Microsoft, for -Arch: checked only
+    [string]$AudioDriverPackageDir
 )
 
 $ErrorActionPreference = 'Stop'
@@ -145,6 +177,23 @@ if ($cargoToml -notmatch '(?ms)^\[workspace\.package\].*?^version\s*=\s*"([^"]+)
 $version = $Matches[1]
 Write-Host "KikuLink $version | $Arch ($triple)" -ForegroundColor Cyan
 
+$doPrograms = $Step -in 'All', 'Programs'
+$doPackage = $Step -in 'All', 'Package'
+$doUpdater = $Step -in 'All', 'Updater'
+
+. (Join-Path $PSScriptRoot 'driver-package.ps1')
+# Before the long build: a package that a release cannot use stops it here
+$driverPackage = $null
+if ($DriverPackageDir) {
+    if (-not $doPackage) { throw "-DriverPackageDir belongs to the Package step, not to $Step" }
+    $driverPackage = Get-CheckedDriverPackage -Dir ([IO.Path]::GetFullPath($DriverPackageDir, $PWD.Path)) -Arch $Arch
+    Write-Host "KikuLink driver $($driverPackage.Version) of $($driverPackage.Date), signed by Microsoft"
+}
+if ($AudioDriverPackageDir) {
+    if (-not $doPackage) { throw "-AudioDriverPackageDir belongs to the Package step, not to $Step" }
+    $audioPackage = Get-CheckedAudioDriverPackage -Dir ([IO.Path]::GetFullPath($AudioDriverPackageDir, $PWD.Path)) -Arch $Arch
+    Write-Host "Audio cable driver $($audioPackage.Version) of $($audioPackage.Date), signed by Microsoft: checked, not part of the release"
+}
 
 # --- Updater keys (from the environment, never from the repository) ---
 $signing = [bool]($env:TAURI_SIGNING_PRIVATE_KEY -or $env:TAURI_SIGNING_PRIVATE_KEY_PATH)
@@ -282,8 +331,10 @@ $docs = [ordered]@{
     'third-party/BTstack-LICENSE.txt'         = Join-Path $ext 'btstack/LICENSE'
     'third-party/libldac-LICENSE.txt'         = Join-Path $ext 'libldac/LICENSE'
     'third-party/libldac-NOTICE.txt'          = Join-Path $ext 'libldac/NOTICE'
-    # The Bluedroid SBC encoder in BTstack (ported to Rust) is Apache-2.0
-    # without a licence file of its own; libldac's LICENSE is the full text
+    'third-party/libldacdec-LICENSE.txt'      = Join-Path $ext 'libldacdec/LICENSE'
+    # The Bluedroid SBC encoder in BTstack (ported to Rust) and the LHDC V5
+    # decoder are Apache-2.0 without a licence file of their own; libldac's
+    # LICENSE is the full text
     'third-party/Apache-2.0.txt'              = Join-Path $ext 'libldac/LICENSE'
     'third-party/fdk-aac-NOTICE.txt'          = Join-Path $ext 'fdk-aac/NOTICE'
     'third-party/libopenaptx-LGPL-2.1.txt'    = Join-Path $ext 'libopenaptx/COPYING'

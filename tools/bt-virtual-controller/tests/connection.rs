@@ -263,10 +263,21 @@ fn a_link_tells_about_itself_and_its_peer() {
     net.start(A, READ_CLOCK_OFFSET, &handle);
     net.event(A, event::READ_CLOCK_OFFSET_COMPLETE);
 
+    // Guaranteed, 20 kB/s, 7.5 ms: the values come back
+    let qos = [0, 2, 0x20, 0x4E, 0, 0, 0x20, 0x4E, 0, 0, 0x4C, 0x1D, 0, 0, 0xFF, 0xFF, 0xFF, 0xFF];
+    net.start(A, QOS_SETUP, &[&handle[..], &qos].concat());
+    assert_eq!(net.event(A, event::QOS_SETUP_COMPLETE), [&[0][..], &handle, &qos].concat());
+
+    net.start(A, CHANGE_CONNECTION_PACKET_TYPE, &[&handle[..], &[0x18, 0xCC]].concat());
+    assert_eq!(net.event(A, event::CONNECTION_PACKET_TYPE_CHANGED), [&[0][..], &handle, &[0x18, 0xCC]].concat());
+
     // The channels the host leaves to AFH
     let channels = [0xFF, 0xFF, 0, 0, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x7F];
     net.done(A, SET_AFH_HOST_CHANNEL_CLASSIFICATION, &channels);
     assert_eq!(net.done(A, READ_AFH_CHANNEL_MAP, &handle)[3..], channels);
+    assert_eq!(net.done(A, READ_AFH_CHANNEL_ASSESSMENT_MODE, &[]), [1]);
+    net.done(A, WRITE_AFH_CHANNEL_ASSESSMENT_MODE, &[0]);
+    assert_eq!(net.done(A, READ_AFH_CHANNEL_ASSESSMENT_MODE, &[]), [0]);
 
     // The central sets the supervision timeout, the peer hears of it
     net.done(A, WRITE_LINK_SUPERVISION_TIMEOUT, &[&handle[..], &[0x40, 0x1F]].concat());
@@ -298,4 +309,22 @@ fn a_reset_ends_the_links() {
     net.silent(B);
     assert_eq!(net.event(A, event::DISCONNECTION_COMPLETE)[3], error::CONNECTION_TIMEOUT);
     assert_eq!(net.link.controllers()[B].scans(), (false, false));
+}
+
+#[test]
+fn a_link_can_end_unnoticed_by_one_side() {
+    let mut net = Net::new();
+    let (_, stale) = net.connect(A, B);
+    assert!(net.link.end_unnoticed_by(ControllerId(B), address(A)));
+    net.wait(ms(0));
+    assert_eq!(net.event(A, event::DISCONNECTION_COMPLETE)[3], error::REMOTE_USER_TERMINATED);
+    net.silent(B);
+    // What it sends is lost, and frees its buffer
+    net.acl(B, stale, 0, b"hello");
+    assert_eq!(u16_at(&net.event(B, event::NUMBER_OF_COMPLETED_PACKETS), 1), stale);
+    net.silent(A);
+    // A new connection has another handle
+    let (_, new) = net.connect(A, B);
+    assert_ne!(new, stale);
+    assert!(!net.link.end_unnoticed_by(ControllerId(B), address(2)));
 }

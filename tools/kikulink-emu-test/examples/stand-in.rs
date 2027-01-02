@@ -28,8 +28,11 @@ fn main() {
             println!("READY 127.0.0.1:1 127.0.0.1:2");
             sleep(60);
         }
-        ["-u", _script, "--port", _, "--capture", _, rest @ ..] => {
-            script(rest);
+        // Headphones: the script is beside their description
+        ["--transport", _, "--control", _, "--description", description, ..] => {
+            let path = Path::new(description).with_file_name("headphones.txt");
+            let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+            script(&text.lines().collect::<Vec<_>>());
             println!("READY");
             sleep(60);
         }

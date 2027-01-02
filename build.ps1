@@ -12,7 +12,7 @@ Run from any folder (PowerShell 7):
     pwsh ./build.ps1 -Debug           # dev profile: target/debug/*.exe
     pwsh ./build.ps1 -Test            # build, then the checks of a pull request
     pwsh ./build.ps1 -Decoder         # build, and tools/a2dp_decode -> build/a2dp_decode
-    pwsh ./build.ps1 -Emu             # build, the decoder, then tools/emu/run_test.py
+    pwsh ./build.ps1 -Emu             # build, the decoder, then the emulator tests
     pwsh ./build.ps1 -Emu -Codecs sbc,ldac
     pwsh ./build.ps1 -Release -Arch x64   # installer/build-release.ps1 only
 
@@ -23,18 +23,18 @@ Steps:
     (kikulink-ui is the window, app/src/ui; kikulink-island is the island
     overlay process, app/src/island).
   - -Test: tools/check_identity.ps1, cargo fmt --check, clippy -D warnings,
-    cargo test --workspace, python tools/check_lang.py.
+    cargo test --workspace, python tools/check_lang.py, check_lproj.py and check_docs.py.
   - -Decoder (also -Emu): configures and builds tools/a2dp_decode (Release)
     in build/a2dp_decode with cmake from PATH, or else the CMake bundled with
     Visual Studio (found with vswhere).
-  - -Emu: tools/emu/run_test.py with tools/emu/.venv (create it once with
-    `python tools/emu/setup_env.py`) against the core just built, output
-    in tools/emu/out; -Codecs sbc,ldac tests only these codecs (default: all).
+  - -Emu: builds the emulated devices and runs the suite "codecs" of
+    kikulink-emu-test against the core just built, output in
+    tools/emu/out; -Codecs sbc,ldac runs only these cases (default: all).
   - -Release: only installer/build-release.ps1 -Arch <x64|arm64> (it builds
     everything itself; with -Test the checks run first).
 
 Needs: Rust (rustup), Visual Studio 2022 or later with the C++ desktop
-workload, the submodules under extern/; Python for -Test and -Emu. See
+workload, the submodules under extern/; Python for -Test. See
 docs/building.md.
 #>
 # No [CmdletBinding()]: it would add the common parameter -Debug
@@ -86,11 +86,7 @@ if ($emptySubmodules) {
     $missing += "submodules missing ($($emptySubmodules -join ', ')): run ""git submodule update --init --recursive"""
 }
 if ($Test -and -not (Get-Command python -ErrorAction Ignore)) {
-    $missing += 'Python is not on PATH (needed by -Test for tools/check_lang.py): install Python 3.11 or later'
-}
-$emuPython = Join-Path $repo 'tools/emu/.venv/Scripts/python.exe'
-if ($Emu -and -not (Test-Path -LiteralPath $emuPython)) {
-    $missing += 'tools/emu/.venv is missing (needed by -Emu): run "python tools/emu/setup_env.py" once'
+    $missing += 'Python is not on PATH (needed by -Test for tools/check_*.py): install Python 3.11 or later'
 }
 if ($missing) {
     $missing | ForEach-Object { Write-Host "error: $_" -ForegroundColor Red }
@@ -148,18 +144,26 @@ if ($Test) {
     Invoke-Checked 'cargo test' { cargo test --workspace --manifest-path $manifest }
     Write-Step 'Language files: tools/check_lang.py'
     Invoke-Checked 'check_lang.py' { python (Join-Path $repo 'tools/check_lang.py') }
+    Write-Step 'macOS permission texts: tools/check_lproj.py'
+    Invoke-Checked 'check_lproj.py' { python (Join-Path $repo 'tools/check_lproj.py') }
+    Write-Step 'Documentation: tools/check_docs.py'
+    Invoke-Checked 'check_docs.py' { python (Join-Path $repo 'tools/check_docs.py') }
 }
 
 # --- Emulator end-to-end test ---
 if ($Emu) {
-    Write-Step 'Emulator test: tools/emu/run_test.py'
+    Write-Step 'Emulator test: kikulink-emu-test'
+    # Always optimized: the devices must keep the pace of the audio
+    Invoke-Checked 'cargo build' {
+        cargo build --release --manifest-path (Join-Path $repo 'Cargo.toml') `
+            -p kikulink-emu -p kikulink-emu-headset -p kikulink-emu-test
+    }
+    $emuTest = Join-Path $meta.target_directory 'release/kikulink-emu-test.exe'
     $core = Join-Path $targetDir 'kikulink-core.exe'
     # "sbc,ldac" arrives as one string with pwsh -File: split it here
-    $more = @($Codecs -split '[,\s]+' | Where-Object { $_ })
-    if ($more) { $more = @('--codecs') + $more }
-    Invoke-Checked 'run_test.py' {
-        & $emuPython (Join-Path $repo 'tools/emu/run_test.py') --kikulink $core --decoder $decoderExe @more
-    }
+    $cases = @($Codecs -split '[,\s]+' | Where-Object { $_ } | ForEach-Object { "codecs/$_" })
+    if (-not $cases) { $cases = @('codecs/*') }
+    Invoke-Checked 'kikulink-emu-test' { & $emuTest @cases --kikulink $core --decoder $decoderExe }
 }
 
 # --- Release files ---

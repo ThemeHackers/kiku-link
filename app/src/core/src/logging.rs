@@ -106,6 +106,7 @@ pub const OWN_TARGETS: &[&str] = &[
     "os_host",
     "ipc",
     "voice_link",
+    "hid_bridge",
     "input_helper",
     "lan_audio",
     "vendor_control",
@@ -132,7 +133,8 @@ pub struct LogOptions {
     pub dir: Option<std::path::PathBuf>,
     /// Also to stderr (the command line)
     pub console: bool,
-    /// Crash reports (minidumps) of panics and native crashes; None: none
+    /// Crash reports of panics, on Windows also of native crashes and with
+    /// minidumps; None: none
     pub crash_dir: Option<PathBuf>,
     /// Retention, the daily cap and verbose logging that stays on, as the
     /// settings have them at start (`Settings::log`)
@@ -440,7 +442,7 @@ pub fn mark(note: &str) -> u64 {
 }
 
 /// Panics: logged, and a crash report with the backtrace. Native crashes:
-/// a crash report (win_sys::crash).
+/// a crash report on Windows (win_sys::crash).
 fn install_crash_reports(dir: &Path) {
     system::install_crash_reports(dir);
     let default_hook = std::panic::take_hook();
@@ -450,7 +452,7 @@ fn install_crash_reports(dir: &Path) {
         tracing::error!(target: "kikulink_core::crash", "{reason}");
         let backtrace = std::backtrace::Backtrace::force_capture().to_string();
         if let Some(p) = system::write_crash_report(&reason, &backtrace) {
-            tracing::error!(target: "kikulink_core::crash", "crash report written: {}", p.display());
+            tracing::error!(target: "kikulink_core::crash", "crash report written: {}", p.file_name().unwrap_or_default().display());
         }
         default_hook(info);
     }));
@@ -1174,6 +1176,43 @@ mod tests {
         assert_eq!(lines.len(), 2);
         assert!(lines[0].ends_with(": stutterstarts ====="), "{lines:?}");
         assert!(lines[1].starts_with("===== MARK ") && !lines[1].contains(':'), "{lines:?}");
+    }
+
+    /// Run by [`a_panic_leaves_a_crash_report`] in a child process
+    #[test]
+    #[ignore = "panics; run by a_panic_leaves_a_crash_report in a process of its own"]
+    fn panic_child() {
+        let Some(dir) = std::env::var_os("KIKULINK_PANIC_TEST_DIR") else { return };
+        crate::os::install();
+        install_crash_reports(Path::new(&dir));
+        panic!("the panic under test");
+    }
+
+    /// Through the panic hook to the list the window shows
+    #[test]
+    fn a_panic_leaves_a_crash_report() {
+        crate::os::install();
+        let config = std::env::temp_dir().join(format!("kikulink-panic-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&config);
+        let mut child = std::process::Command::new(std::env::current_exe().unwrap());
+        child
+            .args(["--exact", "logging::tests::panic_child", "--ignored"])
+            .env("KIKULINK_PANIC_TEST_DIR", paths::crash_dir(&config))
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null());
+        crate::system::no_window(&mut child);
+        assert!(!child.status().unwrap().success());
+        let reports = crate::crashes::unseen(&config, &kikulink_core::settings::Settings::default());
+        let _ = std::fs::remove_dir_all(&config);
+        assert_eq!(reports.len(), 1, "{reports:?}");
+        let r = &reports[0];
+        assert_eq!(r.process, "kikulink-core");
+        assert!(r.reason.starts_with("panic in thread ") && r.reason.contains("logging.rs"), "{}", r.reason);
+        assert!(r.text.starts_with(concat!("kikulink-core ", env!("CARGO_PKG_VERSION"), "\n")), "{}", r.text);
+        assert!(r.text.contains("the panic under test"), "{}", r.text);
+        // Its backtrace. The system's name is in the report off Windows
+        assert!(r.text.contains("panic_child") || r.text.contains("(cut: "), "{}", r.text);
+        assert!(cfg!(windows) || r.text.contains(&format!(" on {}\n", system::system_text())), "{}", r.text);
     }
 
     #[test]

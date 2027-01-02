@@ -162,9 +162,9 @@ fn features_tell_of_streams_when_there_are_buffers() {
     let features = |net: &mut Net| net.done(A, LE_READ_LOCAL_FEATURES, &[])[3..5].to_vec();
     assert_eq!(features(&mut Net::le(1, |_| {})), [0, 0]);
     let mut net = with_streams(|_| {});
-    assert_eq!(features(&mut net), [0x30, 1]);
+    assert_eq!(features(&mut net), [0xF0, 1]);
     net.done(A, LE_SET_HOST_FEATURE, &[32, 0]);
-    assert_eq!(features(&mut net), [0x30, 0]);
+    assert_eq!(features(&mut net), [0xF0, 0]);
     assert_eq!(net.result(A, LE_SET_HOST_FEATURE, &[40, 1]), [error::UNSUPPORTED_PARAMETER]);
 }
 

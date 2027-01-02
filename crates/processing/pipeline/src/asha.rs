@@ -15,10 +15,14 @@
 //! hearing aid on one ear and another Bluetooth device on the other
 //! (bimodal), the two are heard together only when the faster path waits
 //! for the slower one.
+//!
+//! The hearing aids can change while the thread runs
+//! ([`AshaPipeline::change`]): one of a pair that goes away or comes back
+//! does not interrupt the other one.
 
 use std::collections::VecDeque;
-use std::sync::Arc;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::{Arc, mpsc};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -47,6 +51,14 @@ pub enum AshaChannel {
     Right,
     /// The average of both sides (a single hearing aid)
     Mono,
+}
+
+/// One hearing aid of a changed set ([`AshaPipeline::change`])
+pub enum AshaPart {
+    /// The one at this place so far: its encoder goes on, for this channel
+    Stays(usize, AshaChannel),
+    /// One that joins, with an encoder of its own from its start
+    Joins(AshaChannel, Box<dyn AshaOut>),
 }
 
 /// A windowed-sinc low-pass for stereo, before the audio is resampled to a
@@ -107,6 +119,12 @@ struct Aid {
     out: Box<dyn AshaOut>,
 }
 
+impl Aid {
+    fn new(channel: AshaChannel, out: Box<dyn AshaOut>) -> Aid {
+        Aid { channel, encoder: g722::Encoder::new(), out }
+    }
+}
+
 /// The 16 kHz side: delay, framing, G.722, one SDU per hearing aid
 struct Framer {
     aids: Vec<Aid>,
@@ -115,7 +133,8 @@ struct Framer {
     left: Vec<i16>,
     right: Vec<i16>,
     mono: Vec<i16>,
-    sequence: u8,
+    /// The counter of the next SDU
+    sequence: Arc<AtomicU8>,
     frames: u64,
 }
 
@@ -133,6 +152,7 @@ impl Framer {
         }
         self.mono.clear();
         self.mono.extend(self.left.iter().zip(&self.right).map(|(l, r)| ((i32::from(*l) + i32::from(*r)) / 2) as i16));
+        let sequence = self.sequence.fetch_add(1, Ordering::Relaxed);
         for aid in &mut self.aids {
             let pcm = match aid.channel {
                 AshaChannel::Left => &self.left,
@@ -140,11 +160,10 @@ impl Framer {
                 AshaChannel::Mono => &self.mono,
             };
             let mut sdu = vec![0u8; ASHA_SDU_BYTES];
-            sdu[0] = self.sequence;
+            sdu[0] = sequence;
             aid.encoder.encode(pcm, &mut sdu[1..]);
             aid.out.push(sdu);
         }
-        self.sequence = self.sequence.wrapping_add(1);
         self.frames += 1;
         self.left.clear();
         self.right.clear();
@@ -183,19 +202,27 @@ impl AshaEncoder {
             lowpass: (input.sample_rate > ASHA_RATE).then(|| LowPass::new(input.sample_rate, 7000.0)),
             resampler: LinearResampler::new(input.sample_rate, ASHA_RATE),
             framer: Framer {
-                aids: aids
-                    .into_iter()
-                    .map(|(channel, out)| Aid { channel, encoder: g722::Encoder::new(), out })
-                    .collect(),
+                aids: aids.into_iter().map(|(channel, out)| Aid::new(channel, out)).collect(),
                 delay: std::iter::repeat_n((0, 0), delay_samples).collect(),
                 left: Vec::with_capacity(FRAME_SAMPLES),
                 right: Vec::with_capacity(FRAME_SAMPLES),
                 mono: Vec::with_capacity(FRAME_SAMPLES),
-                sequence: 0,
+                sequence: Arc::default(),
                 frames: 0,
             },
             delay_samples,
         })
+    }
+
+    /// From the next frame on, these hearing aids. The counter goes on: one
+    /// that joins starts with the counter of the others.
+    pub fn change(&mut self, parts: Vec<AshaPart>) {
+        let mut before: Vec<Option<Aid>> = std::mem::take(&mut self.framer.aids).into_iter().map(Some).collect();
+        let part = |part| match part {
+            AshaPart::Stays(at, channel) => before.get_mut(at)?.take().map(|aid| Aid { channel, ..aid }),
+            AshaPart::Joins(channel, out) => Some(Aid::new(channel, out)),
+        };
+        self.framer.aids = parts.into_iter().filter_map(part).collect();
     }
 
     /// 20 ms frames encoded so far
@@ -243,11 +270,15 @@ pub struct AshaPipelineConfig {
     /// How much later the hearing aids get the audio (bimodal), at most
     /// [`MAX_DELAY_MS`]
     pub delay_ms: u32,
+    /// The counter of the next SDU, the stream's: an encode thread that
+    /// takes over from another one goes on with it
+    pub sequence: Arc<AtomicU8>,
 }
 
 /// A running ASHA encode thread
 pub struct AshaPipeline {
     control: Arc<Control>,
+    changes: mpsc::Sender<Vec<AshaPart>>,
     thread: Option<JoinHandle<()>>,
 }
 
@@ -259,15 +290,17 @@ impl AshaPipeline {
         aids: Vec<(AshaChannel, Box<dyn AshaOut>)>,
         stats: Arc<LinkStats>,
     ) -> Result<(AshaPipeline, CaptureInput), String> {
-        let AshaPipelineConfig { input, delay_ms } = config;
-        let encoder = AshaEncoder::new(input, aids, delay_ms)?;
+        let AshaPipelineConfig { input, delay_ms, sequence } = config;
+        let mut encoder = AshaEncoder::new(input, aids, delay_ms)?;
+        encoder.framer.sequence = sequence;
+        let (changes, changed) = mpsc::channel();
         let ring = BufferPreset::Standard.ring_bytes(&input);
         let (producer, consumer) = rtrb::RingBuffer::new(ring);
         let control = Control::new();
         let thread = {
             let control = control.clone();
             crate::path_thread::builder("asha-encode")
-                .spawn(move || asha_encode_thread(encoder, consumer, &control))
+                .spawn(move || asha_encode_thread(encoder, consumer, &changed, &control))
                 .map_err(|e| format!("spawning the ASHA encode thread: {e}"))?
         };
         let capture = CaptureInput {
@@ -277,7 +310,14 @@ impl AshaPipeline {
             control: control.clone(),
             frame_bytes: input.frame_bytes(),
         };
-        Ok((AshaPipeline { control, thread: Some(thread) }, capture))
+        Ok((AshaPipeline { control, changes, thread: Some(thread) }, capture))
+    }
+
+    /// The hearing aids from the next round on (see [`AshaEncoder::change`]).
+    /// The places are those after the change before this one.
+    pub fn change(&self, parts: Vec<AshaPart>) {
+        // The thread is gone: nothing to change
+        let _ = self.changes.send(parts);
     }
 
     /// Stops and joins the encode thread
@@ -300,7 +340,12 @@ impl Drop for AshaPipeline {
     }
 }
 
-fn asha_encode_thread(mut encoder: AshaEncoder, mut ring: rtrb::Consumer<u8>, control: &Control) {
+fn asha_encode_thread(
+    mut encoder: AshaEncoder,
+    mut ring: rtrb::Consumer<u8>,
+    changes: &mpsc::Receiver<Vec<AshaPart>>,
+    control: &Control,
+) {
     let _priority = crate::thread_priority();
     let frame_bytes = encoder.input.frame_bytes();
     // ~10 ms rounds, at least 128 frames (as the A2DP encode thread)
@@ -309,6 +354,9 @@ fn asha_encode_thread(mut encoder: AshaEncoder, mut ring: rtrb::Consumer<u8>, co
     let mut overflow_report = Instant::now();
     tracing::debug!("ASHA encode thread: running, rounds of {round_frames} frames");
     while !control.stop.load(Ordering::Acquire) {
+        while let Ok(parts) = changes.try_recv() {
+            encoder.change(parts);
+        }
         if control.reset.swap(false, Ordering::AcqRel) {
             let n = ring.slots();
             if let Ok(chunk) = ring.read_chunk(n) {
@@ -430,6 +478,67 @@ mod tests {
         assert!(l > 4000.0 && l < 7000.0, "left {l}");
         assert!(r < 100.0, "right {r}");
         assert!(m > l * 0.4 && m < l * 0.6, "mono {m} of left {l}");
+    }
+
+    #[test]
+    fn one_of_a_pair_leaves_and_comes_back_without_a_gap_for_the_other() {
+        let (l, r, again) = (Collect::default(), Collect::default(), Collect::default());
+        let aids: Vec<(AshaChannel, Box<dyn AshaOut>)> =
+            vec![(AshaChannel::Left, Box::new(l.clone())), (AshaChannel::Right, Box::new(r.clone()))];
+        let mut e = AshaEncoder::new(input(16_000), aids, 0).unwrap();
+        // The left side only: the right one hears it once it is alone
+        let second = stereo_i16(16_000, 1000, 1000.0, 0.0);
+        e.push(&second);
+        e.change(vec![AshaPart::Stays(1, AshaChannel::Mono)]);
+        e.push(&second);
+        e.change(vec![
+            AshaPart::Joins(AshaChannel::Left, Box::new(again.clone())),
+            AshaPart::Stays(0, AshaChannel::Right),
+        ]);
+        e.push(&second);
+        let (l, r, again) = (l.0.lock().unwrap(), r.0.lock().unwrap(), again.0.lock().unwrap());
+        assert_eq!((l.len(), r.len(), again.len()), (50, 150, 50));
+        assert!(r.iter().enumerate().all(|(n, sdu)| usize::from(sdu[0]) == n), "the counter goes on");
+        assert_eq!(again[0][0], 100, "the one that joins has the counter of the other");
+        let r = decode(&r);
+        let heard: Vec<f64> = (0..3).map(|s| rms(&r[s * 16_000 + 1000..(s + 1) * 16_000])).collect();
+        assert!(heard[0] < 100.0 && heard[1] > 2000.0 && heard[2] < 100.0, "{heard:?}");
+        assert!(rms(&decode(&again)[1000..]) > 4000.0);
+    }
+
+    #[test]
+    fn a_running_thread_takes_a_change_and_the_next_one_its_counter() {
+        let (one, two) = (Collect::default(), Collect::default());
+        let sequence = Arc::new(AtomicU8::new(250));
+        let start = |out: &Collect| {
+            let config = AshaPipelineConfig { input: input(16_000), delay_ms: 0, sequence: sequence.clone() };
+            AshaPipeline::start(config, vec![(AshaChannel::Mono, Box::new(out.clone()))], Arc::default()).unwrap()
+        };
+        let wait = |out: &Collect, sdus: usize| {
+            let until = Instant::now() + Duration::from_secs(10);
+            while out.0.lock().unwrap().len() < sdus && Instant::now() < until {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        };
+        let audio = stereo_i16(16_000, 200, 440.0, 440.0);
+        let (pipeline, mut capture) = start(&one);
+        capture.push(&audio);
+        wait(&one, 10);
+        pipeline.change(vec![
+            AshaPart::Stays(0, AshaChannel::Left),
+            AshaPart::Joins(AshaChannel::Right, Box::new(two.clone())),
+        ]);
+        capture.push(&audio);
+        wait(&two, 1);
+        wait(&one, 20);
+        pipeline.stop();
+        let (pipeline, mut capture) = start(&one);
+        capture.push(&audio);
+        wait(&one, 30);
+        pipeline.stop();
+        let counters: Vec<u8> = one.0.lock().unwrap().iter().map(|sdu| sdu[0]).collect();
+        assert_eq!(counters, (0..30).map(|n| 250u8.wrapping_add(n)).collect::<Vec<_>>());
+        assert!(!two.0.lock().unwrap().is_empty());
     }
 
     #[test]

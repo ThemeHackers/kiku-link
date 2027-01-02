@@ -171,6 +171,13 @@ pub(crate) struct Voice {
     /// The service level connection was released on purpose to end a
     /// headphones-opened session: open HFP again when the release lands
     reopen: bool,
+    /// Present a virtual active call once our audio connection is up, so the
+    /// headset enters call mode and plays the SCO downlink (the codec
+    /// tester's voice test): set by [`Voice::start`]
+    as_call: bool,
+    /// We raised a virtual call ([`Stack::hfp_ag_call_start`]) and still owe
+    /// its end ([`Stack::hfp_ag_call_end`])
+    raised_call: bool,
 }
 
 impl Voice {
@@ -278,9 +285,11 @@ impl Voice {
         acl: Option<u16>,
         tx: Box<dyn VoiceTx>,
         rx: Box<dyn VoiceRx>,
+        as_call: bool,
     ) -> Result<(), HostError> {
         self.check(enabled, acl, stack.transport_is_h2())?;
         let Some(acl) = acl else { return Err(HostError::NotConnected) };
+        self.as_call = as_call;
         // Other codecs asked for since: negotiated again, in case an
         // earlier audio connection settled on one of the old ones
         if std::mem::take(&mut self.renegotiate) {
@@ -359,6 +368,12 @@ impl Voice {
     pub fn stop(&mut self, stack: &Stack) -> Option<crate::HostEvent> {
         self.tx = None;
         self.rx = None;
+        // End the virtual call we raised for the voice test ("call" -> 0), so
+        // the headset leaves call mode; it may itself drop the SCO.
+        if self.raised_call {
+            stack.hfp_ag_call_end();
+            self.raised_call = false;
+        }
         let acl = self.sco.map(|(_, acl)| acl).or(self.opening)?;
         // Asked for and never came: where BTstack's AG stands (a WH-CH530
         // opened it once, then every later one stayed waiting to send)
@@ -463,6 +478,14 @@ impl Voice {
             stack.sco_request_can_send_now(sco_handle);
         } else {
             tracing::info!("HFP: audio connection opened by the headphones, nothing to send");
+        }
+        // The codec tester's voice test wants the forced call codec heard: a
+        // headset routes the SCO downlink to its speaker only in call mode, so
+        // once our audio connection is up, present a virtual active call
+        // (raising "call" to 1). The microphone side already flows without it.
+        if ours && self.as_call && !self.raised_call {
+            stack.hfp_ag_call_start();
+            self.raised_call = true;
         }
         Some(crate::HostEvent::Voice(VoiceEvent::Established { codec, sco_handle, rx_len, tx_len }))
     }

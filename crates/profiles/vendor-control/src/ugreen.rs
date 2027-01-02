@@ -2402,3 +2402,42 @@ mod tests {
         assert_eq!(n.deadline(), None);
     }
 }
+
+#[cfg(test)]
+mod fuzz {
+    use super::*;
+    use crate::fuzz;
+    use crate::fuzz::byte;
+
+    const SOURCE: &str = include_str!("ugreen.rs");
+
+    fn known() -> Vec<Vec<u8>> {
+        fuzz::byte_strings(SOURCE)
+    }
+
+    fn reply(sent: &[u8], own: Option<(u16, u8)>, payload: &[u8]) -> Vec<u8> {
+        if let Some((c, s)) = own
+            && s & 1 == 1
+        {
+            return [&EVENT[..], &[payload.len() as u8 + 1, c as u8], payload].concat();
+        }
+        let mut f = ANSWER.to_vec();
+        f.extend([own.map_or_else(|| byte(sent, 3), |(c, _)| c as u8), 1, payload.len() as u8]);
+        f.extend(payload);
+        f.extend(answer_crc(&f[3..]).to_le_bytes());
+        f
+    }
+
+    #[test]
+    fn any_answer() {
+        fuzz::earbuds_that_answer_anything(|| (CONTROL.protocol)(&[]), known(), &reply);
+    }
+
+    #[test]
+    fn pieces() {
+        fuzz::pieces_read_as_the_whole(SOURCE, &reply, |pieces| {
+            let mut r = Frames::default();
+            pieces.iter().flat_map(|p| r.feed(p)).collect()
+        });
+    }
+}

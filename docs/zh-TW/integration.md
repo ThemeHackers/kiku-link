@@ -48,7 +48,7 @@ nav_order: 2.7
 
 ### Linux 與 macOS 上的 socket {#socket}
 
-對 Linux 與 macOS 的支援仍為實驗性，Linux 上目前沒有視窗，也沒有系統匣圖示。請用 `kikulink-core` 啟動核心，用 `kikulink-core --quit` 停止核心。核心會在 Unix 網域串流 socket 上接聽：
+對 Linux 與 macOS 的支援仍為實驗性。請用 `kikulink-core` 啟動核心，用 `kikulink-core --quit` 停止核心。核心會在 Unix 網域串流 socket 上接聽：
 
 | 系統 | 路徑 |
 |:-------|:-----|
@@ -112,7 +112,7 @@ KikuLink 服務是開發人員模式中的原型功能，可讓使用者在登�
    {"type": "welcome", "protocol": 1, "server": "kikulink-core/3.1.9", "features": ["rfcomm", "media_button", "tool_controls", ...]}
    {"type": "reject", "reason": "protocol 2 not supported (core speaks 1)"}
    ```
-3. 核心傳送包含完整狀態的 `snapshot`，之後再傳送 `event`。
+3. 核心準備就緒後，會傳送包含完整狀態的 `snapshot`，之後再傳送 `event`。如果核心剛啟動，這可能需要幾秒鐘。請在收到 `snapshot` 後再傳送請求。
 
 通訊協定版本必須完全一致。向下相容的新增功能，則改由 `features` 公告（請參閱 [相容性](#compatibility)）。
 
@@ -155,7 +155,7 @@ sequenceDiagram
 | `update` | `update` |
 | `capture` | `capture` |
 | `hid_check` | `hid_checks` 與 `hid_rolled_back` |
-| `v1_running`、`verbose`、`crashes`、`hotkeys_failed`、`audio_endpoints`、`outputs`、`outputs_channel`、`sink`、`pc_link`、`gaia`、`rate_test`、`hid_devices`、`hid_candidates`、`hid_passkey`、`hid_health` | 同名的欄位 |
+| `v1_running`、`verbose`、`crashes`、`works_report`、`hotkeys_failed`、`tray`、`tray_menu`、`audio_endpoints`、`outputs`、`outputs_channel`、`sink`、`le_sink`、`pc_link`、`gaia`、`rate_test`、`hid_devices`、`hid_candidates`、`hid_passkey`、`hid_health` | 同名的欄位 |
 
 - `stream.state` 為 `idle`、`connecting`、`streaming`、`reconnecting`、`error` 之一。
 - `stream.message` 以 [訊息鍵](#errors-and-messages) 說明原因。
@@ -193,11 +193,13 @@ sequenceDiagram
 - 每個狀態事件都帶有下一個修訂編號（`rev` + 1）。
 - 編號出現缺漏，表示遺失了事件：請傳送 `state.snapshot` 取得新的快照。
 - 用戶端讀取太慢時，核心也會主動傳送新的 `snapshot` 給該用戶端。
-- 非狀態事件（`link`、`log`、`receiver`、`rfcomm_data`、`rfcomm_closed`、`gatt_notification`、`gatt_closed`、`media_button`、`ui_close`）帶有目前的修訂編號，但不會讓編號遞增。
+- 非狀態事件（`link`、`log`、`receiver`、`rfcomm_data`、`rfcomm_closed`、`gatt_notification`、`gatt_closed`、`media_button`、`notification`、`ui_close`）帶有目前的修訂編號，但不會讓編號遞增。
 
 核心關閉時，會傳送 `bye` 事件並關閉管道。
 
 `ui_close` 會要求關閉 KikuLink 視窗，核心則繼續以服務形式執行。工具可以忽略這個事件。
+
+`notification` 帶有一則訊息，由 KikuLink 視窗顯示為 macOS 通知。工具可以忽略這個事件。
 
 ## 請求 {#requests}
 
@@ -397,7 +399,7 @@ UUID 的寫法與 `rfcomm.open` 相同。核心在回應中一律使用完整的
 | `le_audio` | 事件來自 LE Audio 耳機時為 `true` |
 
 - 耳機會依照自己判斷的播放狀態傳送 `play` 或 `pause`，而這個判斷可能已經過時。如果只需要切換播放和暫停，請以相同方式處理兩者。
-- KikuLink 仍會把播放/暫停、下一首、上一首和停止當成媒體鍵傳給 Windows。如果您的工具會自行處理按鈕，請引導使用者關閉 **音訊裝置 > 用音訊裝置的按鈕控制播放**。關閉這項設定後，事件仍會送達。
+- KikuLink 仍會把播放/暫停、下一首、上一首和停止當成媒體鍵傳給 Windows。在 Linux 上，這些按鈕會直接控制媒體播放器。在 macOS 上，KikuLink 還不會傳送這些按鈕操作。如果您的工具會自行處理按鈕，請引導使用者關閉 **音訊裝置 > 用音訊裝置的按鈕控制播放**。關閉這項設定後，事件仍會送達。
 
 ## 快速控制 {#quick-controls}
 
@@ -436,6 +438,7 @@ UUID 的寫法與 `rfcomm.open` 相同。核心在回應中一律使用完整的
 - **未知的請求。** 核心無法解讀的請求（未知的方法、錯誤的參數）會以錯誤 `ipc.bad_request` 回應，連線會保持開啟。
   - 2.0.2-beta.10 之前的核心則會直接關閉連線。
   - 其他無法解讀的訊框都會關閉連線。
+- **啟動期間的請求。** 在收到 `snapshot` 之前，每個用戶端最多可以有 16 個請求等候處理，總大小不超過 256 KiB。對於超出限制的請求，核心會以錯誤 `ipc.busy` 回應。單一超過 256 KiB 的請求不會收到此錯誤，核心會在啟動完成後回應。
 - **新欄位。** 核心會陸續在狀態與事件中加入新欄位。
   - 請忽略不認得的欄位，不要因此拒絕訊息。
   - 事件種類也會以同樣的方式增加：遇到不認得的 `kind` 時，請略過該事件。

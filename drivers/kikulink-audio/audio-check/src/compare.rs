@@ -5,6 +5,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
 
+use audio_driver_proto::volume::{DECIBEL, SILENT};
 use audio_driver_proto::{FLAG_END, FLAG_PROTECTED, Status};
 
 use crate::reader::{Device, Packet, Recorder};
@@ -15,7 +16,7 @@ use crate::{Outcome, at};
 
 /// Frame `n` of the pattern as signed samples of `bits` bits: a counter and
 /// a scrambled counter, so that a lost, repeated or changed frame shows
-fn pattern(n: u32, bits: u32) -> [i32; 2] {
+pub fn pattern(n: u32, bits: u32) -> [i32; 2] {
     let scrambled = (n ^ 0x5A5A_5A5A).wrapping_mul(0x9E37_79B1);
     [(n + 1) << (32 - bits), scrambled].map(|v| v.cast_signed() >> (32 - bits))
 }
@@ -68,7 +69,7 @@ impl std::fmt::Display for Differences {
 }
 
 /// Writes a sample of `valid` bits in the client's format
-fn put(out: &mut [u8], sample: i32, valid: u16, format: &Format) {
+pub fn put(out: &mut [u8], sample: i32, valid: u16, format: &Format) {
     if format.float {
         let scale = f64::from(1u32 << (valid - 1));
         out.copy_from_slice(&((f64::from(sample) / scale) as f32).to_le_bytes());
@@ -80,7 +81,7 @@ fn put(out: &mut [u8], sample: i32, valid: u16, format: &Format) {
 }
 
 /// The samples of a frame the driver handed out, `valid` bits each
-fn get(frame: &[u8], container: u16, valid: u16) -> [i32; 2] {
+pub fn get(frame: &[u8], container: u16, valid: u16) -> [i32; 2] {
     let width = usize::from(container / 8);
     std::array::from_fn(|channel| {
         let mut bytes = [0; 4];
@@ -97,14 +98,14 @@ fn spread(mut times: Vec<u64>) -> String {
 }
 
 /// What was played
-struct Played {
+pub struct Played {
     /// Frame number at the start of each write, and when it was handed over
-    writes: Vec<(u32, u64)>,
+    pub writes: Vec<(u32, u64)>,
     /// Frames of the pattern
-    total: u32,
+    pub total: u32,
     /// Bits of a sample the format carries, and those the pattern uses
-    valid: u16,
-    bits: u32,
+    pub valid: u16,
+    pub bits: u32,
 }
 
 /// The driver's own way out: the private device.
@@ -319,6 +320,74 @@ pub fn protected_players(options: &Options, rights: Rights) -> Outcome {
     Ok(())
 }
 
+/// Moves Windows' volume of the speaker and checks both ways out of the cable:
+/// the private device has to hand out the samples at full scale and say how
+/// loud they are meant to be, and the microphone has to be that loud.
+pub fn volume(options: &Options, seconds: u32) -> Outcome {
+    let speaker = wasapi::speaker()?;
+    let volume = at("volume", wasapi::Volume::of(&speaker))?;
+    let (range, hardware) = at("volume", volume.range())?;
+    println!("Windows' range: {:.2} to {:.2} dB in steps of {:.3}", range[0], range[1], range[2]);
+    if !hardware {
+        return Err("Windows does not use the driver's volume and mute".into());
+    }
+    let result = [([0.0, 0.0], false), ([-6.0, -20.0], false), ([-40.0, -3.0], false), ([-6.0, -6.0], true)]
+        .into_iter()
+        .try_for_each(|(levels, muted)| {
+            println!("-- left {} dB, right {} dB, muted: {muted}", levels[0], levels[1]);
+            at("setting the volume", volume.set(levels, muted))?;
+            volume_step(options, seconds, levels, muted)
+        });
+    // Whatever happened, the user gets the volume back
+    at("restoring the volume", volume.restore())?;
+    result?;
+    println!("PASS: both ways out follow the volume");
+    Ok(())
+}
+
+fn volume_step(options: &Options, seconds: u32, levels: [f32; 2], muted: bool) -> Outcome {
+    let reader = Recorder::start(16)?;
+    let stop = Arc::new(AtomicBool::new(false));
+    let (started, ready) = std::sync::mpsc::channel();
+    let (on_stop, on_options) = (stop.clone(), *options);
+    let thread = std::thread::spawn(move || record(&on_options, seconds, &on_stop, &started));
+    let played = match ready.recv() {
+        Ok(()) => play_as_it_is(options, seconds, 0, false),
+        Err(_) => Err("no recording".into()),
+    };
+    stop.store(true, Ordering::Release);
+    let recorded = thread.join().map_err(|_| "the recording thread panicked")??;
+    let packets = reader.finish()?;
+    let played = played?;
+
+    examine(&packets, &played, &mut Vec::new())?;
+    // Windows may round to the driver's steps
+    let fits = |told: i32, level: f32| {
+        if muted { told == SILENT } else { (told as f32 / DECIBEL as f32 - level).abs() <= 0.13 }
+    };
+    if let Some(p) = packets.iter().find(|p| !(0..2).all(|i| fits(p.header.levels[i], levels[i]))) {
+        return Err(format!("the private device says {:?} (1/65536 dB)", p.header.levels));
+    }
+    let all = (0..played.total).map(|n| pattern(n, played.bits));
+    let frames = recorded.audio.chunks_exact(options.format.block());
+    let heard = frames.map(|frame| read(frame, &options.format, played.valid));
+    let (whole, heard) = (energy(all), energy(heard));
+    if muted {
+        return if heard == [0.0; 2] { Ok(()) } else { Err("the microphone is not silent".into()) };
+    }
+    let found: [f64; 2] = std::array::from_fn(|i| 10.0 * (heard[i] / whole[i]).log10());
+    println!("microphone: left {:.2} dB, right {:.2} dB", found[0], found[1]);
+    if (0..2).any(|i| (found[i] - f64::from(levels[i])).abs() > 0.3) {
+        return Err("the microphone has the wrong volume".into());
+    }
+    Ok(())
+}
+
+/// The sum of the squares of each channel's samples
+fn energy(frames: impl Iterator<Item = [i32; 2]>) -> [f64; 2] {
+    frames.fold([0.0; 2], |sum, frame| std::array::from_fn(|i| sum[i] + f64::from(frame[i]).powi(2)))
+}
+
 /// Frames of the pattern: which ones were written while the stream was
 /// protected
 struct Third {
@@ -490,8 +559,8 @@ pub fn record_only(options: &Options, seconds: u64) -> Outcome {
 
 /// What the microphone delivered
 #[derive(Default)]
-struct Recorded {
-    audio: Vec<u8>,
+pub struct Recorded {
+    pub audio: Vec<u8>,
     /// Where each piece begins in `audio`, and when it arrived
     arrivals: Vec<(usize, u64)>,
     /// How often Windows said that audio is missing
@@ -504,7 +573,7 @@ struct Recorded {
 
 impl Recorded {
     /// How late the program was when packets were missing
-    fn explain_skips(&self, begin: u64) {
+    pub fn explain_skips(&self, begin: u64) {
         let missing: i64 = self.skips.iter().map(|s| s.2).sum();
         println!("missing according to Windows: {missing} frames in {} places", self.skips.len());
         for &(at, gap, frames) in self.skips.iter().take(40) {
@@ -520,7 +589,7 @@ impl Recorded {
 }
 
 /// `seconds`: how long the pattern is
-fn record(options: &Options, seconds: u32, stop: &AtomicBool, started: &Sender<()>) -> Result<Recorded, String> {
+pub fn record(options: &Options, seconds: u32, stop: &AtomicBool, started: &Sender<()>) -> Result<Recorded, String> {
     at("priority", wasapi::init())?;
     let stream = at("opening the recording", Capture::open(&wasapi::microphone()?, options))?;
     // Moving a growing buffer takes longer than a few packets, and those
@@ -553,7 +622,7 @@ fn record(options: &Options, seconds: u32, stop: &AtomicBool, started: &Sender<(
 }
 
 /// `losses`: gets the times at which something wrong arrived
-fn examine_recording(recorded: &Recorded, played: &Played, format: &Format, losses: &mut Vec<u64>) -> Outcome {
+pub fn examine_recording(recorded: &Recorded, played: &Played, format: &Format, losses: &mut Vec<u64>) -> Outcome {
     let block = format.block();
     let want = |n| pattern(n, played.bits);
     let frames: Vec<[i32; 2]> = recorded.audio.chunks_exact(block).map(|f| read(f, format, played.valid)).collect();
@@ -606,9 +675,15 @@ fn read(frame: &[u8], format: &Format, valid: u16) -> [i32; 2] {
     })
 }
 
-fn play_pattern(options: &Options, seconds: u32, headroom: u32, mut pause: bool) -> Result<Played, String> {
+/// At full volume
+fn play_pattern(options: &Options, seconds: u32, headroom: u32, pause: bool) -> Result<Played, String> {
+    at("volume", wasapi::full_volume(&wasapi::speaker()?))?;
+    play_as_it_is(options, seconds, headroom, pause)
+}
+
+/// At the speaker's volume as it is
+fn play_as_it_is(options: &Options, seconds: u32, headroom: u32, mut pause: bool) -> Result<Played, String> {
     let device = wasapi::speaker()?;
-    at("volume", wasapi::full_volume(&device))?;
     let stream = at("opening the stream", Render::open(&device, options))?;
     if !options.exclusive {
         let (level, muted) = at("volume", stream.full_volume())?;
@@ -764,6 +839,13 @@ fn examine(packets: &[Packet], played: &Played, losses: &mut Vec<u64>) -> Outcom
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn half_the_samples_have_a_quarter_of_the_energy() {
+        let [whole, half] = [1, 2].map(|part| energy([[100, -40], [-60, 80]].into_iter().map(|f| f.map(|v| v / part))));
+        assert_eq!(whole, [13_600.0, 8_000.0]);
+        assert_eq!(whole, half.map(|e| e * 4.0));
+    }
 
     #[test]
     fn samples_survive_every_container() {

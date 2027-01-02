@@ -45,6 +45,16 @@ pub fn command_complete_opcode(packet: &[u8]) -> Option<u16> {
     u16_at(packet, 3)
 }
 
+/// A Command Status event's status and the opcode it is for. A non-zero
+/// status is a command the controller rejected outright, so it yields no
+/// completion event of its own
+pub fn command_status(packet: &[u8]) -> Option<(u8, u16)> {
+    if !event_is(packet, HCI_EVENT_COMMAND_STATUS) {
+        return None;
+    }
+    Some((*packet.get(2)?, u16_at(packet, 4)?))
+}
+
 // ---- GAP ----
 
 /// GAP_EVENT_ADVERTISING_REPORT or GAP_EVENT_EXTENDED_ADVERTISING_REPORT
@@ -117,6 +127,36 @@ pub fn le_connection_complete(packet: &[u8]) -> Option<LeConnectionComplete> {
         role: *packet.get(6)?,
         peer_addr_type: *packet.get(7)?,
         peer_addr: addr_at(packet, 8)?,
+    })
+}
+
+/// HCI LE Connection Update Complete subevent code (raw HCI_EVENT_LE_META)
+const HCI_SUBEVENT_LE_CONNECTION_UPDATE_COMPLETE: u8 = 0x03;
+
+/// The connection parameters the controller actually set, from a raw
+/// HCI_EVENT_LE_META / LE Connection Update Complete. `interval` and
+/// `timeout` are in their HCI units (1.25 ms and 10 ms); `latency` is in
+/// connection events. This is what the controller granted, which can differ
+/// from what was asked (the CE-length hint is not reported back)
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LeConnectionUpdateComplete {
+    pub status: u8,
+    pub handle: u16,
+    pub interval: u16,
+    pub latency: u16,
+    pub timeout: u16,
+}
+
+pub fn le_connection_update_complete(packet: &[u8]) -> Option<LeConnectionUpdateComplete> {
+    if !event_is(packet, HCI_EVENT_LE_META) || packet.get(2)? != &HCI_SUBEVENT_LE_CONNECTION_UPDATE_COMPLETE {
+        return None;
+    }
+    Some(LeConnectionUpdateComplete {
+        status: *packet.get(3)?,
+        handle: u16_at(packet, 4)?,
+        interval: u16_at(packet, 6)?,
+        latency: u16_at(packet, 8)?,
+        timeout: u16_at(packet, 10)?,
     })
 }
 
@@ -426,6 +466,28 @@ pub fn le_cis_established(packet: &[u8]) -> Option<LeCisEstablished> {
         max_pdu_c_to_p: u16_at(packet, 25)?,
         max_pdu_p_to_c: u16_at(packet, 27)?,
         iso_interval: u16_at(packet, 29)?,
+    })
+}
+
+/// HCI_SUBEVENT_LE_CIS_REQUEST: the central asks this peripheral to accept
+/// a CIS (the controller waits for LE Accept/Reject CIS Request)
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LeCisRequest {
+    pub acl_handle: u16,
+    pub cis_handle: u16,
+    pub cig_id: u8,
+    pub cis_id: u8,
+}
+
+pub fn le_cis_request(packet: &[u8]) -> Option<LeCisRequest> {
+    if !event_is(packet, HCI_EVENT_LE_META) || packet.get(2) != Some(&0x1A) {
+        return None;
+    }
+    Some(LeCisRequest {
+        acl_handle: u16_at(packet, 3)?,
+        cis_handle: u16_at(packet, 5)?,
+        cig_id: *packet.get(7)?,
+        cis_id: *packet.get(8)?,
     })
 }
 
@@ -763,6 +825,9 @@ mod tests {
         let p = [0xE7, 0, GAP_SUBEVENT_CIS_CREATED, 0, 1, 2, 0x60, 0x00, 0x40, 0x00, 8, 0, 1, 1, 1, 1, 1];
         let c = cis_created(&p).unwrap();
         assert_eq!((c.cig_id, c.cis_id, c.cis_handle, c.acl_handle, c.iso_interval_1250us), (1, 2, 0x60, 0x40, 8));
+        let p = [0x3E, 7, 0x1A, 0x40, 0x00, 0x60, 0x00, 1, 2];
+        assert_eq!(le_cis_request(&p), Some(LeCisRequest { acl_handle: 0x40, cis_handle: 0x60, cig_id: 1, cis_id: 2 }));
+        assert!(le_cis_request(&p[..8]).is_none());
 
         // status, BIG handle, ISO interval (BTstack 1.8.3), BIS count, handles
         let p = [0xE7, 10, GAP_SUBEVENT_BIG_CREATED, 0, 0, 8, 0, 2, 0x10, 0x00, 0x11, 0x00];
@@ -819,6 +884,26 @@ mod tests {
         assert_eq!(disconnection_complete(&[0x05, 4, 0, 0x40, 0, 0x13]), Some((0, 0x40, 0x13)));
         let c = cis_can_send_now(&[0x6C, 6, 1, 2, 0x60, 0, 1, 1]).unwrap();
         assert_eq!((c.cig_id, c.cis_id, c.cis_handle, c.stream_index, c.group_complete), (1, 2, 0x60, 1, true));
+
+        // LE Connection Update Complete: LE meta 0x3E, subevent 0x03, then
+        // status, handle, interval, latency and supervision timeout (LE u16s)
+        let p = [0x3E, 10, 0x03, 0, 0x40, 0, 0x10, 0, 0x0A, 0, 0x64, 0];
+        assert_eq!(
+            le_connection_update_complete(&p),
+            Some(LeConnectionUpdateComplete { status: 0, handle: 0x0040, interval: 16, latency: 10, timeout: 100 })
+        );
+        // A rejected update still parses, so the caller can log the failure
+        let p = [0x3E, 10, 0x03, 0x3B, 0x40, 0, 0x10, 0, 0, 0, 0x64, 0];
+        assert_eq!(le_connection_update_complete(&p).unwrap().status, 0x3B);
+        // Wrong event code, wrong subevent, and a truncated packet: no parse
+        assert!(le_connection_update_complete(&[0x3D, 10, 0x03, 0, 0x40, 0, 0x10, 0, 0x0A, 0, 0x64, 0]).is_none());
+        assert!(le_connection_update_complete(&[0x3E, 10, 0x01, 0, 0x40, 0, 0x10, 0, 0x0A, 0, 0x64, 0]).is_none());
+        assert!(le_connection_update_complete(&p[..11]).is_none());
+
+        // Command Status: status, num packets, then the opcode (here 0x2013,
+        // LE Connection Update); a non-zero status is an outright rejection
+        assert_eq!(command_status(&[0x0F, 4, 0x1A, 1, 0x13, 0x20]), Some((0x1A, 0x2013)));
+        assert!(command_status(&[0x0E, 4, 0, 1, 0x13, 0x20]).is_none());
     }
 
     #[test]

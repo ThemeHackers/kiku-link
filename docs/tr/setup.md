@@ -270,7 +270,7 @@ linux-firmware'den alınan dosyaları veya günlükte adı geçen dosyaları ür
 
 ### Birden çok bağdaştırıcı arasında seçim yapma {#choosing-between-several-adapters}
 
-KikuLink, bulduğu ilk WinUSB bağdaştırıcısını kullanır. Başka bir bağdaştırıcıyı kullanmak için **Bağdaştırıcılar** ekranında o bağdaştırıcının kartındaki **Bu bağdaştırıcıyı kullan** düğmesine basın.
+**Kurulum sihirbazı**'nda birden çok bağdaştırıcı arasından birini seçtiyseniz KikuLink o bağdaştırıcıyı kullanır. Aksi takdirde KikuLink, bulduğu ilk WinUSB bağdaştırıcısını kullanır. Başka bir bağdaştırıcıyı kullanmak için **Bağdaştırıcılar** ekranında o bağdaştırıcının kartındaki **Bu bağdaştırıcıyı kullan** düğmesine basın.
 
 ### Broadcom ayrıntıları {#broadcom-details}
 
@@ -288,7 +288,7 @@ KikuLink, bulduğu ilk WinUSB bağdaştırıcısını kullanır. Başka bir bağ
 
 ## Linux (Deneysel) {#linux}
 
-Henüz bir Linux sürümü yok. KikuLink'ın komut satırı programı `kikulink-core`'u [kaynak koddan](building#linux) derleyebilirsiniz. KikuLink, Linux'ta henüz gerçek USB bağdaştırıcılarıyla test edilmedi.
+Henüz bir Linux sürümü yok, ancak KikuLink'ı [kaynak koddan](building#linux) derleyebilirsiniz. KikuLink Linux'ta henüz gerçek USB bağdaştırıcılarıyla, penceresi de gerçek bir Linux masaüstünde test edilmedi. Bu kılavuzda KikuLink'ın komut satırı programı `kikulink-core` kullanılır.
 
 Linux'ta sürücü yüklemeniz gerekmez. KikuLink bir bağdaştırıcıyı iki yolla kullanabilir ve birini otomatik olarak seçer:
 
@@ -302,12 +302,75 @@ Linux'ta sürücü yüklemeniz gerekmez. KikuLink bir bağdaştırıcıyı iki y
 En çok bağdaştırıcıyla çalışan sistem sürücüsüyle başlayın. İki yolu da kurarsanız KikuLink, bağdaştırıcının yongasına göre seçim yapar:
 
 - **Yonga üretici yazılımı gerektirmiyorsa:** KikuLink bağdaştırıcıyı doğrudan kullanır.
-- **Yonga üretici yazılımı gerektiriyorsa:** KikuLink, üretici yazılımını zaten yüklemiş olan sistem sürücüsünü kullanır. Böyle bir bağdaştırıcıyla kulaklık seti mikrofonunu kullanmak için `--adapter-way direct` seçeneğini ekleyin.
+- **Yonga üretici yazılımı gerektiriyorsa:** KikuLink, üretici yazılımını zaten yüklemiş olan sistem sürücüsünü kullanır. Böyle bir bağdaştırıcıyla kulaklık seti mikrofonunu kullanmak için **Bağdaştırıcılar > Bağdaştırıcı erişimi** ayarını **Doğrudan** yapın veya `--adapter-way direct` seçeneğini ekleyin.
 
 İki yol da henüz gerçek bağdaştırıcılarda LE Audio ile test edilmedi.
 
 {: .warning }
 KikuLink bir bağdaştırıcıyı kullanırken sistemin kendi Bluetooth'u o bağdaştırıcıyı kullanamaz. O bağdaştırıcı üzerinden bağlı klavyelerin, farelerin ve diğer cihazların bağlantısı kesilir.
+
+### Debian paketlerini yükleme {#linux-package}
+
+Debian ve Ubuntu'da iki paket KikuLink'ı yükler ve iki yolu da tek seferde kurar. Böylece aşağıdaki elle kurulum adımlarını atlayabilirsiniz.
+
+- **`kikulink`:** KikuLink penceresi.
+- **`kikulink-core`:** Sesi çalan program ve bağdaştırıcı kurulumu. Pencere için bu paket gereklidir.
+
+Henüz indirilebilecek paket yok, ancak paketleri kendiniz oluşturabilirsiniz:
+
+1. [Derleme gereksinimlerini](building#linux) ve cargo-about'u yükleyin:
+
+   ```bash
+   cargo install cargo-about --locked
+   ```
+
+2. KikuLink'ı derleyin, ardından paketleri oluşturun:
+
+   ```bash
+   cargo build --release --locked -p kikulink-core-exe -p kikulink-hci-open
+   cargo build --release --locked -p kikulink-ui
+   sh packaging/linux/build-deb.sh
+   ```
+
+3. Paketleri yükleyin:
+
+   ```bash
+   sudo apt install ./target/dist/kikulink_*.deb ./target/dist/kikulink-core_*.deb
+   ```
+
+4. Bağdaştırıcınız zaten takılıysa çıkarıp yeniden takın.
+
+Artık KikuLink'ı uygulama menüsünden açabilirsiniz. Komut satırını kullanmak için `kikulink-core` programını herhangi bir klasörden çalıştırın.
+
+- **Masaüstü olmadan:** Yalnızca `kikulink-core` paketini yükleyin. KikuLink bu durumda arka planda veya komut satırından çalışır.
+- **Güncelleştirmeler:** Yeni paketleri oluşturup yükleyin. Sonrasında betik çalıştırmanız gerekmez.
+- **Kaldırma:** `sudo apt remove kikulink kikulink-core` komutunu çalıştırın. Ayarlarınız ve eşleştirmeleriniz korunur.
+- **Daha önce elle kurduysanız:** Eski dosyaları `sudo rm -rf /usr/local/libexec/kikulink /etc/udev/rules.d/60-kikulink.rules` komutuyla kaldırın.
+
+### KikuLink'ı oturum açılınca başlatma {#linux-autostart}
+
+Paketleri yüklediyseniz KikuLink, oturum açtığınız andan itibaren arka planda çalışabilir. Şu yöntemlerden birini seçin:
+
+- **KikuLink penceresinden:** **Ayarlar > Genel > Oturum açıldığında başlat** seçeneğini açın. **Bildirim alanında başlat** da açıksa yalnızca bildirim alanı simgesi görünür. Bildirim alanı olmayan bir masaüstünde bunun yerine pencere açılır.
+
+- **systemd ile:** KikuLink kilitlenirse de otomatik olarak yeniden başlar.
+
+  ```bash
+  systemctl --user enable --now kikulink.service
+  ```
+
+  Kapatmak için `systemctl --user disable --now kikulink.service` komutunu çalıştırın.
+
+- **Masaüstünüzün otomatik başlatma özelliğiyle:** Pencereyi yüklemediyseniz ve sisteminizde systemd yoksa bu yöntemi kullanın.
+
+  ```bash
+  mkdir -p ~/.config/autostart
+  cp /usr/share/doc/kikulink-core/examples/KikuLink.desktop ~/.config/autostart/
+  ```
+
+  Kapatmak için bu klasördeki `KikuLink.desktop` dosyasını silin.
+
+KikuLink arka planda çalışırken diğer programlar KikuLink'ı [yuvası](integration#socket) üzerinden denetleyebilir. KikuLink'dan çıkmak için `kikulink-core --quit` komutunu çalıştırın.
 
 ### Sistemin sürücüsünü kullanma {#linux-system-driver}
 
@@ -331,9 +394,12 @@ KikuLink bir bağdaştırıcıyı kullanırken sistemin kendi Bluetooth'u o bağ
 
    udev kuralını da yüklediyseniz ve bağdaştırıcınızın yongası üretici yazılımı gerektirmiyorsa `--adapter-way system` seçeneğini ekleyin.
 
+   Kulaklığınız sistemin Bluetooth ayarlarında zaten eşleştirilmişse `-d` seçeneğini yazmayabilirsiniz. KikuLink bu durumda eşleştirilmiş ilk ses cihazına bağlanır. `target/release/kikulink-core -l` komutu, eşleştirilmiş cihazları adresleriyle listeler. Kulaklığı KikuLink ile ayrıca eşleştirmeniz gerekir. Bunun için ilk bağlantıda kulaklığı eşleştirme moduna alın.
+
 - **İzin:** Yardımcı program bağdaştırıcıyı KikuLink için açar. Bu nedenle KikuLink'ı `sudo` olmadan çalıştırabilirsiniz. Bu bilgisayarın tüm kullanıcıları yardımcı programı kullanabilir.
 - **Güncelleştirmeler:** KikuLink'ı güncelleştirdikten sonra yükleme betiğini yeniden çalıştırın.
 - **Bağdaştırıcı kullanımda:** KikuLink bağdaştırıcının kullanımda olduğunu bildirirse sistem ayarlarından Bluetooth'u kapatın ve yeniden deneyin.
+- **Bluetooth kapalı:** KikuLink, Bluetooth'un kapalı olduğunu bildirirse uçak modunu kapatın veya sistem ayarlarından Bluetooth'u açın ve yeniden deneyin.
 - **Bağdaştırıcıyı sisteme geri verme:** KikuLink'dan çıkın. Bluetooth kapalı kalırsa sistem ayarlarından Bluetooth'u açın.
 
 ### Bağdaştırıcıyı doğrudan kullanma {#linux-direct}
@@ -348,12 +414,12 @@ KikuLink bir bağdaştırıcıyı kullanırken sistemin kendi Bluetooth'u o bağ
 2. Bağdaştırıcıyı çıkarıp yeniden takın.
 
 - **Bağdaştırıcıyı sisteme geri verme:** KikuLink'dan çıkın. Sistemin Bluetooth'u bağdaştırıcıyı hâlâ kullanamıyorsa bağdaştırıcıyı çıkarıp yeniden takın.
-- **Üretici yazılımı:** KikuLink önce kendi üretici yazılımı klasörüne, sonra `/lib/firmware` klasörüne bakar. KikuLink sıkıştırılmış dosyaları (`.zst`, `.xz`) okuyamaz. Bu dosyaların sıkıştırmasını KikuLink'ın üretici yazılımı klasörüne açın.
+- **Üretici yazılımı:** KikuLink önce kendi üretici yazılımı klasörüne, sonra `/lib/firmware` klasörüne bakar. `/lib/firmware` klasöründeki sıkıştırılmış dosyalar da (`.zst`, `.xz`) kullanılabilir.
 - **Realtek bağdaştırıcıları:** TP-Link UB500 gibi bağdaştırıcıların üretici yazılımı yükleyicisi yenidir ve henüz gerçek donanımda test edilmedi. Bkz. [Linux'ta Realtek yongaları](chip-support#realtek-chips-on-linux).
 
 ### Bağdaştırıcıyı seçme {#linux-choose-adapter}
 
-Bilgisayarınızda birden fazla bağdaştırıcı varsa `-u` ile birini seçin. KikuLink'ın bağdaştırıcıyı nasıl kullanacağını seçmek için `--adapter-way` ekleyin. Her iki seçenek de `--cli` ile ve KikuLink [arka planda çalışırken](integration#socket) kullanılabilir.
+Bilgisayarınızda birden fazla bağdaştırıcı varsa `-u` ile birini seçin. KikuLink'ın bağdaştırıcıyı nasıl kullanacağını seçmek için `--adapter-way` ekleyin veya pencerede **Bağdaştırıcılar > Bağdaştırıcı erişimi** ayarını değiştirin. Her iki komut satırı seçeneği de `--cli` ile ve KikuLink [arka planda çalışırken](integration#socket) kullanılabilir.
 
 | Seçenek | Etkisi |
 |:--|:--|
@@ -374,12 +440,54 @@ KikuLink'ın ses yakalaması için WirePlumber oturum yöneticisiyle birlikte [P
 | Yok | Varsayılan çıkış cihazının sesi | Çalmaya devam eder |
 | `-m virtual` | Uygulamaların **KikuLink** çıkış cihazında çaldığı her şey | Sessiz |
 | `-m virtual --audio-device <name>` | PipeWire düğüm adı bu olan çıkış cihazının sesi | Sessiz (hoparlörlerin kendi cihazını seçmediyseniz) |
+| `-m app --app <name>` | Tek bir uygulamanın sesi, örneğin `firefox` | Çalmaya devam eder |
 
 - **Sesi yalnızca kulaklıkta duymak için** `-m virtual` kullanın. KikuLink, **KikuLink** adlı bir çıkış cihazı ekler ve akış sırasında bu cihazı varsayılan yapar. Akış bitince KikuLink önceki varsayılan çıkış cihazınızı geri yükler.
 - **Seçenek vermezseniz** hoparlörleriniz de çalmaya devam eder. Hoparlörlerin sesini kapatırsanız kulaklık çalmaya devam eder.
 - Akış sırasında varsayılan çıkış cihazını değiştirirseniz KikuLink yeni cihaza geçer.
-- KikuLink, Linux'ta henüz tek bir uygulamanın sesini yakalayamaz.
+- **Ses düzeyi:** KikuLink [arka planda çalışırken](integration#socket) hoparlörlerinizin ses kaydırıcısı kulaklığın ses düzeyini de ayarlar, kulaklıktaki ses düğmeleri de kaydırıcıyı hareket ettirir. Akış bitince hoparlörleriniz önceki ses düzeyine döner. `--cli` ile iki ses düzeyi birbirinden bağımsızdır.
+- **`-m virtual` ile ses düzeyi:** **KikuLink** çıkış cihazının ses kaydırıcısı, kulaklığa gönderilen sesin düzeyini değiştirir. Kulaklığın kendi ses düzeyi aynı kalır.
+- **Tek uygulama:** `<name>`, uygulamanın program dosyasının adıdır, örneğin `firefox`. Uygulama henüz çalışmıyorsa KikuLink uygulamanın başlamasını bekler.
 - **Bilgisayarınız yoğunken ses kesiliyorsa** KikuLink günlüğünde `normal priority` metnini arayın. Bu metni bulursanız `rtkit` paketini yükleyin ve KikuLink'ı yeniden başlatın.
+
+### Kulaklığın mikrofonunu kullanma {#linux-microphone}
+
+Kulaklığın mikrofonunu kullanmak için KikuLink'ın [bağdaştırıcıya doğrudan erişmesi](#linux-direct) gerekir.
+
+Kulaklığınız bağlıyken sisteminizde **KikuLink Microphone** adlı bir giriş cihazı bulunur. Uygulamanızda veya sisteminizin ses ayarlarında mikrofon olarak bu cihazı seçin. Bir uygulama kayda başladığında kulaklığın mikrofonu açılır, kayıt bitince kapanır. Sanal kablo gerekmez.
+
+KikuLink penceresinde yeni kulaklıklar için varsayılan ayar zaten budur. Komut satırında `--headset-mic auto` seçeneğini ekleyin:
+
+```bash
+target/release/kikulink-core --cli -d XX:XX:XX:XX:XX:XX --headset-mic auto
+```
+
+| Seçenek | Mikrofon sesinin gittiği yer |
+|:-------|:------|
+| Yok | **KikuLink Microphone** giriş cihazı |
+| `--mic-output <name>` | Bu ada sahip çıkış cihazı |
+| `--mic-output <file>.wav` | Bir WAV dosyası |
+
+- Kulaklık bağlı olduğu sürece mikrofonun açık kalması için `--headset-mic` seçeneğini `auto` olmadan kullanın.
+- KikuLink'ın Linux'taki mikrofon desteği henüz gerçek kulaklıklarla test edilmedi.
+
+### Anahtarlığın kilidini açma {#linux-keyring}
+
+KikuLink, kayıtlı eşleştirmelerinizi şifreler. Şifreleme anahtarı, masaüstünüzün GNOME Keyring veya KWallet gibi anahtarlığında saklanır.
+
+- **Masaüstünüz anahtarlığın kilidini açmanızı isterse** anahtarlığın parolasını girin. Bu, çoğu zaman oturum açarken kullandığınız paroladır.
+- **Bir dakika içinde kilidi açmazsanız** KikuLink kayıtlı eşleştirmeleri okuyamaz ve yenilerini kaydedemez. İsteğin yeniden görünmesi için KikuLink'ı yeniden başlatın.
+- **Sisteminizde anahtarlık yoksa** KikuLink, eşleştirmeleri şifrelemeden `~/.config/kikulink/pairing` klasörüne kaydeder. Bu dosyaları yalnızca sizin kullanıcı hesabınız okuyabilir.
+
+### Medya düğmeleri, bildirimler ve uyku {#linux-desktop}
+
+- **Medya düğmeleri:** Kulaklığınızdaki oynatma, duraklatma, durdurma ve parça düğmeleri, o anda çalan medya oynatıcıyı veya en son kullandığınız oynatıcıyı denetler. Oynatıcının, masaüstünüzün medya denetimlerini desteklemesi gerekir.
+- **Parça bilgileri:** LE Audio kulaklıklar, çalan parçanın adını, süresini ve konumunu da okuyabilir.
+- **Bildirimler:** KikuLink [arka planda çalışırken](integration#socket) kulaklığınız bağlandığında veya pili azaldığında masaüstünüzde bir bildirim görünür.
+- **Uyku:** Bilgisayarınız uykudan uyandığında KikuLink kulaklığınıza yeniden bağlanır. Bunun için systemd veya elogind gerekir.
+- **Bildirim alanı:** Masaüstünüzde bildirim alanı varsa KikuLink orada bir simge gösterir. Simgenin menüsünden bir cihaza bağlanabilir, bağlantıyı kesebilir ve KikuLink'dan çıkabilirsiniz. GNOME'da bu simgeler için bir uzantı gerekir.
+
+Bu özellikler henüz gerçek kulaklıklarla veya gerçek bir masaüstünde test edilmedi.
 
 ## macOS (Deneysel) {#macos}
 
@@ -412,9 +520,25 @@ macOS sizden şu izinleri isteyebilir:
 | Mikrofon | Bir mikrofonun veya başka bir ses girişinin sesini göndermek |
 | Yerel ağ | Sesi ağınızdaki diğer bilgisayarlarla paylaşmak |
 | Anahtar zinciri | Kayıtlı eşleştirmelerinizi korumak |
+| Bildirimler | Bir cihaz bağlandığında veya pili azaldığında size haber vermek |
 
 - **Kulaklıktan ses gelmiyorsa** **Sistem Ayarları > Gizlilik ve Güvenlik** bölümünde KikuLink'ın sistem sesini kaydetmesine izin verilip verilmediğini denetleyin.
 - **Güncelleştirmeden sonra** macOS, anahtar zincirine erişim için yeniden izin ister. **Her Zaman İzin Ver**'i tıklayın. macOS, sistem sesi ve mikrofon için de yeniden izin isteyebilir.
+
+### Kulaklığın mikrofonunu kullanma {#macos-microphone}
+
+KikuLink, macOS'a kendi mikrofonunu ekleyemez. Kulaklığın mikrofonunu uygulamalarınızda kullanmak için VB-CABLE gibi hem çıkışı hem girişi olan bir sanal ses cihazı gerekir.
+
+1. Sanal ses cihazını yükleyin.
+2. KikuLink'da **Ses cihazları**'nı açıp kulaklığınızı seçin.
+3. **Giriş kaynağı** altında **Otomatik**'i, ardından listeden sanal ses cihazını seçin.
+4. Uygulamanızda mikrofon olarak aynı sanal ses cihazını seçin.
+
+- Bir uygulama kayda başladığında kulaklığın mikrofonu açılır, kayıt bitince kapanır.
+- Kulaklığınız bağlıyken sanal ses cihazı Mac'inizin varsayılan girişi olur. Kulaklığın bağlantısı kesildiğinde KikuLink önceki varsayılan girişi geri yükler.
+- Aynı sanal ses cihazını Mac'inizin ses çıkışı veya KikuLink'daki **Çıkış kaynağı** olarak seçmeyin. Aksi takdirde uygulamalar, çalan sesi de kaydedebilir.
+- Mac'inizin sesini kulaklıktan dinlemek için sanal ses cihazı gerekmez.
+- Kulaklığın mikrofonu henüz bir Mac'te test edilmedi.
 
 ### Bağdaştırıcı kullanımdaysa {#macos-adapter}
 
@@ -425,7 +549,7 @@ Bluetooth'u kapattığınızda klavyeler ve fareler dahil tüm Bluetooth cihazla
 
 ### Windows'tan farkları {#macos-differences}
 
-- **Menü çubuğu:** KikuLink'ın bildirim alanı simgesi yerine menü çubuğunda bir simgesi vardır. Menüde bağlantı durumu, **KikuLink'ı aç** ve **KikuLink'dan çık** bulunur.
+- **Menü çubuğu:** KikuLink'ın bildirim alanı simgesi yerine menü çubuğunda bir simgesi vardır. Menüde bağlantı durumu ve pil düzeyi gösterilir. Menüden bir cihazı bağlayabilir veya bağlantısını kesebilir, gürültü denetimini değiştirebilir, KikuLink'ı açabilir ve uygulamadan çıkabilirsiniz.
 - **Pencereyi kapatma:** Ses çalmaya devam eder ve KikuLink Dock'ta kalır. KikuLink'ı durdurmak için **KikuLink'dan çık**'ı seçin veya Cmd+Q tuşlarına basın.
-- **Güncelleştirmeler:** KikuLink, macOS'ta kendini güncelleştiremez. Uygulamayı yeni sürümle değiştirin.
-- **Henüz kullanılamayanlar:** Tek bir uygulamanın sesini gönderme, oturum açıldığında otomatik başlatma, kısayol tuşları ve kulaklığın oynat/duraklat ve parça düğmeleri.
+- **Güncelleştirmeler:** KikuLink yeni sürümleri bildirir ancak yükleyemez. Yeni sürümü sürüm sayfasından indirin. macOS için bir sürüm yoksa [uygulamayı kendiniz derleyin](building#macos). Ardından eski uygulamayı yenisiyle değiştirin.
+- **Kulaklık düğmeleri:** Çalmayı kulaklığın oynat/duraklat ve parça düğmeleriyle denetlemek için geliştirici modunda **Geliştirici > Özellikler > Çalmayı ses cihazının düğmeleriyle denetle** seçeneğini açın. Bu özellik henüz bir Mac'te test edilmedi.

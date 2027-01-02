@@ -23,6 +23,8 @@ le-audio.workspace = true
 media-queue.workspace = true
 # hid.rs: keyboard and mouse reports decoded (experimental)
 hid-input.workspace = true
+# What the bridge to Windows is told and asks (bt-config's HidConfig::bridge)
+hid-types.workspace = true
 tracing.workspace = true
 rtrb.workspace = true
 

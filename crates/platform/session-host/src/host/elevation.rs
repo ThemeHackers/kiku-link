@@ -5,8 +5,9 @@
 //!
 //! - [`ElevationHost::driver_helper`]: `kikulink-driver.exe`, next to
 //!   the program that runs it (the agent's own folder, never a path the
-//!   core names). The runner adds `--out <file>` itself (a file of its
-//!   own in its temp folder), reads the helper's JSON from it and deletes it.
+//!   core names). The runner adds `--out <file>` itself, for a file that it
+//!   made and holds open in a new folder of its own, reads the helper's JSON
+//!   from it and deletes it.
 //! - [`ElevationHost::run_setup`]: a setup the core prepared (VB-CABLE's).
 //! - [`ElevationHost::core_request`]: service mode's elevated helper,
 //!   `kikulink-core.exe --request <call> --ticket <ticket>` (the agent's
@@ -150,14 +151,8 @@ impl ElevationHost for LocalHost {
     fn driver_helper(&self, args: &[String]) -> Result<HelperRun, ElevatedError> {
         let helper = helper_path();
         verify_driver_helper(&helper)?;
-        let out = driver_out_path()?;
-        let mut all: Vec<String> = args.to_vec();
-        all.extend(["--out".to_string(), out.to_string_lossy().into_owned()]);
-        let code = system::run_elevated(&helper_path(), &all)?;
-        let result: Option<Value> = std::fs::read_to_string(&out)
-            .ok()
-            .and_then(|t| serde_json::from_str(t.trim_start_matches('\u{feff}')).ok());
-        let _ = std::fs::remove_file(&out);
+        let (code, text) = system::run_driver_helper(&helper, args)?;
+        let result: Option<Value> = serde_json::from_str(text.trim_start_matches('\u{feff}')).ok();
         Ok(HelperRun { code, result })
     }
 

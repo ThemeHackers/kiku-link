@@ -19,6 +19,7 @@ use ui_model::i18n::t;
 use ui_model::t;
 
 use crate::app;
+use crate::screens::auracast_mixer::AuracastMixer;
 use crate::theme::{self, ActivePalette as _};
 use crate::ui::{self, ButtonKind};
 
@@ -34,6 +35,14 @@ fn playing_le(snap: &Snapshot) -> Option<&LeStreamInfo> {
     let s = &snap.stream;
     let le = s.info.as_ref()?.le.as_ref()?;
     (s.state == StreamState::Streaming && s.broadcast.is_none()).then_some(le)
+}
+
+/// A classic (A2DP) stream to a device plays (not LE, not a broadcast): its
+/// earbuds' shift is the TWS mixer's two delays, so the TWS tool's control
+/// drives the mixer instead of the LE stream
+fn playing_classic(snap: &Snapshot) -> bool {
+    let s = &snap.stream;
+    s.state == StreamState::Streaming && s.broadcast.is_none() && s.info.as_ref().is_some_and(|i| i.le.is_none())
 }
 
 /// Its shift (us; positive: the left channel later, the sound
@@ -86,6 +95,9 @@ pub struct ChannelShift {
     target: Target,
     /// Classic surround: its value as the core keeps it
     known: i32,
+    /// Tools > TWS: the two-earbud mixer, so a classic (A2DP) stream's shift
+    /// is set through it (its two outputs' delays). None elsewhere
+    mix: Option<WeakEntity<AuracastMixer>>,
     slider: Entity<SliderState>,
     /// What was set here, until the core says the same
     held: Option<i32>,
@@ -96,8 +108,12 @@ pub struct ChannelShift {
 }
 
 impl ChannelShift {
-    pub fn new(cx: &mut Context<Self>) -> ChannelShift {
-        ChannelShift::for_target(Target::Le, cx)
+    /// Tools > TWS: an LE stream's shift as usual, a classic stream's through
+    /// the two-earbud mixer `mix`
+    pub fn for_tws(mix: WeakEntity<AuracastMixer>, cx: &mut Context<Self>) -> ChannelShift {
+        let mut this = ChannelShift::for_target(Target::Le, cx);
+        this.mix = Some(mix);
+        this
     }
 
     pub fn for_target(target: Target, cx: &mut Context<Self>) -> ChannelShift {
@@ -113,6 +129,7 @@ impl ChannelShift {
         ChannelShift {
             target,
             known: 0,
+            mix: None,
             slider,
             held: None,
             last_sent: None,
@@ -130,7 +147,23 @@ impl ChannelShift {
         }
     }
 
+    /// Tools > TWS with a classic (A2DP) stream playing and the two-earbud
+    /// mixer turned on: the control drives the mixer. None for an LE stream,
+    /// a mixer that is off, or any other target.
+    fn classic_mix(&self, cx: &gpui_kit::App) -> Option<Entity<AuracastMixer>> {
+        if self.target != Target::Le {
+            return None;
+        }
+        let snap = app::core(cx).read(cx).snap()?;
+        playing_classic(snap).then_some(())?;
+        let mix = self.mix.as_ref()?.upgrade()?;
+        mix.read(cx).tws_pair_ready().then_some(mix)
+    }
+
     fn shown(&self, cx: &gpui_kit::App) -> Option<i32> {
+        if let Some(mix) = self.classic_mix(cx) {
+            return Some(self.held.unwrap_or_else(|| mix.read(cx).pair_shift_us()));
+        }
         let snap = app::core(cx).read(cx).snap()?;
         let now = match self.target {
             Target::Le => in_force(snap)?,
@@ -153,6 +186,12 @@ impl ChannelShift {
                 cx.notify();
             });
         }));
+        // A classic stream: through the TWS mixer's two delays (it debounces
+        // and sends TwsMixSet itself)
+        if let Some(mix) = self.classic_mix(cx) {
+            mix.update(cx, |m, cx| m.set_pair_shift(v, cx));
+            return;
+        }
         let method = match self.target {
             Target::Le => Method::StreamSetChannelShift { shift_us: v },
             Target::Pair => Method::OutputsTws { swap: None, mono: None, shift_us: Some(v), linked: None },
@@ -190,6 +229,8 @@ impl Render for ChannelShift {
         }
         let p = *cx.palette();
         let pair_target = self.target != Target::Le;
+        let classic = self.classic_mix(cx);
+        let is_classic = classic.is_some();
         let label = t(match self.target {
             Target::Le => "ui.dev.shift",
             Target::Pair => "ui.dev.multi_tws_shift",
@@ -197,7 +238,7 @@ impl Render for ChannelShift {
             Target::Classic { rear: true } => "ui.dev.classic_rear_shift",
         });
         let step = |id: &'static str, text: String, by: i32, cx: &mut Context<Self>| {
-            // A whole frame that no longer fits is no frame: not cut short
+            // A whole frame (or ms) that no longer fits is left out: not cut short
             let no = off || by == 0 || (by.abs() > FINE && (v + by).abs() > MAX);
             ui::button(id, text, ButtonKind::Default).disabled(no).on_click(cx.listener(move |this, _, _, cx| {
                 if let Some(v) = this.shown(cx) {
@@ -208,64 +249,76 @@ impl Render for ChannelShift {
         let reset = ui::button("channel-shift-reset", t("ui.dev.shift_reset"), ButtonKind::Default)
             .disabled(v == 0)
             .on_click(cx.listener(|this, _, _, cx| this.set(0, cx)));
-        // Earbuds that start out of step are often whole frames apart
+        // The big step: a classic stream's by a whole millisecond (its delays
+        // are in ms), an LE stream's by a whole codec frame (earbuds often
+        // start a frame apart)
         let frame = if pair_target {
             0
         } else {
             app::core(cx).read(cx).snap().and_then(playing_le).map_or(0, |le| le.frame_us as i32)
         };
-        let frame_less = step("channel-shift-frame-less", t!("ui.dev.shift_frame", "\u{2212}1"), -frame, cx);
-        let frame_more = step("channel-shift-frame-more", t!("ui.dev.shift_frame", "+1"), frame, cx);
+        let big = if is_classic { 1000 } else { frame };
+        let big_label =
+            |sign: &str| if is_classic { t!("ui.dev.shift_ms_step", sign) } else { t!("ui.dev.shift_frame", sign) };
+        let frame_less = step("channel-shift-frame-less", big_label("\u{2212}1"), -big, cx);
+        let frame_more = step("channel-shift-frame-more", big_label("+1"), big, cx);
         let less = step("channel-shift-less", "\u{2212}0.1".into(), -FINE, cx);
         let more = step("channel-shift-more", "+0.1".into(), FINE, cx);
         // The same sound on both sides: the centre is easy to hear
         let snap = app::core(cx).read(cx).snap();
-        let mono = if pair_target {
+        let mono_on = if pair_target {
             snap.and_then(pair).is_some_and(|p| p.mono)
+        } else if let Some(m) = &classic {
+            m.read(cx).pair_mono()
         } else {
             snap.and_then(playing_le).is_some_and(|le| le.mono)
         };
-        let mono = ui::check("channel-shift-mono", t("ui.dev.auracast_mono"), mono, off, move |on, _, cx| {
-            let method = if pair_target {
-                Method::OutputsTws { swap: None, mono: Some(*on), shift_us: None, linked: None }
+        let mono_mix = classic.clone();
+        let mono = ui::check("channel-shift-mono", t("ui.dev.auracast_mono"), mono_on, off, move |on, _, cx| {
+            if pair_target {
+                app::send(Method::OutputsTws { swap: None, mono: Some(*on), shift_us: None, linked: None }, cx);
+            } else if let Some(m) = &mono_mix {
+                m.update(cx, |m, cx| m.set_pair_mono(*on, cx));
             } else {
-                Method::StreamSetMono { mono: *on }
-            };
-            app::send(method, cx);
+                app::send(Method::StreamSetMono { mono: *on }, cx);
+            }
         });
         // The pair's Mono is with its other switches (ui::tws_pair)
         let actions = div().flex().items_center().gap(theme::S4).children((!pair_target).then_some(mono)).child(reset);
-        ui::section(label.clone(), Some(actions.into_any_element()), cx)
-            .child(ui::hint(
-                t(match (pair_target, off) {
-                    _ if matches!(self.target, Target::Classic { .. }) => "ui.dev.classic_shift_hint",
-                    (true, _) => "ui.dev.multi_tws_shift_hint",
-                    (false, true) => "ui.dev.shift_off",
-                    (false, false) => "ui.dev.shift_hint",
-                }),
-                cx,
-            ))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(theme::S3)
-                    .children((!pair_target).then_some(frame_less))
-                    .child(less)
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .child(Slider::new(&self.slider).disabled(off).accessibility_label(label)),
-                    )
-                    .child(more)
-                    .children((!pair_target).then_some(frame_more))
-                    // Wide enough for both sides' texts: the slider keeps
-                    // its width
-                    .child(div().w(px(170.)).text_right().text_color(p.text_2).child(text(v)).children(
-                        (!pair_target).then(|| div().text_size(theme::FS_SMALL).child(frames_text(v, frame))),
-                    )),
-            )
+        let hint = if matches!(self.target, Target::Classic { .. }) {
+            "ui.dev.classic_shift_hint"
+        } else if pair_target {
+            "ui.dev.multi_tws_shift_hint"
+        } else if off {
+            // A classic stream plays without the mixer (nothing to shift)
+            if snap.is_some_and(playing_classic) { "ui.dev.tws_mixer_off" } else { "ui.dev.shift_off" }
+        } else {
+            "ui.dev.shift_hint"
+        };
+        ui::section(label.clone(), Some(actions.into_any_element()), cx).child(ui::hint(t(hint), cx)).child(
+            div()
+                .flex()
+                .items_center()
+                .gap(theme::S3)
+                .children((!pair_target).then_some(frame_less))
+                .child(less)
+                .child(
+                    div().flex_1().min_w_0().child(Slider::new(&self.slider).disabled(off).accessibility_label(label)),
+                )
+                .child(more)
+                .children((!pair_target).then_some(frame_more))
+                // Left-aligned and only as wide as the longest reading, so the
+                // slider grows and +0.1 sits well to the right, the reading
+                // right after it. A fixed width still keeps the slider steady.
+                // The frames line is for an LE stream (a classic one shifts
+                // by ms, so it shows none)
+                .child(
+                    div().w(px(144.)).text_color(p.text_2).child(text(v)).children(
+                        (!pair_target && !is_classic)
+                            .then(|| div().text_size(theme::FS_SMALL).child(frames_text(v, frame))),
+                    ),
+                ),
+        )
     }
 }
 
@@ -290,7 +343,7 @@ mod tests {
     #[gpui_kit::test]
     fn the_shift_is_the_running_le_streams_and_at_zero_for_the_next(cx: &mut TestAppContext) {
         let mut h = Harness::start(cx, snapshot());
-        let shift = cx.update(|cx| cx.new(ChannelShift::new));
+        let shift = cx.update(|cx| cx.new(|cx| ChannelShift::for_target(Target::Le, cx)));
         // Nothing plays
         assert_eq!(cx.read(|cx| shift.read(cx).shown(cx)), None);
         let stream = |us: i32| {

@@ -86,9 +86,20 @@ pub fn queue(stats: Arc<LinkStats>, wake: WakeFn) -> (MediaSink, rtrb::Consumer<
 /// Runs on every packet queued, so also while the radio stands still.
 /// Returns the packets dropped.
 pub fn drop_stale(media: &mut rtrb::Consumer<MediaPacket>, stats: &LinkStats, now: Instant) -> u32 {
+    drop_stale_later(media, stats, now, Duration::ZERO)
+}
+
+/// [`drop_stale`] with `later` on top of the longest wait, for packets that
+/// have less to wait for behind the queue
+pub fn drop_stale_later(
+    media: &mut rtrb::Consumer<MediaPacket>,
+    stats: &LinkStats,
+    now: Instant,
+    later: Duration,
+) -> u32 {
     let mut dropped = 0;
     let mut waited = Duration::ZERO;
-    let max_wait = stats.queue_max_wait();
+    let max_wait = stats.queue_max_wait() + later;
     while let Ok(packet) = media.peek() {
         waited = packet.queued_at.map_or(Duration::ZERO, |t| now.saturating_duration_since(t));
         if waited < max_wait && media.slots() < MEDIA_QUEUE_PACKETS {
@@ -200,6 +211,16 @@ mod tests {
 
     fn packet(timestamp: u32) -> MediaPacket {
         MediaPacket { timestamp, ..Default::default() }
+    }
+
+    #[test]
+    fn a_packet_with_less_ahead_of_it_may_wait_longer() {
+        let (stats, mut sink, mut consumer) = streaming_queue();
+        assert!(sink.send(&packet(1)));
+        let queued = consumer.peek().unwrap().queued_at.unwrap();
+        let late = queued + stats.queue_max_wait() + Duration::from_millis(20);
+        assert_eq!(drop_stale_later(&mut consumer, &stats, late, Duration::from_millis(24)), 0);
+        assert_eq!(drop_stale_later(&mut consumer, &stats, late, Duration::from_millis(20)), 1);
     }
 
     #[test]

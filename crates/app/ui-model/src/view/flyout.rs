@@ -185,6 +185,7 @@ mod tests {
             prerelease: false,
             manifest_url: String::new(),
             notes: String::new(),
+            has_build: true,
         });
         let parts = flyout_parts(&snap);
         assert!(parts.update && parts.footer && parts.actions);

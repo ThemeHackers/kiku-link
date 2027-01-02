@@ -179,21 +179,56 @@ impl<R: AsyncRead + Unpin> FrameReader<R> {
 
     /// The next frame; Ok(None) at the end of the stream
     pub async fn read<T: DeserializeOwned>(&mut self) -> Result<Option<T>, FrameError> {
-        loop {
-            let end = match self.buf.first_chunk::<HEAD>() {
-                None => HEAD,
-                Some(len) => {
-                    let len = u32::from_le_bytes(*len) as usize;
-                    if len > MAX_FRAME {
-                        return Err(FrameError::TooLarge(len));
-                    }
-                    HEAD + len
-                }
-            };
+        if !self.arrived().await? {
+            return Ok(None);
+        }
+        let msg = serde_json::from_slice(&self.buf[HEAD..]);
+        self.taken();
+        Ok(Some(msg?))
+    }
+
+    /// The JSON of the next frame as it came; Ok(None) at the end of the
+    /// stream
+    pub async fn read_raw(&mut self) -> Result<Option<Vec<u8>>, FrameError> {
+        if !self.arrived().await? {
+            return Ok(None);
+        }
+        let json = self.buf[HEAD..].to_vec();
+        self.taken();
+        Ok(Some(json))
+    }
+
+    /// How long the JSON of the next frame is, before it is read; Ok(None)
+    /// at the end of the stream
+    pub async fn next_len(&mut self) -> Result<Option<usize>, FrameError> {
+        if !self.fill(HEAD).await? {
+            return Ok(None);
+        }
+        let len = self.buf.first_chunk::<HEAD>().map_or(0, |len| u32::from_le_bytes(*len) as usize);
+        if len > MAX_FRAME {
+            return Err(FrameError::TooLarge(len));
+        }
+        Ok(Some(len))
+    }
+
+    /// The whole next frame is in `buf`; false at the end of the stream
+    async fn arrived(&mut self) -> Result<bool, FrameError> {
+        let Some(len) = self.next_len().await? else { return Ok(false) };
+        if !self.fill(HEAD + len).await? {
+            return Err(std::io::Error::from(std::io::ErrorKind::UnexpectedEof).into());
+        }
+        Ok(true)
+    }
+
+    fn taken(&mut self) {
+        self.buf.clear();
+        self.buf.shrink_to(READ_STEP);
+    }
+
+    /// Reads until `buf` holds `end` bytes; false if the stream ended before
+    async fn fill(&mut self, end: usize) -> std::io::Result<bool> {
+        while self.buf.len() < end {
             let missing = end - self.buf.len();
-            if missing == 0 {
-                break;
-            }
             // The other side only claims the length: room as the data comes,
             // and more only once less than a pipe read (4 KB) is left
             if self.buf.capacity() - self.buf.len() < missing.min(4096) {
@@ -202,16 +237,10 @@ impl<R: AsyncRead + Unpin> FrameReader<R> {
             // Never past this frame. One read, so nothing is lost when this
             // future is dropped while it waits.
             if (&mut self.stream).take(missing as u64).read_buf(&mut self.buf).await? == 0 {
-                if self.buf.len() < HEAD {
-                    return Ok(None);
-                }
-                return Err(std::io::Error::from(std::io::ErrorKind::UnexpectedEof).into());
+                return Ok(false);
             }
         }
-        let msg = serde_json::from_slice(&self.buf[HEAD..]);
-        self.buf.clear();
-        self.buf.shrink_to(READ_STEP);
-        Ok(Some(msg?))
+        Ok(true)
     }
 }
 
@@ -258,6 +287,14 @@ mod tests {
     use super::*;
     use ts_rs::TS;
 
+    #[test]
+    fn source_from_an_older_core_preserves_exclusive_waiting() {
+        let old = r#"{"kind":"cable","name":"CABLE","waiting":true}"#;
+        let source: SourceInfo = serde_json::from_str(old).unwrap();
+        assert!(source.waiting);
+        assert!(!source.unavailable);
+    }
+
     #[tokio::test(flavor = "current_thread")]
     async fn frames_round_trip() {
         let (mut a, mut b) = tokio::io::duplex(64);
@@ -268,6 +305,25 @@ mod tests {
         let ((), got) = tokio::join!(writer, reader);
         assert_eq!(got, Some(msg));
         assert!(read_frame::<_, ClientMessage>(&mut b).await.unwrap().is_none());
+    }
+
+    /// The length and the JSON of a frame, for a reader that decides first
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_frame_is_measured_and_read_as_it_came() {
+        let mut two = Vec::new();
+        write_frame(&mut two, &[1, 2, 3]).await.unwrap();
+        write_frame(&mut two, &"next").await.unwrap();
+        let mut frames = FrameReader::new(&two[..]);
+        // Asking twice takes nothing
+        for _ in 0..2 {
+            assert_eq!(frames.next_len().await.unwrap(), Some(7));
+        }
+        assert_eq!(frames.read_raw().await.unwrap().as_deref(), Some(&b"[1,2,3]"[..]));
+        assert_eq!(frames.read::<String>().await.unwrap().as_deref(), Some("next"));
+        assert_eq!(frames.next_len().await.unwrap(), None);
+        assert!(frames.read_raw().await.unwrap().is_none());
+        let large = ((MAX_FRAME + 1) as u32).to_le_bytes();
+        assert!(matches!(FrameReader::new(&large[..]).next_len().await, Err(FrameError::TooLarge(_))));
     }
 
     /// A read dropped half way (as a `select!` loop does) loses nothing, and
@@ -391,6 +447,7 @@ mod tests {
         AdapterInfo::export_all(&cfg).unwrap();
         RecordedDriver::export_all(&cfg).unwrap();
         Method::export_all(&cfg).unwrap();
+        CodecPresetQos::export_all(&cfg).unwrap();
         FirmwareFile::export_all(&cfg).unwrap();
         ReceiverState::export_all(&cfg).unwrap();
         MicTestState::export_all(&cfg).unwrap();
@@ -439,6 +496,9 @@ mod tests {
         AppProcessesReport::export_all(&cfg).unwrap();
         ProcessCleanupResult::export_all(&cfg).unwrap();
         RateTestPlan::export_all(&cfg).unwrap();
+        CodecTestStore::export_all(&cfg).unwrap();
+        CodecMicLevel::export_all(&cfg).unwrap();
+        DeviceScans::export_all(&cfg).unwrap();
     }
 
     /// The frame coding the core does now, against the way it did it before

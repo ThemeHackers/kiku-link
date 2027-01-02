@@ -22,7 +22,7 @@
 //! | `bonds.rs` | the same for LE keys, and those classic devices give |
 //! | `le.rs` | roles `GattClient` and `LeCentral` |
 //! | `adverts.rs` | what LE devices advertise |
-//! | `le_audio/` | roles `LeUnicast` and `Auracast`, and the profiles around them |
+//! | `le_audio/` | roles `LeUnicast`, `Auracast` and `LeSinkTool`, and the profiles around them |
 //! | `hid/` | role `Hid`: keyboards and mice |
 //! | `sink.rs` | role `SinkTool` |
 //! | `voice.rs` | role `Voice`, and the battery level |
@@ -58,24 +58,36 @@ mod tests;
 mod voice;
 mod watcher;
 
+use std::sync::atomic::AtomicBool;
 use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use bt_api::{HostEvent, InitFailure};
+use bt_chips::probe::ProbeReport;
 use bt_chips::{broadcom_voice, mtk_command, quirks};
-use bt_hci::{TransportKind, TransportSource};
+use bt_hci::{Controller, TransportKind, TransportSource};
 use bt_stack::{Canceller, Fault, LocalEndpoint, Refusal, Setup, Stack, StartError, Tuning, VoiceError};
+use bt_store::saver::Saver;
 use hid_types::HidCounters;
 use media_queue::LinkStats;
 
 pub use afh::{ChannelChoice, ChannelChooser};
 pub use bonds::BondFiles;
+
+/// Whether the private address `addr` is of the device with the identity
+/// resolving key `irk`
+pub fn resolves(irk: &[u8; 16], addr: [u8; 6]) -> bool {
+    bt_stack::resolves(irk, bt_stack::BdAddr(addr))
+}
+
+pub use bt_stack::ToolSetup;
 pub use config::{HostConfig, LeAudio, LeSetup};
 pub use firmware::{ChipFirmware, Firmware, firmware_failure};
 /// Adapters > Developer: SDUs queued per CIS on a MediaTek controller for the
 /// next streams; 0: the default
 pub use le_audio::set_debug_depth as set_iso_queue;
+pub use watcher::expect_transport_loss;
 
 use bonds::Bonds;
 use keys::{Keys, StackKeys};
@@ -93,6 +105,7 @@ pub struct StackHost {
     shared: Arc<Shared>,
     keys: Keys,
     bonds: Bonds,
+    saver: Option<Arc<Saver>>,
     devices: Arc<le::Devices>,
     /// The LE Audio thread, which hearing aids, keyboards and mice need too.
     /// None: no LE devices are asked for, only classic devices' LE keys.
@@ -108,6 +121,12 @@ pub struct StackHost {
     /// What [`bt_api::A2dpSource::reconnect`] sets up again
     last: Mutex<Option<LastStream>>,
     afh: Option<afh::Worker>,
+    /// How streams start that are set up from now on
+    busy_start: Mutex<Option<bt_api::BusyStart>>,
+    /// See [`HostConfig::rtl8761bu`]
+    rtl8761bu: bool,
+    /// The stream was just set up: its first start is still to come
+    first_start: AtomicBool,
     /// The channels to the device's own services
     rfcomm: Arc<rfcomm::Open>,
     rfcomm_turn: rfcomm::Turn,
@@ -174,19 +193,20 @@ fn prepare_mediatek(stack: &Stack, le_audio: bool) {
     if is_iso_setup {
         tracing::info!("MediaTek controller: ISO setup command (FD98 56 01) sent");
     } else {
-        tracing::info!("debug command {packet:02X?} sent (MediaTek controller)");
+        tracing::info!("{}", mtk_command::sent(&packet));
     }
     send_packet(stack, &packet);
 }
 
 /// The same for a Broadcom controller whose voice links go over USB: it
 /// sends their audio to its PCM pins until it is told otherwise.
-fn prepare_broadcom(stack: &Stack, usb: bool, voice: bool) {
-    if !usb || !voice || stack.controller().manufacturer != broadcom_voice::COMPANY_ID {
+fn prepare_broadcom(stack: &Stack, voice_over_usb: bool, voice: bool) {
+    if !voice_over_usb || stack.controller().manufacturer != broadcom_voice::COMPANY_ID {
         return;
     }
-    // The adapter or the link to it may have no isochronous pipes
-    if stack.check_voice() == Err(VoiceError::Refused(Refusal::NoPath)) {
+    // The adapter or the link to it may have no isochronous pipes. (Only a
+    // stack with voice can tell)
+    if voice && stack.check_voice() == Err(VoiceError::Refused(Refusal::NoPath)) {
         return;
     }
     tracing::info!("Broadcom controller: voice over USB command (0xFC1C) sent");
@@ -196,6 +216,14 @@ fn prepare_broadcom(stack: &Stack, usb: bool, voice: bool) {
 /// A command packet: opcode, length, parameters
 fn send_packet(stack: &Stack, packet: &[u8]) {
     stack.send_command(u16::from_le_bytes([packet[0], packet[1]]), packet[3..].to_vec());
+}
+
+/// A chip tool (the probe, a script) on the adapter the transport opens, in
+/// place of a stack. What went wrong is in the report.
+pub fn run_tool(setup: ToolSetup) -> ProbeReport {
+    // What an earlier start read is out of date
+    firmware::forget();
+    bt_stack::run_tool(setup)
 }
 
 impl StackHost {
@@ -215,6 +243,7 @@ impl StackHost {
             capture,
             a2dp,
             channels,
+            rtl8761bu,
             thread_priority,
             firmware,
             le,
@@ -227,11 +256,19 @@ impl StackHost {
         let loader = firmware::setup(firmware);
         let over_usb = transport.kind() == TransportKind::Usb;
         // An adapter that got no firmware from here
-        let bare = over_usb && loader.is_none();
+        let bare = Controller::of(&*transport).is_adapter() && loader.is_none();
         let shares_radio = transport.kind() == TransportKind::SharedRadio;
+        // The other host may have voice links while this one wants none
+        let voice_over_usb = over_usb && voice || shares_radio && transport.carries_sco();
         let (events, events_out) = mpsc::channel();
         let shared = Arc::new(Shared::new(events.clone(), stats.clone()));
-        let keys = Keys::new(link_key_file);
+        let saver = Saver::start()
+            .map_err(|e| {
+                tracing::warn!("no thread to save the pairing files ({e}), audio may stop while they are saved")
+            })
+            .ok()
+            .map(Arc::new);
+        let keys = Keys::new(link_key_file, saver.clone());
         let le_audio = le.as_ref().is_some_and(|le| le.audio.is_some());
         let asha = le.as_ref().is_some_and(|le| le.asha);
         let hid_le = le.is_some() && hid.is_some();
@@ -248,13 +285,15 @@ impl StackHost {
             tracing::info!("LE keys: initializing (SM, bonds)");
         }
         let cross_keys = le.as_ref().is_some_and(|le| le.cross_keys);
-        let (bonds, audio) = le.map(|le| (Bonds::new(le.files, cross_keys), le.audio)).unwrap_or_default();
+        let (bonds, audio) =
+            le.map(|le| (Bonds::new(le.files, cross_keys, saver.clone()), le.audio)).unwrap_or_default();
         let (inputs, told) = mpsc::channel();
         let devices = Arc::<le::Devices>::default();
         let hid_counters = Arc::<HidCounters>::default();
         let hid = hid.map(|c| {
             let stores = (bonds.clone(), keys.clone());
-            hid::Keyboards::new(c, hid_counters.clone(), shared.clone(), stores, capture.clone(), devices.clone())
+            let (counters, saver) = (hid_counters.clone(), saver.clone());
+            hid::Keyboards::new(c, counters, shared.clone(), stores, saver, capture.clone(), devices.clone())
         });
         let setup = Setup {
             config: bt_stack::Config {
@@ -298,9 +337,14 @@ impl StackHost {
             tracing::error!("this Realtek adapter runs without its firmware, and none was loaded");
             return Err(InitFailure::NotSupported);
         }
+        if let Some(why) = firmware::missing_loader_warning(c.manufacturer).filter(|_| bare) {
+            tracing::warn!("{why}");
+        }
         prepare_mediatek(&stack, le_audio);
-        prepare_broadcom(&stack, over_usb, voice);
+        prepare_broadcom(&stack, voice_over_usb, voice);
         stack.set_cross_keys(cross_keys);
+        // Measured on RTL8761BU; not tried on other makers' controllers
+        stack.set_short_poll(c.manufacturer == afh::REALTEK && stream::not_turned_off("KIKULINK_SHORT_POLL"));
         if let Some(le) = c.le.as_ref().filter(|_| le_audio) {
             let (count, len) = (le.iso_packets, le.iso_len);
             tracing::info!("LE Audio: ready (controller ISO buffers: {count} x {len} bytes)");
@@ -315,6 +359,7 @@ impl StackHost {
             let start = le_audio::Start {
                 stack: stack.clone(),
                 bonds: bonds.clone(),
+                saver: saver.clone(),
                 capture,
                 local_name,
                 media_keys: shared.media_keys.clone(),
@@ -332,14 +377,19 @@ impl StackHost {
             })
         });
         let (hid, hid_told) = hid.unzip();
+        if channels.is_none() {
+            // Nothing to avoid
+            stack.set_afh_channels(None, false);
+        }
         let host = StackHost {
             profiles: profiles.transpose()?,
             canceller: stack.canceller(),
-            afh: channels.map(|c| afh::Worker::start(c, stack.clone(), stats.clone())),
+            afh: channels.map(|c| afh::Worker::start(c, stack.clone(), shared.clone())),
             stack,
             shared,
             keys,
             bonds,
+            saver,
             devices,
             voice: voice::Settings::new(voice),
             le_audio,
@@ -349,6 +399,9 @@ impl StackHost {
             stats,
             events: Mutex::new(Some(events_out)),
             last: Mutex::new(None),
+            busy_start: Mutex::new(None),
+            rtl8761bu,
+            first_start: AtomicBool::new(false),
             rfcomm: Arc::default(),
             rfcomm_turn: rfcomm::Turn::default(),
             l2cap: Arc::default(),
@@ -386,6 +439,10 @@ impl StackHost {
         self.stack.stop(lost);
         if let Some(hid) = &self.hid {
             hid.join();
+        }
+        // The threads that change files are gone
+        if let Some(saver) = &self.saver {
+            saver.finish();
         }
         self.shared.update(|s| s.end_stream());
         *lock(&self.last) = None;

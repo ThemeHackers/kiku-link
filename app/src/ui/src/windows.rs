@@ -5,6 +5,9 @@
 //! it). With "Minimize to System Tray" off, closing the main window exits
 //! KikuLink, core included, as the tray's Exit does (v1).
 //!
+//! A Linux desktop may have a tray or not, and that can change while the
+//! window is open: what counts is whether there is one when it closes.
+//!
 //! Without a tray that setting means nothing: closing the main window only
 //! takes it away, and the core keeps streaming. On macOS the process then
 //! stays in the Dock until the user quits it (app_menu.rs).
@@ -16,8 +19,9 @@
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
+use gpui_kit::component::window_paddings;
 use gpui_kit::{
-    AnyWindowHandle, App, AppContext as _, AsyncApp, Bounds, Global, TitlebarOptions, Window,
+    AnyWindowHandle, App, AppContext as _, AsyncApp, Bounds, Decorations, Global, Pixels, TitlebarOptions, Window,
     WindowBackgroundAppearance, WindowBounds, WindowOptions, px, size,
 };
 use ipc::Method;
@@ -34,7 +38,7 @@ const HIDDEN_EXIT_AFTER: Duration = Duration::from_secs(180);
 /// (idle-exit off) the process would otherwise hold its full set for days
 const HIDDEN_TRIM_AFTER: Duration = Duration::from_secs(10);
 /// The main window's size during the first-run setup (logical pixels)
-const SETUP_WIDTH: f32 = 760.;
+pub const SETUP_WIDTH: f32 = 760.;
 const SETUP_HEIGHT: f32 = 640.;
 const MAIN_WIDTH: f32 = 960.;
 const MAIN_HEIGHT: f32 = 640.;
@@ -211,6 +215,8 @@ pub fn show_main(route: Option<Route>, focus: bool, cx: &mut App) {
         window_background: initial_background(cx),
         focus,
         show: !crate::demo::hidden(),
+        // The name of the .desktop file, which has the window's icon
+        app_id: cfg!(target_os = "linux").then(|| ui_host::single_instance::IDENTIFIER.to_owned()),
         ..Default::default()
     };
     let mut main_hwnd = 0;
@@ -246,6 +252,14 @@ pub fn show_main(route: Option<Route>, focus: bool, cx: &mut App) {
         }
         Err(e) => tracing::error!("[main] cannot open the window: {e}"),
     }
+}
+
+/// Brings the main window to the front with the desktop's token for the click
+/// that asked for it. On Wayland the window's own request (`activate_window`)
+/// counts only after a click inside KikuLink.
+pub fn activate_main(token: &str, cx: &mut App) {
+    let Some(main) = windows(cx).main else { return };
+    let _ = main.update(cx, |_, window, _| system::activate_with(window, token));
 }
 
 /// The main window's minimum: the setup's, or the normal one above it
@@ -323,6 +337,18 @@ pub fn close_main(cx: &mut App) {
         main_closing(window, cx);
         window.remove_window();
     });
+}
+
+/// The desktop leaves the title bar and the frame to the window, as GNOME does
+/// on Wayland. The frame is the toolkit's own.
+pub fn draws_title_bar(window: &Window) -> bool {
+    matches!(window.window_decorations(), Decorations::Client { .. })
+}
+
+/// The width inside the window's frame
+pub fn inner_width(window: &Window) -> Pixels {
+    let frame = window_paddings(window);
+    window.viewport_size().width - frame.left - frame.right
 }
 
 /// Minimizes the main window
@@ -403,4 +429,45 @@ pub fn start_idle_exit(cx: &mut App) {
         }
     })
     .detach();
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui_kit::TestAppContext;
+    use serde_json::Value;
+
+    use super::*;
+    use crate::offers::Offers;
+    use crate::testing::{Answer, Harness, snapshot};
+
+    /// Linux: closing the window with the core's tray icon there or not, and
+    /// "Close to System Tray" on or off -> how often the core was asked to end,
+    /// and told that the window went to the tray
+    fn close(cx: &mut TestAppContext, tray: bool, to_tray: bool) -> (usize, usize) {
+        let mut state = snapshot();
+        state["tray"] = tray.into();
+        state["settings"]["minimize_to_tray"] = to_tray.into();
+        let mut h = Harness::start(cx, state);
+        for method in ["app.quit", "app.hidden_to_tray"] {
+            h.answer(method, Answer::Ok(Value::Null));
+        }
+        cx.update(|cx| {
+            crate::host::set_offers(Offers { desktop_tray: true, ..Offers::PORTABLE }, cx);
+            show_main(None, true, cx);
+        });
+        h.settle(cx);
+        cx.update(close_main);
+        h.settle(cx);
+        assert!(cx.windows().is_empty());
+        (h.calls("app.quit").len(), h.calls("app.hidden_to_tray").len())
+    }
+
+    #[gpui_kit::test]
+    fn closing_the_window_depends_on_the_desktops_tray(cx: &mut TestAppContext) {
+        assert_eq!(close(cx, true, true), (0, 1));
+        assert_eq!(close(cx, true, false), (1, 0));
+        // Without a tray the core is left alone, whatever the setting says
+        assert_eq!(close(cx, false, true), (0, 0));
+        assert_eq!(close(cx, false, false), (0, 0));
+    }
 }

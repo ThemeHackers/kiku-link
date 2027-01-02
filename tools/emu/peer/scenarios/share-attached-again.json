@@ -1,0 +1,15 @@
+{
+  "description": "Share with Windows, after share-typing: Windows let the virtual controller go and got it again. The keyboard and mouse it is paired with come back",
+  "peers": ["device", "windows"],
+  "steps": [
+    {"comment": "The broker ended the link of the Windows that left", "peer": "device", "wait": "disconnected", "match": {"reason": "0x13"}},
+    {"peer": "device", "do": "state", "save": "device"},
+    {"comment": "As Windows waits for a paired device", "peer": "windows", "do": "le_connect", "address": "${device.address}", "accept_list": true},
+    {"comment": "With the keys of the pairing", "peer": "windows", "do": "encrypt", "address": "${device.address}", "expect": {"encrypted": true}},
+    {"peer": "windows", "do": "open_hid", "address": "${device.address}", "expect": {"reports": [1, 2, 3]}},
+    {"peer": "device", "do": "type", "text": "And here again! 456\n"},
+    {"peer": "device", "do": "mouse_move", "dx": -30, "dy": 12, "steps": 4},
+    {"peer": "device", "do": "mouse_button", "button": "left"},
+    {"sleep": 0.5}
+  ]
+}

@@ -4,6 +4,7 @@
 //! rear's configuration as it crosses the pipe to that process.
 
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use le_audio::broadcast::{self, BroadcastConfig, BroadcastLayout};
@@ -51,18 +52,29 @@ pub fn expect_rear(on: bool) -> u64 {
 /// The second adapter's process of start `start` says how the rear is;
 /// nothing once another start came or no rear is expected
 pub fn set_rear(start: u64, state: RearState) {
-    let mut guard = REAR.lock().unwrap_or_else(|e| e.into_inner());
-    let current = guard.0 == start;
-    let rear = &mut guard.1;
-    if current && rear.is_some() {
-        match &state {
-            RearState::Up => tracing::info!(target: LOG_TARGET, "Auracast: the rear (5.1) is on the second adapter"),
-            RearState::Failed(why) => {
-                tracing::warn!(target: LOG_TARGET, "Auracast: the rear (5.1) on the second adapter: {why}")
+    let failed = {
+        let mut guard = REAR.lock().unwrap_or_else(|e| e.into_inner());
+        let current = guard.0 == start;
+        let rear = &mut guard.1;
+        let mut failed = false;
+        if current && rear.is_some() {
+            match &state {
+                RearState::Up => {
+                    tracing::info!(target: LOG_TARGET, "Auracast: the rear (5.1) is on the second adapter")
+                }
+                RearState::Failed(why) => {
+                    tracing::warn!(target: LOG_TARGET, "Auracast: the rear (5.1) on the second adapter: {why}");
+                    failed = true;
+                }
+                RearState::Starting => {}
             }
-            RearState::Starting => {}
+            *rear = Some(state);
         }
-        *rear = Some(state);
+        failed
+    };
+    // The rear is gone for this start: the front has nothing to wait for
+    if failed {
+        clear_gate();
     }
 }
 
@@ -80,19 +92,119 @@ pub fn wanted_rear() -> Option<WireConfig> {
     WANTED.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
+/// Bumped to ask the rear's process to set its BIG up again in place: a
+/// "restart both" that re-aligns the front and rear BIGs together (where
+/// the plain restart sets only the front up again). The feed carries the
+/// number; the process restarts the rear when it rises.
+static REAR_RESTART: AtomicU64 = AtomicU64::new(0);
+
+/// Ask the running rear to set its BIG up again (re-align with the front).
+pub fn ask_rear_restart() {
+    REAR_RESTART.fetch_add(1, Ordering::Relaxed);
+}
+
+/// The rear-restart number now, carried in the feed to the rear's process.
+pub fn rear_restart_gen() -> u64 {
+    REAR_RESTART.load(Ordering::Relaxed)
+}
+
 /// The process of start `start` ended: a rear starting or up is gone
 pub fn rear_ended(start: u64) {
-    let mut rear = REAR.lock().unwrap_or_else(|e| e.into_inner());
-    if rear.0 == start && matches!(rear.1, Some(RearState::Starting | RearState::Up)) {
-        rear.1 = Some(RearState::Failed("the second adapter's process ended".into()));
+    let failed = {
+        let mut rear = REAR.lock().unwrap_or_else(|e| e.into_inner());
+        if rear.0 == start && matches!(rear.1, Some(RearState::Starting | RearState::Up)) {
+            rear.1 = Some(RearState::Failed("the second adapter's process ended".into()));
+            true
+        } else {
+            false
+        }
+    };
+    // The rear's process is gone for this start: the front waits for nothing
+    if failed {
+        clear_gate();
     }
+}
+
+/// 5.1 on two adapters (e.g. 1.1 + 4.0, 2.1 + 3.0): rear channels ("SUB",
+/// ...) whose speaker has no assistant and is tuned by hand, still to be
+/// confirmed before the front (second) broadcast starts. The rear is up
+/// first; holding the front until these are confirmed keeps a "dumb"
+/// speaker on the rear's BIS instead of catching the front's.
+static GATE: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+/// Arms the gate for a broadcast about to start: each of `channels` must be
+/// confirmed (by hand) before the front starts. An empty list lets the
+/// front start as soon as the rear is up (the behaviour without the gate).
+pub fn arm_gate(channels: Vec<String>) {
+    let mut g = GATE.lock().unwrap_or_else(|e| e.into_inner());
+    if !channels.is_empty() {
+        tracing::info!(target: LOG_TARGET, "Auracast: the front waits for {} hand-tuned channel(s)", channels.len());
+    }
+    *g = channels;
+}
+
+/// Drops the gate: the front waits for nothing. A separate lock from the
+/// rear's, so callers take it after releasing theirs.
+fn clear_gate() {
+    *GATE.lock().unwrap_or_else(|e| e.into_inner()) = Vec::new();
+}
+
+/// The number of the last start ([`expect_rear`]), for [`drop_gate_of`]
+pub fn current_start() -> u64 {
+    REAR.lock().unwrap_or_else(|e| e.into_inner()).0
+}
+
+/// Start `start`'s session has stopped: its gate goes, unless another start
+/// came meanwhile and armed its own. The rear's lock is held throughout, so
+/// a new start's [`expect_rear`] and [`arm_gate`] come before or after.
+pub fn drop_gate_of(start: u64) {
+    let rear = REAR.lock().unwrap_or_else(|e| e.into_inner());
+    if rear.0 == start {
+        clear_gate();
+    }
+}
+
+/// Sets the gate to `channels` as it is, without logging. The assistants'
+/// process (the second adapter's) keeps its own gate in step with the
+/// core's, which crosses the pipe every feed ([`crate::assist_child`]):
+/// its waiting front assistants must see the real gate, but the arming is
+/// logged once by the core, not on every feed.
+pub fn sync_gate(channels: Vec<String>) {
+    *GATE.lock().unwrap_or_else(|e| e.into_inner()) = channels;
+}
+
+/// A waited-for channel is confirmed by hand. Returns whether it was one.
+pub fn confirm_gate(channel: &str) -> bool {
+    let mut g = GATE.lock().unwrap_or_else(|e| e.into_inner());
+    let before = g.len();
+    g.retain(|c| !c.eq_ignore_ascii_case(channel));
+    let was = before != g.len();
+    if was {
+        tracing::info!(target: LOG_TARGET, "Auracast: a hand-tuned channel is confirmed, {} left", g.len());
+    }
+    was
+}
+
+/// The channels still to be confirmed before the front starts (empty: none)
+pub fn gate_pending() -> Vec<String> {
+    GATE.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+/// No channel is left to confirm (the front may start). Also lets a front
+/// assistant tell a held front from a broadcast that never started.
+pub(crate) fn gate_ready() -> bool {
+    GATE.lock().unwrap_or_else(|e| e.into_inner()).is_empty()
 }
 
 /// What this adapter broadcasts of `config`: with the rear apart, the
 /// front once the rear is up (waits for it, at most [`REAR_WAIT`], while
 /// `stopped` says no); `config` as it is otherwise. Err: the rear did not
 /// come up (why).
-pub fn own_part(config: &BroadcastConfig, stopped: &dyn Fn() -> bool) -> Result<BroadcastConfig, String> {
+pub fn own_part(
+    config: &BroadcastConfig,
+    stopped: &dyn Fn() -> bool,
+    tick: &mut dyn FnMut(),
+) -> Result<BroadcastConfig, String> {
     let Some(front) = config.half(1) else { return Ok(config.clone()) };
     let one = || one_stream(config);
     if rear_state().is_none() {
@@ -102,16 +214,25 @@ pub fn own_part(config: &BroadcastConfig, stopped: &dyn Fn() -> bool) -> Result<
     loop {
         match rear_state() {
             None => return Ok(one()),
-            Some(RearState::Up) => return Ok(front),
+            // The rear is up: start the front once every hand-tuned channel
+            // has been confirmed (gate_ready). No time limit on that wait —
+            // it is the user's to answer — only on the rear coming up.
+            Some(RearState::Up) if gate_ready() => return Ok(front),
+            Some(RearState::Up) => {}
             Some(RearState::Failed(why)) => return Err(format!("the rear on the second adapter: {why}")),
-            Some(RearState::Starting) => {}
+            Some(RearState::Starting) => {
+                if Instant::now() > until {
+                    return Err("the rear on the second adapter did not start in time".into());
+                }
+            }
         }
         if stopped() {
             return Ok(front);
         }
-        if Instant::now() > until {
-            return Err("the rear on the second adapter did not start in time".into());
-        }
+        // The rear plays while the front waits: keep the broadcast's volume
+        // live (its gain reaches the rear, and the Windows volume stays in
+        // sync) through the wait, not only once the front starts.
+        tick();
         std::thread::sleep(Duration::from_millis(100));
     }
 }
@@ -204,6 +325,10 @@ mod tests {
     use crate::config::{LeBroadcast, broadcast_config};
     use le_audio::broadcast::SingleMode;
 
+    /// The rear ([`REAR`]) and gate ([`GATE`]) are process-wide, so the tests
+    /// that touch them run one at a time, each leaving them reset.
+    static TEST_LOCK: Mutex<()> = Mutex::new(());
+
     #[test]
     fn the_rear_crosses_the_pipe_whole() {
         let asked = LeBroadcast {
@@ -222,6 +347,7 @@ mod tests {
 
     #[test]
     fn the_core_waits_for_the_rear_and_sends_the_front() {
+        let _lock = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let asked = LeBroadcast {
             name: "Room".into(),
             layout: BroadcastLayout::Single(SingleMode::SurroundPair),
@@ -231,7 +357,7 @@ mod tests {
         let never = || false;
         // One adapter: both
         expect_rear(false);
-        assert_eq!(own_part(&whole, &never), Ok(whole.clone()));
+        assert_eq!(own_part(&whole, &never, &mut || {}), Ok(whole.clone()));
         // The rear up: the front alone
         let start = expect_rear(true);
         let t = std::thread::spawn(move || {
@@ -240,7 +366,7 @@ mod tests {
             rear_ended(start - 1);
             set_rear(start, RearState::Up);
         });
-        assert_eq!(own_part(&whole, &never), Ok(whole.half(1).unwrap()));
+        assert_eq!(own_part(&whole, &never, &mut || {}), Ok(whole.half(1).unwrap()));
         t.join().unwrap();
         // Another configuration: the front here, the rear's half for its process
         assert_eq!(wanted_rear(), None);
@@ -248,7 +374,74 @@ mod tests {
         assert_eq!(wanted_rear().map(|w| w.config()), Some(Ok(whole.half(0).unwrap())));
         // It ended: not started
         rear_ended(start);
-        assert!(own_part(&whole, &never).is_err());
+        assert!(own_part(&whole, &never, &mut || {}).is_err());
         expect_rear(false);
+    }
+
+    #[test]
+    fn the_gate_holds_the_front_until_confirmed() {
+        let _lock = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let asked = LeBroadcast {
+            name: "Room".into(),
+            layout: BroadcastLayout::Single(SingleMode::SurroundPair),
+            ..Default::default()
+        };
+        let whole = broadcast_config(None, &asked).unwrap();
+        let start = expect_rear(true);
+        // A hand-tuned channel to confirm: the rear is up, but the front is
+        // held until it is confirmed (no time limit on that wait)
+        arm_gate(vec!["SUB".into()]);
+        set_rear(start, RearState::Up);
+        assert!(!gate_ready());
+        let ticks = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0));
+        let (w, tk) = (whole.clone(), ticks.clone());
+        let t = std::thread::spawn(move || {
+            let never = || false;
+            own_part(&w, &never, &mut || {
+                tk.fetch_add(1, Ordering::Relaxed);
+            })
+        });
+        // It spins (ticking) while the gate is pending instead of returning
+        std::thread::sleep(Duration::from_millis(250));
+        assert!(!t.is_finished(), "the front must wait while the gate is pending");
+        assert!(ticks.load(Ordering::Relaxed) > 0, "the broadcast's volume stays live through the wait");
+        // Confirmed: the front starts
+        assert!(confirm_gate("sub"));
+        assert_eq!(t.join().unwrap(), Ok(whole.half(1).unwrap()));
+        expect_rear(false);
+        arm_gate(Vec::new());
+    }
+
+    #[test]
+    fn a_late_teardown_leaves_the_next_start_its_gate() {
+        let _lock = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        expect_rear(true);
+        arm_gate(vec!["SUB".into()]);
+        let old = current_start();
+        // Started again while the first one is still being stopped
+        expect_rear(true);
+        arm_gate(vec!["RL".into()]);
+        drop_gate_of(old);
+        assert_eq!(gate_pending(), ["RL"]);
+        drop_gate_of(current_start());
+        assert!(gate_ready());
+        expect_rear(false);
+    }
+
+    #[test]
+    fn confirming_is_case_insensitive_and_a_failed_rear_drops_the_gate() {
+        let _lock = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let start = expect_rear(true);
+        arm_gate(vec!["SUB".into(), "RL".into()]);
+        assert_eq!(gate_pending().len(), 2);
+        assert!(confirm_gate("Sub")); // matches "SUB"
+        assert!(!confirm_gate("sub")); // already gone
+        assert!(!gate_ready());
+        // The rear failing clears the rest: its "Connected" stops waiting for
+        // a front that cannot come up
+        set_rear(start, RearState::Failed("gone".into()));
+        assert!(gate_ready());
+        expect_rear(false);
+        arm_gate(Vec::new());
     }
 }

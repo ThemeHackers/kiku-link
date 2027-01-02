@@ -1,4 +1,4 @@
-//! Reads what Linux says in /proc and in the language variables. Plain text
+//! Reads what Linux says in /proc, in os-release and in the language variables. Plain text
 //! in, values out: nothing here asks the system, so the tests run
 //! everywhere.
 
@@ -54,6 +54,52 @@ fn language_name(locale: &str) -> Option<String> {
 /// `/proc/uptime`: the time since the start, sleep included
 pub(crate) fn uptime(text: &str) -> Option<Duration> {
     Duration::try_from_secs_f64(text.split_whitespace().next()?.parse().ok()?).ok()
+}
+
+/// The distribution and the kernel as one text ("Ubuntu 24.04.3 LTS, kernel
+/// 6.8.0-45-generic"), from the files `os-release` and
+/// `/proc/sys/kernel/osrelease`. None when neither says anything.
+pub(crate) fn version(os_release: Option<&str>, kernel: Option<&str>) -> Option<String> {
+    let name = os_release.and_then(distribution);
+    let kernel = kernel.map(str::trim).filter(|k| !k.is_empty());
+    match (name, kernel) {
+        (None, None) => None,
+        (Some(name), None) => Some(name),
+        (name, Some(kernel)) => Some(format!("{}, kernel {kernel}", name.as_deref().unwrap_or("Linux"))),
+    }
+}
+
+/// The distribution's name with its version, from an os-release file
+/// (os-release(5)): PRETTY_NAME, else NAME and VERSION_ID
+fn distribution(os_release: &str) -> Option<String> {
+    let field = |name: &str| {
+        // From the end: as in a shell, the last one counts
+        let mut fields = os_release.lines().rev().filter_map(|l| l.trim().split_once('='));
+        fields.find(|(n, _)| *n == name).map(|(_, v)| unquoted(v)).filter(|v| !v.is_empty())
+    };
+    field("PRETTY_NAME").or_else(|| {
+        let name = field("NAME")?;
+        Some(match field("VERSION_ID") {
+            Some(version) => format!("{name} {version}"),
+            None => name,
+        })
+    })
+}
+
+/// A value as a shell assignment writes it: in quotes of either kind or none.
+/// Outside single quotes, a backslash keeps the character after it.
+fn unquoted(value: &str) -> String {
+    let value = value.trim();
+    let inside = |quote: char| value.strip_prefix(quote).and_then(|v| v.strip_suffix(quote));
+    if let Some(literal) = inside('\'') {
+        return literal.trim().to_owned();
+    }
+    let mut out = String::with_capacity(value.len());
+    let mut chars = inside('"').unwrap_or(value).chars();
+    while let Some(c) = chars.next() {
+        out.extend(if c == '\\' { chars.next() } else { Some(c) });
+    }
+    out.trim().to_owned()
 }
 
 /// What a process costs, from its `/proc/<pid>/stat`
@@ -112,6 +158,44 @@ mod tests {
         assert_eq!(language_name("ko").as_deref(), Some("ko"));
         for none in ["C", "C.UTF-8", "POSIX", "", "/usr/share/x", "en_"] {
             assert_eq!(language_name(none), None, "{none}");
+        }
+    }
+
+    #[test]
+    fn the_distribution_and_the_kernel() {
+        let ubuntu = "PRETTY_NAME=\"Ubuntu 24.04.3 LTS\"\nNAME=\"Ubuntu\"\nVERSION_ID=\"24.04\"\nID=ubuntu\n";
+        let kernel = Some("6.8.0-45-generic\n");
+        assert_eq!(version(Some(ubuntu), kernel).as_deref(), Some("Ubuntu 24.04.3 LTS, kernel 6.8.0-45-generic"));
+        assert_eq!(version(Some(ubuntu), None).as_deref(), Some("Ubuntu 24.04.3 LTS"));
+        // Without the file, or without a name in it
+        for none in [None, Some(""), Some("# nothing\nID=x\nVERSION_ID=1\n")] {
+            assert_eq!(version(none, kernel).as_deref(), Some("Linux, kernel 6.8.0-45-generic"));
+            assert_eq!(version(none, Some("\n")), None);
+        }
+    }
+
+    #[test]
+    fn the_distributions_name() {
+        assert_eq!(distribution("NAME=Fedora\nVERSION_ID=43\n").as_deref(), Some("Fedora 43"));
+        assert_eq!(distribution("NAME='Arch Linux'\nPRETTY_NAME=\n").as_deref(), Some("Arch Linux"));
+        // A comment is no field, and the last value counts
+        let twice = "#PRETTY_NAME=a\nPRETTY_NAME=b\r\n PRETTY_NAME=\"c\"\n";
+        assert_eq!(distribution(twice).as_deref(), Some("c"));
+        assert_eq!(distribution("PRETTY_NAME").as_deref(), None);
+    }
+
+    #[test]
+    fn values_as_a_shell_writes_them() {
+        for (value, text) in [
+            ("plain", "plain"),
+            ("\"two words\"", "two words"),
+            (r#""a \"b\" \$c \\ d""#, r#"a "b" $c \ d"#),
+            (r"'a \ b'", r"a \ b"),
+            ("\"open", "\"open"),
+            ("\"", "\""),
+            ("", ""),
+        ] {
+            assert_eq!(unquoted(value), text, "{value}");
         }
     }
 

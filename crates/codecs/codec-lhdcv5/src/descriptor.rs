@@ -3,11 +3,13 @@
 
 use a2dp_caps::caps::{ConfigError, ConfigRequest, LocalEndpoint};
 use a2dp_caps::ui::{HI_RES_DEPTHS, UiCard, UiQuality};
-use codec_api::{Accept, Asks, CodecKind, Listed, Negotiate, Offer, OptionDef, OptionKind, Quality, Setup, StreamAsk};
+use codec_api::{
+    Accept, Asks, CodecKind, Listed, Negotiate, Offer, OptionDef, OptionKind, Quality, Setup, SinkFormat, StreamAsk,
+};
 
 use crate::a2dp;
 #[cfg(feature = "encoder")]
-use codec_api::{Codec, Encoder, EncoderConfig, EncoderError, PeerInputs, PeerParams, RateSteps};
+use codec_api::{Codec, Encoder, EncoderConfig, EncoderError, PeerInputs, PeerParams, RadioLoad, RateSteps};
 
 #[cfg(feature = "encoder")]
 use crate::{LhdcV5Encoder, set_kbps_frames_per_packet, set_kbps_range};
@@ -62,6 +64,14 @@ impl Negotiate for LhdcV5Codec {
 
     fn local_endpoint(&self) -> Option<LocalEndpoint> {
         Some(a2dp::local_endpoint())
+    }
+
+    fn sink_endpoint(&self) -> Option<LocalEndpoint> {
+        Some(a2dp::sink_endpoint())
+    }
+
+    fn sink_format(&self, info: &[u8]) -> Result<SinkFormat, String> {
+        a2dp::sink_format(info)
     }
 
     fn accept(&self, offer: &Offer) -> Accept {
@@ -130,6 +140,21 @@ impl Codec for LhdcV5Codec {
         peer.get::<LhdcV5Peer>().low_latency.then_some("LHDC V5 low latency")
     }
 
+    /// At a fixed 900 or 1000 kbps one frame fills a packet: 200 packets a
+    /// second at 48, 96 and 192 kHz and 184 at 44.1, twice as many as at 500.
+    /// Low latency starts lower but goes up to the same.
+    fn radio_load(&self, c: &EncoderConfig, kbps: u32) -> RadioLoad {
+        if c.abr {
+            RadioLoad::Light
+        } else if c.peer.get::<LhdcV5Peer>().low_latency {
+            RadioLoad::LowLatency
+        } else if kbps > 500 {
+            RadioLoad::Full
+        } else {
+            RadioLoad::Light
+        }
+    }
+
     /// A set bit rate; the plan steps both sides of the frames-per-packet
     /// boundaries and Android's top ABR rate
     fn rate_steps(&self, c: &EncoderConfig) -> Option<RateSteps> {
@@ -138,5 +163,48 @@ impl Codec for LhdcV5Codec {
 
     fn frames_per_packet_at(&self, c: &EncoderConfig, kbps: u32) -> Option<u32> {
         Some(set_kbps_frames_per_packet(c, kbps) as u32)
+    }
+}
+
+#[cfg(all(test, feature = "encoder"))]
+mod tests {
+    use super::*;
+
+    fn config(sample_rate: u32, quality: Quality, abr: bool, low_latency: bool) -> EncoderConfig {
+        EncoderConfig {
+            sample_rate,
+            channels: 2,
+            quality,
+            mtu: 665,
+            bits_per_sample: 24,
+            abr,
+            peer: PeerParams::with(LhdcV5Peer { bitrate_limits: 0, low_latency }),
+        }
+    }
+
+    /// The load at the bit rate the encoder really runs at
+    fn load(c: &EncoderConfig) -> (u32, RadioLoad) {
+        let kbps = LHDCV5.create(c).unwrap().bitrate_kbps();
+        (kbps, LHDCV5.radio_load(c, kbps))
+    }
+
+    #[test]
+    fn high_fixed_rates_load_the_radio_at_every_sample_rate() {
+        let rates: Vec<u32> = LHDCV5_UI[0].rates.iter().copied().filter(|&r| r != 0).collect();
+        assert_eq!(rates, [44_100, 48_000, 96_000, 192_000]);
+        for rate in rates {
+            // A 1000 kbps frame at 44.1 kHz does not fit a 2-DH5: 900 then
+            let high = if rate == 44_100 { 900 } else { 1000 };
+            assert_eq!(load(&config(rate, Quality::High, false, false)), (high, RadioLoad::Full), "{rate} Hz");
+            assert_eq!(load(&config(rate, Quality::MediumHigh, false, false)), (900, RadioLoad::Full), "{rate} Hz");
+            // Two frames a packet or more: AFH comes on by itself
+            for quality in [Quality::Standard, Quality::Mobile] {
+                let (kbps, l) = load(&config(rate, quality, false, false));
+                assert!(kbps <= 500 && l == RadioLoad::Light, "{rate} Hz, {kbps} kbps: {l:?}");
+            }
+            // Low latency starts low but goes up; ABR ends at 400 kbps
+            assert_eq!(load(&config(rate, Quality::High, false, true)).1, RadioLoad::LowLatency, "{rate} Hz");
+            assert_eq!(load(&config(rate, Quality::High, true, false)).1, RadioLoad::Light, "{rate} Hz");
+        }
     }
 }

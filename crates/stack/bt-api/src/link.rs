@@ -36,9 +36,10 @@ pub trait Links: Send + Sync {
     /// (issue #602).
     fn drop_acl_link(&self, timeout: Duration);
 
-    /// Closes the classic link to `addr` that no stream uses, for its LE
-    /// side: some headphones leave LE connects unanswered while a classic
-    /// link is up. True if a link was up.
+    /// Closes the classic link to `addr` that no stream uses: for its LE
+    /// side (some headphones leave LE connects unanswered while a classic
+    /// link is up), or to leave a device that connected itself to a phone.
+    /// True if a link was up.
     fn release_classic_link(&self, addr: [u8; 6]) -> bool;
 
     /// AFH policy: "auto", "off", Wi-Fi channels such as "6,11" or

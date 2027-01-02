@@ -3,6 +3,7 @@
 pub mod h4 {
     pub const COMMAND: u8 = 1;
     pub const ACL: u8 = 2;
+    pub const SCO: u8 = 3;
     pub const EVENT: u8 = 4;
     pub const ISO: u8 = 5;
 }
@@ -21,6 +22,9 @@ pub mod command {
     pub const AUTHENTICATE: u16 = 0x0411;
     pub const SET_ENCRYPTION: u16 = 0x0413;
     pub const REMOTE_NAME: u16 = 0x0419;
+    pub const SETUP_SYNCHRONOUS_CONNECTION: u16 = 0x0428;
+    pub const ACCEPT_SYNCHRONOUS_CONNECTION: u16 = 0x0429;
+    pub const REJECT_SYNCHRONOUS_CONNECTION: u16 = 0x042A;
     pub const IO_CAPABILITY_REPLY: u16 = 0x042B;
     pub const CONFIRMATION_REPLY: u16 = 0x042C;
     pub const PASSKEY_REPLY: u16 = 0x042E;
@@ -32,6 +36,7 @@ pub mod command {
     pub const WRITE_PAGE_TIMEOUT: u16 = 0x0C18;
     pub const WRITE_SCAN_ENABLE: u16 = 0x0C1A;
     pub const WRITE_CLASS_OF_DEVICE: u16 = 0x0C24;
+    pub const WRITE_SYNCHRONOUS_FLOW_CONTROL: u16 = 0x0C2F;
     pub const WRITE_INQUIRY_SCAN_TYPE: u16 = 0x0C43;
     pub const WRITE_INQUIRY_MODE: u16 = 0x0C45;
     pub const WRITE_EXTENDED_INQUIRY_RESPONSE: u16 = 0x0C52;
@@ -62,17 +67,28 @@ pub mod command {
     pub const LE_ADD_TO_RESOLVING_LIST: u16 = 0x2027;
     pub const LE_CLEAR_RESOLVING_LIST: u16 = 0x2029;
     pub const LE_SET_ADDRESS_RESOLUTION_ENABLE: u16 = 0x202D;
+    pub const LE_SET_EXTENDED_ADVERTISING_PARAMETERS: u16 = 0x2036;
+    pub const LE_SET_EXTENDED_ADVERTISING_DATA: u16 = 0x2037;
+    pub const LE_SET_EXTENDED_SCAN_RESPONSE_DATA: u16 = 0x2038;
+    pub const LE_SET_EXTENDED_ADVERTISING_ENABLE: u16 = 0x2039;
     pub const LE_SET_EXTENDED_SCAN_PARAMETERS: u16 = 0x2041;
     pub const LE_SET_EXTENDED_SCAN_ENABLE: u16 = 0x2042;
     pub const LE_EXTENDED_CREATE_CONNECTION: u16 = 0x2043;
+    pub const LE_PERIODIC_ADVERTISING_CREATE_SYNC: u16 = 0x2044;
+    pub const LE_PERIODIC_ADVERTISING_CREATE_SYNC_CANCEL: u16 = 0x2045;
+    pub const LE_PERIODIC_ADVERTISING_TERMINATE_SYNC: u16 = 0x2046;
     pub const LE_ACCEPT_CIS_REQUEST: u16 = 0x2066;
     pub const LE_REJECT_CIS_REQUEST: u16 = 0x2067;
+    pub const LE_BIG_CREATE_SYNC: u16 = 0x206B;
+    pub const LE_BIG_TERMINATE_SYNC: u16 = 0x206C;
     pub const LE_SETUP_ISO_DATA_PATH: u16 = 0x206E;
+    pub const LE_REMOVE_ISO_DATA_PATH: u16 = 0x206F;
     pub const LE_SET_HOST_FEATURE: u16 = 0x2074;
 }
 
 /// Where a command is in the answer of Read Local Supported Commands (6.27)
 pub(crate) const COMMAND_BITS: &[(u16, (usize, u8))] = &[
+    (command::WRITE_SYNCHRONOUS_FLOW_CONTROL, (10, 4)),
     (command::WRITE_INQUIRY_SCAN_TYPE, (12, 5)),
     (command::WRITE_LE_HOST_SUPPORT, (24, 6)),
     (command::LE_SET_EVENT_MASK, (25, 0)),
@@ -96,6 +112,7 @@ pub mod event {
     pub const LINK_KEY_REQUEST: u8 = 0x17;
     pub const LINK_KEY_NOTIFICATION: u8 = 0x18;
     pub const INQUIRY_RESULT_WITH_RSSI: u8 = 0x22;
+    pub const SYNCHRONOUS_CONNECTION_COMPLETE: u8 = 0x2C;
     pub const EXTENDED_INQUIRY_RESULT: u8 = 0x2F;
     pub const ENCRYPTION_KEY_REFRESH: u8 = 0x30;
     pub const IO_CAPABILITY_REQUEST: u8 = 0x31;
@@ -114,8 +131,14 @@ pub mod le_event {
     pub const CONNECTION_PARAMETER_REQUEST: u8 = 0x06;
     pub const ENHANCED_CONNECTION_COMPLETE: u8 = 0x0A;
     pub const EXTENDED_ADVERTISING_REPORT: u8 = 0x0D;
+    pub const PERIODIC_ADVERTISING_SYNC_ESTABLISHED: u8 = 0x0E;
+    pub const PERIODIC_ADVERTISING_REPORT: u8 = 0x0F;
+    pub const PERIODIC_ADVERTISING_SYNC_LOST: u8 = 0x10;
     pub const CIS_ESTABLISHED: u8 = 0x19;
     pub const CIS_REQUEST: u8 = 0x1A;
+    pub const BIG_SYNC_ESTABLISHED: u8 = 0x1D;
+    pub const BIG_SYNC_LOST: u8 = 0x1E;
+    pub const BIGINFO_ADVERTISING_REPORT: u8 = 0x22;
 }
 
 pub mod error {
@@ -125,7 +148,7 @@ pub mod error {
 }
 
 /// An error code by name (Core Vol 1 Part F). Scenarios look for parts of
-/// these names, as they came from Bumble's messages.
+/// these names.
 pub fn error_name(status: u8) -> &'static str {
     match status {
         0x00 => "SUCCESS",
@@ -155,6 +178,7 @@ pub fn error_name(status: u8) -> &'static str {
         0x1F => "UNSPECIFIED_ERROR",
         0x22 => "LINK_LAYER_RESPONSE_TIMEOUT_ERROR",
         0x23 => "LINK_LAYER_PROCEDURE_COLLISION_ERROR",
+        0x25 => "ENCRYPTION_MODE_NOT_ACCEPTABLE_ERROR",
         0x29 => "PAIRING_WITH_UNIT_KEY_NOT_SUPPORTED_ERROR",
         0x2A => "DIFFERENT_TRANSACTION_COLLISION_ERROR",
         0x2F => "INSUFFICIENT_SECURITY_ERROR",
@@ -175,8 +199,7 @@ pub fn length_from_controller(packet_type: u8, bytes: &[u8]) -> Result<Option<us
     Ok(match packet_type {
         h4::EVENT => at(1).map(|n| 2 + n),
         h4::ACL => two(2).map(|n| 4 + n),
-        // SCO: nothing here uses it, but it has to be skipped whole
-        3 => at(2).map(|n| 3 + n),
+        h4::SCO => at(2).map(|n| 3 + n),
         h4::ISO => two(2).map(|n| 4 + (n & 0x3FFF)),
         other => return Err(format!("the controller sent a packet of the unknown type 0x{other:02X}")),
     })

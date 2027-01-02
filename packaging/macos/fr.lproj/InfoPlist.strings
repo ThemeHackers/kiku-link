@@ -1,0 +1,3 @@
+"NSAudioCaptureUsageDescription" = "KikuLink envoie le son de votre Mac vers votre casque Bluetooth.";
+"NSLocalNetworkUsageDescription" = "KikuLink partage le son avec d’autres ordinateurs de votre réseau.";
+"NSMicrophoneUsageDescription" = "KikuLink envoie le son d’un micro ou d’une autre entrée audio vers votre casque Bluetooth.";

@@ -24,6 +24,12 @@ ignore = [
     # is affected only when built with nightly Rust; we build with stable.
     # There is no fixed 4.x release, and spake2 has no stable release on 5.x.
     { id = "RUSTSEC-2026-0620", reason = "affects nightly builds only; we build with stable" },
+    # zbus before 6.9, on Linux only: one malformed D-Bus message from another
+    # program of the user can cut the window off from the bus (accessibility,
+    # file dialogs, desktop settings). Our own code uses 6.9; [bans] keeps the
+    # old one to the window's toolkit. Remove both entries once accesskit_unix
+    # and gpui-pre-linux depend on zbus 6.
+    { id = "RUSTSEC-2026-0724", reason = "only the window's toolkit still needs zbus 5; no fixed 5.x release" },
 ]
 
 [licenses]
@@ -53,6 +59,10 @@ ignore = true
 multiple-versions = "warn"
 wildcards = "deny"
 allow-wildcard-paths = true
+deny = [
+    # See RUSTSEC-2026-0724 above
+    { name = "zbus", version = "<6.9", wrappers = ["accesskit_unix", "ashpd", "atspi-common", "atspi-proxies", "oo7"], reason = "RUSTSEC-2026-0724" },
+]
 
 [sources]
 unknown-registry = "deny"

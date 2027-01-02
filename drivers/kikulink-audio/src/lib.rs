@@ -44,6 +44,7 @@ mod interface;
 mod packets;
 mod reader;
 mod stream;
+mod volume;
 mod wdf;
 
 use acx::{ACX_DRIVER_CONFIG, acx_call};

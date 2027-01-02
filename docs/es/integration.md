@@ -48,7 +48,7 @@ Hasta la 2.0.x, la canalización se llamaba `\\.\pipe\a2dpwb-<user SID>`. KikuLi
 
 ### El socket en Linux y macOS {#socket}
 
-La compatibilidad con Linux y macOS es experimental, y en Linux todavía no hay ventana ni icono de la bandeja. Inicie el núcleo con `kikulink-core` y deténgalo con `kikulink-core --quit`. El núcleo escucha en un socket de flujo de dominio Unix:
+La compatibilidad con Linux y macOS es experimental. Inicie el núcleo con `kikulink-core` y deténgalo con `kikulink-core --quit`. El núcleo escucha en un socket de flujo de dominio Unix:
 
 | Sistema | Ruta |
 |:-------|:-----|
@@ -112,7 +112,7 @@ Las tramas de más de 4 MiB se rechazan.
    {"type": "welcome", "protocol": 1, "server": "kikulink-core/3.1.9", "features": ["rfcomm", "media_button", "tool_controls", ...]}
    {"type": "reject", "reason": "protocol 2 not supported (core speaks 1)"}
    ```
-3. El núcleo envía un `snapshot` con todo su estado y, después, `event`s.
+3. Cuando está listo, el núcleo envía un `snapshot` con todo su estado y, después, `event`s. Si el núcleo acaba de iniciarse, puede tardar varios segundos. Espere a recibir el `snapshot` antes de enviar solicitudes.
 
 La versión del protocolo debe coincidir exactamente. Las ampliaciones compatibles con versiones anteriores se anuncian en `features` (consulte [Compatibilidad](#compatibility)).
 
@@ -155,7 +155,7 @@ El cliente no necesita un estado propio. El cliente conserva la última instant�
 | `update` | `update` |
 | `capture` | `capture` |
 | `hid_check` | `hid_checks` y `hid_rolled_back` |
-| `v1_running`, `verbose`, `crashes`, `hotkeys_failed`, `audio_endpoints`, `outputs`, `outputs_channel`, `sink`, `pc_link`, `gaia`, `rate_test`, `hid_devices`, `hid_candidates`, `hid_passkey`, `hid_health` | el campo de ese nombre |
+| `v1_running`, `verbose`, `crashes`, `works_report`, `hotkeys_failed`, `tray`, `tray_menu`, `audio_endpoints`, `outputs`, `outputs_channel`, `sink`, `le_sink`, `pc_link`, `gaia`, `rate_test`, `hid_devices`, `hid_candidates`, `hid_passkey`, `hid_health` | el campo de ese nombre |
 
 - `stream.state` es uno de `idle`, `connecting`, `streaming`, `reconnecting`, `error`.
 - `stream.message` indica el motivo, como una [clave de mensaje](#errors-and-messages).
@@ -193,11 +193,13 @@ El cliente no necesita un estado propio. El cliente conserva la última instant�
 - Cada evento de estado lleva la revisión siguiente (`rev` + 1).
 - Un salto significa que se perdió un evento: envíe `state.snapshot` para obtener una instantánea nueva.
 - Si un cliente lee demasiado despacio, el núcleo también le envía un `snapshot` nuevo sin que lo pida.
-- Los eventos que no son de estado (`link`, `log`, `receiver`, `rfcomm_data`, `rfcomm_closed`, `gatt_notification`, `gatt_closed`, `media_button`, `ui_close`) llevan la revisión actual y no la hacen avanzar.
+- Los eventos que no son de estado (`link`, `log`, `receiver`, `rfcomm_data`, `rfcomm_closed`, `gatt_notification`, `gatt_closed`, `media_button`, `notification`, `ui_close`) llevan la revisión actual y no la hacen avanzar.
 
 Cuando el núcleo se cierra, envía el evento `bye` y cierra la canalización.
 
 `ui_close` pide a la ventana de KikuLink que se cierre mientras el núcleo sigue en ejecución como servicio. Las herramientas pueden ignorar este evento.
+
+`notification` contiene un mensaje que la ventana de KikuLink muestra como notificación de macOS. Las herramientas pueden ignorar este evento.
 
 ## Solicitudes {#requests}
 
@@ -397,7 +399,7 @@ Disponible cuando `welcome.features` contiene `"media_button"`. Cada vez que se 
 | `le_audio` | `true` si el evento llegó de unos auriculares LE Audio |
 
 - Los auriculares envían `play` o `pause` según crean que hay algo en reproducción. Esa suposición puede estar desactualizada. Para alternar la reproducción, trate ambos igual.
-- KikuLink sigue pasando a Windows reproducir/pausa, siguiente, anterior y detener como teclas multimedia. Si su herramienta gestiona los botones por su cuenta, pida al usuario que desactive **Dispositivos de audio > Controlar la reproducción con los botones del dispositivo de audio**. Los eventos siguen llegando con esa opción desactivada.
+- KikuLink sigue pasando a Windows reproducir/pausa, siguiente, anterior y detener como teclas multimedia. En Linux, estos botones controlan directamente el reproductor multimedia. En macOS, KikuLink aún no los transmite. Si su herramienta gestiona los botones por su cuenta, pida al usuario que desactive **Dispositivos de audio > Controlar la reproducción con los botones del dispositivo de audio**. Los eventos siguen llegando con esa opción desactivada.
 
 ## Controles rápidos {#quick-controls}
 
@@ -436,6 +438,7 @@ Si un cambio en estos métodos es incompatible, `"tool_controls"` se sustituye p
 - **Solicitudes desconocidas.** Una solicitud que el núcleo no puede leer (un método desconocido, parámetros incorrectos) recibe como respuesta el error `ipc.bad_request`, y la conexión sigue abierta.
   - Los núcleos anteriores a 2.0.2-beta.10 cierran la conexión en ese caso.
   - Cualquier otra trama ilegible cierra la conexión.
+- **Solicitudes durante el inicio.** Antes del `snapshot`, cada cliente puede tener en espera hasta 16 solicitudes, con un máximo de 256 KiB en total. El núcleo responde a las que superen el límite con el error `ipc.busy`. Una sola solicitud de más de 256 KiB no recibe este error: el núcleo la responde cuando termina de iniciarse.
 - **Campos nuevos.** El núcleo añade campos al estado y a los eventos con el tiempo.
   - Ignore los campos que no conozca; no rechace un mensaje por ellos.
   - También se añaden tipos de evento nuevos: omita los eventos cuyo `kind` no conozca.

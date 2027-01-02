@@ -22,6 +22,7 @@ fn bad_arguments_change_nothing() {
     assert_eq!(code(&["--service-setup"]), 2);
     assert_eq!(code(&["--service-setup", "repair"]), 2);
     assert_eq!(code(&["--service-setup", "install", "--remove-data"]), 2);
+    assert_eq!(code(&["--service-setup", "install", "--restore-adapters"]), 2);
     assert_eq!(code(&["--install-service", "x"]), 2);
 }
 
@@ -34,7 +35,7 @@ fn without_administrator_rights_nothing_runs() {
     for args in [
         &["--service-setup", "install"][..],
         &["--service-setup", "update"],
-        &["--service-setup", "remove", "--remove-data"],
+        &["--service-setup", "remove", "--restore-adapters", "--remove-data"],
         &["--install-service"],
         &["--uninstall-service"],
     ] {

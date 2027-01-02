@@ -1537,3 +1537,29 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod fuzz {
+    use super::*;
+    use crate::fuzz;
+    use crate::fuzz::byte;
+
+    const SOURCE: &str = include_str!("onemore.rs");
+
+    fn known() -> Vec<Vec<u8>> {
+        fuzz::byte_strings(SOURCE)
+    }
+
+    fn reply(sent: &[u8], own: Option<(u16, u8)>, payload: &[u8]) -> Vec<u8> {
+        let command = own.map_or_else(|| u16::from_be_bytes([byte(sent, 2), byte(sent, 3)]), |(c, _)| c);
+        let mut f = frame(command, 1, payload);
+        f[..2].copy_from_slice(&[0x01, 0x01]);
+        f[8] = f[..8].iter().fold(0, |x, b| x ^ b);
+        f
+    }
+
+    #[test]
+    fn any_answer() {
+        fuzz::earbuds_that_answer_anything(|| (CONTROL.protocol)(&[]), known(), &reply);
+    }
+}

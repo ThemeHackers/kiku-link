@@ -5,7 +5,6 @@
 //! Service mode ([`serve_service`]): one pipe for every user, no 2.0.x
 //! name, and every client is identified from the pipe (win_sys::pipe_peer).
 
-use std::sync::Arc;
 #[cfg(test)]
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -14,7 +13,7 @@ use std::time::Duration;
 use tokio::net::windows::named_pipe::NamedPipeServer;
 
 use super::{Admission, Identify, session};
-use crate::state::CoreState;
+use crate::running::Starting;
 
 /// While the old name cannot be had (a 2.0.x core that did not exit owns
 /// it): tries again this often
@@ -27,7 +26,8 @@ const MAX_CONNECTIONS: usize = 16;
 /// Accepts connections on `name` and `old_name` (same DACL, protocol and
 /// handler) until the process ends. Err if another core of this user owns
 /// `name`; the old name is served once it is free.
-pub async fn serve(state: Arc<CoreState>, name: String, old_name: String) -> std::io::Result<()> {
+pub async fn serve(state: impl Into<Starting>, name: String, old_name: String) -> std::io::Result<()> {
+    let state = state.into();
     let server = win_sys::pipe::create_server(&name, true)?;
     tracing::info!("IPC: listening on {name}");
     tokio::spawn(serve_old(state.clone(), old_name));
@@ -36,7 +36,7 @@ pub async fn serve(state: Arc<CoreState>, name: String, old_name: String) -> std
 
 /// The 2.0.x name: not served while a 2.0.x core still owns it, tried again
 /// until it is free; a failure there does not end the core
-async fn serve_old(state: Arc<CoreState>, name: String) {
+async fn serve_old(state: Starting, name: String) {
     let mut told = false;
     loop {
         match win_sys::pipe::create_server(&name, true) {
@@ -60,13 +60,14 @@ async fn serve_old(state: Arc<CoreState>, name: String) {
 /// Service mode: accepts connections on the service pipe `name`
 /// (ipc::service_pipe_name) until the process ends; Err if another
 /// process owns the name
-pub async fn serve_service(state: Arc<CoreState>, name: String) -> std::io::Result<()> {
+pub async fn serve_service(state: impl Into<Starting>, name: String) -> std::io::Result<()> {
+    let state = state.into();
     let server = win_sys::pipe_peer::create_service_server(&name, true)?;
     tracing::info!("IPC: listening on the service pipe");
     accept_with(state, &name, server, true).await
 }
 
-async fn accept(state: Arc<CoreState>, name: &str, server: NamedPipeServer) -> std::io::Result<()> {
+async fn accept(state: Starting, name: &str, server: NamedPipeServer) -> std::io::Result<()> {
     accept_with(state, name, server, false).await
 }
 
@@ -90,13 +91,7 @@ async fn next_instance(name: &str, service: bool) -> NamedPipeServer {
     }
 }
 
-async fn accept_with(
-    state: Arc<CoreState>,
-    name: &str,
-    mut server: NamedPipeServer,
-    service: bool,
-) -> std::io::Result<()> {
-    let live = Arc::new(AtomicUsize::new(0));
+async fn accept_with(state: Starting, name: &str, mut server: NamedPipeServer, service: bool) -> std::io::Result<()> {
     loop {
         if let Err(e) = server.connect().await {
             tracing::warn!("IPC: connect failed ({e}); waiting for the next client");
@@ -158,9 +153,12 @@ fn service_caller(
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
     use ipc::{ClientMessage, Method, PROTOCOL_VERSION, read_frame, write_frame};
 
     use super::*;
+    use crate::state::CoreState;
 
     /// The core answers under both names (test names, not the user's pipe)
     #[test]

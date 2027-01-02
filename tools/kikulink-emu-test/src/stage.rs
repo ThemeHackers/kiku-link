@@ -1,22 +1,24 @@
 //! Runs one case: starts the devices and the cores, waits, stops them.
 
-use std::cell::RefCell;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use kikulink_emu_headset::description::Description;
 
 use crate::args::Options;
-use crate::case::{After, AgentKill, Case, Core, Counterpart, ExitCheck, Plan, Steps, Until};
+use crate::case::{After, AgentKill, Case, Core, Counterpart, ExitCheck, Headset, Plan, Steps, Until};
+use crate::pipewire::{SPEAKERS, Session};
 use crate::process::{Command, Exit, Programs, Running, kill, wait_for};
-use crate::runner::Console;
-use crate::{KIKULINK_ADDRESS, SINK_ADDRESS, checks, hearing_aid, hid, le_audio, le_pairing, peer, read_text, regex};
+use crate::{
+    KIKULINK_ADDRESS, auracast, checks, clients, hearing_aid, hid, le_audio, le_pairing, le_probe, multi, os, peer,
+    read_text, receiver, regex, sink, suites, system, voice, window,
+};
 
-/// How long an emulated device may take to start. A cold start of the Python
-/// ones takes seconds
+/// How long an emulated device may take to start
 pub const DEVICE_START: Duration = Duration::from_secs(30);
 /// How long the agent that is to be killed may take to start
-const AGENT_START: Duration = Duration::from_secs(60);
+pub const AGENT_START: Duration = Duration::from_secs(60);
 /// How long an agent that stays may take to go back to waiting
 const AGENT_WAITS: Duration = Duration::from_secs(5);
 
@@ -38,13 +40,11 @@ pub struct Stage<'a> {
     pub options: &'a Options,
     pub out: PathBuf,
     pub programs: Programs,
-    ports: RefCell<Vec<u16>>,
-    console: &'a Console,
 }
 
 impl<'a> Stage<'a> {
     /// With an empty output folder
-    pub fn new(options: &'a Options, folder: &str, console: &'a Console) -> Result<Stage<'a>, String> {
+    pub fn new(options: &'a Options, folder: &str) -> Result<Stage<'a>, String> {
         let out = options.out.join(folder);
         let _ = std::fs::remove_dir_all(&out);
         let failed = |e| format!("{}: {e}", out.display());
@@ -54,37 +54,12 @@ impl<'a> Stage<'a> {
         if std::fs::read_dir(&out).map_err(failed)?.next().is_some() {
             return Err(format!("{}: cannot be emptied, a file in it may be open", out.display()));
         }
-        Stage::over(options, out, console)
+        Stage::over(options, out)
     }
 
     /// Over the output of a case that ran before
-    pub fn over(options: &'a Options, out: PathBuf, console: &'a Console) -> Result<Stage<'a>, String> {
-        Ok(Stage { options, out, programs: Programs::new()?, ports: RefCell::default(), console })
-    }
-
-    /// `port`, or the next free one: another program may have it
-    pub fn free_port(&self, port: u16) -> Result<u16, String> {
-        let free = crate::runner::take_port(port)
-            .ok_or_else(|| format!("no free TCP port from {port} to {}", port + crate::runner::PORTS_TRIED - 1))?;
-        self.ports.borrow_mut().push(free);
-        if free != port {
-            self.console.say(&format!("    port {port} is in use, the sink takes {free}"));
-        }
-        Ok(free)
-    }
-
-    /// Starts an emulated device in Python. It serves KikuLink's adapter on
-    /// `port`
-    pub fn python(&self, script: &str, name: &str, port: u16, args: &[String]) -> Result<(Running, String), String> {
-        let command = Command::new(&self.options.python)
-            .args(["-u".into(), self.options.python_folder.join(script)])
-            .args(["--port".to_string(), port.to_string(), "--capture".to_string()])
-            .args([self.out.join(format!("{name}.pklg"))])
-            .args(args)
-            // UTF-8 whatever the system's own encoding is
-            .env("PYTHONIOENCODING", "utf-8")
-            .env("PYTHONUTF8", "1");
-        self.programs.start_ready(&command, &self.out.join(format!("{name}.log")), DEVICE_START)
+    pub fn over(options: &'a Options, out: PathBuf) -> Result<Stage<'a>, String> {
+        Ok(Stage { options, out, programs: Programs::new()? })
     }
 
     /// Starts the debug peer on one of the virtual adapters
@@ -108,7 +83,7 @@ impl<'a> Stage<'a> {
     }
 
     fn start_controllers(&self, addresses: &[&str], more: &[&str]) -> Result<(Running, Vec<u16>, String), String> {
-        let each = addresses.iter().flat_map(|a| ["--controller", "0"].into_iter().chain(a.split(' ')));
+        let each = addresses.iter().flat_map(|a| ["--controller", "0"].into_iter().chain(a.split_whitespace()));
         let command = Command::new(&self.options.controllers).args(each).args(more);
         let (running, ready) = self.programs.start_ready(&command, &self.out.join("controllers.log"), DEVICE_START)?;
         let (controls, ports): (Vec<&str>, Vec<&str>) =
@@ -123,6 +98,17 @@ impl<'a> Stage<'a> {
 
     /// Starts emulated headphones on one of the virtual adapters
     pub fn headset(&self, name: &str, link: &str, control: &str, what: &Description) -> Result<Running, String> {
+        self.headset_with(name, link, control, what, &[])
+    }
+
+    fn headset_with(
+        &self,
+        name: &str,
+        link: &str,
+        control: &str,
+        what: &Description,
+        more: &[&Path],
+    ) -> Result<Running, String> {
         let file = self.out.join(format!("{name}.json"));
         let text = serde_json::to_string_pretty(what).map_err(|e| e.to_string())?;
         std::fs::write(&file, text).map_err(|e| format!("{}: {e}", file.display()))?;
@@ -130,55 +116,75 @@ impl<'a> Stage<'a> {
             .args(["--transport", link, "--control", control, "--description"])
             .args([file])
             .args(["--capture"])
-            .args([self.out.join(format!("{name}.pklg"))]);
+            .args([self.out.join(format!("{name}.pklg"))])
+            .args(more);
         Ok(self.programs.start_ready(&command, &self.out.join(format!("{name}.log")), DEVICE_START)?.0)
     }
 
     /// Starts KikuLink's adapter and headphones on another one, log
     /// `sink.log`. Returns the programs, the one to stop first at the front,
     /// and the adapters' ports
-    pub fn headphones(&self, what: &Description) -> Result<(Vec<Running>, Vec<u16>), String> {
+    pub fn headphones(&self, headset: &Headset) -> Result<(Vec<Running>, Vec<u16>), String> {
+        self.headphones_with("sink", headset, &[])
+    }
+
+    /// The same headphones as before, on new adapters: they still know
+    /// KikuLink. `name` is that of their log and capture this time
+    pub fn headphones_again(&self, name: &str, headset: &Headset) -> Result<(Vec<Running>, Vec<u16>), String> {
+        self.headphones_with(name, headset, &[Path::new("--keys"), &self.out.join("headphones_keys.json")])
+    }
+
+    fn headphones_with(
+        &self,
+        name: &str,
+        headset: &Headset,
+        more: &[&Path],
+    ) -> Result<(Vec<Running>, Vec<u16>), String> {
         // Bluetooth LE as in any adapter of today. LE keys and link keys are
         // made from each other with Secure Connections only, and KikuLink
         // looks at an LE side only with an adapter for LE Audio
-        let secure = what.le_keys.is_some() || what.le_pairing.is_some();
-        let options = if secure { format!("{LE_AUDIO_ADAPTER} --secure-connections") } else { LE_AUDIO_ADAPTER.into() };
-        let adapters = [KIKULINK_ADDRESS, SINK_ADDRESS].map(|address| format!("{address} {options}"));
+        let what = &headset.what;
+        let secure = if what.le_keys.is_some() || what.le_pairing.is_some() { "--secure-connections" } else { "" };
+        let adapters = [(KIKULINK_ADDRESS, headset.adapter), (headset.address, headset.own_adapter)];
+        let adapters = adapters.map(|(address, own)| format!("{address} {LE_AUDIO_ADAPTER} {secure} {own}"));
         let (controllers, ports, control) = self.controlled(&adapters.each_ref().map(String::as_str))?;
-        let headset = self.headset("sink", &format!("tcp:127.0.0.1:{}", ports[1]), &control, what)?;
+        let headset = self.headset_with(name, &format!("tcp:127.0.0.1:{}", ports[1]), &control, what, more)?;
         Ok((vec![headset, controllers], ports))
     }
 
     /// Starts a core. Its log is `<name>.log`
     pub fn core(&self, name: &str, config: &Path, args: &[String], env: &[(&str, &str)]) -> Result<Running, String> {
-        let mut command =
-            Command::new(&self.options.kikulink).args(args).env("KIKULINK_CONFIG_DIR", config.as_os_str());
-        for (name, value) in env {
-            command = command.env(name, value);
-        }
-        self.programs.start(&command, &self.out.join(format!("{name}.log")))
+        self.programs.start(&self.core_command(config, args, env), &self.out.join(format!("{name}.log")))
     }
-}
 
-impl Drop for Stage<'_> {
-    fn drop(&mut self) {
-        crate::runner::give_back_ports(&self.ports.borrow());
+    pub(crate) fn core_command(&self, config: &Path, args: &[String], env: &[(&str, &str)]) -> Command {
+        let command =
+            Command::new(&self.options.kikulink).args(args).env("KIKULINK_CONFIG_DIR", config.as_os_str());
+        env.iter().fold(command, |command, (name, value)| command.env(name, *value))
     }
 }
 
 /// Runs a case. An error is a failure of the test itself: a program that did
 /// not start, for example
-pub fn run(options: &Options, case: &Case, console: &Console) -> Outcome {
+pub fn run(options: &Options, case: &Case) -> Outcome {
     let run = || -> Result<Outcome, String> {
-        let stage = Stage::new(options, &case.folder, console)?;
-        let port = options.base_port.saturating_add(case.port);
+        let stage = Stage::new(options, &case.folder)?;
         let result = match &case.steps {
-            Steps::Plan(plan) => run_plan(&stage, port, plan),
-            Steps::Peer(case) => peer::cases::run(&stage, *case, port),
+            Steps::Plan(plan) => run_plan(&stage, plan),
+            Steps::Peer(case) => peer::cases::run(&stage, *case),
             Steps::Hid(case) => hid::run(&stage, case),
+            Steps::Multi(row) => multi::run(&stage, row),
+            Steps::Sink(case) => sink::run(&stage, *case),
+            Steps::Receiver(case) => receiver::run(&stage, *case),
+            Steps::LeProbe(case) => le_probe::run(&stage, case),
+            Steps::Voice(case) => voice::run(&stage, case),
             Steps::LePairing(case) => le_pairing::run(&stage, case),
             Steps::LeAudio(case) => le_audio::run(&stage, case),
+            Steps::Auracast(case) => auracast::run(&stage, case),
             Steps::HearingAid(case) => hearing_aid::run(&stage, case),
+            Steps::Window(case) => window::run(&stage, *case),
+            Steps::System(case) => system::run(&stage, *case),
+            Steps::Stack(row) => suites::stack::run(&stage, row),
         };
         // Also after an error: nothing of the case may go on
         let left = stage.programs.end();
@@ -202,13 +208,70 @@ fn fill(args: &[String], out: &Path, duration: u32, ports: &[u16]) -> Vec<String
         .collect()
 }
 
+/// Where the core has its socket, on systems without named pipes: a short
+/// path, as the system needs
+pub struct SocketFolder {
+    folder: PathBuf,
+    settings: PathBuf,
+    /// The socket itself
+    pub socket: PathBuf,
+}
+
+impl SocketFolder {
+    /// For the core with this instance and settings folder
+    pub fn new(instance: &str, settings: &Path) -> Result<SocketFolder, String> {
+        // The temporary folder of macOS has a long path
+        let base = if cfg!(target_os = "macos") { PathBuf::from("/tmp") } else { std::env::temp_dir() };
+        let folder = base.join(format!("bc-{instance}"));
+        let failed = |e| format!("{}: {e}", folder.display());
+        if cfg!(unix) {
+            std::fs::create_dir_all(&folder).map_err(failed)?;
+        }
+        // There the socket is in the settings folder, whose path may be long, too
+        #[cfg(unix)]
+        let settings =
+            if cfg!(target_os = "macos") { &short_way(&folder, settings).map_err(failed)? } else { settings };
+        let socket = os::socket(instance, &folder, settings);
+        Ok(SocketFolder { settings: settings.to_owned(), socket, folder })
+    }
+
+    /// The core's XDG_RUNTIME_DIR
+    pub fn runtime(&self) -> String {
+        self.folder.to_string_lossy().into_owned()
+    }
+
+    /// The settings folder, by the path to start the core with
+    pub fn settings(&self) -> &Path {
+        &self.settings
+    }
+}
+
+/// A link in `folder` to the settings folder, which is made when it is missing
+#[cfg(unix)]
+fn short_way(folder: &Path, settings: &Path) -> std::io::Result<PathBuf> {
+    std::fs::create_dir_all(settings)?;
+    let link = folder.join("config");
+    // Of a run that was killed
+    let _ = std::fs::remove_file(&link);
+    std::os::unix::fs::symlink(std::path::absolute(settings)?, &link)?;
+    Ok(link)
+}
+
+impl Drop for SocketFolder {
+    fn drop(&mut self) {
+        if cfg!(unix) {
+            let _ = std::fs::remove_dir_all(&self.folder);
+        }
+    }
+}
+
 struct Started<'p> {
     core: &'p Core,
     running: Running,
     exit: Option<Exit>,
 }
 
-fn run_plan(stage: &Stage, port: u16, plan: &Plan) -> Result<Outcome, String> {
+fn run_plan(stage: &Stage, plan: &Plan) -> Result<Outcome, String> {
     let mut outcome = Outcome::default();
     for (path, content) in &plan.files {
         let path = stage.out.join(path);
@@ -222,15 +285,15 @@ fn run_plan(stage: &Stage, port: u16, plan: &Plan) -> Result<Outcome, String> {
             let (controllers, ports) = stage.controllers(addresses)?;
             (vec![controllers], ports)
         }
-        Counterpart::Headset(what) => stage.headphones(what)?,
-        Counterpart::PythonSink(args) => {
-            let port = stage.free_port(port)?;
-            (vec![stage.python("emu_sink.py", "sink", port, args)?.0], vec![port])
-        }
+        Counterpart::Headset(headset) => stage.headphones(headset)?,
     };
+    let session = plan.system_sound.then(|| Session::start(&stage.out)).transpose()?;
+    // Plays for longer than any case takes
+    let play = |s: &Session| s.play_test_tone(&stage.out, stage.options.duration + 60);
+    let mut player = session.as_ref().map(play).transpose()?;
     let mut cores = Vec::new();
     for core in &plan.cores {
-        let started = start(stage, plan, core, &ports, &mut cores, &mut outcome)?;
+        let started = start(stage, plan, session.as_ref(), core, &ports, &mut cores, &mut outcome)?;
         cores.push(started);
     }
     let last = cores.last().and_then(|c| c.exit).ok_or("a case needs a core that ends")?;
@@ -239,6 +302,16 @@ fn run_plan(stage: &Stage, port: u16, plan: &Plan) -> Result<Outcome, String> {
     }
     devices.iter_mut().for_each(Running::stop);
     checks::run(stage, &plan.checks, last, &mut outcome);
+    if let Some((session, player)) = session.as_ref().zip(player.as_mut()) {
+        if let Some(exit) = player.ended() {
+            outcome.failures.push(format!("the player ended early ({exit})"));
+        }
+        let default = session.default_device();
+        if default.as_deref() != Some(SPEAKERS) {
+            let name = default.unwrap_or("none".to_string());
+            outcome.failures.push(format!("the default output device is {name} afterwards"));
+        }
+    }
     Ok(outcome)
 }
 
@@ -246,6 +319,7 @@ fn run_plan(stage: &Stage, port: u16, plan: &Plan) -> Result<Outcome, String> {
 fn start<'p>(
     stage: &Stage,
     plan: &Plan,
+    session: Option<&Session>,
     core: &'p Core,
     ports: &[u16],
     before: &mut [Started],
@@ -255,16 +329,43 @@ fn start<'p>(
     // The same for cores with the same settings folder: an agent finds its core
     let instance =
         format!("emu-{}{}", ports.first().copied().unwrap_or_default(), core.config.trim_start_matches("config"));
-    let env: &[(&str, &str)] = if core.own_instance { &[("KIKULINK_INSTANCE", &instance)] } else { &[] };
-    let mut running = stage.core(core.name, &stage.out.join(core.config), &args, env)?;
+    let mut env = Vec::new();
+    if core.own_instance {
+        env.push(("KIKULINK_INSTANCE", instance.as_str()));
+    }
+    if core.debug_log {
+        env.push(("KIKULINK_LOG", "debug"));
+    }
+    let config = stage.out.join(core.config);
+    let sockets = core.client.map(|_| SocketFolder::new(&instance, &config)).transpose()?;
+    let runtime = sockets.as_ref().map(SocketFolder::runtime);
+    env.extend(runtime.as_deref().map(|folder| ("XDG_RUNTIME_DIR", folder)));
+    let config = sockets.as_ref().map_or(config.as_path(), SocketFolder::settings);
+    let command = stage.core_command(config, &args, &env);
+    let command = session.map_or(command.clone(), |s| s.command(command));
     let log = stage.out.join(format!("{}.log", core.name));
+    let mut running = stage.programs.start(&command, &log)?;
+    let over = AtomicBool::new(false);
     let exit = match core.until {
         Until::Says(text, limit) => {
             wait_for(limit, || (read_text(&log).contains(text) || running.ended().is_some()).then_some(()));
             None
         }
         Until::Ends(limit) => match plan.agent_kill {
-            None => Some(running.finish(limit)),
+            None => Some(std::thread::scope(|scope| {
+                let client = core.client.zip(sockets.as_ref()).map(|(kind, sockets)| {
+                    let core =
+                        clients::Core { instance: &instance, socket: &sockets.socket, out: &stage.out, over: &over };
+                    scope.spawn(move || clients::run(kind, &core))
+                });
+                let exit = running.finish(limit);
+                over.store(true, Ordering::Relaxed);
+                if let Some(client) = client {
+                    let failures = client.join().unwrap_or_else(|_| vec!["the IPC client panicked".to_string()]);
+                    outcome.failures.extend(failures);
+                }
+                exit
+            })),
             Some(kill) => Some(std::thread::scope(|scope| {
                 let by_hand = kill.core.and_then(|name| before.iter().find(|s| s.core.name == name));
                 let by_hand = by_hand.map(|s| s.running.id());
@@ -292,15 +393,20 @@ fn start<'p>(
     Ok(Started { core, running, exit })
 }
 
+/// The process of the session agent that a core started, by its log
+pub fn started_agent(log: &str) -> Option<u32> {
+    let started = regex(r"session agent: started \(process (\d+)\)");
+    started.captures_iter(log).last()?[1].parse().ok()
+}
+
 /// Kills the session agent some time after it started to capture; whether it
 /// did
 fn kill_agent(log: &Path, plan: AgentKill, by_hand: Option<u32>) -> bool {
-    let started = regex(r"session agent: started \(process (\d+)\)");
     let agent = wait_for(AGENT_START, || {
         let text = read_text(log);
         match by_hand {
             Some(id) => text.contains("capture agent: capturing").then_some(id),
-            None => started.captures(&text)?[1].parse().ok(),
+            None => started_agent(&text),
         }
     });
     let Some(agent) = agent else { return false };
@@ -347,7 +453,7 @@ mod tests {
 
         let out = std::env::temp_dir().join(format!("bc-emu-test-stale-{}", std::process::id()));
         let options = Options { out: out.clone(), ..Options::default() };
-        let new = || Stage::new(&options, "case", &Console::buffered()).map(|_| ());
+        let new = || Stage::new(&options, "case").map(|_| ());
         assert_eq!(new(), Ok(()));
         let file = out.join("case").join("sink-out.wav");
         std::fs::write(&file, "old").expect("written");
@@ -357,6 +463,24 @@ mod tests {
         assert_eq!(new(), Ok(()));
         assert!(!file.exists());
         std::fs::remove_dir_all(&out).expect("removed");
+    }
+
+    /// Removing the short way leaves the settings
+    #[cfg(unix)]
+    #[test]
+    fn long_settings_folders_have_a_short_way() {
+        let base = std::env::temp_dir().join(format!("bc-emu-test-short-{}", std::process::id()));
+        let (folder, settings) = (base.join("s"), base.join("x".repeat(120)).join("config"));
+        std::fs::create_dir_all(&folder).expect("made");
+        for _ in 0..2 {
+            let link = short_way(&folder, &settings).expect("linked");
+            assert_eq!(link, folder.join("config"));
+            std::fs::write(link.join("settings.json"), "{}").expect("written");
+            assert!(settings.join("settings.json").exists());
+        }
+        std::fs::remove_dir_all(&folder).expect("removed");
+        assert!(settings.join("settings.json").exists());
+        std::fs::remove_dir_all(&base).expect("removed");
     }
 
     #[test]

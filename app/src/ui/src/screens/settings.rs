@@ -4,10 +4,12 @@
 //! remembered volume are on Audio Devices; LE Audio and its GMAP low latency
 //! are chosen per profile.)
 
-use gpui_kit::component::Disableable as _;
-use gpui_kit::component::WindowExt as _;
+use std::collections::BTreeMap;
+use std::rc::Rc;
+
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::slider::{Slider, SliderEvent, SliderState};
+use gpui_kit::component::{Disableable as _, WindowExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, AsyncApp, AsyncWindowContext, Context, Entity, FocusHandle, FontWeight,
@@ -28,6 +30,7 @@ use crate::host::{
     self, HostState, LLAMA_CPP_BASE_URL, LM_STUDIO_DEFAULT_URL, OLLAMA_BASE_URL, UninstallOutcome, UninstallPlan,
     UpdatePhase, UpdateUnavailable,
 };
+use crate::offers::Offers;
 use crate::screens::shortcut_keys;
 use crate::theme::{self, ActivePalette as _, GlassBackdrop, GlassTone, UiStyle};
 use crate::ui::ai;
@@ -105,7 +108,7 @@ pub fn theme_choice(settings: &CoreSettings, cx: &App) -> gpui_kit::Div {
         Choice::new("light".to_owned(), t("settings.theme_light")),
         Choice::new("dark".to_owned(), t("settings.theme_dark")),
     ];
-    ui::setting_row(cx).child(div().child(t("settings.theme"))).child(ui::segmented(
+    ui::setting_row(cx).child(div().min_w_0().child(t("settings.theme"))).child(ui::segmented(
         "theme",
         &settings.theme,
         choices,
@@ -198,7 +201,7 @@ fn device_order_choice(settings: &CoreSettings, cx: &App) -> gpui_kit::Div {
         Choice::new("added".to_owned(), t("settings.device_order_added")),
     ];
     let value = if settings.device_order == "added" { "added" } else { "name" }.to_owned();
-    ui::setting_row(cx).child(div().child(t("settings.device_order"))).child(ui::segmented(
+    ui::setting_row(cx).child(div().min_w_0().child(t("settings.device_order"))).child(ui::segmented(
         "device-order",
         &value,
         choices,
@@ -303,6 +306,15 @@ impl Tab {
             Tab::Shortcuts => IconName::Keyboard,
             Tab::Updates => IconName::ArrowSync,
             Tab::Advanced => IconName::Wrench,
+        }
+    }
+
+    /// The system has something for it
+    fn offered(self, offers: &Offers) -> bool {
+        match self {
+            Tab::Shortcuts => offers.shortcut_keys,
+            Tab::Updates => offers.update_check,
+            Tab::General | Tab::Advanced => true,
         }
     }
 }
@@ -609,12 +621,15 @@ pub struct Settings {
     recording: Option<RecordTarget>,
     /// Takes the key press while a row records
     key_focus: FocusHandle,
+    /// Shortcut keys: while it has words, only the rows that match show
+    key_search: Entity<InputState>,
 }
 
 impl Settings {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Settings {
         let core = app::core(cx);
         let host = host::state(cx);
+        host::refresh_offers(cx);
         let mut subs = vec![
             cx.observe(&core, |this: &mut Self, core, cx| {
                 // The saved opacity lands: stop holding the released one
@@ -669,6 +684,15 @@ impl Settings {
             }
         })
         .detach();
+        // Esc empties it: every row shows again
+        let key_search =
+            cx.new(|cx| InputState::new(window, cx).placeholder(t("ui.settings.key_search")).clean_on_escape());
+        cx.subscribe(&key_search, |_, _, ev: &InputEvent, cx| {
+            if matches!(ev, InputEvent::Change) {
+                cx.notify();
+            }
+        })
+        .detach();
         let mut settings = Settings {
             core,
             host,
@@ -692,6 +716,7 @@ impl Settings {
             tab: Tab::General,
             recording: None,
             key_focus,
+            key_search,
         };
         // Asked for before this screen was made
         let me = cx.weak_entity();
@@ -714,7 +739,7 @@ impl Settings {
     }
 
     fn open_asked_updates(&mut self, cx: &mut Context<Self>) {
-        if app::state(cx).update(cx, |s, _| s.take_settings_updates()) {
+        if app::state(cx).update(cx, |s, _| s.take_settings_updates()) && Tab::Updates.offered(&host::offers(cx)) {
             self.select_tab(Tab::Updates, cx);
         }
     }
@@ -801,6 +826,7 @@ impl Settings {
         action: HotkeyAction,
         s: &CoreSettings,
         failed: &[String],
+        desktop: Option<&BTreeMap<String, String>>,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let name = action.as_str();
@@ -808,7 +834,7 @@ impl Settings {
         let recording = self.recording == Some(RecordTarget::Hotkey(action));
         let (label, kind) = match saved {
             _ if recording => (t("ui.settings.key_recording"), ButtonKind::Strong),
-            Some(k) => (shortcut_keys::key_label(k), ButtonKind::Default),
+            Some(k) => (shortcut_keys::key_in_force(action, k, desktop), ButtonKind::Default),
             None => (t("ui.settings.key_set"), ButtonKind::Default),
         };
         let record = ui::button(SharedString::from(format!("key-{name}")), label, kind).on_click(cx.listener(
@@ -835,7 +861,7 @@ impl Settings {
             })
         });
         let hint = if recording {
-            Some(t("ui.settings.key_recording_hint"))
+            Some(shortcut_keys::recording_hint())
         } else if action == HotkeyAction::Resync {
             Some(t("ui.settings.resync_key_hint"))
         } else {
@@ -848,7 +874,7 @@ impl Settings {
         } else if shortcut_keys::conflicts_with_island(&s.hotkeys, action, &s.island_hotkey, s.island_enabled) {
             Some(t!("ui.settings.key_in_use_here", t("ui.settings.island_hotkey")))
         } else {
-            failed.iter().any(|f| f == name).then(|| t("ui.settings.key_in_use"))
+            failed.iter().any(|f| f == name).then(shortcut_keys::failed_reason)
         };
         ui::field(
             shortcut_keys::action_label(action),
@@ -1374,7 +1400,7 @@ impl Settings {
                 d.child(ui::toggle(
                     "start-minimized",
                     t("ui.settings.start_minimized"),
-                    Some(t("ui.settings.start_minimized_logon").into()),
+                    (!offers.desktop_tray).then(|| t("ui.settings.start_minimized_logon").into()),
                     s.start_minimized,
                     !s.start_with_windows || snap.service_mode,
                     |v, _, cx| {
@@ -1387,7 +1413,7 @@ impl Settings {
             .when(offers.tray, |d| {
                 d.child(ui::toggle(
                     "minimize-to-tray",
-                    t("settings.minimize_to_tray"),
+                    t(if offers.desktop_tray { "settings.close_to_tray" } else { "settings.minimize_to_tray" }),
                     None,
                     s.minimize_to_tray,
                     false,
@@ -1424,7 +1450,7 @@ impl Settings {
             })
             // Off the tray icon, the icon's click opens the main window.
             // Quick Settings are Windows 11's, as Mica is
-            .when(offers.tray, |d| {
+            .when(offers.tray && !offers.desktop_tray, |d| {
                 d.child(ui::field(
                     t("ui.settings.flyout_from"),
                     hint,
@@ -1878,39 +1904,89 @@ impl Settings {
         sec
     }
 
-    /// Shortcut keys: a row per action, those of the earbuds' noise control
-    /// under a heading of their own, where they can work
-    /// ([`shortcut_keys::noise_keys_shown`])
+    fn notifications(&self, s: &CoreSettings, cx: &App) -> impl IntoElement + use<> {
+        ui::section(t("ui.settings.notifications"), None, cx)
+            .child(ui::toggle(
+                "notify-connected",
+                t("ui.settings.notify_connected"),
+                None,
+                s.notify_connected,
+                false,
+                |v, _, cx| {
+                    let v = *v;
+                    app::save_settings(move |s| s.notify_connected = v, cx);
+                },
+                cx,
+            ))
+            .child(battery_low_choice(s, cx))
+            .child(ui::toggle(
+                "ask-device-report",
+                t("ui.settings.ask_report"),
+                Some(t("ui.settings.ask_report_hint").into()),
+                s.ask_device_report,
+                false,
+                |v, _, cx| {
+                    let v = *v;
+                    app::save_settings(move |s| s.ask_device_report = v, cx);
+                },
+                cx,
+            ))
+    }
+
+    /// Shortcut keys: the search, then a row per action. Those of the
+    /// adapter and those of the earbuds' noise control have a heading of
+    /// their own, and show where they can work
+    /// ([`shortcut_keys::action_offered`], [`shortcut_keys::noise_keys_shown`]).
+    /// While the search has words, only the rows it finds show
+    /// ([`shortcut_keys::found`]).
     fn shortcuts(&self, snap: &Snapshot, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let (s, failed) = (&snap.settings, &snap.hotkeys_failed);
-        let (noise, general): (Vec<HotkeyAction>, Vec<HotkeyAction>) =
-            HotkeyAction::ALL.into_iter().partition(|a| a.is_noise());
+        let (s, failed) = (&snap.settings, &crate::hotkey::failed(snap, cx));
+        let offers = host::offers(cx);
+        let words = shortcut_keys::search_words(&self.key_search.read(cx).value());
+        let noise_shown = shortcut_keys::noise_keys_shown(s.developer_mode, &s.hotkeys, &snap.stream);
+        let mute_shown = shortcut_keys::mute_output_key_shown(app::mixer_shown(Some(s), &offers), &s.hotkeys);
+        let rows: Vec<HotkeyAction> = HotkeyAction::ALL
+            .into_iter()
+            .filter(|a| shortcut_keys::action_offered(*a, &offers) && (noise_shown || !a.is_noise()))
+            .filter(|a| *a != HotkeyAction::MuteOutput || mute_shown)
+            .filter(|a| shortcut_keys::found(*a, &s.hotkeys, &words))
+            .collect();
+        let search = div().max_w(px(360.)).child(
+            Input::new(&self.key_search)
+                .prefix(icon(IconName::Search).text_color(cx.palette().text_3))
+                .cleanable(true)
+                .aria_label(t("ui.settings.key_search")),
+        );
         let mut section = ui::section(t("ui.settings.shortcuts"), None, cx)
             .id("shortcut-keys")
             .track_focus(&self.key_focus)
             .on_key_down(cx.listener(Self::on_record_key));
-        for a in general {
-            section = section.child(self.shortcut_row(a, s, failed, cx));
+        if rows.is_empty() {
+            section = section.child(ui::muted(t("ui.dev.search_none"), cx));
         }
-        if !shortcut_keys::noise_keys_shown(s.developer_mode, &s.hotkeys, &snap.stream) {
-            return section;
+        let mut heading = None;
+        for a in rows {
+            let under = shortcut_keys::heading_key(a);
+            if under != heading {
+                heading = under;
+                if let Some(key) = under {
+                    section = section.child(div().pt(theme::S2).font_weight(FontWeight::SEMIBOLD).child(t(key)));
+                    // Another app holds the earbuds' control channel: the
+                    // keys reach nothing until it lets go
+                    if a.is_noise() && ui_model::view::stream::read_only_buds(&snap.stream) {
+                        section = section.child(ui::hint(t("ui.settings.noise_keys_other_app"), cx));
+                    }
+                }
+            }
+            section = section.child(self.shortcut_row(a, s, failed, snap.desktop_keys.as_ref(), cx));
         }
-        section =
-            section.child(div().pt(theme::S2).font_weight(FontWeight::SEMIBOLD).child(t("ui.home.noise_control")));
-        // Another app holds the earbuds' control channel: the keys reach
-        // nothing until it lets go
-        if ui_model::view::stream::read_only_buds(&snap.stream) {
-            section = section.child(ui::hint(t("ui.settings.noise_keys_other_app"), cx));
-        }
-        for a in noise {
-            section = section.child(self.shortcut_row(a, s, failed, cx));
-        }
-        section
+        div().flex().flex_col().gap(theme::S3).child(search).child(section)
     }
 
     fn updates(&self, snap: &Snapshot, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let (s, update) = (&snap.settings, &snap.update);
         let phase = self.host.read(cx).update.clone();
+        let installs = host::offers(cx).update_install;
         let check = ui::button("check-update", t("update.check"), ButtonKind::Default)
             .icon(icon(IconName::ArrowSync))
             .loading(update.checking)
@@ -1920,25 +1996,10 @@ impl Settings {
         ui::section(t("ui.settings.updates"), Some(check.into_any_element()), cx)
             .when_some(failed, |d, message| d.child(update_check_failed(message, cx)))
             .when_some(update.available.as_ref(), |d, u| {
-                let can_install = matches!(phase, UpdatePhase::Idle | UpdatePhase::Failed { .. });
+                let can_install = installs && matches!(phase, UpdatePhase::Idle | UpdatePhase::Failed { .. });
+                let unavailable = !installs || matches!(phase, UpdatePhase::Unavailable { .. });
                 let manifest = u.manifest_url.clone();
-                let mb = |bytes: u64| format!("{:.1}", bytes as f64 / 1_048_576.);
-                let progress = match &phase {
-                    UpdatePhase::Unavailable { reason: UpdateUnavailable::Portable } => t("ui.update.portable"),
-                    UpdatePhase::Unavailable { reason: UpdateUnavailable::Unsigned } => t("ui.update.unsigned"),
-                    UpdatePhase::Idle => String::new(),
-                    UpdatePhase::Downloading { version, downloaded, total } => {
-                        let version = if version.is_empty() { &u.version } else { version };
-                        let size = match total {
-                            Some(total) => format!("{} / {} MB", mb(*downloaded), mb(*total)),
-                            None => format!("{} MB", mb(*downloaded)),
-                        };
-                        t!("ui.update.downloading", version, size)
-                    }
-                    UpdatePhase::Waiting { version } => t!("ui.update.waiting", version),
-                    UpdatePhase::Installing { version } => t!("ui.update.installing", version),
-                    UpdatePhase::Failed { code, .. } => t!("ui.update.failed", code),
-                };
+                let progress = update_text(u, &phase, cx);
                 let body = div()
                     .flex()
                     .flex_col()
@@ -1953,9 +2014,9 @@ impl Settings {
                                 .on_click(move |_, _, cx| host::update_install(&manifest, cx)),
                         )
                     })
-                    .when(matches!(phase, UpdatePhase::Unavailable { .. }), |d| {
+                    .when(unavailable, |d| {
                         d.child(
-                            ui::button("open-releases", t("ui.update.open_releases"), ButtonKind::Default)
+                            ui::button("open-releases", t("ui.update.open_releases"), ButtonKind::Strong)
                                 .icon(icon(IconName::Open))
                                 .on_click(|_, _, cx| crate::ui::update::open_portal_for_snapshot(cx)),
                         )
@@ -2180,6 +2241,34 @@ impl Settings {
     fn advanced(&self, snap: &Snapshot, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let config_dir = snap.config_dir.clone();
         ui::section(t("ui.settings.advanced"), None, cx)
+            .when(host::offers(cx).windows_tools, |d| {
+                let mut hint = t("ui.settings.audio_protection_hint");
+                // What Windows granted: technical, so in developer mode only
+                if snap.settings.developer_mode
+                    && snap.settings.audio_protection
+                    && snap.stream.state == ipc::StreamState::Streaming
+                {
+                    if let Some(key) = ui_model::view::developer::current_priority_key(&snap.settings) {
+                        hint.push(' ');
+                        hint.push_str(&t!("ui.dev.core_priority_now", t(key)));
+                    }
+                    if snap.stream.info.as_ref().and_then(|i| i.source.as_ref()).is_some_and(|s| s.pro_audio) {
+                        hint.push_str(" · MMCSS Pro Audio ✓");
+                    }
+                }
+                d.child(ui::toggle(
+                    "audio-protection",
+                    t("ui.settings.audio_protection"),
+                    Some(hint.into()),
+                    snap.settings.audio_protection,
+                    false,
+                    |v, _, cx| {
+                        let v = *v;
+                        app::save_settings(move |s| s.audio_protection = v, cx);
+                    },
+                    cx,
+                ))
+            })
             .child(ui::toggle(
                 "developer-mode",
                 t("ui.settings.developer_mode"),
@@ -2237,6 +2326,13 @@ impl Settings {
                                 ),
                         ),
                 )
+                .child(
+                    ui::setting_row(cx).child(div().min_w_0().child(t("ui.settings.reset_all"))).child(
+                        ui::button("reset-all", t("ui.settings.reset_button"), ButtonKind::Danger)
+                            .icon(icon(IconName::Delete))
+                            .on_click(|_, window, cx| ask_reset(window, cx)),
+                    ),
+                )
             })
             .when(!snap.service_mode, |d| {
                 let config_dir = config_dir.clone();
@@ -2270,7 +2366,7 @@ impl Settings {
                     ),
             )
             .child(
-                ui::setting_row(cx).child(div().child(t("ui.setup.title"))).child(
+                ui::setting_row(cx).child(div().min_w_0().child(t("ui.setup.title"))).child(
                     ui::button("run-setup", t("ui.settings.run_setup"), ButtonKind::Default)
                         .icon(icon(IconName::Play))
                         .on_click(|_, _, cx| app::state(cx).update(cx, |s, cx| s.set_setup_active(true, cx))),
@@ -2532,7 +2628,7 @@ impl Render for Settings {
         let offers = host::offers(cx);
         let tabs = Tab::ALL
             .into_iter()
-            .filter(|tab| *tab != Tab::Shortcuts || offers.shortcut_keys)
+            .filter(|tab| tab.offered(&offers))
             .map(|tab| Choice::new(tab, tab.name()).icon(tab.icon()))
             .collect();
         let panel = div()
@@ -2542,7 +2638,9 @@ impl Render for Settings {
             .flex()
             .flex_col()
             .gap(theme::S4);
-        let panel = match self.tab {
+        // One can go while it is open: the desktop's shortcut keys
+        let tab = if self.tab.offered(&offers) { self.tab } else { Tab::General };
+        let panel = match tab {
             Tab::General => panel
                 .child(self.appearance(&snap.settings, window, cx))
                 .child(self.island_choice(&snap.settings, cx))
@@ -2557,7 +2655,7 @@ impl Render for Settings {
         ui::page("settings", t("settings.header"))
             .child(ui::tab_bar(
                 "settings-tabs",
-                &self.tab,
+                &tab,
                 tabs,
                 cx.listener(|this, tab: &Tab, _, cx| this.select_tab(*tab, cx)),
             ))
@@ -2694,7 +2792,7 @@ fn ask_restore(path: String, info: BackupInfo, window: &mut Window, cx: &mut App
                 .gap(theme::S3)
                 .child(div().child(t!("ui.settings.restore_made", &info.created, &info.app_version)))
                 .child(div().child(pairings))
-                .child(div().child(t("ui.settings.restart_note")))
+                .child(div().min_w_0().child(t("ui.settings.restart_note")))
                 .into_any_element()
         },
         move |_, cx| {
@@ -2706,6 +2804,37 @@ fn ask_restore(path: String, info: BackupInfo, window: &mut Window, cx: &mut App
     );
 }
 
+/// Settings > Reset all: what goes, with a backup offered first
+fn ask_reset(window: &mut Window, cx: &mut App) {
+    let mut question =
+        Question::new(t("ui.settings.reset_title")).confirm(t("ui.settings.reset_button")).danger().warn();
+    question.extra = Some(Extra {
+        label: t("ui.settings.reset_backup_first").into(),
+        icon: Some(IconName::ArrowDownload),
+        on_click: Rc::new(|window, cx| {
+            window.close_dialog(cx);
+            window.defer(cx, ask_backup);
+        }),
+    });
+    dialog::ask(
+        question,
+        |_, _| {
+            div()
+                .flex()
+                .flex_col()
+                .gap(theme::S3)
+                .child(div().min_w_0().child(t("ui.settings.reset_text")))
+                .child(div().min_w_0().child(t("ui.settings.restart_note")))
+                .into_any_element()
+        },
+        |_, cx| {
+            let task = app::request::<serde_json::Value>(Method::SettingsReset, cx);
+            restarting(task, true, cx);
+        },
+        window,
+        cx,
+    );
+}
 /// The core restarts after a restore or reset: a notice, or the error.
 /// `reset`: the window's own remembered choices go too.
 fn restarting(task: Task<Result<serde_json::Value, ipc::ErrorInfo>>, reset: bool, cx: &mut App) {
@@ -2719,6 +2848,34 @@ fn restarting(task: Task<Result<serde_json::Value, ipc::ErrorInfo>>, reset: bool
         Err(e) => cx.update(|cx| app::notify(app::error_text(&e), NoticeKind::Error, cx)),
     })
     .detach();
+}
+
+/// What there is to know of the release `u` besides its version: how to get
+/// it, or how far its installation is
+fn update_text(u: &ipc::UpdateInfo, phase: &UpdatePhase, cx: &App) -> String {
+    if host::update_from_source(u, cx) {
+        return t("ui.update.from_source");
+    }
+    if !host::offers(cx).update_install {
+        return String::new();
+    }
+    let mb = |bytes: u64| format!("{:.1}", bytes as f64 / 1_048_576.);
+    match phase {
+        UpdatePhase::Unavailable { reason: UpdateUnavailable::Portable } => t("ui.update.portable"),
+        UpdatePhase::Unavailable { reason: UpdateUnavailable::Unsigned } => t("ui.update.unsigned"),
+        UpdatePhase::Idle => String::new(),
+        UpdatePhase::Downloading { version, downloaded, total } => {
+            let version = if version.is_empty() { &u.version } else { version };
+            let size = match total {
+                Some(total) => format!("{} / {} MB", mb(*downloaded), mb(*total)),
+                None => format!("{} MB", mb(*downloaded)),
+            };
+            t!("ui.update.downloading", version, size)
+        }
+        UpdatePhase::Waiting { version } => t!("ui.update.waiting", version),
+        UpdatePhase::Installing { version } => t!("ui.update.installing", version),
+        UpdatePhase::Failed { code, .. } => t!("ui.update.failed", code),
+    }
 }
 
 /// A failed update check (update.error). The server is checked directly;

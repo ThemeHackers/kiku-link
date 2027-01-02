@@ -30,8 +30,18 @@ Status:
 - **Windows 10, ARM64 and real PCs are untested.** Statements below about
   run-time behaviour come from Microsoft's documentation and samples, unless
   they say that we measured them.
-- **Nothing changes in the app.** Loopback and the bundled cables stay as
-  they are. The new device will first appear in developer mode, beside them.
+- **The private interface is at version 2.4.** Version 2.0 added the speaker's volume
+  and mute, 2.1 the [speed correction](#clock), 2.2 the
+  [status for every signed-in user](#status-without-administrator-rights), 2.3 the
+  [microphone that KikuLink writes to](#writing-to-the-microphone), and 2.4 the
+  [frames that the cable catches up with](#writing-to-the-microphone). All of these have
+  now run in the VM.
+- **KikuLink can read a cable, and can write the headset's microphone into one.** Both
+  have run with the driver in the VM, but not with real headphones. A switch in developer
+  mode turns both on. The switch is off by default. Loopback and the bundled cables stay as they are.
+- **KikuLink's helper can manage the cables** from the command line, with
+  [`kikulink-driver.exe audio-cable`](#commands-of-kikulinks-helper). In the VM,
+  every command except `remove-all` has run.
 - **No release ships the driver.** Windows needs a
   [Microsoft-signed package](#signing-and-what-free-means).
 
@@ -44,7 +54,7 @@ Status:
 | Driver model | ACX on KMDF, not PortCls | Plain C interface that Rust can call; same framework as the USB driver |
 | Language | Rust only | The skeleton shows that no C++ is needed |
 | Samples to the app | Pending reads on a private device interface | No second audio engine in the path; Windows cleans up if the app dies |
-| Clock | The driver, from the PC's performance counter; later adjusted by the app | A stalled app cannot stall Windows audio |
+| Clock | The driver, from the PC's performance counter, adjusted by the app | A stalled app cannot stall Windows audio |
 | Effects | Raw mode only | Nothing for Windows to attach an effect to |
 | Device | One persistent root-enumerated device per cable | Stays selected as the default device across restarts; a change to one cable leaves the others alone |
 | Speaker to microphone | Inside the driver, on one clock, without resampling | Unchanged samples, and the two ends never drift apart |
@@ -59,7 +69,7 @@ flowchart LR
     mic --> engine2["Windows audio engine<br>(or exclusive mode)"] --> recorders["Recording apps"]
     speaker -->|"pending read completes<br>when a packet is written"| core["KikuLink"]
     core --> phones["Bluetooth<br>headphones"]
-    core -.->|"later: small<br>rate correction"| speaker
+    core -.->|"small<br>rate correction"| speaker
 ```
 
 ## Driver model: ACX or PortCls
@@ -108,7 +118,7 @@ is what HVCI requires, but the WDK's HVCI tests have not run yet.
 
 ## From the speaker to the microphone
 
-Every cable copies what its speaker plays into a small buffer (64 KB, 85 ms of
+Every cable copies what its speaker plays into a small buffer (128 KB, 170 ms of
 the largest format). Every recording stream copies it out again. The code
 without WDK calls is in the crate `packet-clock`, module `cable`.
 
@@ -172,8 +182,9 @@ measured that yet.
 
 ### Cable time
 
-Both ends count cable time: the performance counter, minus the time the cable
-has waited. The code is in `packet-clock`, module `hold`.
+Both ends count cable time: the performance counter minus the time the cable has
+waited. A [rate correction](#clock) also changes cable time. The code is in
+`packet-clock`, module `hold`.
 
 | When | What cable time does |
 |---|---|
@@ -189,7 +200,8 @@ program has written 100 packets.
 ends wait together, so the delay between them does not grow.
 
 **What waiting costs:** while the cable waits, its streams run slower than the PC's
-clock. They do not catch up later. A video player that times its picture by the PC's
+clock. They do not catch up later, except while a program
+[writes to the microphone](#writing-to-the-microphone). A video player that times its picture by the PC's
 clock has to adjust, as it does for any sound card. On a PC that never stalls, the
 cable never waits. In the VM, the cable waited 14 s in one hour, about 0.4 %,
 while the host was idle. The cable also waits while someone records and nothing
@@ -209,17 +221,55 @@ period, 10 of 59 runs of 20 s lost 1 to 4 packets in the VM.
 
 `audio-cable status` shows how long a cable has waited.
 
-### A microphone that KikuLink feeds (design only)
+### Writing to the microphone
 
-For the headset microphone, KikuLink would write into a cable instead of
-playing to its speaker. The private device would get a `WRITE` request beside
-`READ`. The driver would put the samples into the same buffer whenever no
-stream plays.
+KikuLink can write the headset's microphone directly into a cable. Other programs
+then record the headset from the cable's microphone. Without this, KikuLink plays the
+microphone to the cable's speaker, as it does with every other device.
 
-The clocks differ here: the headset sets the pace of the writes, and the PC
-that of the recording. The driver would report how full the buffer is, and
-KikuLink would adjust the rate slightly. Until then, KikuLink can play to
-the speaker of a second cable, which needs no new code in the driver.
+**In the driver** (`WRITE` in `audio-driver-proto`, module `write`):
+
+- **Request:** each `WRITE` has a header with the format and the requested delay, then whole
+  stereo frames, up to 16 KB. An empty `WRITE` only reserves the microphone. Only SYSTEM
+  and administrators can open the device.
+- **Owner:** the first program that writes owns the microphone until it closes the device.
+  A cable has either a reader or a writer, never both.
+- **Speaker:** the speaker keeps running while KikuLink writes, but nobody hears what is
+  played to it. We first planned to refuse one of the two, but then a program that happens
+  to open the speaker could block the headset's microphone.
+- **Samples:** the driver does not change them. The speaker's volume and copy protection do
+  not apply to them. When KikuLink stops writing, the recording is silent.
+- **Sample rate:** the driver does not convert it. The answer to each `WRITE` contains the rate of
+  the recording program, and KikuLink converts to that rate from then on.
+- **Delay:** the answer also contains how many frames were still waiting. If none are left, the
+  next frames start again at the requested delay. If far too many are waiting, the driver drops
+  some.
+- **After a stall:** when the cable has [waited](#cable-time) for a late recording program,
+  the writes pile up. Cable time then runs 1/16 faster until the cable has caught up. Without
+  this, every stall increased the delay permanently. The cable catches up at most the length
+  of its buffer. After the PC has slept, the rest of the wait stays. Since protocol 2.4, the
+  answer to each `WRITE` also contains how many of the waiting frames will go away this way.
+- **When KikuLink stops writing:** the cable waits for the playing program again. If that
+  program hung in the meantime, cable time stops where it is for up to 100 ms, then continues.
+
+**In KikuLink** (`audio-render`, module `cable`):
+
+- **Clock:** the headset sets the pace. `rate::Control` calculates a correction from the number of
+  waiting frames, and KikuLink sends it with `SET_RATE`. The microphone then runs at the
+  headset's pace, as a USB microphone does. No sample is dropped or repeated. KikuLink
+  ignores the frames that the cable catches up with after a stall. When KikuLink still counted
+  them, a stall of 50 ms was enough to push the correction to its limit of 1000 ppm. With an
+  older driver, KikuLink still counts them, because that driver does not report them.
+- **When a stall loses audio:** the correction stays steady only if the delayed audio still
+  arrives. If the audio is lost, the correction slows the microphone down, by up to 1000 ppm,
+  because the cable's buffer would otherwise run empty.
+- **Delay:** 40 ms, which is also the default for other output devices. Shorter values are
+  untested, so "Use a shorter buffer for calls" does not change this delay.
+- **When it is used:** the microphone's output device is one of our cables, the cable is
+  turned on in developer mode, and KikuLink runs as a service or as administrator.
+  Otherwise, and after any error at the start, KikuLink plays to the cable's speaker.
+- **No loops:** KikuLink refuses to use the same cable as the source and for the
+  microphone.
 
 ## Several cables
 
@@ -231,7 +281,7 @@ There is no limit on the number of cables. We compared two ways to build them:
 | Restart or rename one | Interrupts one cable | Interrupts all of them |
 | Endpoint IDs and per-app choices | Each belongs to its own device, which no other cable touches | Depend on the driver giving every pair the same name again |
 | Number and name | The instance ID and the device's name, kept by Windows | A list of our own, which can disagree with Windows |
-| Cost | About 64 KB of non-paged memory, two circuits and one hidden child device | The same without the devices |
+| Cost | About 128 KB of non-paged memory, two circuits and two hidden child devices | The same without the devices |
 | A bug in one cable | The driver is shared, so it can stop Windows either way | The same |
 
 **We choose one device per cable.** The driver then needs no list of cables:
@@ -256,11 +306,44 @@ endpoints even when the same driver is installed again, and copies the user's
 settings to them. We know of no supported way to prevent this.
 
 Windows 11 24H2 adds a **stable ID** for this purpose. It is the property
-`PKEY_AudioEndpoint_StableId`, `{1da5d803-d492-4edd-8c23-e0c0ffee7f0e},12`.
-Programs can open an endpoint with the stable ID, just as with the normal ID. **In
-the VM, the stable ID survived** three driver updates in a row and `rate`, with four
-cables. Each cable also kept its own volume. KikuLink should store the stable ID
-where Windows has one.
+`PKEY_AudioEndpoint_StableId`, `{1da5d803-d492-4edd-8c23-e0c0ffee7f0e},12`. Windows
+creates the ID, so the driver does not have to set anything. Programs can open an
+endpoint with the stable ID, just as with the normal ID. The registry does not contain
+the stable ID. Read it from the endpoint's property store, as `audio-check ids` does.
+
+| In the VM, with four cables | Endpoint IDs | Stable IDs |
+|---|---|---|
+| Five driver updates | New | Unchanged |
+| `rate` | New for that cable | Unchanged |
+| Remove all cables, then add them again | New | New |
+
+In the first three updates, each cable also kept its own volume. We did not check the
+volume in the other two.
+
+**KikuLink's profiles store the stable ID** alongside the endpoint ID (`follow_outputs` in
+`crates/app/core/src/profiles.rs`). When an endpoint ID no longer exists, KikuLink finds
+the device by its stable ID and saves the new endpoint ID. KikuLink uses the same method
+(`follow_devices`) for the source of the last broadcast (`auracast_last.json`) and the PC
+audio link's microphone output (`settings.json`). There are two limits:
+
+- Following a device requires Windows 11 24H2 or later. Even then, Windows does not
+  guarantee a stable ID for every device.
+- A KikuLink version that stores stable IDs must have run at least once before the
+  update.
+
+To test this with real cables, run the ignored test below before and after an update,
+with the same folder both times:
+
+```powershell
+$env:KIKULINK_FOLLOW_DIR = 'C:\bc-test\follow'
+cargo test -p kikulink-core-exe real_outputs_are_followed -- --ignored --nocapture
+```
+
+The first run saves one profile for each cable. The second run checks that every profile
+still names the right cable, and prints how many profiles have a new endpoint ID.
+
+Rust is not installed in the guest. Copy the compiled test program there, set the same
+variable, and run the program with `real_outputs_are_followed --ignored --nocapture`.
 
 **Each cable has its own reference strings**, such as `KikuLinkSpeaker0003` and
 `KikuLinkMicrophone0003`. When Windows copies the settings, it finds the old
@@ -276,7 +359,8 @@ never change after the first release.**
 
 **The private device** of a cable is the child of its device. A program finds
 the cable's number through the parent's instance ID and does not have to open
-anything (`audio-cables`, module `private_device`).
+anything (`audio-cables`, module `private_device`). A second child
+device only [reports the status](#status-without-administrator-rights).
 
 **The circuits' component IDs** are the same in every cable. Microsoft's
 documentation does not say whether that is allowed. It works in the VM.
@@ -289,8 +373,8 @@ rename changes existing endpoints too.
 ## Managing cables
 
 The crate `drivers/kikulink-audio/cables` holds the rules. The command-line
-tool `audio-cable` uses it today. A standalone settings app and KikuLink
-would call the same functions.
+tool `audio-cable` and KikuLink's helper `kikulink-driver.exe` use it today.
+A standalone settings app would call the same functions.
 
 | Operation | Administrator | Effect on audio |
 |---|---|---|
@@ -298,11 +382,12 @@ would call the same functions.
 | `add`, `remove` | Yes | This cable only |
 | `rename` | Yes | Restarts this cable |
 | `set_rate` | Yes | Restarts this cable and gives it new endpoints |
-| `status` | Yes, as it opens the private device | None |
+| `status` | No | None |
 
 `status` returns the format that plays, the format that records, whether a
-program reads the private device, and two counters: frames the app wrote too
-late, and frames a recording lost. It also says whether the audio is
+program reads the private device, and three counters: frames the app wrote too
+late, frames a recording lost, and frames the reading program did not fetch in
+time. It also returns the volume, the speed and whether the audio is
 copy-protected.
 
 **How each program gets the rights:**
@@ -310,13 +395,108 @@ copy-protected.
 - **The command-line tool** runs in an elevated prompt.
 - **A standalone settings app** would show the list without elevation, and
   start itself elevated for a change.
-- **KikuLink** would send changes through its elevated helper
-  `kikulink-driver.exe`. Where its SYSTEM service runs, that could also
-  answer `status` without a prompt.
+- **KikuLink** would send changes through its elevated helper,
+  [`kikulink-driver.exe`](#commands-of-kikulinks-helper).
 
-**Status without elevation** matters for a settings page that updates all the
-time. The driver could offer a second private interface that only answers
-`GET_STATUS`. We have not built it.
+### Status without administrator rights
+
+A settings page refreshes constantly and cannot ask for administrator rights each
+time. Every cable therefore has a second private device with its own interface
+(`STATUS_INTERFACE_GUID`).
+
+- **Access:** SYSTEM and administrators have full access. Users who are signed in at
+  the PC or over Remote Desktop can only read. Services with other accounts and
+  network logons have no access.
+- **Requests:** the device answers `GET_VERSION` and `GET_STATUS`. It refuses
+  everything else, even from an administrator. Nobody can use it to get audio or to
+  change the speed.
+- **What users can see:** formats, states, volume and counters. The status does not say
+  which program plays or records, but Windows' audio sessions already show that. For
+  the private device, the status only says whether a program reads it.
+- **The driver's access list is not the last word.** If a device's setup class has an access
+  list of its own, Windows uses that one instead. Up to protocol 2.2, both private devices
+  were in the class System, whose list lets everyone in. Any user could therefore read
+  the audio of a cable. Each device now has a class of its own. `audio-check access` shows
+  the access list that Windows really uses, and fails if it is wrong.
+- **A new access list needs a new class GUID.** Windows saves the driver's list with the
+  class when it first creates the device, and keeps it after the last cable is removed. A
+  later driver version with another list and the same GUID would still get the old list.
+- **Open the device only briefly.** While it is open, Windows cannot remove or update
+  the cable without a restart. Our programs close it after each answer.
+
+**Copy Diagnostics** in KikuLink has a line for each cable while the cable is turned
+on in developer mode. The line has the cable's number but not its name.
+
+### Commands of KikuLink's helper
+
+`kikulink-driver.exe` has these commands for KikuLink's own cables:
+
+| Command | What it does |
+|---|---|
+| `audio-cable list` | Lists the cables and what each one does. The only command that needs no administrator rights |
+| `audio-cable add [<name>]` | Adds a cable |
+| `audio-cable remove <number>` | Removes a cable |
+| `audio-cable rename <number> <name>` | Renames a cable and restarts it |
+| `audio-cable remove-all` | Removes all cables and their records in Windows |
+
+Put a name with spaces in quotes. The older command `remove-cable` is unrelated: it
+removes VB-Audio's cables.
+
+Like every command of the helper, these print one JSON object. With `--out <file>`,
+the helper also writes the object to a file:
+
+```json
+{
+  "ok": true,
+  "command": "audio-cable list",
+  "cables": [
+    {
+      "number": 1, "name": "Music", "state": "working", "problem_code": null, "sample_rate": null,
+      "status": {
+        "playing": { "sample_rate": 48000, "bits": 24 },
+        "recording": null,
+        "read_directly": true,
+        "copy_protected": false,
+        "volume_db": [-6.5, -6.5],
+        "rate_ppm": -12.5,
+        "waited_ms": 12,
+        "late_frames": 0,
+        "lost_frames": 0,
+        "unread_frames": 0
+      }
+    }
+  ],
+  "exit_code": 0
+}
+```
+
+- **`state`** is `working`, `not_started` or `problem`. With `problem`,
+  `problem_code` is the code shown in Device Manager.
+- **`sample_rate`** is `null` if the cable offers all rates.
+- **`status`** is `null` if the cable does not run, or if its driver is older than
+  version 2.2 of the private interface.
+- **`playing`** and **`recording`** are `null` if no program plays or records.
+- **`volume_db`** has the left and the right channel. `null` means silent.
+- **`waited_ms`** and the three frame counters start at zero when the device starts.
+  `late_frames` arrived too late from the playing program. `lost_frames` are missing
+  from a recording. `unread_frames` were not read in time by the program that reads
+  directly.
+- **`add`, `remove` and `rename`** return the cable as `cable`, with its number. `add`
+  and `rename` also return the name.
+- **`reboot_required`** is `true` if a program still uses the cable. The change then
+  takes effect after Windows restarts.
+
+| Exit code | Meaning | `error.kind` |
+|---|---|---|
+| 0 | Done | |
+| 1 | The driver package is not in the driver store | `driver_not_installed` |
+| 1 | Windows or the driver reported an error | `windows`, `driver` |
+| 2 | Wrong command line, or a name that is empty, too long or has control characters | `usage`, `bad_name` |
+| 3 | The command needs administrator rights | `not_elevated` |
+| 4 | There is no cable with this number | `no_such_cable` |
+| 5 | Takes effect after Windows restarts (`reboot_required`) | |
+
+The log contains the number of cables, but never their names.
 
 ### The page in KikuLink (sketch)
 
@@ -359,6 +539,24 @@ its own.
   Windows may ask for a restart. Updates should therefore be rare, and the
   installer should say that apps may need the cable chosen again.
 
+**In code**, these rules are in the module `package` of `audio-cables`, with unit tests.
+`package_step` compares the versions, and `InstalledBy` keeps the list of
+products. No installer uses them yet, and nothing reads or writes the registry key.
+
+**Not decided yet:**
+
+- **A driver that no product lists,** for example one added with `pnputil`. Does
+  uninstalling KikuLink remove it? `InstalledBy` returns the error `NotListed`
+  in this case.
+- **A cable still in use when the last product is uninstalled.** Windows removes the cable
+  only at the next restart. Who removes the package after that?
+- **The first cable.** The standalone installer adds one. Does KikuLink's
+  installer add one too if there is none?
+- **The final name of the registry key,** and the name each product writes there.
+
+`DriverVer` has a date and a version. We compare the date first, as Windows does when
+it chooses between two packages, and as KikuLink does for its USB driver.
+
 **The private device without KikuLink** is still there, but only SYSTEM and
 administrators can open it, and nobody needs it for the cable to work. If we
 widen the rule for KikuLink, it also changes for everyone who installs the
@@ -372,7 +570,8 @@ standalone cable. That is a reason to let a SYSTEM service read the audio.
 4. on uninstall, follow the rules above
 
 **Leftover records.** Microsoft says that removing a device also removes its
-children. In the VM, `pnputil` left the records of the private device behind.
+children. In the VM, `pnputil` left the records of the private device behind. The
+same is likely for the status device.
 The library and `vm.ps1 remove` therefore remove them themselves.
 
 ### Names
@@ -399,7 +598,8 @@ Everything stays in this repository for now.
 
 Moving makes sense once the cable has releases and issues of its own. The
 driver is already a separate workspace that takes one crate from the app,
-`audio-driver-proto`.
+`audio-driver-proto`. In the other direction, `kikulink-driver.exe` takes the crate
+`audio-cables`.
 
 ## Signing, and what "free" means
 
@@ -464,9 +664,33 @@ What the driver does for unchanged samples:
 - **Several rates.** The speaker offers 44.1, 48, 88.2 and 96 kHz, each with
   16-bit, 24-bit in 32-bit and 32-bit samples. In shared mode the user picks
   the rate in Windows' sound settings. We have not tried 32-bit float.
-- **Volume control (later).** Without a volume element in the driver, Windows
-  scales the samples itself. With one, the samples stay at full scale and
-  the app gets the volume as a number, which it can send to the headphones.
+- **Volume control in the driver** (built only). Without it, Windows would scale
+  the samples itself. See [Volume and mute](#volume-and-mute).
+
+### Volume and mute
+
+The speaker has a volume and a mute for each of its two channels. The volume goes
+from -96 to 0 dB in steps of 1/8 dB, and the lowest position is silent. At 0 dB,
+unmuted, nothing changes the samples.
+
+The two ways out of the cable treat the volume differently:
+
+| Way out | What it gets |
+|---|---|
+| Private device | The samples at full scale. Every packet's header says how loud the left and the right channel are meant to be |
+| Microphone | Samples that already have this volume. The driver scales them, as a recording program cannot know the volume |
+
+KikuLink applies the volume from the header itself, in 32-bit float. It could
+send the volume to the headphones instead, which would keep the full resolution.
+That is [a decision for the owner](#open-questions-for-the-owner).
+
+Both the driver and KikuLink fade volume changes. Going from silence to full volume
+takes 20 ms. The volume applies to audio as it leaves the cable. A recording follows
+the slider at once, while the private device reports a new volume with the next packet.
+
+A program written for version 1 of the interface would ignore the volume, and play
+at full level even while the speaker is muted. Version 2 therefore refuses such
+programs.
 
 ## Protected audio
 
@@ -616,35 +840,102 @@ Three details came out of the tests:
 **The private device** is a child of the audio device. ACX handles the
 requests of the audio device itself, and Windows' audio service must be able
 to open that one. The child has its own access rule: SYSTEM and
-Administrators. Several programs can ask for the status, but only the first one
+Administrators. Several programs can open it, but only the first one
 that reads gets the audio, until it closes the device.
 
 **The contract** between driver and app is the crate `audio-driver-proto`,
 with a version handshake and a check for every request. Every completed read
-starts with a header: the stream, its format, the position in frames and the
-time the audio was written. A jump in the position shows the app that audio
+starts with a header: the stream, its format, the position in frames, the
+time the audio was written and the [volume](#volume-and-mute). A jump in the position shows the app that audio
 was lost because no read was pending.
+
+### The source in KikuLink
+
+**None of this has run with the driver yet**, only with a simulated cable in the
+unit tests of `audio-capture` (`src/cable.rs`). The Windows calls are in
+`src/windows/cable.rs`.
+
+- **Turning it on:** turn on developer mode, then **Show KikuLink cable in Output
+  Source** in Developer > Features. The device's Output Source list then offers
+  **KikuLink cable**, which is the cable with the lowest number. The core can read
+  a cable by its number, but the app has no list of cables to choose from yet.
+- **Access:** the core opens the private device itself, not the helper that runs as
+  the signed-in user. This works when the core runs as KikuLink's service or with
+  administrator rights. Otherwise the app asks the user to add the service.
+- **Format:** KikuLink gets 32-bit float stereo at one rate for the whole stream.
+  When an app plays at another rate, the source resamples. The other formats only
+  change their container, without loss.
+- **Reads:** 32 reads stay pending, which holds 320 ms of the usual 10 ms packets.
+  If KikuLink falls further behind, the source counts the missing frames from the
+  jump in the position and reports them like the loopback sources do.
+- **Removal:** when Windows wants to disable, update or remove the device, the source
+  cancels its reads and closes the device before Windows gets its answer. For the next
+  five seconds the source does not open any cable, so the stream's automatic retry
+  does not block the update.
+
+To test it in the VM, run `kikulink-core` from an elevated prompt with `-m cable`
+(and `--audio-device 2` for cable 2), and check:
+
+1. Audio plays, also after a change of format, and the log's `cable: totals` line shows
+   no lost frames. `audio-check` cannot read the same cable at that time.
+2. `audio-cable` can remove and update the cable while KikuLink reads it, without a
+   restart.
+3. The delay, compared with loopback and the bundled cables.
 
 ## Clock
 
 Windows audio has no clock of its own. The audio engine follows the packet
 events and positions the driver reports, so **the driver is the clock.**
 
-- **Today:** the position comes from the performance counter at the nominal
+- **Without a correction:** the position comes from the performance counter at the nominal
   rate, minus the time the cable has waited (see [Cable time](#cable-time)). The
   timer only triggers the packet events. Before the cable could wait, the
   stream's clock stayed within 0.01 ppm of the performance counter for a
   minute in the VM.
 - **The problem:** Bluetooth headphones and voice links run on their own
-  clocks. Over time the app would have too many or too few samples.
-- **The plan:** the app sends a rate correction in parts per million, and the
-  driver accepts it within a small range. The speaker then runs exactly as
+  clocks. Over time the app would have too many or too few samples. A
+  difference of 100 ppm adds up to 360 ms in an hour.
+- **The correction:** the app tells the driver how much
+  faster or slower than the PC's clock to run the cable (`SET_RATE`). The
+  driver accepts up to 1000 ppm either way. The speaker then runs exactly as
   fast as the headphones play, and nothing has to be resampled.
 - **Not chosen:** letting the app trigger every packet. If the app stopped,
   every program playing to the device would hang.
 
+The correction changes the [cable's time](#cable-time), so both ends of the cable
+follow it. A change causes no jump, and rounding errors do not add up. Only the
+program that reads or writes the cable directly can set the correction. When the program
+closes the cable, the cable returns to the PC's clock.
+
+**Who knows the difference?**
+
+- **LE Audio:** KikuLink already measures the difference and corrects it by resampling. When
+  KikuLink reads a cable, the cable follows this measurement and the resampler
+  stays off. While nothing plays, the resampler does the work as before.
+- **Classic Bluetooth, during a call:** the headset asks for a packet every 7.5 ms. If the
+  queue of waiting samples gets longer or shorter, KikuLink corrects the cable
+  (`voice-link`, module `uplink`). With other sources, KikuLink drops or repeats a
+  sample now and then.
+- **Classic Bluetooth, aptX Adaptive with source timing:** each packet says when to play it,
+  on the clock of the Bluetooth link. KikuLink reads that clock every few seconds,
+  and after two minutes the cable follows it (`link_clock_rate.rs` in the core).
+- **Classic Bluetooth, everything else:** the cable stays on the PC's clock, as every
+  other source does. A2DP does not report how fast the headphones play, so the headphones have
+  to even out the difference. We considered three estimates, and use none of them:
+  - *The delay the headphones report:* most send it once, and the values are rounded.
+  - *The link's clock:* when the PC is the central device, this is the clock of the PC's own
+    adapter. It says nothing about the headphones.
+  - *The headphones' own Bluetooth clock* (Read Clock Offset): it has steps of 1.25 ms, so
+    a useful value takes minutes. We also do not know whether headphones play from
+    the same crystal. A wrong guess would make things worse. Measure this with real
+    headphones first.
+- **Other programs** can find the difference from how full their own buffer is. The
+  crate `audio-driver-proto` has a controller for this (`rate::Control`). KikuLink
+  uses it for calls and for the headset's microphone.
+
 The arithmetic is in its own crate, `packet-clock`. Its tests run without the
-WDK.
+WDK. They play for six hours with clocks that are up to 900 ppm off or drift as they
+warm up. A buffer of 40 ms stays within 10 ms of its target.
 
 ## Installation
 
@@ -690,18 +981,24 @@ stays in developer mode until the release.
 4. **The cable** (done in the VM for exclusive mode). Adds the microphone, any
    number of cables, the library and the command-line tool. The
    [VM checklist](#vm-checklist) lists what is open.
-5. **KikuLink as a reader.** Adds a developer-mode audio source beside loopback
-   and the bundled cables, and measures the delay of all three.
-6. **Two installers.** The standalone one, and the optional part of KikuLink,
-   with the [rules above](#two-ways-to-install-one-package).
-7. **The page in KikuLink**, and the same functions in a standalone app. Needs
-   the status without elevation.
-8. **More formats** (done) **and a volume element** (open). Proves bit-perfect
+5. **KikuLink as a reader** (runs in the VM). Adds a
+   [developer-mode audio source](#the-source-in-kikulink) beside loopback and the
+   bundled cables. Still open: a run with real headphones, the delay of all
+   three, and choosing among several cables.
+6. **Two installers** (rules done, installers open). The standalone one, and the
+   optional part of KikuLink, with the
+   [rules above](#two-ways-to-install-one-package).
+7. **The page in KikuLink**, and the same functions in a standalone app. The
+   [helper's commands](#commands-of-kikulinks-helper) and the
+   [status](#status-without-administrator-rights) for the page are done. The page itself
+   is open.
+8. **More formats and a volume element** (done). Proves bit-perfect
    playback up to 96 kHz.
-9. **Short periods and rate correction**, together with shorter encoding
+9. **Short periods** (open) **and rate correction** (done in the VM), together with shorter encoding
    rounds in the app. Proves the lower delay and hours of playback without
    drift.
-10. **A microphone that KikuLink feeds.**
+10. **[Writing to the microphone](#writing-to-the-microphone)** (runs in the VM). Still open:
+    a call with a real headset.
 11. **More than two channels.**
 12. **Release**, once signing exists. The bundled cables stay until the new
     device has proven itself.
@@ -745,14 +1042,43 @@ Run with Driver Verifier on, as in the
    On Windows 10, also set a volume on two cables, update the driver, and check that
    both volumes are still there.
 
+8. **Volume and mute:**
+   - With someone signed in: move the slider and press mute while music plays, and
+     record the microphone. The recording has to follow without clicks, and has to be
+     silent while muted.
+   - Set two cables to different volumes and mute one of them. Restart Windows, and
+     check that `audio-cable status` still shows the same volumes. After a driver update,
+     it did.
+   - Read a cable with KikuLink and mute its speaker. The headphones have to go
+     silent.
+9. **Rate correction with real headphones:**
+   - An hour of LE Audio from a cable. The log has to show
+     `cable: runs ... ppm against the PC's clock` after each `CIS pacing` line, and
+     the number of underruns must not grow.
+   - A call of an hour with a cable as the source. The uplink's `dropped` and `duplicated`
+     must not grow after the first minute.
+   - An hour of source-timed aptX Adaptive from a cable. After two minutes, the log should
+     no longer say `times to play ... off the piconet clock`.
+10. **The headset's microphone in a cable:** a call of an hour in which another program
+    records the cable. On a real PC, check whether less than 40 ms of delay is enough.
+11. **Status without administrator rights:** sign in as a standard user who is not
+    an administrator, at the PC and over Remote Desktop:
+    - `audio-check status 10`, `audio-cable status 1` and
+      `kikulink-driver audio-cable list` have to work.
+    - `audio-check misuse` has to fail with error 5 (access denied).
+    - Read a cable with KikuLink, then use **Copy Diagnostics**. The text has to have a
+      `[KikuLink cables]` section with the format, and with `read directly yes`.
+
 In one early run with 8 cables, a recording could not be opened (0x88890008,
 unsupported format). The error did not happen again in 12 runs, and we do not know
 the cause.
 
 **Repeat after every change to the driver:**
 
-1. `formats`, `cycle`, `misuse`, `abandon` and `pause`.
-2. `compare` and `loop` in all 12 formats, with `event` and `timer`.
+1. `formats`, `cycle`, `misuse`, `access`, `abandon`, `abandon write` and `pause`.
+2. `compare` and `loop` in all 12 formats, with `event` and `timer`, and
+   `volume exclusive event 5`. `write` with 16, 24 and 32 bits, `write-ends 15` and
+   `write-hang 20`.
 3. `restarts exclusive event 50` and `restarts exclusive timer 50`.
 4. `loop` on two cables at the same time, while a third one is added, renamed,
    limited to one rate and removed.
@@ -760,7 +1086,8 @@ the cause.
    `timer`, and `protected copy shared event 6`.
 6. After `rate`, `play shared` works at the new rate.
 7. After a restart: same numbers, names, rates and endpoint IDs.
-8. `vm.ps1 remove` leaves no device behind, also under `KIKULINKAUDIO`.
+8. After a driver update: `audio-check ids` shows new endpoint IDs, but the same stable IDs.
+9. `vm.ps1 remove` leaves no device behind, also under `KIKULINKAUDIO`.
 
 **Before signing:** decide about Microsoft's DRM test. See
 [Microsoft's DRM test](#microsofts-drm-test).
@@ -779,12 +1106,14 @@ the cause.
    user, but only SYSTEM and administrators can open the private device. We
    suggest a service in between, and the microphone end where no service runs.
    A wider rule would be simpler, but would apply to everyone who installs the
-   cable alone.
+   cable alone. Only the [status](#status-without-administrator-rights) is open to
+   everyone who is signed in. The developer-mode source follows this so far: it needs KikuLink's
+   service or administrator rights, and has no microphone end to fall back on.
 5. **Default format:** 48 kHz with 24-bit samples, as now? We suggest keeping it,
    as most apps use 48 kHz. Each cable can be limited to another rate.
-6. **Volume:** should the Windows volume of the speaker change the samples in the
-   cable? Today Windows does that. For KikuLink, it could control the
-   headphones instead.
+6. **Volume:** should the Windows volume of the speaker control the headphones'
+   volume when KikuLink reads the cable? Today KikuLink applies the
+   volume to the samples. The driver already provides what both options need.
 7. **ASIO:** should KikuLink get an [ASIO driver](asio-dev.md), under which
    licence?
 

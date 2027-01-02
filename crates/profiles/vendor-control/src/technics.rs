@@ -1604,3 +1604,39 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod fuzz {
+    use super::*;
+    use crate::fuzz;
+    use crate::fuzz::byte;
+
+    const SOURCE: &str = include_str!("technics.rs");
+
+    fn known() -> Vec<Vec<u8>> {
+        fuzz::byte_strings(SOURCE)
+    }
+
+    fn reply(sent: &[u8], own: Option<(u16, u8)>, payload: &[u8]) -> Vec<u8> {
+        let command = own.map_or_else(|| u16::from_le_bytes([byte(sent, 4), byte(sent, 5)]), |(c, _)| c);
+        let kind = if own.is_some_and(|(_, s)| s & 1 == 1) { NOTICE } else { ANSWER };
+        let mut f = vec![HEAD, kind];
+        f.extend((payload.len() as u16 + 2).to_le_bytes());
+        f.extend(command.to_le_bytes());
+        f.extend(payload);
+        f
+    }
+
+    #[test]
+    fn any_answer() {
+        fuzz::earbuds_that_answer_anything(|| (CONTROL.protocol)(&[]), known(), &reply);
+    }
+
+    #[test]
+    fn pieces() {
+        fuzz::pieces_read_as_the_whole(SOURCE, &reply, |pieces| {
+            let mut r = Frames::default();
+            pieces.iter().flat_map(|p| r.feed(p)).collect()
+        });
+    }
+}

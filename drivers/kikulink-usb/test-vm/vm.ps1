@@ -20,6 +20,7 @@ Nothing here loads a driver on the host. Every driver step runs in the guest ove
   remove              Remove all cables and the package (audio only)
   run <command>       Run a PowerShell command in the guest
   verifier on|off|query   Driver Verifier on the driver (on/off restart the guest)
+  verifier now            The same without a restart, until the driver is replaced
   dump                Fetch the guest's crash dumps into out\dumps and analyze them with kd
   kd                  Live kernel debugging over KDNET (interactive)
 
@@ -456,6 +457,13 @@ foreach ($inf in $infs) { pnputil /delete-driver $inf }
                 Invoke-Guest "verifier /standard /driver $($Drv.Module).sys" | Out-Null
                 Restart-Guest
                 Write-Host "Driver Verifier is on for $($Drv.Module).sys."
+            }
+            'now' {
+                # The standard checks by number. The driver has to be loaded.
+                # Windows drops the checks when the driver unloads or is replaced.
+                $checks = '1 2 4 5 6 8 9 12 18'
+                Invoke-Guest "verifier /dif $checks /now /driver $($Drv.Module).sys" | Out-Null
+                Invoke-Guest 'verifier /query' | Out-Null
             }
             'off' {
                 Invoke-Guest 'verifier /reset' | Out-Null

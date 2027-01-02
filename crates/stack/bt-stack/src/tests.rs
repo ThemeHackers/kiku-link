@@ -5,6 +5,8 @@ use std::sync::atomic::AtomicU32;
 use std::time::Instant;
 
 use bt_chips::bringup::{Action, ChipLoader, LoadError, LoaderProgress, Outcome};
+use bt_chips::probe::ProbeReport;
+use bt_chips::tool::Tool;
 use bt_hci::{ControlRequest, HciBackend, TransportKind, Upstream, UsbDescriptors, UsbNeeds};
 
 use super::*;
@@ -24,6 +26,10 @@ struct Fake {
     max_acl_payload: Option<u16>,
     /// Its VID:PID
     usb: Option<(u16, u16)>,
+    /// A shared radio with this adapter behind it
+    adapter: Option<Arc<Fake>>,
+    /// It leaves USB as it is closed, as with new firmware
+    restarts: bool,
     /// What the loader had done to it, in order
     log: Arc<Mutex<Vec<String>>>,
     /// Packets sent, and those sent without room
@@ -46,6 +52,11 @@ impl TransportSource for Fake {
     fn backend(&self, _needs: UsbNeeds) -> Box<dyn HciBackend> {
         Box::new(FakeBackend { fake: self.clone(), up: None, busy: Arc::default() })
     }
+
+    fn shared_adapter_backend(&self, needs: UsbNeeds) -> Option<Box<dyn HciBackend>> {
+        assert!(!needs.sco, "no loader sends voice");
+        Some(self.adapter.as_ref()?.backend(needs))
+    }
 }
 
 impl HciBackend for FakeBackend {
@@ -55,10 +66,15 @@ impl HciBackend for FakeBackend {
 
     fn open(&mut self, upstream: Upstream) -> Result<(), String> {
         self.up = Some(upstream);
+        let taken = |adapter: &Arc<Fake>| !adapter.closed.load(Ordering::Acquire);
+        assert!(!self.fake.adapter.as_ref().is_some_and(taken), "the loader still has the adapter");
         if self.fake.refuses_to_open { Err("no such adapter".into()) } else { Ok(()) }
     }
 
     fn close(&mut self) {
+        if let Some(up) = self.up.take().filter(|_| self.fake.restarts) {
+            up.fail("unplugged");
+        }
         self.fake.closed.store(true, Ordering::Release);
     }
 
@@ -248,7 +264,9 @@ impl ChipLoader for Steps {
             Action::BulkCommand(vec![2, 0xFC, 0]),
             Action::BulkCommand(vec![3, 0xFC, 0]),
             Action::Command(vec![self.last, 0xFC, 0]),
-            Action::Timer(30),
+            // Only the one that gets no answer waits for its end: on a busy PC
+            // the answers of another may take longer
+            Action::Timer(if self.last == 0x0F { 30 } else { 30_000 }),
         ]
     }
     fn on_event(&mut self, event: &[u8]) -> Vec<Action> {
@@ -272,11 +290,8 @@ impl ChipLoader for Steps {
 fn loader(last: u8) -> (LoaderSetup, Arc<Mutex<Vec<LoaderProgress>>>) {
     let shown = Arc::new(Mutex::new(Vec::new()));
     let hook = shown.clone();
-    let setup = LoaderSetup {
-        make: Box::new(move || Box::new(Steps { last, answers: 0 })),
-        progress: Some(Arc::new(move |p| lock(&hook).push(p.clone()))),
-    };
-    (setup, shown)
+    let make = Box::new(move || Box::new(Steps { last, answers: 0 }) as Box<dyn ChipLoader>);
+    (LoaderSetup::new(make, Some(Arc::new(move |p| lock(&hook).push(p.clone())))), shown)
 }
 
 #[test]
@@ -318,8 +333,13 @@ fn a_loader_that_fails_ends_the_start() {
     let fake = Fake { is_async: true, ..Fake::default() };
     let (setup, shown) = loader(0x0F);
     let (stack, events) = start_loading(&fake, HciCapture::new(), Some(setup));
-    let failure =
-        LoadFailure { vendor: "Test", error: LoadError::Timeout("download"), missing: vec![], step: "download" };
+    let failure = LoadFailure {
+        vendor: "Test",
+        error: LoadError::Timeout("download"),
+        missing: vec![],
+        step: "download",
+        answered: true,
+    };
     assert_eq!(stack.unwrap_err(), StartError::Firmware(failure));
     // Still in its bootloader: closed without a reset
     assert_eq!(lock(&fake.log).last().map(String::as_str), Some("1: 0F"));
@@ -327,6 +347,55 @@ fn a_loader_that_fails_ends_the_start() {
     assert!(fake.closed.load(Ordering::Acquire));
     assert_eq!(lock(&shown).last().and_then(|p| p.done), Some(false));
     assert_eq!(events.try_iter().count(), 1);
+}
+
+/// The adapter that is shared takes one packet at a time, the shared radio
+/// any number
+fn shared_radio(adapter: Fake) -> (Fake, Arc<Fake>) {
+    let adapter = Arc::new(Fake { is_async: true, ..adapter });
+    (Fake { adapter: Some(adapter.clone()), ..Fake::default() }, adapter)
+}
+
+#[test]
+fn a_loader_has_a_shared_adapter_to_itself() {
+    let (fake, adapter) = shared_radio(Fake { restarts: true, ..Fake::default() });
+    let (stack, events) = start_loading(&fake, HciCapture::new(), Some(loader(4).0));
+    let stack = stack.unwrap();
+    assert!(stack.probe(Duration::from_secs(5)));
+    // The loader's commands went to the adapter, all others did not
+    let steps = ["bootloader true", "1: 01", "control 06", "2: 02", "2: 03", "1: 04", "bootloader false"];
+    assert_eq!(*lock(&adapter.log), steps);
+    assert_eq!(adapter.sent.load(Ordering::Relaxed), 4);
+    assert!(lock(&fake.log).is_empty() && fake.sent.load(Ordering::Relaxed) > 4);
+    // That the adapter left USB meanwhile is not told
+    assert_eq!(events.try_iter().collect::<Vec<_>>(), ["Ready", "Probed"]);
+    stack.stop(false);
+    assert!(fake.closed.load(Ordering::Acquire));
+}
+
+#[test]
+fn a_shared_adapter_without_a_loader_opens_once() {
+    let (fake, adapter) = shared_radio(Fake::default());
+    // Never opened for a loader, so nobody has it
+    adapter.closed.store(true, Ordering::Release);
+    let (stack, _events) = start(&fake);
+    assert!(stack.is_ok());
+    assert_eq!(adapter.sent.load(Ordering::Relaxed), 0);
+}
+
+#[test]
+fn an_adapter_whose_loader_fails_is_not_shared() {
+    let (fake, adapter) = shared_radio(Fake::default());
+    let (stack, events) = start_loading(&fake, HciCapture::new(), Some(loader(0x0F).0));
+    assert!(matches!(stack, Err(StartError::Firmware(_))));
+    assert!(adapter.closed.load(Ordering::Acquire));
+    assert_eq!((adapter.sent.load(Ordering::Relaxed), fake.sent.load(Ordering::Relaxed)), (4, 0));
+    assert_eq!(events.try_iter().count(), 1);
+
+    let (fake, _) = shared_radio(Fake { refuses_to_open: true, ..Fake::default() });
+    let (stack, _events) = start_loading(&fake, HciCapture::new(), Some(loader(4).0));
+    assert_eq!(stack.unwrap_err(), StartError::Open("no such adapter".into()));
+    assert_eq!(fake.sent.load(Ordering::Relaxed), 0);
 }
 
 #[test]
@@ -422,4 +491,71 @@ fn both_directions_are_captured() {
         at += 4 + len;
     }
     assert_eq!((commands, events), (13, 13));
+}
+
+fn tool(fake: &Fake, tool: Tool) -> ProbeReport {
+    run_tool(ToolSetup {
+        tool,
+        transport: Box::new(fake.clone()),
+        usb: UsbNeeds::default(),
+        capture: HciCapture::new(),
+        firmware_dir: std::env::temp_dir(),
+    })
+}
+
+fn script(text: &str) -> Tool {
+    Tool::script(bt_chips::script::parse(text).unwrap())
+}
+
+#[test]
+fn the_chip_probe_reads_and_sets_nothing_up() {
+    for is_async in [false, true] {
+        let fake = Fake { is_async, usb: Some((0x0BDA, 0xE822)), ..Fake::default() };
+        let report = tool(&fake, Tool::probe());
+        assert_eq!(report.error, None);
+        assert_eq!(report.steps.len(), 9);
+        assert!(report.steps.iter().all(|s| s.answer.is_some()), "{report:?}");
+        assert_eq!(report.summary().address.as_deref(), Some("06:05:04:03:02:01"));
+        assert_eq!(report.usb.unwrap().device[8..12], [0xDA, 0x0B, 0x22, 0xE8]);
+        // The 8 reads and no more, and closed without a reset
+        assert_eq!((fake.sent.load(Ordering::Relaxed), fake.overrun.load(Ordering::Relaxed)), (8, 0));
+        assert_eq!(*lock(&fake.log), ["bootloader true", "control 06"]);
+        assert!(fake.closed.load(Ordering::Acquire));
+    }
+}
+
+#[test]
+fn a_chip_script_uploads_its_file_and_stops_at_a_failure() {
+    let file = format!("bt-stack-script-{}.bin", std::process::id());
+    let path = std::env::temp_dir().join(&file);
+    std::fs::write(&path, [7; 5]).unwrap();
+    for is_async in [false, true] {
+        let fake = Fake { is_async, ..Fake::default() };
+        let text = format!("bootloader off\nbulk fc02\nupload {file} fc03 01 chunk=2\nusb in vendor device 63 0 0 1");
+        let report = tool(&fake, script(&text));
+        assert_eq!((report.error, report.steps.len()), (None, 4));
+        let steps = ["bootloader true", "bootloader false", "2: 02", "1: 03", "1: 03", "1: 03", "control 63"];
+        assert_eq!(*lock(&fake.log), steps);
+        assert_eq!(fake.overrun.load(Ordering::Relaxed), 0);
+
+        let fake = Fake { is_async, ..Fake::default() };
+        let report = tool(&fake, script("hci fc01\nexpect ff timeout=20\nhci fc02"));
+        assert!(report.error.unwrap().starts_with("line 2: "));
+        assert_eq!(report.steps.len(), 2);
+        assert_eq!(*lock(&fake.log), ["bootloader true", "1: 01"]);
+    }
+    std::fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn a_chip_tool_tells_what_went_wrong_with_the_adapter() {
+    let fake = Fake { refuses_to_open: true, ..Fake::default() };
+    let report = tool(&fake, Tool::probe());
+    assert_eq!(report, bt_chips::tool::failed(bt_chips::tool::NOT_OPENED));
+    assert!(fake.closed.load(Ordering::Acquire));
+    // Unplugged: what was read until then is there
+    let fake = Fake { breaks: true, ..Fake::default() };
+    let report = tool(&fake, script("hci 1009\nhci 0405"));
+    assert_eq!(report.error.as_deref(), Some("unplugged"));
+    assert_eq!(report.steps.iter().map(|s| s.answer.is_some()).collect::<Vec<_>>(), [true, false]);
 }

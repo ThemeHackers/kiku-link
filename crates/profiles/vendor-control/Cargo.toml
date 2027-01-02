@@ -21,6 +21,8 @@ time = { version = "0.3", features = ["local-offset"] }
 [dev-dependencies]
 # lib.rs tests: the company names the core hands to device_id_text
 bt-chips.workspace = true
+# fuzz.rs: earbuds that answer anything
+proptest = "1"
 
 [lints]
 workspace = true

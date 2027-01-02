@@ -66,6 +66,10 @@ pub const FEATURES: &[&str] = &[
 /// range (0..127)
 pub const MAX_VOLUME_STEP: i16 = 127;
 
+/// What a volume shortcut key moves the headphone volume by (of 0..127):
+/// 16 steps from silent to full, as a phone's volume buttons
+pub const HOTKEY_VOLUME_STEP: i16 = 8;
+
 /// The longest `device.scan` (seconds); a longer one is cut to it
 pub const MAX_SCAN_SECONDS: u32 = 600;
 
@@ -270,6 +274,41 @@ pub struct AdapterInfo {
     #[ts(optional = nullable)]
     #[serde(default)]
     pub way: Option<AdapterWay>,
+    /// The way that Automatic picks for it (Settings::adapter_way "auto"),
+    /// also while another one is chosen; None as for `way`
+    #[ts(optional = nullable)]
+    #[serde(default)]
+    pub way_auto: Option<AdapterWay>,
+    /// KikuLink could open the adapter itself if the user chose that way:
+    /// only then a headset microphone can work with it. False on a system
+    /// with one way, and from a core that does not tell.
+    #[serde(default)]
+    pub direct_possible: bool,
+}
+
+/// "0BDA:A729": an adapter's USB ID as every text shows it. None for an
+/// adapter that is no USB device, which has 0 for both.
+pub fn usb_id(vid: u16, pid: u16) -> Option<String> {
+    ((vid, pid) != (0, 0)).then(|| format!("{vid:04X}:{pid:04X}"))
+}
+
+impl AdapterInfo {
+    /// Its [`usb_id`]
+    pub fn usb_id(&self) -> Option<String> {
+        usb_id(self.vid, self.pid)
+    }
+
+    /// KikuLink can use it: bound to KikuLink ([`DriverKind::usable`]) and
+    /// not another kind of device
+    pub fn usable(&self) -> bool {
+        self.driver.usable() && !self.not_bluetooth()
+    }
+
+    /// Another kind of device with a driver of KikuLink's, listed for its
+    /// restore ([`AdapterIssue::NotBluetooth`])
+    pub fn not_bluetooth(&self) -> bool {
+        self.health.as_ref().is_some_and(|h| h.issue == AdapterIssue::NotBluetooth)
+    }
 }
 
 /// The way to an adapter ([`AdapterInfo::way`])
@@ -422,6 +461,9 @@ pub enum AdapterIssue {
     StartFailed,
     /// Another problem code
     Problem,
+    /// Fine by Windows' account, but its chip answered nothing (or stopped
+    /// answering) at the last start of the stack
+    NotResponding,
     /// A function of the composite adapter has WinUSB instead of the
     /// adapter itself (issue #674)
     WrongNode,
@@ -434,6 +476,9 @@ pub enum AdapterIssue {
     /// On KikuLink's own driver, in an older version than this KikuLink
     /// ships. The adapter may well work: the driver's handshake decides.
     OwnDriverOutdated,
+    /// Not a Bluetooth adapter but a network adapter with the USB ID of one,
+    /// bound to KikuLink: no stack opens it, only its driver can be restored
+    NotBluetooth,
 }
 
 /// What adapter.repair does (administrator prompt)
@@ -443,7 +488,8 @@ pub enum RepairAction {
     /// Enables the disabled adapter
     Enable,
     /// Restarts it, has Windows retry its installation, then resets its USB
-    /// port, each once, until it runs; its driver stays
+    /// port, each once, until it runs; its driver stays. For a chip that
+    /// does not answer (`NotResponding`): the USB port reset only
     Restart,
     /// Gives the function's WinUSB back to Windows and assigns WinUSB to
     /// the adapter itself
@@ -600,6 +646,12 @@ pub struct AdapterState {
     /// or keyboard: Home suggests moving the adapter while the link is poor
     #[serde(default)]
     pub near_receiver: Vec<String>,
+    /// The way to the adapters that the command line set in place of
+    /// Settings::adapter_way ("auto", "direct" or "system"), until the core
+    /// ends; None: the setting counts
+    #[ts(optional = nullable)]
+    #[serde(default)]
+    pub way_forced: Option<String>,
 }
 
 /// Where the shared radio is (AdapterState::shared_radio)
@@ -1107,13 +1159,35 @@ pub struct LeStreamInfo {
     #[serde(default)]
     pub codec_delay_us: u32,
     /// The shift between the channels set for this stream
-    /// (stream.set_channel_shift), us: positive, the left one later. 0
-    /// again for the next stream
+    /// (stream.set_channel_shift), us: positive, the left one later
     #[serde(default)]
     pub channel_shift_us: i32,
+    /// The loudness balance between the channels set for this stream
+    /// (stream.set_channel_balance), millidecibels: positive, the right one
+    /// louder
+    #[serde(default)]
+    pub channel_balance_mdb: i32,
     /// Both channels play the mix of the two (stream.set_mono)
     #[serde(default)]
     pub mono: bool,
+    /// The microphone (source) preset applied in a duplex, "" when there is no
+    /// microphone side; its frame and octets below. 0 / "" from an older core.
+    #[serde(default)]
+    pub mic_preset: String,
+    #[serde(default)]
+    pub mic_frame_us: u32,
+    #[serde(default)]
+    pub mic_octets: u32,
+    /// The sink sampling rate (Hz) and the configured max transport latency
+    /// (ms), for the FlooCast/FMA120 read-out (rate | encode + transport +
+    /// decode); 0 from an older core. mic_rate_hz is the microphone side's
+    /// rate (0 when there is no microphone).
+    #[serde(default)]
+    pub rate_hz: u32,
+    #[serde(default)]
+    pub transport_ms: u32,
+    #[serde(default)]
+    pub mic_rate_hz: u32,
 }
 
 /// The audio source of a stream
@@ -1130,8 +1204,15 @@ pub struct SourceInfo {
     /// Nothing to capture for now: an application capture's application is
     /// not running (the stream sends silence until it starts), or another
     /// app holds the device exclusively and the device has no recording side
-    /// to capture instead
+    /// to capture instead, or the device cannot be opened (`unavailable`)
     pub waiting: bool,
+    /// With `waiting`: the device cannot be opened, and not because another app
+    /// holds it exclusively. KikuLink keeps trying.
+    #[serde(default)]
+    pub unavailable: bool,
+    // The local WASAPI thread received Pro Audio and Critical priority.
+    #[serde(default)]
+    pub pro_audio: bool,
 }
 
 /// What the core says when the headset microphone did not open: the stream
@@ -1282,6 +1363,29 @@ pub struct BudsStatus {
     #[serde(default)]
     #[ts(optional = nullable)]
     pub source: Option<String>,
+    /// What the earbuds' LE Audio link favours (Sony earbuds); None: not
+    /// offered. stream.set_le_quality changes it.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub le_quality: Option<LeQualityStatus>,
+}
+
+/// The earbuds' own LE Audio setting (BudsStatus.le_quality)
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct LeQualityStatus {
+    pub mode: LeQuality,
+    /// Those the earbuds offer, in their order
+    pub modes: Vec<LeQuality>,
+}
+
+/// What the earbuds' LE Audio link favours
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum LeQuality {
+    HighReliability,
+    LowLatency,
+    /// Low latency, with less of the earbuds' own equalizer
+    LowLatencyLimitedEq,
 }
 
 /// The earbuds' equalizer (BudsStatus.eq)
@@ -1638,6 +1742,13 @@ pub struct AuracastMix {
     pub mono_front: bool,
     pub mono_rear: bool,
     pub mono_all: bool,
+    /// Tools > TWS, set by ear and not saved: the front pair's loudness balance
+    /// (mdB, positive: the right earbud louder, at most ±12 dB) and time shift
+    /// (us, positive: the left earbud later, at most 100 ms), on top of the matrix's own levels and delays,
+    /// and a Mono fold while setting them
+    pub pair_balance_mdb: i32,
+    pub pair_shift_us: i32,
+    pub pair_mono: bool,
 }
 
 /// The subwoofer of a broadcast, as the mixer feeds it
@@ -1737,15 +1848,12 @@ pub struct AuracastReceiverStatus {
 pub struct AuracastReceivers {
     pub candidates: Vec<AuracastReceiverCandidate>,
     pub live: Vec<AuracastReceiverStatus>,
+    /// 5.1 on two adapters: rear channels ("SUB", ...) with no assistant still
+    /// to be confirmed (auracast.confirm_receiver) before the front starts;
+    /// empty when nothing is being waited for
+    #[serde(default)]
+    pub waiting: Vec<String>,
 }
-
-/// Classic surround's background tone: its default and range
-pub const CLASSIC_WAKE_HZ: u32 = 40;
-pub const CLASSIC_WAKE_HZ_MIN: u32 = 20;
-pub const CLASSIC_WAKE_HZ_MAX: u32 = 200;
-pub const CLASSIC_WAKE_DB: i16 = -30;
-pub const CLASSIC_WAKE_DB_MIN: i16 = -60;
-pub const CLASSIC_WAKE_DB_MAX: i16 = -10;
 
 /// Classic surround (developer mode): 4.0 over A2DP, the front TWS pair on
 /// this core's adapter and the rear one on the Auracast assistant's, each
@@ -1789,15 +1897,15 @@ pub struct ClassicConfig {
     /// adapter); only with `rear_stereo`
     #[serde(default)]
     pub rear_here: bool,
-    /// The measurement's background tone, which keeps speakers that sleep
-    /// in silence awake: its pitch (Hz; 0: 40) and level (dBFS; 0: -30);
-    /// `wake_off`: none
+    /// Auto calibration sets only the delays, not the speakers' volumes (for
+    /// speakers already matched by ear): the measurement is the same
     #[serde(default)]
-    pub wake_hz: u32,
+    pub calib_delay_only: bool,
+    /// The main volume does NOT follow the Windows volume (off by default:
+    /// the four together follow it, FL as the one that carries it). The
+    /// speakers' own volumes stay independent either way.
     #[serde(default)]
-    pub wake_db: i16,
-    #[serde(default)]
-    pub wake_off: bool,
+    pub master_windows_off: bool,
 }
 
 impl ClassicConfig {
@@ -1810,22 +1918,6 @@ impl ClassicConfig {
             "rr" => Some(3),
             _ => None,
         }
-    }
-
-    /// The rear plays from this adapter (one stereo device)
-    /// The background tone's pitch (Hz) and level (dBFS); none: off
-    pub fn wake(&self) -> Option<(u32, i16)> {
-        let hz = if self.wake_hz == 0 {
-            CLASSIC_WAKE_HZ
-        } else {
-            self.wake_hz.clamp(CLASSIC_WAKE_HZ_MIN, CLASSIC_WAKE_HZ_MAX)
-        };
-        let db = if self.wake_db == 0 {
-            CLASSIC_WAKE_DB
-        } else {
-            self.wake_db.clamp(CLASSIC_WAKE_DB_MIN, CLASSIC_WAKE_DB_MAX)
-        };
-        (!self.wake_off).then_some((hz, db))
     }
 
     pub fn rear_here(&self) -> bool {
@@ -2059,7 +2151,9 @@ pub struct Profile {
     /// 0 = auto, 16, 24
     pub bit_depth: u32,
     /// loopback, virtual, output, app. "output" (issue #193): the output
-    /// device audio_device_id, whichever is the Windows default
+    /// device audio_device_id, whichever is the Windows default. Developer
+    /// mode: bluetooth, pc_link, and cable (KikuLink's own cable number
+    /// audio_device_id, empty = the first)
     pub capture_mode: String,
     pub audio_device_id: String,
     pub audio_device_name: String,
@@ -2079,7 +2173,8 @@ pub struct Profile {
     #[serde(default)]
     pub le_audio: bool,
     /// The device is an ASHA hearing aid (a proof of concept; `le_audio` is
-    /// true too): G.722 at 16 kHz, no codec settings
+    /// true too): G.722 at 16 kHz, no codec settings. It can capture an
+    /// application (capture_mode "app").
     #[serde(default)]
     pub hearing_aid: bool,
     /// A classic device: the address of the saved hearing aid that plays
@@ -2553,12 +2648,21 @@ fn battery_critical() -> u8 {
     10
 }
 
+/// The Auracast volume ceiling starts low, as a safety cap
+fn auracast_volume_limit() -> Option<u8> {
+    Some(20)
+}
+
 fn away_reconnect_repeat() -> String {
     "repeat".into()
 }
 
 fn away_reconnect_minutes() -> u32 {
     1
+}
+
+fn codec_test_stability_secs() -> u32 {
+    15
 }
 
 fn away_reconnect_count() -> u32 {
@@ -2630,6 +2734,14 @@ pub struct DevOverrides {
     /// offers. Applies to the next stream
     #[serde(default)]
     pub low_latency_capture: bool,
+    /// KikuLink's own Bluetooth stack takes busy streams off the channels
+    /// that lose packets. Applies to the next stream
+    #[serde(default)]
+    pub leave_bad_channels: bool,
+    /// Less of a call waits before it is played, in both directions. Applies
+    /// to the next call
+    #[serde(default)]
+    pub short_call_buffer: bool,
 }
 
 /// le_mode "both": one device's choices (Settings.device_modes)
@@ -2648,6 +2760,9 @@ pub struct DeviceModes {
     /// All of the device's equalizers off (both sides', the call codecs'
     /// own), their settings kept
     pub eq_off: bool,
+    /// KikuLink never connects the device by itself (at startup, after a
+    /// lost connection or sleep, when it comes back); Connect still works
+    pub no_auto_connect: bool,
 }
 
 /// Developer mode's override of one vendor's protocol
@@ -2681,8 +2796,8 @@ pub struct VendorInfo {
     pub options: Vec<String>,
 }
 
-/// Developer > Debug (kikulink_core::settings::DevDebug)
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+/// Experiments of developer mode (kikulink_core::settings::DevDebug)
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(default)]
 pub struct DevDebug {
     /// LE Audio on the MediaTek adapter's bulk pipe, not its interrupt
@@ -2731,6 +2846,11 @@ pub struct DevDebug {
     /// PC's player while a broadcast runs; the others' are ignored
     #[serde(default)]
     pub auracast_control_receivers: Vec<String>,
+    /// Auracast (5.1 on two adapters): channels ("SUB", ...) with no assistant
+    /// whose speaker is tuned by hand; the front (second) broadcast waits until
+    /// each is confirmed (auracast.confirm_receiver) so it catches the rear
+    #[serde(default)]
+    pub auracast_wait_channels: Vec<String>,
     /// Auracast: each earbud of a set (one receiver each) has its own
     /// volume; off: a set's earbuds move together
     #[serde(default)]
@@ -2740,6 +2860,12 @@ pub struct DevDebug {
     /// level put back; off: they set its own volume
     #[serde(default)]
     pub auracast_sync_master_volume: bool,
+    /// Auracast: a safety ceiling the broadcast's overall volume never
+    /// passes (a percentage, 0..=100), every Auracast mode; None: no
+    /// ceiling. Always in force; starts at 20 %.
+    #[ts(optional = nullable)]
+    #[serde(default = "auracast_volume_limit")]
+    pub auracast_volume_limit: Option<u8>,
     /// LE Audio jitter buffer: frames over the prefill base at the
     /// start (0..=7); None: the default (3)
     #[ts(optional = nullable)]
@@ -2757,6 +2883,16 @@ pub struct DevDebug {
     /// realigned
     #[serde(default)]
     pub le_realign_off: bool,
+    /// ASHA: connection-event length (0.625 ms units) asked of the controller
+    /// per hearing-aid link; null: the default (12). Applied on reconnect
+    #[ts(optional = nullable)]
+    #[serde(default)]
+    pub asha_ce_length: Option<u16>,
+    /// ASHA: peripheral latency (events a hearing aid may skip); null: the
+    /// default (10). 0 keeps it listening every interval. Applied on reconnect
+    #[ts(optional = nullable)]
+    #[serde(default)]
+    pub asha_latency: Option<u16>,
     /// The LE Audio microphone's preset, taken as it is; empty: as planned
     pub le_mic_preset: String,
     /// The LE Audio media preset, taken as it is; empty: as planned
@@ -2787,6 +2923,55 @@ pub struct DevDebug {
     /// the one it has)
     #[serde(default)]
     pub process_priority: ProcessPriority,
+}
+
+impl Default for DevDebug {
+    /// Written out by hand rather than derived so `auracast_volume_limit`
+    /// starts at its safety ceiling (Some(20)), not `None` ("no ceiling"):
+    /// the container's `#[serde(default)]` fills a missing `dev_debug` object
+    /// from this impl, so `#[derive(Default)]` would start a fresh install
+    /// uncapped. Mirrors kikulink_core::settings::DevDebug. (A struct
+    /// literal, so a new field forces this to be updated.)
+    fn default() -> Self {
+        DevDebug {
+            mtk_iso_bulk: false,
+            usb_priority_completions_off: false,
+            mtk_iso_pad: 0,
+            mtk_command: String::new(),
+            mtk_iso_queue: 0,
+            mtk_command_before_reset: false,
+            mtk_register: String::new(),
+            le_keys_to_windows: false,
+            le_latency_c_to_p_ms: 0,
+            le_latency_p_to_c_ms: 0,
+            le_rtn_c_to_p: None,
+            le_rtn_p_to_c: None,
+            le_interleaved: false,
+            auracast_big_interleaved: false,
+            auracast_keep_big_with_links: false,
+            auracast_check_receivers: false,
+            auracast_control_receivers: Vec::new(),
+            auracast_wait_channels: Vec::new(),
+            auracast_set_volume_apart: false,
+            auracast_sync_master_volume: false,
+            auracast_volume_limit: auracast_volume_limit(),
+            le_buffer_margin: None,
+            le_buffer_trim: false,
+            le_send_lead: 0,
+            le_realign_off: false,
+            asha_ce_length: None,
+            asha_latency: None,
+            le_mic_preset: String::new(),
+            le_media_preset: String::new(),
+            le_game_context: false,
+            le_mic_game_any_chip: false,
+            le_mic_retry_same_link: false,
+            le_game_mode: false,
+            le_game_flush_timeout: 0,
+            le_game_presentation_ms: 0,
+            process_priority: ProcessPriority::default(),
+        }
+    }
 }
 
 /// Game Mode's flush timeout when [`DevDebug::le_game_flush_timeout`] is 0,
@@ -2865,6 +3050,10 @@ pub struct DevFeatures {
     /// Tools > A2DP sink: the PC as a Bluetooth speaker for a
     /// phone or another PC
     pub a2dp_sink: bool,
+    /// Tools > LE Audio sink: the PC as a Bluetooth LE Audio
+    /// speaker (BAP unicast sink, LC3 over CIS) for a phone or another LE
+    /// Audio source
+    pub le_audio_sink: bool,
     /// Tools > More headphones: further headphones play the
     /// stream's audio at the same time
     pub multi_output: bool,
@@ -2889,6 +3078,21 @@ pub struct DevFeatures {
     /// through KikuLink shows in Windows as a USB keyboard (usbip-win2),
     /// so Apple's own keyboard drivers work with it
     pub virtual_keyboard: bool,
+    /// Input devices (developer mode): game controllers and touch devices
+    /// show in Windows as USB devices (usbip-win2)
+    pub hid_as_usb: bool,
+    /// Input devices (developer mode): PlayStation, Switch and Xbox
+    /// controllers show in Windows as Xbox 360 controllers (usbip-win2)
+    pub hid_xbox360: bool,
+    /// KikuLink's own virtual audio cable as an audio source, read from
+    /// its driver instead of through a loopback
+    pub own_cable: bool,
+    /// macOS only: the headphones' buttons act as media keys, which takes the
+    /// Accessibility permission (elsewhere they need no feature)
+    pub media_keys: bool,
+    /// Tools > Codec tester: per-headphone, which codecs and
+    /// settings really work (declared / negotiated / heard)
+    pub codec_test: bool,
 }
 
 impl DevFeatures {
@@ -2906,6 +3110,7 @@ impl DevFeatures {
         measure: true,
         services: true,
         a2dp_sink: true,
+        le_audio_sink: true,
         multi_output: true,
         tray_battery: true,
         realtek_package_patch: true,
@@ -2913,7 +3118,261 @@ impl DevFeatures {
         gaia: true,
         rate_test: true,
         virtual_keyboard: true,
+        hid_as_usb: true,
+        hid_xbox360: true,
+        own_cable: true,
+        media_keys: true,
+        codec_test: true,
     };
+}
+
+// ---- Codec tester (Developer > Tools > Codec tester) -------------------
+// The data model persisted in codec_test.json and sent to the window. The
+// logic (fingerprint, merge, rollup) is in kikulink_core::codec_test and
+// ui_model::view::codec_test; see crates/app/core/src/codec-tester-design.md.
+
+/// How thorough a codec-tester scan is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum CodecScanMode {
+    /// L1 only: read the declared capabilities, attempt nothing.
+    Declared,
+    /// L1 plus a few representative L2 negotiation attempts.
+    Quick,
+    /// L1 plus the full L2 negotiation matrix.
+    Full,
+}
+
+/// How strong the evidence is that one codec/setting works for a device. A
+/// ladder: a later pass of a scan only ever raises a cell.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum CodecVerdict {
+    /// Never looked at.
+    #[default]
+    Untested,
+    /// Advertised by the device's capabilities (L1), not yet attempted.
+    Declared,
+    /// Attempted (L2) but never configured/started.
+    Failed,
+    /// L2 succeeded: configured, QoS, enabled, SDUs flowing.
+    Negotiated,
+    /// L2 but the link proved unstable: it negotiated, then the stream dropped.
+    Unstable,
+    /// L3: the user confirmed the test signal sounded correct.
+    Heard,
+}
+
+/// The Streaming Audio Context a codec test streams a preset under. `Auto`
+/// keeps the context the preset implies (Game for the GMAP `_gr`/`_gs` and the
+/// vendor game presets, Media otherwise); the others force a specific context,
+/// so a device can be tested the way a real application would ask for it. Set
+/// per branch of the tester tree.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum CodecAudioContext {
+    /// The context typical for the preset's profile (the current behaviour).
+    #[default]
+    Auto,
+    Unspecified,
+    Conversational,
+    Media,
+    Game,
+}
+
+/// What the codec tester forces for a single manual test: one classic A2DP
+/// codec, or one LE Audio LC3 preset.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case", tag = "kind")]
+pub enum CodecTestTarget {
+    /// Classic A2DP codec, by key ("ldac", "aptxhd", ...).
+    Classic { codec: String },
+    /// LE Audio LC3 preset, by name ("48_6_2", ...); `mic` the microphone
+    /// (source) side, `game` the GMAP game-mode branch. `mic_preset` names the
+    /// source (microphone) preset of a duplex cell when the sink pairs with a
+    /// specific one (the sink×mic matrix); `None` keeps the automatic pairing
+    /// ([`game_mic_for`]). `audio_context` forces the Streaming Audio Context
+    /// the sink is streamed under (`Auto` keeps the preset's own).
+    Lc3 {
+        preset: String,
+        #[serde(default)]
+        mic: bool,
+        #[serde(default)]
+        game: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional = nullable)]
+        mic_preset: Option<String>,
+        #[serde(default)]
+        audio_context: CodecAudioContext,
+    },
+    /// Classic/LE voice (call) codec, by key ("cvsd", "msbc", "lc3_swb"). The
+    /// test brings up the call link with the codec and plays the signal on the
+    /// downlink; the microphone (uplink) is opened but not judged.
+    Voice { codec: String },
+}
+
+/// One direction's full LC3 QoS for a manual ("build any variant") codec test:
+/// every value the stream plan would otherwise take from a named preset, so the
+/// tester can reproduce a reference device's negotiated settings exactly.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct CustomLc3Qos {
+    /// Sampling frequency in Hz (8000, 16000, 24000, 32000, 48000).
+    pub rate_hz: u32,
+    /// Frame duration in microseconds (7500 or 10000).
+    pub frame_us: u16,
+    /// Octets per codec frame and channel (sets the bitrate).
+    pub octets: u16,
+    /// Retransmission number.
+    pub rtn: u8,
+    /// Max transport latency in milliseconds.
+    pub max_transport_latency_ms: u16,
+    /// Presentation delay in microseconds.
+    pub presentation_delay_us: u32,
+}
+
+/// A manual codec test built field by field, outside the preset tree: a sink
+/// (render) direction, a microphone (source) direction, or both (a duplex), each
+/// with its full QoS, under one Audio Context. At least one direction is set; two
+/// make a conversational duplex. `suppress_classic` drops the device's classic
+/// A2DP link first, so a dual-mode headset streams only the LE Audio test.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct CustomLc3Test {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub sink: Option<CustomLc3Qos>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub mic: Option<CustomLc3Qos>,
+    #[serde(default)]
+    pub audio_context: CodecAudioContext,
+    #[serde(default)]
+    pub suppress_classic: bool,
+}
+
+/// One LC3 preset of the built-in catalogue with its full QoS, for the codec
+/// tester's manual panel: the filters narrow this list down to the matching
+/// ready-made presets, and the chosen one fills the QoS fields.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct CodecPresetQos {
+    /// The BAP / GMAP name ("24_2_1", "48_4_gr", ...).
+    pub name: String,
+    pub rate_hz: u32,
+    pub frame_us: u16,
+    pub octets: u16,
+    pub rtn: u8,
+    pub max_transport_latency_ms: u16,
+    pub presentation_delay_us: u32,
+}
+
+/// The adapter a scan ran on: VID:PID, the chip's name and the Windows
+/// instance id (so two of the same model are told apart).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct ScanAdapter {
+    pub vid: u16,
+    pub pid: u16,
+    /// Human name of the chip ("RTL8761BU (0x0bda:0x8771)").
+    pub chip: String,
+    pub instance_id: String,
+}
+
+/// One cell of the LC3 matrix: a preset with the microphone and game-mode
+/// axes, and the verdict reached for it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct CodecMatrixCell {
+    /// The BAP/LC3 preset name ("48_4_2") or the game preset ("game_48").
+    pub preset: String,
+    /// The microphone (source) was requested together with the sink.
+    pub mic: bool,
+    /// Game mode (the vendor low-latency codec) was requested.
+    pub game: bool,
+    /// The source (microphone) preset paired with the sink in a duplex cell of
+    /// the sink×mic matrix ("32_1_gs"); `None` for a sink-only cell or when the
+    /// microphone pairing was automatic. Part of the cell identity, so one sink
+    /// can hold several mic pairings as distinct cells.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub mic_preset: Option<String>,
+    /// The verdict reached for the sink (playback) direction.
+    pub verdict: CodecVerdict,
+    /// The microphone (source) direction's own verdict, for a duplex cell
+    /// (`mic` true): `None` when the microphone was never evaluated. The sink
+    /// keeps `verdict`; this tracks whether the source-ASE actually came up and
+    /// carried LC3 frames, so the two directions colour independently.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub mic_verdict: Option<CodecVerdict>,
+    /// When the forced codec did not take and the device played a *different*
+    /// one instead (verdict `Failed`), the codec/preset that actually streamed
+    /// ("32_2_2", or a classic codec's name) — shown after the verdict so the
+    /// result says what ran in its place. `None` otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub played: Option<String>,
+}
+
+/// One classic (A2DP) codec's verdict in a scan.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct CodecClassicCell {
+    /// The codec key ("sbc", "aac", "aptx", "ldac", ...).
+    pub codec: String,
+    pub verdict: CodecVerdict,
+}
+
+/// One scan of a device on one adapter in one device state (fingerprint).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct CodecScan {
+    pub adapter: ScanAdapter,
+    /// A stable hash of the device's GATT UUIDs + declared PACS, hex. A
+    /// re-scan with the same (adapter, fingerprint) updates this scan in place.
+    pub fingerprint: String,
+    /// Manual label for the fingerprint; editing is a later feature.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    /// Unix time the scan was last written, milliseconds.
+    pub timestamp_ms: u64,
+    /// The LC3 preset × mic × game matrix.
+    #[serde(default)]
+    pub lc3: Vec<CodecMatrixCell>,
+    /// The classic A2DP codecs.
+    #[serde(default)]
+    pub classic: Vec<CodecClassicCell>,
+    /// The voice/call codecs ("cvsd", "msbc", "lc3_swb").
+    #[serde(default)]
+    pub voice: Vec<CodecClassicCell>,
+    /// The sink LC3 presets the device declared (L1).
+    #[serde(default)]
+    pub declared_sink_presets: Vec<String>,
+    /// The source (microphone) LC3 presets the device declared (L1).
+    #[serde(default)]
+    pub declared_source_presets: Vec<String>,
+}
+
+/// Every scan recorded for one device identity.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+pub struct DeviceScans {
+    /// The device's identity address, upper-case.
+    pub identity: String,
+    pub name: String,
+    #[serde(default)]
+    pub scans: Vec<CodecScan>,
+}
+
+/// The whole codec-tester store (codec_test.json), by identity address.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+pub struct CodecTestStore {
+    #[serde(default)]
+    pub devices: std::collections::BTreeMap<String, DeviceScans>,
+}
+
+/// A live microphone level (dBFS), the codec tester's quick signal meter. The
+/// microphone is up only while a duplex test holds it, so there is a reading
+/// only then.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, TS)]
+pub struct CodecMicLevel {
+    /// The latest frame's peak (dBFS; 0 = full scale, silence ≈ -120)
+    pub peak_dbfs: f32,
+    /// The latest frame's RMS (dBFS)
+    pub rms_dbfs: f32,
 }
 
 /// A crossfeed preset (issue #699): how much of each channel the other ear
@@ -2946,16 +3405,40 @@ pub enum Crossfeed {
 pub enum HotkeyAction {
     /// Connects the device last used, or disconnects the one connected
     ConnectToggle,
+    /// Disconnects the device connected, and never connects one
+    Disconnect,
     /// Connects the next saved device, in the tray menu's order
     NextDevice,
+    /// Turns the headphone volume up or down by [`HOTKEY_VOLUME_STEP`]
+    /// (stream.volume_step)
+    VolumeUp,
+    VolumeDown,
     /// Mutes or unmutes the headset microphone (Home's microphone button)
     MicMute,
+    /// The next headset mode of the device in use, in the order of the
+    /// window's mode buttons: Off, Auto and, in developer mode, On
+    HeadsetMode,
     /// Restarts the A2DP stream (stream.resync)
     Resync,
     /// Toggles the LE Audio low-latency setting on or off
     LowLatencyToggle,
     /// Cycles the playback EQ preset (0 is EQ off)
     EqCycle,
+    /// Turns the equalizers of the device in use off or on (Home's EQ button)
+    EqToggle,
+    /// Mutes Windows' default output while connected, or not (the volume
+    /// mixer's switch, developer mode)
+    MuteOutput,
+    /// Opens the main window, or brings it to the front
+    OpenWindow,
+    /// Opens the tray window (the flyout), or closes it
+    OpenFlyout,
+    /// Gives the adapter used before back to KikuLink (an administrator
+    /// prompt), then connects the device last used
+    AdapterConnect,
+    /// Disconnects and gives the adapter back to Windows (an administrator
+    /// prompt)
+    AdapterToWindows,
     /// A listening mode of the earbuds: on, or off while it is on already
     NoiseCancellation,
     NoiseTransparency,
@@ -2968,13 +3451,23 @@ pub enum HotkeyAction {
 
 impl HotkeyAction {
     /// Every action, in the order Settings lists them
-    pub const ALL: [HotkeyAction; 11] = [
+    pub const ALL: [HotkeyAction; 21] = [
         HotkeyAction::ConnectToggle,
+        HotkeyAction::Disconnect,
         HotkeyAction::NextDevice,
+        HotkeyAction::VolumeUp,
+        HotkeyAction::VolumeDown,
         HotkeyAction::MicMute,
+        HotkeyAction::HeadsetMode,
         HotkeyAction::Resync,
         HotkeyAction::LowLatencyToggle,
         HotkeyAction::EqCycle,
+        HotkeyAction::EqToggle,
+        HotkeyAction::MuteOutput,
+        HotkeyAction::OpenWindow,
+        HotkeyAction::OpenFlyout,
+        HotkeyAction::AdapterConnect,
+        HotkeyAction::AdapterToWindows,
         HotkeyAction::NoiseCancellation,
         HotkeyAction::NoiseTransparency,
         HotkeyAction::NoiseAdaptive,
@@ -2986,11 +3479,21 @@ impl HotkeyAction {
     pub fn as_str(self) -> &'static str {
         match self {
             HotkeyAction::ConnectToggle => "connect_toggle",
+            HotkeyAction::Disconnect => "disconnect",
             HotkeyAction::NextDevice => "next_device",
+            HotkeyAction::VolumeUp => "volume_up",
+            HotkeyAction::VolumeDown => "volume_down",
             HotkeyAction::MicMute => "mic_mute",
+            HotkeyAction::HeadsetMode => "headset_mode",
             HotkeyAction::Resync => "resync",
             HotkeyAction::LowLatencyToggle => "low_latency",
             HotkeyAction::EqCycle => "eq_cycle",
+            HotkeyAction::EqToggle => "eq_toggle",
+            HotkeyAction::MuteOutput => "mute_output",
+            HotkeyAction::OpenWindow => "open_window",
+            HotkeyAction::OpenFlyout => "open_flyout",
+            HotkeyAction::AdapterConnect => "adapter_connect",
+            HotkeyAction::AdapterToWindows => "adapter_to_windows",
             HotkeyAction::NoiseCancellation => "noise_cancellation",
             HotkeyAction::NoiseTransparency => "noise_transparency",
             HotkeyAction::NoiseAdaptive => "noise_adaptive",
@@ -2999,9 +3502,44 @@ impl HotkeyAction {
         }
     }
 
+    /// What it is called: the key of the text in app/lang
+    pub fn label_key(self) -> &'static str {
+        match self {
+            HotkeyAction::ConnectToggle => "ui.settings.key_connect_toggle",
+            HotkeyAction::Disconnect => "tray.disconnect",
+            HotkeyAction::NextDevice => "ui.settings.key_next_device",
+            HotkeyAction::VolumeUp => "ui.settings.key_volume_up",
+            HotkeyAction::VolumeDown => "ui.settings.key_volume_down",
+            HotkeyAction::MicMute => "ui.settings.key_mic_mute",
+            HotkeyAction::HeadsetMode => "ui.settings.key_headset_mode",
+            HotkeyAction::Resync => "ui.settings.resync_key",
+            HotkeyAction::LowLatencyToggle => "ui.settings.low_latency_key",
+            HotkeyAction::EqCycle => "ui.settings.eq_cycle_key",
+            HotkeyAction::EqToggle => "ui.settings.key_eq_toggle",
+            // As the volume mixer names its switch
+            HotkeyAction::MuteOutput => "capture.mute_output",
+            HotkeyAction::OpenWindow => "tray.open",
+            HotkeyAction::OpenFlyout => "ui.settings.key_open_flyout",
+            // As the tray menu names them
+            HotkeyAction::AdapterConnect => "tray.adapter_connect",
+            HotkeyAction::AdapterToWindows => "ui.adapter.restore_title",
+            HotkeyAction::NoiseCancellation => "ui.home.noise_cancellation",
+            HotkeyAction::NoiseTransparency => "ui.home.noise_transparency",
+            HotkeyAction::NoiseAdaptive => "ui.home.noise_adaptive",
+            HotkeyAction::NoiseCycle => "ui.settings.key_noise_cycle",
+            HotkeyAction::NoiseOff => "ui.home.noise_off",
+        }
+    }
+
     /// None for a key this version does not know (a newer one wrote it)
     pub fn from_name(name: &str) -> Option<HotkeyAction> {
         HotkeyAction::ALL.into_iter().find(|a| a.as_str() == name)
+    }
+
+    /// An action that hands the adapter over between Windows and KikuLink
+    /// (Settings lists them under a heading of their own)
+    pub fn is_adapter(self) -> bool {
+        matches!(self, HotkeyAction::AdapterConnect | HotkeyAction::AdapterToWindows)
     }
 
     /// A noise control action (Settings lists them under a heading of their own)
@@ -3121,6 +3659,11 @@ pub struct Settings {
     /// runs with, the battery (on by default)
     #[serde(default = "yes")]
     pub notify_connected: bool,
+    /// Home asks for a device report once headphones have worked without
+    /// trouble for a while (Snapshot.works_report; on by default). Off:
+    /// no playing time is recorded either
+    #[serde(default = "yes")]
+    pub ask_device_report: bool,
     /// The low-battery notification: below this level (percent), 0: never
     #[serde(default = "battery_low")]
     pub battery_low_percent: u8,
@@ -3190,6 +3733,15 @@ pub struct Settings {
     /// EQ preset for audio devices (0=default, 1=FPS, 2=RPG, 3=MOBA, 4=Music, 5=Movie)
     #[serde(default = "default_eq_preset")]
     pub eq_preset: u32,
+    /// Reset a stuck LE Audio device over classic Bluetooth, then retry LE
+    /// (on by default). Off: a device that stops answering over LE after a
+    /// failed stream is not kicked over classic.
+    #[serde(default = "yes")]
+    pub le_relink_via_classic: bool,
+    /// Codec tester: seconds a forced stream must stay up before the sweep
+    /// calls it stable; a drop within this window marks the preset Unstable.
+    #[serde(default = "codec_test_stability_secs")]
+    pub codec_test_stability_secs: u32,
     /// Developer mode: pages for headphones out of range after the quick
     /// attempts, "repeat" (`away_reconnect_count` of them), "unlimited" or
     /// "off", `away_reconnect_minutes` apart. Outside developer mode: about
@@ -3228,6 +3780,16 @@ pub struct Settings {
     /// indicator (off by default; with Volume Sync only). Applied at once.
     #[serde(default)]
     pub volume_indicator: bool,
+    /// The volume of headphones and speakers never stays above this, a
+    /// percentage (0..=100); None (the default): no limit. Applied at once. A
+    /// broadcast has its own, dev_debug.auracast_volume_limit.
+    #[serde(default)]
+    pub volume_limit: Option<u8>,
+    /// A device made Windows' default output while connected also becomes the
+    /// default communications device, for playback only (off by default).
+    /// Applied at once.
+    #[serde(default)]
+    pub switch_calls_output: bool,
     /// The default output device is muted while streaming, so only the
     /// audio device plays (developer mode; off by default). A change
     /// starts the profile in use again.
@@ -3260,6 +3822,10 @@ pub struct Settings {
     /// to be listed then
     #[serde(default)]
     pub shared_radio_all: bool,
+    /// Voice links while sharing (calls, headset microphones), for
+    /// KikuLink and Windows
+    #[serde(default)]
+    pub shared_radio_voice: bool,
     /// Developer mode: overrides of the codec and media path, in force
     /// while developer_mode is on (read when the next stream is set up)
     #[serde(default)]
@@ -3427,6 +3993,9 @@ pub struct Settings {
     /// dev_debug.process_priority asks for one
     #[serde(default)]
     pub core_priority: String,
+    // Windows audio scheduling during playback. Off by default.
+    #[serde(default)]
+    pub audio_protection: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, Default)]
@@ -3455,6 +4024,10 @@ pub struct UpdateInfo {
     /// in-app notes); empty when it has none
     #[serde(default)]
     pub notes: String,
+    /// The release has a file for the core's system. Off Windows it may have
+    /// none, and the user has to build it.
+    #[serde(default)]
+    pub has_build: bool,
 }
 
 /// The whole state
@@ -3499,6 +4072,15 @@ pub struct Snapshot {
     /// yet (diag.crashes_seen), newest first
     #[serde(default)]
     pub crashes: Vec<CrashReport>,
+    /// The service's data that others could change was moved to these
+    /// folders and is not used any more (until app.set_aside_seen)
+    #[serde(default)]
+    pub data_set_aside: Vec<String>,
+    /// The headphones that play have worked without trouble for a while and
+    /// were not reported yet: Home asks for a device report
+    /// (report.works_answered, Settings.ask_device_report)
+    #[serde(default)]
+    pub works_report: Option<WorksReport>,
     /// Counts the changes to Windows' audio devices since the core started
     /// (one came, went, or a default changed): the UI reads its lists again
     #[serde(default)]
@@ -3532,6 +4114,9 @@ pub struct Snapshot {
     /// The A2DP sink tool (developer mode), while it is on
     #[serde(default)]
     pub sink: Option<SinkState>,
+    /// The LE Audio unicast sink tool (developer mode), while it is on
+    #[serde(default)]
+    pub le_sink: Option<LeSinkState>,
     /// More headphones (developer mode): the ones added, in order
     #[serde(default)]
     pub outputs: Vec<OutputState>,
@@ -3578,11 +4163,53 @@ pub struct Snapshot {
     /// has it. Names as in Settings.hotkeys.
     #[serde(default)]
     pub hotkeys_failed: Vec<String>,
+    /// Linux: the shortcut keys that the desktop holds, by the action's name
+    /// in Settings.hotkeys, each as the desktop writes the key it is on: the
+    /// user may have chosen another one there. None: the desktop has no
+    /// shortcut keys for applications. It can come and go while the core
+    /// runs. None on the other systems, too.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub desktop_keys: Option<std::collections::BTreeMap<String, String>>,
+    /// Linux: the desktop shows the core's tray icon now. It can come and go
+    /// while the core runs. False on the other systems, where the window
+    /// knows without being told.
+    #[serde(default)]
+    pub tray: bool,
+    /// macOS: the menu of the window's menu bar item, which is the tray's
+    /// menu of the other systems (tray.choose). None on those, where the
+    /// core shows its tray itself.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub tray_menu: Option<TrayModel>,
     /// The core's codecs as cards, in their default order: what the UI
     /// offers for each. Does not change while the core runs (no event).
     /// Empty: a core before the catalogue.
     #[serde(default)]
     pub codec_catalogue: Vec<CodecCard>,
+}
+
+/// Headphones that have worked without trouble (Snapshot.works_report)
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+
+pub struct WorksReport {
+    /// The headphones' name, to show only: often the owner's, so it never
+    /// goes into a report
+    pub device: String,
+    /// The codecs that proved themselves, the one that plays first
+    pub codecs: Vec<WorksCodec>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+
+pub struct WorksCodec {
+    /// As StreamInfo.codec: "LDAC"
+    pub codec: String,
+    /// Over LE Audio
+    #[serde(default)]
+    pub le_audio: bool,
+    /// Played without trouble
+    pub minutes: u32,
 }
 
 /// A crash report (logs\crash\<process>-<stamp>.txt): a panic or a crash
@@ -3601,6 +4228,92 @@ pub struct CrashReport {
     /// The whole report (the version, the reason, the backtrace), cut to
     /// a size that fits a bug report
     pub text: String,
+}
+
+/// One entry of the tray menu
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum TrayItem {
+    Item {
+        id: String,
+        label: String,
+        enabled: bool,
+    },
+    Check {
+        id: String,
+        label: String,
+        enabled: bool,
+        checked: bool,
+    },
+    /// Opens `items` beside it
+    Submenu {
+        label: String,
+        items: Vec<TrayItem>,
+    },
+    Separator,
+}
+
+/// What the tray shows. No items: no icon at all (service mode, after the
+/// user's Exit).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct TrayModel {
+    pub tooltip: String,
+    pub items: Vec<TrayItem>,
+    /// The streaming device's battery level, drawn as the icon (#807);
+    /// None: the app icon
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub battery: Option<u8>,
+}
+
+impl TrayModel {
+    /// The menu's selectable items, by id, a submenu's in its place
+    pub fn item_ids(&self) -> impl Iterator<Item = &str> {
+        fn add<'a>(items: &'a [TrayItem], ids: &mut Vec<&'a str>) {
+            for i in items {
+                match i {
+                    TrayItem::Item { id, .. } | TrayItem::Check { id, .. } => ids.push(id),
+                    TrayItem::Submenu { items, .. } => add(items, ids),
+                    TrayItem::Separator => {}
+                }
+            }
+        }
+        let mut ids = Vec::new();
+        add(&self.items, &mut ids);
+        ids.into_iter()
+    }
+
+    /// The menu for a system whose menu has one level (Linux's tray, macOS'
+    /// menu bar item): a submenu's items follow in its place, below its
+    /// label as a heading that cannot be chosen (id ""), between separators
+    pub fn flat_items(&self) -> Vec<TrayItem> {
+        fn separate(flat: &mut Vec<TrayItem>) {
+            if !matches!(flat.last(), None | Some(TrayItem::Separator)) {
+                flat.push(TrayItem::Separator);
+            }
+        }
+        fn add(items: &[TrayItem], flat: &mut Vec<TrayItem>, after_submenu: &mut bool) {
+            for i in items {
+                if std::mem::take(after_submenu) {
+                    separate(flat);
+                }
+                match i {
+                    TrayItem::Submenu { label, items } => {
+                        separate(flat);
+                        flat.push(TrayItem::Item { id: String::new(), label: label.clone(), enabled: false });
+                        add(items, flat, &mut false);
+                        *after_submenu = true;
+                    }
+                    // Never two in a row
+                    TrayItem::Separator => separate(flat),
+                    item => flat.push(item.clone()),
+                }
+            }
+        }
+        let mut flat = Vec::new();
+        add(&self.items, &mut flat, &mut false);
+        flat
+    }
 }
 
 /// Verbose logging (diag.set_verbose): KikuLink's own modules log at `level`
@@ -4357,6 +5070,18 @@ pub struct ButtonPress {
     pub le_audio: bool,
 }
 
+/// Something the user is told outside of the window (Event::Notification),
+/// in the language of the settings
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+
+pub struct Notification {
+    /// Empty: the text says it all
+    pub title: String,
+    pub text: String,
+    /// The web page a click opens; None: KikuLink's window
+    pub url: Option<String>,
+}
+
 /// One part of the state changed, or a subscribed stream produced data
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(tag = "kind", content = "value", rename_all = "snake_case")]
@@ -4388,6 +5113,12 @@ pub enum Event {
     Verbose(Option<VerboseState>),
     /// Crash reports appeared or were dismissed (state, crashes)
     Crashes(Vec<CrashReport>),
+    /// The notice of the service's data set aside was dismissed (state,
+    /// data_set_aside)
+    DataSetAside(Vec<String>),
+    /// Home's question for a device report came or went (state,
+    /// works_report)
+    WorksReport(Option<WorksReport>),
     /// Windows' audio devices changed (state, audio_endpoints)
     AudioEndpoints(u32),
     /// Subscription (diag.subscribe receiver): the receiver test, once a
@@ -4409,6 +5140,10 @@ pub enum Event {
     /// A headphone button arrived (to every connection, not part of the
     /// state), also with the "media keys" setting off
     MediaButton(ButtonPress),
+    /// A notification for the client that is the application's window to
+    /// show (to every connection, not part of the state). Sent on macOS
+    /// only: on the other systems the core shows its own.
+    Notification(Notification),
     /// A keyboard or mouse was added, removed, connected or went away
     /// (state, hid_devices)
     HidDevices(Vec<HidDevice>),
@@ -4438,6 +5173,9 @@ pub enum Event {
     /// The A2DP sink tool turned on or off, or its state changed; about
     /// once a second while on (state, sink)
     Sink(Option<SinkState>),
+    /// The LE Audio unicast sink tool turned on or off, or its state
+    /// changed; about once a second while on (state, le_sink)
+    LeSink(Option<LeSinkState>),
     /// More headphones: one was added or removed, or its state changed
     /// (state, outputs)
     Outputs(Vec<OutputState>),
@@ -4453,6 +5191,15 @@ pub enum Event {
     RateTest(Option<RateTestState>),
     /// The shortcut keys were registered again (state, hotkeys_failed)
     HotkeysFailed(Vec<String>),
+    /// Linux: the shortcut keys that the desktop holds changed (state,
+    /// desktop_keys)
+    DesktopKeys(Option<std::collections::BTreeMap<String, String>>),
+    /// Linux: the desktop shows the core's tray icon, or no longer does
+    /// (state, tray)
+    Tray(bool),
+    /// macOS: the menu of the window's menu bar item changed (state,
+    /// tray_menu)
+    TrayMenu(TrayModel),
     /// The core is shutting down
     Bye,
     /// Service mode: the user chose Exit (app.close, the tray). The UI
@@ -4641,6 +5388,12 @@ pub enum Method {
     /// monitor) to re-scan and retry GATT immediately -> null.
     #[serde(rename = "stream.refresh_buds")]
     StreamRefreshBuds,
+    /// Chooses what the earbuds' LE Audio link favours, one of
+    /// StreamStatus.buds.le_quality.modes. The earbuds drop the link for a
+    /// change; the stream reconnects, and le_quality.mode tells what they
+    /// have then. Errors stream.no_le_quality (not offered).
+    #[serde(rename = "stream.set_le_quality")]
+    StreamSetLeQuality { mode: LeQuality },
     /// Restarts the A2DP stream that streams (AVDTP Suspend and Start, about
     /// 50 ms of silence): headphones that grew their playout buffer start it
     /// from scratch, without the delay they added -> null. Error
@@ -4648,16 +5401,38 @@ pub enum Method {
     /// "stream_resync".
     #[serde(rename = "stream.resync")]
     StreamResync,
+    /// Does what a shortcut key is for, as when the core sees the key
+    /// itself -> null at once. The window sends it on macOS, where the
+    /// shortcut keys are the application's. No feature of its own.
+    #[serde(rename = "hotkey.press")]
+    HotkeyPress { action: HotkeyAction },
+    /// Does what the item `id` of the tray's menu is for (state, tray_menu),
+    /// as when the core shows the menu itself -> null at once. The window
+    /// sends it on macOS, where the menu is in its menu bar item. "open" and
+    /// "exit" are the window's own. No feature of its own.
+    #[serde(rename = "tray.choose")]
+    TrayChoose { id: String },
     /// Delays one channel of the LE Audio stream to a device that plays, by
     /// `shift_us` (positive: the left one, negative: the right one, at most
     /// 100 ms): earbuds that play out of step, corrected by ear. Not saved:
-    /// 0 again when the stream is set up anew. -> number: the shift in
-    /// force. Error stream.not_streaming when no such stream streams.
+    /// kept across a codec change, 0 again once the connection is lost and
+    /// for another device or an A2DP stream. -> number: the shift in force.
+    /// Error stream.not_streaming when no such stream streams.
     #[serde(rename = "stream.set_channel_shift")]
     StreamSetChannelShift { shift_us: i32 },
+    /// Trims the loudness of the left vs. the right channel of the LE Audio
+    /// stream to a device that plays, by `balance_mdb` (millidecibels,
+    /// positive: the right one louder, at most ±12 dB), by turning the
+    /// quieter one down: earbuds that play at different levels, corrected by
+    /// ear. Not saved: 0 again for another device or an A2DP stream.
+    /// -> number: the balance in force. Error stream.not_streaming when no
+    /// such stream streams.
+    #[serde(rename = "stream.set_channel_balance")]
+    StreamSetChannelBalance { balance_mdb: i32 },
     /// The LE Audio stream to a device that plays: both channels play the
     /// mix of the two, so the centre is easy to hear while the shift is
-    /// set. Not saved: off again with the next connection. -> null. Error
+    /// set. Not saved: off again for another device or an A2DP stream.
+    /// -> null. Error
     /// as stream.set_channel_shift.
     #[serde(rename = "stream.set_mono")]
     StreamSetMono { mono: bool },
@@ -4788,6 +5563,8 @@ pub enum Method {
     /// no stream.
     #[serde(rename = "mic_processing.preview")]
     MicProcessingPreview { name: String, processing: Option<MicProcessing> },
+    /// The profile for the next Connect. The error of another device's
+    /// connection ends with it; a running stream goes on.
     #[serde(rename = "profile.set_active")]
     ProfileSetActive { name: String },
     /// The auracast.* methods: error developer.off while developer mode is
@@ -4877,6 +5654,12 @@ pub enum Method {
     /// one of them (auracast.receivers shows what it does next)
     #[serde(rename = "auracast.reconnect_receiver")]
     AuracastReconnectReceiver { address: String },
+    /// -> bool: drop the bond of the receiver at `address` (one of the running
+    /// broadcast's receivers) and pair with it anew, then reach it again, for
+    /// one that lost its pairing (e.g. the assistant dongle changed); false:
+    /// not one of them
+    #[serde(rename = "auracast.repair_receiver")]
+    AuracastRepairReceiver { address: String },
     /// -> bool: the receiver at `address` (one of the running broadcast's
     /// receivers) taken off its BIS, keeping the PA (`muted`), or put back
     /// on them; its own mute button does the same and either undoes the
@@ -4898,6 +5681,12 @@ pub enum Method {
     /// another channel.
     #[serde(rename = "auracast.announce")]
     AuracastAnnounce { channel: String, rate: u32, pcm: String },
+    /// -> bool: confirms by hand that the "dumb" speaker of rear `channel`
+    /// ("SUB", ...) has caught the rear broadcast, so the front (second)
+    /// broadcast of a 5.1 on two adapters may start once every waited-for
+    /// channel is confirmed. false: that channel was not being waited for
+    #[serde(rename = "auracast.confirm_receiver")]
+    AuracastConfirmReceiver { channel: String },
     /// -> bool: the running broadcast takes another quality and latency in
     /// place (`quality`, `rear_quality`, `latency` as for
     /// stream.start_broadcast): its advertising stays, its BIGs are set up
@@ -4925,6 +5714,20 @@ pub enum Method {
     /// `follow_volume`), as kept for the next broadcast
     #[serde(rename = "auracast.follow_volume")]
     AuracastFollowVolume,
+    /// Quick restart: the running broadcast is set up again in place (like
+    /// auracast.set_quality, but with no change), without dropping the
+    /// receivers. On a 5.1-on-two-adapters this sets up only the front BIG
+    /// (the rear keeps playing as the reference); see AuracastRestartBoth to
+    /// set both up again. True when a broadcast was streaming to take it.
+    /// Developer mode.
+    #[serde(rename = "auracast.restart")]
+    AuracastRestart,
+    /// Like AuracastRestart, but on a 5.1-on-two-adapters it also asks the
+    /// rear's process to set its BIG up again, so the front and the rear are
+    /// both re-aligned together (keeping the receivers' links). True when a
+    /// broadcast was streaming to take it. Developer mode.
+    #[serde(rename = "auracast.restart_both")]
+    AuracastRestartBoth,
     /// -> u8: the broadcast's level (0..127), as last set and kept across
     /// restarts: the next broadcast starts at it
     #[serde(rename = "auracast.volume")]
@@ -5031,6 +5834,11 @@ pub enum Method {
         #[ts(optional = nullable)]
         #[serde(default)]
         source_name: Option<String>,
+        /// The master volume slider's level (0..127) at start: the four
+        /// speakers and Windows are set to it, then they stay in sync
+        #[ts(optional = nullable)]
+        #[serde(default)]
+        volume: Option<u8>,
     },
     #[serde(rename = "classic.stop")]
     ClassicStop,
@@ -5101,11 +5909,6 @@ pub enum Method {
         epoch_us: Option<String>,
         left: u32,
         right: u32,
-        /// The background tone under them (Hz; 0: none) and its level (dBFS)
-        #[serde(default)]
-        wake_hz: u32,
-        #[serde(default)]
-        wake_db: i16,
     },
     /// For tools: the headset mode of the profile `name` (absent: the one
     /// streaming, else the active one), saved as the window's mode buttons
@@ -5277,9 +6080,23 @@ pub enum Method {
     /// recording device, no `capture_name`
     #[serde(rename = "audio.input_devices")]
     AudioInputDevices,
+    /// -> AudioDevice or null: the microphone KikuLink adds to the system
+    /// (Linux), which a profile's `mic_device_id` can name. It is no output
+    /// device, so audio.devices does not list it.
+    #[serde(rename = "audio.own_microphone")]
+    AudioOwnMicrophone,
     /// -> AudioApp[]
     #[serde(rename = "audio.apps")]
     AudioApps,
+    /// -> bool or null: usbip-win2, which shows Windows the shared adapter
+    /// and input devices, is installed (null: this system has none)
+    #[serde(rename = "adapter.usbip")]
+    AdapterUsbip,
+    /// Downloads usbip-win2's setup and runs it (UAC prompt); refused while
+    /// a stream runs, as all USB devices are gone for a few seconds -> bool:
+    /// Windows needs a restart to finish
+    #[serde(rename = "adapter.install_usbip")]
+    AdapterInstallUsbip,
     /// Downloads VB-Audio's VB-CABLE pack and installs it (UAC prompt)
     /// -> bool: VB-CABLE is among Windows' outputs now (false: Windows may
     /// need a restart first)
@@ -5351,6 +6168,14 @@ pub enum Method {
     /// shown again, newer ones are -> null
     #[serde(rename = "diag.crashes_seen")]
     DiagCrashesSeen,
+    /// The notice of the service's data set aside (state, data_set_aside)
+    /// was dismissed -> null
+    #[serde(rename = "app.set_aside_seen")]
+    AppSetAsideSeen,
+    /// The question for a device report (state, works_report) was answered
+    /// or dismissed: not asked again for these headphones and codecs -> null
+    #[serde(rename = "report.works_answered")]
+    ReportWorksAnswered,
     /// A marker line in the log ("===== MARK n: note =====", info), to find
     /// a moment again (the stutter starts now) -> number (n)
     #[serde(rename = "diag.mark")]
@@ -5416,6 +6241,22 @@ pub enum Method {
     /// -> SinkState | null (off)
     #[serde(rename = "sink.status")]
     SinkStatus,
+    /// Turns the LE Audio unicast sink tool on (developer mode): the PC as a
+    /// Bluetooth LE Audio speaker for a phone or another LE Audio source.
+    /// `output`: the Windows output ("" the default one).
+    /// -> LeSinkState. Errors developer_only (also without Features > LE
+    /// Audio sink), le_sink.failed (the stack has no LE Audio / ISO buffers).
+    #[serde(rename = "le_sink.start")]
+    LeSinkStart {
+        #[serde(default)]
+        output: String,
+    },
+    /// Turns the LE Audio unicast sink tool off -> null
+    #[serde(rename = "le_sink.stop")]
+    LeSinkStop,
+    /// -> LeSinkState | null (off)
+    #[serde(rename = "le_sink.status")]
+    LeSinkStatus,
     /// -> RateTestPlan: what the bit rate test would step through for the
     /// A2DP stream that plays. Errors developer_only (also without
     /// Choose tools > Bit rate test); rate_test.no_stream (no A2DP stream
@@ -5742,6 +6583,10 @@ pub enum Method {
     /// whatever the notification switches say
     #[serde(rename = "app.notify_test")]
     AppNotifyTest,
+    /// The user answered the window's question about a new version (Later,
+    /// or the update itself): no notification about `version` any more
+    #[serde(rename = "app.update_later")]
+    AppUpdateLater { version: String },
     /// Ends the core (streaming stops)
     #[serde(rename = "app.quit")]
     AppQuit,
@@ -5833,6 +6678,101 @@ pub enum Method {
     /// Restarts a concurrent secondary stream worker on its configured adapter -> SecondaryStream
     #[serde(rename = "secondary.restart")]
     SecondaryRestart { id: String },
+    /// Codec tester (developer mode): the whole codec_test.json store.
+    /// -> CodecTestStore
+    #[serde(rename = "codec_test.store")]
+    CodecTestStore,
+    /// Codec tester: scan `device` (an identity address) on the active
+    /// adapter at `mode`, record the result and return the device's updated
+    /// scans. -> DeviceScans
+    #[serde(rename = "codec_test.scan")]
+    CodecTestScan { device: String, mode: CodecScanMode },
+    /// Codec tester, L2: force `device` to stream one codec/preset as a
+    /// transient stream (no saved profile touched, Windows default device left
+    /// alone), so a following scan records whether it negotiated. -> null
+    #[serde(rename = "codec_test.force")]
+    CodecTestForce { device: String, target: CodecTestTarget },
+    /// Codec tester: like `codec_test.force`, but with a fully hand-built LC3 QoS
+    /// (the manual panel, outside the preset tree) instead of a named preset, so
+    /// a sink and/or microphone direction streams at exactly the given rate,
+    /// frame, octets, RTN, transport latency and presentation delay. -> null
+    #[serde(rename = "codec_test.force_custom")]
+    CodecTestForceCustom { device: String, test: CustomLc3Test },
+    /// Codec tester: the built-in LC3 preset catalogue with full QoS, for the
+    /// manual panel's filters and preset picker. -> Vec<CodecPresetQos>
+    #[serde(rename = "codec_test.preset_catalogue")]
+    CodecPresetCatalogue,
+    /// Codec tester: record a manual verdict for one target of `device` (the
+    /// user's own "works" / "doesn't work" judgement from the tree's right-click
+    /// menu). Sets the cell in the device's most recent scan. -> DeviceScans
+    #[serde(rename = "codec_test.mark")]
+    CodecTestMark {
+        device: String,
+        target: CodecTestTarget,
+        verdict: CodecVerdict,
+        /// The codec/preset that actually streamed when the forced one did not
+        /// take (verdict `Failed` from a wrong-codec outcome); `None` otherwise.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        played: Option<String>,
+        /// A duplex (sink×mic) leaf whose two directions ended differently: the
+        /// microphone's own verdict, set apart from the sink's `verdict`. Used
+        /// when the sink (render) came up but the microphone did not — `verdict`
+        /// records the working sink, `mic_verdict` the failed microphone — so the
+        /// leaf reads "sound works, mic does not" instead of a single rollup.
+        /// `None` keeps the old behaviour: a duplex mark sets both directions to
+        /// `verdict`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        mic_verdict: Option<CodecVerdict>,
+    },
+    /// Codec tester: reset `device`'s recorded verdicts before a fresh run, so
+    /// the next run measures from scratch (a plain run only raises). Every LC3
+    /// cell drops to `Declared` when the preset is advertised, else `Untested`;
+    /// every classic cell drops to `Declared` (classic cells come from the
+    /// declared codec list). `targets` None resets the whole device; `Some`
+    /// resets only those cells (one branch of the tree), leaving the rest.
+    /// -> DeviceScans
+    #[serde(rename = "codec_test.reset")]
+    CodecTestReset {
+        device: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        targets: Option<Vec<CodecTestTarget>>,
+    },
+    /// Codec tester, L3: mark one configuration heard-OK (the user confirmed
+    /// the test signal) for `device`. `codec` set marks a classic codec,
+    /// else the LC3 cell (`preset`/`mic`/`game`). -> DeviceScans
+    #[serde(rename = "codec_test.heard")]
+    CodecTestHeard {
+        device: String,
+        #[ts(optional = nullable)]
+        #[serde(default)]
+        codec: Option<String>,
+        #[serde(default)]
+        preset: String,
+        #[serde(default)]
+        mic: bool,
+        #[serde(default)]
+        game: bool,
+    },
+    /// Codec tester, L3: play (on) or stop (off) a short test signal to the
+    /// streaming headphones so the user can confirm the sound, capped at half
+    /// volume. Reuses the test-tone playback. -> bool (playing). Errors when
+    /// nothing is streaming.
+    #[serde(rename = "codec_test.signal")]
+    CodecTestSignal { on: bool },
+    /// Codec tester, L3: the live microphone level, for a quick signal meter.
+    /// The microphone is up only while a duplex test holds it. -> CodecMicLevel
+    /// | null (null: no microphone path running).
+    #[serde(rename = "codec_test.mic_level")]
+    CodecTestMicLevel,
+    /// Codec tester, L3: route the test microphone to this Windows output
+    /// device (another sound card), applied on the next forced duplex. None (or
+    /// empty) clears it — the microphone then routes the normal way (the
+    /// device's own mic output, or a throwaway WAV). -> null
+    #[serde(rename = "codec_test.mic_output")]
+    CodecTestMicOutput {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        device: Option<String>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -6493,6 +7433,44 @@ pub struct SinkState {
     pub codecs: Vec<String>,
 }
 
+/// The LE Audio unicast sink tool while it is on (le_sink.status,
+/// Event::LeSink)
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, Default)]
+pub struct LeSinkState {
+    /// Other devices can find the PC (while the tool is on)
+    pub visible: bool,
+    /// A source is connected
+    pub connected: bool,
+    /// A source is sending (an ASE is Streaming)
+    pub streaming: bool,
+    /// The configured codec ("LC3 48 kHz, 10 ms, 2 stream(s)"), None before
+    /// a source configures the sink
+    #[ts(optional = nullable)]
+    #[serde(default)]
+    pub codec: Option<String>,
+    pub sample_rate: u32,
+    pub frame_us: u32,
+    /// Configured ASEs (streams) of the stream
+    pub streams: u8,
+    /// ISO SDUs received, their bytes, and those dropped (decoder behind)
+    #[ts(type = "number")]
+    pub packets: u64,
+    #[ts(type = "number")]
+    pub bytes: u64,
+    #[ts(type = "number")]
+    pub dropped: u64,
+    /// Stereo frames decoded, concealed (lost SDUs), decoder errors
+    #[ts(type = "number")]
+    pub frames: u64,
+    #[ts(type = "number")]
+    pub concealed: u64,
+    #[ts(type = "number")]
+    pub errors: u64,
+    /// The Windows output: its id ("" the default one)
+    #[serde(default)]
+    pub output: String,
+}
+
 // ---------------------------------------------------------------------------
 // More headphones
 // ---------------------------------------------------------------------------
@@ -6568,7 +7546,7 @@ pub enum ReceiverConnection {
     Failed,
 }
 
-/// A measuring receiver (tools/linux_sink): from discovery or its hello
+/// A measuring receiver (tools/kikulink-sink): from discovery or its hello
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, Default)]
 
 pub struct ReceiverInfo {
@@ -7452,6 +8430,14 @@ fn default_ui_idle_exit_minutes() -> u32 {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn a_fresh_dev_debug_caps_the_auracast_volume() {
+        use super::DevDebug;
+        assert_eq!(DevDebug::default().auracast_volume_limit, Some(20));
+        let d: DevDebug = serde_json::from_str("{}").unwrap();
+        assert_eq!(d.auracast_volume_limit, Some(20));
+    }
+
+    #[test]
     fn assign_and_its_older_name_ask_the_same() {
         use super::{BindingMethod, Method};
         let m = |j: serde_json::Value| serde_json::from_value::<Method>(j).unwrap();
@@ -7568,6 +8554,18 @@ mod tests {
         let stop: ClientMessage =
             serde_json::from_value(serde_json::json!({"type": "request", "id": 1, "method": "stream.stop"})).unwrap();
         assert_eq!(stop, ClientMessage::Request { id: 1, call: Method::StreamStop });
+        let press: Method =
+            serde_json::from_value(serde_json::json!({"method": "hotkey.press", "params": {"action": "mic_mute"}}))
+                .unwrap();
+        assert_eq!(press, Method::HotkeyPress { action: HotkeyAction::MicMute });
+        // One name for an action in Settings.hotkeys and on the wire
+        for a in HotkeyAction::ALL {
+            assert_eq!(HotkeyAction::from_name(a.as_str()), Some(a));
+            assert_eq!(serde_json::to_value(a).unwrap(), a.as_str());
+        }
+        assert_eq!(HotkeyAction::from_name("from_a_newer_version"), None);
+        // Each under one heading of Settings
+        assert!(HotkeyAction::ALL.iter().all(|a| !(a.is_adapter() && a.is_noise())));
         let e = ServerMessage::Event { rev: 3, event: Box::new(Event::Scanning(true)) };
         assert_eq!(
             serde_json::to_value(&e).unwrap(),
@@ -7604,6 +8602,40 @@ mod tests {
         let custom = m(serde_json::json!({"method": "stream.start_custom", "params": {
             "device": "AA:BB:CC:DD:EE:FF", "codec": "sbc", "quality": "hq", "source": "tone"}}));
         assert!(matches!(custom, Method::StreamStartCustom { sample_rate: None, source_id: None, .. }));
+    }
+
+    /// A menu of one level: a submenu's items below its label, set apart
+    #[test]
+    fn a_flat_tray_menu_has_headings_for_its_submenus() {
+        let item = |id: &str| TrayItem::Item { id: id.into(), label: id.to_uppercase(), enabled: true };
+        let submenu = |label: &str, ids: &[&str]| TrayItem::Submenu {
+            label: label.into(),
+            items: ids.iter().map(|id| item(id)).collect(),
+        };
+        let items = vec![
+            item("open"),
+            TrayItem::Separator,
+            item("d0"),
+            submenu("More", &["d1"]),
+            TrayItem::Separator,
+            submenu("Volume", &["v1", "v0"]),
+            submenu("Mic", &["m0"]),
+            item("exit"),
+        ];
+        let model = TrayModel { items, ..TrayModel::default() };
+        let shown: Vec<String> = model
+            .flat_items()
+            .iter()
+            .map(|i| match i {
+                TrayItem::Separator => "-".into(),
+                TrayItem::Item { id, label, enabled: false } if id.is_empty() => format!("# {label}"),
+                TrayItem::Item { id, .. } | TrayItem::Check { id, .. } => id.clone(),
+                TrayItem::Submenu { .. } => panic!("a submenu is left"),
+            })
+            .collect();
+        let flat =
+            ["open", "-", "d0", "-", "# More", "d1", "-", "# Volume", "v1", "v0", "-", "# Mic", "m0", "-", "exit"];
+        assert_eq!(shown, flat);
     }
 
     /// The tools' methods ("tool_controls"): enums, bools and numbers only;
@@ -7822,7 +8854,14 @@ mod tests {
                 presentation_delay_us: 40000,
                 codec_delay_us: 12500,
                 channel_shift_us: -300,
+                channel_balance_mdb: 1500,
                 mono: true,
+                mic_preset: "16_2_1".into(),
+                mic_frame_us: 10000,
+                mic_octets: 40,
+                rate_hz: 48000,
+                transport_ms: 20,
+                mic_rate_hz: 16000,
             }),
             ..info
         };
@@ -7866,6 +8905,8 @@ mod tests {
             v1_running: false,
             verbose: None,
             crashes: Vec::new(),
+            data_set_aside: Vec::new(),
+            works_report: None,
             audio_endpoints: 0,
             vendors: Vec::new(),
             hid_devices: Vec::new(),
@@ -7875,6 +8916,7 @@ mod tests {
             hid_rolled_back: None,
             hid_health: None,
             sink: None,
+            le_sink: None,
             outputs: Vec::new(),
             outputs_channel: String::new(),
             pc_link: None,
@@ -7886,6 +8928,9 @@ mod tests {
             hci_pipe: None,
             active_app_rule: None,
             hotkeys_failed: Vec::new(),
+            desktop_keys: None,
+            tray_menu: None,
+            tray: false,
             codec_catalogue: vec![CodecCard { id: "sbc".into(), ..Default::default() }],
         })
         .unwrap();

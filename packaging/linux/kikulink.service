@@ -1,0 +1,31 @@
+# Runs KikuLink's core in the background from sign-in, and starts it again
+# after a crash. For the user's own service manager, never as root. The
+# package installs this unit as /usr/lib/systemd/user/kikulink.service and
+# does not turn it on:
+#
+#   systemctl --user enable --now kikulink.service
+#
+# It takes the place of the entry in ~/.config/autostart. With both, the
+# second core finds the first one and ends.
+[Unit]
+Description=KikuLink Bluetooth audio
+Documentation=https://github.com/ThemeHackers/kiku-link/blob/main/docs/setup.md#linux
+After=pipewire.service wireplumber.service
+
+[Service]
+ExecStart=/usr/bin/kikulink-core --background
+# Ends the stream and gives the adapter back. The core also answers when it
+# started itself again (restored settings) and is not the main process now.
+ExecStop=-/usr/bin/kikulink-core --quit
+# Such a restart is not the end of the service
+ExitType=cgroup
+KillMode=mixed
+TimeoutStopSec=20
+Restart=on-failure
+RestartSec=5
+# Do not add NoNewPrivileges=, or an option that implies it (most sandbox
+# options do for a user's service): kikulink-hci-open would run without
+# the privilege it needs to open the adapter.
+
+[Install]
+WantedBy=default.target

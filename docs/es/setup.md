@@ -270,7 +270,7 @@ Los archivos de linux-firmware, o los que indica el registro, van en la carpeta 
 
 ### Elegir entre varios adaptadores {#choosing-between-several-adapters}
 
-KikuLink usa el primer adaptador con WinUSB que encuentra. Para usar otro, pulse **Usar este adaptador** en su tarjeta, en la pantalla **Adaptador**.
+Si eligió uno de varios adaptadores en el **Asistente de configuración**, KikuLink usa ese. De lo contrario, KikuLink usa el primer adaptador con WinUSB que encuentra. Para usar otro, pulse **Usar este adaptador** en su tarjeta, en la pantalla **Adaptador**.
 
 ### Detalles de Broadcom {#broadcom-details}
 
@@ -288,7 +288,7 @@ KikuLink usa el primer adaptador con WinUSB que encuentra. Para usar otro, pulse
 
 ## Linux (experimental) {#linux}
 
-Todavía no hay una versión para Linux. Puede compilar `kikulink-core`, el programa de línea de comandos de KikuLink, [desde el código fuente](building#linux). KikuLink aún no se ha probado en Linux con adaptadores USB reales.
+Todavía no hay una versión para Linux, pero puede compilar KikuLink [desde el código fuente](building#linux). KikuLink aún no se ha probado en Linux con adaptadores USB reales, ni su ventana en un escritorio Linux real. Esta guía usa `kikulink-core`, el programa de línea de comandos de KikuLink.
 
 En Linux no hace falta instalar ningún controlador. KikuLink puede usar un adaptador de dos formas y elige una automáticamente:
 
@@ -302,12 +302,75 @@ En Linux no hace falta instalar ningún controlador. KikuLink puede usar un adap
 Empiece por el controlador del sistema, que funciona con la mayoría de los adaptadores. Si prepara las dos formas, KikuLink elige según el chip del adaptador:
 
 - **El chip no necesita firmware:** KikuLink usa el adaptador directamente.
-- **El chip necesita firmware:** KikuLink usa el controlador del sistema, que ya ha cargado el firmware. Para usar el micrófono de los auriculares con un adaptador de este tipo, añada `--adapter-way direct`.
+- **El chip necesita firmware:** KikuLink usa el controlador del sistema, que ya ha cargado el firmware. Para usar el micrófono de los auriculares con un adaptador de este tipo, cambie **Adaptador > Acceso al adaptador** a **Directo** o añada `--adapter-way direct`.
 
 Ninguna de las dos formas se ha probado todavía con LE Audio en adaptadores reales.
 
 {: .warning }
 Mientras KikuLink usa un adaptador, el Bluetooth del sistema no puede usar ese adaptador. Los teclados, ratones y demás dispositivos conectados a través de ese adaptador se desconectan.
+
+### Instalar los paquetes Debian {#linux-package}
+
+En Debian y Ubuntu, dos paquetes instalan KikuLink y preparan las dos formas a la vez, así que puede omitir los pasos manuales que siguen.
+
+- **`kikulink`:** La ventana de KikuLink.
+- **`kikulink-core`:** El programa que reproduce el audio, además de la preparación del adaptador. La ventana necesita este paquete.
+
+Todavía no hay paquetes para descargar, pero puede crearlos usted:
+
+1. Instale los [requisitos de compilación](building#linux) y cargo-about:
+
+   ```bash
+   cargo install cargo-about --locked
+   ```
+
+2. Compile KikuLink y, después, cree los paquetes:
+
+   ```bash
+   cargo build --release --locked -p kikulink-core-exe -p kikulink-hci-open
+   cargo build --release --locked -p kikulink-ui
+   sh packaging/linux/build-deb.sh
+   ```
+
+3. Instale los paquetes:
+
+   ```bash
+   sudo apt install ./target/dist/kikulink_*.deb ./target/dist/kikulink-core_*.deb
+   ```
+
+4. Si el adaptador ya estaba conectado, desconéctelo y vuelva a conectarlo.
+
+Ahora puede abrir KikuLink desde el menú de aplicaciones. Para usar la línea de comandos, ejecute `kikulink-core` desde cualquier carpeta.
+
+- **Sin escritorio:** Instale solo el paquete `kikulink-core`. Así, KikuLink se ejecuta en segundo plano o desde la línea de comandos.
+- **Actualizaciones:** Cree e instale los paquetes nuevos. No hace falta ejecutar ningún script al terminar.
+- **Desinstalación:** Ejecute `sudo apt remove kikulink kikulink-core`. Su configuración y sus emparejamientos se conservan.
+- **Instalación manual anterior:** Elimine los archivos antiguos con `sudo rm -rf /usr/local/libexec/kikulink /etc/udev/rules.d/60-kikulink.rules`.
+
+### Iniciar KikuLink al iniciar sesión {#linux-autostart}
+
+Si instaló los paquetes, KikuLink puede ejecutarse en segundo plano desde que inicia sesión. Elija uno de estos métodos:
+
+- **Desde la ventana de KikuLink:** Active **Configuración > General > Abrir al iniciar sesión**. Si también está activado **Iniciar en la bandeja**, solo aparece el icono de la bandeja. En un escritorio sin bandeja del sistema, se abre la ventana en su lugar.
+
+- **Con systemd:** KikuLink también se reinicia automáticamente si se bloquea.
+
+  ```bash
+  systemctl --user enable --now kikulink.service
+  ```
+
+  Para desactivarlo, ejecute `systemctl --user disable --now kikulink.service`.
+
+- **Con el inicio automático de su escritorio:** Use este método si no instaló la ventana y su sistema no tiene systemd.
+
+  ```bash
+  mkdir -p ~/.config/autostart
+  cp /usr/share/doc/kikulink-core/examples/KikuLink.desktop ~/.config/autostart/
+  ```
+
+  Para desactivarlo, elimine `KikuLink.desktop` de esa carpeta.
+
+Mientras KikuLink se ejecuta en segundo plano, otros programas pueden controlarlo a través de su [socket](integration#socket). Para cerrar KikuLink, ejecute `kikulink-core --quit`.
 
 ### Usar el controlador del sistema {#linux-system-driver}
 
@@ -331,9 +394,12 @@ Mientras KikuLink usa un adaptador, el Bluetooth del sistema no puede usar ese a
 
    Si también instaló la regla de udev y el chip de su adaptador no necesita firmware, añada `--adapter-way system`.
 
+   Si los auriculares ya están emparejados en la configuración de Bluetooth del sistema, puede omitir `-d`: KikuLink se conecta al primer dispositivo de audio emparejado. `target/release/kikulink-core -l` muestra los dispositivos emparejados con sus direcciones. Aun así, debe emparejar los auriculares con KikuLink, así que póngalos en modo de emparejamiento la primera vez.
+
 - **Permisos:** El programa auxiliar abre el adaptador para KikuLink, así que puede ejecutar KikuLink sin `sudo`. Todos los usuarios de este equipo pueden usar el programa auxiliar.
 - **Actualizaciones:** Vuelva a ejecutar el script de instalación después de actualizar KikuLink.
 - **Adaptador en uso:** Si KikuLink indica que el adaptador está en uso, desactive el Bluetooth en la configuración del sistema e inténtelo de nuevo.
+- **Bluetooth desactivado:** Si KikuLink indica que el Bluetooth está desactivado, desactive el modo avión o active el Bluetooth en la configuración del sistema e inténtelo de nuevo.
 - **Devolver el adaptador al sistema:** Cierre KikuLink. Si el Bluetooth sigue desactivado, actívelo en la configuración del sistema.
 
 ### Usar el adaptador directamente {#linux-direct}
@@ -348,12 +414,12 @@ Mientras KikuLink usa un adaptador, el Bluetooth del sistema no puede usar ese a
 2. Desconecte el adaptador y vuelva a conectarlo.
 
 - **Devolver el adaptador al sistema:** Cierre KikuLink. Si el Bluetooth del sistema sigue sin poder usar el adaptador, desconecte el adaptador y vuelva a conectarlo.
-- **Firmware:** KikuLink busca primero en su propia carpeta de firmware y después en `/lib/firmware`. KikuLink no puede leer archivos comprimidos (`.zst`, `.xz`). Descomprima esos archivos en la carpeta de firmware de KikuLink.
+- **Firmware:** KikuLink busca primero en su propia carpeta de firmware y después en `/lib/firmware`. Los archivos comprimidos (`.zst`, `.xz`) de `/lib/firmware` también funcionan.
 - **Adaptadores Realtek:** El cargador de firmware para adaptadores como el TP-Link UB500 es nuevo y aún no se ha probado en hardware real. Consulte [Chips Realtek en Linux](chip-support#realtek-chips-on-linux).
 
 ### Elegir el adaptador {#linux-choose-adapter}
 
-Si su equipo tiene varios adaptadores, elija uno con `-u`. Para elegir cómo usa KikuLink el adaptador, añada `--adapter-way`. Ambas opciones funcionan con `--cli` y cuando KikuLink [se ejecuta en segundo plano](integration#socket).
+Si su equipo tiene varios adaptadores, elija uno con `-u`. Para elegir cómo usa KikuLink el adaptador, añada `--adapter-way` o, en la ventana, cambie **Adaptador > Acceso al adaptador**. Ambas opciones de línea de comandos funcionan con `--cli` y cuando KikuLink [se ejecuta en segundo plano](integration#socket).
 
 | Opción | Efecto |
 |:--|:--|
@@ -374,12 +440,54 @@ Para capturar el sonido, KikuLink necesita [PipeWire](https://pipewire.org) con 
 | Ninguna | El sonido del dispositivo de salida predeterminado | Siguen sonando |
 | `-m virtual` | Todo lo que las aplicaciones reproducen en el dispositivo de salida **KikuLink** | En silencio |
 | `-m virtual --audio-device <name>` | El sonido del dispositivo de salida cuyo nodo de PipeWire tiene ese nombre | En silencio, salvo que elija el dispositivo de los propios altavoces |
+| `-m app --app <name>` | El sonido de una sola aplicación, por ejemplo `firefox` | Siguen sonando |
 
 - **Para oír el sonido solo en los auriculares**, use `-m virtual`. KikuLink añade un dispositivo de salida llamado **KikuLink** y lo establece como predeterminado mientras transmite. Cuando termina la transmisión, KikuLink restaura el dispositivo de salida predeterminado anterior.
 - **Sin ninguna opción**, los altavoces también siguen sonando. Si silencia los altavoces, los auriculares siguen sonando.
 - Si cambia el dispositivo de salida predeterminado durante la transmisión, KikuLink pasa al nuevo dispositivo.
-- En Linux, KikuLink todavía no puede capturar una sola aplicación.
+- **Volumen:** Cuando KikuLink [se ejecuta en segundo plano](integration#socket), el control de volumen de los altavoces también ajusta el volumen de los auriculares, y los botones de volumen de los auriculares mueven ese control. Cuando termina la transmisión, los altavoces recuperan su volumen anterior. Con `--cli`, los dos volúmenes son independientes.
+- **Volumen con `-m virtual`:** El control de volumen del dispositivo de salida **KikuLink** cambia el nivel del audio que se envía a los auriculares. El volumen de los propios auriculares no cambia.
+- **Una sola aplicación:** `<name>` es el nombre del archivo del programa, por ejemplo `firefox`. Si la aplicación aún no se está ejecutando, KikuLink espera a que se inicie.
 - **Si el sonido se corta cuando el equipo está muy ocupado**, busque `normal priority` en el registro de KikuLink. Si encuentra ese texto, instale el paquete `rtkit` y reinicie KikuLink.
+
+### Usar el micrófono de los auriculares {#linux-microphone}
+
+Para usar el micrófono de los auriculares, KikuLink necesita [acceso directo al adaptador](#linux-direct).
+
+Mientras los auriculares están conectados, el sistema tiene un dispositivo de entrada llamado **KikuLink Microphone**. Elija este dispositivo como micrófono en su aplicación o en la configuración de sonido del sistema. El micrófono de los auriculares se activa cuando una aplicación empieza a grabar y se desactiva al terminar. No necesita un cable virtual.
+
+En la ventana de KikuLink, esta ya es la opción predeterminada para los auriculares nuevos. En la línea de comandos, añada `--headset-mic auto`:
+
+```bash
+target/release/kikulink-core --cli -d XX:XX:XX:XX:XX:XX --headset-mic auto
+```
+
+| Opción | Adónde va el sonido del micrófono |
+|:-------|:------|
+| Ninguna | Al dispositivo de entrada **KikuLink Microphone** |
+| `--mic-output <name>` | Al dispositivo de salida con ese nombre |
+| `--mic-output <file>.wav` | A un archivo WAV |
+
+- Para mantener el micrófono activado mientras los auriculares estén conectados, use `--headset-mic` sin `auto`.
+- El uso del micrófono con KikuLink en Linux todavía no se ha probado con auriculares reales.
+
+### Desbloquear el depósito de claves {#linux-keyring}
+
+KikuLink usa una clave para cifrar los emparejamientos guardados. Esa clave se guarda en el depósito de claves de su escritorio, como GNOME Keyring o KWallet.
+
+- **Si el escritorio le pide que desbloquee el depósito de claves**, escriba la contraseña del depósito. A menudo es la misma con la que inicia sesión.
+- **Si no lo desbloquea en un minuto**, KikuLink no puede leer los emparejamientos guardados ni guardar otros nuevos. Para que se lo vuelva a pedir, reinicie KikuLink.
+- **Si su sistema no tiene depósito de claves**, KikuLink guarda los emparejamientos sin cifrar en `~/.config/kikulink/pairing`. Solo su cuenta de usuario puede leer esos archivos.
+
+### Botones multimedia, notificaciones y suspensión {#linux-desktop}
+
+- **Botones multimedia:** Los botones de reproducción, pausa, detención y cambio de pista de los auriculares controlan el reproductor que está sonando o el último que usó. El reproductor debe ser compatible con los controles multimedia de su escritorio.
+- **Información de la pista:** Los auriculares LE Audio también pueden consultar el título, la duración y la posición de la pista actual.
+- **Notificaciones:** Mientras KikuLink [se ejecuta en segundo plano](integration#socket), el escritorio muestra una notificación cuando los auriculares se conectan o tienen poca batería.
+- **Suspensión:** KikuLink vuelve a conectarse a los auriculares cuando el equipo sale de la suspensión. Para ello se necesita systemd o elogind.
+- **Bandeja del sistema:** Si su escritorio tiene una bandeja del sistema, KikuLink muestra un icono en ella. Desde el menú del icono puede conectar o desconectar un dispositivo y salir de KikuLink. En GNOME, los iconos de la bandeja necesitan una extensión.
+
+Estas funciones aún no se han probado con auriculares reales ni en un escritorio real.
 
 ## macOS (experimental) {#macos}
 
@@ -412,9 +520,25 @@ Es posible que macOS le pida los siguientes permisos:
 | Micrófono | Enviar el sonido de un micrófono u otra entrada de audio |
 | Red local | Compartir el sonido con otros equipos de la red |
 | Llavero | Proteger los emparejamientos guardados |
+| Notificaciones | Avisarle cuando se conecta un dispositivo o le queda poca batería |
 
 - **Si no oye nada en los auriculares**, compruebe en **Ajustes del Sistema > Privacidad y seguridad** que KikuLink tiene permiso para grabar el audio del sistema.
 - **Después de una actualización**, macOS vuelve a pedir acceso al llavero. Haga clic en **Permitir siempre**. Es posible que macOS también vuelva a pedir permiso para el audio del sistema y el micrófono.
+
+### Usar el micrófono de los auriculares {#macos-microphone}
+
+KikuLink no puede añadir su propio micrófono a macOS. Para usar el micrófono de los auriculares en sus aplicaciones, necesita un dispositivo de audio virtual que tenga tanto salida como entrada, como VB-CABLE.
+
+1. Instale el dispositivo de audio virtual.
+2. En KikuLink, abra **Dispositivos de audio** y seleccione sus auriculares.
+3. En **Origen de entrada**, elija **Auto** y, después, el dispositivo de audio virtual en la lista.
+4. En su aplicación, elija ese mismo dispositivo de audio virtual como micrófono.
+
+- El micrófono de los auriculares se activa cuando una aplicación empieza a grabar y se desactiva al terminar.
+- Mientras los auriculares están conectados, el dispositivo de audio virtual es la entrada predeterminada del Mac. Cuando se desconectan, KikuLink restaura la entrada predeterminada anterior.
+- No elija ese mismo dispositivo de audio virtual como salida de sonido del Mac ni como **Origen de salida** en KikuLink. De lo contrario, las aplicaciones podrían grabar también el sonido que se está reproduciendo.
+- Para escuchar el sonido del Mac en los auriculares no necesita un dispositivo de audio virtual.
+- El uso del micrófono de los auriculares aún no se ha probado en un Mac.
 
 ### Si el adaptador está en uso {#macos-adapter}
 
@@ -425,7 +549,7 @@ Al desactivar el Bluetooth, se desconectan del Mac todos los dispositivos Blueto
 
 ### Diferencias con Windows {#macos-differences}
 
-- **Barra de menús:** KikuLink tiene un icono en la barra de menús en lugar del icono de la bandeja. El menú muestra el estado de la conexión, **Abrir KikuLink** y **Salir de KikuLink**.
+- **Barra de menús:** KikuLink tiene un icono en la barra de menús en lugar del icono de la bandeja. El menú muestra el estado de la conexión y el nivel de batería. Desde el menú también puede conectar o desconectar un dispositivo, cambiar el control de ruido, abrir KikuLink o salir de la aplicación.
 - **Al cerrar la ventana:** El audio continúa y KikuLink permanece en el Dock. Para detener KikuLink, elija **Salir de KikuLink** o pulse Cmd+Q.
-- **Actualizaciones:** En macOS, KikuLink no puede actualizarse solo. Sustituya la aplicación por la nueva versión.
-- **Aún no disponible:** El envío del sonido de una sola aplicación, el inicio automático al iniciar sesión, los atajos de teclado y los botones de reproducción/pausa y de cambio de pista de los auriculares.
+- **Actualizaciones:** KikuLink avisa cuando hay una versión nueva, pero no puede instalarla. Descargue la nueva versión desde la página de versiones o, si no la hay para macOS, [compílela](building#macos). Después, sustituya la aplicación anterior.
+- **Botones de los auriculares:** Para controlar la reproducción con los botones de reproducción/pausa y de cambio de pista de los auriculares, active **Desarrollador > Funciones > Controlar la reproducción con los botones del dispositivo de audio** en el modo de desarrollador. Esta función aún no se ha probado en un Mac.

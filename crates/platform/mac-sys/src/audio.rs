@@ -13,9 +13,10 @@ use std::ptr::{self, NonNull};
 use objc2_core_audio::{
     AudioObjectGetPropertyData, AudioObjectHasProperty, AudioObjectID, AudioObjectIsPropertySettable,
     AudioObjectPropertyAddress, AudioObjectPropertyScope, AudioObjectPropertySelector, AudioObjectSetPropertyData,
-    kAudioDevicePropertyDeviceCanBeDefaultDevice, kAudioDevicePropertyMute, kAudioDevicePropertyTransportType,
-    kAudioDevicePropertyVolumeScalar, kAudioDeviceTransportTypeAggregate, kAudioDeviceTransportTypeDisplayPort,
-    kAudioDeviceTransportTypeHDMI, kAudioDeviceTransportTypeVirtual, kAudioHardwarePropertyDefaultInputDevice,
+    kAudioDevicePropertyDeviceCanBeDefaultDevice, kAudioDevicePropertyDeviceIsRunningSomewhere,
+    kAudioDevicePropertyMute, kAudioDevicePropertyTransportType, kAudioDevicePropertyVolumeScalar,
+    kAudioDeviceTransportTypeAggregate, kAudioDeviceTransportTypeDisplayPort, kAudioDeviceTransportTypeHDMI,
+    kAudioDeviceTransportTypeVirtual, kAudioHardwarePropertyDefaultInputDevice,
     kAudioHardwarePropertyDefaultOutputDevice, kAudioHardwarePropertyTranslateUIDToDevice,
     kAudioObjectPropertyElementMain, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyScopeInput,
     kAudioObjectPropertyScopeOutput, kAudioObjectSystemObject, kAudioObjectUnknown,
@@ -70,7 +71,7 @@ impl From<u32> for Transport {
 /// An audio device. Its number is good until the device goes away; every
 /// call then fails.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Device(AudioObjectID);
+pub struct Device(pub(crate) AudioObjectID);
 
 impl Device {
     /// The device with this UID; None if there is none now
@@ -103,6 +104,11 @@ impl Device {
 
     pub fn transport(self) -> Result<Transport, Error> {
         read::<u32>(self.0, &global(kAudioDevicePropertyTransportType)).map(Transport::from)
+    }
+
+    /// Whether any process plays to it or records from it now
+    pub fn in_use(self) -> Result<bool, Error> {
+        read::<u32>(self.0, &global(kAudioDevicePropertyDeviceIsRunningSomewhere)).map(|runs| runs != 0)
     }
 
     /// Whether macOS lets it be the default device of `side`. False for a
@@ -182,7 +188,7 @@ pub(crate) fn global(selector: AudioObjectPropertySelector) -> AudioObjectProper
     address(selector, kAudioObjectPropertyScopeGlobal)
 }
 
-fn on(side: Side, selector: AudioObjectPropertySelector) -> AudioObjectPropertyAddress {
+pub(crate) fn on(side: Side, selector: AudioObjectPropertySelector) -> AudioObjectPropertyAddress {
     let scope = match side {
         Side::Output => kAudioObjectPropertyScopeOutput,
         Side::Input => kAudioObjectPropertyScopeInput,
@@ -195,11 +201,11 @@ pub(crate) fn check(call: &'static str, status: i32) -> Result<(), Error> {
 }
 
 /// A property's value that is a plain number: any bytes are a valid one
-trait Number: Copy + Default {}
+pub(crate) trait Number: Copy + Default {}
 impl Number for u32 {}
 impl Number for f32 {}
 
-fn read<T: Number>(object: AudioObjectID, address: &AudioObjectPropertyAddress) -> Result<T, Error> {
+pub(crate) fn read<T: Number>(object: AudioObjectID, address: &AudioObjectPropertyAddress) -> Result<T, Error> {
     let mut value = T::default();
     let mut size = size_of::<T>() as u32;
     // SAFETY: Core Audio writes at most `size` bytes, the size of `value`,
@@ -283,7 +289,7 @@ mod tests {
     fn the_default_output_tells_about_itself() {
         let Some(device) = default_output() else { return };
         assert!(device.can_be_default(Side::Output));
-        assert!(device.transport().is_ok());
+        assert!(device.transport().is_ok() && device.in_use().is_ok());
         if let Some(volume) = device.output_volume() {
             assert!((0.0..=1.0).contains(&volume.volume().unwrap()));
             assert!(!volume.has_mute() || volume.muted().is_ok());
@@ -294,7 +300,7 @@ mod tests {
     #[test]
     fn a_device_that_is_gone_is_refused() {
         let gone = Device(kAudioObjectUnknown);
-        assert!(gone.transport().is_err());
+        assert!(gone.transport().is_err() && gone.in_use().is_err());
         assert!(!gone.can_be_default(Side::Output));
         assert!(gone.output_volume().is_none());
     }

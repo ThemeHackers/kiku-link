@@ -20,7 +20,10 @@ use bt_api::{Adapter, Host};
 use le_audio::broadcast::{self, BroadcastConfig, BroadcastLayout};
 use serde::{Deserialize, Serialize};
 
-pub use auracast::rear::{REAR_WAIT, RearState, expect_rear, one_stream, own_part, own_part_of_change, rear_state};
+pub use auracast::rear::{
+    REAR_WAIT, RearState, arm_gate, ask_rear_restart, confirm_gate, current_start, drop_gate_of, expect_rear,
+    gate_pending, one_stream, own_part, own_part_of_change, rear_restart_gen, rear_state, sync_gate,
+};
 pub(crate) use auracast::rear::{WireConfig, rear_ended, set_rear, wanted_rear};
 
 use crate::le_stream::{LeAudioPath, LeAudioTo, le_silence_set};
@@ -51,7 +54,10 @@ impl WireSource {
             }
             SourceRequest::InputDevice { id, name } => WireSource::InputDevice { id: id.clone(), name: name.clone() },
             SourceRequest::TestTone => WireSource::TestTone,
-            SourceRequest::Application { .. } | SourceRequest::Received | SourceRequest::PcLink => return None,
+            SourceRequest::Application { .. }
+            | SourceRequest::Received
+            | SourceRequest::PcLink
+            | SourceRequest::Cable { .. } => return None,
         })
     }
 
@@ -103,9 +109,16 @@ impl WireSound {
     pub(crate) fn now() -> WireSound {
         WireSound {
             mix: matrix_mix::to_ipc(&matrix_mix::handle(Target::Auracast).get()),
-            gain: crate::broadcast_volume::gain().get(),
+            // Held under the volume limit here too: the rear can start before
+            // the front's first step has set the gain (full until then)
+            gain: held(crate::broadcast_volume::gain().get(), crate::broadcast_volume::limit_level()),
         }
     }
+}
+
+/// `gain` within what the volume limit (a level) allows
+fn held(gain: f32, limit: u8) -> f32 {
+    gain.min(crate::broadcast_volume::gain_of(limit))
 }
 
 /// The rear broadcasting in this process (the second adapter's)
@@ -157,6 +170,24 @@ impl RearRun {
         }
         let config = wanted.config()?;
         tracing::info!("Auracast: the rear {} -> {}", self.rear.config.preset(), config.preset.name);
+        self.rear.config = wanted.clone();
+        self.reset_up(host, config)
+    }
+
+    /// Set the rear's BIG up again in place with its current configuration
+    /// (the "restart both"): re-aligns it with the front, keeping its
+    /// receivers' links. Err: the rear ended (why).
+    pub(crate) fn restart(&mut self, host: &dyn Host) -> Result<(), String> {
+        if self.ended {
+            return Ok(());
+        }
+        let config = self.rear.config.config()?;
+        tracing::info!("Auracast: the rear restarts ({})", config.preset.name);
+        self.reset_up(host, config)
+    }
+
+    /// The BIG set up again for `config`, the capture started again
+    fn reset_up(&mut self, host: &dyn Host, config: BroadcastConfig) -> Result<(), String> {
         self.audio.stop_now();
         match host.le_reconfigure_broadcast(config, &le_silence_set) {
             Ok(s) => {
@@ -218,6 +249,15 @@ impl RearRun {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_rear_never_gets_a_gain_above_the_volume_limit() {
+        use crate::broadcast_volume::{MAX_LEVEL, gain_of};
+        // Full, as before the first broadcast
+        assert_eq!(held(1.0, 25), gain_of(25));
+        assert_eq!(held(gain_of(10), 25), gain_of(10));
+        assert_eq!(held(1.0, MAX_LEVEL), 1.0);
+    }
 
     #[test]
     fn a_source_of_the_core_alone_stays_there() {

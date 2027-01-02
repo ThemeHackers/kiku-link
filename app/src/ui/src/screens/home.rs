@@ -43,7 +43,8 @@ use crate::theme::{self, ActivePalette as _};
 use crate::ui::stream::{
     CodecBadge, LinkSparkline, OnError, QualityIndicator, VolumeControl, adapter_hung, battery_level, bud_batteries,
     bud_details_row, codec_badge, connect_button, dot, error_panel, firmware_download, firmware_folder_button,
-    low_latency_row, mic_row, noise_row, ring_sized, state_colors, tip, v1_running,
+    low_latency_row, mic_row, noise_row, open_bug_report, open_device_report, quality_now, ring_sized, state_colors,
+    tip, v1_running, works_answered,
 };
 use crate::ui::{self, BannerKind, ButtonKind, IconName, icon};
 
@@ -104,7 +105,7 @@ fn firmware_missing(snap: &Snapshot, cx: &App) -> Option<AnyElement> {
                         .child(what)
                 }))
                 // Missing files and the ROM code at once: say it is not usable (issue #81)
-                .when(snap.adapter.rom_firmware, |d| d.child(div().child(t("firmware.rom_short"))));
+                .when(snap.adapter.rom_firmware, |d| d.child(div().min_w_0().child(t("firmware.rom_short"))));
             // The Adapter screen's actions right here (issue #81): the
             // download, the folder for the files fetched by hand, the details
             let actions = ui::inline()
@@ -251,7 +252,7 @@ impl Render for Home {
                 .px(theme::S4)
                 .text_color(p.text_2)
                 .child(icon(IconName::Headphones).size(px(40.)))
-                .child(div().child(t("ui.home.no_device")))
+                .child(div().min_w_0().child(t("ui.home.no_device")))
                 .child(
                     ui::button("home-add-first", t("ui.home.add_device"), ButtonKind::Strong)
                         .icon(icon(IconName::Add))
@@ -665,6 +666,7 @@ impl Render for DeviceCard {
         let p = *cx.palette();
         let stream = &snap.stream;
         let key = self.key.clone();
+        self.volume.update(cx, |v, cx| v.set_max_percent(crate::ui::stream::slider_max(&snap), cx));
 
         // The link quality while it streams: its views ask for the link's
         // samples only while on screen

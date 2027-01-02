@@ -7,7 +7,7 @@ nav_order: 3.5
 
 # Unterstützung für Chips hinzufügen
 
-KikuLink steuert den Bluetooth-Adapter direkt (WinUSB). KikuLink muss daher selbst erledigen, was sonst der Windows-Treiber des Herstellers tut, damit der Adapter funktioniert. Bei vielen Chips heißt das: bei jedem Start eine Firmware laden.
+KikuLink steuert den Bluetooth-Adapter direkt (unter Windows über WinUSB). KikuLink muss daher selbst erledigen, was sonst der Windows-Treiber des Herstellers tut, damit der Adapter funktioniert. Bei vielen Chips heißt das: bei jedem Start eine Firmware laden.
 
 | Hersteller | Unterstützt | Noch nicht auf der Hardware getestet | Noch kein Loader |
 |:--|:--|:--|:--|
@@ -33,7 +33,7 @@ Unter Linux lädt KikuLink die Realtek-Firmware mit einem anderen Loader (`realt
 
 Die meisten Distributionen liefern die Firmware-Dateien in `/lib/firmware/rtl_bt` mit. Fehlen die Dateien bei Ihrer Distribution, kopieren Sie sie aus dem Ordner `rtl_bt/` von linux-firmware nach `~/.config/kikulink/firmware`. Der TP-Link UB500 braucht `rtl8761bu_fw.bin` und `rtl8761bu_config.bin`.
 
-Endet ein Dateiname auf `.zst` oder `.xz`, entpacken Sie die Datei nach `~/.config/kikulink/firmware`.
+In `/lib/firmware` kann KikuLink auch komprimierte Dateien (`.zst`, `.xz`) lesen. Wenn Sie eine solche Datei nach `~/.config/kikulink/firmware` kopieren, entpacken Sie sie vorher.
 
 ### Einen Loader hinzufügen {#adding-a-loader}
 
@@ -56,6 +56,32 @@ Das Konzept dahinter und die offenen Punkte stehen in der [Entwicklernotiz](../c
 - Den Adapter, angeschlossen an einen PC mit Windows 10 / 11
 - KikuLink 3.0 oder neuer (für die folgenden Schritte genügt die App)
 - Um den Loader zu schreiben: eine Build-Umgebung wie unter [Bauen](building) beschrieben sowie [USBPcap](https://desowin.org/usbpcap/) mit [Wireshark](https://www.wireshark.org/), um mitzuschneiden, was der Windows-Treiber tut
+
+### Linux und macOS {#linux-macos}
+
+Die Schritte 1 bis 3 unten gelten für Windows. Auch unter Linux und macOS können Sie die Chip-Infos lesen und [Chip-Skripte](#chip-scripts) ausführen. Mit echten Adaptern wurden diese Tools dort noch nicht getestet.
+
+1. Bauen Sie KikuLink unter [Linux](building#linux) oder [macOS](building#macos) aus dem Quellcode.
+2. Sorgen Sie dafür, dass KikuLink den Adapter öffnen kann. Einen Treiber müssen Sie nicht installieren.
+   - **Linux:** Installieren Sie die [udev-Regel](setup#linux-direct), ziehen Sie dann den Adapter ab und stecken Sie ihn wieder ein. Das Debian-Paket `kikulink-core` enthält diese Regel bereits. Die Tools öffnen den USB-Adapter immer direkt. Das Hilfsprogramm für den Treiber des Systems reicht deshalb nicht aus.
+   - **macOS:** Verwendet das Bluetooth des Systems den Adapter, [schalten Sie Bluetooth aus](setup#macos-adapter).
+3. Schalten Sie im KikuLink-Fenster wie in Schritt 1 **Entwicklermodus** und **Chip-Tools und nicht unterstützte Adapter** ein. Fahren Sie dann mit [Schritt 2](#step-2-read-what-the-chip-says-chip-probe) fort.
+
+Wenn Sie lieber die Befehlszeile verwenden, beenden Sie zuerst KikuLink. Starten Sie dann die Abfrage im Quellcode-Ordner:
+
+```bash
+target/release/kikulink-core --quit
+target/release/kikulink-core --cli -u 0e8d:7961 --probe
+```
+
+Die Berichte und die Firmware liegen in diesen Ordnern:
+
+| | Linux | macOS |
+|:--|:--|:--|
+| Berichte | `~/.config/kikulink/logs/probe` | `~/Library/Application Support/KikuLink/logs/probe` |
+| Firmware | `~/.config/kikulink/firmware` | `~/Library/Application Support/KikuLink/firmware` |
+
+Steht im Bericht `could not open the Bluetooth adapter`, konnte KikuLink den Adapter nicht öffnen. Schließen Sie andere Programme, die den Adapter verwenden, und prüfen Sie Punkt 2 der Liste oben.
 
 ## Schritt 1: Den Adapter an KikuLink übergeben {#step-1-give-the-adapter-to-kikulink}
 
@@ -272,7 +298,7 @@ Hilfsfunktionen, damit ein Loader keine Bytes von Hand zerlegen muss:
 
 **Firmwaredateien**: Der Loader erhält einen `FileReader` und fragt ihn nach einem **Dateinamen ohne Ordner** (`"BT_RAM_CODE_MT7961_1_2_hdr.bin"`). `firmware_pick` in `bt-chips` sucht an diesen Stellen, in dieser Reihenfolge:
 
-1. im Firmware-Ordner (`%APPDATA%\KikuLink\firmware`), dann in dessen Unterordner für den Hersteller (`firmware\mediatek\`)
+1. im Firmware-Ordner (`%APPDATA%\KikuLink\firmware`, unter [Linux und macOS](#linux-macos) ein anderer Pfad), dann in dessen Unterordner für den Hersteller (`firmware\mediatek\`)
 2. im Windows-Treiber des Herstellers, falls installiert
 3. unter Linux in `/lib/firmware`
 

@@ -17,6 +17,10 @@
 //! 2.0.0-rc.1 < 2.0.0. An alpha is a version with an `alpha` identifier in its
 //! pre-release part ([`is_alpha`]).
 //!
+//! Every release counts, whichever files it has. Off Windows, where the app
+//! does not install it, [`Release::has_build`] says whether the user can
+//! download it or has to build it.
+//!
 //! Blocking (ureq with rustls; the system proxy as v1's WinHTTP): call from a
 //! worker thread. The automatic check runs at most once a day
 //! ([`automatic_check_due`] with Settings.last_update_check).
@@ -81,6 +85,44 @@ pub struct Release {
     pub prerelease: bool,
     /// Short release notes shown in the app; empty without
     pub notes: String,
+    /// It has a file for this system ([`built_for`])
+    pub has_build: bool,
+}
+
+/// A system a release may have a file for
+#[derive(Debug, Clone, Copy)]
+struct System {
+    /// As std::env::consts::OS ("macos")
+    os: &'static str,
+    /// As std::env::consts::ARCH ("aarch64")
+    arch: &'static str,
+    /// It installs Debian packages: Debian, Ubuntu and what is made from them
+    debian: bool,
+}
+
+fn this_system() -> System {
+    System {
+        os: std::env::consts::OS,
+        arch: std::env::consts::ARCH,
+        debian: cfg!(target_os = "linux") && std::path::Path::new("/etc/debian_version").exists(),
+    }
+}
+
+/// Whether one of a release's `files` (their names) is for `system`:
+/// "KikuLink-3.2.0-macos-arm64.dmg" (packaging/macos/build-bundle.sh) or
+/// the window's package "kikulink_3.2.0-1_amd64.deb"
+/// (packaging/linux/build-deb.sh), which comes with the core's. Every release
+/// has its files for Windows, so none is looked for there.
+fn built_for<'a>(system: System, files: impl IntoIterator<Item = &'a str>) -> bool {
+    let (start, ends): (_, &[&str]) = match (system.os, system.arch) {
+        ("windows", _) => return true,
+        ("macos", "aarch64") => ("KikuLink-", &["-macos-arm64.dmg", "-macos-universal.dmg"]),
+        ("macos", "x86_64") => ("KikuLink-", &["-macos-x64.dmg", "-macos-universal.dmg"]),
+        ("linux", "aarch64") if system.debian => ("kikulink_", &["_arm64.deb"]),
+        ("linux", "x86_64") if system.debian => ("kikulink_", &["_amd64.deb"]),
+        _ => return false,
+    };
+    files.into_iter().any(|name| name.starts_with(start) && ends.iter().any(|end| name.ends_with(end)))
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -203,7 +245,7 @@ fn release_of(j: &Value) -> Option<Release> {
         String::new()
     };
 
-    Some(Release { version, tag, url, prerelease, notes })
+    Some(Release { version, tag, url, prerelease, notes, has_build: cfg!(windows) })
 }
 
 /// Marks the part of a release's notes the app shows with its update
@@ -243,11 +285,15 @@ pub fn parse_channel(json: &str) -> Result<Release, UpdateError> {
 
 /// Parses an array of releases (highest version matching `alphas`, drafts skipped)
 pub fn parse_list(json: &str, alphas: bool) -> Result<Release, UpdateError> {
+    list_for(json, alphas, this_system())
+}
+
+fn list_for(json: &str, alphas: bool, system: System) -> Result<Release, UpdateError> {
     let j: Value = serde_json::from_str(json).map_err(|e| UpdateError::Response(format!("JSON: {e}")))?;
     let list = j.as_array().ok_or_else(|| UpdateError::Response("not a list".into()))?;
     list.iter()
         .filter(|r| !r.get("draft").and_then(Value::as_bool).unwrap_or(false))
-        .filter_map(release_of)
+        .filter_map(|r| release_of(r, system))
         .filter(|r| alphas || !is_alpha(&r.version))
         .filter_map(|r| parse_version(&r.version).map(|v| (v, r)))
         .max_by(|(a, _), (b, _)| a.cmp_precedence(b))
@@ -336,12 +382,18 @@ pub fn latest_release(channel: Channel) -> Result<Option<Release>, UpdateError> 
 
 /// A release newer than `current_version`, if there is one (blocking)
 pub fn check(current_version: &str, channel: Channel) -> Result<Option<Release>, UpdateError> {
+    check_at(API, current_version, channel)
+}
+
+fn check_at(api: &str, current_version: &str, channel: Channel) -> Result<Option<Release>, UpdateError> {
     tracing::debug!("update check: running {current_version}, channel {channel:?}");
+    let _ = api;
     let Some(latest) = latest_release(channel)? else { return Ok(None) };
     tracing::info!(
-        "update check: latest {}{} (running {current_version})",
+        "update check: latest {}{}{} (running {current_version})",
         latest.version,
-        if latest.prerelease { " (pre-release)" } else { "" }
+        if latest.prerelease { " (pre-release)" } else { "" },
+        if latest.has_build { "" } else { ", no file for this system" }
     );
     tracing::debug!(
         "update check: {} ({}) vs {current_version}: {:?}, newer {}",
@@ -434,6 +486,7 @@ mod tests {
                 url: "https://kikulink-releases.themehackers.workers.dev/v3.0.6/latest.json".into(),
                 prerelease: false,
                 notes: "- Real-time Wireless Guard\n- Faster AFH switching".into(),
+                has_build: cfg!(windows),
             }
         );
         assert_eq!(channel_url(Channel::Stable), format!("{}/channels/stable.json", update_base_url()));
@@ -501,6 +554,88 @@ mod tests {
         assert_eq!(parse_list(json, false).unwrap().version, "3.0.0-beta.2");
         // Only alphas listed: nothing for the beta channel
         assert!(parse_list(r#"[{"tag_name":"v3.0.1-alpha.1","prerelease":true}]"#, false).is_err());
+    }
+
+    const MAC: System = System { os: "macos", arch: "aarch64", debian: false };
+    const DEBIAN: System = System { os: "linux", arch: "x86_64", debian: true };
+    const WINDOWS: System = System { os: "windows", arch: "x86_64", debian: false };
+
+    #[test]
+    fn a_file_for_this_system() {
+        let windows = ["KikuLink-3.2.0-arm64-setup.exe", "KikuLink-3.2.0-win64-portable.zip", "latest.json"];
+        assert!(built_for(WINDOWS, windows) && built_for(WINDOWS, []));
+        assert!(!built_for(MAC, windows) && !built_for(DEBIAN, windows));
+        assert!(built_for(MAC, ["latest.json", "KikuLink-3.2.0-beta.1-macos-arm64.dmg"]));
+        assert!(built_for(MAC, ["KikuLink-3.2.0-macos-universal.dmg"]));
+        // Another processor's
+        assert!(!built_for(MAC, ["KikuLink-3.2.0-macos-x64.dmg"]));
+        assert!(built_for(System { arch: "x86_64", ..MAC }, ["KikuLink-3.2.0-macos-x64.dmg"]));
+        assert!(!built_for(DEBIAN, ["KikuLink-3.2.0-macos-x64.dmg"]));
+        // GitHub turns the "~" of a pre-release's package into a "."
+        for package in ["kikulink_3.2.0-1_amd64.deb", "kikulink_3.2.0.beta.1-1_amd64.deb"] {
+            assert!(built_for(DEBIAN, ["kikulink-core_3.2.0-1_amd64.deb", package]));
+            assert!(!built_for(System { arch: "aarch64", ..DEBIAN }, [package]));
+            // A Linux that installs no Debian packages
+            assert!(!built_for(System { debian: false, ..DEBIAN }, [package]));
+            assert!(!built_for(MAC, [package]));
+        }
+        // Without the window's package
+        assert!(!built_for(DEBIAN, ["kikulink-core_3.2.0-1_amd64.deb"]));
+    }
+
+    #[test]
+    fn the_newest_release_counts_whichever_files_it_has() {
+        let json = r#"[
+            {"tag_name":"v3.3.0","prerelease":false,"assets":[{"name":"KikuLink-3.3.0-win64-setup.exe"}]},
+            {"tag_name":"v3.2.1","prerelease":false,"assets":[{"name":"KikuLink-3.2.1-macos-arm64.dmg"}]},
+            {"tag_name":"v3.2.0","prerelease":false,"assets":[{"name":"KikuLink-3.2.0-macos-arm64.dmg"}]}
+        ]"#;
+        let newest = |system| list_for(json, false, system).map(|r| (r.version, r.has_build)).unwrap();
+        assert_eq!(newest(WINDOWS), ("3.3.0".into(), true));
+        assert_eq!(newest(MAC), ("3.3.0".into(), false));
+        assert_eq!(newest(DEBIAN), ("3.3.0".into(), false));
+        let json = r#"{"tag_name":"v3.3.0","assets":[{"name":"KikuLink-3.3.0-win64-setup.exe"}]}"#;
+        assert!(latest_for(json, WINDOWS).unwrap().has_build);
+        assert!(!latest_for(json, MAC).unwrap().has_build);
+        let json = r#"{"tag_name":"v3.3.0","assets":[{"name":"KikuLink-3.3.0-macos-arm64.dmg"}]}"#;
+        assert!(latest_for(json, MAC).unwrap().has_build);
+    }
+
+    /// Answers each request with `body`; the address, and what was asked for
+    fn release_list(body: &'static str) -> (String, std::sync::mpsc::Receiver<String>) {
+        use std::io::{BufRead as _, BufReader, Write as _};
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let api = format!("http://{}/releases", server.local_addr().unwrap());
+        let (tx, asked) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            for mut stream in server.incoming().flatten() {
+                let mut lines = BufReader::new(stream.try_clone().unwrap()).lines().map_while(Result::ok);
+                let first = lines.next().unwrap_or_default();
+                // To the end of the request's head
+                lines.find(String::is_empty);
+                let length = body.len();
+                let head = format!("HTTP/1.1 200 OK\r\nContent-Length: {length}\r\nConnection: close\r\n\r\n");
+                let _ = stream.write_all(format!("{head}{body}").as_bytes());
+                if tx.send(first).is_err() {
+                    return;
+                }
+            }
+        });
+        (api, asked)
+    }
+
+    #[test]
+    fn a_check_asks_the_channels_list() {
+        let (api, asked) = release_list(r#"{"tag_name":"v3.3.0","html_url":"page","assets":[]}"#);
+        let found = check_at(&api, "3.2.0", Channel::Stable).unwrap().expect("a newer release");
+        assert_eq!((found.version.as_str(), found.url.as_str(), found.has_build), ("3.3.0", "page", cfg!(windows)));
+        assert_eq!(asked.recv().unwrap(), "GET /releases/latest HTTP/1.1");
+        assert_eq!(check_at(&api, "3.3.0", Channel::Stable).unwrap(), None, "up to date");
+
+        let (api, asked) = release_list(r#"[{"tag_name":"v3.4.0-beta.1"},{"tag_name":"v3.4.0-alpha.2"}]"#);
+        let found = check_at(&api, "3.3.0", Channel::Beta).unwrap().expect("a newer release");
+        assert_eq!(found.version, "3.4.0-beta.1");
+        assert_eq!(asked.recv().unwrap(), "GET /releases?per_page=100 HTTP/1.1");
     }
 
     #[test]

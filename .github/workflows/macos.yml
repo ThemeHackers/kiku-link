@@ -3,8 +3,9 @@
 # GitHub often has no Apple silicon runner free, and the job is then cancelled
 # without having run; the Intel runners are slow enough to make the real-time
 # audio tests waver. Run it for a change to the macOS code, and before a
-# release that includes macOS. What macOS shares with Linux is checked on
-# every pull request by the Linux job of ci.yml.
+# release that includes macOS. On every pull request, ci.yml lints the macOS
+# code on Linux (tools/check_macos.sh), and its Linux job tests what macOS
+# shares with Linux.
 name: macos
 
 on:
@@ -36,7 +37,8 @@ jobs:
           - arch: x64
             runner: macos-15-intel
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 40
+    # The Intel runner needs more than 40 minutes when its cache is cold
+    timeout-minutes: 100
     env:
       CARGO_PROFILE_DEV_DEBUG: line-tables-only
       NOT_ON_MACOS: >-
@@ -53,16 +55,13 @@ jobs:
       - name: Tags of extern/opus
         run: git -C extern/opus fetch --depth 1 --tags origin
       - name: Clippy
-        # bt-store without its tests: they encrypt with Windows' own API
-        run: |
-          cargo clippy --workspace $NOT_ON_MACOS --exclude bt-store --all-targets --locked -- -D warnings
-          cargo clippy -p bt-store --locked -- -D warnings
-      - uses: taiki-e/install-action@8ec25d6ca4de8cb6c8261af8377a9b9bab4fa112 # v2.91.5
+        run: cargo clippy --workspace $NOT_ON_MACOS --all-targets --locked -- -D warnings
+      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
         with:
           tool: cargo-nextest
       - name: Unit tests
-        timeout-minutes: 20
-        run: cargo nextest run --workspace $NOT_ON_MACOS --exclude bt-store --locked --profile ci
+        timeout-minutes: 45
+        run: cargo nextest run --workspace $NOT_ON_MACOS --locked --profile ci
       # The steps below run after a failed test too: each shows something
       # the unit tests do not
       - name: nusb's isochronous transfers (vendored, outside the workspace)
@@ -78,26 +77,21 @@ jobs:
         # It passes without a keychain it can use, and says so: nextest shows
         # no output of a passing test, so it runs once more here
         run: cargo test -p os-host --locked a_real_keychain -- --nocapture
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        if: ${{ !cancelled() }}
-        with:
-          python-version: "3.12"
-      - name: Bumble environment
-        if: ${{ !cancelled() }}
-        run: python tools/emu/setup_env.py
       - name: kikulink_decode (decoder tool)
         if: ${{ !cancelled() }}
         run: |
           cmake -S tools/a2dp_decode -B build/a2dp_decode -DCMAKE_BUILD_TYPE=Release
           cmake --build build/a2dp_decode --parallel
-      - name: kikulink-core
-        if: ${{ !cancelled() }}
-        run: cargo build --release --locked -p kikulink-core-exe
-      - name: run_test.py --codecs sbc
+      - name: kikulink-core and the emulated headphones
         if: ${{ !cancelled() }}
         run: >
-          tools/emu/.venv/bin/python tools/emu/run_test.py --codecs sbc
-          --kikulink target/release/kikulink-core
+          cargo build --release --locked -p kikulink-core-exe
+          -p kikulink-emu -p kikulink-emu-headset -p kikulink-emu-test
+      - name: Emulator test (SBC)
+        if: ${{ !cancelled() }}
+        run: >
+          target/release/kikulink-emu-test codecs/sbc
+          --decoder build/a2dp_decode/kikulink_decode
           --out emu-out
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
@@ -120,7 +114,7 @@ jobs:
           - arch: x64
             runner: macos-15-intel
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 60
+    timeout-minutes: 100
     env:
       CARGO_PROFILE_DEV_DEBUG: line-tables-only
     steps:
@@ -134,11 +128,11 @@ jobs:
         run: git -C extern/opus fetch --depth 1 --tags origin
       - name: Clippy
         run: cargo clippy -p ui-host -p ui-model -p kikulink-ui --all-targets --locked -- -D warnings
-      - uses: taiki-e/install-action@8ec25d6ca4de8cb6c8261af8377a9b9bab4fa112 # v2.91.5
+      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
         with:
           tool: cargo-nextest
       - name: Unit tests
-        timeout-minutes: 30
+        timeout-minutes: 45
         run: cargo nextest run -p ui-host -p ui-model -p kikulink-ui --locked --profile ci
       - name: kikulink
         if: ${{ !cancelled() }}
@@ -148,17 +142,13 @@ jobs:
         run: |
           cargo build --locked -p kikulink-core-exe
           cargo build --locked -p kikulink-ui --features ui-shot --target-dir target/shot
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      - name: The emulated headphones and the test program
         if: ${{ !cancelled() }}
-        with:
-          python-version: "3.12"
-      - name: Bumble environment
-        if: ${{ !cancelled() }}
-        run: python tools/emu/setup_env.py
-      - name: ui_smoke.py
+        run: cargo build --locked -p kikulink-emu -p kikulink-emu-headset -p kikulink-emu-test
+      - name: The window on the runner's desktop
         if: ${{ !cancelled() }}
         run: >
-          tools/emu/.venv/bin/python tools/emu/ui_smoke.py --shot
+          target/debug/kikulink-emu-test "window/*"
           --kikulink target/debug/kikulink-core
           --window target/shot/debug/kikulink
           --out ui-smoke-out
@@ -196,7 +186,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: Tags of extern/opus
         run: git -C extern/opus fetch --depth 1 --tags origin
-      - uses: taiki-e/install-action@8ec25d6ca4de8cb6c8261af8377a9b9bab4fa112 # v2.91.5
+      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
         with:
           tool: cargo-about@0.8.2
       - name: kikulink and kikulink-core

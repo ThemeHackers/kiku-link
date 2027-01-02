@@ -13,8 +13,9 @@
 use std::collections::VecDeque;
 use std::io::{Seek as _, SeekFrom, Write as _};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::{Mutex, OnceLock};
+use std::time::Instant;
 
 use crate::convert::SampleType;
 
@@ -104,6 +105,46 @@ pub fn clear_level_window() {
     LEVEL_PEAK.store(0, Ordering::Relaxed);
     LEVEL_SUM_SQ.store(0, Ordering::Relaxed);
     LEVEL_CLIPPED.store(0, Ordering::Relaxed);
+}
+
+/// The latest microphone frame's peak and RMS (|x| in 0..=32767), for a live
+/// level meter. [`tap`] writes them on every mixed frame in any mode — the LE
+/// decode thread and the classic decoded-tap both come through here — and
+/// stamps [`LIVE_LEVEL_AT_MS`]; [`mic_level`] reads them with a freshness check, so a
+/// stopped microphone reads nothing.
+static LIVE_LEVEL_PEAK: AtomicU32 = AtomicU32::new(0);
+static LIVE_LEVEL_RMS: AtomicU32 = AtomicU32::new(0);
+static LIVE_LEVEL_AT_MS: AtomicU64 = AtomicU64::new(0);
+static LEVEL_EPOCH: OnceLock<Instant> = OnceLock::new();
+
+/// Milliseconds since the first level update (a monotonic stamp for freshness).
+fn now_ms() -> u64 {
+    LEVEL_EPOCH.get_or_init(Instant::now).elapsed().as_millis() as u64
+}
+
+/// A live microphone level reading (dBFS, full scale = 0 dB); None when no
+/// fresh frame arrived (the microphone is not up, in any mode). The codec
+/// tester's quick meter — the microphone is up only while a duplex test holds
+/// it, so this reads nothing otherwise.
+pub fn mic_level() -> Option<MicLevel> {
+    let at = LIVE_LEVEL_AT_MS.load(Ordering::Relaxed);
+    if at == 0 || now_ms().saturating_sub(at) > 300 {
+        return None;
+    }
+    let dbfs = |v: u32| {
+        if v == 0 { -120.0 } else { (20.0 * (f64::from(v) / 32768.0).log10()).max(-120.0) as f32 }
+    };
+    Some(MicLevel {
+        peak_dbfs: dbfs(LIVE_LEVEL_PEAK.load(Ordering::Relaxed)),
+        rms_dbfs: dbfs(LIVE_LEVEL_RMS.load(Ordering::Relaxed)),
+    })
+}
+
+/// A live microphone level reading (dBFS)
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MicLevel {
+    pub peak_dbfs: f32,
+    pub rms_dbfs: f32,
 }
 
 fn factor(db: f32) -> f32 {
@@ -464,6 +505,21 @@ pub fn tap(rate: u32, pcm: &mut [i16]) {
         for s in pcm.iter_mut() {
             *s = (f32::from(*s) * gain).round().clamp(-32_768.0, 32_767.0) as i16;
         }
+    }
+    // The live level meter: this frame's peak and RMS, the same signal the
+    // spectrum sees, so it reads in every mode (LE and classic both tap here).
+    if !pcm.is_empty() {
+        let mut peak = 0u32;
+        let mut sum_sq = 0u64;
+        for &s in pcm.iter() {
+            let a = u32::from(s.unsigned_abs());
+            peak = peak.max(a);
+            sum_sq += u64::from(a) * u64::from(a);
+        }
+        let rms = ((sum_sq / pcm.len() as u64) as f64).sqrt() as u32;
+        LIVE_LEVEL_PEAK.store(peak, Ordering::Relaxed);
+        LIVE_LEVEL_RMS.store(rms, Ordering::Relaxed);
+        LIVE_LEVEL_AT_MS.store(now_ms(), Ordering::Relaxed);
     }
     thread_local! {
         static KEEPER: std::cell::RefCell<crate::measure::Keeper> =

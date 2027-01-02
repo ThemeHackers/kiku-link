@@ -20,7 +20,7 @@ nav_order: 2
 
 Inicie **KikuLink** desde el menú Inicio o ejecute `kikulink.exe`.
 
-En un Mac, algunas cosas funcionan de otra manera. Consulte [macOS](#macos).
+Esta página describe KikuLink en Windows. Algunas cosas funcionan de otra manera en [Linux](#linux) y [macOS](#macos).
 
 El modo de desarrollador añade más pantallas (consulte [Opciones avanzadas y modo de desarrollador](advanced)).
 
@@ -109,7 +109,7 @@ Con la selección automática desactivada, haga clic en una tarjeta para elegir 
 
 Las tasas de bits de AAC y LHDC V5 no superan el máximo que anuncia el dispositivo.
 
-**Baja latencia** de LHDC V5: con ABR desactivado, la tasa de bits baja mientras la conexión no da abasto (1000, 900 y después 500 kbps), y vuelve a subir tras un minuto sin problemas.
+**Baja latencia** de LHDC V5: con ABR desactivado, la tasa de bits empieza en 500 kbps y sube a 900 y después a 1000 kbps mientras la conexión da abasto. Si la conexión deja de dar abasto, la tasa de bits baja por niveles y vuelve a subir tras un tiempo sin problemas.
 
 El modo de desarrollador añade más opciones de códec, como la estructura de las tramas de SBC (consulte [Opciones de códec](advanced#developer-codec-options)).
 
@@ -256,6 +256,7 @@ Advertencias bajo **Origen de entrada**:
 **Todos los dispositivos de audio**, encima de la lista, reúne los interruptores que se aplican a todos los dispositivos:
 
 - **Sincronizar volumen de Windows** (consulte [Volumen](#volume))
+- **Límite de volumen** (consulte [Volumen](#volume))
 - **Controlar la reproducción con los botones del dispositivo de audio** (consulte [Botones de los auriculares](#headphone-buttons))
 - **Reconectar automáticamente** (consulte [Tiempos de espera de conexión](#connection-timeouts))
 - **Conectar al último dispositivo usado al iniciar** (consulte [Reconexión](#reconnecting))
@@ -278,7 +279,7 @@ En el modo de desarrollador, **Todos los dispositivos de audio** también tiene 
 | **Iniciar captura HCI** | Graba el tráfico Bluetooth (consulte [Verificar el flujo multimedia](advanced#verify-stream)) |
 | **Copiar diagnóstico** | Un resumen para un informe de errores: versión, sistema operativo, adaptador, dispositivo de audio, flujo, advertencias y el registro reciente |
 
-**Ocultar direcciones Bluetooth** (activado de forma predeterminada) sustituye las direcciones y los nombres de dispositivo por `<addr-1>`, `<device-1>`, etc. También se ocultan los números de serie USB, las rutas de archivo y su cuenta de Windows. Los informes de fallos y los textos de error copiados se ocultan de la misma forma.
+**Ocultar direcciones Bluetooth** (activado de forma predeterminada) sustituye las direcciones y los nombres de dispositivo por `<addr-1>`, `<device-1>`, etc. También se ocultan los números de serie USB, las rutas de archivo y su nombre de usuario. Los informes de fallos y los textos de error copiados se ocultan de la misma forma.
 
 #### Informar de un problema {#report-a-problem}
 
@@ -291,14 +292,14 @@ En el modo de desarrollador, **Todos los dispositivos de audio** también tiene 
 - Los paquetes se guardan en `logs\bundles\` de la carpeta de configuración. Se conservan los 3 más recientes.
 
 {: .note }
-Deje las capturas HCI desactivadas salvo que se las hayan pedido. Las capturas HCI conservan las direcciones Bluetooth y los nombres de dispositivo, pero no las claves de emparejamiento.
+Deje las capturas HCI desactivadas salvo que se las hayan pedido. Las capturas HCI del paquete no contienen audio, direcciones Bluetooth, nombres de dispositivos ni claves de emparejamiento. Si incluye las capturas HCI y ha usado **Leer datos del chip** en el modo de desarrollador, el paquete también contiene ese informe, con la dirección del adaptador.
 
 #### Registro continuo {#always-recorded}
 
 KikuLink también registra algunos datos de forma continua, para que se pueda investigar incluso un problema que ocurrió una sola vez:
 
 - **Registrador de vuelo HCI**: los últimos minutos de tráfico Bluetooth, sin las claves de emparejamiento. Se guardan en `logs\hci\` cuando falla una transmisión o se pierde una conexión. Se conservan los 10 archivos más recientes.
-- **Informes de fallos**: un minivolcado y un archivo de texto en `logs\crash\`. Se conservan los 5 más recientes de cada programa.
+- **Informes de fallos**: un archivo de texto en `logs\crash\` y, en Windows, también un minivolcado. Se conservan los 5 más recientes de cada programa.
 - **Registros**: el registro de un día normal ocupa bastante menos de 1 MB, y se conservan 7 días. Con el registro detallado, el archivo de un día contiene como máximo 100 MB de líneas debug.
 
 ### Adaptador
@@ -337,13 +338,14 @@ Un adaptador que KikuLink no puede usar (algunos modelos de MediaTek, Qualcomm y
 
 | Pestaña | Ajustes |
 |:--------|:--------|
-| General | Apariencia: Idioma, tema (Sistema / Claro / Oscuro), orden de los dispositivos (Por nombre / Según se añadieron)<br>Inicio: **Iniciar con Windows** e **Iniciar en la bandeja** (consulte [Iniciar con Windows](#autostart)), **Minimizar en la bandeja del sistema** y **Abrir la ventana de la bandeja desde** (consulte [Bandeja y panel desplegable](#tray))<br>Notificaciones: **Notificar cuando se conecta un dispositivo** (activado de forma predeterminada); **Avisar cuando la batería esté baja**: **Por debajo del 20%** (el valor predeterminado), **Por debajo del 10%**, **Por debajo del 5%** o **Nunca**, una vez por conexión |
-| Atajos | Atajos para **Conectar o desconectar**, **Cambiar al siguiente dispositivo**, **Silenciar o activar el micrófono** y **Restablecer el retraso del audio** (consulte [Retardo que aumenta](#growing-delay)). |
+| General | Apariencia: Idioma, tema (Sistema / Claro / Oscuro), orden de los dispositivos (Por nombre / Según se añadieron)<br>Inicio: **Iniciar con Windows** e **Iniciar en la bandeja** (consulte [Iniciar con Windows](#autostart)), **Minimizar en la bandeja del sistema** y **Abrir la ventana de la bandeja desde** (consulte [Bandeja y panel desplegable](#tray))<br>Notificaciones: **Notificar cuando se conecta un dispositivo** (activado de forma predeterminada); **Avisar cuando la batería esté baja**: **Por debajo del 20%** (el valor predeterminado), **Por debajo del 10%**, **Por debajo del 5%** o **Nunca**, una vez por conexión<br>**Pedir un informe cuando un dispositivo funcione bien** (activado de forma predeterminada): Inicio pregunta tras 30 minutos de reproducción sin problemas en al menos dos días. El informe se abre en el navegador y no se envía nada hasta que usted lo envíe |
+| Atajos | Atajos para **Conectar o desconectar**, **Desconectar**, **Cambiar al siguiente dispositivo**, **Subir el volumen**, **Bajar el volumen**, **Silenciar o activar el micrófono**, **Cambiar el modo del micrófono de los auriculares**, **Activar o desactivar el ecualizador**, **Abrir KikuLink**, **Abrir o cerrar la ventana de la bandeja** y **Restablecer el retraso del audio** (consulte [Retardo que aumenta](#growing-delay)). |
 | Actualizaciones | **Buscar actualizaciones**, **Buscar actualizaciones al iniciar**, **Incluir versiones preliminares al buscar actualizaciones**, **Actualizar ahora** (consulte [Actualizaciones](#updates)) |
-| Avanzado | **Modo de desarrollador** (consulte [Opciones avanzadas y modo de desarrollador](advanced#developer-mode)), **Abrir la carpeta de configuración**, **Ejecutar la configuración inicial**, **Crear copia**, **Restaurar**, **Restablecer todos los ajustes** |
+| Avanzado | **Mayor prioridad de audio** (Windows, desactivada de forma predeterminada): puede reducir los cortes de audio cuando el PC está muy cargado<br>**Modo de desarrollador** (consulte [Opciones avanzadas y modo de desarrollador](advanced#developer-mode)), **Abrir la carpeta de configuración**, **Ejecutar la configuración inicial**, **Crear copia**, **Restaurar**, **Restablecer todos los ajustes** |
 
 - Los atajos funcionan en todas las aplicaciones, también en los juegos.
 - Para asignar un atajo, seleccione su botón y pulse las teclas: Ctrl, Alt, Mayús o Win junto con una letra, un número, F1 a F24, Espacio, una tecla de flecha, Insert, Supr, Inicio, Fin, Re Pág, Av Pág o una tecla del teclado numérico que no sea Entrar. Los números y la tecla decimal del teclado numérico solo funcionan con Bloq Num activado.
+- En **Adaptador Bluetooth** hay un atajo para cada una de las dos [opciones del adaptador en el menú de la bandeja](#tray-adapter).
 - En **Control de ruido** hay un atajo para cada modo de los auriculares con control de ruido, además de **Siguiente modo** y **Desactivado**. Pulse el atajo de un modo una vez para activar ese modo y otra vez para desactivar el control de ruido. **Siguiente modo** cambia al siguiente modo que admiten los auriculares. Estos atajos aparecen en el modo de desarrollador o cuando los auriculares conectados ofrecen control de ruido.
 
 **Acerca de** muestra la versión, las licencias y el diálogo de los cables de audio virtuales.
@@ -355,8 +357,18 @@ El **Asistente de configuración** se abre en el primer inicio, hasta que lo ter
 ## Bandeja y panel desplegable {#tray}
 
 - **Haga clic con el botón izquierdo** en el icono de la bandeja para abrir el panel desplegable.
-- **Haga clic con el botón derecho** para abrir el menú: **Abrir KikuLink**, los 10 primeros dispositivos (haga clic en uno para conectarlo), los modos de **Control de ruido** mientras transmite a unos auriculares con control de ruido, **Desconectar** y **Salir**.
+- **Haga clic con el botón derecho** para abrir el menú: **Abrir KikuLink**, sus dispositivos (haga clic en uno para conectarlo; si hay más de 10, los demás están en **Más dispositivos**), los modos de **Control de ruido** mientras transmite a unos auriculares con control de ruido, **Desconectar** y **Salir**.
+- Mientras transmite, el menú también puede mostrar **Volumen** (si los auriculares informan de su volumen), **Micrófono de los auriculares** con sus modos (si **Micrófono para las apps** está configurado), **Ecualizador** (si el dispositivo tiene un [ecualizador](#equalizer) configurado) y **Restablecer el retraso del audio** (consulte [Retardo que aumenta](#growing-delay)).
 - En el modo de desarrollador, active **Desarrollador > Funciones > Mostrar el nivel de batería en el icono de la bandeja** para mostrar como número el nivel de batería del dispositivo al que se transmite. Si el dispositivo no informa del nivel de batería, se mantiene el icono de KikuLink.
+
+### Cambiar el adaptador desde la bandeja {#tray-adapter}
+
+El menú de la bandeja permite pasar el adaptador Bluetooth de KikuLink a Windows y viceversa:
+
+- **Devolver el adaptador a Windows** detiene la transmisión y permite que Windows vuelva a usar el adaptador.
+- **Usar el adaptador con KikuLink y conectar** recupera el adaptador y conecta el último dispositivo que usó. Esta opción aparece si KikuLink ya ha usado el adaptador antes. Los dispositivos emparejados con Windows a través del adaptador dejan de funcionar hasta que lo devuelva.
+
+Windows pide permiso de administrador cada vez. Si antes debe decidir algo, se abre en su lugar la pantalla **Adaptador**. Esto ocurre, por ejemplo, cuando hay que quitar un paquete de controladores o cuando un ratón dejaría de funcionar en Windows.
 
 ### Dónde se abre el panel desplegable {#flyout-position}
 
@@ -378,23 +390,45 @@ El **Asistente de configuración** se abre en el primer inicio, hasta que lo ter
 
 Con **Configuración > General > Iniciar con Windows** activado, KikuLink se inicia al iniciar sesión y abre la ventana principal. Si también está activado **Iniciar en la bandeja**, solo aparece el icono de la bandeja. Ambas opciones están desactivadas hasta que la [primera configuración](setup#first-run) las active.
 
+## Linux (experimental) {#linux}
+
+La ventana de KikuLink aún no se ha probado en un escritorio Linux real ni con auriculares reales. Para instalar KikuLink y preparar el adaptador, consulte [Instalación](setup#linux).
+
+En Linux cambia lo siguiente con respecto a Windows:
+
+- **Abrir la ventana:** Abra KikuLink desde el menú de aplicaciones. Si no instaló los [paquetes Debian](setup#linux-package), ejecute `target/release/kikulink` en la carpeta del código fuente. La ventana es compatible con Wayland y X11.
+- **Bandeja del sistema:** Si su escritorio tiene una bandeja del sistema, KikuLink muestra un icono en ella. En GNOME, los iconos de la bandeja necesitan una extensión. Haga clic en el icono para abrir la ventana. En Linux no hay panel desplegable.
+- **Al cerrar la ventana:** El audio continúa. Para detener KikuLink, elija **Configuración > Salir de KikuLink** o ejecute `kikulink-core --quit`. Si su escritorio tiene una bandeja del sistema, también puede desactivar **Configuración > General > Minimizar en la bandeja del sistema al cerrar**. Así, KikuLink se cierra por completo al cerrar la ventana.
+- **Inicio automático:** Active **Configuración > General > Abrir al iniciar sesión**. La ventana de KikuLink se abre cada vez que inicia sesión. Si su escritorio tiene una bandeja del sistema, también puede activar **Iniciar en la bandeja** para que solo aparezca el icono.
+- **Origen de salida:** Elija **Predeterminado del sistema**, un dispositivo de sonido, una aplicación o el dispositivo virtual **KikuLink**. Con el dispositivo virtual, el sonido se oye solo en los auriculares. No necesita un cable virtual. Para capturar el sonido se necesita [PipeWire](setup#linux-sound).
+- **Volumen:** **Sincronizar volumen de Windows** se llama **Sincronizar volumen del sistema**.
+- **Botones de los auriculares:** Los botones controlan el reproductor que está sonando o el último que usó. El reproductor debe ser compatible con los controles multimedia de su escritorio.
+- **Actualizaciones:** KikuLink avisa cuando hay una versión nueva, pero no puede instalarla. Descargue los paquetes nuevos desde la página de versiones o, si no los hay para su sistema, compílelos. Después, [instale los paquetes](setup#linux-package).
+- **Carpeta de configuración:** KikuLink guarda su configuración en `~/.config/kikulink`.
+- **Controladores:** Linux no necesita ningún controlador, así que KikuLink no muestra los botones del controlador ni puede importar emparejamientos de Windows.
+- **Acceso al adaptador:** En **Adaptador**, elija si KikuLink usa el adaptador directamente o a través del controlador del sistema. **Automático** muestra su elección entre paréntesis. En [Instalación](setup#linux) se comparan las dos opciones.
+- **Micrófono:** Elija **KikuLink Microphone** como micrófono en su aplicación. El micrófono de los auriculares solo se activa mientras una aplicación está grabando. KikuLink necesita [acceso directo al adaptador](setup#linux-microphone).
+- **Atajos de teclado:** El escritorio debe permitir que las aplicaciones registren atajos, como hacen las versiones actuales de GNOME y KDE Plasma. En otros escritorios, la **Configuración** no tiene la pestaña **Atajos**. Use Super en lugar de Win. Es posible que el escritorio le pida que confirme los atajos. También puede cambiarlos en la configuración del escritorio.
+
 ## macOS (experimental) {#macos}
 
 KikuLink para macOS aún no se ha probado con adaptadores Bluetooth ni auriculares reales. Para empezar, consulte [Instalación](setup#macos).
 
-El resto de esta página describe KikuLink en Windows. En un Mac cambia lo siguiente:
+En un Mac cambia lo siguiente con respecto a Windows:
 
-- **Barra de menús:** KikuLink tiene un icono en la barra de menús en lugar del icono de la bandeja y el panel desplegable. El menú muestra el estado de la conexión, **Abrir KikuLink** y **Salir de KikuLink**.
+- **Barra de menús:** KikuLink tiene un icono en la barra de menús en lugar del icono de la bandeja y el panel desplegable. El menú muestra el estado de la conexión y el nivel de batería. Desde el menú también puede conectar o desconectar un dispositivo, cambiar el volumen, cambiar el modo del micrófono de los auriculares, restablecer el retraso del audio, activar o desactivar el ecualizador, cambiar el control de ruido, abrir KikuLink o salir de la aplicación.
 - **Al cerrar la ventana:** El audio continúa y KikuLink permanece en el Dock. Haga clic en el icono del Dock para volver a abrir la ventana. Para detener KikuLink, elija **Salir de KikuLink** o pulse Cmd+Q.
+- **Inicio automático:** Active **Configuración > General > Abrir al iniciar sesión**. La ventana de KikuLink se abre cada vez que inicia sesión en el Mac.
 - **Ajustes:** También puede elegir **KikuLink > Ajustes…** en la barra de menús o pulsar Cmd+, (coma).
-- **Origen de salida:** Elija **Predeterminado del sistema**, un dispositivo de sonido o un dispositivo virtual. KikuLink no puede enviar el sonido de una sola aplicación ni el de un dispositivo de salida que también tenga micrófono, como unos auriculares USB con micrófono.
+- **Atajos de teclado:** Use Control, Opción y Comando en lugar de Ctrl, Alt y Win.
+- **Notificaciones:** macOS le pide permiso cuando KikuLink va a mostrar la primera notificación. Si no permite las notificaciones, las opciones de notificación no aparecen en **Configuración**. Puede cambiar su elección en **Ajustes del Sistema > Notificaciones**.
+- **Origen de salida:** Elija **Predeterminado del sistema**, un dispositivo de sonido, un dispositivo virtual o una aplicación. Una aplicación aparece en la lista cuando ya ha reproducido sonido. Para Safari, elija **com.apple.WebKit.GPU** mientras una página web reproduce sonido. El envío del sonido de una aplicación, o de un dispositivo de salida que también tenga micrófono (como unos auriculares USB con micrófono), aún no se ha probado en un Mac.
+- **Micrófono:** Para usar el micrófono de los auriculares en sus aplicaciones, necesita un dispositivo de audio virtual. Consulte [Usar el micrófono de los auriculares](setup#macos-microphone).
 - **Volumen:** **Sincronizar volumen de Windows** se llama **Sincronizar volumen del sistema**.
-- **Micrófono de los auriculares:** **Auto** todavía no activa el micrófono de los auriculares Bluetooth clásicos.
-- **Canales Wi-Fi:** **Automático** todavía no puede detectar el canal Wi-Fi del Mac. Para evitar un canal, elija **Manual** e introduzca el canal.
-- **Actualizaciones:** En macOS, KikuLink no puede actualizarse solo. Sustituya la aplicación por la nueva versión.
+- **Actualizaciones:** KikuLink avisa cuando hay una versión nueva, pero no puede instalarla. Descargue la nueva versión desde la página de versiones o, si no la hay para macOS, [compílela](building#macos). Después, sustituya la aplicación anterior.
 - **Carpeta de configuración:** KikuLink guarda su configuración en `~/Library/Application Support/KikuLink`.
 - **Controladores:** macOS no necesita ningún controlador, así que KikuLink no muestra los botones del controlador ni puede importar emparejamientos de Windows.
-- **Aún no disponible:** El inicio automático al iniciar sesión, los atajos de teclado, las notificaciones y los botones de reproducción/pausa y de cambio de pista de los auriculares.
+- **Botones de los auriculares:** Para controlar la reproducción con los botones de reproducción/pausa y de cambio de pista de los auriculares, active **Desarrollador > Funciones > Controlar la reproducción con los botones del dispositivo de audio** en el modo de desarrollador. Esta función aún no se ha probado en un Mac.
 
 ## Carpeta de configuración {#settings-folder}
 
@@ -415,7 +449,7 @@ No ejecute KikuLink en dos instalaciones con la misma carpeta a la vez.
 
 **Configuración > Avanzado > Copia de seguridad** guarda sus ajustes, perfiles, dispositivos guardados y archivos de firmware en un solo archivo .zip.
 
-- **Crear copia**: active **Incluir emparejamientos** para conservar también los emparejamientos de sus auriculares. Las claves de emparejamiento siguen cifradas, así que solo la misma cuenta de Windows puede restaurarlas.
+- **Crear copia**: active **Incluir emparejamientos** para conservar también los emparejamientos de sus auriculares. Las claves de emparejamiento siguen cifradas, así que solo la misma cuenta de usuario puede restaurarlas.
 - **Restaurar** reemplaza sus ajustes y dispositivos guardados actuales, y también los emparejamientos si la copia los incluye. Los emparejamientos que no están en la copia se conservan. No se puede restaurar una copia de una versión más reciente de KikuLink.
 - **Restablecer todos los ajustes** elimina sus ajustes, perfiles, dispositivos guardados y emparejamientos. Tendrá que volver a emparejar sus auriculares. Los archivos de firmware, los registros y el controlador del adaptador se conservan.
 
@@ -531,8 +565,8 @@ Capturar **Predeterminado de Windows** copia el audio, así que el audio tambié
 Con un dispositivo virtual o un dispositivo de sonido, KikuLink convierte el dispositivo seleccionado en la salida predeterminada de Windows durante la transmisión. Así, las aplicaciones reproducen en él sin cambiar la configuración de Windows.
 
 - Al detenerse la transmisión, KikuLink vuelve al dispositivo predeterminado anterior.
-- KikuLink no cambia el dispositivo de comunicación predeterminado (el que usan las aplicaciones de llamadas).
 - Para mantener su propia salida predeterminada (por ejemplo, con Voicemeeter), desactive la casilla **Predeterminado** junto a la lista **Origen de salida**.
+- El dispositivo de comunicación predeterminado (el que usan las aplicaciones de llamadas) no cambia. Para cambiarlo junto con la salida predeterminada, active **Dispositivos de audio > Cambiar el dispositivo de comunicación predeterminado junto con la salida predeterminada**. KikuLink también lo restablece después, y el micrófono predeterminado sigue siendo el mismo.
 - Algunas aplicaciones siguen reproduciendo en el dispositivo anterior hasta que se reinician.
 - Si KikuLink se cierra de forma inesperada, vuelva a cambiar el dispositivo predeterminado en la configuración de Sonido de Windows.
 
@@ -594,6 +628,7 @@ Durante la transmisión, el control deslizante **Volumen** de Inicio y del panel
 - Con el volumen a 0, KikuLink envía silencio, porque muchos auriculares siguen sonando débilmente a su volumen más bajo.
 - Gire la rueda del mouse sobre el control deslizante para cambiar el volumen en pasos del 2 %.
 - El volumen de cada dispositivo se guarda y se restaura cuando el dispositivo se conecta.
+- El **Límite de volumen** (en **Dispositivos de audio**) fija el volumen máximo al que pueden sonar los auriculares y altavoces. Con el 100 %, el valor predeterminado, no hay límite. Si el volumen supera el límite, KikuLink lo baja. Al subir el límite, el volumen no cambia.
 
 #### Sincronizar volumen de Windows {#windows-volume-sync}
 
@@ -615,7 +650,7 @@ Durante la transmisión, el control deslizante **Volumen** de Inicio y del panel
 Los botones de reproducir/pausar, pista siguiente, pista anterior y detener de los auriculares controlan la reproducción en el PC durante la transmisión. KikuLink los pasa a Windows como teclas multimedia, que llegan a la aplicación que aparece en los controles multimedia de Windows.
 
 - Reproducir y pausar actúan como la tecla Reproducir/Pausar de Windows.
-- El avance y el retroceso rápidos no tienen tecla multimedia en Windows y se ignoran.
+- El avance y el retroceso rápidos no tienen tecla multimedia en Windows. Solo funcionan con auriculares LE Audio, en las aplicaciones que los admiten.
 - Para desactivar los botones, por ejemplo si otro programa también responde a las teclas multimedia, use **Dispositivos de audio > Controlar la reproducción con los botones del dispositivo de audio**.
 - Los botones necesitan AVRCP, que tienen casi todos los auriculares.
 
@@ -663,6 +698,8 @@ Para que los auriculares Bluetooth aparezcan como dispositivo de salida de Windo
 | aptX LL | Juegos, vídeo (baja latencia) | Menor calidad de audio (16 bits) |
 | AAC | Dispositivos Apple, buena eficiencia | Calidad moderada |
 | SSC | Samsung Galaxy Buds | La selección automática nunca lo elige |
+| LC3 | Auriculares LE Audio | Necesita un adaptador compatible con LE Audio |
+| LC3 LL | Juegos con auriculares LE Audio (baja latencia) | Los cortes son más probables con una conexión débil |
 | SBC XQ | Mucho mejor que SBC en cualquier dispositivo cuyo SBC lo permita | Necesita canal dual y bitpool ≥ 29; ~385-552 kbps |
 | SBC | Máxima compatibilidad | La menor calidad de audio |
 
@@ -784,6 +821,7 @@ Bluetooth evita automáticamente los canales ocupados (AFH), pero solo detecta e
 | Manual, p. ej. `6,11` | Estos canales Wi-Fi (1 a 14) |
 
 - Para las redes que el PC solo detecta, Automático se basa en el AFH propio del adaptador. Evitar el canal de un vecino resta 22 MHz a los saltos de frecuencia y puede empeorar el enlace. Si aun así quiere evitar un canal así, use Manual.
+- En Linux, Automático necesita NetworkManager, que usa la mayoría de los escritorios.
 - Siempre quedan en uso al menos 20 canales Bluetooth.
 - Si evitar canales ayuda o no depende de su entorno. Para medirlo, use la [prueba con receptor par](advanced#receiver).
 
@@ -831,12 +869,12 @@ El modo de desarrollador permite cambiar cuánto tiempo puede esperar un paquete
 
 Las claves de emparejamiento y los servicios que ofrece un dispositivo están en su etiqueta **Servicios** (consulte [Servicios y claves de emparejamiento](advanced#shared-pairing)).
 
-## LE Audio (experimental) {#le-audio}
+## LE Audio {#le-audio}
 
 KikuLink también puede transmitir a auriculares LE Audio (LC3), con el volumen de los auriculares, los botones multimedia, los dos auriculares de un par y un modo de baja latencia para auriculares gaming.
 
 {: .warning }
-LE Audio es **experimental**. Funciona con algunos adaptadores, como los que llevan el chip Realtek RTL8761C, Realtek RTL8922A o MediaTek MT7922, pero todavía no es fiable con el MediaTek MT7925 (consulte [Hardware verificado](hardware#bluetooth-adapters)). Para el uso diario, use el audio Bluetooth clásico.
+LE Audio funciona con algunos adaptadores, como los que llevan el chip Realtek RTL8761C, Realtek RTL8922A o MediaTek MT7922, pero todavía no es fiable con el MediaTek MT7925 (consulte [Hardware verificado](hardware#bluetooth-adapters)). Para el uso diario, use el audio Bluetooth clásico.
 
 Qué se necesita:
 
@@ -867,6 +905,7 @@ KikuLink busca versiones nuevas en GitHub Releases, como máximo una vez al día
 - **Más tarde** deja la actualización en Configuración hasta que salga la siguiente versión.
 - **Actualizar ahora** descarga la actualización firmada. Si hay un dispositivo de audio conectado, KikuLink espera a que el dispositivo se desconecte. Después, KikuLink instala la nueva versión y se reinicia automáticamente.
 - Una copia portable tiene en su lugar **Abrir la página de descarga**.
+- En Linux y macOS, KikuLink avisa cuando hay una versión nueva, pero no puede instalarla.
 
 ## Solución de problemas
 
@@ -944,3 +983,4 @@ En el registro, `signaling connection failed (0x66)` significa que los auricular
 - Para que KikuLink conecte los últimos auriculares usados cada vez que se inicia, incluso después de **Desconectar** o **Salir**, active **Dispositivos de audio > Conectar al último dispositivo usado al iniciar**.
 - Los auriculares guardados que encienda mientras no se reproduce nada se conectan automáticamente. Los auriculares LE Audio también se conectan en cuanto solicitan la conexión al PC. Los auriculares que se están usando con un teléfono se quedan con el teléfono.
 - Desactive **Dispositivos de audio > Reconectar automáticamente** si cambia los auriculares entre el PC y un teléfono apagándolos y encendiéndolos. KikuLink libera entonces el adaptador tras una conexión perdida. Vuelva a conectar los auriculares con **Conectar** en Inicio.
+- Para que KikuLink no conecte automáticamente un dispositivo concreto, desactive **Conectar automáticamente** para ese dispositivo en **Dispositivos de audio**. KikuLink solo lo conectará cuando haga clic en **Conectar**, y no al iniciarse, tras la suspensión, tras una conexión perdida ni al encender el dispositivo. Los demás dispositivos se seguirán conectando automáticamente.

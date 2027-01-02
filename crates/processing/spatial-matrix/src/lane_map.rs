@@ -93,6 +93,12 @@ impl LaneMap {
     pub(crate) fn keeps_the_fronts_polarity(&self) -> bool {
         self.sign[..2] == [1.0; 2]
     }
+
+    /// A lane's polarity as a sign (−1.0 inverted, 1.0 not), for a service
+    /// tail that applies it after everything else
+    pub(crate) fn sign_of(&self, lane: usize) -> f32 {
+        self.sign.get(lane).copied().unwrap_or(1.0)
+    }
 }
 
 #[cfg(test)]

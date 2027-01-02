@@ -10,7 +10,7 @@ use ipc::socket::SocketFile;
 use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::{mpsc, oneshot};
 
-use super::{FORWARD_TIMEOUT, IDENTIFIER, Launch, take};
+use super::{Asked, FORWARD_TIMEOUT, IDENTIFIER, take};
 use crate::logging::paths;
 
 /// The window's socket
@@ -55,7 +55,7 @@ pub(super) fn retry(e: &std::io::Error) -> bool {
 /// Serves the socket until `stopped`
 pub(super) async fn listen(
     (listener, owner): Server,
-    tx: &mpsc::UnboundedSender<Launch>,
+    tx: &mpsc::UnboundedSender<Asked>,
     mut stopped: oneshot::Receiver<()>,
     ready: &std::sync::mpsc::Sender<std::io::Result<()>>,
 ) {

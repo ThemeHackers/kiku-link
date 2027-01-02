@@ -2031,3 +2031,41 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod fuzz {
+    use super::*;
+    use crate::fuzz;
+    use crate::fuzz::byte;
+
+    const SOURCE: &str = include_str!("jabra.rs");
+
+    fn known() -> Vec<Vec<u8>> {
+        let more = [AMBIENCE_PRODUCTS[0].to_le_bytes().to_vec(), vec![0x07, 0, 0, 0, 0, 0], vec![NOISE_ON]];
+        let battery = vec![0, 80, 0, 0, 2, LEFT_BUD, 0, 80, RIGHT_BUD, 0, 70];
+        fuzz::byte_strings(SOURCE).into_iter().chain(more).chain([battery]).collect()
+    }
+
+    fn reply(sent: &[u8], own: Option<(u16, u8)>, payload: &[u8]) -> Vec<u8> {
+        let payload = &payload[..payload.len().min(usize::from(LENGTH) - HEADER)];
+        let length = (HEADER + payload.len()) as u8;
+        let (seq, kind, feature) = match own {
+            Some((c, s)) => (s, if s & 1 == 0 { EVENT } else { REPLY }, c.to_be_bytes()),
+            None => (byte(sent, 2), REPLY, [byte(sent, 4), byte(sent, 5)]),
+        };
+        [&ANSWER[..], &[seq, kind | length], &feature, payload].concat()
+    }
+
+    #[test]
+    fn any_answer() {
+        fuzz::earbuds_that_answer_anything(|| (CONTROL.protocol)(&[]), known(), &reply);
+    }
+
+    #[test]
+    fn pieces() {
+        fuzz::pieces_read_as_the_whole(SOURCE, &reply, |pieces| {
+            let mut r = Answers::default();
+            pieces.iter().flat_map(|p| r.feed(p)).collect()
+        });
+    }
+}

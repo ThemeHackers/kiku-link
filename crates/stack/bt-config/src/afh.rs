@@ -521,6 +521,14 @@ pub fn blend(input: &BlendInput) -> Classification {
     c
 }
 
+/// A map read from the link with AFH on (mode 1) is in force as asked for:
+/// enough channels, and none of those `requested` leaves out. A controller
+/// can report mode 1 before it has dropped them.
+pub fn in_force(map: &[u8; 10], requested: Option<&[u8; 10]>) -> bool {
+    count(map) >= MIN_CHANNELS
+        && requested.is_none_or(|mask| map.iter().zip(mask).all(|(used, allow)| used & !allow == 0))
+}
+
 fn bit(map: &[u8; 10], n: usize) -> bool {
     map[n / 8] & (1 << (n % 8)) != 0
 }

@@ -93,6 +93,14 @@ pub struct StreamRequest {
     /// A stream planned with [`StreamRequest::duplex_sinks`] failed on
     /// these devices: they are left out, whoever sets them
     pub duplex_refused: bool,
+    /// The vendor Game Mode duplex left to the planner (game_48 with
+    /// game_mic, no [`StreamRequest::duplex_sinks`]) failed to start or
+    /// stayed silent: a module that would otherwise keep it (see
+    /// `game_vendor_duplex`) steps aside so the LC3 game duplex is tried
+    /// before the microphone is given up, and the plan takes no vendor preset
+    /// next to the microphone. Apart from [`StreamRequest::duplex_refused`],
+    /// which would also turn off the LC3 duplex sinks.
+    pub vendor_duplex_refused: bool,
     /// A stream with a device's two channels over two CIS failed: a device
     /// with a 2-channel ASE gets the first preset whose two channels fit
     /// one ISO packet, rather than one ASE per channel (two CIS to a
@@ -165,6 +173,7 @@ impl Default for StreamRequest {
             sinks_follow_microphone: true,
             duplex_sinks: None,
             duplex_refused: false,
+            vendor_duplex_refused: false,
             one_cis_per_device: false,
             short_frames_first: false,
             short_frames_refused: false,
@@ -226,7 +235,7 @@ fn plan_duplex(
     presets: &PresetTable,
     iso: IsoLimits,
 ) -> Result<StreamPlan, String> {
-    let usual = StreamRequest { duplex_sinks: None, ..request.clone() };
+    let usual = without_refused_vendor(StreamRequest { duplex_sinks: None, ..request.clone() }, presets);
     // Not with another rate chosen for the microphone, nor after a stream
     // with them failed
     let wanted = |d: &&DuplexSinks| {
@@ -274,6 +283,25 @@ fn plan_duplex(
     };
     tracing::info!("LE Audio plan: duplex sink presets {:?} not used: {why}", duplex.presets);
     plan_request(devices, &usual, presets, iso, false)
+}
+
+/// Without the vendor presets once a stream of them with the microphone
+/// failed ([`StreamRequest::vendor_duplex_refused`]): planned again, they
+/// would fail again, or stay silent and be set up again without end. The
+/// sinks then follow the microphone. With no other preset asked for, the
+/// microphone is left out instead.
+fn without_refused_vendor(mut request: StreamRequest, presets: &PresetTable) -> StreamRequest {
+    if !request.conversational || !request.vendor_duplex_refused {
+        return request;
+    }
+    let vendor = |name: &String| presets.find(name).is_some_and(|p| p.vendor.is_some());
+    if !request.preset_order.is_empty() && request.preset_order.iter().all(vendor) {
+        request.conversational = false;
+        return request;
+    }
+    request.sinks_follow_microphone |= request.preset_order.first().is_some_and(vendor);
+    request.preset_order.retain(|name| !vendor(name));
+    request
 }
 
 /// [`plan_stream`] for one request. `sinks_apart`: the sink ASEs keep the
@@ -831,6 +859,23 @@ fn device_supports(d: &PlanDevice, p: &StreamPreset, channels_per_ase: u32) -> b
     pacs_support(&d.sink_pacs, p, channels_per_ase)
 }
 
+/// Whether a device's PAC records support the vendor Game Mode duplex the
+/// planner would actually stream: the game sink (`game_48`, both channels in
+/// one ASE, or `game_48_tws`, one channel per ASE) on its sink PAC records, and
+/// a game microphone preset (one channel) on its source PAC records. Uses the
+/// planner's own capability check ([`pacs_support`] / [`vendor_caps_allow`]), so
+/// a module that gates on this agrees with what the planner will do — a device
+/// that lists the codec id but with capabilities that do not fit `game_48` or
+/// a `game_mic_16_*` preset is correctly not counted. `mic_octets` is the
+/// configured game-microphone octets (`bt_api::tuning::game_mic`); 0 takes the
+/// reference dongle's own.
+pub fn supports_vendor_game_duplex(sink_pacs: &[PacRecord], source_pacs: &[PacRecord], mic_octets: u16) -> bool {
+    let sink_ok = pacs_support(sink_pacs, &crate::presets::game_preset(), 2)
+        || pacs_support(sink_pacs, &crate::presets::game_tws_preset(), 1);
+    let mic_ok = crate::presets::game_mic_presets(mic_octets).iter().any(|m| pacs_support(source_pacs, m, 1));
+    sink_ok && mic_ok
+}
+
 /// As [`device_supports`] for any PAC records (sink or source)
 fn pacs_support(pacs: &[PacRecord], p: &StreamPreset, channels_per_ase: u32) -> bool {
     let sf_bit = sf_hz_to_cap_bit(p.sampling_hz);
@@ -938,7 +983,7 @@ mod tests {
     use crate::defs::*;
     use crate::pacs_ascs::{ConfigQos, cp_config_qos, parse_pac_records};
 
-    /// The emulator's sink PAC record (tools/emu/le_audio/bap.py): LC3
+    /// The emulator's sink PAC record: LC3
     /// 16/24/32/48 kHz, 7.5 + 10 ms, 26-155 octets, `channels` (bit n =
     /// n+1 channels)
     fn emu_pacs(channels: u8) -> Vec<PacRecord> {
@@ -956,7 +1001,7 @@ mod tests {
 
     const CONTEXTS: u16 = CONTEXT_MEDIA | CONTEXT_UNSPECIFIED | CONTEXT_CONVERSATIONAL | CONTEXT_GAME;
 
-    /// A sink of emu_le_audio_sink.py's LAYOUTS: (locations, sink ASEs,
+    /// A sink of the emulator: (locations, sink ASEs,
     /// channel counts)
     fn sink(id: u32, locations: u32, ases: u8, channels: u8) -> PlanDevice {
         PlanDevice {
@@ -971,7 +1016,7 @@ mod tests {
         }
     }
 
-    /// The emulator's microphone (emu_le_audio_sink.py --mic): Source PAC
+    /// The emulator's microphone: Source PAC
     /// LC3 16 + 32 kHz, 10 ms, 1 channel, 40-80 octets; source ASE 3;
     /// Conversational available
     fn with_mic(mut d: PlanDevice, location: u32) -> PlanDevice {
@@ -999,8 +1044,9 @@ mod tests {
         let (sinks, mics) = supported_presets(&[left.clone(), right.clone()], &table);
         assert!(sinks.contains(&"48_6_2".to_owned()) && sinks.contains(&"48_3_gr".to_owned()));
         assert!(!sinks.iter().any(|n| n.ends_with("_gs")));
-        // 16 + 32 kHz, 10 ms, 40-80 octets
-        assert_eq!(mics, ["16_2_1", "32_2_1", "32_2_gs"]);
+        // 16 + 32 kHz, 10 ms, 40-80 octets (the conversational `_1` sources and
+        // the GMAP `_gs` game microphones the device's rates allow)
+        assert_eq!(mics, ["16_2_1", "32_2_1", "16_2_gs", "32_2_gs"]);
         // A device that takes less narrows the list for the group
         left.sink_pacs[0].caps.sampling_frequencies = SF_BIT_16000 | SF_BIT_32000;
         let (sinks, _) = supported_presets(&[left, right], &table);
@@ -1115,6 +1161,33 @@ mod tests {
     }
 
     #[test]
+    fn supports_vendor_game_duplex_follows_the_planner_not_the_codec_id() {
+        let rec = |bytes: &[u8]| parse_pac_records(bytes).unwrap();
+        // A game-microphone source PAC: the game codec at 16 kHz, one channel,
+        // octets 20..500 (covers game_mic_16).
+        let mic_src = rec(&[
+            1, 0xFF, 0x0A, 0x00, 0x02, 0x00, 0x0D, 0x03, 0x01, 0x04, 0x00, 0x02, 0x03, 0x01, 0x05, 0x04, 0x14, 0x00,
+            0xF4, 0x01, 0x04, 0x03, 0x01, 0x08, 0x00,
+        ]);
+        // Sink lists game_48 (48 kHz, both channels) and the source lists the
+        // game microphone: the planner would stream the vendor duplex.
+        assert!(supports_vendor_game_duplex(&vendor_pacs(0x03), &mic_src, 0));
+        // No game codec at all (plain LC3 on both sides): not the vendor duplex.
+        assert!(!supports_vendor_game_duplex(&emu_pacs(0x03), &emu_pacs(0x03), 0));
+        // The sink lists the game codec id but with an octets range (20..100)
+        // that cannot hold game_48's 205 octets: the planner would reject it, so
+        // it must not count (match the planner, not the codec id alone).
+        let bad_sink = rec(&[
+            1, 0xFF, 0x0A, 0x00, 0x02, 0x00, 0x0D, 0x03, 0x01, 0x80, 0x00, 0x02, 0x03, 0x03, 0x05, 0x04, 0x14, 0x00,
+            0x64, 0x00, 0x04, 0x03, 0x01, 0x08, 0x00,
+        ]);
+        assert!(!supports_vendor_game_duplex(&bad_sink, &mic_src, 0));
+        // A game sink but no game microphone on the source (LC3 only): the
+        // planner would have no game_mic, so not the vendor duplex.
+        assert!(!supports_vendor_game_duplex(&vendor_pacs(0x03), &emu_pacs(0x03), 0));
+    }
+
+    #[test]
     fn game_mode_is_playback_only_and_the_plan_says_so() {
         let table = with_game_codec();
         let mut headset = with_mic(sink(1, LOCATION_FRONT_LEFT | LOCATION_FRONT_RIGHT, 2, 0x03), LOCATION_FRONT_LEFT);
@@ -1186,9 +1259,81 @@ mod tests {
         assert!(p.cis[0].source_ase.is_some() && p.cis[1].source_ase.is_none());
     }
 
+    #[test]
+    fn is_vendor_duplex_marks_the_planner_s_own_game_duplex() {
+        let mut table = with_game_codec();
+        for p in crate::presets::game_mic_presets(0) {
+            table.add(p);
+        }
+        let game_source = [
+            1, 0xFF, 0x0A, 0x00, 0x02, 0x00, 0x0D, 0x03, 0x01, 0x04, 0x00, 0x02, 0x03, 0x01, 0x05, 0x04, 0x14, 0x00,
+            0xF4, 0x01, 0x04, 0x03, 0x01, 0x08, 0x00,
+        ];
+        let mut request = conversational();
+        request.preset_order.insert(0, crate::presets::GAME.into());
+        // Vendor game sink + the game microphone: a vendor duplex (game_48 next
+        // to game_mic), which carries no duplex_sinks.
+        let mut headset = with_mic(sink(1, LOCATION_FRONT_LEFT | LOCATION_FRONT_RIGHT, 2, 0x03), LOCATION_FRONT_LEFT);
+        headset.sink_pacs = vendor_pacs(0x03);
+        headset.source_pacs.extend(parse_pac_records(&game_source).unwrap());
+        let p = plan_stream(std::slice::from_ref(&headset), &request, &table, EMU_ISO).unwrap();
+        assert!(p.preset.vendor.is_some() && p.source.is_some());
+        assert!(p.is_vendor_duplex());
+        // The same sink without the game microphone: Game Mode plays on its own
+        // (vendor preset, no source) — not a duplex.
+        let mut playback = with_mic(sink(1, LOCATION_FRONT_LEFT | LOCATION_FRONT_RIGHT, 2, 0x03), LOCATION_FRONT_LEFT);
+        playback.sink_pacs = vendor_pacs(0x03);
+        let p = plan_stream(&[playback], &request, &table, EMU_ISO).unwrap();
+        assert!(p.preset.vendor.is_some() && p.source.is_none());
+        assert!(!p.is_vendor_duplex());
+        // An LC3 duplex (headphones without the game codec): a source is planned
+        // but the sink is LC3, so not a vendor duplex.
+        let lc3 = with_mic(sink(1, LOCATION_FRONT_LEFT | LOCATION_FRONT_RIGHT, 2, 0x03), LOCATION_FRONT_LEFT);
+        let p = plan_stream(&[lc3], &request, &table, EMU_ISO).unwrap();
+        assert!(p.preset.vendor.is_none() && p.source.is_some());
+        assert!(!p.is_vendor_duplex());
+    }
+
+    #[test]
+    fn a_refused_vendor_duplex_is_not_planned_again() {
+        let mut table = with_game_codec();
+        for p in crate::presets::game_mic_presets(0) {
+            table.add(p);
+        }
+        let game_source = [
+            1, 0xFF, 0x0A, 0x00, 0x02, 0x00, 0x0D, 0x03, 0x01, 0x04, 0x00, 0x02, 0x03, 0x01, 0x05, 0x04, 0x14, 0x00,
+            0xF4, 0x01, 0x04, 0x03, 0x01, 0x08, 0x00,
+        ];
+        // Two earbuds: no LC3 game duplex from the GMAP module (one stereo
+        // headset only), the plan alone decides
+        let mut left = with_mic(sink(1, FL, 1, 0x01), FL);
+        left.sink_pacs.extend(vendor_pacs(0x01));
+        left.source_pacs.extend(parse_pac_records(&game_source).unwrap());
+        let mut right = sink(2, FR, 1, 0x01);
+        right.sink_pacs.extend(vendor_pacs(0x01));
+        let devices = [left, right];
+        let mut request = conversational();
+        request.preset_order.insert(0, crate::presets::GAME.into());
+        assert!(plan_stream(&devices, &request, &table, EMU_ISO).unwrap().is_vendor_duplex());
+        // Refused: the usual LC3 stream, still with the microphone
+        let names = |p: &StreamPlan| (p.preset.name.clone(), p.source.as_ref().map(|s| s.preset.name.clone()));
+        let usual = ("32_2_2".to_string(), Some("32_2_2".to_string()));
+        let refused = StreamRequest { vendor_duplex_refused: true, ..request.clone() };
+        assert_eq!(names(&plan_stream(&devices, &refused, &table, EMU_ISO).unwrap()), usual);
+        // Game Mode as the profile's preset for the microphone: the same
+        let chosen = StreamRequest { sinks_follow_microphone: false, ..refused.clone() };
+        assert_eq!(names(&plan_stream(&devices, &chosen, &table, EMU_ISO).unwrap()), usual);
+        // Without the microphone Game Mode plays on
+        let playback = StreamRequest { conversational: false, ..refused.clone() };
+        assert_eq!(names(&plan_stream(&devices, &playback, &table, EMU_ISO).unwrap()), ("game_48_tws".into(), None));
+        // Game Mode alone asked for: it plays, without the microphone
+        let only = StreamRequest { preset_order: vec!["game_48".into()], ..chosen };
+        assert_eq!(names(&plan_stream(&devices, &only, &table, EMU_ISO).unwrap()), ("game_48_tws".into(), None));
+    }
+
     const FL: u32 = LOCATION_FRONT_LEFT;
     const FR: u32 = LOCATION_FRONT_RIGHT;
-    /// Bumble's virtual controller (LE Read Buffer Size v2)
+    /// A virtual controller (LE Read Buffer Size v2)
     const EMU_ISO: IsoLimits = IsoLimits { packet_length: 960, packet_count: 64 };
 
     fn plan(devices: &[PlanDevice], request: &StreamRequest, iso: IsoLimits) -> Result<StreamPlan, String> {
@@ -1457,7 +1602,7 @@ mod tests {
             ]
         );
 
-        // earbuds with GMAP 48_3_gr (tools/emu/le_audio_tests/tmap_gmap.py:
+        // earbuds with GMAP 48_3_gr (the emulator's case expects:
         // "SDU interval 7500 us, max SDU 90, RTN 1, latency 15 ms,
         // presentation delay 10000 us")
         let request =

@@ -200,7 +200,15 @@ impl Store {
                 Applied { change: Change::State, resync: false }
             }
             ServerMessage::Event { rev, event } => self.apply_event(rev, *event),
-            // welcome / reject / response: the connection handles them
+            // A new connection: the state so far is of a core that is gone,
+            // and this one may take seconds to send its own
+            ServerMessage::Welcome { .. } => {
+                self.pending = None;
+                self.rev = None;
+                let had = self.snap.take().is_some();
+                Applied { change: if had { Change::State } else { Change::Nothing }, resync: false }
+            }
+            // reject / response: the connection handles them
             _ => Applied { change: Change::Nothing, resync: false },
         }
     }
@@ -232,9 +240,13 @@ impl Store {
                 return only(Change::State);
             }
             // The window closes (the shell ends this process); not state.
-            // Headphone buttons and serial data are for other clients: not
-            // state, no revision
-            Event::UiClose | Event::MediaButton(_) | Event::RfcommData(_) | Event::RfcommClosed(_) => {
+            // Headphone buttons and serial data are for other clients, and
+            // a notification is the application's: not state, no revision
+            Event::UiClose
+            | Event::MediaButton(_)
+            | Event::Notification(_)
+            | Event::RfcommData(_)
+            | Event::RfcommClosed(_) => {
                 return only(Change::Nothing);
             }
             _ => {}
@@ -277,6 +289,8 @@ impl Store {
             Event::V1Running(v) => snap.v1_running = v,
             Event::Verbose(v) => snap.verbose = v,
             Event::Crashes(v) => snap.crashes = v,
+            Event::DataSetAside(v) => snap.data_set_aside = v,
+            Event::WorksReport(v) => snap.works_report = v,
             Event::AudioEndpoints(v) => snap.audio_endpoints = v,
             Event::HidDevices(v) => snap.hid_devices = v,
             Event::HidCandidates(v) => snap.hid_candidates = v,
@@ -291,12 +305,16 @@ impl Store {
             Event::HciPipe(v) => snap.hci_pipe = v,
             Event::ActiveAppRule(v) => snap.active_app_rule = v,
             Event::Sink(v) => snap.sink = v,
+            Event::LeSink(v) => snap.le_sink = v,
             Event::Outputs(v) => snap.outputs = v,
             Event::OutputsChannel(v) => snap.outputs_channel = v,
             Event::PcLink(v) => snap.pc_link = v,
             Event::Gaia(v) => snap.gaia = v,
             Event::RateTest(v) => snap.rate_test = v,
             Event::HotkeysFailed(v) => snap.hotkeys_failed = v,
+            Event::DesktopKeys(v) => snap.desktop_keys = v,
+            Event::Tray(b) => snap.tray = b,
+            Event::TrayMenu(m) => snap.tray_menu = Some(m),
             _ => return false,
         }
         true
@@ -617,22 +635,24 @@ mod tests {
         assert!(snap(&s).scanning);
     }
 
-    /// Not state and no revision either: closing the window, serial data
+    /// Not state and no revision either: closing the window, a notification,
+    /// serial data
     #[test]
     fn ignores_events_that_are_not_state() {
         let mut s = Store::new();
         send(&mut s, snapshot_msg(5, sample_snapshot()));
         for ev in [
             json!({"kind": "ui_close"}),
+            json!({"kind": "notification", "value": {"title": "Headphones", "text": "LDAC", "url": null}}),
             json!({"kind": "rfcomm_closed", "value": {"channel_id": 1, "reason": "remote"}}),
         ] {
             let applied = s.on_message(event(9, ev));
             assert_eq!(applied, Applied { change: Change::Nothing, resync: false });
             assert_eq!(s.rev, Some(5));
         }
-        // Welcome, reject and response are the connection's
-        let welcome = ServerMessage::Welcome { protocol: 1, server: "core".into(), features: Vec::new() };
-        assert_eq!(s.on_message(welcome).change, Change::Nothing);
+        // Reject and response are the connection's
+        let reject = ServerMessage::Reject { reason: "protocol 2".into() };
+        assert_eq!(s.on_message(reject).change, Change::Nothing);
         assert!(!send(&mut s, event(6, scanning(true))));
     }
 
@@ -658,6 +678,26 @@ mod tests {
         send(&mut s, snapshot_msg(1, sample_snapshot()));
         assert_eq!(s.rev, Some(1));
         assert!(!snap(&s).scanning);
+    }
+
+    /// A core that crashed or restarted says no goodbye: its state must not
+    /// show as the next core's
+    #[test]
+    fn a_welcome_drops_the_state_of_the_core_before() {
+        let welcome = || ServerMessage::Welcome { protocol: 1, server: "core".into(), features: Vec::new() };
+        let mut s = Store::new();
+        assert_eq!(s.on_message(welcome()).change, Change::Nothing);
+        send(&mut s, snapshot_msg(5, sample_snapshot()));
+        // A snapshot asked of the core before is not this one's either
+        let token = s.begin_resync().unwrap();
+        assert_eq!(s.on_message(welcome()).change, Change::State);
+        assert!(s.snap.is_none());
+        assert!(!s.finish_resync(token, Some(serde_json::from_value(snapshot_json()).unwrap())));
+        assert!(s.snap.is_none());
+        send(&mut s, snapshot_msg(1, sample_snapshot()));
+        assert_eq!(s.rev, Some(1));
+        assert!(!send(&mut s, event(2, scanning(true))));
+        assert!(snap(&s).scanning);
     }
 
     #[test]

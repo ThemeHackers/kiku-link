@@ -25,4 +25,9 @@ codecs_off: Array<string>,
  * All of the device's equalizers off (both sides', the call codecs'
  * own), their settings kept
  */
-eq_off: boolean, };
+eq_off: boolean, 
+/**
+ * BlueCaster never connects the device by itself (at startup, after a
+ * lost connection or sleep, when it comes back); Connect still works
+ */
+no_auto_connect: boolean, };

@@ -56,10 +56,21 @@ fn vendor_formats() {
     assert_eq!((fs.rate, fs.has_rtp()), (44_100, false));
     let ssc = stream_format(CodecKind::Ssc, &[0x75, 0, 0, 0, 3, 1, 0x02]).unwrap();
     assert_eq!(ssc.rate, 96_000);
+    let ldac = stream_format(CodecKind::Ldac, &[0x2D, 1, 0, 0, 0xAA, 0, 0x10, 1]).unwrap();
+    assert_eq!((ldac.rate, ldac.channels, ldac.has_rtp()), (48_000, 2, true));
+    let lhdc = stream_format(CodecKind::LhdcV5, &[0x3A, 0x05, 0, 0, 0x35, 0x4C, 0x10, 0x02, 0x11, 0, 0]).unwrap();
+    assert_eq!((lhdc.rate, lhdc.channels, lhdc.bits, lhdc.has_rtp()), (48_000, 2, 24, true));
+    // LHDC V5 16-bit, 96 kHz, and configurations it cannot decode
+    let lhdc = stream_format(CodecKind::LhdcV5, &[0x3A, 0x05, 0, 0, 0x35, 0x4C, 0x04, 0x04, 0x11, 0, 0]).unwrap();
+    assert_eq!((lhdc.rate, lhdc.bits, lhdc.description.as_str()), (96_000, 16, "LHDC V5, 96 kHz, 16-bit"));
+    assert!(stream_format(CodecKind::LhdcV5, &[0x3A, 0x05, 0, 0, 0x35, 0x4C, 0x00, 0x02, 0x11, 0, 0]).is_err());
+    assert!(stream_format(CodecKind::LhdcV5, &[0x3A, 0x05, 0, 0, 0x35, 0x4C, 0x10, 0x01, 0x11, 0, 0]).is_err());
+    assert!(stream_format(CodecKind::LhdcV5, &[0x3A, 0x05, 0, 0, 0x35, 0x4C, 0x10, 0x02, 0x12, 0, 0]).is_err());
+    // Dual channel is not decoded
+    assert!(stream_format(CodecKind::Ldac, &[0x2D, 1, 0, 0, 0xAA, 0, 0x10, 0x02]).is_err());
     // Another codec's information, no rate
     assert!(stream_format(CodecKind::Aptx, &[0xD7, 0, 0, 0, 0x24, 0, 0x22]).is_err());
     assert!(stream_format(CodecKind::Aptx, &[0x4F, 0, 0, 0, 1, 0, 0x02]).is_err());
-    assert!(stream_format(CodecKind::Ldac, &[0x2D, 1, 0, 0, 0xAA, 0, 0x10, 1]).is_err());
 }
 
 /// What the tool shows for each codec's configuration
@@ -79,7 +90,9 @@ fn descriptions() {
     assert_eq!(text(CodecKind::Opus05, &[2, 1]), "Opus 05, 48 kHz, stereo");
     assert_eq!(text(CodecKind::Opus05, &[3, 1]), "Opus 05: 3 channels");
     assert_eq!(text(CodecKind::Ssc, &[0x0C]), "SSC, 48 kHz, 24-bit");
-    assert_eq!(text(CodecKind::Ldac, &[0x10, 1]), "LDAC has no decoder");
+    assert_eq!(text(CodecKind::Ldac, &[0x10, 1]), "LDAC, 48 kHz, stereo");
+    assert_eq!(text(CodecKind::LhdcV5, &[0x10, 0x02, 0x11, 0, 0]), "LHDC V5, 48 kHz, 24-bit");
+    assert_eq!(text(CodecKind::LhdcV5, &[0x10, 0x04, 0x11, 0, 0]), "LHDC V5, 48 kHz, 16-bit");
     assert_eq!(text(CodecKind::Aac, &[]), "AAC: no rate or channels in the configuration []");
 }
 
@@ -183,6 +196,94 @@ fn opus_packets_decode_to_the_tone() {
     assert_eq!(strongest(&out[9600..], 1, 48_000, &[1000.0, 1500.0]), 1500.0);
 }
 
+/// libldac (the encoder) -> libldacdec (the decoder) at both frame sizes:
+/// 128 samples per channel at 48 kHz, 256 at 96 kHz
+#[test]
+fn ldac_packets_decode_to_the_tone() {
+    use ldac_sys::{LdacBt, SampleFormat, ffi};
+    for (rate, rate_byte) in [(48_000u32, 0x10u8), (96_000, 0x04)] {
+        let mut enc = LdacBt::new().unwrap();
+        enc.init_encode(679, ffi::LDACBT_EQMID_HQ, ffi::LDACBT_CHANNEL_MODE_STEREO, SampleFormat::S16, rate as i32)
+            .unwrap();
+        let info = [0x2D, 1, 0, 0, 0xAA, 0, rate_byte, 0x01];
+        let format = stream_format(CodecKind::Ldac, &info).unwrap();
+        let mut dec = Decoder::new(&format).unwrap();
+        let pcm = tone(rate as usize / 2, rate, 1000.0, 1500.0);
+        let mut out = Vec::new();
+        let mut buf = vec![0u8; ffi::LDACBT_ENC_STREAM_BUF_SZ];
+        let mut seq = 0u16;
+        for chunk in pcm.as_chunks::<{ ffi::LDACBT_ENC_LSU * 2 }>().0 {
+            let o = enc.encode_i16(chunk, &mut buf).unwrap();
+            if o.bytes > 0 {
+                let mut payload = vec![(o.frames & 0x0F) as u8];
+                payload.extend_from_slice(&buf[..o.bytes]);
+                dec.decode(&rtp(seq, &payload), &mut out);
+                seq += 1;
+            }
+        }
+        let s = dec.stats();
+        assert_eq!(s.errors, 0, "{rate}: {s:?}");
+        assert!(s.frames > 50, "{rate}: {s:?}");
+        assert_eq!(out.len() as u64, s.samples * 2);
+        assert!(out.len() > rate as usize / 4, "{rate}: only {} samples", out.len());
+        let tail = &out[4096..];
+        assert_eq!(strongest(tail, 0, rate, &[1000.0, 1500.0]), 1000.0, "{rate}");
+        assert_eq!(strongest(tail, 1, rate, &[1000.0, 1500.0]), 1500.0, "{rate}");
+    }
+}
+
+/// The LHDC V5 encoder -> the LHDC V5 decoder at every rate, with the 2-byte
+/// media payload header in front of the frames
+#[test]
+fn lhdcv5_packets_decode_to_the_tone() {
+    use lhdcv5_sys::{LhdcV5Enc, ffi};
+    for (rate, bits, sample_format, rate_byte, bits_byte) in [
+        (44_100u32, 16u8, ffi::LHDCBT_SMPL_FMT_S16, 0x20u8, 0x04u8),
+        (48_000u32, 16u8, ffi::LHDCBT_SMPL_FMT_S16, 0x10u8, 0x04u8),
+        (96_000, 24, ffi::LHDCBT_SMPL_FMT_S24, 0x04, 0x02),
+        (192_000, 24, ffi::LHDCBT_SMPL_FMT_S24, 0x01, 0x02),
+    ] {
+        let mut enc = LhdcV5Enc::new().unwrap();
+        enc.init_encoder(rate, sample_format, ffi::LHDC_QUALITY_HIGH, 1003, ffi::LHDC_ENC_INTERVAL_20MS).unwrap();
+        let block = enc.block_size().unwrap() as usize;
+        let pcm = tone(rate as usize / 4, rate, 1000.0, 1500.0);
+        // 16-bit: interleaved s16le; 24-bit: packed s24le (the top 24 bits of an i32)
+        let bytes: Vec<u8> = if bits == 16 {
+            pcm.iter().flat_map(|s| s.to_le_bytes()).collect()
+        } else {
+            pcm.iter()
+                .flat_map(|&s| {
+                    let b = (i32::from(s) << 16).to_le_bytes();
+                    [b[1], b[2], b[3]]
+                })
+                .collect()
+        };
+        let info = [0x3A, 0x05, 0, 0, 0x35, 0x4C, rate_byte, bits_byte, 0x11, 0, 0];
+        let format = stream_format(CodecKind::LhdcV5, &info).unwrap();
+        assert_eq!((format.rate, format.bits), (rate, bits));
+        let mut dec = Decoder::new(&format).unwrap();
+        let mut out = Vec::new();
+        let mut buf = vec![0u8; 4096];
+        let mut seq = 0u16;
+        for chunk in bytes.chunks_exact(block * 2 * usize::from(bits) / 8) {
+            let r = enc.encode(chunk, &mut buf).unwrap();
+            if r.bytes > 0 {
+                let mut payload = vec![((r.frames & 0x3F) << 2) as u8, seq as u8];
+                payload.extend_from_slice(&buf[..r.bytes]);
+                dec.decode(&rtp(seq, &payload), &mut out);
+                seq += 1;
+            }
+        }
+        let s = dec.stats();
+        assert_eq!(s.errors, 0, "{rate}: {s:?}");
+        assert!(s.frames > 20, "{rate}: {s:?}");
+        assert_eq!(out.len() as u64, s.samples * 2);
+        let tail = &out[4096..];
+        assert_eq!(strongest(tail, 0, rate, &[1000.0, 1500.0]), 1000.0, "{rate}");
+        assert_eq!(strongest(tail, 1, rate, &[1000.0, 1500.0]), 1500.0, "{rate}");
+    }
+}
+
 #[test]
 fn mono_becomes_both_sides() {
     let mut out = Vec::new();
@@ -195,7 +296,8 @@ fn mono_becomes_both_sides() {
 
 #[test]
 fn a_codec_without_a_decoder_has_none() {
-    let format = StreamFormat { kind: CodecKind::Ldac, rate: 48_000, channels: 2, description: String::new() };
+    let format =
+        StreamFormat { kind: CodecKind::AptxAdaptive, rate: 48_000, channels: 2, bits: 16, description: String::new() };
     assert!(Decoder::new(&format).is_err());
 }
 
@@ -338,6 +440,81 @@ fn good_streams() -> Vec<(StreamFormat, Vec<Vec<u8>>)> {
     let aac = format(CodecKind::Aac, &[0x80, 0x00, 0x84, 0x84, 0xE2, 0x00]);
     let packets = aac_packets(&pcm);
     streams.push((aac, packets));
+
+    // LHDC V5: the encoder's frames behind the 2-byte media payload header
+    let mut enc = lhdcv5_sys::LhdcV5Enc::new().unwrap();
+    enc.init_encoder(
+        48_000,
+        lhdcv5_sys::ffi::LHDCBT_SMPL_FMT_S16,
+        lhdcv5_sys::ffi::LHDC_QUALITY_HIGH,
+        1003,
+        lhdcv5_sys::ffi::LHDC_ENC_INTERVAL_20MS,
+    )
+    .unwrap();
+    let block = enc.block_size().unwrap() as usize;
+    let bytes: Vec<u8> = pcm.iter().flat_map(|s| s.to_le_bytes()).collect();
+    let mut buf = vec![0u8; 4096];
+    let mut packets = Vec::new();
+    for chunk in bytes.chunks_exact(block * 2 * 2) {
+        let r = enc.encode(chunk, &mut buf).unwrap();
+        if r.bytes > 0 {
+            let mut payload = vec![((r.frames & 0x3F) << 2) as u8, packets.len() as u8];
+            payload.extend_from_slice(&buf[..r.bytes]);
+            packets.push(rtp(packets.len() as u16, &payload));
+        }
+    }
+    streams.push((format(CodecKind::LhdcV5, &[0x10, 0x04, 0x11, 0, 0]), packets));
+
+    // LHDC V5 24-bit: the decoder's 32-bit container path
+    let mut enc = lhdcv5_sys::LhdcV5Enc::new().unwrap();
+    enc.init_encoder(
+        48_000,
+        lhdcv5_sys::ffi::LHDCBT_SMPL_FMT_S24,
+        lhdcv5_sys::ffi::LHDC_QUALITY_HIGH,
+        1003,
+        lhdcv5_sys::ffi::LHDC_ENC_INTERVAL_20MS,
+    )
+    .unwrap();
+    let block = enc.block_size().unwrap() as usize;
+    let bytes: Vec<u8> = pcm
+        .iter()
+        .flat_map(|&s| {
+            let b = (i32::from(s) << 16).to_le_bytes();
+            [b[1], b[2], b[3]]
+        })
+        .collect();
+    let mut packets = Vec::new();
+    for chunk in bytes.chunks_exact(block * 2 * 3) {
+        let r = enc.encode(chunk, &mut buf).unwrap();
+        if r.bytes > 0 {
+            let mut payload = vec![((r.frames & 0x3F) << 2) as u8, packets.len() as u8];
+            payload.extend_from_slice(&buf[..r.bytes]);
+            packets.push(rtp(packets.len() as u16, &payload));
+        }
+    }
+    streams.push((format(CodecKind::LhdcV5, &[0x10, 0x02, 0x11, 0, 0]), packets));
+
+    // LDAC: libldac frames behind the 1-byte media payload header
+    let mut enc = ldac_sys::LdacBt::new().unwrap();
+    enc.init_encode(
+        679,
+        ldac_sys::ffi::LDACBT_EQMID_HQ,
+        ldac_sys::ffi::LDACBT_CHANNEL_MODE_STEREO,
+        ldac_sys::SampleFormat::S16,
+        48_000,
+    )
+    .unwrap();
+    let mut buf = vec![0u8; ldac_sys::ffi::LDACBT_ENC_STREAM_BUF_SZ];
+    let mut packets = Vec::new();
+    for chunk in pcm.as_chunks::<{ ldac_sys::ffi::LDACBT_ENC_LSU * 2 }>().0 {
+        let o = enc.encode_i16(chunk, &mut buf).unwrap();
+        if o.bytes > 0 {
+            let mut payload = vec![(o.frames & 0x0F) as u8];
+            payload.extend_from_slice(&buf[..o.bytes]);
+            packets.push(rtp(packets.len() as u16, &payload));
+        }
+    }
+    streams.push((format(CodecKind::Ldac, &[0x10, 0x01]), packets));
     streams
 }
 

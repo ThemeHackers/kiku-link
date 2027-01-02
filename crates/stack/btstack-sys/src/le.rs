@@ -540,7 +540,7 @@ impl Stack {
         let status = unsafe {
             ffi::kikulink_gatt_write_value(con, value_handle, value.as_ptr(), value.len() as u16, long as c_int)
         };
-        tracing::debug!(target: "le", "GATT write 0x{value_handle:04X} on 0x{con:04X} (mtu {mtu}, long {long}) {value:02X?}: 0x{status:02X}");
+        tracing::debug!(target: "le", "GATT write 0x{value_handle:04X} on 0x{con:04X} (mtu {mtu}, long {long}), {} octet(s): 0x{status:02X}", value.len());
         status
     }
 
@@ -552,7 +552,7 @@ impl Stack {
         let Some(len) = len16(value) else { return ERROR_CODE_INVALID_HCI_COMMAND_PARAMETERS };
         // SAFETY: as above; BTstack copies the value into its buffer at once.
         let status = unsafe { ffi::kikulink_gatt_write_without_response(con, value_handle, value.as_ptr(), len) };
-        tracing::debug!(target: "le", "GATT write command 0x{value_handle:04X} on 0x{con:04X} {value:02X?}: 0x{status:02X}");
+        tracing::debug!(target: "le", "GATT write command 0x{value_handle:04X} on 0x{con:04X}, {len} octet(s): 0x{status:02X}");
         status
     }
 
@@ -793,7 +793,7 @@ impl Stack {
     /// subscribed is the caller's business.
     pub fn att_server_send(&self, con: u16, value_handle: u16, value: &[u8], indication: bool) {
         if initialized(INIT_ATT) {
-            tracing::trace!(target: "le", "ATT {} 0x{value_handle:04X} on 0x{con:04X}: {value:02X?}", if indication { "indicate" } else { "notify" });
+            tracing::trace!(target: "le", "ATT {} 0x{value_handle:04X} on 0x{con:04X}, {} octet(s)", if indication { "indicate" } else { "notify" }, value.len());
             att::send(con, value_handle, value, indication);
         }
     }
@@ -882,6 +882,55 @@ impl Stack {
         // entry per CIS of the CIG (at most 4) and copies them.
         let status = unsafe { ffi::gap_cis_create(cig_id, cis.as_mut_ptr(), acl.as_mut_ptr()) };
         tracing::debug!(target: "le", "CIS create CIG {cig_id}: CIS {cis_handles:04X?}, ACL {acl_handles:04X?}: 0x{status:02X}");
+        status
+    }
+
+    /// Accepts an incoming CIS request (the controller waits for this)
+    pub fn cis_accept(&self, cis_handle: u16) -> u8 {
+        // SAFETY: on the BTstack thread after le_init
+        let status = unsafe { ffi::kikulink_cis_accept(cis_handle) };
+        tracing::debug!(target: "le", "CIS accept 0x{cis_handle:04X}: 0x{status:02X}");
+        status
+    }
+
+    /// Rejects an incoming CIS request
+    pub fn cis_reject(&self, cis_handle: u16) -> u8 {
+        // SAFETY: on the BTstack thread after le_init
+        let status = unsafe { ffi::kikulink_cis_reject(cis_handle) };
+        tracing::debug!(target: "le", "CIS reject 0x{cis_handle:04X}: 0x{status:02X}");
+        status
+    }
+
+    /// Connectable advertising with the given advertising data and scan
+    /// response, each at most 31 bytes: one extended advertising set that
+    /// carries both, or legacy advertising (ADV_IND) on a controller without
+    /// extended advertising
+    pub fn sink_advertise_start(&self, adv: &[u8], scan: &[u8]) -> u8 {
+        if adv.len() > 31 || scan.len() > 31 {
+            return ERROR_CODE_INVALID_HCI_COMMAND_PARAMETERS;
+        }
+        // 100 ms to 150 ms (0.625 ms units): discoverable quickly
+        let (min, max) = (0x00A0u16, 0x00F0u16);
+        // SAFETY: on the BTstack thread after le_init; the shim copies the data
+        let status = unsafe {
+            ffi::kikulink_sink_advertise_start(
+                adv.as_ptr(),
+                adv.len() as u16,
+                scan.as_ptr(),
+                scan.len() as u16,
+                min,
+                max,
+            )
+        };
+        tracing::debug!(target: "le", "sink advertise start: 0x{status:02X}");
+        status
+    }
+
+    /// Stops the sink's advertising
+    pub fn sink_advertise_stop(&self) -> u8 {
+        // SAFETY: on the BTstack thread after le_init
+        let status = unsafe { ffi::kikulink_sink_advertise_stop() };
+        tracing::debug!(target: "le", "sink advertise stop: 0x{status:02X}");
         status
     }
 
@@ -1082,7 +1131,7 @@ impl Stack {
         }
         // BTstack writes the Broadcast_Code reversed into LE Create BIG (its
         // 'K' format: big endian in memory); the code's first octet must be
-        // the first on the wire (as Android and Bumble send it), so hand it
+        // the first on the wire (as Android sends it), so hand it
         // over reversed
         let reversed = params.code.map(|mut c| {
             c.reverse();

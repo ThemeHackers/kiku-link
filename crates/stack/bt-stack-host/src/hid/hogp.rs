@@ -20,15 +20,18 @@ use std::collections::HashMap;
 
 use bt_api::hid::Passkey;
 use bt_api::{LeAddr, LeGattChar, LeGattService};
-use bt_stack::{LeEvent, Operation, Stack, property};
+use bt_stack::{GattAnswer, LeEvent, Operation, Stack, property};
 use bt_store::hid_files::KeptReport;
 use hid_input::{Decoder, InputKind};
+use hid_types::{DeviceId, ToDevice};
 
 use super::State;
 use super::engine::DeviceDecoder;
 use crate::state::Addr;
 
 const UUID_SERVICE_HID: u16 = 0x1812;
+const UUID_DEVICE_INFORMATION: u16 = 0x180A;
+const UUID_PNP_ID: u16 = 0x2A50;
 const UUID_REPORT_MAP: u16 = 0x2A4B;
 const UUID_REPORT: u16 = 0x2A4D;
 /// Boot Keyboard Input Report, Boot Keyboard Output Report, Boot Mouse Input
@@ -37,6 +40,7 @@ const UUID_BOOT_REPORTS: [u16; 3] = [0x2A22, 0x2A32, 0x2A33];
 /// Report types of the Report Reference: input, and output (the lights)
 const INPUT: u8 = 1;
 const OUTPUT: u8 = 2;
+const FEATURE: u8 = 3;
 
 /// One HID service of a device
 #[derive(Default)]
@@ -46,6 +50,8 @@ struct Instance {
     inputs: HashMap<u16, u8>,
     /// Output report ID -> value handle and properties (writable ones only)
     outputs: HashMap<u8, (u16, u16)>,
+    /// Feature report ID -> value handle
+    features: HashMap<u8, u16>,
     leds_sent: Option<u8>,
     /// The Report characteristics this connection found (value handle, ID,
     /// type); None until their references are read
@@ -100,10 +106,7 @@ impl LeLink {
     /// What its HID services' descriptors carry
     fn kind(&self) -> InputKind {
         let kinds = self.instances.iter().filter_map(|i| i.decoder.decoder.as_ref()).map(Decoder::kind);
-        kinds.fold(InputKind::default(), |a, b| InputKind {
-            keyboard: a.keyboard || b.keyboard,
-            pointer: a.pointer || b.pointer,
-        })
+        kinds.fold(InputKind::default(), std::ops::BitOr::bitor)
     }
 }
 
@@ -155,7 +158,7 @@ impl State {
                 self.on_secured(*handle);
                 false
             }
-            LeEvent::Paired { handle, result: Ok(_) } => {
+            LeEvent::Paired { handle, result: Ok(_), .. } => {
                 if let Some(l) = self.le_links.iter_mut().find(|l| l.handle == *handle) {
                     l.secured = true;
                 }
@@ -164,11 +167,18 @@ impl State {
             LeEvent::Value { handle, value, data } => {
                 let Some(l) = self.le_links.iter_mut().find(|l| l.handle == *handle) else { return false };
                 if l.secured
-                    && let Some(inst) = l.instances.iter_mut().find(|i| i.inputs.contains_key(value))
+                    && let Some((i, inst)) =
+                        l.instances.iter_mut().enumerate().find(|(_, i)| i.inputs.contains_key(value))
                 {
                     let id = inst.inputs[value];
-                    let decoder = inst.decoder.decoder.as_mut();
-                    self.engine.input(l.listed.addr, decoder, |d| d.decode_with_id(id, data));
+                    let addr = l.listed.addr;
+                    let taken = self.engine.bridge.is_some() && {
+                        let whole = if id == 0 { data.clone() } else { [&[id], &data[..]].concat() };
+                        self.engine.bridged(addr, i, inst.decoder.decoder.as_mut(), &whole)
+                    };
+                    if !taken {
+                        self.engine.input(addr, inst.decoder.decoder.as_mut(), |d| d.decode_with_id(id, data));
+                    }
                 }
                 true
             }
@@ -300,6 +310,24 @@ impl State {
         Some(services.iter().enumerate().map(work).collect())
     }
 
+    /// The PnP ID of a device whose Device ID the bridge wants: it is
+    /// identified if it has none
+    pub fn pnp_id(&mut self, id: u32, services: &[LeGattService]) -> Option<u16> {
+        self.engine.bridge.as_ref()?;
+        let chars = services.iter().filter(|s| s.uuid16 == UUID_DEVICE_INFORMATION).flat_map(|s| &s.chars);
+        let found = chars.into_iter().find(|c| c.uuid16 == UUID_PNP_ID).map(|c| c.value_handle);
+        if found.is_none() {
+            self.on_pnp_id(id, None);
+        }
+        found
+    }
+
+    pub fn on_pnp_id(&mut self, id: u32, value: Option<&[u8]>) {
+        if let Some(addr) = self.le_link(id).map(|l| l.listed.addr) {
+            self.engine.identified(addr, value.and_then(DeviceId::from_pnp));
+        }
+    }
+
     pub fn on_report_map(&mut self, id: u32, instance: usize, result: Result<&[u8], u8>) {
         let Some(link) = self.le_links.iter_mut().find(|l| l.id == id) else { return };
         let addr = link.listed.addr;
@@ -333,6 +361,8 @@ impl State {
             })
             .map(|(c, id, _)| (*id, (c.value_handle, c.properties)))
             .collect();
+        inst.features =
+            found.iter().filter(|(.., kind)| *kind == FEATURE).map(|(c, id, _)| (*id, c.value_handle)).collect();
         inst.leds_sent = None;
         let inputs: Vec<_> =
             found.into_iter().filter(|(c, _, kind)| *kind == INPUT && has(c, property::NOTIFY)).collect();
@@ -380,12 +410,7 @@ impl State {
             for inst in link.instances.iter_mut().filter(|i| i.leds_sent != Some(mask)) {
                 let Some(out) = inst.decoder.decoder.as_ref().and_then(Decoder::leds) else { continue };
                 let Some(&(value, properties)) = inst.outputs.get(&out.report_id) else { continue };
-                let data = out.report(mask);
-                let operation = if properties & u16::from(property::WRITE_WITHOUT_RESPONSE) != 0 {
-                    Operation::WriteCommand { value, data }
-                } else {
-                    Operation::Write { value, data }
-                };
+                let operation = write(value, properties, out.report(mask));
                 stack.le_gatt_then(link.handle, operation, |result| {
                     if let Err(status) = result {
                         tracing::debug!("hid: an LE keyboard refused its lights (0x{status:02x})");
@@ -396,6 +421,52 @@ impl State {
             }
         }
         sent
+    }
+
+    /// A report Windows sent a device the bridge shows it
+    pub fn to_le(&self, stack: &Stack, addr: Addr, service: u16, report: ToDevice) {
+        let link = self.le_links.iter().find(|l| l.secured && l.listed.addr == addr);
+        let inst = link.and_then(|l| l.instances.get(usize::from(service)));
+        let bridge = self.engine.bridge.clone();
+        let none = |id: u8| bridge.iter().for_each(|b| b.feature(addr, service, id, None));
+        let operation = match (&report, inst) {
+            (ToDevice::Output { id, data }, Some(i)) => {
+                i.outputs.get(id).map(|&(value, properties)| write(value, properties, data.clone()))
+            }
+            (ToDevice::SetFeature { id, data }, Some(i)) => {
+                i.features.get(id).map(|&value| Operation::Write { value, data: data.clone() })
+            }
+            (ToDevice::GetFeature { id }, Some(i)) => i.features.get(id).map(|&value| Operation::Read { value }),
+            (_, None) => None,
+        };
+        match (link, operation, report) {
+            (Some(link), Some(operation), ToDevice::GetFeature { id }) => {
+                let bridge = bridge.clone();
+                stack.le_gatt_then(link.handle, operation, move |result| {
+                    let data = match &result {
+                        Ok(GattAnswer::Value(v)) => Some(&v[..]),
+                        _ => None,
+                    };
+                    bridge.iter().for_each(|b| b.feature(addr, service, id, data));
+                });
+            }
+            (Some(link), Some(operation), _) => stack.le_gatt_then(link.handle, operation, |result| {
+                if let Err(status) = result {
+                    tracing::debug!("hid: an LE device refused a report (0x{status:02x})");
+                }
+            }),
+            (.., ToDevice::GetFeature { id }) => none(id),
+            _ => tracing::debug!("hid: Windows sent a report the device does not have"),
+        }
+    }
+}
+
+/// Without a response if the characteristic takes that
+fn write(value: u16, properties: u16, data: Vec<u8>) -> Operation {
+    if properties & u16::from(property::WRITE_WITHOUT_RESPONSE) != 0 {
+        Operation::WriteCommand { value, data }
+    } else {
+        Operation::Write { value, data }
     }
 }
 

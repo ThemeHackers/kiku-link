@@ -264,9 +264,9 @@ pub struct LocalEndpoint {
 }
 
 /// The codecs the A2DP sink tool decodes (developer mode): one sink
-/// endpoint each. SBC also takes SBC XQ. Not LDAC, LHDC V5 or aptX
-/// Adaptive: there is no decoder for them.
-pub const SINK_CODECS: [CodecKind; 9] = [
+/// endpoint each. SBC also takes SBC XQ. Not aptX Adaptive: there is no
+/// decoder for it.
+pub const SINK_CODECS: [CodecKind; 11] = [
     CodecKind::Sbc,
     CodecKind::Aac,
     CodecKind::Aptx,
@@ -276,6 +276,8 @@ pub const SINK_CODECS: [CodecKind; 9] = [
     CodecKind::Opus,
     CodecKind::Opus05,
     CodecKind::Ssc,
+    CodecKind::Ldac,
+    CodecKind::LhdcV5,
 ];
 
 /// The codecs the A2DP sink tool offers unless chosen otherwise: all of

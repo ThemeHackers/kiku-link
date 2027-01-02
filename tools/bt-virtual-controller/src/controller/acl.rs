@@ -25,6 +25,9 @@ pub struct AclLink {
     /// In slots; 0: none
     pub supervision: u16,
     pub opened_by_peer: bool,
+    /// The link is over, and only the peer noticed: what the host sends is
+    /// lost, and the peer can connect again
+    pub peer_left: bool,
     pub security: Security,
     /// In slots; 0: never
     flush_timeout: u16,
@@ -53,6 +56,7 @@ impl AclLink {
             // 20 s (7.3.42)
             supervision: 0x7D00,
             opened_by_peer,
+            peer_left: false,
             security: Security::default(),
             flush_timeout: 0,
             waiting: VecDeque::new(),
@@ -107,6 +111,11 @@ impl Controller {
         }
         let (sequence, since) = (self.next_count(), self.now);
         let link = self.links.get_mut(&peer).expect("found above");
+        if link.peer_left {
+            self.counters.acl_dropped += 1;
+            self.completed(handle, 1);
+            return;
+        }
         let first = boundary != CONTINUES;
         if first {
             (link.flushable, link.flushed) = (boundary == FIRST_FLUSHABLE, false);

@@ -62,7 +62,9 @@ impl StackHost {
 }
 
 impl Voice for StackHost {
-    fn voice_start(&self, tx: Box<dyn VoiceTx>, rx: Box<dyn VoiceRx>) -> Result<(), HostError> {
+    fn voice_start(&self, tx: Box<dyn VoiceTx>, rx: Box<dyn VoiceRx>, _as_call: bool) -> Result<(), HostError> {
+        // The emulator transport has no SCO call state to present; `_as_call`
+        // (the codec tester's virtual call) is a no-op here.
         let max = Some(self.voice.max_codec.load(Ordering::Relaxed)).filter(|&c| c != 0);
         self.voice(|| self.stack.start_voice(Box::new(Ends { tx, rx }), max))
     }

@@ -115,6 +115,15 @@ pub enum SessionEvent {
     },
 }
 
+/// A command one end refused, with the AVDTP error code
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Refusal {
+    pub signal: u8,
+    pub code: u8,
+    /// This side refused the device's command
+    pub by_us: bool,
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum Output {
     /// A packet for the signaling channel
@@ -186,6 +195,8 @@ pub struct Session {
     /// Configured once the present stream is closed
     next_stream: Option<StreamConfig>,
     sequence: u16,
+    /// The last packet's
+    refusal: Option<Refusal>,
     out: VecDeque<Output>,
 }
 
@@ -208,6 +219,7 @@ impl Session {
             media_deadline: None,
             next_stream: None,
             sequence: 0,
+            refusal: None,
             out: VecDeque::new(),
         }
     }
@@ -219,6 +231,11 @@ impl Session {
 
     pub fn next_output(&mut self) -> Option<Output> {
         self.out.pop_front()
+    }
+
+    /// What was refused with the packet given last
+    pub fn take_refusal(&mut self) -> Option<Refusal> {
+        self.refusal.take()
     }
 
     pub fn is_streaming(&self) -> bool {
@@ -457,6 +474,13 @@ impl Session {
             // The error code comes last, after the category or SEID
             _ => Err(Failure::Rejected(message.data.last().copied().unwrap_or(0))),
         };
+        // Older devices do not know GET_ALL_CAPABILITIES: asked the old way
+        // then, nothing went wrong
+        if let Err(Failure::Rejected(code)) = result
+            && pending.signal != signal::GET_ALL_CAPABILITIES
+        {
+            self.refusal = Some(Refusal { signal: pending.signal, code, by_us: false });
+        }
         self.on_response(now, pending.signal, result);
         self.send_next(now);
     }
@@ -529,10 +553,13 @@ impl Session {
             }
             (signal::DISCOVER, Ok(data)) => {
                 let mut seen = [false; MAX_SEID as usize + 1];
+                // One the device streams from here is in use as well, by us
+                let ours = self.stream.as_ref().map(|s| s.remote_seid);
                 d.seps = SepInfo::parse_all(&data)
                     .into_iter()
                     .filter(|s| s.sink && s.media_type == MEDIA_AUDIO)
                     .filter(|s| !std::mem::replace(&mut seen[usize::from(s.seid)], true))
+                    .map(|s| SepInfo { in_use: s.in_use && ours != Some(s.seid), ..s })
                     .collect();
             }
             (signal::DISCOVER, Err(f)) => {
@@ -579,6 +606,10 @@ impl Session {
             None if signal == signal::ABORT => return,
             None => (MessageKind::GeneralReject, Vec::new()),
         };
+        if kind != MessageKind::Accept {
+            let code = data.last().copied().unwrap_or(error::NOT_SUPPORTED_COMMAND);
+            self.refusal = Some(Refusal { signal, code, by_us: true });
+        }
         // The answer goes out before what follows from it
         let follows = std::mem::take(&mut self.out);
         self.send(Message { label, kind, signal, data });

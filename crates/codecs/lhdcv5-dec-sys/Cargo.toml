@@ -1,0 +1,18 @@
+[package]
+name = "lhdcv5-dec-sys"
+description = "LHDC V5 decoder (WillyBilly06/LHDC-V5-Decoder, Apache-2.0) with the FFI and a small safe layer"
+version.workspace = true
+edition.workspace = true
+# The wrapper code in this crate; the C library it builds is Apache-2.0
+# (LICENSE, SOURCE.txt, THIRD_PARTY_LICENSES.md)
+license.workspace = true
+publish.workspace = true
+links = "lhdcv5_dec"
+build = "build.rs"
+
+[build-dependencies]
+cc.workspace = true
+extern-version.workspace = true
+
+[lints]
+workspace = true

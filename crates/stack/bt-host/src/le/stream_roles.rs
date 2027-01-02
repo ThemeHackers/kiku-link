@@ -75,6 +75,10 @@ impl LeUnicast for BtHost {
         BtHost::le_duplex_failed(self)
     }
 
+    fn le_vendor_duplex_failed(&self) -> bool {
+        BtHost::le_vendor_duplex_failed(self)
+    }
+
     fn le_split_failed(&self) -> bool {
         BtHost::le_split_failed(self)
     }

@@ -5,7 +5,7 @@
 //! report it; while another app controls them (`read_only`) every control
 //! shows, disabled.
 
-use ipc::{EqBand, EqStatus, StreamState, StreamStatus};
+use ipc::{EqBand, EqStatus, LeQuality, LeQualityStatus, StreamState, StreamStatus};
 
 use crate::i18n::t;
 
@@ -26,6 +26,20 @@ pub fn multipoint(s: &StreamStatus) -> Option<bool> {
         return None;
     }
     b.multipoint
+}
+
+/// What the earbuds' LE Audio link favours, as they report it, and what they
+/// offer; None while they offer nothing to choose (or do not stream)
+pub fn le_quality(s: &StreamStatus) -> Option<&LeQualityStatus> {
+    buds(s)?.le_quality.as_ref()
+}
+
+pub fn le_quality_label(q: LeQuality) -> String {
+    t(match q {
+        LeQuality::HighReliability => "ui.home.le_quality_high_reliability",
+        LeQuality::LowLatency => "ui.home.le_quality_low_latency",
+        LeQuality::LowLatencyLimitedEq => "ui.home.le_quality_low_latency_limited_eq",
+    })
 }
 
 /// The earbuds' equalizer, while they stream and offer presets or bands

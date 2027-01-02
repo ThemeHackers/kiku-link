@@ -10,8 +10,11 @@
 //! ([`crate::secret_files`]).
 
 use std::path::Path;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use bt_api::le::LeAddr;
+
+use crate::saver::{self, Forgetting, Saver};
 
 /// The target of this module's log lines: its path from when it was in
 /// bt-host, which the diagnostics match on
@@ -81,6 +84,14 @@ pub fn read_file(path: &Path) -> std::io::Result<Vec<Stored>> {
     Ok(String::from_utf8_lossy(&bytes).lines().filter_map(parse_stored_line).collect())
 }
 
+/// Writes the whole file, encrypted, on the thread of `saver` (None: here)
+pub fn save(path: &Path, stored: &[Stored], saver: Option<&Arc<Saver>>) {
+    saver::save(saver, path, format_stored(stored).into_bytes(), |path, data| {
+        crate::secret_files::to_disk(path, data)
+            .map_err(|e| tracing::warn!(target: LOG_TARGET, "CSIP: cannot write the SIRK file: {e}"))
+    });
+}
+
 /// Writes the whole file, encrypted
 pub fn write_file(path: &Path, stored: &[Stored]) -> std::io::Result<()> {
     crate::secret_files::write(path, format_stored(stored).as_bytes())
@@ -93,6 +104,12 @@ pub fn write_file(path: &Path, stored: &[Stored]) -> std::io::Result<()> {
 pub fn stored_sets(bond_dir: &Path) -> Vec<Vec<[u8; 6]>> {
     let Ok(stored) = read_file(&bond_dir.join(FILE_NAME)) else { return Vec::new() };
     group_by_sirk(stored.into_iter())
+}
+
+/// The members kept there with a public identity address
+pub fn public_members(bond_dir: &Path) -> Vec<[u8; 6]> {
+    let Ok(stored) = read_file(&bond_dir.join(FILE_NAME)) else { return Vec::new() };
+    stored.iter().filter(|s| s.addr.addr_type == 0).map(|s| s.addr.addr).collect()
 }
 
 fn group_by_sirk(stored: impl Iterator<Item = Stored>) -> Vec<Vec<[u8; 6]>> {
@@ -110,11 +127,21 @@ fn group_by_sirk(stored: impl Iterator<Item = Stored>) -> Vec<Vec<[u8; 6]>> {
 /// Drops `addr`'s line from `<bond_dir>\le_audio_csip.txt` while no stack
 /// holds it (a forgotten device). True when a line was dropped.
 pub fn forget(bond_dir: &Path, addr: [u8; 6]) -> bool {
+    /// One at a time: each begins with a read
+    static ONE: Mutex<()> = Mutex::new(());
+    // Dropped after the lock, which waits for the disk
+    let saver = Saver::running();
+    let _forgetting = Forgetting::begin();
+    let _one = ONE.lock().unwrap_or_else(PoisonError::into_inner);
     let path = bond_dir.join(FILE_NAME);
     let Ok(stored) = read_file(&path) else { return false };
     let kept: Vec<Stored> = stored.iter().filter(|s| s.addr.addr != addr).cloned().collect();
     if kept.len() == stored.len() {
         return false;
+    }
+    if saver.is_some() {
+        save(&path, &kept, saver.as_ref());
+        return true;
     }
     if let Err(e) = write_file(&path, &kept) {
         tracing::warn!(target: LOG_TARGET, "CSIP: cannot write the SIRK file: {e}");
@@ -126,6 +153,8 @@ pub fn forget(bond_dir: &Path, addr: [u8; 6]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::saver::busy_disk::BusyDisk;
+    use crate::secret_files::for_tests;
 
     /// CSIS 1.0.1 appendix A.1
     const SAMPLE_SIRK: Key =
@@ -200,11 +229,49 @@ mod tests {
         };
         write_file(&dir.join(FILE_NAME), &[line(1), line(2)]).unwrap();
         assert_eq!(stored_sets(&dir), vec![vec![[0xC0, 0, 0, 0, 0, 1], [0xC0, 0, 0, 0, 0, 2]]]);
+        assert!(public_members(&dir).is_empty());
+        let public = Stored { addr: LeAddr { addr: [0x70, 0, 0, 0, 0, 3], addr_type: 0 }, ..line(3) };
+        write_file(&dir.join(FILE_NAME), &[line(1), line(2), public]).unwrap();
+        assert_eq!(public_members(&dir), [[0x70, 0, 0, 0, 0, 3]]);
+        assert!(forget(&dir, [0x70, 0, 0, 0, 0, 3]));
         assert!(forget(&dir, [0xC0, 0, 0, 0, 0, 1]));
         assert!(!forget(&dir, [0xC0, 0, 0, 0, 0, 1]));
         assert_eq!(stored_sets(&dir), vec![vec![[0xC0, 0, 0, 0, 0, 2]]]);
+        // On the saver's thread
+        let saver = Arc::new(Saver::start().unwrap());
+        let busy = BusyDisk::new(&saver);
+        save(&dir.join(FILE_NAME), &[line(3)], Some(&saver));
+        let now = vec![vec![[0xC0, 0, 0, 0, 0, 3]]];
+        assert_eq!(stored_sets(&dir), now);
+        assert_eq!(for_tests::read_secret(&dir.join(FILE_NAME)).unwrap(), format_stored(&[line(2)]).as_bytes());
+        drop(busy);
+        crate::saver::settle();
+        assert_eq!(for_tests::read_secret(&dir.join(FILE_NAME)).unwrap(), format_stored(&[line(3)]).as_bytes());
+        assert_eq!(stored_sets(&dir), now);
         // No file: no sets
         assert!(stored_sets(&dir.join("missing")).is_empty());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    mod fuzz {
+        use proptest::prelude::*;
+
+        use super::*;
+
+        proptest! {
+            #![proptest_config(ProptestConfig { failure_persistence: None, ..ProptestConfig::default() })]
+
+            /// Any line; what is taken is written so that it is read the same
+            #[test]
+            fn any_line(line in prop_oneof![
+                "([0-9A-F]{2}[:-]){5}[0-9A-F]{2} [0-2] [0-9a-fé]{31,33} [0-9]{1,3} [0-9]{1,3}",
+                "[ -~é#]{0,80}",
+            ]) {
+                if let Some(s) = parse_stored_line(&line) {
+                    let text = format_stored(std::slice::from_ref(&s));
+                    prop_assert_eq!(text.lines().filter_map(parse_stored_line).collect::<Vec<_>>(), vec![s]);
+                }
+            }
+        }
     }
 }

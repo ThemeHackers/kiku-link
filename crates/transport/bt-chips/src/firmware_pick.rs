@@ -12,7 +12,8 @@
 //!
 //! 3. on Linux, the system's own firmware folder ([`SYSTEM_FOLDER`]), where
 //!    distributions put the linux-firmware package: the same names, in the
-//!    same vendor subfolders ([`Source::sub`])
+//!    same vendor subfolders ([`Source::sub`]), some compressed
+//!    (crate::compressed)
 //!
 //! Each candidate is checked with the loader's own check ([`Source::check`],
 //! the structure its parser reads) and with [`plain_check`] (empty files,
@@ -27,11 +28,13 @@
 //! driver store's read.
 
 use std::collections::HashMap;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime};
 
 use crate::chips::ChipVendor;
+use crate::compressed;
 use crate::driver_files::{self, Rejected, file_name};
 use crate::driver_package::Index;
 
@@ -103,8 +106,6 @@ pub fn no_extra() -> Vec<PathBuf> {
 
 /// Where Linux distributions keep firmware files
 const SYSTEM_FOLDER: &str = "/lib/firmware";
-/// Distributions may ship the files compressed. Those are not read.
-const COMPRESSED: [&str; 2] = ["zst", "xz"];
 
 /// The system's firmware folder; None: it has none
 pub(crate) fn system_folder() -> Option<&'static Path> {
@@ -125,26 +126,42 @@ pub fn realtek_without_driver(name: &str) -> Option<&'static crate::realtek_comm
     if has_windows_drivers() { None } else { crate::realtek_common::table::named(name) }
 }
 
-/// The file `name` in the system's firmware folder, checked as every other
+/// The compression of a file of the system's folder, by its name ("zst")
+fn compression(path: &Path) -> Option<&'static str> {
+    let extension = path.extension()?;
+    compressed::EXTENSIONS.iter().copied().find(|x| extension == *x)
+}
+
+/// The content of a file of the system's folder, decompressed. None: there is
+/// no such file. An error: what is wrong with it
+fn read_system(path: &Path) -> Option<Result<Vec<u8>, &'static str>> {
+    let Some(extension) = compression(path) else { return std::fs::read(path).ok().map(Ok) };
+    // Not read as a whole when it is far too large
+    let most = compressed::MAX_SIZE as u64 + 1;
+    let mut data = Vec::new();
+    std::fs::File::open(path).ok()?.take(most).read_to_end(&mut data).ok()?;
+    Some(compressed::decompress(extension, &data))
+}
+
+/// The file `name` in the system's firmware folder, checked as every other.
+/// The file as it is goes before a compressed one of the same folder.
 fn pick_system(folder: &Path, src: &Source, name: &str) -> Picked {
     let mut rejected = Vec::new();
     if name.contains(['\\', '/']) {
         return Picked { data: None, rejected };
     }
-    for path in [folder.join(src.sub).join(name), folder.join(name)] {
-        let Ok(data) = std::fs::read(&path) else { continue };
-        match full_check(src.check, name, &data) {
-            Ok(()) => return Picked { data: Some((data, Origin::System)), rejected },
-            Err(why) => rejected.push(Rejected { file: name.to_owned(), folder: false, why: why.to_owned() }),
+    let mut names = vec![name.to_owned()];
+    names.extend(compressed::EXTENSIONS.iter().map(|x| format!("{name}.{x}")));
+    for folder in [folder.join(src.sub), folder.to_path_buf()] {
+        for file in &names {
+            let Some(read) = read_system(&folder.join(file)) else { continue };
+            match read.and_then(|data| full_check(src.check, name, &data).map(|()| data)) {
+                Ok(data) => return Picked { data: Some((data, Origin::System)), rejected },
+                Err(why) => rejected.push(Rejected { file: file.clone(), folder: false, why: why.to_owned() }),
+            }
         }
     }
     Picked { data: None, rejected }
-}
-
-/// How the system's firmware folder has the file `name` compressed ("zst")
-fn compressed_in_system(folder: &Path, src: &Source, name: &str) -> Option<&'static str> {
-    let folders = [folder.join(src.sub), folder.to_path_buf()];
-    COMPRESSED.into_iter().find(|x| folders.iter().any(|f| f.join(format!("{name}.{x}")).is_file()))
 }
 
 /// Where a file was taken from
@@ -237,7 +254,7 @@ pub fn pick(
     }
     let (paths, own) = driver_candidates(windows, index, adapter, src);
     for (i, path) in paths.iter().enumerate() {
-        let Ok(raw) = std::fs::read(path) else { continue };
+        let Some(raw) = driver_files::read(path) else { continue };
         let file = file_name(path);
         let entries = (src.entries)(&file.to_ascii_lowercase(), &raw);
         for (entry, data) in entries.into_iter().filter(|(e, _)| e.eq_ignore_ascii_case(name)) {
@@ -293,15 +310,6 @@ pub fn reader(dir: PathBuf, adapter: Option<(u16, u16)>, src: Source) -> crate::
         let index = crate::driver_package::this_pc_if_ready();
         let system = system_folder();
         let picked = pick_anywhere(&dir, windows.as_deref(), index.as_deref(), adapter, system, &src, name);
-        if picked.data.is_none()
-            && let Some(x) = system.and_then(|folder| compressed_in_system(folder, &src, name))
-        {
-            tracing::warn!(
-                target: LOG_TARGET,
-                "{} firmware: the system has {name} compressed ({x}); decompress it into the firmware folder",
-                src.vendor
-            );
-        }
         for r in &picked.rejected {
             tracing::warn!(target: LOG_TARGET, "{} firmware: skipped {}", src.vendor, r.line());
             driver_files::note_rejected(r.clone());
@@ -400,21 +408,40 @@ pub struct Family {
     pub optional: bool,
 }
 
+/// Where a file is, and so how it is read
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Place {
+    /// The firmware file of its own name
+    Folder,
+    /// The same, or one compressed (the system's folder)
+    System,
+    /// A driver file, which may hold several
+    Driver,
+}
+
 /// The folder files of `dir` and its subfolder that `wants`
-fn folder_files(dir: &Path, sub: &str, wants: &dyn Fn(&str) -> bool) -> Vec<PathBuf> {
+fn folder_files(dir: &Path, sub: &str, wants: &dyn Fn(&str) -> bool, place: Place) -> Vec<PathBuf> {
     let mut found = Vec::new();
     for d in [dir.to_path_buf(), dir.join(sub)] {
         let Ok(entries) = std::fs::read_dir(&d) else { continue };
         let mut here: Vec<PathBuf> = entries
             .flatten()
-            .filter(|e| wants(&e.file_name().to_string_lossy().to_ascii_lowercase()))
             .map(|e| e.path())
-            .filter(|p| p.is_file())
+            .filter(|p| wants(&plain_name(p, place).to_ascii_lowercase()) && p.is_file())
             .collect();
         here.sort();
         found.extend(here);
     }
     found
+}
+
+/// The name a loader asks for a file by
+fn plain_name(path: &Path, place: Place) -> String {
+    let mut name = file_name(path);
+    if let Some(extension) = compression(path).filter(|_| place == Place::System) {
+        name.truncate(name.len() - extension.len() - 1);
+    }
+    name
 }
 
 /// Checks a file's content once per (path, size, time): the screen asks
@@ -424,30 +451,52 @@ type Stamp = (PathBuf, u64, Option<SystemTime>, usize);
 type Checked = Vec<(String, Result<(), &'static str>)>;
 static CHECKED: Mutex<Option<HashMap<Stamp, Checked>>> = Mutex::new(None);
 
-/// The firmware entries of a file with their check results, `driver`: as a
-/// driver file (its entries), else as a folder file of its own name
-fn checked_entries(path: &Path, src: &Source, driver: bool) -> Checked {
+/// The firmware entries of a file with their check results: those in a driver
+/// file, else the one of its own name
+fn checked_entries(path: &Path, src: &Source, place: Place) -> Checked {
+    checked_entries_with(path, src, place, driver_files::try_read)
+}
+
+/// [`checked_entries`], with what reads a driver's file
+fn checked_entries_with(
+    path: &Path,
+    src: &Source,
+    place: Place,
+    read_driver: impl Fn(&Path) -> std::io::Result<Option<Vec<u8>>>,
+) -> Checked {
     let meta = std::fs::metadata(path).ok();
     let key = (
         path.to_path_buf(),
         meta.as_ref().map_or(0, |m| m.len()),
         meta.and_then(|m| m.modified().ok()),
-        src.check as usize ^ usize::from(driver),
+        src.check as usize ^ place as usize,
     );
     if let Some(found) = CHECKED.lock().unwrap_or_else(|e| e.into_inner()).as_ref().and_then(|m| m.get(&key)) {
         return found.clone();
     }
-    let file = file_name(path);
-    let found: Checked = match std::fs::read(path) {
-        Ok(data) if driver => (src.entries)(&file.to_ascii_lowercase(), &data)
+    let file = plain_name(path, place);
+    let read = match place {
+        Place::System => read_system(path),
+        Place::Folder => std::fs::read(path).ok().map(Ok),
+        Place::Driver => match read_driver(path) {
+            Ok(data) => data.map(Ok),
+            // Not known: asked again the next time
+            Err(_) => return Vec::new(),
+        },
+    };
+    let found: Checked = match read {
+        Some(Ok(data)) if place == Place::Driver => (src.entries)(&file.to_ascii_lowercase(), &data)
             .into_iter()
             .map(|(n, d)| {
                 let r = full_check(src.check, &n, &d);
                 (n, r)
             })
             .collect(),
-        Ok(data) => vec![(file.clone(), full_check(src.check, &file, &data))],
-        Err(_) => Vec::new(),
+        Some(read) => {
+            let result = read.and_then(|data| full_check(src.check, &file, &data));
+            vec![(file, result)]
+        }
+        None => Vec::new(),
     };
     let mut cache = CHECKED.lock().unwrap_or_else(|e| e.into_inner());
     let map = cache.get_or_insert_with(HashMap::new);
@@ -458,18 +507,11 @@ fn checked_entries(path: &Path, src: &Source, driver: bool) -> Checked {
     found
 }
 
-/// [`preflight`] with this Windows folder and driver package index
-pub fn preflight_in(
-    family: &Family,
-    dir: &Path,
-    windows: Option<&Path>,
-    index: Option<&Index>,
-    adapter: (u16, u16),
-) -> Preflight {
+/// The firmware files of a folder: the user's, or the system's own
+fn preflight_folder(family: &Family, dir: &Path, place: Place) -> Preflight {
     let mut out = Preflight { optional: family.optional, ..Preflight::default() };
-    let wants = &family.wants;
-    for path in folder_files(dir, family.src.sub, wants.as_ref()) {
-        for (name, result) in checked_entries(&path, &family.src, false) {
+    for path in folder_files(dir, family.src.sub, family.wants.as_ref(), place) {
+        for (name, result) in checked_entries(&path, &family.src, place) {
             match result {
                 Ok(()) => {
                     if !out.files.contains(&name) {
@@ -483,13 +525,28 @@ pub fn preflight_in(
     if !out.files.is_empty() {
         out.available = true;
         out.folder = true;
+    }
+    out
+}
+
+/// [`preflight`] with this Windows folder and driver package index
+pub fn preflight_in(
+    family: &Family,
+    dir: &Path,
+    windows: Option<&Path>,
+    index: Option<&Index>,
+    adapter: (u16, u16),
+) -> Preflight {
+    let mut out = preflight_folder(family, dir, Place::Folder);
+    if out.available {
         return out;
     }
+    let wants = &family.wants;
     let (paths, own) = driver_candidates(windows, index, Some(adapter), &family.src);
     for (i, path) in paths.iter().enumerate() {
         let file = file_name(path);
         let mut good = Vec::new();
-        for (name, result) in checked_entries(path, &family.src, true) {
+        for (name, result) in checked_entries(path, &family.src, Place::Driver) {
             if !wants(&name.to_ascii_lowercase()) {
                 continue;
             }
@@ -542,7 +599,7 @@ pub fn family(vendor: ChipVendor, vid: u16, pid: u16, btstack_table: &[(u16, u16
 /// `found`, else what the system's own firmware `folder` has
 fn or_in_system(found: Preflight, family: &Family, folder: Option<&Path>) -> Preflight {
     let Some(folder) = folder.filter(|_| !found.available) else { return found };
-    let system = preflight_in(family, folder, None, None, (0, 0));
+    let system = preflight_folder(family, folder, Place::System);
     if system.available { Preflight { rejected: found.rejected, system: true, ..system } } else { found }
 }
 
@@ -623,22 +680,88 @@ mod tests {
         assert_eq!(plain_check(&[0x06, 0, 0, 0, 1]), Ok(()));
     }
 
+    /// Whether a driver's file is to be used could not be checked: that is
+    /// not kept as "it is not"
+    #[test]
+    fn a_failed_check_is_not_kept() {
+        let root = temp("failed-check");
+        let file = root.join("a.fw");
+        std::fs::write(&file, b"FW 1").unwrap();
+        let entries = |read: fn(&Path) -> std::io::Result<Option<Vec<u8>>>| {
+            checked_entries_with(&file, &SRC, Place::Driver, read).len()
+        };
+        assert_eq!(entries(|_| Err(std::io::Error::other("no service"))), 0);
+        assert_eq!(entries(|p| std::fs::read(p).map(Some)), 1);
+        // An answer is kept
+        assert_eq!(entries(|_| Err(std::io::Error::other("no service"))), 1);
+        let other = root.join("b.fw");
+        std::fs::write(&other, b"FW 1").unwrap();
+        for _ in 0..2 {
+            assert!(checked_entries_with(&other, &SRC, Place::Driver, |_| Ok(None)).is_empty());
+        }
+        assert!(checked_entries_with(&other, &SRC, Place::Driver, |_| panic!("asked again")).is_empty());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
     #[test]
     fn the_systems_folder_has_the_vendors_own_folders() {
         let root = temp("system");
         std::fs::create_dir_all(root.join("test")).unwrap();
         assert_eq!(pick_system(&root, &SRC, "x.fw"), Picked { data: None, rejected: vec![] });
-        // Only told of
-        assert_eq!(compressed_in_system(&root, &SRC, "x.fw"), None);
-        std::fs::write(root.join("test").join("x.fw.zst"), b"FW").unwrap();
-        assert_eq!(pick_system(&root, &SRC, "x.fw").data, None);
-        assert_eq!(compressed_in_system(&root, &SRC, "x.fw"), Some("zst"));
         std::fs::write(root.join("x.fw"), b"FW 1").unwrap();
         assert_eq!(pick_system(&root, &SRC, "x.fw").data, Some((b"FW 1".to_vec(), Origin::System)));
         std::fs::write(root.join("test").join("x.fw"), b"broken").unwrap();
         let picked = pick_system(&root, &SRC, "x.fw");
         assert_eq!((picked.data.unwrap().0, picked.rejected.len()), (b"FW 1".to_vec(), 1));
         assert_eq!(pick_system(&root, &SRC, "../x.fw").data, None);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// Linux distributions may compress each file. Only the system's folder is
+    /// read this way
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_systems_files_may_be_compressed() {
+        use crate::compressed::tests::compress;
+
+        let root = temp("compressed");
+        let (dir, system) = (root.join("firmware"), root.join("system"));
+        for d in [&dir, &system.join("test")] {
+            std::fs::create_dir_all(d).unwrap();
+        }
+        let family = Family { src: SRC, wants: Box::new(|n| n == "x.fw"), optional: false };
+        let look = || or_in_system(preflight_in(&family, &dir, None, None, (0, 0)), &family, Some(&system));
+        let rejected = |file: &str, why: &str| Rejected { file: file.into(), folder: false, why: why.into() };
+        for extension in compressed::EXTENSIONS {
+            let name = format!("x.fw.{extension}");
+            let file = system.join("test").join(&name);
+
+            std::fs::write(&file, compress(extension, b"FW packed")).unwrap();
+            assert_eq!(
+                pick_system(&system, &SRC, "x.fw"),
+                Picked { data: Some((b"FW packed".to_vec(), Origin::System)), rejected: vec![] }
+            );
+            let p = look();
+            assert_eq!((p.available, p.system, p.files), (true, true, vec!["x.fw".to_string()]));
+
+            // The content is checked, not the file as it is
+            std::fs::write(&file, compress(extension, b"<html>")).unwrap();
+            let p = pick_system(&system, &SRC, "x.fw");
+            assert_eq!(p, Picked { data: None, rejected: vec![rejected(&name, "a web page, not firmware")] });
+            assert!(!look().available);
+
+            // A damaged one does not hide the file beside it
+            std::fs::write(&file, b"FW not compressed").unwrap();
+            let p = pick_system(&system, &SRC, "x.fw");
+            assert_eq!(p, Picked { data: None, rejected: vec![rejected(&name, "a damaged compressed file")] });
+            std::fs::write(system.join("x.fw"), b"FW plain").unwrap();
+            let p = pick_system(&system, &SRC, "x.fw");
+            assert_eq!((p.data.unwrap().0, p.rejected.len()), (b"FW plain".to_vec(), 1));
+            std::fs::remove_file(system.join("x.fw")).unwrap();
+
+            std::fs::rename(&file, dir.join(&name)).unwrap();
+            assert!(!look().available);
+        }
         let _ = std::fs::remove_dir_all(&root);
     }
 

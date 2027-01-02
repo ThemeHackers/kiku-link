@@ -22,6 +22,7 @@
 //! - [`broadcast`]: the broadcast source (Auracast): announcements, BASE,
 //!   presets, the plan of the BIS
 //! - [`bass`]: the Broadcast Receive State of a receiver (BASS)
+//! - [`sink_server`]: PACS and ASCS of the LE Audio sink tool, for both stacks
 //! - [`ad`]: advertising data and UUIDs as text (the probes)
 //!
 //! The types of a planned stream, the SDU queue and the replay's frames are
@@ -46,6 +47,7 @@ pub mod pacs_ascs;
 pub mod plan;
 pub mod presets;
 pub mod replay;
+pub mod sink_server;
 pub mod vcp_scale;
 
 pub use le_stream::sdu_queue;

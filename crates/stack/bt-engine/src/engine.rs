@@ -23,11 +23,12 @@ use crate::hci::{self, ControllerInfo, Fault, Hci, Setup};
 use crate::hfp::{self, Hfp, HfpEvent, Refusal, ScoPath};
 use crate::hid::{self, Hid, HidEvent};
 use crate::inquiry::{Inquiry, InquiryEvent, PagingHint};
-use crate::iso::{self, Iso};
+use crate::iso::{self, Connectable, Iso};
 use crate::l2cap::{self, ChannelEvent, Client, L2cap};
 use crate::le::att::Operation;
 use crate::le::{self, ConnectionParams, CrossFailure, Le, LeAddr, ScanTiming};
 use crate::link::{self, Links};
+use crate::note::Whose;
 use crate::sdp::{self, QueryError, SdpClient, SdpServer};
 use crate::sink::{self, Sink, SinkEvent};
 use crate::smp::Passkey;
@@ -42,6 +43,10 @@ const EARLY_TIMEOUT: Duration = Duration::from_millis(200);
 /// and must not be taken for that of the next link with the same handle.
 /// Less than a new link takes to come up.
 const STALE_TIME: Duration = Duration::from_millis(50);
+/// Write Scan Enable: devices find this PC, and can connect to it (as after
+/// bring-up)
+const INQUIRY_SCAN: u8 = 0x01;
+const PAGE_SCAN: u8 = 0x02;
 
 /// Service record handles
 const AVRCP_RECORDS: u32 = 0x0001_0001;
@@ -164,6 +169,11 @@ pub enum Event {
         addr: BdAddr,
         note: Note,
     },
+    /// Devices can connect to this PC again, or not for now
+    /// ([`Engine::set_quiet_scan`])
+    PageScan {
+        on: bool,
+    },
     Inquiry(InquiryEvent),
     /// Something the controllers tell of a link
     Detail {
@@ -175,6 +185,10 @@ pub enum Event {
     CommandMissing {
         opcode: u16,
         status: Option<u8>,
+    },
+    /// The controller answered [`Engine::set_afh_channels`] (HCI status)
+    ChannelsAnswered {
+        status: u8,
     },
     /// The end of [`Engine::send_command`]: the HCI status, or None without
     /// an answer
@@ -242,6 +256,16 @@ pub struct Engine {
     hfp: Hfp,
     sink: Sink,
     hid: Hid,
+    /// The device the stream plays to
+    playing: Option<BdAddr>,
+    short_poll: bool,
+    quiet_scan: bool,
+    /// See [`Engine::set_le_only`]
+    le_only: bool,
+    /// Devices find this PC
+    discoverable: bool,
+    /// What the controller was last told to listen for
+    scans: u8,
     /// Opcodes of [`Engine::send_command`] not answered yet
     asked: Vec<u16>,
     flushed: u64,
@@ -296,6 +320,12 @@ impl Engine {
             hfp: Hfp::new(config.battery, config.voice),
             sink: Sink::default(),
             hid,
+            playing: None,
+            short_poll: false,
+            quiet_scan: false,
+            le_only: false,
+            discoverable: false,
+            scans: PAGE_SCAN,
             asked: Vec::new(),
             flushed: 0,
             malformed: 0,
@@ -321,6 +351,7 @@ impl Engine {
 
     /// Sets the controller up; [`Event::Ready`] or [`Event::Failed`] follows
     pub fn start(&mut self) {
+        self.scans = PAGE_SCAN;
         self.hci.start();
     }
 
@@ -383,6 +414,7 @@ impl Engine {
     /// See [`Avrcp::set_beside`]; before the connection
     pub fn set_beside(&mut self, addr: BdAddr, control: Option<bool>) {
         self.avrcp.set_beside(addr, control);
+        self.update_scans();
     }
 
     /// What the player does, for the headphones' buttons
@@ -405,6 +437,9 @@ impl Engine {
     }
 
     fn command_ended(&mut self, command: &Command, status: Option<u8>) {
+        if let (Command::SetAfhHostChannelClassification { .. }, Some(status)) = (command, status) {
+            self.events.push_back(Event::ChannelsAnswered { status });
+        }
         let Command::Raw { opcode, .. } = *command else { return };
         if let Some(i) = self.asked.iter().position(|&o| o == opcode) {
             self.asked.remove(i);
@@ -413,14 +448,73 @@ impl Engine {
     }
 
     /// Tells the controller which of the 79 channels may be used (bit n:
-    /// channel n); the others are avoided on every link this side leads
+    /// channel n); the others are avoided on every link this side leads.
+    /// [`Event::ChannelsAnswered`] follows.
     pub fn set_afh_channels(&mut self, map: [u8; 10]) {
         self.hci.send(Command::SetAfhHostChannelClassification { map });
+    }
+
+    /// Reads the channels the link to a device hops over now, not only every
+    /// few seconds: [`Detail::Channels`] follows
+    pub fn read_channels(&mut self, now: Time, addr: BdAddr) {
+        if let Some(handle) = self.core.links.handle(addr) {
+            self.details.read_channels(handle);
+            self.settle(now);
+        }
+    }
+
+    /// Reads the clock of the piconet a device's link belongs to:
+    /// [`Detail::Clock`] follows
+    pub fn read_clock(&mut self, now: Time, addr: BdAddr) {
+        if let Some(handle) = self.core.links.handle(addr) {
+            self.details.read_clock(handle);
+            self.settle(now);
+        }
     }
 
     /// [`Config::media_flush`] of the links that come up from now on
     pub fn set_media_flush(&mut self, flush: Option<Duration>) {
         self.config.media_flush = flush;
+    }
+
+    /// Whether each start of the stream asks for a short poll interval
+    /// ([`Details::short_poll`]); not for headphones beside it
+    pub fn set_short_poll(&mut self, on: bool) {
+        self.short_poll = on;
+    }
+
+    /// Whether the stream needs the radio time page scan takes: 11.25 ms of
+    /// every 1.28 s, about 0.9 %. No device can connect while it plays then.
+    /// The scan stays on for what needs it: keyboards and mice, headphones
+    /// beside the stream's, and this PC as a speaker.
+    pub fn set_quiet_scan(&mut self, on: bool) {
+        self.quiet_scan = on;
+        self.update_scans();
+    }
+
+    /// While this side is an LE device to others: page scan is off, whatever
+    /// needs it, so that they do not take the classic path instead
+    pub fn set_le_only(&mut self, on: bool) {
+        self.le_only = on;
+        self.update_scans();
+    }
+
+    fn update_scans(&mut self) {
+        let quiet = self.quiet_scan
+            && self.playing.is_some()
+            && !self.config.hid
+            && !self.avrcp.has_beside()
+            && !self.sink.is_on()
+            || self.le_only;
+        let scans = if quiet { 0 } else { PAGE_SCAN } | if self.discoverable { INQUIRY_SCAN } else { 0 };
+        let before = std::mem::replace(&mut self.scans, scans);
+        if before == scans {
+            return;
+        }
+        self.hci.send(Command::WriteScanEnable { scans });
+        if (before ^ scans) & PAGE_SCAN != 0 {
+            self.events.push_back(Event::PageScan { on: !quiet });
+        }
     }
 
     /// Packets of the link to a device the controller holds, and those it
@@ -554,7 +648,7 @@ impl Engine {
     }
 
     fn sink_visible(&mut self, on: bool) {
-        self.hci.set_discoverable(on);
+        self.discoverable = on;
         self.core.links.set_pair_incoming(on || self.config.pair_incoming);
     }
 
@@ -611,6 +705,18 @@ impl Engine {
         let sent = self.hid.send_output(&mut self.core, addr, report);
         self.settle(now);
         sent
+    }
+
+    /// See [`Hid::get_feature`]; [`Event::Hid`] follows
+    pub fn hid_get_feature(&mut self, now: Time, addr: BdAddr, id: u8) {
+        self.hid.get_feature(now, &mut self.core, addr, id);
+        self.settle(now);
+    }
+
+    /// See [`Hid::set_feature`]
+    pub fn hid_set_feature(&mut self, now: Time, addr: BdAddr, report: &[u8]) {
+        self.hid.set_feature(now, &mut self.core, addr, report);
+        self.settle(now);
     }
 
     /// The one device that may pair over BR/EDR with a number shown to the
@@ -737,6 +843,27 @@ impl Engine {
         self.le.handles()
     }
 
+    /// Advertises, so that one device may connect to this side:
+    /// [`le::Event::Accepted`] follows, or [`iso::Event::AdvertisingFailed`]
+    pub fn le_accept(&mut self, now: Time, a: Connectable) {
+        self.le.accept(Some(LeAddr { random: true, addr: a.addr }));
+        self.iso.advertise_connectable(a);
+        self.settle(now);
+    }
+
+    /// Ends [`Engine::le_accept`]; a link stays
+    pub fn le_stop_accept(&mut self, now: Time, set: u8) {
+        self.le.accept(None);
+        self.iso.stop_connectable(set);
+        self.settle(now);
+    }
+
+    /// Answers [`le::Event::KeyAsked`], see [`Le::reply_key`]
+    pub fn le_key_reply(&mut self, now: Time, handle: u16, key: Option<[u8; 16]>) {
+        self.le.reply_key(handle, key);
+        self.settle(now);
+    }
+
     /// Encrypts a link with a stored key: [`le::Event::Encrypted`] follows
     pub fn le_encrypt(&mut self, now: Time, handle: u16, key: [u8; 16], ediv: u16, rand: [u8; 8]) {
         self.le.encrypt(now, handle, key, ediv, rand);
@@ -858,6 +985,13 @@ impl Engine {
             self.malformed += 1;
             return;
         };
+        if let Some((whose, note)) = Note::of(&event) {
+            let addr = match whose {
+                Whose::Device(addr) => Some(addr),
+                Whose::Handle(handle) => self.core.links.addr(handle),
+            };
+            self.events.extend(addr.map(|addr| Event::Note { addr, note }));
+        }
         match event {
             HciEvent::CommandComplete { credits, opcode, params } => {
                 self.hci.on_command_complete(opcode, credits, &params);
@@ -877,7 +1011,11 @@ impl Engine {
             HciEvent::InquiryComplete { .. } | HciEvent::InquiryResult { .. } | HciEvent::RemoteName { .. } => {
                 self.inquiry.on_event(event);
             }
-            HciEvent::RemoteVersion { .. } | HciEvent::RemoteFeatures { .. } | HciEvent::ModeChange { .. } => {
+            HciEvent::RemoteVersion { .. }
+            | HciEvent::RemoteFeatures { .. }
+            | HciEvent::QosSetup { .. }
+            | HciEvent::PacketTypes { .. }
+            | HciEvent::ModeChange { .. } => {
                 self.details.on_event(&event);
                 self.iso.on_event(now, &event);
             }
@@ -1030,6 +1168,11 @@ impl Engine {
     // ---- from module to module ----
 
     fn settle(&mut self, now: Time) {
+        self.pass_on(now);
+        self.update_scans();
+    }
+
+    fn pass_on(&mut self, now: Time) {
         loop {
             if let Some(o) = self.hci.next_output() {
                 self.on_hci(now, o);
@@ -1186,15 +1329,30 @@ impl Engine {
                     self.hfp.connect(now, &mut self.core, &mut self.app, *addr);
                 }
             }
-            A2dpEvent::Disconnected { addr, .. } => self.hfp.close(now, &mut self.core, &mut self.app, *addr),
+            A2dpEvent::Disconnected { addr, .. } => {
+                self.playing.take_if(|p| p == addr);
+                self.hfp.close(now, &mut self.core, &mut self.app, *addr);
+            }
             A2dpEvent::Stream { addr, event } => {
                 let plays = match event {
                     SessionEvent::Started { .. } => true,
                     SessionEvent::Suspended { .. } | SessionEvent::Closed { .. } => false,
                     _ => return,
                 };
+                let main = !self.avrcp.is_beside(*addr);
+                if !plays {
+                    self.playing.take_if(|p| p == addr);
+                } else if main {
+                    self.playing = Some(*addr);
+                }
                 if let Some(handle) = self.core.links.handle(*addr) {
                     self.details.on_stream(handle, plays);
+                    if plays {
+                        self.details.on_playing(handle);
+                    }
+                    if plays && main && self.short_poll && self.core.links.role(handle) != Some(Role::Peripheral) {
+                        self.details.short_poll(handle);
+                    }
                 }
             }
             _ => {}
@@ -1277,7 +1435,7 @@ impl Engine {
                     self.events.push_back(Event::LinkUp { addr, handle, by_device: incoming });
                     self.core.tx.link_up(handle, false);
                     self.core.l2cap.on_link_up(handle);
-                    self.details.on_link_up(handle);
+                    self.details.on_link_up(handle, incoming);
                     self.open_rx(handle);
                     if let Some(t) = self.config.media_flush.filter(|_| self.hci.info().non_flushable_packets()) {
                         // 11 bits, in slots

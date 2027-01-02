@@ -40,7 +40,7 @@ cd KikuLink
 cargo build --release -p kikulink-core-exe -p kikulink-driver -p kikulink-ui
 ```
 
-**Before a pull request:** `cargo fmt --all`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` (the window's tests included); `pwsh ./build.ps1 -Test` builds and runs them all (with `cargo fmt --check`), plus `python tools/check_lang.py` and `tools/check_identity.ps1`. There is no hosted CI: run these checks locally before every pull request.
+**Before a pull request:** `cargo fmt --all`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` (the window's tests included); `pwsh ./build.ps1 -Test` builds and runs them all (with `cargo fmt --check`), plus `tools/check_identity.ps1` and the checks `check_lang.py`, `check_lproj.py` and `check_docs.py` in `tools/`. There is no hosted CI: run these checks locally before every pull request.
 
 `tools/check_identity.ps1` fails if an upstream merge brought BlueCaster names back into the installer, settings folder, service or window identifier.
 

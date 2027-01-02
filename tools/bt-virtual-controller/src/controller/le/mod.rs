@@ -6,11 +6,13 @@
 
 mod addresses;
 mod advertising;
+mod broadcast;
 mod connecting;
 mod encryption;
 mod iso;
 mod link;
 mod pacing;
+mod periodic;
 mod scanning;
 
 use std::collections::BTreeMap;
@@ -18,7 +20,7 @@ use std::collections::BTreeMap;
 use super::Controller;
 use crate::codes::{error, event, le_event};
 use crate::commands as cmd;
-use crate::message::{Advertising, Envelope, Outgoing};
+use crate::message::{Advertising, Envelope, Outgoing, StreamName};
 use crate::wire::{Params, Reader};
 use crate::{BdAddr, Message, Role, Time, aes};
 
@@ -32,10 +34,13 @@ const DEFAULT_EVENT_MASK: u64 = 0x1F;
 /// parameter requests, feature exchange from the peripheral, data length,
 /// privacy, 2M PHY
 const FEATURES: [u8; 6] = [0, 1, 3, 5, 6, 8];
-const EXTENDED_ADVERTISING: u8 = 12;
-/// Connected isochronous streams as the central and as the peripheral, and
-/// whether the host does them, which it says with LE Set Host Feature
-const STREAMS: [u8; 2] = [28, 29];
+/// Extended and periodic advertising
+const EXTENDED_ADVERTISING: [u8; 2] = [12, 13];
+/// Isochronous streams: connected ones as the central and as the peripheral,
+/// broadcast ones as the broadcaster and as a receiver
+const STREAMS: [u8; 4] = [28, 29, 30, 31];
+/// Whether the host does connected ones, which it says with LE Set Host
+/// Feature
 const STREAMS_HOST: u8 = 32;
 /// Every combination of roles without ISO (bits 0 to 41)
 const SUPPORTED_STATES: u64 = (1 << 42) - 1;
@@ -57,6 +62,12 @@ pub struct Le {
     scan: scanning::Scan,
     initiating: Option<connecting::Initiating>,
     links: BTreeMap<BdAddr, LeLink>,
+    /// The periodic advertising to synchronize to
+    wanted: Option<periodic::Wanted>,
+    syncs: BTreeMap<u16, periodic::Sync>,
+    /// Broadcast isochronous groups: sent ones, and those listened to
+    bigs: BTreeMap<u8, broadcast::Big>,
+    big_syncs: BTreeMap<u8, broadcast::BigSync>,
     /// Isochronous streams by their handles
     streams: BTreeMap<u16, iso::Stream>,
     /// When the first SDU interval of all began, while there are streams
@@ -81,6 +92,10 @@ impl Default for Le {
             scan: scanning::Scan::default(),
             initiating: None,
             links: BTreeMap::new(),
+            wanted: None,
+            syncs: BTreeMap::new(),
+            bigs: BTreeMap::new(),
+            big_syncs: BTreeMap::new(),
             streams: BTreeMap::new(),
             anchor: None,
             streams_hosted: false,
@@ -125,7 +140,8 @@ pub struct LeActivity {
     pub connecting: bool,
 }
 
-/// An isochronous stream, or the place of one in the central's group
+/// A connected isochronous stream, or the place of one in the central's
+/// group
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LeStreamState {
     pub handle: u16,
@@ -143,6 +159,10 @@ pub struct LeStreamState {
 pub enum LeTimer {
     Advertise(u8, u64),
     AdvertisingEnds(u8, u64),
+    /// An event of the periodic advertising of a set
+    Periodic(u8, u64),
+    /// No event was heard for the time the host gave
+    SyncLost(u16, u64),
     ScanEnds(u64),
     /// A rule ends the connection
     LinkEnds {
@@ -213,6 +233,15 @@ impl Controller {
             | cmd::LE_READ_NUMBER_OF_ADVERTISING_SETS
             | cmd::LE_REMOVE_ADVERTISING_SET
             | cmd::LE_CLEAR_ADVERTISING_SETS => self.extended_advertising_command(opcode, r),
+            cmd::LE_SET_PERIODIC_ADVERTISING_PARAMETERS
+            | cmd::LE_SET_PERIODIC_ADVERTISING_DATA
+            | cmd::LE_SET_PERIODIC_ADVERTISING_ENABLE
+            | cmd::LE_PERIODIC_ADVERTISING_CREATE_SYNC
+            | cmd::LE_PERIODIC_ADVERTISING_CREATE_SYNC_CANCEL
+            | cmd::LE_PERIODIC_ADVERTISING_TERMINATE_SYNC => self.periodic_command(opcode, r),
+            cmd::LE_CREATE_BIG | cmd::LE_TERMINATE_BIG | cmd::LE_BIG_CREATE_SYNC | cmd::LE_BIG_TERMINATE_SYNC => {
+                self.broadcast_command(opcode, r)
+            }
             cmd::LE_SET_SCAN_PARAMETERS
             | cmd::LE_SET_SCAN_ENABLE
             | cmd::LE_SET_EXTENDED_SCAN_PARAMETERS
@@ -343,7 +372,7 @@ impl Controller {
         let config = self.config.le.as_ref();
         let extended = config.is_some_and(|c| c.extended_advertising);
         let streams = config.is_some_and(|c| c.iso_buffers.is_some());
-        let bits = FEATURES.into_iter().chain(extended.then_some(EXTENDED_ADVERTISING));
+        let bits = FEATURES.into_iter().chain(EXTENDED_ADVERTISING.into_iter().filter(|_| extended));
         let bits = bits.chain(STREAMS.into_iter().filter(|_| streams));
         let bits = bits.chain(self.le.streams_hosted.then_some(STREAMS_HOST));
         bits.fold(0u64, |all, bit| all | 1 << bit).to_le_bytes()
@@ -357,6 +386,9 @@ impl Controller {
         }
         match message {
             Message::Advertisement(advertisement) => self.on_advertisement(from, &advertisement),
+            Message::PeriodicAdvertisement(event) => self.on_periodic_advertisement(from, &event),
+            Message::BigEnded { big, reason } => self.on_group_ended(from, big, reason),
+            Message::Iso(frame) if matches!(frame.stream, StreamName::Bis { .. }) => self.on_broadcast(from, &frame),
             Message::Advertising(Advertising::ScanRequest { handle, scanner }) => {
                 self.on_scan_request(from, handle, scanner);
             }
@@ -385,6 +417,8 @@ impl Controller {
                     self.advertising_ended(handle, error::ADVERTISING_TIMEOUT);
                 }
             }
+            LeTimer::Periodic(handle, id) => self.periodic_event(handle, id),
+            LeTimer::SyncLost(handle, id) => self.sync_timeout(handle, id),
             LeTimer::ScanEnds(id) => self.scan_ended(id),
             LeTimer::LinkEnds { peer, id, reason } => {
                 if self.le.links.get(&peer).is_some_and(|l| l.id == id) {
@@ -405,6 +439,7 @@ impl Controller {
 
     /// The state after HCI Reset
     pub(in crate::controller) fn clear_le(&mut self) {
+        self.clear_groups();
         for peer in std::mem::take(&mut self.le).links.into_keys() {
             self.outgoing.push_back(Outgoing::ForgetLe { peer });
             self.send(peer, crate::message::Ll::Lost { reason: error::CONNECTION_TIMEOUT });

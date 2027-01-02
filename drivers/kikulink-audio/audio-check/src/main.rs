@@ -2,11 +2,15 @@
 //! test VM, also without a desktop (over SSH). README.md of the driver,
 //! "Testing in the VM", lists the commands.
 
+mod access;
 mod compare;
+mod ids;
 mod reader;
 mod rights;
 mod stalls;
+mod tone;
 mod wasapi;
+mod write;
 
 use std::process::ExitCode;
 
@@ -18,6 +22,8 @@ use wasapi::{Format, Options, Render, now};
 type Outcome = Result<(), String>;
 
 const USAGE: &str = "audio-check list
+audio-check ids
+audio-check properties
 audio-check formats
 audio-check play shared|exclusive event|timer <seconds> [<rate>:<valid bits>[f][:<container bits>] [<period in us>]]
 audio-check compare shared|exclusive event|timer <seconds> [<format> [<period in us>]]
@@ -25,10 +31,18 @@ audio-check pause <as compare>
 audio-check loop <as compare>
 audio-check both <as compare>
 audio-check record <as play>
+audio-check tone <as play>
 audio-check restarts exclusive event|timer <times> [<format> [<period in us>]]
+audio-check volume exclusive event|timer <seconds> [<format> [<period in us>]]
 audio-check protected copy|digital|both <as compare>
+audio-check rate exclusive|shared event|timer <seconds> <ppm>
+audio-check status <seconds>
 audio-check misuse
-audio-check abandon
+audio-check access
+audio-check write <seconds> [<rate>:<valid bits>[:<container bits>] [<ppm> [play]]]
+audio-check write-ends <seconds>
+audio-check write-hang <seconds>
+audio-check abandon [write]
 audio-check meter <seconds>
 audio-check cycle <times>
 audio-check stalls <seconds>
@@ -40,6 +54,8 @@ fn main() -> ExitCode {
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     let result = wasapi::init().map_err(|e| e.to_string()).and_then(|()| match args.as_slice() {
         ["list"] => list(),
+        ["ids"] => ids::list(),
+        ["properties"] => ids::properties(),
         ["formats"] => formats(),
         ["play", mode, wake, seconds, rest @ ..] => {
             let options = options(mode, wake, rest)?;
@@ -48,6 +64,10 @@ fn main() -> ExitCode {
         ["record", mode, wake, seconds, rest @ ..] => {
             let options = options(mode, wake, rest)?;
             compare::record_only(&options, seconds.parse().map_err(|_| USAGE)?)
+        }
+        ["tone", mode, wake, seconds, rest @ ..] => {
+            let options = options(mode, wake, rest)?;
+            tone::record(&options, seconds.parse().map_err(|_| USAGE)?)
         }
         [command @ ("compare" | "pause" | "loop" | "both"), mode, wake, seconds, rest @ ..] => {
             let options = options(mode, wake, rest)?;
@@ -62,6 +82,10 @@ fn main() -> ExitCode {
         ["restarts", mode, wake, times, rest @ ..] => {
             let options = options(mode, wake, rest)?;
             compare::restarts(&options, times.parse().map_err(|_| USAGE)?)
+        }
+        ["volume", "exclusive", wake, seconds, rest @ ..] => {
+            let options = options("exclusive", wake, rest)?;
+            compare::volume(&options, seconds.parse().map_err(|_| USAGE)?)
         }
         ["protected", rights, mode, wake, seconds, rest @ ..] => {
             let options = options(mode, wake, rest)?;
@@ -78,8 +102,27 @@ fn main() -> ExitCode {
                 compare::protected_players(&options, rights)
             }
         }
+        ["rate", mode, wake, seconds, ppm] => {
+            let options = options(mode, wake, &[])?;
+            rate(&options, seconds.parse().map_err(|_| USAGE)?, ppm.parse().map_err(|_| USAGE)?)
+        }
+        ["status", seconds] => status(seconds.parse().map_err(|_| USAGE)?),
         ["misuse"] => reader::misuse(),
-        ["abandon"] => reader::abandon(),
+        ["access"] => access::check(),
+        ["write", seconds, rest @ ..] => {
+            let format = Format::parse(rest.first().unwrap_or(&"48000:16:16")).filter(|f| !f.float).ok_or(USAGE)?;
+            let ppm = rest.get(1).map_or(Ok(0.0), |ppm| ppm.parse()).map_err(|_| USAGE)?;
+            let play = match rest.get(2..).unwrap_or_default() {
+                [] => false,
+                ["play"] => true,
+                _ => return Err(USAGE.into()),
+            };
+            write::write(seconds.parse().map_err(|_| USAGE)?, &format, ppm, play)
+        }
+        ["write-ends", seconds] => write::ends(seconds.parse().map_err(|_| USAGE)?),
+        ["write-hang", seconds] => write::hang(seconds.parse().map_err(|_| USAGE)?),
+        ["abandon"] => reader::abandon(false),
+        ["abandon", "write"] => reader::abandon(true),
         ["meter", seconds] => meter(seconds.parse().map_err(|_| USAGE)?),
         ["stalls", seconds] => stalls::stalls(seconds.parse().map_err(|_| USAGE)?),
         ["cycle", times] => cycle(times.parse().map_err(|_| USAGE)?),
@@ -161,6 +204,30 @@ fn formats() -> Outcome {
     Ok(())
 }
 
+/// What every cable does, once a second, as a program without administrator
+/// rights sees it
+fn status(seconds: u32) -> Outcome {
+    let cables = audio_cables::Cables::default();
+    let numbers: Vec<u32> = cables.list().map_err(|e| e.to_string())?.iter().map(|c| c.number).collect();
+    if numbers.is_empty() {
+        return Err("there is no cable".into());
+    }
+    for number in &numbers {
+        let device = audio_cables::private_device::StatusDevice::open(*number).map_err(|e| e.to_string())?;
+        if !device.only_tells() {
+            return Err(format!("the status device of cable {number} accepts more than questions"));
+        }
+    }
+    for _ in 0..seconds {
+        for number in &numbers {
+            println!("cable {number}: {:?}", cables.status(*number).map_err(|e| e.to_string())?);
+        }
+        std::thread::sleep(std::time::Duration::from_secs(1));
+    }
+    println!("PASS: {} cables answer", numbers.len());
+    Ok(())
+}
+
 /// Smallest, mean and largest of the gaps between times, in ms
 fn gaps(times: &[u64]) -> String {
     let gaps: Vec<f64> = times.windows(2).map(|w| (w[1] - w[0]) as f64 / 10_000.0).collect();
@@ -202,6 +269,21 @@ fn drift(points: &[(f64, u64)]) -> (f64, f64) {
 /// Plays silence for `seconds` and compares the stream's clock with the
 /// performance counter
 fn play(options: &Options, seconds: u64) -> Outcome {
+    play_at(options, seconds, 0.0)
+}
+
+/// As play(), while a reader makes the cable `ppm` faster
+fn rate(options: &Options, seconds: u64, ppm: f64) -> Outcome {
+    let reader = reader::Recorder::start(16)?;
+    reader.set_rate((ppm * 1000.0) as i32)?;
+    let result = play_at(options, seconds, ppm);
+    reader.finish()?;
+    result
+}
+
+/// `expected`: how much faster than the performance counter the stream has to
+/// run, in ppm
+fn play_at(options: &Options, seconds: u64, expected: f64) -> Outcome {
     let device = wasapi::speaker()?;
     let stream = at("opening the stream", Render::open(&device, options))?;
     println!(
@@ -215,7 +297,8 @@ fn play(options: &Options, seconds: u64) -> Outcome {
     at("first write", stream.write_silence(stream.buffer))?;
     let begin = now();
     // The cable's clock stands still while it waits: that is no wrong speed
-    let held = || Device::open().and_then(|d| d.status()).map_or(0.0, |s| f64::from(s.held_ms) / 1000.0);
+    let cable = Device::open();
+    let held = || cable.as_ref().ok().and_then(|d| d.status().ok()).map_or(0.0, |s| f64::from(s.held_ms) / 1000.0);
     let held_before = held();
     at("start", stream.start())?;
     let started = now();
@@ -233,7 +316,9 @@ fn play(options: &Options, seconds: u64) -> Outcome {
         let room = at("padding", stream.room())?;
         at("write", stream.write(room, |data| data.fill(0)))?;
         if now() >= next_point {
-            points.push(at("position", stream.position())?);
+            let (position, time) = at("position", stream.position())?;
+            // In the PC's time, as if the cable had not waited
+            points.push((position + held() - held_before, time));
             next_point += 1_000_000;
         }
     }
@@ -248,12 +333,26 @@ fn play(options: &Options, seconds: u64) -> Outcome {
     println!("position after {took:.3} s: {:.3} s; the cable waited {waited:.3} s", last.0);
     if waited > 0.0 {
         // A device that plays, started within the first 50 ms
-        return if (took - waited - last.0).abs() < 0.05 {
-            println!("PASS: the stream is behind only by the time the cable waited");
-            Ok(())
-        } else {
-            Err("the stream runs at the wrong speed".into())
-        };
+        let faster = took * expected / 1e6;
+        if (took + faster - waited - last.0).abs() >= 0.05 {
+            return Err("the stream runs at the wrong speed".into());
+        }
+        println!("the stream is behind only by the time the cable waited");
+        if points.len() < 3 {
+            return Err("too few positions to measure the rate".into());
+        }
+        // The driver tells whole milliseconds, so short runs say little
+        let span = (points[points.len() - 1].1 - points[0].1) as f64 / 1e7;
+        let ((ppm, worst), allowed) = (drift(&points), 50.0 + 3000.0 / span);
+        println!(
+            "clock without the waits: {ppm:+.1} ppm over {span:.1} s (expected {expected:+.0}, allowed {allowed:.0} \
+             off), at most {worst:.3} ms off the line"
+        );
+        if (ppm - expected).abs() > allowed {
+            return Err("the stream runs at the wrong speed".into());
+        }
+        println!("PASS");
+        return Ok(());
     }
     let (run, glitches) = longest_run(&points);
     if run.len() < 3 {
@@ -265,7 +364,8 @@ fn play(options: &Options, seconds: u64) -> Outcome {
          glitches: {glitches}",
         (run[run.len() - 1].1 - run[0].1) as f64 / 1e7
     );
-    if ppm.abs() > 100.0 {
+    // Seconds are too short to tell small differences in a VM
+    if (ppm - expected).abs() > 100.0 {
         return Err("the stream runs at the wrong speed".into());
     }
     println!("PASS");

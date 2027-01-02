@@ -13,6 +13,8 @@
 //!   the Application capture app picker (IAudioSessionControl2).
 //! - [`output_sessions`], [`set_output_sessions`]: the sessions on the default
 //!   output device, with their volume and mute (the app volume mixer).
+//! - [`endpoint_stable_id`]: the ID of an endpoint that a driver update does
+//!   not change.
 //! - [`capture_sessions_active`]: whether an app records from the capture
 //!   side of a render endpoint (headset mode's Auto: a virtual cable's
 //!   "CABLE Output" for its "CABLE Input").
@@ -28,7 +30,7 @@ use windows::Win32::Foundation::PROPERTYKEY;
 use windows::Win32::Foundation::{RPC_E_CHANGED_MODE, S_OK};
 use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
 use windows::Win32::Media::Audio::{
-    AudioSessionStateActive, AudioSessionStateExpired, DEVICE_STATE_ACTIVE, ERole, IAudioSessionControl2,
+    AudioSessionStateActive, AudioSessionStateExpired, DEVICE_STATE_ACTIVE, EDataFlow, ERole, IAudioSessionControl2,
     IAudioSessionManager2, IMMDevice, IMMDeviceEnumerator, ISimpleAudioVolume, MMDeviceEnumerator, WAVEFORMATEX,
     eCapture, eCommunications, eConsole, eMultimedia, eRender,
 };
@@ -164,7 +166,8 @@ impl PolicyConfig {
 
 /// Make `device_id` the default output device for the Console and
 /// Multimedia roles, as v1 does (Communications is left alone, so calls keep
-/// their own device). COM must be initialised on the calling thread.
+/// their own device: [`set_default_communications_endpoint`]). COM must be
+/// initialised on the calling thread.
 ///
 /// This changes a system-wide user setting.
 pub fn set_default_endpoint(device_id: &str) -> windows::core::Result<()> {
@@ -174,11 +177,12 @@ pub fn set_default_endpoint(device_id: &str) -> windows::core::Result<()> {
     let policy =
         PolicyConfig::new().inspect_err(|e| tracing::debug!("audio_policy: IPolicyConfig unavailable: {e}"))?;
     if tracing::enabled!(tracing::Level::DEBUG) {
-        let previous = enumerator()
-            .and_then(|en| render_device(&en, None))
-            .and_then(|d| endpoint_id(&d))
-            .unwrap_or_else(|e| format!("(none: {e})"));
-        tracing::debug!("audio_policy: default output {previous} -> {device_id}");
+        match enumerator().and_then(|en| render_device(&en, None)).and_then(|d| endpoint_id(&d)) {
+            Ok(previous) => {
+                tracing::debug!("audio_policy: setting the default output, already so: {}", previous == device_id)
+            }
+            Err(e) => tracing::debug!("audio_policy: setting the default output (none before: {e})"),
+        }
     }
     let wid: Vec<u16> = device_id.encode_utf16().chain(Some(0)).collect();
     let hr_console = policy.set_default_endpoint(&wid, eConsole);
@@ -220,30 +224,55 @@ impl EndpointRole {
     }
 }
 
+/// Make the render endpoint `device_id` the output device calls use by
+/// default (the Communications role). COM must be initialised on the calling
+/// thread.
+///
+/// This changes a system-wide user setting.
+pub fn set_default_communications_endpoint(device_id: &str) -> windows::core::Result<()> {
+    set_default_for_role(device_id, eCommunications)
+        .inspect(|()| tracing::debug!("audio_policy: default output for calls set"))
+}
+
+/// The render endpoint calls use by default (the Communications role); None
+/// when Windows has none. COM must be initialised on the calling thread.
+pub fn default_communications_endpoint() -> windows::core::Result<Option<String>> {
+    default_endpoint(eRender, eCommunications)
+}
+
 /// Make the capture endpoint `device_id` the default input device for
 /// `role`. COM must be initialised on the calling thread.
 ///
 /// This changes a system-wide user setting.
 pub fn set_default_capture_endpoint(device_id: &str, role: EndpointRole) -> windows::core::Result<()> {
+    set_default_for_role(device_id, role.erole())
+        .inspect(|()| tracing::debug!("audio_policy: default input ({role:?}) set"))
+}
+
+/// Whether the endpoint renders or captures is the device's own: Windows has
+/// one default for each role and direction
+fn set_default_for_role(device_id: &str, role: ERole) -> windows::core::Result<()> {
     if device_id.is_empty() {
         return Err(windows::Win32::Foundation::E_INVALIDARG.into());
     }
     let policy =
         PolicyConfig::new().inspect_err(|e| tracing::debug!("audio_policy: IPolicyConfig unavailable: {e}"))?;
     let wid: Vec<u16> = device_id.encode_utf16().chain(Some(0)).collect();
-    let hr = policy.set_default_endpoint(&wid, role.erole());
-    tracing::debug!("audio_policy: default input {device_id} ({role:?}): 0x{:08x}", hr.0 as u32);
-    hr.ok()
+    policy.set_default_endpoint(&wid, role).ok()
 }
 
 /// The default capture endpoint for `role`; None when Windows has none.
 /// COM must be initialised on the calling thread.
 pub fn default_capture_endpoint(role: EndpointRole) -> windows::core::Result<Option<String>> {
+    default_endpoint(eCapture, role.erole())
+}
+
+fn default_endpoint(flow: EDataFlow, role: ERole) -> windows::core::Result<Option<String>> {
     let enumerator = enumerator()?;
     // SAFETY: plain call on a live enumerator.
-    match unsafe { enumerator.GetDefaultAudioEndpoint(eCapture, role.erole()) } {
+    match unsafe { enumerator.GetDefaultAudioEndpoint(flow, role) } {
         Ok(device) => endpoint_id(&device).map(Some),
-        // E_NOTFOUND: no capture endpoint at all
+        // E_NOTFOUND: no endpoint of this direction at all
         Err(e) if e.code().0 as u32 == 0x8007_0490 => Ok(None),
         Err(e) => Err(e),
     }
@@ -315,7 +344,10 @@ impl EndpointVolume {
         let id = endpoint_id(&device)?;
         // SAFETY: activating a documented endpoint service on a live device.
         let volume: IAudioEndpointVolume = unsafe { device.Activate(CLSCTX_ALL, None)? };
-        tracing::trace!("audio_policy: endpoint volume opened on {id} (asked for {device_id:?})");
+        tracing::trace!(
+            "audio_policy: endpoint volume opened ({} output)",
+            if device_id.is_some() { "chosen" } else { "default" }
+        );
         Ok(EndpointVolume { volume, id })
     }
 
@@ -334,7 +366,7 @@ impl EndpointVolume {
     /// context, as in v1: listeners see an ordinary volume change.
     pub fn set_volume(&self, level: f32) -> windows::core::Result<()> {
         let level = if level.is_nan() { 0.0 } else { level.clamp(0.0, 1.0) };
-        tracing::trace!("audio_policy: volume of {} set to {level:.3}", self.id);
+        tracing::trace!("audio_policy: volume set to {level:.3}");
         // SAFETY: plain call; a null event context GUID is allowed.
         unsafe { self.volume.SetMasterVolumeLevelScalar(level, core::ptr::null()) }
     }
@@ -345,7 +377,7 @@ impl EndpointVolume {
     }
 
     pub fn set_muted(&self, muted: bool) -> windows::core::Result<()> {
-        tracing::trace!("audio_policy: mute of {} set to {muted}", self.id);
+        tracing::trace!("audio_policy: mute set to {muted}");
         // SAFETY: plain call; a null event context GUID is allowed.
         unsafe { self.volume.SetMute(muted, core::ptr::null()) }
     }
@@ -390,8 +422,28 @@ pub fn endpoint_hints(device_id: &str) -> windows::core::Result<EndpointHints> {
         // SAFETY: clears the value GetValue gave us, once.
         let _ = unsafe { PropVariantClear(&mut v) };
     }
-    tracing::trace!("audio_policy: hints of {device_id}: {hints:?}");
+    tracing::trace!(
+        "audio_policy: hints: form factor {:?}, container known {}",
+        hints.form_factor,
+        hints.container_id.is_some()
+    );
     Ok(hints)
+}
+
+/// PKEY_AudioEndpoint_StableId, which the windows crate does not have yet:
+/// one more property of PKEY_AudioEndpoint_FormFactor's set
+const PKEY_AUDIO_ENDPOINT_STABLE_ID: PROPERTYKEY = PROPERTYKEY { fmtid: PKEY_AudioEndpoint_FormFactor.fmtid, pid: 12 };
+
+/// The stable ID of the endpoint `device_id` (render or capture): Windows gives an
+/// endpoint a new ID at every driver update, but keeps this one. None before
+/// Windows 11 24H2, and for an endpoint without one. Windows makes it when
+/// asked: the registry copy of the properties does not have it. COM must be
+/// initialised on the calling thread.
+pub fn endpoint_stable_id(device_id: &str) -> windows::core::Result<Option<String>> {
+    let device = render_device(&enumerator()?, Some(device_id))?;
+    // SAFETY: plain call on a live device.
+    let store = unsafe { device.OpenPropertyStore(STGM_READ)? };
+    Ok(string_property(&store, &PKEY_AUDIO_ENDPOINT_STABLE_ID))
 }
 
 // ---------------------------------------------------------------------------
@@ -872,7 +924,7 @@ fn paired_captures(render_device_id: &str) -> windows::core::Result<Option<Vec<I
     let keys: Vec<Pairing> = captures.iter().map(|(p, _)| p.clone()).collect();
     let paired = paired(&render, &keys);
     if paired.is_empty() {
-        tracing::trace!("audio_policy: no capture endpoint paired with {render_device_id} ({render:?})");
+        tracing::trace!("audio_policy: no capture endpoint paired with the output");
         return Ok(None);
     }
     Ok(Some(paired.into_iter().map(|i| captures[i].1.clone()).collect()))
@@ -940,6 +992,16 @@ mod tests {
         // Every endpoint has a container ID (real or the null one)
         let hints = endpoint_hints(v.device_id()).unwrap();
         assert!(hints.container_id.is_some(), "{hints:?}");
+        // Windows 11 24H2 and later; it opens the same endpoint
+        if let Some(stable) = endpoint_stable_id(v.device_id()).unwrap() {
+            assert_eq!(EndpointVolume::open(Some(&stable)).unwrap().device_id(), v.device_id());
+        }
+    }
+
+    #[test]
+    fn the_stable_id_is_the_documented_property() {
+        assert_eq!(PKEY_AUDIO_ENDPOINT_STABLE_ID.fmtid, GUID::from_u128(0x1da5d803_d492_4edd_8c23_e0c0ffee7f0e));
+        assert_eq!(PKEY_AUDIO_ENDPOINT_STABLE_ID.pid, 12);
     }
 
     #[test]
@@ -1005,5 +1067,6 @@ mod tests {
         let _com = ComApartment::init_mta().unwrap();
         PolicyConfig::new().expect("CPolicyConfigClient / IPolicyConfig");
         assert!(set_default_endpoint("").is_err());
+        assert!(set_default_communications_endpoint("").is_err());
     }
 }

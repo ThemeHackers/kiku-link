@@ -16,8 +16,8 @@ pub trait Process: Send + Sync {
     fn process_threads(&self) -> Option<u32>;
     /// The system timer's current resolution
     fn timer_resolution(&self) -> Option<Duration>;
-    /// Opts this process out of Windows' power throttling, for as long as it
-    /// runs
+    /// Opts this process out of Windows' power throttling (macOS: App Nap),
+    /// for as long as it runs
     fn run_at_full_speed(&self) -> Result<(), OsError>;
     /// Raises the calling thread to MMCSS "Pro Audio" (macOS: real-time
     /// scheduling; Linux: that or a nice level) until the result is

@@ -86,6 +86,9 @@ fn default_away_minutes() -> u32 {
 fn default_away_count() -> u32 {
     10
 }
+fn default_codec_test_stability_secs() -> u32 {
+    15
+}
 
 /// The pages for headphones out of range after the quick attempts
 /// ([`Settings::away_reconnect`])
@@ -175,6 +178,10 @@ fn default_battery_critical() -> u8 {
 fn default_true() -> bool {
     true
 }
+/// The Auracast volume ceiling starts low, as a safety cap
+fn default_auracast_volume_limit() -> Option<u8> {
+    Some(20)
+}
 fn default_afh() -> String {
     "auto".into()
 }
@@ -225,6 +232,8 @@ pub struct Sharing {
     pub peers: Vec<String>,
     /// It may see and connect to all others too
     pub all: bool,
+    /// Voice links work, for both hosts
+    pub voice: bool,
 }
 
 /// Both modes: a device's choices ([`Settings::device_modes`])
@@ -249,6 +258,10 @@ pub struct DeviceModes {
     /// own), their settings kept
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub eq_off: bool,
+    /// KikuLink never connects the device by itself, on either side
+    /// ([`Settings::auto_connects`], Discussion #834)
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub no_auto_connect: bool,
 }
 
 impl DeviceModes {
@@ -369,6 +382,8 @@ pub struct Settings {
 
     pub start_with_windows: bool,
     pub start_minimized: bool,
+    /// Prefer Above Normal while streaming and Pro Audio on local A2DP capture.
+    pub audio_protection: bool,
     #[serde(default = "default_true")]
     pub minimize_to_tray: bool,
     /// A click on the tray icon opens the main window instead of the tray
@@ -385,6 +400,11 @@ pub struct Settings {
     /// what the codec runs with and the battery. On by default.
     #[serde(default = "default_true")]
     pub notify_connected: bool,
+    /// Home asks for a device report once headphones have worked without
+    /// trouble for a while. Off: nothing is asked, and no playing time is
+    /// recorded. On by default.
+    #[serde(default = "default_true")]
+    pub ask_device_report: bool,
     /// The low-battery notification: below this level (percent; 20, 10
     /// or 5), 0: never (issue #86)
     #[serde(default = "default_battery_low")]
@@ -536,6 +556,15 @@ pub struct Settings {
     /// indicator (issue #900; off by default): Volume Sync sends Windows a
     /// volume key, see os_api::input
     pub volume_indicator: bool,
+    /// The volume of headphones and speakers never stays above this, a
+    /// percentage (0..=100), whatever moves it; None (the default): no limit.
+    /// A broadcast has its own, [`DevDebug::auracast_volume_limit`], which
+    /// starts at 20 %: a default here would turn down everyone's headphones.
+    pub volume_limit: Option<u8>,
+    /// A session that makes its device Windows' default output also makes it
+    /// the default communications device, for playback only (issue #1308; off
+    /// by default: calls keep their own device). See default_output.rs.
+    pub switch_calls_output: bool,
     /// The default output device is muted while streaming, while debug_mode
     /// is on too (issues #86, #223). A key of its own: the `mute_output` of
     /// earlier versions was on by default.
@@ -574,6 +603,9 @@ pub struct Settings {
     pub shared_radio_peers: Vec<SharedPeer>,
     /// It may see and connect to all other LE devices nearby too
     pub shared_radio_all: bool,
+    /// Voice links while sharing (calls, headset microphones), for both hosts:
+    /// not tested on real adapters yet, so off by default
+    pub shared_radio_voice: bool,
     /// Developer mode: overrides of the codec and media path (in force only
     /// while debug_mode is on)
     pub dev_overrides: codec::dev::DevOverrides,
@@ -595,6 +627,11 @@ pub struct Settings {
     /// dev_features.pc_link are on)
     #[serde(default)]
     pub pc_link: ipc::PcLinkSettings,
+    /// The stable ID of the output device `pc_link` names, by its endpoint
+    /// ID, which a driver update changes ([`Settings::follow_outputs`]).
+    /// Empty in files of older versions and before Windows 11 24H2
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub stable_device_ids: BTreeMap<String, String>,
     /// Tools > GAIA's choices
     #[serde(default)]
     pub gaia: ipc::GaiaSettings,
@@ -677,6 +714,19 @@ pub struct Settings {
     pub le_audio_low_latency: bool,
     /// Check stereo timing more often for all LC3 unicast streams.
     pub le_fast_realign: bool,
+    /// An LE Audio headphone that stops answering over LE after a failed
+    /// stream (its ASE/CIS left half-open, every LE connect then returns
+    /// NoAnswer for minutes, e.g. LE520pro) is reset by a brief classic
+    /// (BR/EDR) connection, then LE is retried. On by default, in developer
+    /// mode only ([`Settings::relinks_via_classic`]); needs a classic link
+    /// key (from the LE pairing, see `classic_instead`).
+    pub le_relink_via_classic: bool,
+    /// Codec tester: how many seconds a forced stream must stay up before the
+    /// sweep calls it stable. A stream that negotiates then drops within this
+    /// window is marked Unstable (orange). Longer catches late drops (e.g.
+    /// LE520pro's HCI 0x08 after several seconds) at the cost of a slower sweep.
+    #[serde(default = "default_codec_test_stability_secs")]
+    pub codec_test_stability_secs: u32,
 
     /// Codecs > "Auto-select the codec with the highest quality", for every
     /// device (issue #86; each device had its own before schema 5): on,
@@ -763,7 +813,7 @@ pub const LOG_DAY_CAP_MB: u32 = 100;
 /// iso_intr), another padding or queue, and one HCI command sent after
 /// init (bt_chips::mtk_command);
 /// the driver restore handing Windows the LE keys too
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct DevDebug {
     /// ISO stays on the bulk pipe, not the interrupt interface
@@ -818,6 +868,12 @@ pub struct DevDebug {
     /// control the PC's player while a broadcast runs; the others' media
     /// commands are ignored then
     pub auracast_control_receivers: Vec<String>,
+    /// Auracast (5.1 on two adapters): the channels ("SUB", "C", ...) with no
+    /// assistant whose speaker is tuned by hand and must be confirmed with
+    /// auracast.confirm_receiver before the front (second) broadcast starts,
+    /// so a "dumb" speaker catches the rear's BIS and not the front's
+    #[serde(default)]
+    pub auracast_wait_channels: Vec<String>,
     /// Auracast: each earbud of a set (one receiver each) has its own
     /// volume; off: the set's earbuds move together
     pub auracast_set_volume_apart: bool,
@@ -826,6 +882,12 @@ pub struct DevDebug {
     /// own level put back (the balance kept); off: they set its own volume
     #[serde(default)]
     pub auracast_sync_master_volume: bool,
+    /// Auracast: a safety ceiling the broadcast's overall volume never
+    /// passes, a percentage (0..=100) in every Auracast mode, whatever the
+    /// slider, Follow Windows or a connecting device asks; None: no ceiling.
+    /// Always in force; starts at 20 %.
+    #[serde(default = "default_auracast_volume_limit")]
+    pub auracast_volume_limit: Option<u8>,
     /// LE Audio jitter buffer: frames buffered over the prefill base
     /// at the start (0..=7); None: the default (3)
     pub le_buffer_margin: Option<u8>,
@@ -839,6 +901,16 @@ pub struct DevDebug {
     /// LE Audio: a CIS that plays a frame behind the others is left as it
     /// is (bt-host's iso_send realigns it otherwise)
     pub le_realign_off: bool,
+    /// ASHA: connection-event length (0.625 ms units) asked of the controller
+    /// for each hearing-aid link, 1 to 31; None: the default (12). Applied on
+    /// the hearing aid's next connection
+    #[serde(default)]
+    pub asha_ce_length: Option<u16>,
+    /// ASHA: peripheral latency (connection events a hearing aid may skip);
+    /// 0 to 23; None: the default (10). 0 keeps the aid listening every
+    /// interval. Applied on the hearing aid's next connection
+    #[serde(default)]
+    pub asha_latency: Option<u16>,
     /// The LE Audio microphone's preset ("32_2_1"), taken as it is; empty:
     /// as planned
     pub le_mic_preset: String,
@@ -871,6 +943,56 @@ pub struct DevDebug {
 fn process_priority<'de, D: serde::Deserializer<'de>>(d: D) -> Result<ipc::ProcessPriority, D::Error> {
     let saved = serde_json::Value::deserialize(d)?;
     Ok(serde_json::from_value(saved).unwrap_or_default())
+}
+
+impl Default for DevDebug {
+    /// Written out by hand rather than derived so `auracast_volume_limit`
+    /// starts at its safety ceiling (`default_auracast_volume_limit`), not
+    /// `None` ("no ceiling"). `#[derive(Default)]` would give `None`, and the
+    /// container's `#[serde(default)]` fills a missing `dev_debug` object from
+    /// this impl — so a fresh install and a settings file with no `dev_debug`
+    /// would both start uncapped. (A struct literal, not `..Default::default()`,
+    /// so a new field forces this to be updated instead of silently rotting.)
+    fn default() -> Self {
+        DevDebug {
+            mtk_iso_bulk: false,
+            usb_priority_completions_off: false,
+            mtk_iso_pad: 0,
+            mtk_command: String::new(),
+            mtk_iso_queue: 0,
+            mtk_command_before_reset: false,
+            mtk_register: String::new(),
+            le_keys_to_windows: false,
+            process_priority: ipc::ProcessPriority::default(),
+            le_latency_c_to_p_ms: 0,
+            le_latency_p_to_c_ms: 0,
+            le_rtn_c_to_p: None,
+            le_rtn_p_to_c: None,
+            le_interleaved: false,
+            auracast_big_interleaved: false,
+            auracast_keep_big_with_links: false,
+            auracast_check_receivers: false,
+            auracast_control_receivers: Vec::new(),
+            auracast_wait_channels: Vec::new(),
+            auracast_set_volume_apart: false,
+            auracast_sync_master_volume: false,
+            auracast_volume_limit: default_auracast_volume_limit(),
+            le_buffer_margin: None,
+            le_buffer_trim: false,
+            le_send_lead: 0,
+            le_realign_off: false,
+            asha_ce_length: None,
+            asha_latency: None,
+            le_mic_preset: String::new(),
+            le_media_preset: String::new(),
+            le_game_context: false,
+            le_mic_game_any_chip: false,
+            le_mic_retry_same_link: false,
+            le_game_mode: false,
+            le_game_flush_timeout: 0,
+            le_game_presentation_ms: 0,
+        }
+    }
 }
 
 impl DevDebug {
@@ -1011,11 +1133,13 @@ impl Default for Settings {
             island_accent_sync: false,
             start_with_windows: false,
             start_minimized: false,
+            audio_protection: false,
             minimize_to_tray: true,
             tray_click_opens_window: false,
             flyout_with_quick_settings: false,
             device_order: default_device_order(),
             notify_connected: true,
+            ask_device_report: true,
             battery_low_percent: default_battery_low(),
             notifications_enabled: true,
             battery_critical_percent: default_battery_critical(),
@@ -1057,6 +1181,8 @@ impl Default for Settings {
             device_options: None,
             volume_sync: true,
             volume_indicator: false,
+            volume_limit: None,
+            switch_calls_output: false,
             mute_output: false,
             volume_mixer: false,
             all_audio_devices: false,
@@ -1068,12 +1194,14 @@ impl Default for Settings {
             shared_radio_adapter: String::new(),
             shared_radio_peers: Vec::new(),
             shared_radio_all: false,
+            shared_radio_voice: false,
             dev_overrides: codec::dev::DevOverrides::default(),
             dev_vendors: Default::default(),
             dev_log: DevLog::default(),
             dev_debug: DevDebug::default(),
             dev_features: ipc::DevFeatures::default(),
             pc_link: ipc::PcLinkSettings::default(),
+            stable_device_ids: BTreeMap::new(),
             gaia: ipc::GaiaSettings::default(),
             bt_chip_pid: 0,
             bt_chip_fw_stem: String::new(),
@@ -1094,6 +1222,8 @@ impl Default for Settings {
             adapter_filter: true,
             le_audio_low_latency: false,
             le_fast_realign: true,
+            le_relink_via_classic: true,
+            codec_test_stability_secs: default_codec_test_stability_secs(),
             auto_codec: true,
             max_media_payload: None,
             lm_studio_url: String::new(),
@@ -1188,6 +1318,24 @@ fn unprotect_api_key(stored: &str) -> String {
 pub const RESYNC_HOTKEY: &str = "resync";
 
 impl Settings {
+    /// Every choice of the adapter `from` (an instance ID) is `to`'s now:
+    /// it was plugged in elsewhere. False: none was.
+    pub fn move_adapter(&mut self, from: &str, to: &str) -> bool {
+        let mut moved = false;
+        for id in [&mut self.adapter_id, &mut self.auracast_adapter_id, &mut self.auracast_assist_adapter_id] {
+            if id.trim().eq_ignore_ascii_case(from) {
+                *id = to.to_owned();
+                moved = true;
+            }
+        }
+        let named = self.adapter_labels.keys().find(|k| k.eq_ignore_ascii_case(from)).cloned();
+        if let Some(label) = named.and_then(|k| self.adapter_labels.remove(&k)) {
+            self.adapter_labels.entry(to.to_owned()).or_insert(label);
+            moved = true;
+        }
+        moved
+    }
+
     /// One legacy field's key into `hotkeys`. Both are written alike, so a
     /// difference is an older version's change: it wins.
     fn take_old_hotkey(&mut self, name: &str, old: &str) {
@@ -1290,7 +1438,8 @@ impl Settings {
                     s.schema_version,
                     s.other.len()
                 );
-                // Not the whole struct: it holds the AI API key
+                // Not the whole struct: it holds the AI API key, and in the service
+                // any client can read the log
                 tracing::trace!(
                     "settings: schema {} language {} debug_mode {} profile {}",
                     s.schema_version,
@@ -1330,6 +1479,14 @@ impl Settings {
         let r = std::fs::rename(&tmp, &path);
         tracing::debug!("settings: saved {}: {r:?}", path.display());
         r
+    }
+
+    /// The output device the PC audio link plays the other PC's microphone
+    /// on, followed over a driver update as the profiles' devices are
+    /// ([`crate::profiles::follow_devices`])
+    pub fn follow_outputs(&mut self, outputs: &[crate::profiles::Output]) -> crate::profiles::Followed {
+        let named = [(&mut self.pc_link.mic_output, None)];
+        crate::profiles::follow_devices(named, &mut self.stable_device_ids, outputs)
     }
 
     /// The releases an update check offers: Beta when pre-releases are
@@ -1393,6 +1550,7 @@ impl Settings {
             adapter: self.shared_radio_adapter.clone(),
             peers,
             all,
+            voice: self.shared_radio_voice,
         })
     }
 
@@ -1420,6 +1578,29 @@ impl Settings {
         self.debug_mode && self.dev_features.a2dp_sink
     }
 
+    /// The headphones' buttons act as media keys. On macOS that needs
+    /// developer mode with Features > media keys on as well: it has not run on
+    /// a Mac yet, and takes a permission of the user's.
+    pub fn media_keys(&self) -> bool {
+        self.media_keys && (!cfg!(target_os = "macos") || self.media_keys_feature())
+    }
+
+    fn media_keys_feature(&self) -> bool {
+        self.debug_mode && self.dev_features.media_keys
+    }
+
+    /// KikuLink's own virtual audio cable may be a stream's source, read
+    /// from its driver
+    pub fn own_cable(&self) -> bool {
+        self.debug_mode && self.dev_features.own_cable
+    }
+
+    /// The LE Audio sink tool (Tools) may run: developer mode
+    /// with Features > LE Audio sink on
+    pub fn le_audio_sink(&self) -> bool {
+        self.debug_mode && self.dev_features.le_audio_sink
+    }
+
     /// Tools > Bit rate test offered (issue #897)
     pub fn rate_test(&self) -> bool {
         self.debug_mode && self.dev_features.rate_test
@@ -1441,6 +1622,18 @@ impl Settings {
     /// USB keyboard (developer mode, keyboards and mice on)
     pub fn virtual_keyboard(&self) -> bool {
         self.hid_host() && self.dev_features.virtual_keyboard
+    }
+
+    /// Game controllers and touch devices show in Windows as USB devices
+    /// (developer mode, input devices on)
+    pub fn hid_as_usb(&self) -> bool {
+        self.hid_host() && self.dev_features.hid_as_usb
+    }
+
+    /// The game controllers KikuLink knows show in Windows as Xbox 360
+    /// controllers (developer mode, input devices on)
+    pub fn hid_xbox360(&self) -> bool {
+        self.hid_host() && self.dev_features.hid_xbox360
     }
 
     /// Tools > GAIA is offered (developer mode and its feature
@@ -1475,9 +1668,25 @@ impl Settings {
         self.debug_mode && self.dev_features.afh_blend
     }
 
-    /// Whether a stream mutes the default output device (promoted to regular settings)
+    /// Whether a stream mutes the default output device (promoted to regular
+    /// settings on Windows; elsewhere a copied setting stays inert).
     pub fn mutes_output(&self) -> bool {
-        self.mute_output && self.volume_mixer
+        cfg!(windows) && self.mute_output && self.volume_mixer
+    }
+
+    /// KikuLink may connect the device at `address` by itself: at startup,
+    /// after a lost connection or sleep, and when the device comes back.
+    /// Within what `auto_reconnect` and `connect_at_startup` allow; Connect
+    /// works either way.
+    pub fn auto_connects(&self, address: &str) -> bool {
+        !self.device_modes.get(&address.trim().to_uppercase()).is_some_and(|m| m.no_auto_connect)
+    }
+
+    /// [`Settings::le_relink_via_classic`] in force: developer mode only.
+    /// Headphones out of range or in use by a phone fail the same way, and
+    /// the classic page takes them from the phone.
+    pub fn relinks_via_classic(&self) -> bool {
+        self.debug_mode && self.le_relink_via_classic
     }
 
     /// The pages for headphones out of range in force: as set in developer
@@ -1510,12 +1719,14 @@ impl Settings {
     }
 
     /// A source as a stream or a broadcast takes it: what the A2DP sink tool
-    /// receives only while the tool may run ([`Settings::a2dp_sink`]), System
-    /// Loopback without it
+    /// receives only while the tool may run ([`Settings::a2dp_sink`]), the
+    /// own cable only with its feature ([`Settings::own_cable`]), System
+    /// Loopback without them
     pub fn received_source(&self, source: crate::stream::SourceRequest) -> crate::stream::SourceRequest {
-        use crate::stream::SourceRequest::{Received, SystemLoopback};
+        use crate::stream::SourceRequest::{Cable, Received, SystemLoopback};
         match source {
             Received if !self.a2dp_sink() => SystemLoopback,
+            Cable { .. } if !self.own_cable() => SystemLoopback,
             other => other,
         }
     }
@@ -1548,6 +1759,40 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_pc_links_microphone_output_follows_its_device() {
+        use crate::profiles::{Followed, Output};
+        let output = |id: &str, stable: Option<&str>| Output {
+            id: id.into(),
+            name: "Cable".into(),
+            stable_id: stable.map(Into::into),
+        };
+        // As an older version saved it
+        let mut s: Settings = serde_json::from_str(r#"{"pc_link": {"mic_output": "{old}"}}"#).unwrap();
+        // No stable ID was kept: nothing to find it by
+        assert_eq!(s.follow_outputs(&[output("{new}", Some("s1"))]), Followed::default());
+        assert_eq!(s.follow_outputs(&[output("{old}", Some("s1"))]), Followed { moved: 0, changed: 1 });
+        // Two with it would be a guess; none listed; an ID still there wins
+        let kept = s.clone();
+        for outputs in [
+            &[output("{x}", Some("s1")), output("{y}", Some("s1"))][..],
+            &[output("{x}", None)],
+            &[],
+            &[output("{x}", Some("s1")), output("{old}", None)],
+        ] {
+            assert_eq!(s.follow_outputs(outputs), Followed::default());
+            assert_eq!(s, kept);
+        }
+        // Over a save and a load
+        let mut s: Settings = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
+        assert_eq!(s.follow_outputs(&[output("{new}", Some("s1"))]), Followed { moved: 1, changed: 1 });
+        assert_eq!(s.pc_link.mic_output, "{new}");
+        // Windows' default output again: its stable ID goes, and is not written
+        s.pc_link.mic_output.clear();
+        assert_eq!(s.follow_outputs(&[output("{new}", Some("s1"))]), Followed { moved: 0, changed: 1 });
+        assert!(!serde_json::to_string(&s).unwrap().contains("stable_device_ids"));
+    }
+
+    #[test]
     fn an_unknown_process_priority_is_normal_and_keeps_the_settings() {
         use ipc::ProcessPriority::{High, Normal};
         for (saved, read) in [(r#""high""#, High), (r#""Normal""#, Normal), ("true", Normal)] {
@@ -1555,6 +1800,47 @@ mod tests {
             let s: Settings = serde_json::from_str(&text).unwrap();
             assert_eq!((s.auto_reconnect, s.dev_debug.process_priority), (false, read), "{saved}");
         }
+    }
+
+    #[test]
+    fn fresh_settings_cap_the_auracast_volume() {
+        // A fresh install must start with the safety ceiling, not uncapped
+        assert_eq!(DevDebug::default().auracast_volume_limit, default_auracast_volume_limit());
+        assert_eq!(DevDebug::default().auracast_volume_limit, Some(20));
+        assert_eq!(Settings::default().dev_debug.auracast_volume_limit, Some(20));
+    }
+
+    /// Calls keep their own device, also with the settings of an older version
+    /// (issue #1308)
+    #[test]
+    fn the_output_for_calls_is_switched_only_when_asked_for() {
+        assert!(!serde_json::from_str::<Settings>("{}").unwrap().switch_calls_output);
+        let on = Settings { switch_calls_output: true, ..Settings::default() };
+        let again: Settings = serde_json::from_str(&serde_json::to_string(&on).unwrap()).unwrap();
+        assert!(again.switch_calls_output);
+    }
+
+    #[test]
+    fn headphones_have_no_volume_limit_unless_one_is_set() {
+        // New settings, and those of an update: nobody's headphones get
+        // quieter. A broadcast's limit, lowered or removed, is not theirs.
+        assert_eq!(Settings::default().volume_limit, None);
+        for file in ["{}", r#"{"dev_debug":{"auracast_volume_limit":50}}"#, r#"{"dev_debug":{}}"#] {
+            assert_eq!(serde_json::from_str::<Settings>(file).unwrap().volume_limit, None, "{file}");
+        }
+        let set = Settings { volume_limit: Some(40), ..Settings::default() };
+        let again: Settings = serde_json::from_str(&serde_json::to_string(&set).unwrap()).unwrap();
+        assert_eq!((again.volume_limit, again.dev_debug.auracast_volume_limit), (Some(40), Some(20)));
+    }
+
+    #[test]
+    fn a_settings_file_without_dev_debug_caps_the_auracast_volume() {
+        // No dev_debug object at all: the ceiling still applies
+        let s: Settings = serde_json::from_str("{}").unwrap();
+        assert_eq!(s.dev_debug.auracast_volume_limit, Some(20));
+        // An empty dev_debug object: the field default fills it in too
+        let s: Settings = serde_json::from_str(r#"{"dev_debug":{}}"#).unwrap();
+        assert_eq!(s.dev_debug.auracast_volume_limit, Some(20));
     }
 
     #[test]
@@ -1568,8 +1854,8 @@ mod tests {
         };
         assert_eq!(s.shared_radio(), None);
         s.debug_mode = true;
-        let mut sharing =
-            Sharing { adapter: "8087:0033".into(), peers: vec!["AC:8E:BD:28:83:A3".to_owned()], all: false };
+        let peers = vec!["AC:8E:BD:28:83:A3".to_owned()];
+        let mut sharing = Sharing { adapter: "8087:0033".into(), peers, all: false, voice: false };
         assert_eq!(s.shared_radio(), Some(sharing.clone()));
         // Off, or with no peripherals: none; the list stays
         s.shared_radio_enabled = false;
@@ -1581,6 +1867,9 @@ mod tests {
         s.shared_radio_all = true;
         sharing.peers.clear();
         sharing.all = true;
+        assert_eq!(s.shared_radio(), Some(sharing.clone()));
+        s.shared_radio_voice = true;
+        sharing.voice = true;
         assert_eq!(s.shared_radio(), Some(sharing));
         s.shared_radio_adapter.clear();
         assert_eq!(s.shared_radio(), None);
@@ -1771,6 +2060,36 @@ mod tests {
     }
 
     #[test]
+    fn the_own_cable_is_a_source_only_with_its_feature() {
+        use crate::stream::SourceRequest;
+        let cable = SourceRequest::Cable { number: Some(1) };
+        let mut s = Settings::default();
+        assert!(!s.dev_features.own_cable, "off by default");
+        s.debug_mode = true;
+        assert_eq!(s.source_in_force(cable.clone()), SourceRequest::SystemLoopback);
+        s.dev_features.own_cable = true;
+        assert_eq!(s.source_in_force(cable.clone()), cable);
+        s.debug_mode = false;
+        assert_eq!(s.source_in_force(cable.clone()), SourceRequest::SystemLoopback);
+        assert_eq!(s.received_source(cable), SourceRequest::SystemLoopback);
+    }
+
+    /// Untested on a Mac, and it takes a permission there
+    #[test]
+    fn the_headphones_buttons_take_developer_mode_on_a_mac_only() {
+        let mac = cfg!(target_os = "macos");
+        let mut s = Settings::default();
+        assert!(s.media_keys && !s.dev_features.media_keys, "the defaults");
+        assert_eq!(s.media_keys(), !mac);
+        s.dev_features.media_keys = true;
+        assert_eq!(s.media_keys(), !mac, "developer mode is off");
+        s.debug_mode = true;
+        assert!(s.media_keys());
+        s.media_keys = false;
+        assert!(!s.media_keys(), "turned off for every system");
+    }
+
+    #[test]
     fn a_profile_packet_size_limit_counts_only_in_developer_mode() {
         let mut s = Settings::default();
         assert_eq!(s.media_payload_limit(679), MEDIA_PAYLOAD_LIMIT_DEFAULT);
@@ -1853,6 +2172,7 @@ mod tests {
         assert!(!s.media_keys);
         assert!(s.minimize_to_tray);
         assert!(s.notify_connected);
+        assert!(s.ask_device_report);
         assert_eq!(s.battery_low_percent, 20);
         assert_eq!(s.legacy_max_media_payload(), 1500);
         assert!(s.le_audio_experimental);
@@ -1939,6 +2259,23 @@ mod tests {
         let saved = serde_json::to_string(&off).unwrap();
         let loaded: Settings = serde_json::from_str(&saved).unwrap();
         assert!(!loaded.le_fast_realign);
+    }
+
+    #[test]
+    fn le_relink_via_classic_defaults_on_and_an_explicit_off_round_trips() {
+        assert!(Settings::default().le_relink_via_classic);
+        assert!(serde_json::from_str::<Settings>("{}").unwrap().le_relink_via_classic);
+
+        let off = Settings { le_relink_via_classic: false, ..Settings::default() };
+        let saved = serde_json::to_string(&off).unwrap();
+        let loaded: Settings = serde_json::from_str(&saved).unwrap();
+        assert!(!loaded.le_relink_via_classic);
+
+        // Developer mode only
+        let on = |debug_mode, le_relink_via_classic| {
+            Settings { debug_mode, le_relink_via_classic, ..Settings::default() }.relinks_via_classic()
+        };
+        assert!(on(true, true) && !on(true, false) && !on(false, true));
     }
 
     #[test]

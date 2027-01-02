@@ -146,8 +146,13 @@ impl Devices {
             LeEvent::Interval { handle, status: status::SUCCESS, interval } => self.update(|s| {
                 if let Some(d) = s.devices.iter_mut().find(|d| d.handle == Some(*handle)) {
                     d.interval = *interval;
+                    let ms = f64::from(*interval) * 1.25;
+                    tracing::info!("LE connection update complete: handle 0x{handle:04x}, granted interval {ms:.2} ms");
                 }
             }),
+            LeEvent::Interval { handle, status, .. } => tracing::warn!(
+                "LE connection update rejected: handle 0x{handle:04x}, status 0x{status:02x} (the link keeps its old parameters)"
+            ),
             LeEvent::Value { handle, value, data } => self.update(|s| {
                 if let Some(d) = s.devices.iter_mut().find(|d| d.handle == Some(*handle)) {
                     d.watches.retain(|(v, to)| v != value || to.send(data.clone()).is_ok());
@@ -310,6 +315,8 @@ struct Setup<'a> {
     retries: u32,
     /// The HCI status or reason that ended it, 0: none
     status: u8,
+    /// The step it failed at, if that is known
+    stage: Option<String>,
 }
 
 impl Drop for Setup<'_> {
@@ -516,7 +523,10 @@ impl Setup<'_> {
                 d.ready.then_some(()).ok_or(Stop::Down(d.last_error))
             }),
             Ok(Err(Stopped::Down(reason))) => Err(Stop::Down(reason)),
-            Ok(Err(Stopped::Why(why))) => Err(Stop::Why(why)),
+            Ok(Err(Stopped::Why { why, stage })) => {
+                self.stage = stage;
+                Err(Stop::Why(why))
+            }
             Err(_) => Err(Stop::Down(self.end_reason(0))),
         }
     }
@@ -704,13 +714,14 @@ impl StackHost {
         &self,
         addr: LeAddr,
         name: &str,
+        within: Duration,
         timeout: Duration,
         link: LeLinkParams,
     ) -> Result<LeDeviceId, (String, u8)> {
         let LeLinkParams { interval, latency, supervision_timeout } = link;
         let params =
             ConnectionParams { interval_min: interval, interval_max: interval, latency, timeout: supervision_timeout };
-        self.connect_with(addr, name, timeout, timeout, How::Paired, true, (params, 0))
+        self.connect_with(addr, name, within, timeout, How::Paired, true, (params, 0))
     }
 
     /// `first`: the link's parameters, and how often one that fails to be
@@ -774,11 +785,16 @@ impl StackHost {
             tracing::info!("LE Audio: device {id}: connecting with {target} (address type {})", target.addr_type);
         }
         let (params, retries) = first;
-        let mut setup = Setup { host: self, id, deadline, bare, params, retries, status: 0 };
-        let result = self.guarded(deadline, || setup.run(target, link.min(timeout), how));
-        let (id, status) = (setup.id, setup.status);
+        let mut setup = Setup { host: self, id, deadline, bare, params, retries, status: 0, stage: None };
+        let (result, given_up_at) = self.guarded(deadline, || setup.run(target, link.min(timeout), how));
+        // Given up, the setup also fails, but only because its link went
+        let (id, status, stage) = (setup.id, setup.status, given_up_at.or(setup.stage.take()));
         if let Err(e) = &result {
             tracing::warn!("LE Audio: connecting to device {id} failed: {e}");
+            // For a user's log (issue #811)
+            if let Some(stage) = stage {
+                tracing::info!("LE Audio: {target}: the connection setup stopped at {stage}");
+            }
             self.end_le_link(id);
         } else {
             tracing::info!("LE Audio: {addr} ready (device {id})");
@@ -787,8 +803,13 @@ impl StackHost {
     }
 
     /// Runs a setup, whose steps have long limits of their own: at the
-    /// deadline or a cancel its link is taken down, which ends any step
-    fn guarded(&self, deadline: Instant, setup: impl FnOnce() -> Result<(), String>) -> Result<(), String> {
+    /// deadline or a cancel its link is taken down, which ends any step. Also
+    /// gives the step it was at then.
+    fn guarded(
+        &self,
+        deadline: Instant,
+        setup: impl FnOnce() -> Result<(), String>,
+    ) -> (Result<(), String>, Option<String>) {
         let done = AtomicBool::new(false);
         let stopped = Mutex::new(None);
         let result = std::thread::scope(|scope| {
@@ -807,8 +828,8 @@ impl StackHost {
                     if let Some(handle) = handle
                         && !done.load(Ordering::Acquire)
                     {
-                        self.log_setup_stage();
-                        lock(&stopped).get_or_insert(why);
+                        let stage = self.setup_stage();
+                        lock(&stopped).get_or_insert((why, stage));
                         self.stack.le_disconnect(handle, DISCONNECT_TIMEOUT);
                     }
                 }
@@ -818,19 +839,16 @@ impl StackHost {
             result
         });
         // A setup that was done in time counts, if its link is still there
-        match *lock(&stopped) {
-            Some(why) => Err(why.into()),
-            None => result,
+        match lock(&stopped).take() {
+            Some((why, stage)) => (Err(why.into()), stage),
+            None => (result, None),
         }
     }
 
-    /// Where the setup is that is given up now (issue #811)
-    fn log_setup_stage(&self) {
-        let Some((id, addr)) = self.devices.update(|s| s.connecting.map(|i| (i, s.devices[i].peer))) else { return };
-        let id = LeDeviceId(id as u32);
-        if let Some(stage) = self.le_run(RUN_TIMEOUT, move |ctx| ctx.setup_stage(id)).flatten() {
-            tracing::info!("LE Audio: {addr}: the connection setup stopped at {stage}");
-        }
+    /// Where the setup is that is given up now
+    fn setup_stage(&self) -> Option<String> {
+        let id = LeDeviceId(self.devices.update(|s| s.connecting)? as u32);
+        self.le_run(RUN_TIMEOUT, move |ctx| ctx.setup_stage(id)).flatten()
     }
 
     /// A scan that `stop` ends, looked at every `poll`

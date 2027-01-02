@@ -1,5 +1,5 @@
 //! A decoder for G.722 at 64 kbit/s, enough to tell which tone a hearing aid
-//! got. The same steps as `tools/emu/g722.py`: the lower band is rebuilt from
+//! got. The lower band is rebuilt from
 //! the four top bits of its code.
 
 const ILB: [i32; 32] = [
@@ -105,16 +105,16 @@ pub fn decode(data: &[u8]) -> Vec<i16> {
 mod tests {
     use super::*;
 
-    /// What g722.py makes of the same bytes
+    /// What another decoder made of the same bytes
     #[test]
-    fn samples_are_those_of_the_python_decoder() {
+    fn samples_are_those_of_another_decoder() {
         let data: Vec<u8> = (0..400u32).map(|i| (i * i * 7 + i * 13) as u8).collect();
         let samples = decode(&data);
         assert_eq!(samples.len(), 800);
         let sum = samples.iter().fold(0u32, |sum, &s| sum.wrapping_mul(31).wrapping_add(s as u16 as u32));
-        assert_eq!((samples[700], sum), (PYTHON_SAMPLE, PYTHON_SUM));
+        assert_eq!((samples[700], sum), (SAMPLE_700, SUM));
     }
 
-    const PYTHON_SAMPLE: i16 = 5604;
-    const PYTHON_SUM: u32 = 4_232_284_567;
+    const SAMPLE_700: i16 = 5604;
+    const SUM: u32 = 4_232_284_567;
 }

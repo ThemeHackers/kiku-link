@@ -148,12 +148,13 @@ fn main() {
         "hfp.c" => patched_hfp(&btstack),
         "hfp_ag.c" => patched_hfp_ag(&btstack),
         "sdp_client.c" => patched_sdp_client(&btstack),
+        "hid_host.c" => patched_hid_host(&btstack),
         f => btstack.join("src/classic").join(f),
     }));
     build.file(patched_run_loop_windows(&btstack));
     // Software P-256 for LE Secure Connections (ENABLE_MICRO_ECC_P256)
     build.file(btstack.join("3rd-party/micro-ecc/uECC.c"));
-    build.file(btstack.join("chipset/bcm/btstack_chipset_bcm.c"));
+    build.file(patched_bcm(&btstack));
     build.file(btstack.join("3rd-party/rijndael/rijndael.c"));
     build.file(csrc.join("shim.c"));
 
@@ -305,9 +306,101 @@ fn patched_hci(btstack: &Path) -> PathBuf {
         "            /* KikuLink: patched by btstack-sys build.rs (patched_hci) */\n            memcpy(&event[4], &packet[offset], report_len - 2);\n            offset += report_len - 2;\n",
     );
     patch_hci_enhanced_sco(&mut source);
+    patch_hci_repeated_reset(&mut source);
+    patch_hci_chip_reset(&mut source);
     let path = PathBuf::from(env::var("OUT_DIR").unwrap()).join(FILE);
     std::fs::write(&path, source).unwrap();
     path
+}
+
+/// HCI init after a repeated HCI Reset, part of [`patched_hci`].
+///
+/// BTstack 1.8.3 sends HCI Reset again when the controller takes more than
+/// 200 ms to answer, and the controller answers each of them. HCI init then
+/// stopped for good in one of two ways, as it took an answer for the last
+/// command sent whatever its step was, and moved on by one step: from
+/// "send Read Local Version" to waiting for the answer to it.
+/// - The second answer to HCI Reset came before Read Local Version was sent.
+/// - It came after: BTstack goes back a step to send Read Local Version again
+///   (hci_initializing_event_handler_resends), and the answer to the first one
+///   came before that.
+///
+/// So each command is done once: its opcode is forgotten with its answer
+/// (0xFFFF: KikuLink sends no such command; 0 is the opcode of a Command
+/// Complete for no command). And the answer to a command that was to be sent
+/// again counts as its answer, as hci.c does already for HCI Reset itself.
+fn patch_hci_repeated_reset(source: &mut String) {
+    const FILE: &str = "hci.c";
+    let done = "    if (command_completed){\n        switch (hci_stack->substate){\n";
+    replace_once(
+        source,
+        FILE,
+        done,
+        &format!(
+            "    if (command_completed){{\n\
+             \x20       /* KikuLink: patched by btstack-sys build.rs (patch_hci_repeated_reset) */\n\
+             \x20       hci_stack->last_cmd_opcode = 0xffffu;\n{}\
+             \x20           case HCI_INIT_SEND_READ_LOCAL_VERSION_INFORMATION:\n\
+             \x20               hci_stack->substate = HCI_INIT_W4_SEND_READ_LOCAL_VERSION_INFORMATION;\n\
+             \x20               break;\n\
+             \x20           case HCI_INIT_READ_LOCAL_SUPPORTED_COMMANDS:\n\
+             \x20               hci_stack->substate = HCI_INIT_W4_READ_LOCAL_SUPPORTED_COMMANDS;\n\
+             \x20               break;\n",
+            "        switch (hci_stack->substate){\n"
+        ),
+    );
+}
+
+/// HCI Reset around a chip driver's commands, part of [`patched_hci`].
+///
+/// BTstack sends the first HCI Reset of a start again when its answer does not
+/// come, but not the one after a driver's commands before HCI init (Realtek),
+/// nor the one after the PatchRAM upload (Broadcom). Each was sent once, and
+/// HCI init waited for good when that one was lost. Realtek's now has the
+/// timer of the first one. Broadcom's is sent again after 1 s: the chip is
+/// starting its new firmware, and a second command while it does may fail on
+/// USB, which ends the start.
+fn patch_hci_chip_reset(source: &mut String) {
+    const FILE: &str = "hci.c";
+    let pre_init = "                if (hci_stack->substate == HCI_INIT_CUSTOM_PRE_INIT){\n\
+                    \x20                   hci_stack->substate = HCI_INIT_W4_SEND_RESET;\n";
+    replace_once(
+        source,
+        FILE,
+        pre_init,
+        &format!(
+            "{pre_init}\
+             \x20                   /* KikuLink: patched by btstack-sys build.rs (patch_hci_chip_reset) */\n\
+             \x20                   btstack_run_loop_set_timer(&hci_stack->timeout, HCI_RESET_RESEND_TIMEOUT_MS);\n\
+             \x20                   btstack_run_loop_set_timer_handler(&hci_stack->timeout, hci_initialization_timeout_handler);\n\
+             \x20                   btstack_run_loop_add_timer(&hci_stack->timeout);\n"
+        ),
+    );
+    replace_once(
+        source,
+        FILE,
+        "        case HCI_INIT_W4_CUSTOM_INIT_BCM_DELAY:\n\
+         \x20           // otherwise continue\n\
+         \x20           hci_stack->substate = HCI_INIT_W4_CUSTOM_INIT_BCM_RESET;\n",
+        "        /* KikuLink: patched by btstack-sys build.rs (patch_hci_chip_reset) */\n\
+         \x20       case HCI_INIT_W4_CUSTOM_INIT_BCM_RESET:\n\
+         \x20           log_info(\"Resend HCI Reset after PatchRAM\");\n\
+         \x20           hci_stack->num_cmd_packets = 1;\n\
+         \x20           /* fall through */\n\
+         \x20       case HCI_INIT_W4_CUSTOM_INIT_BCM_DELAY:\n\
+         \x20           hci_stack->substate = HCI_INIT_W4_CUSTOM_INIT_BCM_RESET;\n\
+         \x20           /* 1 s, not the 200 ms of the first Reset: the chip starts its new firmware */\n\
+         \x20           btstack_run_loop_set_timer(&hci_stack->timeout, 1000);\n\
+         \x20           btstack_run_loop_add_timer(&hci_stack->timeout);\n",
+    );
+    let answered = "        case HCI_INIT_W4_CUSTOM_INIT_BCM_RESET:\n\
+                    \x20           // skip read local version and name after PatchRAM was uploaded\n";
+    replace_once(
+        source,
+        FILE,
+        answered,
+        &format!("{answered}            btstack_run_loop_remove_timer(&hci_stack->timeout);\n"),
+    );
 }
 
 /// Game Mode CIG, part of [`patched_hci`]: a CIG of 5 or 6.25 ms SDUs
@@ -886,9 +979,13 @@ fn replace_once(source: &mut String, file: &str, from: &str, to: &str) {
 /// takes the plain and dummy ones. Realtek's Windows driver treats key ID 0
 /// the same way (bt-host realtek_btnic: section 3 only for another key ID).
 /// A file with no section for the chip still fails, as "firmware_size == 0".
+///
+/// That size is of this file only: BTstack kept it from the start before, and
+/// for a "Realtech" (v1) file without an entry for the chip's ROM version it
+/// then sent that many bytes of the file's start.
 fn patched_realtek(btstack: &Path) -> PathBuf {
     const FILE: &str = "btstack_chipset_realtek.c";
-    let mut source = std::fs::read_to_string(btstack.join("chipset/realtek").join(FILE)).unwrap();
+    let mut source = std::fs::read_to_string(btstack.join("chipset/realtek").join(FILE)).unwrap().replace("\r\n", "\n");
     source.insert_str(0, "/* KikuLink: patched by btstack-sys build.rs (patched_realtek) */\n");
     replace_once(
         &mut source,
@@ -896,9 +993,48 @@ fn patched_realtek(btstack: &Path) -> PathBuf {
         "if ((realtek_interface == REALTEK_INTERFACE_USB) && (key_id == 0)) {",
         "if (0) { /* KikuLink: key ID 0, a chip without a security key */",
     );
+    // The list of a patch's pieces, when they are refused
+    let load = "// returns true if successful\nstatic bool load_firmware_and_config(";
+    let free_patches = "/* KikuLink */\n\
+                        static void kikulink_free_patches(btstack_linked_list_t *patches) {\n\
+                        \x20   btstack_linked_item_t *patch;\n\
+                        \x20   while ((patch = btstack_linked_list_pop(patches)) != NULL) free(patch);\n\
+                        }\n\n";
+    replace_once(&mut source, FILE, load, &format!("{free_patches}{load}"));
+    for refused in [
+        "        rtb_get_patch_header(&firmware_size, &patch_list, fw_buf, key_id);\n        if (firmware_size == 0) {\n",
+        "        printf(\"Realtek: FW/CONFIG total length larger than allowed %d\\n\", max_patch_size);\n",
+        "        log_debug(\"Failed to allocate %u bytes for patch buffer\", fw_total_len);\n",
+    ] {
+        replace_once(&mut source, FILE, refused, &format!("{refused}        kikulink_free_patches(&patch_list);\n"));
+    }
+    let load = "    btstack_assert(patch_buffer == NULL);\n";
+    replace_once(&mut source, FILE, load, &format!("{load}    firmware_size = 0; /* KikuLink */\n"));
     let path = PathBuf::from(env::var("OUT_DIR").unwrap()).join("btstack_chipset_realtek_patched.c");
     std::fs::write(&path, source).unwrap();
     println!("cargo:rerun-if-changed={}", btstack.join("chipset/realtek").join(FILE).display());
+    path
+}
+
+/// chipset/bcm/btstack_chipset_bcm.c closing the PatchRAM file of an upload
+/// that was cut off, written to OUT_DIR under the same name (the log lines
+/// name it). BTstack's init forgot that file, which stayed open, and Windows
+/// neither replaces nor deletes an open one.
+fn patched_bcm(btstack: &Path) -> PathBuf {
+    const FILE: &str = "btstack_chipset_bcm.c";
+    let original = btstack.join("chipset/bcm").join(FILE);
+    let mut source = std::fs::read_to_string(&original).unwrap().replace("\r\n", "\n");
+    source.insert_str(0, "/* KikuLink: patched by btstack-sys build.rs (patched_bcm) */\n");
+    let init = "    init_script_offset = 0;\n    hcd_file = NULL;\n";
+    replace_once(
+        &mut source,
+        FILE,
+        init,
+        &format!("    if (hcd_file != NULL) fclose(hcd_file); /* KikuLink */\n{init}"),
+    );
+    let path = PathBuf::from(env::var("OUT_DIR").unwrap()).join(FILE);
+    std::fs::write(&path, source).unwrap();
+    println!("cargo:rerun-if-changed={}", original.display());
     path
 }
 
@@ -1108,6 +1244,57 @@ fn patched_sdp_client(btstack: &Path) -> PathBuf {
     let mut source = std::fs::read_to_string(btstack.join("src/classic").join(FILE)).unwrap().replace("\r\n", "\n");
     let deinit = "void sdp_client_deinit(void){\n    sdp_parser_deinit();\n";
     replace_once(&mut source, FILE, deinit, &format!("{deinit}    sdp_client_query_requests = NULL;\n"));
+    let path = PathBuf::from(env::var("OUT_DIR").unwrap()).join(FILE);
+    std::fs::write(&path, source).unwrap();
+    path
+}
+
+/// src/classic/hid_host.c telling whether a link can be asked something now,
+/// written to OUT_DIR.
+///
+/// A link has one state for everything it sends: an output report given while
+/// a feature report is awaited makes BTstack forget the latter, and a request
+/// the device never answers blocks the next one for good. The state is
+/// private to the file, so the two functions shim.c needs are added there.
+fn patched_hid_host(btstack: &Path) -> PathBuf {
+    const FILE: &str = "hid_host.c";
+    // LF patterns: a checkout with core.autocrlf (CI) has CRLF
+    let mut source = std::fs::read_to_string(btstack.join("src/classic").join(FILE)).unwrap().replace("\r\n", "\n");
+    source.push_str(
+        r#"
+/* KikuLink: added by btstack-sys build.rs (patched_hid_host) */
+int kikulink_hid_host_state(uint16_t hid_cid);
+void kikulink_hid_host_give_up(uint16_t hid_cid);
+
+/* 0: nothing is sent or awaited, 1: an output report waits to be sent,
+ * -1: anything else */
+int kikulink_hid_host_state(uint16_t hid_cid){
+    hid_host_connection_t * connection = hid_host_get_connection_for_hid_cid(hid_cid);
+    if (!connection) return -1;
+    switch (connection->state){
+        case HID_HOST_CONNECTION_ESTABLISHED: return 0;
+        case HID_HOST_W2_SEND_REPORT: return 1;
+        default: return -1;
+    }
+}
+
+/* The device did not answer a request */
+void kikulink_hid_host_give_up(uint16_t hid_cid){
+    hid_host_connection_t * connection = hid_host_get_connection_for_hid_cid(hid_cid);
+    if (!connection) return;
+    switch (connection->state){
+        case HID_HOST_W2_SEND_GET_REPORT:
+        case HID_HOST_W4_GET_REPORT_RESPONSE:
+        case HID_HOST_W2_SEND_SET_REPORT:
+        case HID_HOST_W4_SET_REPORT_RESPONSE:
+            connection->state = HID_HOST_CONNECTION_ESTABLISHED;
+            break;
+        default:
+            break;
+    }
+}
+"#,
+    );
     let path = PathBuf::from(env::var("OUT_DIR").unwrap()).join(FILE);
     std::fs::write(&path, source).unwrap();
     path
@@ -1325,6 +1512,7 @@ fn patched_sm(btstack: &Path) -> PathBuf {
          #define ENABLE_CROSS_TRANSPORT_KEY_DERIVATION\n\
          int kikulink_ctkd_enabled(void);\n\
          int kikulink_ctkd_wanted(const unsigned char *addr);\n\
+         int kikulink_ctkd_from_le_allowed(void);\n\
          void kikulink_ctkd_note(const unsigned char *addr, int what);\n\
          void kikulink_ctkd_from_le(int why, int addr_type, const unsigned char *addr, const unsigned char *key,\n\
                                       int key_type);\n\
@@ -1374,6 +1562,7 @@ fn patched_sm(btstack: &Path) -> PathBuf {
     );
     // A link key from an LE pairing only when both sides agreed to it: the
     // device derives one only then, so only then is ours the same as its
+    // (and never while the LE Audio sink runs: no classic bond then).
     let from_le = "static bool sm_ctkd_from_le(void) {";
     replace_once(
         &mut source,
@@ -1381,7 +1570,8 @@ fn patched_sm(btstack: &Path) -> PathBuf {
         from_le,
         &format!(
             "static int kikulink_link_key_agreed(void) {{\n\
-             \x20   return (sm_pairing_packet_get_initiator_key_distribution(setup->sm_m_preq)\n\
+             \x20   return kikulink_ctkd_from_le_allowed()\n\
+             \x20       && (sm_pairing_packet_get_initiator_key_distribution(setup->sm_m_preq)\n\
              \x20         & sm_pairing_packet_get_responder_key_distribution(setup->sm_m_preq)\n\
              \x20         & sm_pairing_packet_get_initiator_key_distribution(setup->sm_s_pres)\n\
              \x20         & sm_pairing_packet_get_responder_key_distribution(setup->sm_s_pres)\n\
@@ -1389,6 +1579,36 @@ fn patched_sm(btstack: &Path) -> PathBuf {
              }}\n\
              {from_le}\n    if (!kikulink_link_key_agreed()) return false;"
         ),
+    );
+    // Do not even offer LinkKey / CT2 in the LE pairing packets while the
+    // LE Audio sink runs: the phone then derives no BR/EDR link key and does
+    // not consolidate a classic bond or try Classic SDP (page scan is off).
+    replace_once(
+        &mut source,
+        FILE,
+        "if (hci_classic_supported() && ((sm_auth_req & SM_AUTHREQ_SECURE_CONNECTION) != 0)){",
+        "if (kikulink_ctkd_from_le_allowed() && hci_classic_supported() && ((sm_auth_req & SM_AUTHREQ_SECURE_CONNECTION) != 0)){",
+    );
+    replace_once(
+        &mut source,
+        FILE,
+        "if ((auth_req & auth_req_for_ct2) == auth_req_for_ct2){",
+        "if (kikulink_ctkd_from_le_allowed() && (auth_req & auth_req_for_ct2) == auth_req_for_ct2){",
+    );
+    // The identity address of a link opened to an advertising set with a
+    // static random address of its own (the LE Audio sink) is that address,
+    // not the PC's: the device keeps the bond under what it connected to
+    replace_once(
+        &mut source,
+        FILE,
+        "gap_le_get_own_address(&buffer[1], local_address);",
+        "if (IS_RESPONDER(connection->sm_role) && (connection->sm_own_addr_type == BD_ADDR_TYPE_LE_RANDOM)\n\
+         \x20                   && ((connection->sm_own_address[0] & 0xC0u) == 0xC0u)){\n\
+         \x20                   buffer[1] = BD_ADDR_TYPE_LE_RANDOM;\n\
+         \x20                   memcpy(local_address, connection->sm_own_address, 6);\n\
+         \x20               } else {\n\
+         \x20                   gap_le_get_own_address(&buffer[1], local_address);\n\
+         \x20               }",
     );
     // Stored by Rust, not here (BTstack: under the identity address of any
     // type, kept back when the stored key is authenticated and the derived

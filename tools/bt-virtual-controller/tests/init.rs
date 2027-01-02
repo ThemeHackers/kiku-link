@@ -132,7 +132,7 @@ fn btstack_brings_up_le() {
 }
 
 #[test]
-fn bumble_brings_up_le() {
+fn a_host_brings_up_le() {
     let mut net = dual_mode();
     let mut set = set_parameters(0, 0x13, A);
     // A random address of its own
@@ -176,8 +176,9 @@ fn it_tells_what_le_it_has() {
     assert_eq!(net.done(A, READ_LOCAL_EXTENDED_FEATURES, &[1])[2], 0b110);
 
     assert_eq!(net.done(A, LE_READ_BUFFER_SIZE, &[]), [251, 0, 8]);
-    // Extended advertising is bit 12
-    assert_eq!(net.done(A, LE_READ_LOCAL_FEATURES, &[])[..2], [0b0110_1011, 0b0001_0001]);
+    // Extended and periodic advertising are bits 12 and 13; nothing
+    // isochronous, bits 28 to 32
+    assert_eq!(net.done(A, LE_READ_LOCAL_FEATURES, &[])[..5], [0b0110_1011, 0b0011_0001, 0, 0, 0]);
     let sizes = [LE_READ_ACCEPT_LIST_SIZE, LE_READ_RESOLVING_LIST_SIZE, LE_READ_NUMBER_OF_ADVERTISING_SETS];
     assert_eq!(sizes.map(|c| net.done(A, c, &[])[0]), [16, 16, 4]);
     assert_eq!(net.done(A, LE_READ_MAXIMUM_ADVERTISING_DATA_LENGTH, &[]), 1650u16.to_le_bytes());
@@ -191,9 +192,10 @@ fn it_tells_what_le_it_has() {
 fn an_older_controller_has_no_extended_advertising() {
     let mut net = Net::le_legacy(1);
     let listed = net.done(A, READ_LOCAL_SUPPORTED_COMMANDS, &[]);
-    // From Set Advertising Set Random Address to Extended Create Connection
-    assert_eq!((listed[36] & 0xFE, listed[37]), (0, 0));
-    assert_eq!(net.done(A, LE_READ_LOCAL_FEATURES, &[])[1] & 1 << 4, 0);
+    // From Set Advertising Set Random Address to Periodic Advertising
+    // Terminate Sync
+    assert_eq!((listed[36] & 0xFE, listed[37], listed[38]), (0, 0, 0));
+    assert_eq!(net.done(A, LE_READ_LOCAL_FEATURES, &[])[1] & 3 << 4, 0);
     assert_eq!(net.result(A, LE_SET_EXTENDED_SCAN_ENABLE, &[0; 6]), [error::UNKNOWN_COMMAND]);
 }
 
@@ -202,9 +204,36 @@ fn isochronous_buffers_are_told_when_asked_for() {
     let mut net = Net::le(1, |c| c.le.as_mut().unwrap().iso_buffers = Some((960, 24)));
     assert_ne!(net.done(A, READ_LOCAL_SUPPORTED_COMMANDS, &[])[41] & 1 << 5, 0);
     assert_eq!(net.done(A, LE_READ_BUFFER_SIZE_V2, &[]), [251, 0, 8, 0xC0, 3, 24]);
+    assert_eq!(net.done(A, LE_READ_LOCAL_FEATURES, &[])[3], 0b1111_0000, "connected and broadcast streams");
     let mut net = Net::le(1, |_| {});
     assert_eq!(net.done(A, READ_LOCAL_SUPPORTED_COMMANDS, &[])[41] & 1 << 5, 0);
     assert_eq!(net.result(A, LE_READ_BUFFER_SIZE_V2, &[]), [error::UNKNOWN_COMMAND]);
+}
+
+#[test]
+fn a_slow_controller_answers_all_that_waited() {
+    let mut net = Net::bare(1, |c| c.first_answer_after = ms(250));
+    for _ in 0..2 {
+        net.command(A, RESET, &[]);
+        net.wait(ms(200));
+        net.silent(A);
+        // Its host did not wait
+        net.command(A, RESET, &[]);
+        net.command(A, READ_BD_ADDR, &[]);
+        net.wait(ms(49));
+        net.silent(A);
+        net.wait(ms(1));
+        for opcode in [RESET, RESET, READ_BD_ADDR] {
+            let answer = net.event(A, event::COMMAND_COMPLETE);
+            assert_eq!((u16_at(&answer, 1), answer[3]), (opcode, 0));
+        }
+        // From then on it is as fast as any
+        net.done(A, RESET, &[]);
+        net.done(A, READ_BD_ADDR, &[]);
+        // ... and slow again for its next host
+        net.link.disconnect_host(ControllerId(A));
+        net.link.connect_host(ControllerId(A));
+    }
 }
 
 /// FIPS 197, appendix B, the other way round as HCI has it
@@ -242,6 +271,7 @@ fn it_tells_what_it_is() {
 fn every_command_it_lists_is_carried_out() {
     let mut net = Net::bare(1, |c| {
         c.secure_connections = true;
+        c.sco = Some((60, 8));
         c.le = Some(LeConfig { iso_buffers: Some((960, 24)), ..LeConfig::default() });
     });
     let listed = net.done(A, READ_LOCAL_SUPPORTED_COMMANDS, &[]);

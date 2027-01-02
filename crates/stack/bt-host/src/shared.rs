@@ -106,6 +106,9 @@ pub struct State {
     pub last_link_up: Option<([u8; 6], Instant)>,
     /// ACL handle of the A2DP signaling channel
     pub a2dp_con_handle: Option<u16>,
+    /// An AFH map read from that link since this was cleared is in force as
+    /// asked for ([`crate::afh::in_force`])
+    pub afh_in_force: bool,
     pub remote_caps: RemoteSeps,
     /// The last stream configuration: local SEID and the vendor codec
     /// information (None for SBC and AAC). One the device set itself can be

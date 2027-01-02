@@ -266,8 +266,9 @@ impl Stack {
     }
 
     /// Sends an output report (DATA | Output) on the interrupt channel, the
-    /// report ID byte first when `report_id` is Some. At most 64 bytes; the
-    /// shim keeps its own copy until BTstack sends it.
+    /// report ID byte first when `report_id` is Some. At most 255 bytes; the
+    /// shim keeps its own copy until BTstack sends it. Refused while a
+    /// feature report is set or awaited.
     pub fn hid_host_send_output(&self, hid_cid: u16, report_id: Option<u8>, data: &[u8]) -> u8 {
         let Ok(len) = u16::try_from(data.len()) else {
             return crate::consts::ERROR_CODE_INVALID_HCI_COMMAND_PARAMETERS;
@@ -276,6 +277,37 @@ impl Stack {
         // SAFETY: on the BTstack thread after hid_host_init; data is valid
         // for len bytes and copied by the shim before this returns.
         unsafe { ffi::kikulink_hid_host_send_output(hid_cid, id, data.as_ptr(), len) }
+    }
+
+    /// Nothing is being sent to the device nor awaited from it: a feature
+    /// report may be set or asked for
+    pub fn hid_host_idle(&self, hid_cid: u16) -> bool {
+        // SAFETY: on the BTstack thread after hid_host_init.
+        unsafe { ffi::kikulink_hid_host_state(hid_cid) == 0 }
+    }
+
+    /// Sets a feature report: HID_SUBEVENT_SET_REPORT_RESPONSE follows. At
+    /// most 255 bytes, copied like an output report's.
+    pub fn hid_host_set_feature(&self, hid_cid: u16, report_id: Option<u8>, data: &[u8]) -> u8 {
+        let Ok(len) = u16::try_from(data.len()) else {
+            return crate::consts::ERROR_CODE_INVALID_HCI_COMMAND_PARAMETERS;
+        };
+        let id = report_id.map_or(0xFFFF, u16::from);
+        // SAFETY: on the BTstack thread after hid_host_init; data is valid
+        // for len bytes and copied by the shim before this returns.
+        unsafe { ffi::kikulink_hid_host_set_feature(hid_cid, id, data.as_ptr(), len) }
+    }
+
+    /// Asks for a feature report: HID_SUBEVENT_GET_REPORT_RESPONSE follows
+    pub fn hid_host_get_feature(&self, hid_cid: u16, report_id: Option<u8>) -> u8 {
+        // SAFETY: on the BTstack thread after hid_host_init.
+        unsafe { ffi::kikulink_hid_host_get_feature(hid_cid, report_id.map_or(0xFFFF, u16::from)) }
+    }
+
+    /// The device did not answer a feature request: the next may be sent
+    pub fn hid_host_give_up(&self, hid_cid: u16) {
+        // SAFETY: on the BTstack thread after hid_host_init.
+        unsafe { ffi::kikulink_hid_host_give_up(hid_cid) };
     }
 
     /// The HID link `hid_cid` closed: the shim's output copy of it is free
@@ -448,6 +480,25 @@ impl Stack {
         let status = unsafe { ffi::kikulink_hfp_ag_audio_connect(acl) };
         tracing::debug!(target: "btstack", "hfp_ag_audio_connect acl 0x{acl:04X}: 0x{status:02X}");
         status
+    }
+
+    /// Presents a virtual active call on the AG (network registered, an
+    /// outgoing call driven to established), setting the "call" indicator to
+    /// one. A headset routes the SCO downlink to its speaker and shows a call
+    /// only in call mode; opening the audio connection alone leaves it idle.
+    /// Paired with [`Stack::hfp_ag_call_end`]. Used by the codec tester's
+    /// voice test so the forced call codec is actually heard.
+    pub fn hfp_ag_call_start(&self) {
+        // SAFETY: on the BTstack thread after hfp_ag_init.
+        unsafe { ffi::kikulink_hfp_ag_call_start() };
+        tracing::debug!(target: "btstack", "hfp_ag_call_start (virtual active call)");
+    }
+
+    /// Ends the virtual call from [`Stack::hfp_ag_call_start`] ("call" -> 0).
+    pub fn hfp_ag_call_end(&self) {
+        // SAFETY: on the BTstack thread after hfp_ag_init.
+        unsafe { ffi::kikulink_hfp_ag_call_end() };
+        tracing::debug!(target: "btstack", "hfp_ag_call_end");
     }
 
     /// Why the HFP AG on `acl` sends nothing, for the log: its state,
@@ -672,6 +723,13 @@ impl Stack {
         unsafe { ffi::kikulink_gap_discoverable(on as c_int) };
     }
 
+    /// Page scan (other devices can connect to the PC) on or off
+    pub fn gap_connectable(&self, on: bool) {
+        tracing::debug!(target: "btstack", "connectable {on}");
+        // SAFETY: on the BTstack thread after hci_init.
+        unsafe { ffi::kikulink_gap_connectable(on as c_int) };
+    }
+
     pub fn gap_class_of_device(&self, class_of_device: u32) {
         tracing::debug!(target: "btstack", "class of device 0x{class_of_device:06X}");
         // SAFETY: on the BTstack thread after hci_init.
@@ -856,6 +914,13 @@ impl Stack {
         transport::failed()
     }
 
+    /// Reads of the controller's events that have failed since the stack
+    /// started ([`crate::Upstream::event_read_failed`]). Each may have lost
+    /// one or more events.
+    pub fn event_reads_failed(&self) -> u32 {
+        transport::event_reads_failed()
+    }
+
     /// A command given whole (opcode, parameter length, parameters), for
     /// Adapters > Developer's vendor command; its answer comes as any other
     pub fn cmd_raw(&self, packet: &[u8]) -> u8 {
@@ -863,7 +928,9 @@ impl Stack {
         // SAFETY: on the BTstack thread, after hci_init; the buffer lives for
         // the call and the transport copies it.
         let status = unsafe { ffi::hci_send_cmd_packet(copy.as_mut_ptr(), copy.len() as c_int) };
-        tracing::debug!(target: "btstack", "raw command {packet:02X?}: 0x{status:02X}");
+        // Not its parameters: a vendor's command can carry a key
+        let opcode = packet.get(..2).map(|o| u16::from_le_bytes([o[0], o[1]]));
+        tracing::debug!(target: "btstack", "raw command {opcode:04X?}, {} octet(s): 0x{status:02X}", packet.len());
         status
     }
 
@@ -955,6 +1022,19 @@ impl Stack {
         status
     }
 
+    /// Asks for a poll interval of at most `latency_us` on the link (QoS
+    /// Setup, guaranteed, `token_rate` bytes/s); answered by a Command
+    /// Status, then a QoS Setup Complete
+    pub fn cmd_qos_setup(&self, con_handle: u16, token_rate: u32, latency_us: u32) -> u8 {
+        // SAFETY: on the BTstack thread.
+        let status = unsafe { ffi::kikulink_cmd_qos_setup(con_handle, token_rate, latency_us) };
+        tracing::debug!(
+            target: "btstack",
+            "QoS setup 0x{con_handle:04X}, {token_rate} bytes/s, latency {latency_us} us: 0x{status:02X}"
+        );
+        status
+    }
+
     /// Lets the remote put the link into sniff mode or not (role switch
     /// stays allowed); answered by a Command Complete
     pub fn cmd_allow_sniff(&self, con_handle: u16, allow: bool) -> u8 {
@@ -991,6 +1071,13 @@ impl Stack {
         // SAFETY: on the BTstack thread.
         let n = unsafe { ffi::kikulink_acl_packets_in_controller(con_handle) };
         u32::try_from(n).ok()
+    }
+
+    /// The controller sent `packets` of the link and its report was lost:
+    /// BTstack gets one, as if from the controller, on the next turn of the
+    /// run loop
+    pub fn packets_completed(&self, con_handle: u16, packets: u16) {
+        transport::packets_completed(con_handle, packets);
     }
 
     /// The link's role as BTstack keeps it: Some(true) central, Some(false)

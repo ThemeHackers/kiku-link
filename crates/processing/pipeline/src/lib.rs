@@ -11,6 +11,7 @@
 
 #![forbid(unsafe_code)]
 
+mod abr_window;
 pub mod asha;
 pub mod balance;
 #[cfg(test)]
@@ -25,6 +26,7 @@ pub mod idle_suspend;
 pub mod le;
 pub mod le_channels;
 pub mod le_rx;
+pub mod le_sink;
 pub mod loss_resync;
 pub mod measure;
 pub mod mic_monitor;
@@ -32,6 +34,7 @@ pub mod mix;
 pub mod packetizer;
 pub mod path_thread;
 pub mod say;
+pub mod slow_incoming;
 mod spatial;
 #[cfg(test)]
 mod stack_tests;
@@ -145,6 +148,13 @@ impl CaptureInput {
     /// Captured audio (whole frames of the pipeline's input format). Dropped
     /// and counted when the encoder fell behind and the ring is full.
     pub fn push(&mut self, data: &[u8]) {
+        self.push_held(data, 0);
+    }
+
+    /// [`push`](CaptureInput::push) for audio held back `held_us` since its
+    /// capture (More headphones' delays): its capture time is that much
+    /// earlier, so the measurement's clicks are held back with it
+    pub fn push_held(&mut self, data: &[u8], held_us: u32) {
         if !data.is_empty() && self.control.idle.load(Ordering::Acquire) {
             self.control.returning.store(true, Ordering::Release);
         }
@@ -156,7 +166,7 @@ impl CaptureInput {
         }
         let whole = frames * self.frame_bytes;
         self.stats.capture_frames.fetch_add(frames as u64, Ordering::Relaxed);
-        if !self.write(&data[..whole]) {
+        if !self.write(&data[..whole], held_us) {
             self.stats.capture_dropped_frames.fetch_add(frames as u64, Ordering::Relaxed);
             self.control.overflows.fetch_add(1, Ordering::Relaxed);
         }
@@ -196,21 +206,21 @@ impl CaptureInput {
                 false
             };
             if done {
-                self.written(n);
+                self.written(n, 0);
             }
             left -= n;
         }
         self.encode_thread.unpark();
     }
 
-    fn write(&mut self, data: &[u8]) -> bool {
+    fn write(&mut self, data: &[u8], held_us: u32) -> bool {
         let Ok(mut chunk) = self.producer.write_chunk(data.len()) else { return false };
         let (a, b) = chunk.as_mut_slices();
         let first = a.len();
         a.copy_from_slice(&data[..first]);
         b.copy_from_slice(&data[first..]);
         chunk.commit_all();
-        self.written(data.len());
+        self.written(data.len(), held_us);
         self.encode_thread.unpark();
         true
     }
@@ -222,13 +232,14 @@ impl CaptureInput {
         let n = audio.len().min(self.producer.slots());
         let n = n - n % self.frame_bytes;
         if n > 0 {
-            self.write(&audio[..n]);
+            self.write(&audio[..n], 0);
         }
     }
 
-    /// `bytes` more written into the ring, now
-    fn written(&self, bytes: usize) {
-        self.control.capture_clock.written((bytes / self.frame_bytes.max(1)) as u64, clicks::now_us());
+    /// `bytes` more written into the ring now, captured `held_us` ago
+    fn written(&self, bytes: usize, held_us: u32) {
+        let at = clicks::now_us().saturating_sub(held_us.into());
+        self.control.capture_clock.written((bytes / self.frame_bytes.max(1)) as u64, at);
     }
 
     pub fn frame_bytes(&self) -> usize {
@@ -360,8 +371,9 @@ impl Pipeline {
         );
         let thread = {
             let control = control.clone();
+            let start = path_thread::StartTimes::asked();
             path_thread::builder("encode")
-                .spawn(move || encode_thread(config, consumer, sink, &control, from))
+                .spawn(move || encode_thread(config, consumer, sink, &control, from, start))
                 .expect("spawning the encode thread")
         };
         let input = CaptureInput {
@@ -491,19 +503,18 @@ fn abr_round(
     queue_before: u32,
     depth: u32,
     sent: u32,
-    abr_last: &mut Instant,
+    window: &mut abr_window::Window,
 ) {
     if !sink.is_streaming() {
-        *abr_last = Instant::now();
+        window.reset(Instant::now(), sink.stats());
         return;
     }
     if per_packet {
         for _ in 0..sent {
             encoder.abr_adjust(queue_before);
         }
-    } else if abr_last.elapsed() >= ABR_INTERVAL {
-        *abr_last = Instant::now();
-        encoder.abr_adjust(depth);
+    } else if let Some(observed) = window.sample(Instant::now(), sink.stats(), queue_before, depth) {
+        encoder.abr_adjust(observed);
     }
 }
 
@@ -569,7 +580,9 @@ fn encode_thread(
     mut sink: MediaSink,
     control: &Control,
     from: Option<packetizer::Continuation>,
+    mut start: path_thread::StartTimes,
 ) -> (MediaSink, Vec<u8>) {
+    start.running();
     let PipelineConfig {
         mut encoder,
         input,
@@ -590,6 +603,7 @@ fn encode_thread(
         ..
     } = config;
     let _priority = thread_priority();
+    start.raised();
     let kind = encoder.kind();
     let fmt = encoder.pcm_format();
     let out_ch = channels.clamp(1, 2) as usize;
@@ -621,6 +635,12 @@ fn encode_thread(
         tracing::info!("encode thread: matrix mixer: {in_ch} ch (mask 0x{channel_mask:x}), 2 outputs ({part:?})");
         mix::Mixer::new(h, in_ch, channel_mask, part.outputs(), input.sample_rate)
     });
+    // A classic stream folds the earbud by-ear trim (Tools > TWS shift and
+    // balance) into the front pair, kept apart from the matrix; LE uses its own
+    // atomics instead
+    if let Some(m) = mixer.as_deref_mut() {
+        m.enable_pair_trim();
+    }
     let mut bal = balance.map(balance::BalanceProcessor::new);
     let mut duck = gain.map(|h| gain::GainRamp::new(h, input.sample_rate));
     let mut ramp = volume_ramp.map(|h| volume_ramp::VolumeRampProcessor::new(h, input.sample_rate));
@@ -649,7 +669,12 @@ fn encode_thread(
         packetizer.resume(c);
         timestamp = c.timestamp;
     }
-    let mut abr_last = Instant::now();
+    let track_loss =
+        abr && kind == CodecKind::Ldac && std::env::var("KIKULINK_LDAC_ABR_WINDOW").is_ok_and(|v| v == "1");
+    if track_loss {
+        tracing::info!("LDAC: tracking delayed queue losses for ABR");
+    }
+    let mut abr_window = abr_window::Window::new(Instant::now(), sink.stats(), track_loss);
     let mut encode_errors = 0u64;
     let mut overflow_report = Instant::now();
     // The last round that had audio, for the gap between rounds (core's
@@ -680,6 +705,8 @@ fn encode_thread(
         encoded.len(),
         _priority.is_some()
     );
+    start.ready();
+    let mut start = Some(start);
 
     while !control.stop.load(Ordering::Acquire) {
         if control.reset.swap(false, Ordering::AcqRel) {
@@ -706,7 +733,7 @@ fn encode_thread(
                 encoder.abr_reset();
                 publish_live(encoder.as_ref(), &sink, &mut live);
             }
-            abr_last = Instant::now();
+            abr_window.reset(Instant::now(), sink.stats());
         }
         control.report_overflows("encode thread", &mut overflow_report);
         if link_clock && link_clock_checked.elapsed() >= LINK_CLOCK_INTERVAL {
@@ -779,7 +806,7 @@ fn encode_thread(
                 last_round = None;
                 if abr {
                     let depth = sink.depth() + held_packets;
-                    abr_round(encoder.as_mut(), &sink, abr_per_packet, depth, depth, 0, &mut abr_last);
+                    abr_round(encoder.as_mut(), &sink, abr_per_packet, depth, depth, 0, &mut abr_window);
                     publish_live(encoder.as_ref(), &sink, &mut live);
                 }
                 std::thread::park_timeout(HOLD_POLL);
@@ -812,6 +839,9 @@ fn encode_thread(
             }
             std::thread::park_timeout(Duration::from_millis(10));
             continue;
+        }
+        if let Some(start) = start.take() {
+            tracing::debug!("encode thread: {}", start.first_audio());
         }
         if sink.is_streaming() {
             let now = Instant::now();
@@ -913,7 +943,6 @@ fn encode_thread(
                         let x = &mut pcm16[from16 + f * 2 + c];
                         *x = x.saturating_add((v * 32_767.0) as i16);
                     };
-                    clicks::apply_wake(rate, first_us, frames, &mut add);
                     clicks::apply(&s, rate, first_us, frames, &mut add);
                 }
                 PcmFormat::I32 => {
@@ -921,7 +950,6 @@ fn encode_thread(
                         let x = &mut pcm32[from32 + f * 2 + c];
                         *x = x.saturating_add((f64::from(v) * 2_147_483_647.0) as i32);
                     };
-                    clicks::apply_wake(rate, first_us, frames, &mut add);
                     clicks::apply(&s, rate, first_us, frames, &mut add);
                 }
             }
@@ -998,7 +1026,7 @@ fn encode_thread(
         if abr {
             let held = if hold { rate.packets(ring.slots() / frame_bytes) } else { 0 };
             let depth = sink.depth() + held;
-            abr_round(encoder.as_mut(), &sink, abr_per_packet, queue_before, depth, sent, &mut abr_last);
+            abr_round(encoder.as_mut(), &sink, abr_per_packet, queue_before, depth, sent, &mut abr_window);
             publish_live(encoder.as_ref(), &sink, &mut live);
         } else if reduced {
             // LDAC reports the lowered bit rate only after a frame at it
@@ -1116,7 +1144,7 @@ fn convert_round(
             let mut all = [0.0; le::LANES];
             all[first] = out[0];
             all[first + 1] = out[out_ch - 1];
-            m.post(&mut all);
+            m.post(&mut all, true);
             if out_ch == 2 {
                 out.copy_from_slice(&all[first..first + 2]);
             } else {
@@ -1340,7 +1368,7 @@ mod tests {
         let calls = Arc::new(Calls::default());
         let mut enc = Mock(calls.clone());
         let (sink, _consumer, streaming) = media_queue::media::detached_queue(Arc::new(LinkStats::default()));
-        let mut last = Instant::now() - ABR_INTERVAL * 2;
+        let mut last = abr_window::Window::new(Instant::now() - ABR_INTERVAL * 2, sink.stats(), true);
         abr_round(&mut enc, &sink, true, 40, 0, 3, &mut last);
         abr_round(&mut enc, &sink, false, 40, 0, 3, &mut last);
         assert_eq!(calls.adjust.load(Ordering::Relaxed), 0);
@@ -1351,7 +1379,7 @@ mod tests {
         // The interval restarted while not streaming: not yet for the 100 ms one
         abr_round(&mut enc, &sink, false, 0, 0, 3, &mut last);
         assert_eq!(calls.adjust.load(Ordering::Relaxed), 3);
-        last = Instant::now() - ABR_INTERVAL * 2;
+        last.reset(Instant::now() - ABR_INTERVAL * 2, sink.stats());
         abr_round(&mut enc, &sink, false, 0, 0, 3, &mut last);
         assert_eq!(calls.adjust.load(Ordering::Relaxed), 4);
     }

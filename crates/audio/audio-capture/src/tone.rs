@@ -36,7 +36,18 @@ const BEEP_MS: u32 = 150;
 /// Fade in and out of a beep (no clicks)
 const RAMP_MS: u32 = 5;
 
+/// Explore tone ([`set_explore`]): the frequencies it steps through, spread
+/// across the audible band so a listener can judge a codec by ear (dropouts,
+/// bandwidth, left/right routing). Each segment picks one at random.
+const EXPLORE_HZ: [f64; 10] = [220.0, 330.0, 440.0, 660.0, 880.0, 1200.0, 1800.0, 2600.0, 3600.0, 5000.0];
+/// One tone segment, then the next frequency/channel
+const EXPLORE_SEG_MS: u32 = 350;
+/// Segments before the pseudo-random pattern repeats (keeps the frame index
+/// small so the phase stays precise however long it runs)
+const EXPLORE_CYCLE: u32 = 64;
+
 static QUAD: AtomicBool = AtomicBool::new(false);
+static EXPLORE: AtomicBool = AtomicBool::new(false);
 
 /// The test tone in four channels from the next source opened
 pub fn set_quad(on: bool) {
@@ -45,6 +56,28 @@ pub fn set_quad(on: bool) {
 
 pub(crate) fn quad() -> bool {
     QUAD.load(Ordering::Relaxed)
+}
+
+/// Stereo "explore" tone from the next source opened: instead of the steady
+/// 1/1.5 kHz pair, a sequence of tones that step in frequency and are placed
+/// at random in the left channel, the right channel, or both. Used by the
+/// codec tester to judge a forced codec by ear; the measurement tone and the
+/// receiver/emulator tests keep the steady deterministic tone.
+pub fn set_explore(on: bool) {
+    EXPLORE.store(on, Ordering::Relaxed);
+}
+
+pub(crate) fn explore() -> bool {
+    EXPLORE.load(Ordering::Relaxed)
+}
+
+/// Pseudo-random, stateless hash of a segment index (SplitMix64 finaliser),
+/// so each segment's frequency and channel depend only on its number
+fn mix(k: u64) -> u64 {
+    let mut z = k.wrapping_add(0x9E37_79B9_7F4A_7C15);
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    z ^ (z >> 31)
 }
 
 pub(crate) fn format(sample_rate: u32) -> Format {
@@ -78,20 +111,28 @@ pub(crate) struct ToneGen {
     sample_rate: u32,
     /// The four-channel beeps ([`set_quad`])
     quad: bool,
+    /// The stereo stepping/panning tone ([`set_explore`])
+    explore: bool,
     /// Frame index within the current second. Both frequencies are whole
     /// numbers of Hz, so the signal repeats every second exactly; wrapping
-    /// here keeps `t` small and the sine precise however long it runs.
+    /// here keeps `t` small and the sine precise however long it runs. The
+    /// explore tone wraps at its own cycle instead.
     n: u32,
 }
 
 impl ToneGen {
     pub fn new(sample_rate: u32) -> ToneGen {
-        ToneGen { sample_rate, quad: false, n: 0 }
+        ToneGen { sample_rate, quad: false, explore: false, n: 0 }
     }
 
     /// The four-channel beeps (`out` of [`ToneGen::fill`] in 16-byte frames)
     pub fn new_quad(sample_rate: u32) -> ToneGen {
-        ToneGen { sample_rate, quad: true, n: 0 }
+        ToneGen { sample_rate, quad: true, explore: false, n: 0 }
+    }
+
+    /// The stereo explore tone ([`set_explore`]): stereo f32, 8-byte frames
+    pub fn new_explore(sample_rate: u32) -> ToneGen {
+        ToneGen { sample_rate, quad: false, explore: true, n: 0 }
     }
 
     /// Frames per 10 ms block (v1: sample_rate / 100)
@@ -114,6 +155,39 @@ impl ToneGen {
                     let v = (AMPLITUDE * beep_level(ch, t * 1000.0) * (TWO_PI * hz * t).sin()) as f32;
                     frame[ch * 4..ch * 4 + 4].copy_from_slice(&v.to_le_bytes());
                 }
+                self.n += 1;
+                if self.n >= cycle {
+                    self.n = 0;
+                }
+            }
+            return;
+        }
+        if self.explore {
+            // Each segment: a frequency and a channel placement (0 left,
+            // 1 right, 2 both) chosen from its number, so the pattern is
+            // reproducible. The phase restarts at 0 every segment (sin(0) = 0,
+            // no click at the start) and a short ramp fades each segment's
+            // ends (no click at the join). Wraps at the cycle to stay precise.
+            let seg = (self.sample_rate * EXPLORE_SEG_MS / 1000).max(1);
+            let cycle = seg * EXPLORE_CYCLE;
+            let ramp = (self.sample_rate * RAMP_MS / 1000).max(1);
+            for frame in out.as_chunks_mut::<8>().0 {
+                let k = u64::from(self.n / seg);
+                let within = self.n % seg;
+                let h = mix(k);
+                let hz = EXPLORE_HZ[(h % EXPLORE_HZ.len() as u64) as usize];
+                let chan = (h >> 8) % 3;
+                let edge = within.min(seg - 1 - within).min(ramp);
+                let gain = f64::from(edge) / f64::from(ramp);
+                let ts = f64::from(within) / rate;
+                let v = (AMPLITUDE * gain * (TWO_PI * hz * ts).sin()) as f32;
+                let (l, r) = match chan {
+                    0 => (v, 0.0),
+                    1 => (0.0, v),
+                    _ => (v, v),
+                };
+                frame[..4].copy_from_slice(&l.to_le_bytes());
+                frame[4..].copy_from_slice(&r.to_le_bytes());
                 self.n += 1;
                 if self.n >= cycle {
                     self.n = 0;
@@ -155,16 +229,19 @@ impl Gen {
 }
 
 /// Body of the test tone thread; `signal`: a test signal in its place
-/// (stereo)
+/// (stereo). `asked`: when the thread was asked for
 pub(crate) fn run(
     sample_rate: u32,
     signal: Option<crate::signal::Signal>,
     mut sink: Box<dyn Sink>,
     shared: Arc<Shared>,
+    asked: Instant,
 ) {
+    let running = asked.elapsed();
     // Multimedia priority like the WASAPI capture thread it stands in for:
     // at normal priority a busy PC can hold it back for tens of ms
     let _mmcss = crate::register_mmcss();
+    let raised = asked.elapsed();
     let (fmt, mut tone) = match signal {
         Some(s) => (
             crate::Format { sample_rate, channels: 2, sample_format: SampleFormat::F32 },
@@ -172,7 +249,13 @@ pub(crate) fn run(
         ),
         None => {
             let fmt = format(sample_rate);
-            let t = if fmt.channels == 4 { ToneGen::new_quad(sample_rate) } else { ToneGen::new(sample_rate) };
+            let t = if fmt.channels == 4 {
+                ToneGen::new_quad(sample_rate)
+            } else if explore() {
+                ToneGen::new_explore(sample_rate)
+            } else {
+                ToneGen::new(sample_rate)
+            };
             (fmt, Gen::Tone(t))
         }
     };
@@ -183,6 +266,13 @@ pub(crate) fn run(
         "test tone: {sample_rate} Hz, {} channel(s), {frames} frames per {} ms block",
         fmt.channels,
         BLOCK.as_millis()
+    );
+    let ms = |d: Duration| d.as_secs_f64() * 1000.0;
+    tracing::debug!(
+        "test tone: first block {:.1} ms after the start (running {:.1}, priority {:.1} ms)",
+        ms(asked.elapsed()),
+        ms(running),
+        ms(raised - running)
     );
     shared.period_us.store(BLOCK.as_micros() as u64, Ordering::Relaxed);
     while !shared.stop.load(Ordering::Acquire) {
@@ -268,6 +358,52 @@ mod tests {
             let peak = v.iter().fold(0f32, |m, x| m.max(x.abs()));
             assert!((peak - 0.5).abs() < 1e-3);
         }
+    }
+
+    #[test]
+    fn explore_tone_steps_frequency_and_pans_across_channels() {
+        let rate = 48_000;
+        let mut g = ToneGen::new_explore(rate);
+        let seg = (rate * EXPLORE_SEG_MS / 1000) as usize;
+        // A few seconds, enough to cover several segments
+        let frames = seg * 20;
+        let mut buf = vec![0u8; frames * 8];
+        g.fill(&mut buf);
+        let s = samples(&buf);
+        assert_eq!(buf.len() % 8, 0);
+        // Stereo, never over half amplitude (the ≤ 0.5 safety limit)
+        let peak = s.iter().fold(0f32, |m, x| m.max(x.abs()));
+        assert!(peak <= 0.5 + 1e-3, "peak {peak}");
+        // Classify each segment's channel placement by its energy
+        let mid = seg / 2;
+        let (mut left_only, mut right_only, mut both) = (0, 0, 0);
+        let mut freqs = std::collections::BTreeSet::new();
+        for k in 0..20usize {
+            // Measure near the segment middle, away from the ramps
+            let base = (k * seg + mid) * 2;
+            let (mut lmax, mut rmax) = (0f32, 0f32);
+            for i in 0..100 {
+                lmax = lmax.max(s[base + i * 2].abs());
+                rmax = rmax.max(s[base + i * 2 + 1].abs());
+            }
+            match (lmax > 0.05, rmax > 0.05) {
+                (true, false) => left_only += 1,
+                (false, true) => right_only += 1,
+                (true, true) => both += 1,
+                _ => {}
+            }
+            // Frequency from zero crossings over the whole segment (louder side)
+            let side: Vec<f32> =
+                (0..seg).map(|i| if lmax >= rmax { s[(k * seg + i) * 2] } else { s[(k * seg + i) * 2 + 1] }).collect();
+            let cross = side.windows(2).filter(|w| w[0] < 0.0 && w[1] >= 0.0).count();
+            let hz = cross as f64 / (EXPLORE_SEG_MS as f64 / 1000.0);
+            freqs.insert(hz.round() as i64 / 50); // bucket to tolerate rounding
+        }
+        // All three placements occur, and more than one frequency is used
+        assert!(left_only > 0, "no left-only segment");
+        assert!(right_only > 0, "no right-only segment");
+        assert!(both > 0, "no both-channels segment");
+        assert!(freqs.len() >= 3, "frequency barely changes: {freqs:?}");
     }
 
     #[test]

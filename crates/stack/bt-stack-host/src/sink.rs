@@ -1,5 +1,6 @@
 //! The role `SinkTool`: this PC as a Bluetooth speaker. The media packets go
-//! to the caller as they came; nothing of a codec belongs here.
+//! to the caller as they came; nothing of a codec belongs here. The LE Audio
+//! speaker is `le_audio/modules/bap_sink.rs`.
 
 use std::sync::atomic::Ordering;
 use std::sync::mpsc::TrySendError;

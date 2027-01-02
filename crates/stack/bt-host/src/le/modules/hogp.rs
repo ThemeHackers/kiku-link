@@ -31,6 +31,7 @@ use super::super::core::LeCtx;
 use super::super::gatt_client::{ATT_ERROR_HCI_DISCONNECT_RECEIVED, GattChar, GattDone, GattService, PROPERTY_NOTIFY};
 use super::super::module::{LeModule, LeModuleEntry};
 use crate::hid::{DeviceDecoder, KeptReport, SharedHid};
+use hid_types::{DeviceId, ToDevice};
 
 const UUID_SERVICE_HID: u16 = 0x1812;
 const UUID_REPORT_MAP: u16 = 0x2A4B;
@@ -43,6 +44,10 @@ const UUID_REPORT_REFERENCE: u16 = 0x2908;
 const REPORT_TYPE_INPUT: u8 = 1;
 /// Report Reference: report type of an output report (the keyboard lights)
 const REPORT_TYPE_OUTPUT: u8 = 2;
+/// Report Reference: report type of a feature report
+const REPORT_TYPE_FEATURE: u8 = 3;
+const UUID_DEVICE_INFORMATION: u16 = 0x180A;
+const UUID_PNP_ID: u16 = 0x2A50;
 /// Characteristic properties: Write Without Response, Write
 const PROPERTY_WRITE_WITHOUT_RESPONSE: u16 = 0x04;
 const PROPERTY_WRITE: u16 = 0x08;
@@ -57,6 +62,11 @@ struct Instance {
     inputs: HashMap<u16, u8>,
     /// Output report ID -> value handle and properties (writable ones only)
     outputs: HashMap<u8, (u16, u16)>,
+    /// Feature report ID -> value handle
+    features: HashMap<u8, u16>,
+    /// Output reports Windows sent that could not go out yet, the last of
+    /// each ID
+    waiting: BTreeMap<u8, Vec<u8>>,
     /// The keyboard lights written last
     leds_sent: Option<u8>,
     /// The Report characteristics this connection found (value handle,
@@ -82,10 +92,8 @@ struct Device {
 impl Device {
     /// What its HID services' descriptors carry
     fn kind(&self) -> hid_input::InputKind {
-        self.instances.iter().filter_map(|i| i.decoder.decoder.as_ref()).map(|d| d.kind()).fold(
-            hid_input::InputKind::default(),
-            |a, b| hid_input::InputKind { keyboard: a.keyboard || b.keyboard, pointer: a.pointer || b.pointer },
-        )
+        let kinds = self.instances.iter().filter_map(|i| i.decoder.decoder.as_ref()).map(|d| d.kind());
+        kinds.fold(hid_input::InputKind::default(), std::ops::BitOr::bitor)
     }
 }
 
@@ -144,12 +152,111 @@ impl HogpModule {
         let Some(m) = ctx.module_mut::<HogpModule>() else { return };
         let HogpModule { hid, devices } = m;
         let Some(d) = devices.get_mut(&dev.0).filter(|d| d.con == con) else { return };
-        let Some((inst, id)) = d.instances.iter_mut().find_map(|i| i.inputs.get(&handle).copied().map(|id| (i, id)))
-        else {
-            return;
+        let found = |(n, i): (usize, _)| {
+            let i: &mut Instance = i;
+            i.inputs.get(&handle).copied().map(|id| (n, i, id))
         };
-        let from = d.addr;
-        hid.borrow().input(from, inst.decoder.decoder.as_mut(), |decoder| decoder.decode_with_id(id, value));
+        let Some((n, inst, id)) = d.instances.iter_mut().enumerate().find_map(found) else { return };
+        let (from, hid) = (d.addr, hid.borrow());
+        let taken = hid.bridge().is_some() && {
+            let whole = if id == 0 { value.to_vec() } else { [&[id], value].concat() };
+            hid.bridged(from, n, inst.decoder.decoder.as_mut(), &whole)
+        };
+        if !taken {
+            hid.input(from, inst.decoder.decoder.as_mut(), |decoder| decoder.decode_with_id(id, value));
+        }
+    }
+
+    /// A report Windows sent a device the bridge shows it
+    pub(crate) fn to_device(ctx: &mut LeCtx<'_>, addr: [u8; 6], service: u16, report: ToDevice) {
+        let Some(m) = ctx.module_mut::<HogpModule>() else { return };
+        let bridge = m.hid.borrow().bridge();
+        let device = m.devices.values_mut().find(|d| d.addr == addr);
+        let found = device.and_then(|d| Some((d.con, d.instances.get_mut(usize::from(service))?)));
+        let refused = |status: u8| {
+            if status != 0 && status != ATT_ERROR_HCI_DISCONNECT_RECEIVED {
+                tracing::debug!("hid: an LE device refused a report (0x{status:02x})");
+            }
+        };
+        match (report, found) {
+            (ToDevice::Output { id, data }, Some((con, inst))) => match inst.outputs.get(&id).copied() {
+                Some((_, properties)) if properties & PROPERTY_WRITE_WITHOUT_RESPONSE != 0 => {
+                    inst.waiting.insert(id, data);
+                    HogpModule::send_waiting(ctx);
+                }
+                Some((handle, _)) => ctx.gatt().write(con, handle, data, Some(Box::new(move |_, s| refused(s)))),
+                None => {}
+            },
+            (ToDevice::SetFeature { id, data }, Some((con, inst))) => {
+                if let Some(handle) = inst.features.get(&id).copied() {
+                    ctx.gatt().write(con, handle, data, Some(Box::new(move |_, s| refused(s))));
+                }
+            }
+            (ToDevice::GetFeature { id }, found) => {
+                let Some(bridge) = bridge else { return };
+                match found.and_then(|(con, inst)| Some((con, *inst.features.get(&id)?))) {
+                    Some((con, handle)) => ctx.gatt().read(
+                        con,
+                        handle,
+                        Box::new(move |_, status, value| {
+                            bridge.feature(addr, service, id, (status == 0).then_some(value));
+                        }),
+                    ),
+                    None => bridge.feature(addr, service, id, None),
+                }
+            }
+            (_, None) => {}
+        }
+    }
+
+    /// The output reports that wait, as far as the link takes them now
+    pub(crate) fn send_waiting(ctx: &mut LeCtx<'_>) {
+        let Some(m) = ctx.module_mut::<HogpModule>() else { return };
+        let mut writes = Vec::new();
+        for (&key, d) in &mut m.devices {
+            for (i, inst) in d.instances.iter_mut().enumerate() {
+                for (id, data) in std::mem::take(&mut inst.waiting) {
+                    if let Some(&(handle, _)) = inst.outputs.get(&id) {
+                        writes.push((key, i, id, d.con, handle, data));
+                    }
+                }
+            }
+        }
+        let mut left = Vec::new();
+        for (key, i, id, con, handle, data) in writes {
+            if ctx.stack().gatt_write_without_response(con, handle, &data) != 0 {
+                left.push((key, i, id, data));
+            }
+        }
+        if left.is_empty() {
+            return;
+        }
+        let Some(m) = ctx.module_mut::<HogpModule>() else { return };
+        for (key, i, id, data) in left {
+            if let Some(inst) = m.devices.get_mut(&key).and_then(|d| d.instances.get_mut(i)) {
+                inst.waiting.insert(id, data);
+            }
+        }
+    }
+
+    /// The Device ID of a device, if the bridge wants it
+    fn read_device_id(ctx: &mut LeCtx<'_>, con: u16, addr: [u8; 6], services: &[GattService], hid: &SharedHid) {
+        if hid.borrow().bridge().is_none() {
+            return;
+        }
+        let info = services.iter().filter(|s| s.uuid16 == UUID_DEVICE_INFORMATION).flat_map(|s| &s.chars);
+        let hid = hid.clone();
+        match info.into_iter().find(|c| c.uuid16 == UUID_PNP_ID) {
+            Some(c) => ctx.gatt().read(
+                con,
+                c.value_handle,
+                Box::new(move |_, status, value| {
+                    let id = (status == 0).then_some(value).and_then(DeviceId::from_pnp);
+                    hid.borrow().identified(addr, id);
+                }),
+            ),
+            None => hid.borrow().identified(addr, None),
+        }
     }
 
     /// Listens to these input handles on the device's link (each once)
@@ -262,6 +369,11 @@ impl HogpModule {
             })
             .map(|(c, id, _)| (*id, (c.value_handle, c.properties)))
             .collect();
+        let features: HashMap<u8, u16> = found
+            .iter()
+            .filter(|(.., kind)| *kind == REPORT_TYPE_FEATURE)
+            .map(|(c, id, _)| (*id, c.value_handle))
+            .collect();
         let inputs: Vec<(GattChar, u8)> = found
             .into_iter()
             .filter(|(c, _, kind)| *kind == REPORT_TYPE_INPUT && c.properties & PROPERTY_NOTIFY != 0)
@@ -274,6 +386,7 @@ impl HogpModule {
             let before: HashMap<u16, u8> = std::mem::take(&mut inst.inputs);
             inst.inputs = inputs.iter().map(|(c, id)| (c.value_handle, *id)).collect();
             inst.outputs = outputs;
+            inst.features = features;
             inst.leds_sent = None;
             inst.found = Some(handles);
             if d.early && before != inst.inputs {
@@ -407,7 +520,8 @@ impl LeModule for HogpModule {
         else {
             return;
         };
-        let services: Vec<GattService> = d.services.iter().filter(|s| s.uuid16 == UUID_SERVICE_HID).cloned().collect();
+        let all = d.services.clone();
+        let services: Vec<GattService> = all.iter().filter(|s| s.uuid16 == UUID_SERVICE_HID).cloned().collect();
         if services.is_empty() {
             warn!("hid: an LE keyboard or mouse has no HID service: its input cannot be read");
             return;
@@ -441,6 +555,7 @@ impl LeModule for HogpModule {
                 self.hid.borrow_mut().on_connected(addr);
             }
         }
+        HogpModule::read_device_id(ctx, con, addr, &all, &self.hid);
         let gatt = ctx.gatt();
         for (i, s) in services.into_iter().enumerate() {
             match s.chars.iter().find(|c| c.uuid16 == UUID_REPORT_MAP) {

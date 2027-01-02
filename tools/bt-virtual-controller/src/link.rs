@@ -124,7 +124,7 @@ impl Link {
             h4::COMMAND => controller.on_command(packet),
             h4::ACL => controller.on_acl_from_host(packet),
             h4::ISO => controller.on_iso_from_host(packet),
-            // SCO links do not exist yet
+            h4::SCO if controller.has_sco() => controller.on_sco_from_host(packet),
             _ => return Err(HostError::PacketType(packet_type)),
         }
         self.carry();
@@ -139,6 +139,17 @@ impl Link {
     /// What happened since the last call
     pub fn notes(&mut self) -> impl Iterator<Item = Note> {
         self.notes.drain(..)
+    }
+
+    /// Ends the BR/EDR link of two controllers the way a lost radio link can
+    /// end: the peer's host hears that the other side ended it, and the host
+    /// of `id` hears nothing. False: there is no such link
+    pub fn end_unnoticed_by(&mut self, id: ControllerId, peer: BdAddr) -> bool {
+        let Some(other) = self.find(peer).filter(|_| self.controllers[id.0].miss_the_end(peer)) else { return false };
+        let own = self.controllers[id.0].address();
+        self.controllers[other].drop_link(own, crate::codes::error::REMOTE_USER_TERMINATED);
+        self.carry();
+        true
     }
 
     // --- Faults
@@ -207,7 +218,7 @@ impl Link {
         self.set_time(now.max(self.now));
     }
 
-    /// Whether isochronous data is on its way. The caller should then look at
+    /// Whether isochronous data or voice is on its way. The caller should then look at
     /// the clock every few milliseconds, and tell when it could not
     pub fn carries_streams(&self) -> bool {
         self.controllers.iter().any(Controller::carries_streams)
@@ -334,8 +345,10 @@ impl Link {
                     | Message::InquiryAnswer(_)
                     | Message::Paging(Paging::Request { .. } | Paging::NameRequest)
                     | Message::Advertisement(_)
+                    | Message::PeriodicAdvertisement(_)
                     | Message::Advertising(_)
                     | Message::Iso(_)
+                    | Message::Sco(_)
             );
             if !unheard {
                 hang.held.push(envelope);

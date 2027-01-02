@@ -11,6 +11,7 @@ use bt_stack::{ControllerInfo, RemoteEndpoint, StreamConfig};
 use media_queue::LinkStats;
 use media_queue::stats::LinkDetails;
 
+use crate::afh::Afh;
 use crate::discovery::Scan;
 use crate::outputs::Slots;
 
@@ -94,6 +95,9 @@ pub struct State {
     pub security: Option<u8>,
     /// The key encrypted the link of the last connect
     pub encrypted: bool,
+    /// The stream's link hops over the channels as asked for, since a start
+    /// waited for it
+    pub afh_in_force: bool,
 }
 
 impl State {
@@ -117,6 +121,7 @@ impl State {
         d.piconet_clock_unavailable = self.clock_missing || !self.controller.commands.read_clock();
         if let Some(l) = link {
             d.central = Some(l.central);
+            d.by_device = Some(l.by_device);
             d.role_changes = l.role_changes;
             d.encryption_key_size = l.key_size;
         }
@@ -128,8 +133,8 @@ pub struct Shared {
     state: Mutex<State>,
     events: Mutex<Sender<HostEvent>>,
     pub stats: Arc<LinkStats>,
-    /// The scan went on (discovery.rs)
-    pub scanned: Condvar,
+    /// The scan went on (discovery.rs), or AFH came on (stream.rs)
+    pub changed: Condvar,
     /// Upper limit of the media payload, for the streams set up next
     pub payload_limit: AtomicU16,
     /// The headphones' volume: unknown (-1) without AVRCP
@@ -140,6 +145,8 @@ pub struct Shared {
     pub outputs: Slots,
     /// This PC as a speaker
     pub sink: crate::sink::Tool,
+    /// The channels left to Wi-Fi
+    pub afh: Afh,
 }
 
 impl Shared {
@@ -148,12 +155,13 @@ impl Shared {
             state: Mutex::default(),
             events: Mutex::new(events),
             stats,
-            scanned: Condvar::new(),
+            changed: Condvar::new(),
             payload_limit: AtomicU16::new(0),
             volume: Arc::new(AtomicI32::new(-1)),
             media_keys: Arc::new(AtomicBool::new(true)),
             outputs: Slots::default(),
             sink: crate::sink::Tool::default(),
+            afh: Afh::default(),
         }
     }
 
@@ -162,7 +170,7 @@ impl Shared {
     }
 
     /// Waits until `f` gives a result, or for `time` at most
-    pub fn wait_scan<R>(&self, time: Duration, mut f: impl FnMut(&mut State) -> Option<R>) -> Option<R> {
+    pub fn wait_for<R>(&self, time: Duration, mut f: impl FnMut(&mut State) -> Option<R>) -> Option<R> {
         let until = Instant::now() + time;
         let mut state = lock(&self.state);
         loop {
@@ -170,7 +178,7 @@ impl Shared {
                 return Some(r);
             }
             let left = until.checked_duration_since(Instant::now())?;
-            state = self.scanned.wait_timeout(state, left).unwrap_or_else(|e| e.into_inner()).0;
+            state = self.changed.wait_timeout(state, left).unwrap_or_else(|e| e.into_inner()).0;
         }
     }
 

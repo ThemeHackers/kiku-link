@@ -3,6 +3,7 @@
 //! devices; the issue numbers say which.
 
 use bt_api::asha::UUID_SERVICE_ASHA;
+use bt_api::tuning::le_side_names;
 use bt_api::{HearingAidAdvert, LeAddr, LeAdvertType, LeScanResult, NearbyLe};
 use bt_stack::AdvReport;
 use le_audio::defs::{UUID_SERVICE_ASCS, UUID_SERVICE_CAS, UUID_SERVICE_GMAS, UUID_SERVICE_PACS, UUID_SERVICE_TMAS};
@@ -182,6 +183,21 @@ fn parse(e: &mut LeScanResult, data: &[u8]) {
             e.note = "audio appearance, LE Audio not advertised".into();
         }
     }
+    // Developer mode: a name that tells the LE side of a dual-mode device,
+    // which may advertise nothing else. No proof, so not for everyone.
+    if !e.le_audio && e.connectable && le_side_names() && le_side_name(&e.name) {
+        e.le_audio = true;
+        e.appearance_only = e.rsi.is_none();
+        if e.note.is_empty() {
+            e.note = "LE side by its name, LE Audio not advertised".into();
+        }
+    }
+}
+
+/// A name that ends in "-LE", " LE", "_LE" or "-LEA" (any case)
+fn le_side_name(name: &str) -> bool {
+    let n = name.trim().to_ascii_uppercase();
+    ["-LE", " LE", "_LE", "-LEA", " LEA", "_LEA"].iter().any(|s| n.len() > s.len() && n.ends_with(s))
 }
 
 /// Of several advertisers of one device: its LE Audio services advertised,
@@ -262,6 +278,21 @@ mod tests {
     }
 
     #[test]
+    fn a_name_can_tell_the_le_side_in_developer_mode() {
+        let ad = |name: &[u8]| [&[name.len() as u8 + 1, 9][..], name].concat();
+        let buds = ad(b"Buds-LE");
+        assert!(!listed(&[report(1, &buds)])[0].le_audio);
+        bt_api::tuning::set_le_side_names(true);
+        let e = &listed(&[report(1, &buds)])[0];
+        assert!(e.le_audio && e.appearance_only);
+        assert_eq!(e.note, "LE side by its name, LE Audio not advertised");
+        assert!(!listed(&[AdvReport { connectable: false, ..report(1, &buds) }])[0].le_audio);
+        assert!(!listed(&[report(1, &ad(b"TABLE"))])[0].le_audio);
+        bt_api::tuning::set_le_side_names(false);
+        assert!(le_side_name("Buds LEA") && le_side_name("x_le ") && !le_side_name("LE") && !le_side_name("APPLE"));
+    }
+
+    #[test]
     fn parts_are_joined_and_nonsense_is_survived() {
         let part = |more, data: &[u8]| AdvReport { extended: true, more, ..report(1, data) };
         let e = &listed(&[part(true, &[5, 9, b'A']), part(false, b"BCD")])[0];
@@ -317,5 +348,59 @@ mod tests {
         assert_eq!((found[0].name.as_str(), found[0].appearance, found[0].connectable), ("Pad", 0x03C4, true));
         (0..=255).for_each(|n| survey(&mut found, &report(n, &[])));
         assert_eq!(found.len(), MAX_SURVEYED);
+    }
+
+    mod fuzz {
+        use proptest::collection::vec;
+        use proptest::prelude::*;
+        use proptest::sample::select;
+
+        use super::*;
+
+        /// Advertising data: structures of the types looked at, and bytes
+        fn data() -> impl Strategy<Value = Vec<u8>> {
+            let kinds = vec![UUID16_SOME, UUID16_ALL, NAME_SHORT, NAME, SERVICE_DATA, APPEARANCE, RSI];
+            let service = select(vec![[0x4E, 0x18], [0x53, 0x18], [0xF0, 0xFD], [0x50, 0x18]]);
+            let item = (select(kinds), service, vec(any::<u8>(), 0..12), 0u8..8).prop_map(|(kind, uuid, rest, off)| {
+                let v = [&[kind][..], &uuid, &rest].concat();
+                // The length is wrong now and then
+                let len = if off == 0 { v.len() as u8 + 3 } else { v.len() as u8 };
+                [&[len][..], &v].concat()
+            });
+            prop_oneof![5 => vec(item, 0..6).prop_map(|i| i.concat()), 1 => vec(any::<u8>(), 0..256)]
+        }
+
+        proptest! {
+            #![proptest_config(ProptestConfig { failure_persistence: None, ..ProptestConfig::default() })]
+
+            #[test]
+            fn any_advertisers(
+                reports in vec((0u8..4, data(), any::<[bool; 4]>(), any::<i8>()), 0..30),
+            ) {
+                let (mut found, mut near) = (Vec::new(), Vec::new());
+                for (n, data, [connectable, scan_response, more, extended], rssi) in &reports {
+                    let r = AdvReport {
+                        connectable: *connectable,
+                        scan_response: *scan_response,
+                        more: *more,
+                        extended: *extended,
+                        rssi: *rssi,
+                        ..report(*n, data)
+                    };
+                    if let Some(i) = list(&mut found, &r, |_| None) {
+                        prop_assert!(found[i].le_audio);
+                    }
+                    survey(&mut near, &r);
+                }
+                prop_assert!(found.len() <= 4 && near.len() == found.len());
+                for e in &found {
+                    prop_assert!(e.adv.len() <= MAX_DATA && e.scan_rsp.len() <= MAX_DATA);
+                    find(&found, &e.addr.addr, None, &[]);
+                    if let Some(h) = e.hearing_aid {
+                        prop_assert_eq!(find_hearing_aid(&found, h).is_some(), found.iter().any(|f| f.connectable && f.hearing_aid == Some(h)));
+                    }
+                }
+            }
+        }
     }
 }

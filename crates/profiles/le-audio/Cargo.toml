@@ -12,5 +12,9 @@ le-stream.workspace = true
 # v1's log lines of the CCP call model and the simulated media player
 tracing.workspace = true
 
+[dev-dependencies]
+# tests/fuzz.rs: every parser on arbitrary bytes
+proptest = "1"
+
 [lints]
 workspace = true

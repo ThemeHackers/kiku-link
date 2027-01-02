@@ -1,0 +1,20 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: KikuLink (fork of BlueCaster)
+Source: https://github.com/ThemeHackers/kiku-link
+Comment-Upstream: Fork of https://github.com/SeiyaFunaokaJP/BlueCaster
+Comment:
+ The window contains icons and Rust crates under licences of their own.
+ /usr/share/doc/kikulink/licenses/third-party has the overview
+ (THIRD_PARTY_LICENSES.md) and the text of each licence. The package is in
+ "contrib" because it needs kikulink-core, which is not free software.
+
+Files: *
+Copyright: 2026 Seiya Funaoka
+License: Apache-2.0 or Expat
+
+License: Apache-2.0
+ The full text is in /usr/share/common-licenses/Apache-2.0 and in
+ /usr/share/doc/kikulink/licenses/kikulink/LICENSE-APACHE.
+
+License: Expat
+@MIT@

@@ -14,6 +14,7 @@
 
 pub mod cable;
 pub mod hold;
+pub mod pace;
 pub mod rights;
 
 /// 100 ns units per second (Windows' relative timer unit)

@@ -149,6 +149,19 @@ fn sbc_under_abr_with_the_sinks_range_does_not_allocate() {
     assert!(packets > 50, "{packets} packets");
 }
 
+// This allocator observes Rust allocations only. The native LDAC library
+// needs a separate profiler.
+#[test]
+fn ldac_fixed_and_adaptive_frames_and_packets_do_not_allocate() {
+    for abr in [false, true] {
+        if let Some((allocations, packets)) = encode_and_pack_with(CodecKind::Ldac, 24, 400, abr, PeerParams::default())
+        {
+            assert_eq!(allocations, 0, "Rust allocations in 400 LDAC encodes (ABR {abr})");
+            assert!(packets > 50, "{packets} packets (ABR {abr})");
+        }
+    }
+}
+
 #[test]
 fn lhdcv5_frames_and_packets_do_not_allocate() {
     // A codec whose packet rules keep state (the sequence number)

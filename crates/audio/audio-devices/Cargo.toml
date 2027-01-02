@@ -16,7 +16,8 @@ wasapi = "0.26.0"
 win-sys.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
-pipewire.workspace = true
+# The feature: how many frames a stream is asked for (PipeWire 0.3.49)
+pipewire = { workspace = true, features = ["v0_3_49"] }
 serde_json.workspace = true
 tracing.workspace = true
 

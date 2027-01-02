@@ -97,3 +97,7 @@ mod user_pipe_tests {
         assert!(user_server_trusted(&ours(Some(me), Some(3), None), me, 3, core).is_err());
     }
 }
+
+/// The set-up tool's exit code for a service that was removed while some of
+/// its data could not be deleted: the window tells it from a failed removal
+pub const EXIT_DATA_LEFT: i32 = 27;

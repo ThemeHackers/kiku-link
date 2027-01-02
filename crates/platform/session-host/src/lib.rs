@@ -75,15 +75,31 @@ pub mod agent;
 pub mod control;
 #[cfg(windows)]
 mod hub;
+#[cfg(target_os = "linux")]
+#[path = "portable/mpris.rs"]
+mod mpris;
+#[cfg(target_os = "linux")]
+#[path = "portable/notifications.rs"]
+mod notifications;
+#[cfg(target_os = "linux")]
+#[path = "portable/own_microphone.rs"]
+mod own_microphone;
 #[cfg(windows)]
 pub mod peer;
 #[cfg(windows)]
 mod redact;
 pub mod sessions;
+// Plain file work, so its tests run everywhere
+#[cfg(any(target_os = "macos", test))]
+#[path = "portable/launch_agent.rs"]
+mod launch_agent;
 #[cfg_attr(windows, path = "windows/system.rs")]
 #[cfg_attr(not(windows), path = "portable/system.rs")]
 mod system;
 pub mod wire;
+#[cfg(target_os = "linux")]
+#[path = "portable/xdg_autostart.rs"]
+mod xdg_autostart;
 
 #[cfg(windows)]
 use std::sync::Arc;

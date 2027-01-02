@@ -91,6 +91,8 @@ pub enum ServiceAction {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ServiceOutcome {
     Done,
+    /// The service was removed, but not all of its data
+    DataLeft,
     /// The user answered No on Windows' prompt
     Declined,
     /// The set-up tool's exit code
@@ -129,19 +131,38 @@ pub fn init(host: Option<Arc<ui_host::Host>>, cx: &mut App) {
     };
     let state = cx.new(|_| HostState { update });
     // The tests see one system's screens wherever they run
-    let offers = if cfg!(test) { Offers::WINDOWS } else { crate::system::OFFERS };
+    let offers = if cfg!(test) {
+        Offers::WINDOWS
+    } else {
+        Offers { voice: crate::system::has_voice(), ..crate::system::OFFERS }
+    };
     cx.set_global(Globals { state, host, offers });
 }
 
 /// What this system has of the things a screen can offer
 pub fn offers(cx: &App) -> Offers {
-    cx.global::<Globals>().offers
+    let mut offers = cx.global::<Globals>().offers;
+    let snap = app::core(cx).read(cx).snap();
+    if offers.desktop_tray {
+        offers.tray = snap.is_some_and(|s| s.tray);
+    }
+    if offers.desktop_keys {
+        offers.shortcut_keys = snap.is_some_and(|s| s.desktop_keys.is_some());
+    }
+    offers
 }
 
-/// The screens as on a system with only `offers`
-#[cfg(test)]
+/// The screens show only `offers` from now on: the tests as on another
+/// system, macOS when the user allowed or denied notifications
+#[cfg(any(test, target_os = "macos"))]
 pub fn set_offers(offers: Offers, cx: &mut App) {
     cx.global_mut::<Globals>().offers = offers;
+}
+
+/// Looks again at what the user can turn on and off in the system's settings
+pub fn refresh_offers(_cx: &App) {
+    #[cfg(target_os = "macos")]
+    crate::notifications::refresh(_cx);
 }
 
 pub fn state(cx: &App) -> Entity<HostState> {
@@ -165,7 +186,11 @@ impl From<Phase> for UpdatePhase {
     fn from(p: Phase) -> UpdatePhase {
         match p {
             Phase::Unavailable { reason } => UpdatePhase::Unavailable {
-                reason: if reason == "unsigned" { UpdateUnavailable::Unsigned } else { UpdateUnavailable::Portable },
+                reason: match reason {
+                    "unsigned" => UpdateUnavailable::Unsigned,
+                    // Also "manual", another system: Offers::update_install says so
+                    _ => UpdateUnavailable::Portable,
+                },
             },
             Phase::Idle => UpdatePhase::Idle,
             Phase::Downloading { version, downloaded, total } => {
@@ -243,6 +268,10 @@ fn told(result: Result<(), String>, cx: &mut App) {
 /// the window a message while a click handler still holds the app: a panic
 /// that aborts the process (discussion #584).
 fn on_shell_thread(call: impl FnOnce() -> Result<(), String> + Send + 'static, cx: &mut App) {
+    // A test that presses a button opens no browser and no folder
+    if cfg!(test) {
+        return;
+    }
     let (tx, rx) = oneshot::channel();
     let spawned = std::thread::Builder::new().name("shell-open".into()).spawn(move || {
         let _ = tx.send(call());
@@ -277,13 +306,29 @@ pub fn reveal_path(path: &str, cx: &mut App) {
     on_shell_thread(move || ui_host::shell::reveal_path(Path::new(&path)), cx);
 }
 
+/// The system's Save dialog; a test cancels it
+fn pick_save_path(name: &str, extension: &'static str, cx: &App) -> Task<Result<Option<PathBuf>, String>> {
+    if cfg!(test) {
+        return Task::ready(Ok(None));
+    }
+    crate::system::pick_save_path(name, extension, cx)
+}
+
+/// The system's Open dialog; a test cancels it
+fn pick_open_path(extension: &'static str, cx: &App) -> Task<Result<Option<PathBuf>, String>> {
+    if cfg!(test) {
+        return Task::ready(Ok(None));
+    }
+    crate::system::pick_open_path(extension, cx)
+}
+
 /// Saves `text` to a .txt file picked in the Save dialog, `name`
 /// suggested -> false when cancelled; the error's text when it failed
 pub fn save_text_file(name: &str, text: String, cx: &App) -> Task<Result<bool, String>> {
     if let Err(e) = ui_host::shell::check_save(name, &text) {
         return Task::ready(Err(e));
     }
-    let pick = crate::system::pick_save_path(name, "txt", cx);
+    let pick = pick_save_path(name, "txt", cx);
     cx.background_spawn(async move {
         let Some(path) = pick.await? else { return Ok(false) };
         ui_host::shell::write_text(&path, &text).map(|()| true)
@@ -292,7 +337,7 @@ pub fn save_text_file(name: &str, text: String, cx: &App) -> Task<Result<bool, S
 
 /// Opens a .txt file picked in the Open dialog -> Ok(None) when cancelled
 pub fn open_text_file(cx: &App) -> Task<Result<Option<String>, String>> {
-    let pick = crate::system::pick_open_path("txt", cx);
+    let pick = pick_open_path("txt", cx);
     cx.background_spawn(async move {
         let Some(path) = pick.await? else { return Ok(None) };
         ui_host::shell::read_text(&path).map(Some)
@@ -417,18 +462,29 @@ pub fn restart_ui(cx: &mut App) {
 /// -> the path, None when cancelled; the error's text when the dialog
 /// failed
 pub fn pick_backup_save_path(name: &str, cx: &App) -> Task<Result<Option<PathBuf>, String>> {
-    crate::system::pick_save_path(name, "zip", cx)
+    pick_save_path(name, "zip", cx)
 }
 
 /// Asks for a settings backup to restore (the Open dialog) -> its path,
 /// None when cancelled
 pub fn pick_backup_open_path(cx: &App) -> Task<Result<Option<PathBuf>, String>> {
-    crate::system::pick_open_path("zip", cx)
+    pick_open_path("zip", cx)
 }
 
 /// Puts `text` on the clipboard
 pub fn copy_text(text: impl Into<String>, cx: &mut App) {
     cx.write_to_clipboard(ClipboardItem::new_string(text.into()));
+}
+
+/// The user has to build the release `u`: the app does not install it, and it
+/// has no file for this system
+pub fn update_from_source(u: &ipc::UpdateInfo, cx: &App) -> bool {
+    !offers(cx).update_install && !u.has_build
+}
+
+/// The name of the button that opens the page of the release `u`
+pub fn release_page_label(u: &ipc::UpdateInfo, cx: &App) -> &'static str {
+    if update_from_source(u, cx) { "ui.update.open_releases" } else { "ui.settings.open_download" }
 }
 
 /// Downloads the release of `manifest_url` (UpdateInfo.manifest_url) and
@@ -440,6 +496,10 @@ pub fn update_install(manifest_url: &str, cx: &mut App) {
 
 /// The service add-on's state
 pub fn service_state(cx: &App) -> Task<ServiceState> {
+    #[cfg(test)]
+    if cx.has_global::<TestSetup>() {
+        return Task::ready(ServiceState::Running { version: String::new() });
+    }
     let Some(host) = backend(cx) else { return Task::ready(ServiceState::NotAdded) };
     let rx = host.service_state();
     cx.background_spawn(async move {
@@ -450,9 +510,19 @@ pub fn service_state(cx: &App) -> Task<ServiceState> {
     })
 }
 
+/// The service is there, and its set-up ends as a test says
+#[cfg(test)]
+pub struct TestSetup(pub std::sync::Mutex<Option<tokio::sync::oneshot::Receiver<ServiceSetupResult>>>);
+#[cfg(test)]
+impl Global for TestSetup {}
+
 /// Adds, updates or removes the service add-on (Windows asks for an
 /// administrator) and waits for it; `remove_data` only with Remove
 pub fn service_setup(action: ServiceAction, remove_data: bool, cx: &App) -> Task<ServiceSetupResult> {
+    #[cfg(test)]
+    if let Some(ended) = cx.try_global::<TestSetup>().and_then(|t| t.0.lock().unwrap().take()) {
+        return cx.background_spawn(async move { ended.await.unwrap() });
+    }
     let not_started = |detail: String| ServiceSetupResult {
         outcome: ServiceOutcome::NotStarted { detail },
         service: ServiceState::NotAdded,
@@ -472,6 +542,7 @@ pub fn service_setup(action: ServiceAction, remove_data: bool, cx: &App) -> Task
             Ok(Ok(r)) => ServiceSetupResult {
                 outcome: match r.outcome {
                     Outcome::Done => ServiceOutcome::Done,
+                    Outcome::DataLeft => ServiceOutcome::DataLeft,
                     Outcome::Declined => ServiceOutcome::Declined,
                     Outcome::Failed { code } => ServiceOutcome::Failed { code },
                     Outcome::NotStarted { detail } => ServiceOutcome::NotStarted { detail },

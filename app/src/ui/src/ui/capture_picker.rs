@@ -25,6 +25,7 @@ pub fn capture_text(p: &Profile) -> (IconName, String) {
         }
         "bluetooth" => (IconName::Bluetooth, t("capture.bluetooth")),
         "pc_link" => (IconName::DesktopSpeaker, t("capture.pc_link")),
+        "cable" => (IconName::DesktopSpeaker, t("capture.cable")),
         _ => (IconName::Speaker2, t("capture.loopback")),
     }
 }

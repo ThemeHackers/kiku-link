@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use driver_info::usb::{UsbDevice, UsbNode};
 use os_api::OsError;
 use os_api::adapters::{AdapterCallback, AdapterWatch};
-use os_api::power::{PlanUsb, PowerSource, SleepCallback, SleepSetup, SleepWatch};
+use os_api::power::{PlanUsb, PowerSource, SleepCallback, SleepSetup, SleepWatch, WakeKind};
 use os_api::process::ProAudio;
 use os_api::radios::WindowsRadio;
 use os_api::secrets::Scope;
@@ -108,6 +108,10 @@ impl os_api::Power for WindowsOs {
 
     fn since_last_wake(&self) -> Option<Duration> {
         win_sys::environment::since_last_wake()
+    }
+
+    fn last_wake_kind(&self) -> WakeKind {
+        win_sys::environment::last_wake_kind()
     }
 }
 

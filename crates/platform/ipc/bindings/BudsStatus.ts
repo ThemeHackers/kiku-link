@@ -2,6 +2,7 @@
 import type { BudBattery } from "./BudBattery";
 import type { EarState } from "./EarState";
 import type { EqStatus } from "./EqStatus";
+import type { LeQualityStatus } from "./LeQualityStatus";
 import type { NoiseMode } from "./NoiseMode";
 
 /**
@@ -74,4 +75,9 @@ noise_raw?: [number, number, number] | null,
 /**
  * How the status was read ("beacon" = passive BLE advert, "gatt" = live GATT link)
  */
-source?: string | null, };
+source?: string | null, 
+/**
+ * What the earbuds' LE Audio link favours (Sony earbuds); None: not
+ * offered. stream.set_le_quality changes it.
+ */
+le_quality?: LeQualityStatus | null, };

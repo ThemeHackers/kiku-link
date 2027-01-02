@@ -25,6 +25,7 @@
 //! - [`rfcomm`]: RFCOMM client channels and service UUIDs
 //! - [`l2cap`]: classic L2CAP channels on a PSM
 //! - [`le`]: LE addresses, scan results, GATT services, LE keys
+//! - [`le_sink`]: the LE Audio unicast sink tool, role [`LeSinkTool`]
 //! - [`sdp`]: SDP records and the Device ID
 //! - [`sink`]: the A2DP sink tool, role [`SinkTool`]
 //! - [`tuning`]: switches of the LE Audio streams
@@ -55,6 +56,7 @@ pub mod discovery;
 pub mod events;
 pub mod hid;
 pub mod host;
+pub mod le_sink;
 pub mod le_stream;
 pub mod link;
 pub mod media_tuning;
@@ -72,7 +74,7 @@ pub mod voice;
 pub use link_api::{addr_str, l2cap, le, parse_addr, rfcomm, sdp};
 
 pub use a2dp::{
-    A2dpSetup, A2dpSource, CapsObserver, ConfigureError, ConnectFailure, EndpointDef, NoObserver, RawSep,
+    A2dpSetup, A2dpSource, BusyStart, CapsObserver, ConfigureError, ConnectFailure, EndpointDef, NoObserver, RawSep,
     ReconnectError, Reconnected, RemoteSeps, SepHint, SetConfiguration,
 };
 pub use adapter::{Adapter, Canceller, FirmwareFailure, InitFailure};
@@ -91,6 +93,9 @@ pub use l2cap::{L2capAccept, L2capCloseReason, L2capError, L2capEvent, L2capOpen
 pub use le::{
     HearingAidAdvert, LE_NO_ANSWER, LeAddr, LeAdvertType, LeDeviceId, LeDeviceInfo, LeGattChar, LeGattService, LeKeys,
     LeScanResult,
+};
+pub use le_sink::{
+    LeSinkConfig, LeSinkEvent, LeSinkFeed, LeSinkSetup, LeSinkShared, LeSinkState, LeSinkStream, LeSinkTool,
 };
 pub use le_stream::{LeStreamRequest, LeStreamStarted, LeStreamStats, LeStreamStatus};
 pub use link::Links;

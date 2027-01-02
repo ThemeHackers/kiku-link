@@ -2420,3 +2420,37 @@ mod tests {
         assert!(p.queue.is_empty());
     }
 }
+
+#[cfg(test)]
+mod fuzz {
+    use super::*;
+    use crate::fuzz;
+    use crate::fuzz::byte;
+
+    const SOURCE: &str = include_str!("nothing.rs");
+
+    fn known() -> Vec<Vec<u8>> {
+        fuzz::byte_strings(SOURCE)
+    }
+
+    fn reply(sent: &[u8], own: Option<(u16, u8)>, payload: &[u8]) -> Vec<u8> {
+        let (command, seq) =
+            own.unwrap_or((u16::from_le_bytes([byte(sent, 3), byte(sent, 4)]) & 0x7FFF, byte(sent, 7)));
+        frame(command, seq, payload)
+    }
+
+    #[test]
+    fn any_answer() {
+        fuzz::earbuds_that_answer_anything(|| (CONTROL.protocol)(&[]), known(), &reply);
+    }
+
+    #[test]
+    fn pieces() {
+        // No frames known: one inside another frame's payload, cut there, is
+        // taken for the frame itself
+        fuzz::pieces_read_as_the_whole("", &reply, |pieces| {
+            let mut r = Frames::default();
+            pieces.iter().flat_map(|p| r.feed(p)).collect()
+        });
+    }
+}

@@ -115,7 +115,7 @@ impl Shared {
                 });
             }
         }
-        self.scanned.notify_all();
+        self.changed.notify_all();
     }
 }
 
@@ -145,7 +145,7 @@ impl StackHost {
         let mut cancelled = false;
         loop {
             let changes = shown.changes;
-            let done = self.shared.wait_scan(LOOK, |s| {
+            let done = self.shared.wait_for(LOOK, |s| {
                 (!s.scan.inquiring || s.stalled || s.scan.changes != changes).then_some(!s.scan.inquiring || s.stalled)
             });
             shown.report(&self.shared);
@@ -177,7 +177,7 @@ impl StackHost {
         let until = Instant::now() + within + NAME_GRACE;
         let mut cancelled = false;
         while Instant::now() < until {
-            if let Some(name) = self.shared.wait_scan(LOOK, |s| s.scan.name.take().or(s.stalled.then_some(None))) {
+            if let Some(name) = self.shared.wait_for(LOOK, |s| s.scan.name.take().or(s.stalled.then_some(None))) {
                 return name;
             }
             if watch && self.scan_stopped() && !std::mem::replace(&mut cancelled, true) {
@@ -243,7 +243,7 @@ impl Discovery for StackHost {
 
     fn stop_scan(&self) {
         self.shared.update(|s| s.scan.stop = true);
-        self.shared.scanned.notify_all();
+        self.shared.changed.notify_all();
     }
 
     fn scan_stopped(&self) -> bool {

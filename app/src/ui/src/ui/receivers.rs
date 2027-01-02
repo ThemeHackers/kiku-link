@@ -79,6 +79,10 @@ pub struct RxRow {
     pub volume: Option<u8>,
     /// The Auracast screen: its receiver chosen on its row
     pub pick: Option<Picker>,
+    /// A rear place of a two-broadcast layout: with no receiver, it offers a
+    /// "wait for it" toggle for a hand-tuned speaker. False where the gate
+    /// has no effect (a front channel, a single-broadcast layout).
+    pub waitable: bool,
 }
 
 impl RxRow {
@@ -92,6 +96,7 @@ impl RxRow {
             status: Some(s.clone()),
             volume: s.volume.or(kept),
             pick: None,
+            waitable: false,
         }
     }
 }
@@ -135,6 +140,14 @@ pub struct ReceiverList {
     /// The speakers' buttons move the broadcast's volume (the setting):
     /// their own volumes within 1..99 %
     sync: bool,
+    /// Channels ("SUB", ...) marked to wait for a hand-tuned speaker (the
+    /// setting auracast_wait_channels): a place without a receiver shows a
+    /// toggle for this in place of its (useless) volume slider
+    wait: Vec<String>,
+    /// Channels still to be confirmed before the front (second) broadcast
+    /// starts (auracast.receivers' waiting): their "connected" button is
+    /// active
+    waiting: Vec<String>,
 }
 
 impl ReceiverList {
@@ -149,6 +162,8 @@ impl ReceiverList {
             allowed: Vec::new(),
             apart: false,
             sync: false,
+            wait: Vec::new(),
+            waiting: Vec::new(),
         }
     }
 
@@ -214,6 +229,22 @@ impl ReceiverList {
     pub fn set_allowed(&mut self, allowed: &[String], cx: &mut Context<Self>) {
         if self.allowed != allowed {
             self.allowed = allowed.to_vec();
+            cx.notify();
+        }
+    }
+
+    /// The channels marked to wait for a hand-tuned speaker (the setting)
+    pub fn set_wait(&mut self, wait: &[String], cx: &mut Context<Self>) {
+        if self.wait != wait {
+            self.wait = wait.to_vec();
+            cx.notify();
+        }
+    }
+
+    /// The channels still to be confirmed before the front starts (snapshot)
+    pub fn set_waiting(&mut self, waiting: &[String], cx: &mut Context<Self>) {
+        if self.waiting != waiting {
+            self.waiting = waiting.to_vec();
             cx.notify();
         }
     }
@@ -296,7 +327,12 @@ impl Render for ReceiverList {
                 ui::button(SharedString::from(format!("{id}-say-{ix}-{n}")), label, ButtonKind::Default)
                     .when(narrow, |b| b.small().h(px(SQUARE)))
                     .w(px(each))
-                    .disabled(!live || none)
+                    // Announce a channel even where no receiver is chosen for
+                    // it (e.g. a subwoofer tuned by hand): it plays on that
+                    // BIS, unfiltered, for whoever is on it. Also while the
+                    // gate holds the front (waiting): the rear already plays,
+                    // so its speakers can be identified before confirming.
+                    .disabled(!live && self.waiting.is_empty())
                     .tooltip(format!("{}: {}", channel_label(ch), t("ui.dev.auracast_rx_say_hint")))
                     .on_click(move |_, _, cx| say(channel.clone(), spoken.clone(), cx))
                     .into_any_element()
@@ -324,6 +360,19 @@ impl Render for ReceiverList {
                     .on_click(reconnect)
                     .into_any_element(),
             };
+            // Re-pair: drop the stale bond and pair anew (the dongle changed,
+            // say), when Reconnect keeps being refused
+            let repair_address = r.address.clone();
+            let repair = move |_: &_, _: &mut Window, cx: &mut App| {
+                let m = Method::AuracastRepairReceiver { address: repair_address.clone() };
+                app::run(app::request::<bool>(m, cx), cx).detach();
+            };
+            let repair = square(format!("{id}-repair-{ix}"), IconName::Bluetooth, false, true)
+                .disabled(!live || busy || none)
+                .accessibility_label(t("ui.device.repair"))
+                .tooltip(t("ui.dev.auracast_rx_repair_hint"))
+                .on_click(repair)
+                .into_any_element();
             // Its buttons and ear detection reach the player, or not
             let allowed = self.allowed.iter().any(|a| a.eq_ignore_ascii_case(&r.address));
             // An earbud's choice is its set's: both earbuds or neither
@@ -442,6 +491,69 @@ impl Render for ReceiverList {
                         .tooltip(crate::ui::stream::tip(receiver_status_text(s)))
                         .child(line)
                 });
+                // No receiver chosen, on a rear place of a two-broadcast
+                // layout: in place of the (useless) volume slider, a "wait for
+                // connection" toggle for a hand-tuned speaker (a subwoofer
+                // caught by hand) and a "connected" button that confirms it, so
+                // the front broadcast waits for it. Not for a front channel or
+                // a single-broadcast layout, where the gate does nothing.
+                let wait_controls = (none && r.waitable).then(|| {
+                    let chans = r.channels.clone();
+                    let flagged =
+                        !chans.is_empty() && chans.iter().all(|c| self.wait.iter().any(|w| w.eq_ignore_ascii_case(c)));
+                    let pending = chans.iter().any(|c| self.waiting.iter().any(|w| w.eq_ignore_ascii_case(c)));
+                    let toggle_chans = chans.clone();
+                    let confirm_chans = chans;
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .items_center()
+                        .gap(theme::S2)
+                        .child(
+                            div()
+                                .id(SharedString::from(format!("{id}-wait-{ix}")))
+                                .flex()
+                                .items_center()
+                                .gap(theme::S1)
+                                .tooltip(crate::ui::stream::tip(t("ui.dev.auracast_rx_wait_hint")))
+                                .child(
+                                    Checkbox::new(SharedString::from(format!("{id}-wait-box-{ix}")))
+                                        .checked(flagged)
+                                        .on_change(move |v: &bool, _, cx| {
+                                            let on = *v;
+                                            let chans = toggle_chans.clone();
+                                            app::save_settings(
+                                                move |s| {
+                                                    let list = &mut s.dev_debug.auracast_wait_channels;
+                                                    list.retain(|a| !chans.iter().any(|c| c.eq_ignore_ascii_case(a)));
+                                                    if on {
+                                                        list.extend(chans.iter().cloned());
+                                                    }
+                                                },
+                                                cx,
+                                            );
+                                        }),
+                                )
+                                .child(div().child(t("ui.dev.auracast_rx_wait"))),
+                        )
+                        .child(
+                            ui::button(
+                                SharedString::from(format!("{id}-connected-{ix}")),
+                                t("ui.dev.auracast_rx_connected"),
+                                ButtonKind::Default,
+                            )
+                            .disabled(!pending)
+                            .tooltip(t("ui.dev.auracast_rx_connected_hint"))
+                            .on_click(move |_, _, cx| {
+                                for c in &confirm_chans {
+                                    let m = Method::AuracastConfirmReceiver { channel: c.clone() };
+                                    app::run(app::request::<bool>(m, cx), cx).detach();
+                                }
+                            }),
+                        )
+                        .into_any_element()
+                });
                 return div()
                     .flex()
                     .items_start()
@@ -452,18 +564,21 @@ impl Render for ReceiverList {
                     .border_color(if member { p.border_strong } else { gpui_kit::transparent_black() })
                     .child(div().flex_none().flex().gap(px(4.)).w(px(w.outputs)).children(outputs))
                     .child(place)
-                    .child(
-                        div()
+                    .child(match wait_controls {
+                        Some(controls) => controls,
+                        None => div()
                             .flex_1()
                             .min_w_0()
                             .flex()
                             .flex_col()
                             .children(volume.map(|v| RxVolumeView { v, percent: w.percent }))
-                            .children(line),
-                    )
+                            .children(line)
+                            .into_any_element(),
+                    })
                     .child(div().flex_none().child(mute))
                     .child(div().flex_none().child(control))
                     .child(div().flex_none().child(again))
+                    .child(div().flex_none().child(repair))
                     .into_any_element();
             }
             let head = heads.then(|| {
@@ -653,11 +768,11 @@ impl gpui_kit::RenderOnce for RxVolumeView {
     }
 }
 
-/// The receiver of `channel` says `text`: spoken by Windows' voice of the
+/// The receiver of `channel` says `text`: spoken by a voice of the
 /// app's language, played once on that output in place of its audio
 fn say(channel: String, text: String, cx: &mut App) {
     let lang = ui_model::i18n::lang().to_string();
-    let spoken = cx.background_spawn(async move { crate::system::speak(&text, &lang) });
+    let spoken = cx.background_spawn(async move { crate::speech::speak(&text, &lang) });
     cx.spawn(async move |cx: &mut AsyncApp| match spoken.await {
         Ok(s) => {
             let bytes: Vec<u8> = s.samples.iter().flat_map(|v| v.to_le_bytes()).collect();
@@ -705,6 +820,7 @@ mod voice_tests {
                     status: None,
                     volume: None,
                     pick: None,
+                    waitable: false,
                 };
                 list.set(vec![row], true, cx);
                 list

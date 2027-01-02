@@ -269,7 +269,7 @@ Put files from linux-firmware, or files the log names, in the firmware folder.
 
 ### Choosing between several adapters {#choosing-between-several-adapters}
 
-KikuLink uses the first adapter with WinUSB it finds. To use another one, press **Use this adapter** on its card on **Adapters**.
+If you chose one of several adapters in the **Setup Wizard**, KikuLink uses that one. Otherwise, KikuLink uses the first adapter with WinUSB it finds. To use another one, press **Use this adapter** on its card on **Adapters**.
 
 ### Broadcom details {#broadcom-details}
 
@@ -287,7 +287,7 @@ KikuLink uses the first adapter with WinUSB it finds. To use another one, press 
 
 ## Linux (Experimental) {#linux}
 
-There is no Linux release yet. You can build `kikulink-core`, KikuLink's command-line program, [from source](building#linux). KikuLink has not been tested with real USB adapters on Linux yet.
+There is no Linux release yet, but you can build KikuLink [from source](building#linux). KikuLink has not been tested with real USB adapters on Linux yet, and its window has not been tested on a real Linux desktop. This guide uses `kikulink-core`, KikuLink's command-line program.
 
 You do not need to install a driver on Linux. KikuLink can use an adapter in two ways and chooses one automatically:
 
@@ -301,12 +301,75 @@ You do not need to install a driver on Linux. KikuLink can use an adapter in two
 Start with the system's driver, which works with the most adapters. If you set up both, KikuLink chooses based on the adapter's chip:
 
 - **The chip needs no firmware:** KikuLink uses the adapter directly.
-- **The chip needs firmware:** KikuLink uses the system's driver, which has already loaded the firmware. To use the headset microphone with such an adapter, add `--adapter-way direct`.
+- **The chip needs firmware:** KikuLink uses the system's driver, which has already loaded the firmware. To use the headset microphone with such an adapter, set **Adapters > Adapter access** to **Direct** or add `--adapter-way direct`.
 
 Neither way has been tested with LE Audio on real adapters yet.
 
 {: .warning }
 While KikuLink is using an adapter, the system's own Bluetooth cannot use that adapter. Keyboards, mice and other devices connected through that adapter are disconnected.
+
+### Installing the Debian packages {#linux-package}
+
+On Debian and Ubuntu, two packages install KikuLink and set up both ways at once, so you can skip the manual steps below.
+
+- **`kikulink`:** KikuLink's window.
+- **`kikulink-core`:** The program that plays the audio, and the adapter setup. The window needs this package.
+
+There are no packages to download yet, but you can build them:
+
+1. Install the [build requirements](building#linux) and cargo-about:
+
+   ```bash
+   cargo install cargo-about --locked
+   ```
+
+2. Build KikuLink, then the packages:
+
+   ```bash
+   cargo build --release --locked -p kikulink-core-exe -p kikulink-hci-open
+   cargo build --release --locked -p kikulink-ui
+   sh packaging/linux/build-deb.sh
+   ```
+
+3. Install the packages:
+
+   ```bash
+   sudo apt install ./target/dist/kikulink_*.deb ./target/dist/kikulink-core_*.deb
+   ```
+
+4. If your adapter was already plugged in, unplug it and plug it back in.
+
+You can now open KikuLink from the app menu. To use the command line, run `kikulink-core` from any folder.
+
+- **Without a desktop:** Install only the `kikulink-core` package. KikuLink then runs in the background or from the command line.
+- **Updates:** Build and install the new packages. You do not need to run any script afterwards.
+- **Uninstalling:** Run `sudo apt remove kikulink kikulink-core`. Your settings and pairings are kept.
+- **Earlier manual setup:** Remove the old files with `sudo rm -rf /usr/local/libexec/kikulink /etc/udev/rules.d/60-kikulink.rules`.
+
+### Starting KikuLink when you sign in {#linux-autostart}
+
+If you installed the packages, KikuLink can run in the background from the moment you sign in. Choose one of these methods:
+
+- **From the KikuLink window:** Turn on **Settings > General > Start at sign-in**. If **Start in the tray** is also on, only the tray icon appears. On a desktop without a system tray, the window opens instead.
+
+- **With systemd:** KikuLink also restarts automatically after a crash.
+
+  ```bash
+  systemctl --user enable --now kikulink.service
+  ```
+
+  To turn this off, run `systemctl --user disable --now kikulink.service`.
+
+- **With your desktop's autostart:** Use this if you did not install the window and your system does not have systemd.
+
+  ```bash
+  mkdir -p ~/.config/autostart
+  cp /usr/share/doc/kikulink-core/examples/KikuLink.desktop ~/.config/autostart/
+  ```
+
+  To turn this off, delete `KikuLink.desktop` from that folder.
+
+While KikuLink runs in the background, other programs can control KikuLink through its [socket](integration#socket). To quit KikuLink, run `kikulink-core --quit`.
 
 ### Using the system's driver {#linux-system-driver}
 
@@ -330,9 +393,12 @@ While KikuLink is using an adapter, the system's own Bluetooth cannot use that a
 
    If you also installed the udev rule and your adapter's chip needs no firmware, add `--adapter-way system`.
 
+   If your headphones are already paired in your system's Bluetooth settings, you can leave out `-d`: KikuLink connects to the first paired audio device. `target/release/kikulink-core -l` lists the paired devices with their addresses. You still need to pair your headphones with KikuLink, so put them in pairing mode the first time.
+
 - **Permission:** The helper opens the adapter for KikuLink, so you can run KikuLink without `sudo`. Every user of this computer can use the helper.
 - **Updates:** Run the install script again after you update KikuLink.
 - **Adapter in use:** If KikuLink reports that the adapter is in use, turn off Bluetooth in your system settings and try again.
+- **Bluetooth turned off:** If KikuLink reports that Bluetooth is turned off, turn off airplane mode or turn on Bluetooth in your system settings, then try again.
 - **Returning the adapter to the system:** Quit KikuLink. If Bluetooth stays off, turn on Bluetooth in your system settings.
 
 ### Using the adapter directly {#linux-direct}
@@ -347,12 +413,12 @@ While KikuLink is using an adapter, the system's own Bluetooth cannot use that a
 2. Unplug the adapter and plug it back in.
 
 - **Returning the adapter to the system:** Quit KikuLink. If the system's Bluetooth still cannot use the adapter, unplug the adapter and plug it back in.
-- **Firmware:** KikuLink looks in its own firmware folder first, then in `/lib/firmware`. KikuLink cannot read compressed files (`.zst`, `.xz`). Decompress these files into KikuLink's firmware folder.
+- **Firmware:** KikuLink looks in its own firmware folder first, then in `/lib/firmware`. Compressed files (`.zst`, `.xz`) in `/lib/firmware` also work.
 - **Realtek adapters:** The firmware loader for adapters such as the TP-Link UB500 is new and not yet tested on real hardware. See [Realtek chips on Linux](chip-support#realtek-chips-on-linux).
 
 ### Choosing the adapter {#linux-choose-adapter}
 
-If your computer has several adapters, choose one with `-u`. To choose how KikuLink uses the adapter, add `--adapter-way`. Both options work with `--cli` and when KikuLink [runs in the background](integration#socket).
+If your computer has several adapters, choose one with `-u`. To choose how KikuLink uses the adapter, add `--adapter-way` or, in the window, change **Adapters > Adapter access**. Both command-line options work with `--cli` and when KikuLink [runs in the background](integration#socket).
 
 | Option | Effect |
 |:-------|:-------|
@@ -373,12 +439,54 @@ KikuLink needs [PipeWire](https://pipewire.org) with the WirePlumber session man
 | None | The sound of the default output device | Keep playing |
 | `-m virtual` | Everything apps play to the **KikuLink** output device | Silent |
 | `-m virtual --audio-device <name>` | The sound of the output device with that PipeWire node name | Silent, unless you choose the speakers' own device |
+| `-m app --app <name>` | The sound of one app, such as `firefox` | Keep playing |
 
 - **To hear the sound only in your headphones**, use `-m virtual`. KikuLink adds an output device named **KikuLink** and makes it the default while streaming. When streaming ends, KikuLink restores your previous default output device.
 - **Without an option**, your speakers keep playing too. If you mute the speakers, the headphones keep playing.
 - If you change the default output device while streaming, KikuLink switches to the new device.
-- KikuLink cannot capture a single app on Linux yet.
+- **Volume:** When KikuLink [runs in the background](integration#socket), your speakers' volume slider also controls the headphones' volume, and the volume buttons on the headphones move the slider. When streaming ends, your speakers return to their previous volume. With `--cli`, the two volumes are separate.
+- **Volume with `-m virtual`:** The volume slider of the **KikuLink** output device changes the level of the audio sent to the headphones. The headphones' own volume stays the same.
+- **One app:** `<name>` is the name of the app's program file, such as `firefox`. If the app is not running yet, KikuLink waits until it starts.
 - **If the sound cuts out while your computer is busy**, look for `normal priority` in KikuLink's log. If you find this text, install the `rtkit` package and restart KikuLink.
+
+### Using the headphones' microphone {#linux-microphone}
+
+To use the headphones' microphone, KikuLink needs [direct access to the adapter](#linux-direct).
+
+While your headphones are connected, your system has an input device named **KikuLink Microphone**. Choose this device as the microphone in your app or in your system's sound settings. The headphones' microphone turns on when an app starts recording and turns off afterwards. You do not need a virtual cable.
+
+In the KikuLink window, this is already the default for new headphones. On the command line, add `--headset-mic auto`:
+
+```bash
+target/release/kikulink-core --cli -d XX:XX:XX:XX:XX:XX --headset-mic auto
+```
+
+| Option | Where the microphone's sound goes |
+|:-------|:------|
+| None | The **KikuLink Microphone** input device |
+| `--mic-output <name>` | The output device with this name |
+| `--mic-output <file>.wav` | A WAV file |
+
+- To keep the microphone on for as long as the headphones are connected, use `--headset-mic` without `auto`.
+- KikuLink's microphone support on Linux has not been tested with real headphones yet.
+
+### Unlocking the keyring {#linux-keyring}
+
+KikuLink encrypts your saved pairings with a key. Your desktop's keyring, such as GNOME Keyring or KWallet, stores this key.
+
+- **If your desktop asks you to unlock the keyring**, enter the keyring's password. This is often the password you sign in with.
+- **If you do not unlock the keyring within a minute**, KikuLink cannot read your saved pairings or save new ones. To be asked again, restart KikuLink.
+- **If your system has no keyring**, KikuLink saves the pairings without encryption in `~/.config/kikulink/pairing`. Only your user account can read these files.
+
+### Media buttons, notifications and sleep {#linux-desktop}
+
+- **Media buttons:** The play, pause, stop and track buttons on your headphones control the media player that is playing, or the one you used last. The player must support your desktop's media controls.
+- **Track info:** LE Audio headphones can also read the title, length and position of the current track.
+- **Notifications:** While KikuLink [runs in the background](integration#socket), your desktop shows a notification when your headphones connect or their battery is low.
+- **Sleep:** KikuLink reconnects to your headphones after your computer wakes from sleep. This feature requires systemd or elogind.
+- **System tray:** If your desktop has a system tray, KikuLink shows an icon there. From the icon's menu, you can connect or disconnect a device and quit KikuLink. On GNOME, tray icons need an extension.
+
+These features have not been tested with real headphones or on a real desktop yet.
 
 ## macOS (Experimental) {#macos}
 
@@ -411,9 +519,25 @@ macOS may ask you to allow the following:
 | Microphone | Sending sound from a microphone or another audio input |
 | Local network | Sharing sound with other computers on your network |
 | Keychain | Protecting your saved pairings |
+| Notifications | Telling you when a device connects or its battery is low |
 
 - **If you hear nothing in the headphones**, check in **System Settings > Privacy & Security** that KikuLink is allowed to record system audio.
 - **After an update**, macOS asks for access to the Keychain again. Click **Always Allow**. macOS may also ask again about system audio and the microphone.
+
+### Using the headphones' microphone {#macos-microphone}
+
+KikuLink cannot add its own microphone to macOS. To use the headphones' microphone in your apps, you need a virtual audio device that has both an output and an input, such as VB-CABLE.
+
+1. Install the virtual audio device.
+2. In KikuLink, open **Audio Devices** and select your headphones.
+3. Under **Input Source**, choose **Auto**, then choose the virtual audio device from the list.
+4. In your app, choose the same virtual audio device as the microphone.
+
+- The headphones' microphone turns on when an app starts recording and turns off afterwards.
+- While your headphones are connected, the virtual audio device is your Mac's default input. When they disconnect, KikuLink restores the previous default input.
+- Do not choose the same virtual audio device as your Mac's sound output or as the **Output Source** in KikuLink. Otherwise, apps may record the sound you are playing.
+- You do not need a virtual audio device just to listen to your Mac's sound on the headphones.
+- Using the headphones' microphone has not been tested on a Mac yet.
 
 ### If the adapter is in use {#macos-adapter}
 
@@ -424,7 +548,7 @@ Turning off Bluetooth disconnects all Bluetooth devices from your Mac, including
 
 ### Differences from Windows {#macos-differences}
 
-- **Menu bar:** KikuLink has a menu bar item instead of a tray icon. The menu shows the connection status, **Open KikuLink** and **Quit KikuLink**.
+- **Menu bar:** KikuLink has a menu bar item instead of a tray icon. The menu shows the connection status and the battery level. From the menu you can also connect or disconnect a device, change noise control, open KikuLink and quit.
 - **Closing the window:** The audio continues and KikuLink stays in the Dock. To stop KikuLink, choose **Quit KikuLink** or press Cmd+Q.
-- **Updates:** KikuLink cannot update itself on macOS. Replace the app with the new version.
-- **Not available yet:** Sending the sound of a single app, starting automatically when you sign in, shortcut keys, and the headphones' play/pause and track buttons.
+- **Updates:** KikuLink tells you about new versions but cannot install them. Download the new version from the release page, or [build it](building#macos) if there is none for macOS. Then replace the app.
+- **Headphone buttons:** To control playback with the headphones' play/pause and track buttons, turn on **Developer > Features > Control playback with the audio device's buttons** in developer mode. This has not been tested on a Mac yet.

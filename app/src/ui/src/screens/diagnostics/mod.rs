@@ -120,6 +120,7 @@ impl Diagnostics {
                 ui_model::format::know_adapters(s.adapter.adapters.iter().map(|a| a.address.as_deref()));
             }
             let connected = c.connected();
+            let known = c.snap().is_some();
             let receiving = c.snap().is_some_and(receiving_shown);
             let (sharing, status) = c
                 .snap()
@@ -134,7 +135,8 @@ impl Diagnostics {
             // The shared radio's report (once a second): the Sharing tab's
             // history, kept while the tab is not shown; the tab goes with sharing
             record_sharing(status.as_ref(), cx);
-            if (this.tab == Tab::Sharing && !sharing) || (this.tab == Tab::Receiving && !receiving) {
+            // Without a state (a new connection) nobody knows: the tab stays
+            if known && ((this.tab == Tab::Sharing && !sharing) || (this.tab == Tab::Receiving && !receiving)) {
                 this.select(Tab::Stream, window, cx);
             }
             cx.notify();
@@ -432,7 +434,7 @@ impl Diagnostics {
                     .flex()
                     .flex_col()
                     .gap(theme::S3)
-                    .child(div().child(t("ui.diag.bundle_dialog_text")))
+                    .child(div().min_w_0().child(t("ui.diag.bundle_dialog_text")))
                     .child(
                         div()
                             .flex()
@@ -1067,5 +1069,21 @@ mod tests {
                 h.on(cx, w, |_, _| ());
             }
         }
+    }
+
+    /// A tab that comes and goes with a tool stays over a new connection,
+    /// which has no state at first
+    #[gpui_kit::test]
+    fn a_tools_tab_stays_over_a_new_connection(cx: &mut TestAppContext) {
+        let mut snap = snapshot();
+        snap["settings"]["developer_mode"] = json!(true);
+        snap["sink"] = json!({"visible": true, "connected": false, "codec": "", "streaming": false,
+            "packets": 0, "lost": 0, "errors": 0, "late": 0, "output": ""});
+        let mut h = Harness::start(cx, snap.clone());
+        let (w, d) = h.open_sized(cx, (1000., 1200.), |window, cx| cx.new(|cx| Diagnostics::new(window, cx)));
+        h.on(cx, w, |window, cx| d.update(cx, |d, cx| d.select(Tab::Receiving, window, cx)));
+        h.reconnect(cx);
+        h.push(cx, snap);
+        assert_eq!(cx.read(|cx| d.read(cx).tab), Tab::Receiving);
     }
 }

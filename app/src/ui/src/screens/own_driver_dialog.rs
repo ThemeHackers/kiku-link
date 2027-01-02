@@ -59,7 +59,7 @@ pub fn open_own_driver_dialog(window: &mut Window, cx: &mut App) {
                 .flex()
                 .flex_col()
                 .gap(theme::S3)
-                .child(div().child(t("ui.dev.own_driver_lead")))
+                .child(div().min_w_0().child(t("ui.dev.own_driver_lead")))
                 .child(div().flex().flex_col().gap(theme::S1).pl(theme::S2).children(risks))
                 .child(
                     Checkbox::new("own-driver-understood")

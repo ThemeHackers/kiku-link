@@ -1,0 +1,10 @@
+# Starts KikuLink's core when the user signs in to the desktop, for who has
+# the package kikulink-core only. Copy it to ~/.config/autostart, under the
+# name KikuLink.desktop, which KikuLink's own setting uses too.
+[Desktop Entry]
+Type=Application
+Name=KikuLink
+Comment=Hi-Fi Bluetooth audio
+TryExec=kikulink-core
+Exec=kikulink-core --background
+Terminal=false

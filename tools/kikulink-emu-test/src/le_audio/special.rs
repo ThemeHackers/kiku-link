@@ -1,20 +1,36 @@
 //! What only some LE Audio cases look at.
 
-use super::Left;
 use super::judge::{Decoded, sent_by_stream};
+use super::{Left, cache, services, set, volume};
 use crate::stage::Outcome;
 use crate::wav::{self, Sound};
 use crate::{regex, tone};
 
 /// The address the device keeps while it advertises with private ones
 const IDENTITY: &str = "00:A2:D0:00:00:12";
+/// The SDU interval of frames of 7.5 ms
+const SHORT_US: u32 = 7500;
 /// How far the noise of Game Mode's codec is below the tone, at least
 const LEAST_SNR_DB: f64 = 25.0;
+
+/// How a stream is to be paced (Config QoS in the decoder's reports)
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Pace {
+    /// GMAP's setting for a game terminal (GMAP 1.0, table 3.16)
+    Game,
+    /// One of BAP's low latency, with SDUs of this many microseconds
+    LowLatency(u32),
+    /// Neither: one that repeats what was lost
+    Reliable,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Special {
     /// KikuLink's log has a line of this pattern
     Says(&'static str),
+    /// ... or that of a device
+    DeviceSays(&'static str),
+    Paced(Pace),
     /// The adapter never frees the buffers of the second stream
     Stalled,
     /// The headphones come back with a new private address
@@ -31,15 +47,33 @@ pub enum Special {
     AskedToConnect,
     /// The sound of Game Mode's codec
     GameCodec,
+    Set(set::Set),
+    Volume(volume::Volume),
+    /// The headphones used KikuLink's service for media players
+    Media(&'static [services::Media]),
+    /// ... for calls
+    Calls(services::Calls),
+    Cache(cache::Cache),
 }
 
 impl Special {
-    pub(super) fn check(self, left: &Left, received: Option<&Decoded>, outcome: &mut Outcome) {
+    pub(super) fn check(self, left: &Left, sides: [Option<&Decoded>; 2], outcome: &mut Outcome) {
         let log = &left.kikulink;
         let failures = &mut outcome.failures;
         match self {
             Special::Says(line) if regex(line).is_match(log) => {}
             Special::Says(line) => failures.push(format!("kikulink.log: no \"{line}\"")),
+            Special::DeviceSays(line) => {
+                if !left.sinks.iter().any(|log| regex(line).is_match(log)) {
+                    failures.push(format!("sink.log: no \"{line}\""));
+                }
+            }
+            Special::Paced(pace) => {
+                for (side, report) in ["sent", "received"].iter().zip(sides) {
+                    let wrong = paced(pace, report.map_or("", |r| &r.text));
+                    failures.extend(wrong.map(|wrong| format!("{side}: {wrong}")));
+                }
+            }
             Special::Stalled => failures.extend(stalled(log)),
             Special::Private => failures.extend(private(left, 1, 1)),
             Special::PrivateAndDropped => {
@@ -74,8 +108,13 @@ impl Special {
                     failures.push("KikuLink did not see the device ask to connect before connecting".into());
                 }
             }
+            Special::Set(set) => failures.extend(set::check(set, left)),
+            Special::Volume(volume) => failures.extend(volume::check(volume, left)),
+            Special::Media(did) => failures.extend(services::check_media(did, left)),
+            Special::Calls(did) => failures.extend(services::check_calls(did, left)),
+            Special::Cache(cache) => failures.extend(cache::check(cache, left)),
             Special::GameCodec => {
-                for path in received.iter().flat_map(|r| &r.wavs) {
+                for path in sides[1].iter().flat_map(|r| &r.wavs) {
                     let noise = wav::read(path).map(|sound| noise(&sound));
                     match noise {
                         Err(e) => failures.push(e),
@@ -90,6 +129,33 @@ impl Special {
                 }
             }
         }
+    }
+}
+
+/// What is wrong with the pace of the streams in a report
+fn paced(pace: Pace, report: &str) -> Option<String> {
+    let line = regex(
+        r"Config QoS: CIG \d+ CIS \d+, SDU interval (\d+) us, max SDU \d+, RTN (\d+), latency (\d+) ms, presentation delay (\d+) us",
+    );
+    let found = line.captures_iter(report).map(|c| c.extract::<4>().1.map(|n| n.parse::<u32>().unwrap_or(u32::MAX)));
+    let mut settings = found.collect::<Vec<_>>();
+    if let Pace::LowLatency(interval) = pace
+        && interval > SHORT_US
+    {
+        // Those that were tried first
+        settings.retain(|[interval, ..]| *interval != SHORT_US);
+    }
+    let fits = |&[interval, retries, latency, delay]: &[u32; 4]| match pace {
+        Pace::Game => [interval, retries, latency, delay] == [SHORT_US, 1, 15, 10_000],
+        // At most 20 ms; the device may want less
+        Pace::LowLatency(wanted) => interval == wanted && retries != 1 && latency <= 20,
+        Pace::Reliable => interval != SHORT_US && retries != 1,
+    };
+    match settings.iter().find(|s| !fits(s)) {
+        Some([interval, retries, latency, delay]) => Some(format!(
+            "not {pace:?}: an SDU every {interval} us, RTN {retries}, latency {latency} ms, presentation delay {delay} us"
+        )),
+        None => settings.is_empty().then(|| "no Config QoS in the report".into()),
     }
 }
 
@@ -182,8 +248,8 @@ fn noise(sound: &Sound) -> Vec<f64> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::Late;
     use super::*;
+    use crate::watch::Late;
 
     const NEW: &str = "4A:00:00:00:00:01";
 
@@ -197,9 +263,10 @@ mod tests {
 
     fn failures(special: Special, log: &str) -> Vec<String> {
         let sinks = vec![format!("KikuLink LE: new address {NEW}\n")];
-        let left = Left { kikulink: log.into(), sinks, addresses: vec!["40:00:00:00:00:01".into()], late: Late::new() };
+        let left =
+            Left { kikulink: log.into(), sinks, addresses: vec!["40:00:00:00:00:01".into()], late: Late::default() };
         let mut outcome = Outcome::default();
-        special.check(&left, None, &mut outcome);
+        special.check(&left, [None; 2], &mut outcome);
         outcome.failures
     }
 
@@ -237,6 +304,31 @@ mod tests {
         assert_eq!(failures(Special::Stalled, stalled), Vec::<String>::new());
         assert_eq!(failures(Special::Stalled, &stalled.replace("6 SDUs", "60 SDUs")).len(), 1);
         assert_eq!(failures(Special::Stalled, &format!("{stalled}stream lost")).len(), 1);
+    }
+
+    #[test]
+    fn a_stream_with_another_pace_is_found() {
+        let line = |[interval, retries, latency]: [u32; 3]| {
+            format!(
+                "    Config QoS: CIG 1 CIS 0, SDU interval {interval} us, max SDU 180, RTN {retries}, latency {latency} ms, presentation delay 10000 us\n"
+            )
+        };
+        let (game, short, long, media) =
+            (line([7500, 1, 15]), line([7500, 5, 15]), line([10000, 5, 20]), line([10000, 13, 100]));
+        for (pace, report, good) in [
+            (Pace::Game, game.clone(), true),
+            (Pace::Game, format!("{game}{short}"), false),
+            (Pace::Game, String::new(), false),
+            (Pace::LowLatency(7500), short.clone(), true),
+            (Pace::LowLatency(7500), game.clone(), false),
+            (Pace::LowLatency(10000), format!("{short}{long}"), true),
+            (Pace::LowLatency(10000), short.clone(), false),
+            (Pace::LowLatency(10000), media.clone(), false),
+            (Pace::Reliable, media, true),
+            (Pace::Reliable, short, false),
+        ] {
+            assert_eq!(paced(pace, &report).is_none(), good, "{pace:?}: {report}");
+        }
     }
 
     #[test]

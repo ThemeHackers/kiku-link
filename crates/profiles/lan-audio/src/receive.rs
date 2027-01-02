@@ -1752,4 +1752,162 @@ mod tests {
         // A probe one byte short: no answer
         assert!(f.send(&probe[..PROBE_LEN - 1], addr(1)).is_empty());
     }
+
+    mod fuzz {
+        use proptest::collection::vec;
+        use proptest::prelude::*;
+        use proptest::sample::Index;
+
+        use super::*;
+        use crate::wire::HELLO_PLAIN;
+
+        #[derive(Debug, Clone)]
+        enum Step {
+            /// Sealed with the session's keys: its contents may still be
+            /// anything
+            Audio(u32, u32, Vec<u8>),
+            Hello(Vec<u8>),
+            Bye,
+            /// A pairing start with any name and SPAKE2 message
+            PairStart(Vec<u8>),
+            /// The last datagram again, changed
+            Damaged(Vec<(Index, u8)>, Option<Index>),
+            Bytes(u8, Vec<u8>),
+            Connect,
+            Wait(u64),
+        }
+
+        /// A name field: a name, or anything
+        fn name() -> impl Strategy<Value = Vec<u8>> {
+            let good = "[a-zé]{0,40}".prop_map(|n| {
+                let mut b = vec![0; 1 + MAX_NAME];
+                wire::write_name(&mut b, &n);
+                b
+            });
+            prop_oneof![3 => good, 1 => vec(any::<u8>(), 1 + MAX_NAME)]
+        }
+
+        fn step() -> impl Strategy<Value = Step> {
+            let rate = prop_oneof![4 => Just(48_000u32), 2 => Just(44_100), 1 => any::<u32>()];
+            let seq = prop_oneof![3 => 0u32..20, 1 => any::<u32>()];
+            let pcm = (1..=MAX_FRAMES).prop_flat_map(|n| vec(any::<u8>(), n * FRAME_BYTES));
+            let hello = (vec(any::<u8>(), HELLO_PLAIN), name()).prop_map(|(mut b, n)| {
+                b[5..].copy_from_slice(&n);
+                b
+            });
+            let start = (vec(any::<u8>(), PAIR_START_LEN), name()).prop_map(|(mut b, n)| {
+                wire::write_header(&mut b, kind::PAIR_START, 0, 0, 0);
+                b[HEADER + ID_LEN..HEADER + 2 * ID_LEN].copy_from_slice(&RECEIVER);
+                b[HEADER + 2 * ID_LEN..][..n.len()].copy_from_slice(&n);
+                b
+            });
+            prop_oneof![
+                4 => (seq, rate, pcm).prop_map(|(s, r, p)| Step::Audio(s, r, p)),
+                3 => hello.prop_map(Step::Hello),
+                1 => Just(Step::Bye),
+                1 => start.prop_map(Step::PairStart),
+                3 => (vec(any::<(Index, u8)>(), 0..4), prop::option::of(any::<Index>()))
+                    .prop_map(|(changes, cut)| Step::Damaged(changes, cut)),
+                2 => (any::<u8>(), vec(any::<u8>(), 0..300)).prop_map(|(k, b)| Step::Bytes(k, b)),
+                2 => Just(Step::Connect),
+                2 => (0u64..3000).prop_map(Step::Wait),
+            ]
+        }
+
+        fn with_start(mut b: Vec<u8>, kind: u8) -> Vec<u8> {
+            if b.len() >= HEADER {
+                b[..4].copy_from_slice(&wire::MAGIC);
+                b[4..6].copy_from_slice(&[wire::VERSION, kind]);
+            }
+            b
+        }
+
+        proptest! {
+            #![proptest_config(ProptestConfig { failure_persistence: None, ..ProptestConfig::default() })]
+
+            /// A paired sender, or anyone near it, may send anything: no
+            /// panic, no answer longer than its question, one place
+            #[test]
+            fn a_sender_that_sends_anything(steps in vec(step(), 1..40)) {
+                let p = pairing(1);
+                let mut f = Fixture::new(std::slice::from_ref(&p));
+                f.engine.desk.open("123456", f.t0 + PAIRING_OPEN_FOR);
+                let mut c = Client::new(&p);
+                f.connect(&mut c, addr(1));
+                let mut last = c.hello(true);
+                let mut status = Default::default();
+                for step in steps {
+                    match step {
+                        Step::Audio(seq, rate, pcm) => {
+                            let plain = [&seq.to_le_bytes()[..], &rate.to_le_bytes(), &pcm].concat();
+                            last = c.seal(kind::AUDIO, &plain);
+                        }
+                        Step::Hello(plain) => last = c.seal(kind::HELLO, &plain),
+                        Step::Bye => last = c.seal(kind::BYE, &[]),
+                        Step::PairStart(b) => last = b,
+                        Step::Damaged(changes, cut) => {
+                            for (at, b) in changes {
+                                if !last.is_empty() {
+                                    let i = at.index(last.len());
+                                    last[i] = b;
+                                }
+                            }
+                            if let Some(cut) = cut {
+                                last.truncate(cut.index(last.len() + 1));
+                            }
+                        }
+                        Step::Bytes(kind, b) => last = with_start(b, kind),
+                        Step::Connect => {
+                            // The accepts are limited to a few a second
+                            f.ms += 1000;
+                            f.connect(&mut c, addr(1));
+                            continue;
+                        }
+                        Step::Wait(ms) => {
+                            f.ms += ms;
+                            let now = f.now();
+                            f.engine.expire(now, &mut f.log);
+                            f.engine.desk.tick(now, &mut |_| {});
+                            f.engine.reports(now, &mut |_, _| {});
+                            continue;
+                        }
+                    }
+                    for answer in f.send(&last, addr(1)) {
+                        prop_assert!(answer.len() <= last.len());
+                        prop_assert!(wire::parse_header(&answer).is_ok());
+                    }
+                    f.engine.publish(&mut status);
+                    prop_assert!(f.active() <= 1 && f.engine.pending_count() <= 1);
+                    prop_assert!(f.engine.slots.iter().all(|s| s.name.capacity() == MAX_NAME));
+                }
+            }
+
+            #[test]
+            fn names_and_back(name in ".{0,100}", id in any::<[u8; ID_LEN]>(), open in any::<bool>()) {
+                let mut buf = [0u8; wire::ANNOUNCE_LEN];
+                wire::encode_announce(&mut buf, &id, &name, open);
+                prop_assert!(name.starts_with(wire::truncate_name(&name)));
+                prop_assert_eq!(wire::parse_announce(&buf), Some((id, wire::truncate_name(&name), open)));
+            }
+
+            #[test]
+            fn any_datagram(kind in any::<u8>(), mut b in vec(any::<u8>(), 0..300), announce in any::<bool>()) {
+                if announce {
+                    b.resize(wire::ANNOUNCE_LEN, 0);
+                }
+                let b = with_start(b, if announce { kind::ANNOUNCE } else { kind });
+                let _ = wire::parse_header(&b);
+                wire::parse_announce(&b);
+            }
+
+            /// Only a gap within the limit counts as lost packets
+            #[test]
+            fn any_sequence(seqs in vec(prop_oneof![0u32..2000, any::<u32>()], 0..50)) {
+                let mut track = SeqTrack::default();
+                for seq in seqs {
+                    prop_assert!(track.take(seq).is_none_or(|lost| lost <= 1000));
+                }
+            }
+        }
+    }
 }

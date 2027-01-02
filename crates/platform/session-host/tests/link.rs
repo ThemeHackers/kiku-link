@@ -295,12 +295,19 @@ fn two_captures_run_at_once_and_end_with_their_agent() {
     let (m, v) = (Arc::new(Mutex::new(Counted::default())), Arc::new(Mutex::new(Counted::default())));
     let music = music.start(Box::new(CountSink(m.clone()))).unwrap();
     let voice = voice.start(Box::new(CountSink(v.clone()))).unwrap();
-    std::thread::sleep(Duration::from_millis(600));
-    assert!(!music.ended() && !voice.ended());
-    let (mf, vf) = (m.lock().unwrap().frames, v.lock().unwrap().frames);
-    // About 0.6 s of each, in 10 ms blocks of its own rate
-    assert!(mf >= 480 * 40 && mf.is_multiple_of(480), "{mf}");
-    assert!(vf >= 160 * 40 && vf.is_multiple_of(160), "{vf}");
+    // 0.4 s of each, in 10 ms blocks of its own rate
+    let deadline = Instant::now() + WAIT;
+    let (mf, vf) = loop {
+        assert!(!music.ended() && !voice.ended());
+        let (mf, vf) = (m.lock().unwrap().frames, v.lock().unwrap().frames);
+        if mf >= 480 * 40 && vf >= 160 * 40 {
+            break (mf, vf);
+        }
+        assert!(Instant::now() < deadline, "{mf} {vf}");
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    assert!(mf.is_multiple_of(480), "{mf}");
+    assert!(vf.is_multiple_of(160), "{vf}");
     // The agent goes: both end as lost, and a new capture needs a new agent
     hub.tell_agent_to_exit();
     assert_eq!(a.join().unwrap(), 0);
@@ -315,8 +322,12 @@ fn two_captures_run_at_once_and_end_with_their_agent() {
     let b = agent(&name, false);
     let again = host.open_capture(&Source::TestTone, &options(48_000)).unwrap();
     let again = again.start(Box::new(CountSink(Arc::new(Mutex::new(Counted::default()))))).unwrap();
-    std::thread::sleep(Duration::from_millis(200));
-    assert!(again.frames() > 0 && !again.ended());
+    let deadline = Instant::now() + WAIT;
+    while again.frames() == 0 {
+        assert!(!again.ended() && Instant::now() < deadline, "no audio from the new agent");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(!again.ended());
     drop(again);
     hub.tell_agent_to_exit();
     assert_eq!(b.join().unwrap(), 0);
@@ -367,5 +378,58 @@ fn pcm_rendered_through_the_agent_arrives_intact() {
     }
     assert!(!ch.push(&[0; 320]));
     assert_eq!(ch.stats().unwrap_err(), HostError::AgentLost);
+    hub.shutdown();
+}
+
+/// The microphone's samples go on to the agent while it owes the counters:
+/// it may be busy with another output for longer than the core's queue lasts
+#[test]
+fn the_microphone_does_not_wait_for_the_agents_counters() {
+    use session_host::render::Request;
+    use session_host::wire::Frame;
+    let name = pipe();
+    let hub = hub(&name);
+    let host = RemoteHost::new(hub.clone());
+    let opened = std::thread::spawn(move || host.open_voice(&RenderTarget::Wav { path: "unused.wav".into() }, 16_000));
+    let mut waits = Vec::new();
+    let mut voice = None;
+    rt().block_on(async {
+        let (_, mut c) = raw_agent(&name, my_hello()).await;
+        let mut opened = Some(opened);
+        let mut channel = None;
+        while waits.len() < 3 {
+            let Some(Frame::Request { id, body, .. }) = ipc::read_frame(&mut c).await.unwrap() else {
+                panic!("a request")
+            };
+            let request: Request = serde_json::from_value(body).unwrap();
+            if matches!(request, Request::Stats { .. }) {
+                // One sample, and how long it takes to come through
+                let (_, producer) = voice.as_mut().unwrap();
+                let asked = Instant::now();
+                assert_eq!(audio_render::PcmProducer::push(producer, &[1]), 1);
+                let reader: &mut pcm_link::Reader = channel.as_mut().unwrap();
+                while reader.pop().unwrap().is_none() {
+                    assert!(asked.elapsed() < WAIT, "the sample never came");
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+                waits.push(asked.elapsed());
+            }
+            let result = match &request {
+                Request::Stats { .. } => serde_json::to_value(session_host::render::RenderStats::default()).unwrap(),
+                _ => serde_json::Value::Null,
+            };
+            if let Request::Open { name, .. } = &request {
+                channel = Some(pcm_link::Reader::new(pcm_link::Link::open(name).unwrap()));
+            }
+            ipc::write_frame(&mut c, &Frame::Reply { id, result: Ok(result) }).await.unwrap();
+            if let Some(opened) = opened.take() {
+                let mut out = opened.join().unwrap().unwrap();
+                let producer = out.producer().unwrap();
+                voice = Some((out, producer));
+            }
+        }
+    });
+    // The best of three: the machine may hold up one. The queue lasts 200 ms.
+    assert!(waits.iter().min().unwrap() < &Duration::from_millis(150), "{waits:?}");
     hub.shutdown();
 }

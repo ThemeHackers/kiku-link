@@ -30,7 +30,7 @@ ipc.workspace = true
 linux-sys.workspace = true
 # linux_keystore.rs: the Secret Service over D-Bus, with the features the
 # window's toolkit uses it with
-oo7 = { version = "0.6", default-features = false, features = ["async-std", "native_crypto"] }
+oo7 = { version = "0.7", default-features = false, features = ["async-std", "native_crypto"] }
 async-io = "2"
 futures-lite = "2"
 # linux_usb.rs: whether the user may open a device; linux_usb_events.rs: the
@@ -42,6 +42,8 @@ mac-sys.workspace = true
 # macos_usb.rs: the list of USB devices (the vendored copy, root Cargo.toml
 # [patch])
 nusb = "0.2.8"
+# macos_usb_events.rs: the trait nusb's events are read through
+futures-core = { version = "0.3", default-features = false }
 # macos_keystore.rs: the Keychain, in safe calls
 security-framework = { version = "3.7", default-features = false }
 # The type it takes an item's data in

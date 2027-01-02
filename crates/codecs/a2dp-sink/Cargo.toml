@@ -1,6 +1,6 @@
 [package]
 name = "a2dp-sink"
-description = "The A2DP sink tool's receive side: depacketizing and decoding what a source sends (SBC, SBC XQ, AAC, aptX, aptX HD, aptX LL, FastStream, Opus, Opus 05, SSC) into stereo PCM"
+description = "The A2DP sink tool's receive side: depacketizing and decoding what a source sends (SBC, SBC XQ, AAC, aptX, aptX HD, aptX LL, FastStream, Opus, Opus 05, SSC, LDAC, LHDC V5) into stereo PCM"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -14,7 +14,15 @@ fdkaac-sys = { path = "../fdkaac-sys", features = ["decoder"] }
 openaptx-sys = { path = "../openaptx-sys" }
 opus-sys = { path = "../opus-sys" }
 ssc-sys = { path = "../ssc-sys", features = ["decoder"] }
+ldacdec-sys.workspace = true
+lhdcv5-dec-sys.workspace = true
 tracing.workspace = true
+
+[dev-dependencies]
+# Round-trip test: libldac (the AOSP encoder) makes the frames libldacdec decodes
+ldac-sys = { path = "../ldac-sys" }
+# Round-trip test: the LHDC V5 encoder makes the frames lhdcv5-dec-sys decodes
+lhdcv5-sys = { path = "../lhdcv5-sys" }
 
 [lints]
 workspace = true

@@ -1,9 +1,10 @@
-//! Finding and opening a cable's private device (audio-driver-proto has the
-//! contract). Only elevated programs can open one.
+//! Finding a cable's private devices (audio-driver-proto has the contract):
+//! the one that hands out the audio, which only elevated programs can open,
+//! and the one that tells the status, which is open to every signed-in user.
 
 use std::ffi::c_void;
 
-use audio_driver_proto::{INTERFACE_GUID, Status, VersionInfo, cable, ioctl};
+use audio_driver_proto::{INTERFACE_GUID, STATUS_INTERFACE_GUID, Status, VersionInfo, cable, ioctl};
 use windows::Win32::Devices::DeviceAndDriverInstallation::{
     CM_GET_DEVICE_INTERFACE_LIST_PRESENT, CM_Get_Device_IDW, CM_Get_Device_Interface_List_SizeW,
     CM_Get_Device_Interface_ListW, CM_Get_Device_Interface_PropertyW, CM_Get_Parent, CM_LOCATE_DEVNODE_NORMAL,
@@ -20,7 +21,7 @@ use windows::core::{GUID, PCWSTR};
 use crate::Error;
 use crate::windows_devices::{failed, text};
 
-/// Where a cable's private device is
+/// Where a private device is
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Path {
     /// None for a device no cable tool created
@@ -29,9 +30,8 @@ pub struct Path {
     pub path: Vec<u16>,
 }
 
-/// The private devices of all cables that run
-pub fn paths() -> Result<Vec<Path>, Error> {
-    let (a, b, c, d) = INTERFACE_GUID;
+/// The devices with an interface, of all cables that run
+fn interfaces((a, b, c, d): (u32, u16, u16, [u8; 8])) -> Result<Vec<Path>, Error> {
     let guid = GUID::from_values(a, b, c, d);
     let mut length = 0;
     // SAFETY: the GUID and the length are valid for the call.
@@ -91,10 +91,24 @@ fn cable_of(path: &[u16]) -> Option<u32> {
     cable::number(&text(&id))
 }
 
-/// The private device of cable `number`; without a number, that of the only
-/// cable or of the one with the lowest number
+/// The devices that hand out the audio, of all cables that run
+pub fn paths() -> Result<Vec<Path>, Error> {
+    interfaces(INTERFACE_GUID)
+}
+
+/// The devices that tell the status, of all cables that run
+pub fn status_paths() -> Result<Vec<Path>, Error> {
+    interfaces(STATUS_INTERFACE_GUID)
+}
+
+/// The device that hands out the audio of cable `number`; without a number,
+/// that of the only cable or of the one with the lowest number
 pub fn path(number: Option<u32>) -> Result<Vec<u16>, Error> {
-    choose(paths()?, number).ok_or_else(|| match number {
+    find(paths()?, number)
+}
+
+fn find(paths: Vec<Path>, number: Option<u32>) -> Result<Vec<u16>, Error> {
+    choose(paths, number).ok_or_else(|| match number {
         Some(n) => Error::Driver(format!("cable {n} is not running")),
         None => Error::Driver("no cable is running".into()),
     })
@@ -106,20 +120,20 @@ fn choose(mut paths: Vec<Path>, number: Option<u32>) -> Option<Vec<u16>> {
     paths.into_iter().find(|p| number.is_none() || p.number == number).map(|p| p.path)
 }
 
-/// A handle that asks and does not read audio, so it disturbs no reader
-pub struct PrivateDevice(HANDLE);
+/// The device that tells a cable's status. It needs no administrator rights.
+pub struct StatusDevice(HANDLE);
 
-impl Drop for PrivateDevice {
+impl Drop for StatusDevice {
     fn drop(&mut self) {
         // SAFETY: opened by open(), closed once.
         let _ = unsafe { CloseHandle(self.0) };
     }
 }
 
-impl PrivateDevice {
-    /// Opens the device and checks the protocol. [`path`] says which one.
-    pub fn open(number: Option<u32>) -> Result<Self, Error> {
-        let path = path(number)?;
+impl StatusDevice {
+    /// Opens the device of cable `number` and checks the protocol
+    pub fn open(number: u32) -> Result<Self, Error> {
+        let path = find(status_paths()?, Some(number))?;
         // SAFETY: the path ends with a zero.
         let handle = unsafe {
             CreateFileW(
@@ -132,7 +146,7 @@ impl PrivateDevice {
                 None,
             )
         };
-        let device = Self(handle.map_err(failed("opening the private device"))?);
+        let device = Self(handle.map_err(failed("opening the status device"))?);
         let answer = device.ask::<{ VersionInfo::SIZE }>(ioctl::GET_VERSION)?;
         let version = VersionInfo::decode(&answer).ok_or_else(|| Error::Driver("a wrong version answer".into()))?;
         version.compatible().map_err(|e| Error::Driver(e.to_string()))?;
@@ -145,6 +159,12 @@ impl PrivateDevice {
     pub fn status(&self) -> Result<Status, Error> {
         let answer = self.ask::<{ Status::SIZE }>(ioctl::GET_STATUS)?;
         Status::decode(&answer).ok_or_else(|| Error::Driver("a wrong status answer".into()))
+    }
+
+    /// Whether the driver refuses everything but the two questions here: for
+    /// the test tool
+    pub fn only_tells(&self) -> bool {
+        [ioctl::READ, ioctl::SET_RATE, ioctl::SET_RATE + 4].iter().all(|&code| self.ask::<4096>(code).is_err())
     }
 
     fn ask<const N: usize>(&self, code: u32) -> Result<[u8; N], Error> {
@@ -164,6 +184,14 @@ impl PrivateDevice {
 mod tests {
     use super::*;
     use crate::windows_devices::wide;
+
+    /// Lists only; opens nothing
+    #[test]
+    fn the_devices_can_be_listed() {
+        for guid in [INTERFACE_GUID, STATUS_INTERFACE_GUID] {
+            assert!(interfaces(guid).unwrap().iter().all(|p| p.path.len() > 1));
+        }
+    }
 
     #[test]
     fn a_number_chooses_one_cable() {

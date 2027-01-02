@@ -19,6 +19,23 @@ pub trait Power: Send + Sync {
     /// How long ago the PC last woke from sleep or hibernation (a fast
     /// startup too); None if it has not slept since Windows started
     fn since_last_wake(&self) -> Option<Duration>;
+    /// What that wake was. May take a moment (Windows' event log is read)
+    fn last_wake_kind(&self) -> WakeKind {
+        WakeKind::Sleep
+    }
+}
+
+/// What the PC last woke from
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum WakeKind {
+    #[default]
+    Sleep,
+    Hibernation,
+    /// Turned on after "Shut down" with fast startup on: users were signed
+    /// out, but the kernel and its drivers go on from a hibernation file
+    FastStartup,
+    /// Not readable
+    Unknown,
 }
 
 /// What [`Power::watch_sleep`] calls

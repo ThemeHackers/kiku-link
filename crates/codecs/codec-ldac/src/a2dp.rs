@@ -3,7 +3,7 @@
 //! [`crate::LdacCodec`])
 
 use a2dp_caps::caps::{CODEC_TYPE_VENDOR, LDAC_CODEC_ID, LDAC_VENDOR_ID, LocalEndpoint, vendor_header};
-use codec_api::{CodecKind, Listed, Offer, Setup};
+use codec_api::{CodecKind, Listed, Offer, Setup, SinkFormat};
 
 /// The log target of the negotiation's lines, as before they moved here
 const LOG_TARGET: &str = "a2dp_caps::caps";
@@ -13,6 +13,8 @@ const LDAC_FREQ_ALL: u8 = 0x3C;
 /// LDAC rates by byte 6 bit, highest first
 const LDAC_RATES: [(u8, u32); 4] = [(0x04, 96000), (0x08, 88200), (0x10, 48000), (0x20, 44100)];
 const LDAC_CH_ALL: u8 = 0x07;
+/// Mono and stereo: dual channel (two mono blocks) is not decoded
+const LDAC_CH_MONO_STEREO: u8 = 0x05;
 const LDAC_INFO_LEN: usize = 8;
 
 /// Every rate and channel mode; configured by default 48 kHz stereo
@@ -29,6 +31,37 @@ pub(crate) fn local_endpoint() -> LocalEndpoint {
         caps: element(&[LDAC_FREQ_ALL, LDAC_CH_ALL]),
         config: element(&[0x10, 0x01]),
     }
+}
+
+/// The A2DP sink tool's endpoint: every rate, mono or stereo. The source
+/// sets the configuration, so `config` is empty.
+pub(crate) fn sink_endpoint() -> LocalEndpoint {
+    let mut info = vendor_header(LDAC_VENDOR_ID, LDAC_CODEC_ID);
+    info.extend_from_slice(&[LDAC_FREQ_ALL, LDAC_CH_MONO_STEREO]);
+    info.resize(LDAC_INFO_LEN, 0);
+    LocalEndpoint { kind: CodecKind::Ldac, codec_type: CODEC_TYPE_VENDOR, caps: info, config: Vec::new() }
+}
+
+/// The stream a source configured on the sink endpoint: byte 6 one rate
+/// bit, byte 7 the channel mode
+pub(crate) fn sink_format(info: &[u8]) -> Result<SinkFormat, String> {
+    if info.len() < LDAC_INFO_LEN {
+        return Err("codec information too short".into());
+    }
+    let rate = match info[6] & LDAC_FREQ_ALL {
+        0x20 => 44100,
+        0x10 => 48000,
+        0x08 => 88200,
+        0x04 => 96000,
+        _ => return Err("no sample rate".into()),
+    };
+    let channels = match info[7] & LDAC_CH_ALL {
+        0x04 => 1,
+        0x01 => 2,
+        0x02 => return Err("dual channel is not decoded".into()),
+        _ => return Err("no channel mode".into()),
+    };
+    Ok(SinkFormat::of_channels(rate, channels))
 }
 
 /// The rates the sink lists (byte 6); not reported: every one

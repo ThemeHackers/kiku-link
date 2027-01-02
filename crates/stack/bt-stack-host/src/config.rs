@@ -44,7 +44,7 @@ pub struct LeAudio {
 /// | bt-config | here |
 /// |:--|:--|
 /// | `local_name`, `link_key_file`, `media_payload_limit`, `capture`, `a2dp` | the same |
-/// | `afh` (`AfhSource`) | `channels`: a closure over its `classify`, with an empty controller history (this stack does not read the controller's map) |
+/// | `afh` (`AfhSource`) | `channels`: a closure over its `classify` |
 /// | `le_audio`, `le_keys`, `asha` | `le` |
 /// | `battery`, `voice` | the same |
 /// | `hid` | the same; its LE devices need `le` |
@@ -63,6 +63,10 @@ pub struct HostConfig {
     /// Which channels Bluetooth leaves to Wi-Fi. None: the controller
     /// decides alone.
     pub channels: Option<Box<dyn ChannelChooser>>,
+    /// The adapter is an RTL8761BU, whatever firmware it runs. What a
+    /// packet's report tells of its tries, and when a map of channels comes
+    /// into force, was measured on no other chip.
+    pub rtl8761bu: bool,
     /// Raises the priority of the stack's thread
     pub thread_priority: Option<ThreadPriority>,
     /// Firmware the adapter needs first
@@ -88,6 +92,7 @@ impl HostConfig {
             capture: HciCapture::new(),
             a2dp,
             channels: None,
+            rtl8761bu: false,
             thread_priority: None,
             firmware: None,
             le: None,

@@ -7,7 +7,7 @@ use tokio::net::windows::named_pipe::NamedPipeClient;
 use tokio::sync::{mpsc, oneshot};
 use win_sys::single_instance::SingleInstance;
 
-use super::{FORWARD_TIMEOUT, Launch, take};
+use super::{Asked, FORWARD_TIMEOUT, take};
 
 /// All pipe instances busy: try again shortly
 const ERROR_PIPE_BUSY: i32 = 231;
@@ -51,7 +51,7 @@ fn pipe_name(id: &str) -> std::io::Result<String> {
 /// Serves the pipe until `stopped`
 pub(super) async fn listen(
     pipe: Server,
-    tx: &mpsc::UnboundedSender<Launch>,
+    tx: &mpsc::UnboundedSender<Asked>,
     mut stopped: oneshot::Receiver<()>,
     ready: &std::sync::mpsc::Sender<std::io::Result<()>>,
 ) {

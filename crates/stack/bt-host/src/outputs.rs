@@ -41,8 +41,8 @@ use crate::media::{MediaPacket, RTP_HEADER_SIZE, StreamingFlag};
 use crate::stats::LinkStats;
 use crate::{BtHost, ConfigureError, ConnectFailure};
 
-/// The source's endpoints take slots 0..12, the A2DP sink tool's 12..21
-const FIRST_SLOT: usize = 21;
+/// The source's endpoints take slots 0..12, the A2DP sink tool's 12..23
+const FIRST_SLOT: usize = 23;
 /// Endpoints of one set (the stack's source endpoints, at most 12)
 const SLOTS_PER_OUTPUT: usize = 12;
 const L2CAP_HEADER_SIZE: usize = 4;
@@ -52,6 +52,13 @@ const AVDTP_SI_START: u8 = 0x07;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(25);
 const STREAM_TIMEOUT: Duration = Duration::from_secs(10);
 const JOB_TIMEOUT: Duration = Duration::from_secs(5);
+/// A further headphone's AVRCP (volume and buttons): the first connect right
+/// after the stream starts can fail (0x0C, command disallowed) before the
+/// link settles, so it is retried a few times, a short wait apart
+const AVRCP_RETRY_DELAY: Duration = Duration::from_secs(2);
+/// While a connect is in flight, wait longer before trying again
+const AVRCP_ESTABLISH_WAIT: Duration = Duration::from_secs(8);
+const AVRCP_RETRY_MAX: u8 = 6;
 
 /// A slot's state: its connection, which the core reads, and what only the
 /// BTstack thread needs
@@ -141,6 +148,11 @@ struct Output {
     avrcp_cid: u16,
     /// Its AVRCP is kept: volume and buttons
     control: bool,
+    /// Our AVRCP connect is retried: the first try right after the stream
+    /// starts often fails (0x0C) before the link settles. When to try next
+    /// (None: connected, gave up, or no control), and how many tries so far.
+    avrcp_retry_at: Option<Instant>,
+    avrcp_tries: u8,
     volume_in_flight: Option<Instant>,
     acl: Option<u16>,
     local_seid: u8,
@@ -180,6 +192,23 @@ impl Output {
             self.can_send_requested = false;
         }
     }
+
+    /// Opens our AVRCP for this headphone (volume and buttons) and schedules
+    /// the next retry: a longer wait while a connect is in flight, a short one
+    /// when the request itself was refused (0x0C before the link settles)
+    fn connect_avrcp(&mut self, stack: &Stack, n: usize) {
+        self.avrcp_tries = self.avrcp_tries.saturating_add(1);
+        match stack.avrcp_connect(&self.addr) {
+            Ok(cid) => {
+                tracing::info!("more headphones: output {n} AVRCP connecting (cid 0x{cid:04x})");
+                self.avrcp_retry_at = Some(Instant::now() + AVRCP_ESTABLISH_WAIT);
+            }
+            Err(e) => {
+                tracing::debug!("more headphones: output {n} AVRCP not connecting (0x{e:02x}), retrying");
+                self.avrcp_retry_at = Some(Instant::now() + AVRCP_RETRY_DELAY);
+            }
+        }
+    }
 }
 
 /// The slots on the BTstack thread ([`crate::app::HostApp::outputs`])
@@ -216,6 +245,11 @@ impl Outputs {
         for o in self.slots.iter().flatten().filter(|o| o.avrcp_cid != 0) {
             stack.avrcp_target_set_playback_status(o.avrcp_cid, status);
         }
+    }
+
+    /// Further headphones are connected, or connecting
+    pub fn in_use(&self) -> bool {
+        self.slots.iter().any(Option::is_some)
     }
 
     /// The A2DP / AVDTP connection `cid` is a further headphone's
@@ -274,6 +308,8 @@ impl Outputs {
                     a2dp_cid: cid,
                     avrcp_cid: 0,
                     control,
+                    avrcp_retry_at: None,
+                    avrcp_tries: 0,
                     volume_in_flight: None,
                     acl: None,
                     local_seid: 0,
@@ -482,10 +518,7 @@ impl Outputs {
                 // Control asked for and the headphones opened no AVRCP of
                 // their own: ours
                 if o.control && o.avrcp_cid == 0 {
-                    match stack.avrcp_connect(&o.addr) {
-                        Ok(cid) => tracing::info!("more headphones: output {n} AVRCP connecting (cid 0x{cid:04x})"),
-                        Err(e) => tracing::debug!("more headphones: output {n} AVRCP not connecting (0x{e:02x})"),
-                    }
+                    o.connect_avrcp(stack, n);
                 }
                 self.shared.update(i, |s| {
                     s.mtu = mtu;
@@ -557,9 +590,14 @@ impl Outputs {
             let Some(o) = self.slots[i].as_mut() else { return AvrcpTaken::No };
             if u8_at(p, 3) != Some(ERROR_CODE_SUCCESS) {
                 tracing::info!("more headphones: output {} AVRCP failed (0x{:02x})", i + 1, u8_at(p, 3).unwrap_or(0));
+                // Opened late or refused: leave it to the retry to try again
+                if o.control && o.avrcp_tries < AVRCP_RETRY_MAX {
+                    o.avrcp_retry_at = Some(Instant::now() + AVRCP_RETRY_DELAY);
+                }
                 return AvrcpTaken::Yes;
             }
             o.avrcp_cid = cid;
+            o.avrcp_retry_at = None;
             if !o.control {
                 tracing::debug!("more headphones: AVRCP of a further headphone, closed (cid 0x{cid:04x})");
                 stack.avrcp_disconnect(cid);
@@ -652,6 +690,16 @@ impl Outputs {
 
     fn kick(&mut self, stack: &Stack, i: usize) {
         let Some(o) = self.slots[i].as_mut() else { return };
+        // AVRCP for volume and buttons has not opened yet: retry it (the first
+        // try right after the stream starts can fail with 0x0C before the link
+        // settles; the headphones may also open their own AVRCP later)
+        if o.control
+            && o.avrcp_cid == 0
+            && o.avrcp_tries < AVRCP_RETRY_MAX
+            && o.avrcp_retry_at.is_some_and(|t| Instant::now() >= t)
+        {
+            o.connect_avrcp(stack, i + 1);
+        }
         let lost = o.can_send_requested && o.can_send_asked.is_some_and(|t| t.elapsed() > Duration::from_millis(500));
         if lost {
             tracing::debug!("more headphones: output {} no can-send-now in 500 ms, asked again", i + 1);

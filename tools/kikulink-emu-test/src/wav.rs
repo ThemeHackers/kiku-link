@@ -70,8 +70,7 @@ fn samples(data: &[u8], channels: usize, width: usize) -> Vec<Vec<f64>> {
     out
 }
 
-/// A WAV file of 16-bit samples, for the tests
-#[cfg(test)]
+/// A WAV file of 16-bit samples
 pub fn write_16(rate: u32, channels: &[Vec<f64>]) -> Vec<u8> {
     let count = channels.len();
     let length = channels.first().map_or(0, Vec::len);

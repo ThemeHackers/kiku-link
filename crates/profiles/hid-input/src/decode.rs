@@ -72,6 +72,7 @@ pub struct Decoder {
     // How many fields hold each press
     held: BTreeMap<Press, u32>,
     leds: Option<crate::LedOutput>,
+    touch: bool,
 }
 
 /// Boot protocol keyboard: modifiers, reserved byte, 6 key array
@@ -139,6 +140,7 @@ impl Decoder {
             fields: BTreeMap::new(),
             held: BTreeMap::new(),
             leds: descriptor.led_output,
+            touch: descriptor.touch,
         }
     }
 
@@ -252,7 +254,7 @@ impl Decoder {
 
     /// What the device's input reports carry: keys, a pointer, or both
     pub fn kind(&self) -> InputKind {
-        let mut kind = InputKind::default();
+        let mut kind = InputKind { touch: self.touch, ..InputKind::default() };
         let page_of = |u: u32| (u >> 16) as u16;
         let id_of = |u: u32| (u & 0xFFFF) as u16;
         for field in self.reports.values().flatten().filter(|f| !f.flags.constant) {
@@ -261,6 +263,10 @@ impl Decoder {
                     crate::descriptor::UsageSpec::Single(u) => (u, u),
                     crate::descriptor::UsageSpec::Range { min, max } => (min, max),
                 };
+                if field.game_controller {
+                    kind.game_controller = true;
+                    continue;
+                }
                 match page_of(lo) {
                     PAGE_KEYBOARD => kind.keyboard = true,
                     PAGE_BUTTON => kind.pointer = true,
@@ -290,9 +296,10 @@ fn release(held: &mut BTreeMap<Press, u32>, p: Press) -> bool {
 
 /// The presses one field reports, adding its motion to `motion`. None
 /// leaves the field's previous presses as they were: the field is not all
-/// in the report, carries no keys or buttons, or reports a rollover error.
+/// in the report, carries no keys or buttons, or reports a rollover error. A
+/// game controller's buttons are numbered as a mouse's are, but click nothing.
 fn decode_field(field: &Field, data: &[u8], motion: &mut Motion) -> Option<BTreeSet<Press>> {
-    if field.flags.constant || field.bit_size == 0 || field.bit_size > MAX_VALUE_BITS {
+    if field.flags.constant || field.game_controller || field.bit_size == 0 || field.bit_size > MAX_VALUE_BITS {
         return None;
     }
     let end = u64::from(field.bit_offset) + u64::from(field.bit_size) * u64::from(field.count);
@@ -375,7 +382,8 @@ fn decode_field(field: &Field, data: &[u8], motion: &mut Motion) -> Option<BTree
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::descriptor::tests::{COMBO, KEYBOARD, MOUSE};
+    use crate::descriptor::MAX_LOCAL_USAGES;
+    use crate::descriptor::tests::{COMBO, GAMEPAD_AND_MOUSE, KEYBOARD, MOUSE};
 
     use InputEvent::*;
 
@@ -395,12 +403,21 @@ mod tests {
 
     #[test]
     fn kind_comes_from_the_descriptor() {
+        const KEYS: InputKind = InputKind { keyboard: true, pointer: false, game_controller: false, touch: false };
+        const POINTER: InputKind = InputKind { keyboard: false, pointer: true, game_controller: false, touch: false };
         let kind = |d: &[u8]| Decoder::from_descriptor(d).unwrap().kind();
-        assert_eq!(kind(KEYBOARD), InputKind { keyboard: true, pointer: false });
-        assert_eq!(kind(MOUSE), InputKind { keyboard: false, pointer: true });
-        assert_eq!(kind(COMBO), InputKind { keyboard: true, pointer: true });
-        assert_eq!(Decoder::boot_mouse().kind(), InputKind { keyboard: false, pointer: true });
-        assert_eq!(Decoder::boot_keyboard().kind(), InputKind { keyboard: true, pointer: false });
+        assert_eq!(kind(KEYBOARD), KEYS);
+        assert_eq!(kind(MOUSE), POINTER);
+        assert_eq!(kind(COMBO), InputKind { keyboard: true, pointer: true, game_controller: false, touch: false });
+        assert_eq!(
+            kind(GAMEPAD_AND_MOUSE),
+            InputKind { keyboard: false, pointer: true, game_controller: true, touch: false }
+        );
+        assert_eq!(Decoder::boot_mouse().kind(), POINTER);
+        assert_eq!(Decoder::boot_keyboard().kind(), KEYS);
+        // A touchpad's own application, beside the mouse it can be too
+        let touch = [&[0x05, 0x0D, 0x09, 0x05, 0xA1, 0x01, 0xC0], MOUSE].concat();
+        assert_eq!(kind(&touch), InputKind { touch: true, ..POINTER });
         // Consumer keys alone are neither
         let consumer = [0x05, 0x0C, 0x09, 0x01, 0xA1, 0x01, 0x75, 0x10, 0x95, 0x01, 0x09, 0xE9, 0x81, 0x02, 0xC0];
         assert_eq!(kind(&consumer), InputKind::default());
@@ -511,6 +528,16 @@ mod tests {
         assert_eq!(d.decode_with_id(7, &[0, 0, 0]), vec![Button { index: 3, down: false }]);
     }
 
+    /// Issue #1293: a gamepad's buttons clicked the mouse
+    #[test]
+    fn gamepad_buttons_are_not_clicks() {
+        let mut d = Decoder::from_descriptor(GAMEPAD_AND_MOUSE).unwrap();
+        assert!(d.decode(&[4, 0xFF, 0x1F, 3, 0, 255, 128, 128, 1]).is_empty());
+        assert!(!d.any_held());
+        // The same device's touchpad still works as a mouse
+        assert_eq!(d.decode(&[5, 1, 0, 0]).first(), Some(&Button { index: 1, down: true }));
+    }
+
     #[test]
     fn absolute_pointer_ignored() {
         // X/Y absolute (Data,Var,Abs)
@@ -588,6 +615,28 @@ mod tests {
         assert_eq!(d.decode(&[0, 0, 0x04, 0x04, 0, 0, 0, 0]), vec![key(0x04, true)]);
         assert_eq!(d.decode(&[0, 0, 0x04, 0, 0, 0, 0, 0]), Vec::new());
         assert_eq!(d.release_all(), vec![key(0x04, false)]);
+    }
+
+    /// The longest report with the most usages: every value looked through
+    /// the whole list for its usage, about 16 million steps per report
+    #[test]
+    fn many_values_with_many_usages() {
+        let mut bytes = vec![0x05, 0x07];
+        bytes.extend((0..MAX_LOCAL_USAGES as u16).flat_map(|u| [0x0A, u as u8, (u >> 8) as u8]));
+        // 8192 values of 1 bit
+        bytes.extend([0x15, 0x00, 0x25, 0x01, 0x75, 0x01, 0x96, 0x00, 0x20, 0x81, 0x02]);
+        let mut d = Decoder::from_descriptor(&bytes).unwrap();
+        let mut report = vec![0; 1024];
+        report[1] = 0x01;
+        report[1023] = 0x80;
+        let start = std::time::Instant::now();
+        for _ in 0..100 {
+            // Past the list the last usage repeats
+            assert_eq!(d.decode(&report), vec![key(0x08, true), key(0x3FF, true)]);
+            d.release_all();
+        }
+        let took = start.elapsed();
+        assert!(took < std::time::Duration::from_secs(4), "{took:?}");
     }
 
     // Small deterministic generator, so failures repeat

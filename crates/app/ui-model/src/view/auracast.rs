@@ -10,7 +10,7 @@ use ipc::{
     Method, SourceInfo, StreamState, StreamStatus,
 };
 
-use super::adapter::adapter_title_in;
+use super::adapter::adapter_choice_label;
 use crate::format::js_trim;
 use crate::i18n::{js_number, t, tm};
 use crate::series::to_fixed;
@@ -53,6 +53,35 @@ impl Source {
             Source::Tone | Source::Loopback | Source::Received => None,
         }
     }
+
+    /// The source a stream.start_broadcast was sent with; None for another
+    /// method
+    pub fn from_start(m: &Method) -> Option<Source> {
+        let Method::StreamStartBroadcast { source, source_id, .. } = m else { return None };
+        Some(match (source.as_str(), source_id) {
+            ("tone", _) => Source::Tone,
+            ("output" | "virtual", Some(id)) => Source::Output(id.clone()),
+            ("input", Some(id)) => Source::Input(id.clone()),
+            _ => Source::Loopback,
+        })
+    }
+}
+
+/// The source to show after the audio devices changed: the core gives the
+/// last broadcast's source (`before`) its device's new ID after a driver
+/// update (`now`). None: `chosen` stays, as it is another source or its
+/// device is still there.
+pub fn followed_source(
+    chosen: &Source,
+    before: &Source,
+    now: &Source,
+    outputs: &[AudioDevice],
+    inputs: &[AudioDevice],
+) -> Option<Source> {
+    let ((kind, id), (now_kind, now_id)) = (before.device()?, now.device()?);
+    let list = if kind == DeviceKind::Output { outputs } else { inputs };
+    let listed = |id: &str| list.iter().any(|d| d.id == id);
+    (chosen == before && kind == now_kind && !listed(id) && listed(now_id)).then(|| now.clone())
 }
 
 /// The names of the devices listed so far, by id, for a chosen one that is gone
@@ -377,6 +406,20 @@ impl SingleLayout {
     /// 5.1 as two broadcasts, one per adapter
     pub fn two_halves(self) -> bool {
         matches!(self, SingleLayout::SurroundPair | SingleLayout::SurroundQuad)
+    }
+
+    /// The channels of the first broadcast — the one with the subwoofer (the
+    /// ".1"), started first on the assistant's adapter — when the layout is
+    /// sent as two broadcasts; empty otherwise. Mirrors the first half of
+    /// `le_audio::broadcast::SingleMode::halves`: `SurroundPair` →
+    /// `SurroundRear` (subwoofer, RL, RR); `SurroundQuad` →
+    /// `SurroundLowCenter` (subwoofer, centre).
+    pub fn first_broadcast_channels(self) -> &'static [&'static str] {
+        match self {
+            SingleLayout::SurroundPair => &["SUB", "RL", "RR"],
+            SingleLayout::SurroundQuad => &["SUB", "C"],
+            _ => &[],
+        }
     }
 
     /// The quality label of the second adapter's broadcast
@@ -791,6 +834,27 @@ impl Choices {
         self.receivers.get(slot.key).and_then(|v| v.first())
     }
 
+    /// Whether a place with no receiver may be marked "wait for it" — a
+    /// hand-tuned speaker the second broadcast holds for. The gate bites on
+    /// the first broadcast (the one with the subwoofer, the ".1") of a 5.1
+    /// layout sent as two broadcasts: it plays first on the assistant's
+    /// adapter while the second waits, so a "dumb" speaker catches this
+    /// broadcast's BIS and not the second's. The first broadcast's channels
+    /// are the rear and subwoofer for 2.1 + 3.0 (`SurroundPair`), the
+    /// subwoofer and centre for 1.1 + 4.0 (`SurroundQuad`). A channel of the
+    /// second broadcast, or a layout sent as one broadcast, ignores the
+    /// gate, so the toggle would do nothing there.
+    pub fn slot_can_wait(&self, slot: &Slot) -> bool {
+        // The first broadcast's channels (the one with the subwoofer): a
+        // hand-tuned speaker on any of them holds the second broadcast.
+        // Only a "single" layout is split over two adapters.
+        let first: &[&str] = match self.channels {
+            Channels::Single => self.single.first_broadcast_channels(),
+            _ => &[],
+        };
+        !slot.channels.is_empty() && slot.channels.iter().all(|c| first.iter().any(|f| f.eq_ignore_ascii_case(c)))
+    }
+
     /// Sets the one receiver of a slot (None: none)
     pub fn set_receiver(&mut self, key: &str, pick: Option<ReceiverPick>) {
         match pick {
@@ -859,8 +923,6 @@ impl Choices {
             mono,
             split,
             layout,
-            source,
-            source_id,
             follow_volume,
             receivers,
             leave_receivers,
@@ -891,12 +953,7 @@ impl Choices {
             c.channels = Channels::Single;
             c.single = single;
         }
-        c.source = match (source.as_str(), source_id) {
-            ("tone", _) => Source::Tone,
-            ("output" | "virtual", Some(id)) => Source::Output(id.clone()),
-            ("input", Some(id)) => Source::Input(id.clone()),
-            _ => Source::Loopback,
-        };
+        c.source = Source::from_start(m)?;
         c.follow = follow_volume.unwrap_or(false);
         c.leave_receivers = leave_receivers.unwrap_or(false);
         let receivers = receivers.as_deref().unwrap_or_default();
@@ -1050,10 +1107,6 @@ pub fn settled_source(
     playing.filter(|p| p != asked)
 }
 
-fn hex4(n: u16) -> String {
-    format!("{n:04X}")
-}
-
 /// The adapter for broadcasts (Settings::auracast_adapter_id): the current
 /// one first, then each adapter on WinUSB by name and MAC address (two
 /// adapters can share a name, "Bluetooth Controller"), VID:PID while its
@@ -1084,13 +1137,10 @@ fn adapter_choices(
     labels: &std::collections::BTreeMap<String, String>,
     first: String,
 ) -> (String, Vec<(String, String)>) {
-    let winusb: Vec<&AdapterInfo> = list.iter().filter(|a| a.driver.usable()).collect();
+    let winusb: Vec<&AdapterInfo> = list.iter().filter(|a| a.usable()).collect();
     let id = js_trim(chosen);
     let mut options = vec![(String::new(), first)];
-    options.extend(winusb.iter().map(|a| {
-        let at = a.address.clone().unwrap_or_else(|| format!("{}:{}", hex4(a.vid), hex4(a.pid)));
-        (a.instance_id.clone(), format!("{} · {at}", adapter_title_in(a, labels)))
-    }));
+    options.extend(winusb.iter().map(|a| (a.instance_id.clone(), adapter_choice_label(a, labels))));
     let found = winusb.iter().find(|a| !id.is_empty() && a.instance_id.to_lowercase() == id.to_lowercase());
     if !id.is_empty() && found.is_none() {
         options.push((id.to_owned(), t("ui.dev.auracast_adapter_missing")));
@@ -1101,7 +1151,7 @@ fn adapter_choices(
 /// The adapter choice is offered while several adapters are on WinUSB, or
 /// while one is chosen (to go back to the current one)
 pub fn show_adapter(list: &[AdapterInfo], chosen: &str) -> bool {
-    list.iter().filter(|a| a.driver.usable()).count() > 1 || !js_trim(chosen).is_empty()
+    list.iter().filter(|a| a.usable()).count() > 1 || !js_trim(chosen).is_empty()
 }
 
 // ---- The matrix mixer ------------------------------------------------------
@@ -1425,6 +1475,34 @@ mod tests {
         let lost = AuracastReceiverStatus { phase: "not_found".into(), ..other.clone() };
         assert_eq!(receiver_tone(&lost), RxTone::Bad);
         assert_eq!(receiver_tone(&AuracastReceiverStatus { phase: "looking".into(), ..other }), RxTone::Plain);
+    }
+
+    #[test]
+    fn the_first_broadcast_of_a_two_broadcast_5_1_can_wait_for_its_hand_tuned_speakers() {
+        use super::*;
+        // 1.1 + 4.0 (SurroundQuad): the first broadcast is the subwoofer and
+        // the centre; a hand-tuned speaker on either holds the 4.0 front.
+        let quad = Choices { channels: Channels::Single, single: SingleLayout::SurroundQuad, ..Choices::default() };
+        assert!(quad.slot_can_wait(&SUB), "the subwoofer of 1.1 + 4.0 can wait");
+        assert!(quad.slot_can_wait(&CENTER), "the centre of 1.1 + 4.0 can wait");
+        for s in [&FL, &FR, &RL, &RR] {
+            assert!(!quad.slot_can_wait(s), "a 4.0 channel does not wait: {}", s.key);
+        }
+        // 2.1 + 3.0 (SurroundPair): the first broadcast is the subwoofer and
+        // the rear; the centre is on the front, so it does not wait.
+        let pair = Choices { channels: Channels::Single, single: SingleLayout::SurroundPair, ..Choices::default() };
+        for s in [&SUB, &RL, &RR] {
+            assert!(pair.slot_can_wait(s), "a 2.1 channel waits: {}", s.key);
+        }
+        for s in [&CENTER, &FL, &FR] {
+            assert!(!pair.slot_can_wait(s), "a 3.0 channel does not wait: {}", s.key);
+        }
+        // one broadcast (plain 5.1): the gate does nothing, so nothing waits.
+        let one = Choices { channels: Channels::Single, single: SingleLayout::Surround, ..Choices::default() };
+        assert!(!one.slot_can_wait(&SUB) && !one.slot_can_wait(&RL), "a single broadcast ignores the gate");
+        // The matrix goes out on one adapter
+        let matrix = Choices { channels: Channels::Matrix, ..Choices::default() };
+        assert!(!matrix.slot_can_wait(&RL) && !matrix.slot_can_wait(&SUB), "a matrix ignores the gate");
     }
 
     #[test]
@@ -1833,7 +1911,7 @@ mod tests {
     }
 
     fn info(kind: &str, name: &str) -> SourceInfo {
-        SourceInfo { kind: kind.into(), name: name.into(), waiting: false }
+        SourceInfo { kind: kind.into(), name: name.into(), waiting: false, unavailable: false, pro_audio: false }
     }
 
     fn params(source: &str, id: Option<&str>, name: Option<&str>) -> SourceParams {
@@ -1893,6 +1971,26 @@ mod tests {
         assert_eq!(of("input", "Microphone"), Some(Source::Input("{mic}".into())));
         assert_eq!(of("input", "Headset"), None);
         assert_eq!(source_of_info(None, &outputs, &inputs), None);
+    }
+
+    #[test]
+    fn a_chosen_device_is_followed_to_its_new_id() {
+        let (outputs, inputs) = ([dev("{new}", "Speakers"), dev("{b}", "TV")], [dev("{mic}", "Microphone")]);
+        let output = |id: &str| Source::Output(id.into());
+        let of =
+            |chosen: &Source, before: &Source, now: &Source| followed_source(chosen, before, now, &outputs, &inputs);
+        assert_eq!(of(&output("{old}"), &output("{old}"), &output("{new}")), Some(output("{new}")));
+        // Another source was chosen since the last broadcast
+        assert_eq!(of(&output("{b}"), &output("{old}"), &output("{new}")), None);
+        assert_eq!(of(&Source::Tone, &output("{old}"), &output("{new}")), None);
+        // The last broadcast has another source now, and the device is there
+        assert_eq!(of(&output("{b}"), &output("{b}"), &output("{new}")), None);
+        assert_eq!(of(&output("{old}"), &output("{old}"), &Source::Input("{mic}".into())), None);
+        assert_eq!(of(&output("{old}"), &output("{old}"), &Source::Loopback), None);
+        // Unplugged: nothing to follow
+        assert_eq!(of(&output("{old}"), &output("{old}"), &output("{old}")), None);
+        let mic = |id: &str| Source::Input(id.into());
+        assert_eq!(of(&mic("{old}"), &mic("{old}"), &mic("{mic}")), Some(mic("{mic}")));
     }
 
     #[test]
@@ -1974,6 +2072,8 @@ mod tests {
             health: None,
             driver_packages: None,
             way: None,
+            way_auto: None,
+            direct_possible: false,
             firmware_source: None,
         }
     }

@@ -9,7 +9,7 @@ use wasapi::{DeviceEnumerator, Direction};
 use win_sys::audio_policy::{self, ComApartment, EndpointHints};
 
 use crate::info::is_virtual_name;
-use crate::{CaptureError, DeviceInfo, MixFormat};
+use crate::{CaptureError, DeviceInfo, MixFormat, StableId};
 
 /// The log target this module had in audio-capture, which log filters match on
 const LOG_TARGET: &str = "audio_capture::devices";
@@ -95,6 +95,36 @@ pub fn render_devices() -> Result<Vec<DeviceInfo>, CaptureError> {
     Ok(out)
 }
 
+/// The active render endpoints that have a stable ID: none before Windows 11
+/// 24H2, and Windows does not promise one for every endpoint since. An
+/// endpoint gets a new ID at every driver update; the stable ID stays.
+pub fn render_stable_ids() -> Vec<StableId> {
+    stable_ids(&Direction::Render)
+}
+
+/// [`render_stable_ids`] of the active capture endpoints
+pub fn capture_stable_ids() -> Vec<StableId> {
+    stable_ids(&Direction::Capture)
+}
+
+fn stable_ids(direction: &Direction) -> Vec<StableId> {
+    let Ok(_com) = com() else { return Vec::new() };
+    let Ok(collection) = DeviceEnumerator::new().and_then(|e| e.get_device_collection(direction)) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    let mut endpoints = 0;
+    for device in &collection {
+        let Ok(id) = device.and_then(|d| d.get_id()) else { continue };
+        endpoints += 1;
+        if let Ok(Some(stable_id)) = audio_policy::endpoint_stable_id(&id) {
+            out.push(StableId { id, stable_id });
+        }
+    }
+    tracing::debug!(target: LOG_TARGET, "audio devices: {} of {endpoints} {direction} endpoints have a stable ID", out.len());
+    out
+}
+
 /// Active capture endpoints (microphones, line in, the recording sides of
 /// cables), in Windows' order. `is_default`: the default recording device
 /// (Console role); `is_virtual` and `is_display` as for render devices;
@@ -146,12 +176,34 @@ pub fn set_default_render_device(id: &str) -> Result<(), CaptureError> {
     tracing::debug!(target: LOG_TARGET, "audio devices: setting default render endpoint to {id}");
     audio_policy::set_default_endpoint(id).map_err(|e| {
         tracing::debug!(target: LOG_TARGET, "audio devices: SetDefaultEndpoint({id}) failed: HRESULT 0x{:08x}", e.code().0 as u32);
-        if not_found(e.code().0) {
-            CaptureError::DeviceNotFound(id.to_owned())
-        } else {
-            CaptureError::windows("SetDefaultEndpoint", e.code().0, e.message())
-        }
+        set_default_error(id, e.code().0, e.message())
     })
+}
+
+/// ID of the render device calls use by default (Communications role), if
+/// there is one
+pub fn default_communications_device() -> Option<String> {
+    let _com = com().ok()?;
+    audio_policy::default_communications_endpoint().ok().flatten()
+}
+
+/// Make `id` the output device calls use by default (Communications role).
+/// Changes the user's system setting: the caller restores the previous
+/// default.
+pub fn set_default_communications_device(id: &str) -> Result<(), CaptureError> {
+    if id.is_empty() {
+        return Err(CaptureError::DeviceNotFound(String::new()));
+    }
+    let _com = com()?;
+    audio_policy::set_default_communications_endpoint(id).map_err(|e| set_default_error(id, e.code().0, e.message()))
+}
+
+fn set_default_error(id: &str, hresult: i32, message: String) -> CaptureError {
+    if not_found(hresult) {
+        CaptureError::DeviceNotFound(id.to_owned())
+    } else {
+        CaptureError::windows("SetDefaultEndpoint", hresult, message)
+    }
 }
 
 /// ID of the default capture device for `role`, if there is one
@@ -180,13 +232,7 @@ pub fn set_default_capture_device(id: &str, role: audio_policy::EndpointRole) ->
         return Err(CaptureError::DeviceNotFound(String::new()));
     }
     let _com = com()?;
-    audio_policy::set_default_capture_endpoint(id, role).map_err(|e| {
-        if not_found(e.code().0) {
-            CaptureError::DeviceNotFound(id.to_owned())
-        } else {
-            CaptureError::windows("SetDefaultEndpoint", e.code().0, e.message())
-        }
-    })
+    audio_policy::set_default_capture_endpoint(id, role).map_err(|e| set_default_error(id, e.code().0, e.message()))
 }
 
 /// Whether an application records from the capture side paired with the
@@ -408,6 +454,21 @@ mod tests {
     }
 
     #[test]
+    fn stable_ids_tell_the_endpoints_apart() {
+        let ids = render_stable_ids();
+        let stable: std::collections::HashSet<_> = ids.iter().map(|i| &i.stable_id).collect();
+        assert_eq!(stable.len(), ids.len());
+        let devices = render_devices().unwrap();
+        assert!(ids.iter().all(|i| devices.iter().any(|d| d.id == i.id)));
+        // The recording devices, apart from the outputs
+        let inputs = capture_stable_ids();
+        let both: std::collections::HashSet<_> = ids.iter().chain(&inputs).map(|i| &i.stable_id).collect();
+        assert_eq!(both.len(), ids.len() + inputs.len());
+        let devices = capture_devices().unwrap();
+        assert!(inputs.iter().all(|i| devices.iter().any(|d| d.id == i.id)));
+    }
+
+    #[test]
     fn mix_format_matches_mix_rate() {
         // No output device (a CI runner): nothing to compare
         let Some(f) = mix_format(None) else {
@@ -433,5 +494,6 @@ mod tests {
     fn set_default_rejects_empty_id() {
         // Only the argument check runs: tests never change the default device
         assert!(matches!(set_default_render_device(""), Err(CaptureError::DeviceNotFound(_))));
+        assert!(matches!(set_default_communications_device(""), Err(CaptureError::DeviceNotFound(_))));
     }
 }

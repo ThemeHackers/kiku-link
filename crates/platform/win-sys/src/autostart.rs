@@ -49,14 +49,17 @@ pub fn carry_startup_approved(old: &str, new: &str) -> windows::core::Result<boo
 /// The command line registered under `value_name`, or None if there is none
 pub fn get(value_name: &str) -> windows::core::Result<Option<String>> {
     let r = get_in(RUN_KEY, value_name);
-    tracing::debug!("autostart: read HKCU\\{RUN_KEY}\\{value_name}: {r:?}");
+    tracing::debug!(
+        "autostart: read HKCU\\{RUN_KEY}\\{value_name}: {:?}",
+        r.as_ref().map(|c| if c.is_some() { "present" } else { "none" })
+    );
     r
 }
 
 /// Registers `command` (see `command_line`) under `value_name`
 pub fn set(value_name: &str, command: &str) -> windows::core::Result<()> {
     let r = set_in(RUN_KEY, value_name, command);
-    tracing::debug!("autostart: write HKCU\\{RUN_KEY}\\{value_name} = {command}: {r:?}");
+    tracing::debug!("autostart: write HKCU\\{RUN_KEY}\\{value_name}: {r:?}");
     r
 }
 

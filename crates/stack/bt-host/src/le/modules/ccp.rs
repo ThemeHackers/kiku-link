@@ -608,10 +608,10 @@ mod tests {
     fn gtbs_layout() {
         let m = built();
         let h = m.h;
-        // GAP / GATT end at 11; service 12, then 16 characteristics, the 12
+        // GAP / GATT end at 13; service 14, then 16 characteristics, the 12
         // with NOTIFY with a CCC
-        assert_eq!(h.provider, 14);
-        assert_eq!(h.uci, 17);
+        assert_eq!(h.provider, 16);
+        assert_eq!(h.uci, 19);
         let all = [
             h.provider,
             h.uci,
@@ -631,7 +631,7 @@ mod tests {
             h.friendly,
         ];
         assert!(all.windows(2).all(|w| w[0] < w[1]));
-        assert_eq!(h.friendly, 12 + 2 * 16 + 11);
+        assert_eq!(h.friendly, 14 + 2 * 16 + 11);
         assert!(m.built);
     }
 

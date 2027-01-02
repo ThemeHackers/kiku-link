@@ -1,8 +1,9 @@
-//! kikulink-core.exe: the resident KikuLink process (core service, tray, IPC
-//! for the UI). On Windows (windows/start.rs) it is the resident process, and
-//! `--cli` runs the command line instead (same core, no tray, and the IPC
-//! only with `--ipc`). On other systems (portable/start.rs) the resident
-//! process has no tray.
+//! kikulink-core: KikuLink's core as a program. On Windows
+//! (windows/start.rs) it is the resident process (core service, tray, IPC
+//! for the UI), and `--cli` runs the command line instead (same core, no
+//! tray, and the IPC only with `--ipc`). On other systems
+//! (portable/start.rs) the resident process shows a tray icon on Linux
+//! (portable/tray.rs), and none on macOS.
 //!
 //! A module declared for Windows alone below belongs to the tray, the
 //! session agent or the Windows service. What the other modules need of
@@ -12,6 +13,7 @@
 #![windows_subsystem = "windows"]
 
 mod alerts;
+mod adapter_switch;
 mod bundle;
 mod classic;
 mod cli;
@@ -25,6 +27,7 @@ mod gatt;
 mod handover;
 #[cfg_attr(not(windows), path = "portable/headless.rs")]
 mod headless;
+#[cfg(not(target_os = "linux"))]
 #[cfg_attr(not(windows), path = "portable/hotkeys.rs")]
 mod hotkeys;
 mod idle_listen;
@@ -32,6 +35,7 @@ mod logging;
 mod os;
 mod pairing;
 mod processes;
+mod play_record;
 mod quit;
 mod resync;
 mod rfcomm;
@@ -46,6 +50,8 @@ mod settings_backup;
 mod start;
 // The parts for the tray, the start with the system and the service are
 // Windows' own
+#[cfg(windows)]
+mod setup_package;
 #[cfg_attr(not(windows), allow(dead_code))]
 mod state;
 mod stream_requests;
@@ -53,6 +59,8 @@ mod stream_requests;
 #[cfg_attr(not(windows), path = "portable/system.rs")]
 mod system;
 mod uninstall;
+#[cfg_attr(not(windows), path = "portable/usbip.rs")]
+mod usbip;
 #[cfg_attr(not(windows), path = "portable/vb_cable.rs")]
 mod vb_cable;
 mod verify;
@@ -73,6 +81,14 @@ mod service_host;
 mod service_setup;
 #[cfg(windows)]
 mod tray_image;
+mod tray_menu;
+
+#[cfg(target_os = "linux")]
+#[path = "portable/desktop_keys.rs"]
+mod desktop_keys;
+#[cfg(target_os = "linux")]
+#[path = "portable/tray.rs"]
+mod tray;
 
 use pipeline::path_thread;
 

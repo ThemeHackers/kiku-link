@@ -1091,3 +1091,37 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod fuzz {
+    use super::*;
+    use crate::fuzz;
+    use crate::fuzz::byte;
+
+    const SOURCE: &str = include_str!("shokz.rs");
+
+    fn known() -> Vec<Vec<u8>> {
+        fuzz::byte_strings(SOURCE)
+    }
+
+    fn reply(sent: &[u8], own: Option<(u16, u8)>, payload: &[u8]) -> Vec<u8> {
+        let group = u32::from(byte(sent, HEADER + 16));
+        let asked = u16::from_le_bytes([byte(sent, HEADER + 28), byte(sent, HEADER + 29)]);
+        let mut f = encode(group, own.map_or(asked | super::ANSWER, |(c, _)| c), payload);
+        f[5] = 0x01;
+        f
+    }
+
+    #[test]
+    fn any_answer() {
+        fuzz::earbuds_that_answer_anything(|| (CONTROL.protocol)(&[]), known(), &reply);
+    }
+
+    #[test]
+    fn pieces() {
+        fuzz::pieces_read_as_the_whole(SOURCE, &reply, |pieces| {
+            let mut r = Reader::default();
+            pieces.iter().flat_map(|p| r.push(p)).collect()
+        });
+    }
+}

@@ -33,7 +33,7 @@ use serde_json::Value;
 use tokio::net::windows::named_pipe::NamedPipeServer;
 use win_sys::session_launch::{Child, Identity, Launch};
 
-use crate::peer::{self, Incoming, Peer};
+use crate::peer::{self, Asked, Incoming, Peer};
 use crate::sessions::{SessionEvent, SessionSource, SessionTracker};
 use crate::wire::{ErrorCode, Frame, Hello, HostError, LOG_GROUP, LogLine, PROTOCOL_VERSION, RejectReason, WireError};
 
@@ -448,6 +448,16 @@ impl Hub {
         let (peer, info) = self.connection(timeout).ok_or(HostError::NoAgent)?;
         let left = timeout.saturating_sub(started.elapsed()).max(Duration::from_millis(1));
         peer.request(group, body, left).map(|v| (v, info))
+    }
+
+    /// Sends a request to the agent of `generation` without waiting: the
+    /// reply is looked for later ([`Asked::answer`])
+    pub(crate) fn ask(&self, generation: u64, group: &str, body: Value) -> Result<Asked, HostError> {
+        let peer = match &lock(&self.state).conn {
+            Some(c) if c.info.generation == generation => c.peer.clone(),
+            _ => return Err(HostError::AgentLost),
+        };
+        peer.ask(group, body)
     }
 
     /// Sends a request without waiting for its reply, only to the agent of

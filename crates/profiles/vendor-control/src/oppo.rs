@@ -514,3 +514,26 @@ mod tests {
         assert_eq!(feature(&[1, 2, HI_RES, 1], HI_RES), None);
     }
 }
+
+#[cfg(test)]
+mod fuzz {
+    use super::*;
+    use crate::fuzz;
+    use crate::fuzz::byte;
+
+    const SOURCE: &str = include_str!("oppo.rs");
+
+    fn reply(sent: &[u8], own: Option<(u16, u8)>, payload: &[u8]) -> Vec<u8> {
+        let (command, sequence) =
+            own.unwrap_or((u16::from_le_bytes([byte(sent, 4), byte(sent, 5)]) | 0x8000, byte(sent, 6)));
+        packet(command, sequence, payload)
+    }
+
+    #[test]
+    fn pieces() {
+        fuzz::pieces_read_as_the_whole(SOURCE, &reply, |pieces| {
+            let mut r = Packets::default();
+            pieces.iter().flat_map(|p| r.feed(p)).collect()
+        });
+    }
+}

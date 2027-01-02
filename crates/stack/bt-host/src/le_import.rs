@@ -2,16 +2,19 @@
 //! handed to BTstack by the first stack with LE
 
 use std::path::Path;
+use std::sync::Arc;
 
-pub use bt_store::le_import::{PendingLeBond, add, load};
+pub use bt_store::le_import::{PendingLeBond, add, load, remove};
+use bt_store::saver::Saver;
 use btstack_sys::{LeBondAdded, Stack};
 
 use crate::events::addr_str;
 
-/// After le_init: adds the waiting bonds and removes the file (a bond SM
+/// After le_init: adds the waiting bonds and removes the file once they are
+/// saved, without waiting for that (a bond SM
 /// could not take is not tried again: the device can still give its keys
-/// itself)
-pub(crate) fn apply(stack: &Stack, file: &Path) {
+/// itself). HCI init calls this, before any audio.
+pub(crate) fn apply(stack: &Stack, file: &Path, saver: Option<&Arc<Saver>>) {
     let pending = load(file);
     if pending.is_empty() {
         return;
@@ -23,7 +26,5 @@ pub(crate) fn apply(stack: &Stack, file: &Path) {
             return;
         }
     }
-    if let Err(e) = std::fs::remove_file(file) {
-        tracing::warn!("Windows' LE keys: cannot remove the file: {e}");
-    }
+    remove(file, saver);
 }

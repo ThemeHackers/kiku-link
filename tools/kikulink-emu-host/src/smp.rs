@@ -171,8 +171,8 @@ impl Host {
         self.le.link_keys = on.then_some(h7);
     }
 
-    /// The key for a link the central encrypts
-    pub(crate) fn long_term_key(&self, handle: u16) -> Option<[u8; 16]> {
+    /// The long term key of an LE link, highest byte first
+    pub fn long_term_key(&self, handle: u16) -> Option<[u8; 16]> {
         let link = self.links.get(&handle)?;
         let new = link.pairing.as_ref().and_then(|p| p.long_term_key);
         new.or_else(|| self.keys.get(link.identity)?.long_term_key)

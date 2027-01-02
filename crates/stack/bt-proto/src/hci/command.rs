@@ -57,6 +57,7 @@ pub mod opcode {
     pub const CHANGE_CONNECTION_PACKET_TYPE: u16 = 0x040F;
     pub const READ_REMOTE_SUPPORTED_FEATURES: u16 = 0x041B;
     pub const READ_REMOTE_VERSION: u16 = 0x041D;
+    pub const QOS_SETUP: u16 = 0x0807;
     pub const WRITE_LINK_POLICY_SETTINGS: u16 = 0x080D;
     pub const READ_LINK_SUPERVISION_TIMEOUT: u16 = 0x0C36;
     pub const READ_FAILED_CONTACT_COUNTER: u16 = 0x1401;

@@ -144,6 +144,7 @@ fn the_two_lists_become_one() {
             controller("hci2", Some(HIDDEN), false),
         ],
         may_open: Some(false),
+        ..Default::default()
     });
     let joined = join_with(adapters.clone(), &os, WaySetting::Auto, Helper::Ready, &|_| true);
     let ways: Vec<_> = joined.iter().map(|a| (a.device.instance_id.as_str(), a.way.clone().unwrap())).collect();
@@ -174,7 +175,12 @@ fn a_chip_without_a_loader_takes_the_systems_way() {
     let a = adapter(MARVELL, 0x0E8D, 0x0001);
     assert!(a.display_name.ends_with(" [unsupported]"), "{}", a.display_name);
     let os = FakeOs::default();
-    let plugged = |controllers| FakeAdapters { usb: vec![a.device.clone()], controllers, may_open: Some(true) };
+    let plugged = |controllers| FakeAdapters {
+        usb: vec![a.device.clone()],
+        controllers,
+        may_open: Some(true),
+        ..Default::default()
+    };
     os.set_adapters(plugged(vec![controller("hci0", Some(MARVELL), false)]));
     let joined = join_with(vec![a.clone()], &os, WaySetting::Auto, Helper::Ready, &|_| true);
     assert_eq!(joined[0].way, Some(Way::System("hci0".into())));
@@ -253,6 +259,7 @@ fn a_shared_adapter_goes_through_the_systems_driver_first() {
             usb: present.iter().map(|a| a.device.clone()).collect(),
             controllers: if controllers { both } else { vec![] },
             may_open: Some(true),
+            ..Default::default()
         });
         os
     };
@@ -284,4 +291,40 @@ fn a_shared_adapter_goes_through_the_systems_driver_first() {
     assert_eq!(share("8087:0032", false, auto, ready), is("8087:0032", NEEDS_SYSTEM_DRIVER));
     // Not there
     assert_eq!(share("1234:5678", true, auto, ready), None);
+}
+
+/// Automatic's own pick is told beside the way in force
+#[test]
+fn the_way_automatic_picks_is_known_whatever_is_chosen() {
+    const INTEL: &str = r"USB\VID_8087&PID_0033\1-2";
+    let a = adapter(INTEL, 0x8087, 0x0033);
+    let os = FakeOs::default();
+    os.set_adapters(FakeAdapters {
+        usb: vec![a.device.clone()],
+        controllers: vec![controller("hci0", Some(INTEL), false), controller("hci1", None, false)],
+        may_open: Some(true),
+        ..Default::default()
+    });
+    for setting in [WaySetting::Auto, WaySetting::Direct, WaySetting::System] {
+        let joined = join_with(vec![a.clone()], &os, setting, Helper::Ready, &|_| true);
+        assert_eq!(joined[0].auto_way, Some(Way::System("hci0".into())), "{setting:?}");
+        let direct = setting == WaySetting::Direct;
+        assert_eq!(joined[0].way == Some(Way::Direct), direct, "{setting:?}");
+        // The one that is not on USB has one way
+        assert_eq!((&joined[1].way, &joined[1].auto_way), (&Some(Way::System("hci1".into())), &joined[1].way));
+        assert_eq!((direct_possible(&joined[0]), direct_possible(&joined[1])), (true, false));
+    }
+}
+
+#[test]
+fn a_microphone_the_systems_way_keeps_closed_leads_to_the_choice() {
+    let failed = || Msg::new("status.headset_mic_adapter_failed");
+    let on = |ids| SystemPick { controller: "hci0".into(), ids, instance_id: String::new() };
+    let key = |msg, p: Option<&SystemPick>| microphone_message(msg, p).key;
+    assert_eq!(key(failed(), Some(&on((0x8087, 0x0033)))), MIC_NEEDS_DIRECT);
+    // Opened directly already, or no way to open it so
+    assert_eq!(key(failed(), None), failed().key);
+    assert_eq!(key(failed(), Some(&on((0, 0)))), failed().key);
+    // The headphones' own failure stays theirs
+    assert_eq!(key(Msg::new("status.headset_mic_failed"), Some(&on((0x8087, 0x0033)))), "status.headset_mic_failed");
 }

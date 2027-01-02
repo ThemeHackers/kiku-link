@@ -55,11 +55,20 @@ If KikuLink does not find the other side within 4 seconds:
 - the connected hearing aid plays both sides mixed
 - the status shows that only one is connected
 
+The saved hearing aid of a pair doesn't have to be nearby. If KikuLink finds
+only the other hearing aid within 4 seconds, it plays through that one alone.
+
+The same happens when one hearing aid of a pair disconnects during playback.
+The other one keeps playing. With auto-reconnect on, KikuLink searches for
+the missing hearing aid and adds it back to the stream once it returns.
+
 Other controls:
 
 - The volume slider and Windows Volume Sync set the hearing aids' own volume.
 - The hearing aids start at the volume they last played at, or at -20 the first time.
 - Muting Windows also mutes the hearing aids.
+- The capture source can be a single application, as with classic devices.
+  While that application isn't running, the hearing aids get no sound data.
 - The Codecs screen shows only G.722; there is nothing to choose.
 
 ### Bimodal in the window
@@ -74,6 +83,13 @@ that device streams.
 | **Hearing aid delay** | delays the hearing aid's sound by up to 500 ms |
 
 Changes to either setting take effect immediately, even while the device is streaming.
+
+The volume slider and Windows Volume Sync change both sides. The hearing aid's
+setting applies at the volume the A2DP device had when you chose the setting.
+When the A2DP device gets louder or quieter, so does the hearing aid. At 0,
+the hearing aid is muted. This only works if KikuLink can set the A2DP
+device's volume (AVRCP absolute volume). With any other device, the hearing
+aid stays at its setting.
 
 ### Status line
 
@@ -115,6 +131,8 @@ at a time.
 |:--|:--|
 | `--asha-volume <n>` | sets the hearing aid volume, from -128 (muted) to 0. Without this option, the hearing aids start at their last volume (-20 the first time). Can't be used with `-d`. |
 | `--asha-delay <ms>` | delays the hearing aids by 0 to 500 ms |
+| `--volume-at <s>:<level>` | sets the volume (0 to 127) after `<s>` seconds, like moving the volume slider |
+| `--source-at <s>:<source>` | switches to another source after `<s>` seconds: `tone`, `loopback`, `app` (the application given with `--app`) or `bluetooth` |
 | `--test-tone` | plays 1 kHz on the left and 1.5 kHz on the right instead of system audio |
 
 The first connection pairs the hearing aid with KikuLink. A hearing aid
@@ -146,6 +164,11 @@ The window and the command line start the same sessions.
   - its hearing aid in `hearing_aid_beside`
   - the delay in `hearing_aid_delay_ms`
   - the volume in `hearing_aid_volume`
+- `pairing\hearing_aid_references.txt` stores the volume the A2DP device had
+  when you chose the hearing aid's volume. The hearing aid therefore still
+  follows the A2DP device after a restart. `pairing\hearing_aid_volumes.txt`
+  stores the volume each hearing aid played at last. When you remove a device,
+  its lines are removed from both files.
 
 ### Connection steps
 
@@ -182,7 +205,14 @@ sequenceDiagram
    - the 2M PHY
    - 167-byte link layer packets
 
-   The changes take effect in the background.
+   The changes take effect in the background. For experiments, **ASHA
+   connection event length** (1 to 31, in 0.625 ms units) and **ASHA peripheral
+   latency** (0 to 23) in the developer settings change this request from the
+   next connection. Every connection still starts with
+   the parameters in step 1.
+   The log shows what was requested, what the controller granted, and the
+   values each hearing aid played with. The controller does not report the
+   event length it uses.
 3. Read ReadOnlyProperties (side, pair, HiSyncId, render delay, codecs) and
    LE_PSM_OUT, and open the audio channel on that PSM.
 4. Wait for the 20 ms interval, then tell each hearing aid about the new
@@ -202,6 +232,44 @@ Fallbacks:
 - If the interval does not reach 20 ms within 3 seconds, KikuLink
   logs a warning and starts anyway.
 
+### Remembering the pair
+
+Once both hearing aids of a pair are connected, KikuLink saves the pair in
+`pairing\hearing_aid_pairs.txt`. The file holds the full HiSyncId and the
+address each hearing aid is bonded with. For the file format, see
+`crates/stack/bt-store/src/asha_pairs.rs`.
+
+The next time, KikuLink tries the saved address of the other side first:
+
+- If the hearing aid has a fixed address, KikuLink connects to it directly.
+- If the hearing aid uses private addresses, KikuLink scans for it and
+  recognizes it by its bond.
+- If the hearing aid doesn't answer within 2 seconds, KikuLink searches for
+  it by side and HiSyncId for another 2 seconds.
+
+Removing one of the hearing aids from KikuLink also removes the pair.
+
+### When one of a pair disconnects
+
+1. KikuLink tells the remaining hearing aid that the other side is gone
+   (status 0). The remaining hearing aid's channel stays open. From the next
+   frame on, that hearing aid gets both sides mixed.
+2. A separate thread searches for the missing hearing aid by its side and
+   HiSyncId.
+   - Each search takes up to 5 seconds. The pause between two searches grows
+     from 2 to 30 seconds.
+   - The scan uses little radio time, because the other hearing aid is
+     playing.
+3. When the hearing aid is back, the thread connects it, opens its audio
+   channel and starts it. The Start command tells it that the other side is
+   already streaming.
+4. KikuLink tells the remaining hearing aid that the other side is back
+   (status 1). Each hearing aid plays its own side again. The returning one
+   starts at the current SDU counter, with a new G.722 encoder.
+
+When both hearing aids are gone, the stream ends. With auto-reconnect on,
+KikuLink makes up to 3 attempts to set the stream up again.
+
 ### Private addresses
 
 Many hearing aids advertise with a private address that changes every few
@@ -218,6 +286,9 @@ minutes. KikuLink still finds them:
   after a restart.
 - After the first pairing, the stored keys also identify the hearing aid's
   new addresses.
+- If a hearing aid does not answer at its last seen address within 4 seconds,
+  KikuLink searches for the hearing aid again, because the address may have
+  changed. KikuLink gives up after about 30 seconds in total.
 - When KikuLink closes, it forgets the hearing aids it only saw nearby.
 
 ### Send queue
@@ -234,20 +305,34 @@ keep up, KikuLink drops the oldest SDU, so the sound never falls behind.
 
 ## Testing
 
-```powershell
-python tools/emu/run_test.py --asha
+```
+target/release/kikulink-emu-test "asha/*"
 ```
 
-This runs seven cases against emulated hearing aids
-(`tools/emu/emu_asha.py`):
+This runs 19 cases against emulated hearing aids
+(`tools/kikulink-emu-hearing-aid`). The [test runner note](emu-test-dev.md)
+explains how to build the programs. The cases are:
 
 - a pair
+- a pair whose volume slider moves during playback
+- a pair that switches to another source during playback
+- a pair that switches to the sound of one application during playback
+  (Windows only)
+- a pair whose right hearing aid disconnects during playback and returns after
+  3 seconds
+- the same with private addresses: the hearing aid returns with a new address
+- a pair connected a second time: with fixed addresses, with private
+  addresses, and with only one hearing aid nearby (two cases)
 - a single hearing aid
 - a hearing aid alongside an A2DP sink
+- the same while the volume slider moves
+- the same, connected a second time after a restart
 - a hearing aid that drops its first link (0x3E)
 - the same with a new private address after the drop
 - a hearing aid that takes a new private address after the scan that found
   it
+- a hearing aid that takes a new private address just before KikuLink
+  connects
 - a second run without `--asha-volume`, which starts at the volume of the first
 
 Each case checks:
@@ -258,18 +343,14 @@ Each case checks:
 - that every link starts at 20 ms, latency 10 and a 1 s supervision timeout
   (an emulated hearing aid drops every link that does not start at 20 ms)
 
+When one of a pair returns, the case also checks that the other one played
+without a gap, which status values it got, and that it played both sides only
+while it was alone.
+
 ## Not done yet
 
 - **Testing with real hearing aids.** Expect differences in pairing, private
   addresses and connection parameters.
-- **Telling one side when the other side disconnects (status 0).** When a
-  hearing aid disconnects, KikuLink sets up the whole stream again instead
-  (up to 3 times, with auto-reconnect on).
-- **Remembering the pair.** KikuLink searches for the other side at every
-  connection.
-- **Bimodal volume.** The hearing aid's volume is a setting on the device's
-  card. The volume slider and Windows Volume Sync still change only the A2DP
-  device's volume.
 - **Bimodal sides and delay.** The A2DP device still gets both sides. Still to
   do: send the A2DP device only its own side, and measure the delay between
   the two paths.

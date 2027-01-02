@@ -69,6 +69,20 @@ impl Mirror {
         }
     }
 
+    /// The reply to [`Request::WatchDefault`]; the default output as known
+    /// now. The agent reads it before it sends the first event, but the
+    /// hub's thread may take that event in before the asking thread has the
+    /// reply: an event of the same agent is always the newer one.
+    fn default_answered(&mut self, generation: u64, device: Option<String>) -> Option<String> {
+        match &self.default {
+            Some((g, newer)) if *g == generation => newer.clone(),
+            _ => {
+                self.default = Some((generation, device.clone()));
+                device
+            }
+        }
+    }
+
     fn current_level(&self, generation: u64, device: &str) -> Option<Level> {
         self.levels.get(device).filter(|(g, _)| *g == generation).map(|(_, l)| *l)
     }
@@ -164,7 +178,9 @@ fn resync(hub: &Hub) {
     }
     if default {
         match quick::<Option<String>>(hub, &Request::WatchDefault) {
-            Ok((d, agent)) => lock(&MIRROR).default = Some((agent.generation, d)),
+            Ok((d, agent)) => {
+                lock(&MIRROR).default_answered(agent.generation, d);
+            }
             Err(_) => failed += 1,
         }
     }
@@ -199,13 +215,14 @@ impl VolumeHost for RemoteHost {
             m.default_watched = true;
         }
         match quick::<Option<String>>(hub, &Request::WatchDefault) {
-            Ok((d, agent)) => {
-                lock(&MIRROR).default = Some((agent.generation, d.clone()));
-                d
-            }
+            Ok((d, agent)) => lock(&MIRROR).default_answered(agent.generation, d),
             Err(e) => {
-                // Asked again next time
-                lock(&MIRROR).default_watched = false;
+                // Asked again next time; events until then are not taken,
+                // so one taken before is not kept either
+                let mut m = lock(&MIRROR);
+                m.default_watched = false;
+                m.default = None;
+                drop(m);
                 tracing::debug!("volume: the default output is not watched: {e}");
                 None
             }
@@ -380,5 +397,15 @@ mod tests {
         m.default_watched = true;
         m.event(1, &Event::Default { device: Some("b".into()) });
         assert_eq!(m.default, Some((1, Some("b".into()))));
+    }
+
+    #[test]
+    fn a_default_change_that_overtakes_its_reply_is_kept() {
+        let mut m = Mirror { default_watched: true, ..Mirror::default() };
+        m.event(1, &Event::Default { device: Some("new".into()) });
+        assert_eq!(m.default_answered(1, Some("old".into())).as_deref(), Some("new"));
+        // The next agent's reply is newer than the last one's events
+        assert_eq!(m.default_answered(2, Some("newest".into())).as_deref(), Some("newest"));
+        assert_eq!(m.default, Some((2, Some("newest".into()))));
     }
 }

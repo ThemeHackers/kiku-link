@@ -106,6 +106,20 @@ pub fn is_system_or_admin() -> Option<bool> {
     }
 }
 
+/// What the log says of a program started as administrator: its file name,
+/// the verb (a first argument of letters and dashes) and how many arguments
+/// there are. The others can be paths, device instance IDs or a one-time
+/// ticket.
+fn call_for_log<S: AsRef<OsStr>>(exe: &Path, args: &[S]) -> String {
+    let file = exe.file_name().unwrap_or_default().to_string_lossy();
+    let verb = args
+        .first()
+        .and_then(|a| a.as_ref().to_str())
+        .filter(|a| a.len() <= 32 && a.bytes().all(|b| b.is_ascii_lowercase() || b == b'-'))
+        .unwrap_or("(no verb)");
+    format!("{file} {verb} ({} argument(s))", args.len())
+}
+
 /// Runs `exe` with `args` as administrator (the UAC prompt, ShellExecuteEx
 /// "runas"), waits for it to exit and returns its exit code. The program
 /// gets no visible console window.
@@ -117,9 +131,7 @@ pub fn is_system_or_admin() -> Option<bool> {
 pub fn run_elevated<S: AsRef<OsStr>>(exe: &Path, args: &[S]) -> Result<u32, ElevationError> {
     let file = wide(exe.as_os_str());
     let line = join_args(args);
-    // The log gets the command and the option names: an argument list can
-    // hold a device ID, a path or a ticket
-    tracing::debug!("elevation: running {} {} as administrator", exe.display(), arg_names(args));
+    tracing::debug!("elevation: running {} as administrator", call_for_log(exe, args));
     let started = std::time::Instant::now();
     let params = wide(OsStr::new(&line));
     let mut info = SHELLEXECUTEINFOW {
@@ -227,19 +239,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_log_gets_the_option_names_only() {
-        let args = [
-            "assign",
-            r"USB\VID_0BDA&PID_8771\A",
-            "--progress",
-            r"C:\Users\me\AppData\Roaming\KikuLink\adapters\driver-progress.json",
-            "--log",
-            r"C:\l\driver.log",
-        ];
-        assert_eq!(arg_names(&args), "assign --progress --log");
-        // A request and its ticket are positional: neither reaches the log
-        let args = ["--request", r#"{"method":"hid.connect"}"#, "--ticket", "secret"];
-        assert_eq!(arg_names(&args), "--request --ticket");
+    fn the_log_names_no_argument() {
+        let exe = Path::new(r"C:\Users\someone\kikulink-driver.exe");
+        let args = ["replace-driver", "--out", r"C:\Users\someone\out.json", "--ticket", "00112233445566778899"];
+        assert_eq!(call_for_log(exe, &args), "kikulink-driver.exe replace-driver (5 argument(s))");
+        assert_eq!(call_for_log(exe, &[r"C:\Users\someone\x.cer"]), "kikulink-driver.exe (no verb) (1 argument(s))");
+        assert_eq!(call_for_log::<&str>(exe, &[]), "kikulink-driver.exe (no verb) (0 argument(s))");
     }
 
     #[test]

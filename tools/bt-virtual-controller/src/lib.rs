@@ -1,7 +1,7 @@
 //! Virtual Bluetooth controllers, joined by one virtual link.
 //!
 //! A [`Controller`] is what a host stack sees of a Bluetooth adapter: it
-//! takes HCI commands and ACL data, and answers with events and data. A
+//! takes HCI commands and data, and answers with events and data. A
 //! [`Link`] holds any number of them and carries what they send each other,
 //! in the order it was sent. Written from the Bluetooth Core Specification
 //! (Vol 4 Part E for HCI, Vol 6 Part B for LE). A controller does BR/EDR,
@@ -20,9 +20,8 @@
 //! - [`Fault`]: what a controller does wrong, as data
 //! - [`Note`]: what happened, for a test to wait for
 //!
-//! What to add for SCO and periodic advertising: their messages in
-//! `Message`, a module in `controller/` or `controller/le/` for their
-//! commands, and the packet type of SCO in [`Link::from_host`].
+//! What to add for periodic advertising: its messages in `Message`, and a
+//! module in `controller/le/` for its commands.
 
 #![forbid(unsafe_code)]
 
@@ -41,7 +40,7 @@ mod wire;
 pub use addr::{BdAddr, LeAddr};
 pub use config::{Config, LeConfig};
 pub use controller::{
-    Controller, Counters, LeActivity, LeLinkState, LeParameters, LeStreamState, LinkState, Mode, Role,
+    Controller, Counters, LeActivity, LeLinkState, LeParameters, LeStreamState, LinkState, Mode, Role, SyncLinkState,
 };
 pub use fault::{Fault, FaultId, Rule};
 pub use link::{ControllerId, HostError, Link, packet_end};

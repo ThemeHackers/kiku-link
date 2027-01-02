@@ -15,6 +15,8 @@ use bt_chips::firmware_pick;
 ///   the firmware folder's, else Missing (the driver's is the wrong one)
 /// - the chip stopped answering once the loader had begun (`step`):
 ///   FirmwareFailed with the step (issue #692)
+/// - a chip that never answered anything (`answered` false): NoAnswer, as
+///   without a loader (issue #1162)
 /// - a replug: NeedsReplug; anything else (a chip the loader does not know):
 ///   Failed
 pub fn loader_failure(
@@ -23,6 +25,7 @@ pub fn loader_failure(
     missing: Vec<String>,
     loaded: &LoadedFirmware,
     step: &str,
+    answered: bool,
 ) -> (InitFailure, Option<FirmwareFailure>) {
     let vendor_s = vendor.to_owned();
     let in_folder = |file: &str| {
@@ -46,6 +49,7 @@ pub fn loader_failure(
                 }),
             )
         }
+        LoadError::Timeout(_) if !answered => (InitFailure::NoAnswer, None),
         LoadError::Timeout(_) | LoadError::Command { .. } | LoadError::Rejected(_) | LoadError::Host(_)
             if !step.is_empty() =>
         {

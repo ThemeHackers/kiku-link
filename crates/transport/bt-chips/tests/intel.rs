@@ -656,6 +656,25 @@ fn legacy_generation_answering_in_tlv() {
     assert_eq!(ctl.commands[1], [0x05, 0xFC, 0]);
 }
 
+/// Read Version was sent again and both were answered, in TLV: the second of
+/// these answers is not the legacy one asked for next
+#[test]
+fn surplus_tlv_answer_before_the_legacy_one() {
+    let mut loader = Loader::new(Box::new(|_| None));
+    loader.start();
+    assert_eq!(loader.on_timeout()[0], Action::Command(vec![0x05, 0xFC, 1, 0xFF]));
+    let tlv = command_complete(0xFC05, &tlv_version(0x14, IMG_OPERATIONAL, 0, None));
+    assert_eq!(loader.on_event(&tlv)[0], Action::Command(vec![0x05, 0xFC, 0]));
+    assert_eq!(loader.on_event(&tlv), []);
+    let legacy = command_complete(0xFC05, &legacy_version(0x14, 0x10, 0x23, 0x01));
+    assert_eq!(loader.on_event(&legacy), [Action::Bootloader(false), Action::Done(Ok(Outcome::AlreadyRunning))]);
+    // An answer in neither form still ends it
+    let mut loader = Loader::new(Box::new(|_| None));
+    loader.start();
+    loader.on_event(&tlv);
+    assert_eq!(loader.on_event(&command_complete(0xFC05, &[0, 1])), [Action::Done(Err(LoadError::BadVersion))]);
+}
+
 // ---- ROM controllers (7260 / 7265 and kin): the .bseq patch ----
 
 /// A .bseq: each command with its events

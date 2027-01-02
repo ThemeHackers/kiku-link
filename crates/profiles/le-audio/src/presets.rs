@@ -22,7 +22,7 @@ pub use le_stream::presets::{
     GAME, GAME_CODEC, GAME_CODEC_TWS, GAME_TWS, StreamPreset, VendorCodec, game_preset, game_tws_preset,
 };
 
-use crate::defs::{TARGET_LATENCY_HIGH_RELIABILITY, TARGET_LATENCY_LOW};
+use crate::defs::{TARGET_LATENCY_BALANCED, TARGET_LATENCY_HIGH_RELIABILITY, TARGET_LATENCY_LOW};
 
 /// Both forms of Game Mode, for a preset table that may plan it
 pub fn game_presets() -> [StreamPreset; 2] {
@@ -61,6 +61,25 @@ pub fn game_mic_presets(octets: u16) -> [StreamPreset; 2] {
     })
 }
 
+/// A manual LC3 preset built field by field (the codec tester's "build any
+/// variant" panel): the full QoS under a reserved name, unframed LC3, with the
+/// given presentation delay. Added to a plan's table from
+/// `bt_api::tuning::custom_presets`.
+pub fn custom(
+    name: &str,
+    rate_hz: u32,
+    frame_us: u16,
+    octets: u16,
+    rtn: u8,
+    max_latency_ms: u16,
+    presentation_delay_us: u32,
+) -> StreamPreset {
+    StreamPreset {
+        presentation_delay_us,
+        ..make(name, rate_hz, frame_us, octets, rtn, max_latency_ms, TARGET_LATENCY_LOW)
+    }
+}
+
 /// The presets the stream may use, by name: the built-in ones, plus what
 /// modules add (v1 stream_presets() / add_stream_preset() /
 /// find_stream_preset(), a process-wide table there; one per LE core
@@ -75,6 +94,7 @@ impl PresetTable {
     pub fn new() -> PresetTable {
         const LL: u8 = TARGET_LATENCY_LOW;
         const HR: u8 = TARGET_LATENCY_HIGH_RELIABILITY;
+        const BAL: u8 = TARGET_LATENCY_BALANCED;
         let presets = vec![
             // BAP 1.0 Table 5.2, low latency
             make("16_1_1", 16000, 7500, 30, 2, 8, LL),
@@ -105,15 +125,48 @@ impl PresetTable {
             make_gr("48_2_gr", 48000, 10000, 100, 20),
             make_gr("48_3_gr", 48000, 7500, 90, 15),
             make_gr("48_4_gr", 48000, 10000, 120, 20),
+            // High-bitrate gaming (vendor dongles extend gaming past the GMAP
+            // table's 48_4): same LC3 as 48_5_1 / 48_6_1 but with the GMAP
+            // game presentation delay (10 ms) and Game context.
+            make_gr("48_5_gr", 48000, 7500, 117, 15),
+            make_gr("48_6_gr", 48000, 10000, 155, 20),
             // GMAP 1.0, UGT -> UGG (the gaming headset's microphone): RTN 1,
             // max transport latency 15 ms (7.5 ms frames) / 20 ms (10 ms),
             // presentation delay 60 ms. Written from memory of the GMAP
             // table and Zephyr's gmap_lc3_preset.h (the spec could not be
             // fetched): the 60 ms presentation delay is the least sure value.
+            make_gs("16_1_gs", 16000, 7500, 30, 15),
+            make_gs("16_2_gs", 16000, 10000, 40, 20),
             make_gs("32_1_gs", 32000, 7500, 60, 15),
             make_gs("32_2_gs", 32000, 10000, 80, 20),
             make_gs("48_1_gs", 48000, 7500, 75, 15),
             make_gs("48_2_gs", 48000, 10000, 100, 20),
+            // The rest of the standard BAP catalogue, added for the codec
+            // tester (BAP 1.0 Table 5.2). 44.1 kHz ("441_*") is not here: the
+            // LC3 encoder takes no 44.1 kHz yet, and those presets need framed
+            // ISO PDUs with an SDU interval of 8.163 / 10.884 ms.
+            // BAP low latency, 8 kHz (telephony).
+            make("8_1_1", 8000, 7500, 26, 2, 8, LL),
+            make("8_2_1", 8000, 10000, 30, 2, 10, LL),
+            // BAP high reliability, the rest of the set (its 7.5 ms frames and
+            // 8 kHz): RTN 13, max transport latency 75 ms (7.5 ms) / 95 ms
+            // (10 ms).
+            make("8_1_2", 8000, 7500, 26, 13, 75, HR),
+            make("8_2_2", 8000, 10000, 30, 13, 95, HR),
+            make("16_1_2", 16000, 7500, 30, 13, 75, HR),
+            make("24_1_2", 24000, 7500, 45, 13, 75, HR),
+            make("32_1_2", 32000, 7500, 60, 13, 75, HR),
+            make("48_1_2", 48000, 7500, 75, 13, 75, HR),
+            make("48_3_2", 48000, 7500, 90, 13, 75, HR),
+            make("48_5_2", 48000, 7500, 117, 13, 75, HR),
+            // BAP Balanced ("_3", BAP Table 5.2): RTN 3, max transport latency
+            // 15 ms (7.5 ms) / 20 ms (10 ms), CIS only.
+            make("16_1_3", 16000, 7500, 30, 3, 15, BAL),
+            make("16_2_3", 16000, 10000, 40, 3, 20, BAL),
+            make("24_1_3", 24000, 7500, 45, 3, 15, BAL),
+            make("24_2_3", 24000, 10000, 60, 3, 20, BAL),
+            make("32_1_3", 32000, 7500, 60, 3, 15, BAL),
+            make("32_2_3", 32000, 10000, 80, 3, 20, BAL),
         ];
         PresetTable { presets }
     }
@@ -196,6 +249,45 @@ pub fn short_frames_first(order: &[String]) -> Vec<String> {
 /// most 32 kHz (plan_stream tries those with the sink preset's frame
 /// duration first)
 pub const DEFAULT_SOURCE_PRESET_ORDER: [&str; 6] = ["32_2_1", "32_1_1", "24_2_1", "24_1_1", "16_2_1", "16_1_1"];
+
+/// The GMAP game microphone (`_gs`) preset name for a live source link's rate
+/// (Hz) and frame duration (µs): `16_2_gs` for 16 kHz / 10 ms, `48_1_gs` for
+/// 48 kHz / 7.5 ms. `None` when they do not match a `_gs` setting. The inverse
+/// of reading a `_gs` preset — used to name the microphone pairing a duplex
+/// actually negotiated, from the voice link's rate and frame.
+pub fn gs_name(rate_hz: u32, frame_us: u32) -> Option<String> {
+    let khz = match rate_hz {
+        16000 => 16,
+        32000 => 32,
+        48000 => 48,
+        _ => return None,
+    };
+    let form = match frame_us {
+        7500 => 1,
+        10000 => 2,
+        _ => return None,
+    };
+    Some(format!("{khz}_{form}_gs"))
+}
+
+/// The GMAP game microphone (`_gs`) to pair with a game sink (`_gr`) in a
+/// duplex: one CIG shares the SDU interval, so the microphone takes the
+/// sink's frame duration (odd frame number = 7.5 ms -> `_gs` form 1, even =
+/// 10 ms -> form 2), at the sink's rate where the `_gs` table has it (32 or
+/// 48 kHz), else 48 kHz. `None` when `sink` is not a `_gr` preset.
+pub fn game_mic_for(sink: &str) -> Option<&'static str> {
+    let sink = sink.strip_suffix("_gr")?;
+    let mut it = sink.split('_');
+    let rate: u32 = it.next()?.parse().ok()?;
+    let frame: u32 = it.next()?.parse().ok()?;
+    let short = frame % 2 == 1;
+    match (rate, short) {
+        (32, true) => Some("32_1_gs"),
+        (32, false) => Some("32_2_gs"),
+        (_, true) => Some("48_1_gs"),
+        (_, false) => Some("48_2_gs"),
+    }
+}
 
 /// A GMAP low-latency setting: unframed, RTN 1, presentation delay 10 ms
 fn make_gr(name: &str, hz: u32, frame_us: u16, octets: u16, latency_ms: u16) -> StreamPreset {
@@ -296,20 +388,53 @@ mod tests {
         ("48_3_gr", 48000, 7500, 90, 1, 0, 1, 15, 10000),
         ("48_4_gr", 48000, 10000, 120, 1, 0, 1, 20, 10000),
     ];
+    /// High-bitrate gaming presets added past the GMAP table (not in v1),
+    /// placed right after the v1 `_gr` block
+    const GR_EXTRA: [Row; 2] =
+        [("48_5_gr", 48000, 7500, 117, 1, 0, 1, 15, 10000), ("48_6_gr", 48000, 10000, 155, 1, 0, 1, 20, 10000)];
     /// Added for the microphone (not in v1)
-    const GS: [Row; 4] = [
+    const GS: [Row; 6] = [
+        ("16_1_gs", 16000, 7500, 30, 1, 0, 1, 15, 60000),
+        ("16_2_gs", 16000, 10000, 40, 1, 0, 1, 20, 60000),
         ("32_1_gs", 32000, 7500, 60, 1, 0, 1, 15, 60000),
         ("32_2_gs", 32000, 10000, 80, 1, 0, 1, 20, 60000),
         ("48_1_gs", 48000, 7500, 75, 1, 0, 1, 15, 60000),
         ("48_2_gs", 48000, 10000, 100, 1, 0, 1, 20, 60000),
     ];
+    /// BAP low latency 8 kHz, added for the codec tester (not in v1).
+    const LL_EXTRA: [Row; 2] =
+        [("8_1_1", 8000, 7500, 26, 1, 0, 2, 8, 40000), ("8_2_1", 8000, 10000, 30, 1, 0, 2, 10, 40000)];
+    /// BAP high reliability, the rest of the set, added for the tester.
+    const HR_EXTRA: [Row; 8] = [
+        ("8_1_2", 8000, 7500, 26, 3, 0, 13, 75, 40000),
+        ("8_2_2", 8000, 10000, 30, 3, 0, 13, 95, 40000),
+        ("16_1_2", 16000, 7500, 30, 3, 0, 13, 75, 40000),
+        ("24_1_2", 24000, 7500, 45, 3, 0, 13, 75, 40000),
+        ("32_1_2", 32000, 7500, 60, 3, 0, 13, 75, 40000),
+        ("48_1_2", 48000, 7500, 75, 3, 0, 13, 75, 40000),
+        ("48_3_2", 48000, 7500, 90, 3, 0, 13, 75, 40000),
+        ("48_5_2", 48000, 7500, 117, 3, 0, 13, 75, 40000),
+    ];
+    /// BAP Balanced ("_3"), added for the tester.
+    const BALANCED: [Row; 6] = [
+        ("16_1_3", 16000, 7500, 30, 2, 0, 3, 15, 40000),
+        ("16_2_3", 16000, 10000, 40, 2, 0, 3, 20, 40000),
+        ("24_1_3", 24000, 7500, 45, 2, 0, 3, 15, 40000),
+        ("24_2_3", 24000, 10000, 60, 2, 0, 3, 20, 40000),
+        ("32_1_3", 32000, 7500, 60, 2, 0, 3, 15, 40000),
+        ("32_2_3", 32000, 10000, 80, 2, 0, 3, 20, 40000),
+    ];
 
     #[test]
     fn table_equals_v1() {
         let t = PresetTable::new();
-        assert_eq!(t.presets().len(), V1.len() + GS.len());
-        for (p, &(name, hz, frame_us, octets, tl, framing, rtn, latency, pd)) in
-            t.presets()[V1.len()..].iter().zip(GS.iter())
+        assert_eq!(
+            t.presets().len(),
+            V1.len() + GR_EXTRA.len() + GS.len() + LL_EXTRA.len() + HR_EXTRA.len() + BALANCED.len()
+        );
+        for (p, &(name, hz, frame_us, octets, tl, framing, rtn, latency, pd)) in t.presets()[V1.len()..]
+            .iter()
+            .zip(GR_EXTRA.iter().chain(GS.iter()).chain(LL_EXTRA.iter()).chain(HR_EXTRA.iter()).chain(BALANCED.iter()))
         {
             assert_eq!(
                 (p.name.as_str(), p.sampling_hz, p.frame_us, p.octets, p.target_latency, p.framing, p.rtn),
@@ -334,6 +459,24 @@ mod tests {
             assert!(t.find(name).is_some(), "{name}");
         }
         assert_eq!(PresetTable::default(), t);
+    }
+
+    #[test]
+    fn game_mic_pairs_a_frame_matched_source() {
+        let t = PresetTable::new();
+        // Every _gr sink pairs with a _gs the table has, of the same frame
+        // duration (so sink and microphone fit one CIG).
+        for sink in ["48_6_gr", "48_5_gr", "48_4_gr", "48_3_gr", "48_2_gr", "48_1_gr", "32_2_gr", "32_1_gr"] {
+            let mic = game_mic_for(sink).unwrap_or_else(|| panic!("no mic for {sink}"));
+            let (s, m) = (t.find(sink).unwrap(), t.find(mic).unwrap());
+            assert_eq!(s.frame_us, m.frame_us, "{sink} -> {mic}");
+        }
+        assert_eq!(game_mic_for("48_6_gr"), Some("48_2_gs"));
+        assert_eq!(game_mic_for("48_5_gr"), Some("48_1_gs"));
+        assert_eq!(game_mic_for("32_1_gr"), Some("32_1_gs"));
+        // Not a game sink: no pairing.
+        assert_eq!(game_mic_for("48_4_1"), None);
+        assert_eq!(game_mic_for("48_2_gs"), None);
     }
 
     #[test]

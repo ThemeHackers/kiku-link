@@ -25,6 +25,7 @@ use std::any::Any;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use bt_store::saver::Saver;
 use le_audio::mcp_model::MediaBackend;
 
 use super::core::{LeCtx, LePoster};
@@ -100,6 +101,33 @@ pub trait LeModule: Any {
     /// flows), false when it stopped or was lost
     fn on_stream_state(&mut self, _ctx: &mut LeCtx<'_>, _status: &LeStreamStatus, _streaming: bool) {}
 
+    /// An incoming LE connection was accepted for the LE Audio sink tool
+    fn on_sink_connected(&mut self, _ctx: &mut LeCtx<'_>, _dev: LeDeviceId) {}
+
+    /// The sink tool turned on (the shared state and queue are in
+    /// `ctx.core.sink`)
+    fn on_sink_enable(&mut self, _ctx: &mut LeCtx<'_>) {}
+
+    /// The sink tool turned off: stop advertising, close its links, reset
+    fn on_sink_disable(&mut self, _ctx: &mut LeCtx<'_>) {}
+
+    /// The sink tool's link went down
+    fn on_sink_disconnected(&mut self, _ctx: &mut LeCtx<'_>, _dev: LeDeviceId) {}
+
+    /// The sink tool's device entry moved to another id (identity resolution)
+    fn on_sink_device_changed(&mut self, _ctx: &mut LeCtx<'_>, _from: LeDeviceId, _to: LeDeviceId) {}
+
+    /// HCI_SUBEVENT_LE_CIS_REQUEST: the central asks this peripheral to
+    /// accept a CIS (the controller waits for `Stack::cis_accept` or
+    /// `Stack::cis_reject`)
+    fn on_cis_request(&mut self, _ctx: &mut LeCtx<'_>, _packet: &[u8]) {}
+
+    /// GAP_SUBEVENT_CIS_CREATED
+    fn on_cis_created(&mut self, _ctx: &mut LeCtx<'_>, _packet: &[u8]) {}
+
+    /// A CIS went down (HCI Disconnection Complete on its handle)
+    fn on_cis_down(&mut self, _ctx: &mut LeCtx<'_>, _cis: u16) {}
+
     /// Enable of a stream with these Streaming Audio Contexts (CONTEXT_*
     /// bits): append the CCIDs of this profile's content control services
     /// that belong to such a stream (MCP: GMCS for media, CCP: GTBS for
@@ -158,6 +186,8 @@ pub trait LeGroupHooks: Send + Sync {
 pub struct LeModuleSetup {
     /// Folder of le_audio_bonds.tlv and le_audio_csip.txt; None: in memory
     pub bond_dir: Option<PathBuf>,
+    /// Writes the files there; None: the BTstack thread does
+    pub saver: Option<Arc<Saver>>,
     /// MCP takes it; None: the simulated player (dry run)
     pub media: Option<Box<dyn MediaBackend>>,
     /// CCP `--ccp-sim` script

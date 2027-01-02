@@ -34,6 +34,7 @@ use bt_api::{Hid, LeAddr};
 use bt_config::HidConfig;
 use bt_hci::capture::HciCapture;
 use bt_stack::{BdAddr, Event, LeEvent, Stack, status};
+use bt_store::saver::Saver;
 use hid_types::{HidCounters, InputSink, StartVirtualKeyboard};
 
 use self::classic::{Link, UsbKeyboard};
@@ -76,6 +77,8 @@ struct State {
 enum Wake {
     Leds,
     Virtual(Addr),
+    /// The bridge has something for a device
+    Bridge,
     End,
 }
 
@@ -111,6 +114,10 @@ impl Inner {
                 Ok(Wake::End) | Err(RecvTimeoutError::Disconnected) => return,
                 Ok(Wake::Virtual(addr)) => self.start_virtual_keyboard(addr),
                 Ok(Wake::Leds) => {}
+                Ok(Wake::Bridge) => {
+                    self.update(|s| s.flush_bridge(stack));
+                    continue;
+                }
                 Err(RecvTimeoutError::Timeout) => self.update(|s| {
                     s.engine.poll_leds();
                     s.flush_usb_output(stack);
@@ -156,7 +163,8 @@ impl Inner {
                 s.release_le(l);
             }
             s.usb = None;
-            s.engine.connected.clear();
+            let connected = std::mem::take(&mut s.engine.connected);
+            s.engine.bridge.iter().for_each(|b| connected.iter().for_each(|a| b.disconnected(*a)));
             s.engine.sink.release_all();
             s.engine.counters.active.store(false, Ordering::Release);
         });
@@ -236,6 +244,7 @@ impl Keyboards {
         counters: Arc<HidCounters>,
         shared: Arc<Shared>,
         (bonds, keys): (Bonds, Keys),
+        saver: Option<Arc<Saver>>,
         capture: HciCapture,
         devices: Arc<Devices>,
     ) -> (Keyboards, Told) {
@@ -243,7 +252,7 @@ impl Keyboards {
         let (le, le_told) = mpsc::channel();
         let start_usb = config.virtual_keyboard;
         let state = State {
-            engine: Engine::new(config, counters, shared),
+            engine: Engine::new(config, counters, shared, saver),
             links: Vec::new(),
             usb: None,
             has_le: false,
@@ -271,6 +280,10 @@ impl Keyboards {
         let classic = inner.update(|s| {
             s.has_le = has_le;
             let e = &s.engine;
+            if let Some(b) = &e.bridge {
+                let leds = inner.leds.clone();
+                b.start(Box::new(move || drop(leds.send(Wake::Bridge))));
+            }
             e.counters.active.store(true, Ordering::Release);
             tracing::warn!(
                 "HID host is on (experimental): {} keyboard(s) or mice may connect ({} over LE), their input {}",
@@ -303,6 +316,18 @@ impl Keyboards {
         for t in std::mem::take(&mut *lock(&self.threads)) {
             if t.join().is_err() {
                 tracing::error!("hid: a thread ended in a panic");
+            }
+        }
+    }
+}
+
+impl State {
+    /// What Windows sent the devices the bridge shows it
+    fn flush_bridge(&mut self, stack: &Stack) {
+        let Some(bridge) = self.engine.bridge.clone() else { return };
+        while let Some((addr, service, report)) = bridge.take() {
+            if !self.to_classic(stack, addr, &report) {
+                self.to_le(stack, addr, service, report);
             }
         }
     }

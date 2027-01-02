@@ -49,8 +49,13 @@ front_stereo: boolean, rear_stereo: boolean,
  */
 rear_here: boolean, 
 /**
- * The measurement's background tone, which keeps speakers that sleep
- * in silence awake: its pitch (Hz; 0: 40) and level (dBFS; 0: -30);
- * `wake_off`: none
+ * Auto calibration sets only the delays, not the speakers' volumes (for
+ * speakers already matched by ear): the measurement is the same
  */
-wake_hz: number, wake_db: number, wake_off: boolean, };
+calib_delay_only: boolean, 
+/**
+ * The main volume does NOT follow the Windows volume (off by default:
+ * the four together follow it, FL as the one that carries it). The
+ * speakers' own volumes stay independent either way.
+ */
+master_windows_off: boolean, };

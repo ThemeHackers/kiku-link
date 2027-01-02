@@ -18,12 +18,12 @@ nav_order: 4
 
 ## 概觀 {#overview}
 
-KikuLink 不需要核心模式驅動程式，就能讓 Windows 使用高音質的藍牙編解碼器。
+KikuLink 讓 Windows 能夠使用高音質的藍牙編解碼器。KikuLink 預設使用 Windows 內建的 WinUSB 驅動程式，因此不需要另外安裝核心模式驅動程式。
 
-- **編解碼器**：LHDC V5、LDAC、aptX Adaptive、aptX HD、aptX Low Latency、aptX、Opus、AAC、SBC XQ 與 SBC，以及透過 LE Audio 的 LC3（實驗性）。
+- **編解碼器**：LHDC V5、LDAC、aptX Adaptive、aptX HD、aptX Low Latency、aptX、Opus、AAC、SBC XQ 與 SBC，以及透過 LE Audio 的 LC3。
 - **Windows 本身的藍牙堆疊**：在 A2DP 上只支援 SBC、傳統 aptX 與 AAC（僅限 Windows 11）。其他編解碼器由 KikuLink 加入。
-- **傳輸**：**BTstack + WinUSB**。所有程式碼都在使用者模式下執行，因此不需要驅動程式簽章。
-  - KikuLink 自有的介面卡驅動程式正在開發中，將作為開發人員模式下的實驗性選項提供。詳情請參閱[開發人員筆記](../driver-method-dev)。
+- **傳輸**：預設使用 **BTstack + WinUSB**。此時 KikuLink 的所有程式碼都在使用者模式下執行，因此不需要驅動程式簽章。
+  - KikuLink 自有的介面卡核心模式驅動程式正在開發中，將作為開發人員模式下的實驗性選項提供。這個驅動程式會取代 WinUSB。詳情請參閱[開發人員筆記](../driver-method-dev)。
 - **語言**：KikuLink 自 2.0 版起以 Rust 撰寫。
   - 無法取代的 C 程式庫（BTstack 與各編解碼器的編碼器）從原始碼編譯，並透過小型 FFI crate 呼叫。
   - 其餘部分（包括 SBC 編碼器）全都是 Rust。
@@ -36,7 +36,7 @@ KikuLink 最多以三個程式執行：
 |:--------|:-----|:-----|
 | `kikulink-core.exe` | KikuLink 執行期間（由視窗、「開始」功能表或 **隨 Windows 啟動** 啟動） | 藍牙、音訊擷取與編碼、設定檔與設定、系統匣圖示及其選單、IPC 伺服器。`--cli` 則改從主控台執行同一個核心 |
 | `kikulink.exe` | 只在視窗開啟期間執行（最後一個視窗關閉 3 分鐘後結束） | 主視窗與系統匣視窗（Rust、GPUI）。本身不保存任何狀態 |
-| `kikulink-driver.exe` | 變更驅動程式或匯入金鑰時，以系統管理員權限（UAC）短暫執行 | 為介面卡指派 WinUSB、還原介面卡先前的驅動程式，或讀取 Windows 藍牙為介面卡保存的連結金鑰（`windows-keys`），然後結束 |
+| `kikulink-driver.exe` | 變更驅動程式或匯入金鑰時，以系統管理員權限（UAC）短暫執行 | 為介面卡指派 WinUSB（或 KikuLink 自有的實驗性驅動程式）、還原介面卡先前的驅動程式，或讀取 Windows 藍牙為介面卡保存的連結金鑰（`windows-keys`），然後結束。也可管理 KikuLink 自有虛擬音訊驅動程式的線材（[`audio-cable`](../virtual-audio-driver-dev#commands-of-kikulinks-helper)，實驗性） |
 
 ```mermaid
 ---
@@ -61,7 +61,7 @@ flowchart TB
     src --> cap
     bt -->|"WinUSB (nusb)"| usb["USB 藍牙介面卡<br>(WinUSB 驅動程式)"]
     usb -. 藍牙 .-> hp["耳機 / 喇叭"]
-    svc -->|UAC| drv["kikulink-driver.exe (提高權限):<br>指派 / 還原 WinUSB、<br>讀取 Windows 的連結金鑰"]
+    svc -->|UAC| drv["kikulink-driver.exe (提高權限):<br>指派 / 還原介面卡的驅動程式、<br>讀取 Windows 的連結金鑰"]
     drv -->|SetupAPI| usb
 ```
 
@@ -70,15 +70,17 @@ flowchart TB
   - 每個工作階段的 mutex 確保只有一個執行個體。再次啟動核心會開啟視窗。
   - 唯一的例外是 [KikuLink 服務](integration#the-service-pipe)，這是開發人員模式中的原型功能，讓使用者可以在登入畫面上使用藍牙鍵盤和滑鼠。此時核心由服務執行，音訊的擷取與播放則由使用者工作階段中的工作階段代理程式負責。
 - **系統匣屬於核心。**
-  - 系統匣圖示的右鍵選單（開啟、前 10 個裝置、中斷連線、結束）會立即開啟，不需要啟動視窗。
+  - 系統匣圖示的右鍵選單（開啟、裝置、串流與介面卡操作、結束）會立即開啟，不需要啟動視窗。
   - 按一下左鍵會依設定開啟系統匣視窗或主視窗。
 - **視窗只負責顯示狀態。**
   - 視窗會先收到核心狀態的快照，之後再收到每一項變更。
   - 關閉視窗或視窗當機，都不會停止音訊。
   - 關閉視窗只是將視窗隱藏，因此從系統匣重新開啟時會立即出現。
 - **Linux 和 macOS 與 Windows 有所不同。**
-  - Linux 上目前沒有視窗，也沒有系統匣圖示。
+  - 在 Linux 上，只有桌面提供系統匣時，核心才會顯示系統匣圖示。按一下圖示會開啟視窗。圖示和視窗都尚未在實際的 Linux 桌面上測試過。
+  - 在 Wayland 上，視窗能否顯示到最前面由桌面決定。按一下系統匣圖示時，核心會將桌面授予的許可（啟用權杖）傳給視窗。如果桌面不提供權杖，視窗可能會留在其他視窗後面。
   - 在 macOS 上，選單列圖示取代了系統匣圖示。從選單列圖示結束 KikuLink 時，核心也會停止。
+  - 在 macOS 上，由視窗處理程序顯示核心的通知並註冊快速鍵，因為 macOS 只允許應用程式使用這兩項功能。登入時啟動、通知與快速鍵尚未在 Mac 上測試。
   - 不加 `--cli` 啟動的 `kikulink-core` 會持續執行，其他程式可以透過核心的 socket 控制核心。
   - 只有一個核心能擁有這個 socket。啟動第二個核心時，會顯示 KikuLink 已在執行。
   - `kikulink-core --quit`、Ctrl+C 與 `SIGTERM` 會停止串流、釋放介面卡並移除 socket。
@@ -140,9 +142,10 @@ USB 傳輸層保留了 v1 時實際介面卡所需的復原步驟，讓下一個
 KikuLink 自有的協定堆疊（`bt-stack-host`）使用同一個 USB 傳輸層。在 Windows 以外的系統上，這是唯一的協定堆疊。在 Windows 上，開發時可以用環境變數 `KIKULINK_STACK=rust` 選用這個協定堆疊。
 
 - **Linux**：傳輸層透過 usbfs 從 Linux 核心的藍牙驅動程式接手介面卡，關閉時再把介面卡交還給該驅動程式。耳機麥克風使用等時傳輸，KikuLink 內附的 `nusb` 副本加入了對它的支援。
+- **macOS**：傳輸層透過 IOKit 存取介面卡。與 Linux 上相同，耳機麥克風使用等時傳輸。麥克風尚未以實際的介面卡測試過。
 - **韌體**：`bt-stack` 會在設定控制器之前執行 `bt-chips` 的晶片載入程式。`realtek_common` 涵蓋大多數 Realtek 晶片（RTL8761B 等）。`bt-stack` 會拒絕沒有載入程式的 Realtek 晶片。
 - **封包順序**：事件與 ACL 資料經由不同的 USB 端點送達，因此送達的順序可能顛倒。`bt-engine` 會先保留新連結的資料，等到宣告該連結的事件送達為止。
-- **LE Audio**：`bt-stack-host` 也支援播放 LE Audio、Auracast 廣播與助聽器（ASHA）音訊。這個部分目前只在模擬器上執行過。`bt-engine` 會依串流控制代碼辨識從 bulk 管道收到的 ISO 資料。
+- **LE Audio**：`bt-stack-host` 也支援播放 LE Audio、Auracast 廣播與助聽器（ASHA）音訊。LE Audio 接收器工具也能在這個堆疊上使用。這個部分目前只在模擬器上執行過。`bt-engine` 會依串流控制代碼辨識從 bulk 管道收到的 ISO 資料。
 
 ### 透過 Linux 核心的藍牙驅動程式執行 KikuLink 自有的協定堆疊（Linux） {#kikulinks-own-stack-over-the-kernels-bluetooth-driver-linux}
 
@@ -154,7 +157,7 @@ KikuLink 自有的協定堆疊（`bt-stack-host`）使用同一個 USB 傳輸層
 - **不支援**：語音連結。Linux 核心會接受封包，但不會把封包傳送給介面卡。
 - **交還**：socket 關閉後，Linux 核心會把處於關閉狀態的控制器交還給系統，當機後也一樣。正常結束時，KikuLink 會先重設控制器。當機後，已連線的耳機會維持連線，直到控制器再次開啟。
 
-`tools/emu/hci_socket_test.py` 會以 Linux 核心中的虛擬 USB 介面卡測試這條路徑。`tools/emu/usb_voice_test.py` 會以同一張虛擬介面卡測試透過 usbfs 的語音連結。
+`kikulink-emu-test` 的測試群組 `hci-socket` 會以 Linux 核心中的虛擬 USB 介面卡測試這條路徑。測試群組 `usb` 會以同一張虛擬介面卡測試透過 usbfs 的語音連結。
 
 ### 在兩條路徑之間選擇（Linux） {#choosing-between-the-two-paths-linux}
 
@@ -219,14 +222,15 @@ flowchart LR
 
 | 資料夾 | Crate | 工作內容 |
 |:--|:--|:--|
-| `crates/audio` | `audio-capture` | WASAPI 擷取（`wasapi` crate）：系統回送、虛擬裝置、單一應用程式（處理程序回送）；在 Linux 上則是 PipeWire 擷取（`pipewire` crate）：預設輸出裝置、KikuLink 自有的輸出裝置；在 macOS 上則是 Core Audio 擷取（`cpal` crate）：輸出裝置或輸入裝置；應用程式清單、測試音、重新開啟已停止的音源（`supervise`） |
-| `crates/audio` | `audio-render` | Windows 與 macOS 上的播放：在輸出裝置上播放耳機麥克風與 A2DP 接收工具的音樂（WASAPI 或 Core Audio）、WAV 檔案、在第二個輸出上播放測試訊號 |
-| `crates/audio` | `audio-devices` | 系統的音訊裝置：裝置清單、預設裝置、輸出音量、各應用程式的音量（音量混音程式，僅限 Windows） |
+| `crates/audio` | `audio-capture` | WASAPI 擷取（`wasapi` crate）：系統回送、虛擬裝置、單一應用程式（處理程序回送）、KikuLink 自有的虛擬音訊線；在 Linux 上則是 PipeWire 擷取（`pipewire` crate）：預設輸出裝置、KikuLink 自有的輸出裝置、單一應用程式；在 macOS 上則是 Core Audio 擷取（`cpal` crate）：輸出裝置、輸入裝置或單一應用程式；應用程式清單、測試音、重新開啟已停止的音源（`supervise`） |
+| `crates/audio` | `audio-render` | 播放：在輸出裝置上播放耳機麥克風與 A2DP 接收工具的音樂（WASAPI、Core Audio 或 PipeWire）、Linux 上 KikuLink 自有的麥克風裝置、WAV 檔案、在第二個輸出上播放測試訊號 |
+| `crates/audio` | `audio-devices` | 系統的音訊裝置：裝置清單、預設裝置、輸出音量、各應用程式的音量（音量混音程式，僅限 Windows 與 Linux） |
 | `crates/audio` | `audio-driver-proto` | 應用程式與 KikuLink 自有虛擬音訊驅動程式之間的訊息 |
 | `crates/audio` | `pcm-link` | 在兩個處理程序之間傳遞 PCM：共用記憶體中的無鎖環形緩衝區，以及喚醒事件 |
 | `crates/audio` | `resample` | 在音訊 API 不會自行轉換取樣率的系統上，轉換串流音訊的取樣率。轉換採頻寬限制，並可安全地在音訊回呼中執行 |
 | `crates/audio` | `test-signal` | 量測用的測試訊號（音調、掃頻、雜訊、喀噠聲）及其 WAV 檔案 |
 | `crates/codecs` | `ldac-sys`、`openaptx-sys`、`fdkaac-sys`、`lhdcv5-sys`、`opus-sys`、`ssc-sys`、`lc3-sys` | 建置 C 編碼器並對外提供；每個程式庫各一個 crate，讓各自的授權維持分離 |
+| `crates/codecs` | `ldacdec-sys`、`lhdcv5-dec-sys` | 建置 A2DP 接收工具的 LDAC 與 LHDC V5 解碼器並對外提供 |
 | `crates/codecs` | `sbc-voice-sys` | 獨立於協定堆疊建置 BTstack 隨附的編解碼器：SBC 解碼器、mSBC 編碼器與解碼器、CVSD 封包遺失補償 |
 | `crates/codecs` | `a2dp-caps` | A2DP 編解碼器及其協商所用的型別（不含編碼器）：編解碼器表（`CodecKind`）、SBC 與 AAC 的 Codec Information 格式、`Negotiate` trait 及其讀取的 `Offer`、設定用的型別、開發人員模式的覆寫值 |
 | `crates/codecs` | `codec-api` | 編碼器的共用介面：`Encoder` trait 及其設定與錯誤型別，以及描述元 trait `Codec`；不含任何編解碼器專用內容 |
@@ -244,9 +248,9 @@ flowchart LR
 | `crates/processing` | `dsp`、`speaker-layout` | 等化器、雜訊閘與限幅器；各聲道對應的喇叭以及立體聲降混 |
 | `crates/profiles` | `le-audio` | LE Audio：不依賴 BTstack 或 Windows 的邏輯（assigned numbers、LTV、PACS / ASCS PDU、預設組合、CSIP / VCP / MCP / CCP 模型） |
 | `crates/profiles` | `auracast` | Auracast 廣播：廣播的設定與音量、透過兩張介面卡傳送 5.1、指示接收器播放廣播的助理 |
-| `crates/profiles` | `voice-link` | 耳機麥克風的音訊：將擷取的音訊降混為單聲道供上行使用，以及透過 SCO 酬載傳送的 CVSD / mSBC / LC3-SWB 語音編解碼器。麥克風的播放由 `audio-render` 負責 |
+| `crates/profiles` | `voice-link` | 耳機麥克風的音訊：將擷取的音訊降混為單聲道供上行使用，以及透過 SCO 酬載傳送的 CVSD / mSBC / LC3-SWB 語音編解碼器。`audio-render` 會在所選的輸出裝置上播放麥克風的聲音，在 Linux 上也可以將麥克風作為輸入裝置提供給應用程式 |
 | `crates/profiles` | `lan-audio` | PC 音訊連結：透過區域網路將 PCM 從一台 PC 傳到另一台 PC，經過配對與加密 |
-| `crates/profiles` | `hid-types`、`hid-input`、`input-helper` | 鍵盤與滑鼠：將 HID 報告解碼為按鍵與滑鼠事件，再由使用者工作階段中的協助程式傳給 Windows。`hid-types` 提供 `bt-api` 使用的輸入型別 |
+| `crates/profiles` | `hid-types`、`hid-input`、`hid-bridge`、`input-helper` | 鍵盤與滑鼠：將 HID 報告解碼為按鍵與滑鼠事件，再由使用者工作階段中的協助程式傳給 Windows。`hid-types` 提供 `bt-api` 使用的輸入型別。`hid-bridge` 在 Windows 中將遊戲控制器和觸控板顯示為 USB 裝置。 |
 | `crates/profiles` | `link-api` | 協定堆疊之上的程式碼與已連線裝置通訊所用的 API：RFCOMM、L2CAP、GATT 與 SDP 各一個 trait，以及其資料型別。`bt-api` 也包含這些內容 |
 | `crates/profiles` | `vendor-control` | 耳機廠商自己的控制協定（降噪、等化器、多點連線、電量、編解碼器設定），透過 RFCOMM、傳統 L2CAP 與 GATT 傳輸 |
 | `crates/stack` | `btstack-sys` | 以 `cc`（MSVC）建置 BTstack、手寫的 FFI 宣告與安全包裝函式、`btstack_config.h`。BTstack 只能在其 run loop 執行緒上呼叫，這由 `!Send` 的 `Stack` token 強制保證 |
@@ -255,20 +259,20 @@ flowchart LR
 | `crates/stack` | `bt-api` | 供協定堆疊之上的程式碼使用、不依賴特定協定堆疊的 API：每種角色一個 trait（A2DP 串流、音量和按鍵、語音連結、LE Audio、廣播、助聽器、鍵盤和滑鼠、配對、裝置搜尋、RFCOMM、L2CAP、GATT、SDP）、其資料型別，以及以原始編解碼器資訊表示的 A2DP 串流端點。`bt-host`（`BtHost`）與 `bt-stack-host`（`StackHost`）實作這些 trait |
 | `crates/stack` | `bt-store` | 配對檔案：連結金鑰、LE 繫結、從 Windows 取得的 LE 金鑰、協調集、GATT 快取和 HID 描述元。協定堆疊執行時由協定堆疊使用，停止時由核心修改 |
 | `crates/stack` | `bt-stack-host` | 以 `bt-api` 提供的 KikuLink 自有協定堆疊：連線原則、連結金鑰、事件與記錄行 |
-| `crates/stack` | `bt-stack` | 在專用執行緒上執行 `bt-engine`，並負責傳輸層、HCI 擷取、計時器與媒體佇列。會先執行 `bt-chips` 的晶片載入程式 |
+| `crates/stack` | `bt-stack` | 在專用執行緒上執行 `bt-engine`，並負責傳輸層、HCI 擷取、計時器與媒體佇列。會先執行 `bt-chips` 的晶片載入程式。也負責執行晶片探測與晶片指令碼 |
 | `crates/stack` | `bt-engine` | KikuLink 自有協定堆疊的狀態機，不含 I/O、執行緒或時鐘：HCI、ACL 連結、L2CAP、SDP、AVDTP source 與 sink、AVRCP、RFCOMM、HFP、HID 主機，以及含 GATT 用戶端、配對與 ISO 串流的 LE |
 | `crates/stack` | `bt-proto` | 為 `bt-engine` 編碼與解析藍牙封包：HCI、L2CAP、SDP、AVDTP、AVRCP、RFCOMM、HFP、ATT、SMP、RTP。不保存任何狀態 |
 | `crates/transport` | `bt-hci` | 協定堆疊與其 HCI 傳輸之間的約定：封包、USB 控制要求、回到協定堆疊的路徑；HCI 擷取（`.pklg`） |
-| `crates/transport` | `hci-transport` | HCI over USB（「H2」），以 `nusb`（WinUSB、macOS 的 IOKit、Linux 的 usbfs）或 KikuLink 自有的 Windows 驅動程式傳輸；透過 TCP 以 H4 連線到虛擬控制器（`tools/emu`）；以及在 Linux 上，透過 `kikulink-hci-open` 開啟的原始 socket 傳輸 HCI。也能與系統本身的藍牙協定堆疊共用介面卡（`shared`，實驗性） |
+| `crates/transport` | `hci-transport` | HCI over USB（「H2」），以 `nusb`（WinUSB、macOS 的 IOKit、Linux 的 usbfs）或 KikuLink 自有的 Windows 驅動程式傳輸；透過 TCP 以 H4 連線到虛擬控制器（`tools/kikulink-emu`）；以及在 Linux 上，透過 `kikulink-hci-open` 開啟的原始 socket 傳輸 HCI。也能與系統本身的藍牙協定堆疊共用介面卡（`shared`，實驗性） |
 | `crates/transport` | `bt-chips` | HCI 初始化之前的控制器準備：晶片載入程式（`bringup`）、韌體搜尋、晶片探測與晶片指令碼、晶片偵測 |
-| `crates/transport` | `hci-socket-sys` | 從 Linux 核心的藍牙驅動程式接手控制器的 Linux 系統呼叫：開啟 socket、關閉控制器、繫結。只有 `kikulink-hci-open` 使用 |
+| `crates/transport` | `hci-socket-sys` | 從 Linux 核心的藍牙驅動程式接手控制器的 Linux 系統呼叫：開啟 socket、關閉控制器、繫結。由 `kikulink-hci-open` 與測試接收器 `kikulink-sink` 使用 |
 | `crates/transport` | `hci-open-proto` | KikuLink 的核心傳給 `kikulink-hci-open` 的引數，以及輔助程式的回覆 |
 | `crates/transport` | `driver-proto` | 應用程式與 KikuLink 自有 USB 驅動程式之間傳遞的訊息 |
 | `crates/transport` | `driver-logic` | KikuLink 自有 USB 驅動程式中不需呼叫 Windows 就能做出的判斷，因此不用驅動程式套件也能測試。只有該驅動程式使用 |
 | `crates/transport` | `driver-info` | 以純資料表示 Windows 中有關 USB 介面卡及其驅動程式的資訊：裝置的 ID 和狀態、驅動程式套件的 INF、Zadig 等工具產生的套件、已安裝的驅動程式。由 `win-sys` 讀取，供 `bt-chips` 和核心使用 |
 | `crates/platform` | `win-sys` | 沒有 Rust 程式庫的 Win32 API：MMCSS、預設音訊裝置（IPolicyConfig）、WLAN API（AFH）、電源通知、Run 機碼、媒體鍵、管道的 DACL、提高權限、WinUSB 驅動程式指派（SetupAPI），以及 Windows 本身的藍牙（其無線電、已配對的裝置與連結金鑰） |
-| `crates/platform` | `mac-sys` | 沒有安全 Rust 程式庫的 macOS API：音訊執行緒的排程、音訊裝置的連接方式與音量、預設裝置、裝置變更通知、共用時鐘、睡眠與喚醒、電源來源、macOS 版本，以及處理程序的 CPU 時間與執行緒。在其他系統上為空 |
-| `crates/platform` | `linux-sys` | 在 Linux 上提高音訊執行緒的優先順序：透過 D-Bus 使用 RealtimeKit，或直接呼叫 Linux 核心。在其他系統上為空 |
+| `crates/platform` | `mac-sys` | 沒有安全 Rust 程式庫的 macOS API：音訊執行緒的排程、音訊裝置的連接方式與音量、預設裝置、裝置變更通知、共用時鐘、睡眠與喚醒、電源來源、macOS 版本、處理程序的 CPU 時間與執行緒、為處理程序停用 App Nap、Wi-Fi 頻道、選單列中的圖示、強調色、正在錄音的應用程式、錄製應用程式或裝置所播放聲音的 tap、應用程式的通知、在所有應用程式中都有效的快速鍵，以及按下媒體鍵。在其他系統上為空 |
+| `crates/platform` | `linux-sys` | 沒有安全 Rust 程式庫的 Linux 服務：提高音訊執行緒的優先順序（透過 D-Bus 使用 RealtimeKit，或直接呼叫 Linux 核心），並透過 D-Bus 處理睡眠與喚醒、與系統配對的裝置、媒體播放器、桌面通知、系統匣圖示和 Wi-Fi 頻率（來自 NetworkManager）。在其他系統上為空 |
 | `crates/platform` | `os-api` | 核心需要作業系統提供的功能：每種角色一個 trait（加密檔案、USB 介面卡、Windows 本身的藍牙、Wi-Fi、電源、系統資訊、處理程序、輸入、名稱）及其資料型別 |
 | `crates/platform` | `os-host` | 實作 `os-api` 的 trait：在 Windows 上使用 `win-sys`，在 macOS 上使用 `mac-sys`，在 Linux 上使用 `linux-sys`、Linux 核心與 D-Bus |
 | `crates/platform` | `ipc` | 核心與視窗共用的通訊協定型別（serde；TypeScript 型別以 `ts-rs` 產生）、訊息的訊框處理，以及供 Linux 與 macOS 使用的 Unix 網域 socket |
@@ -277,11 +281,11 @@ flowchart LR
 | `crates/platform` | `extern-version` | 建置時檢查 `extern/` 中的每個程式庫是否位於 `extern/versions.txt` 列出的提交 |
 | `crates/app` | `kikulink-core`（目錄 `core`） | 狀態機、重新連線、睡眠 / 恢復、設定檔、設定與 v1 移轉、音量同步、輸出靜音、更新檢查、Realtek 韌體下載、接收器測試用戶端、統計資料 |
 | `crates/app` | `ui-model` | 不含視窗本身的視窗邏輯：視窗所見的核心狀態、翻譯、格式化與各畫面的規則；全部都能以一般的 `cargo test` 測試 |
-| `crates/app` | `ui-host` | 視窗處理程序中與 UI 無關的工作：與核心的連線、應用程式內更新（以 `minisign-verify` 驗證簽章）、服務附加元件、單一執行個體處理與記錄。在 Windows 以外的系統上，只有與核心的連線、單一執行個體處理與記錄可以運作 |
+| `crates/app` | `ui-host` | 視窗處理程序中與 UI 無關的工作：與核心的連線、應用程式內更新（以 `minisign-verify` 驗證簽章）、服務附加元件、單一執行個體處理與記錄。在 Windows 以外的系統上，沒有服務附加元件，有更新時只會通知，不會安裝 |
 | `crates/vendored` | `nusb`、`gpui-pre-windows`、`accesskit-windows` | 經 KikuLink 修改的第三方 crate，用來取代其 crates.io 版本 |
-| `app/src` | `kikulink-core-exe`（`app/src/core`） | `kikulink-core.exe`：核心、系統匣（在 `tao` 事件迴圈上使用 `tray-icon`）、IPC 伺服器、`--cli` |
+| `app/src` | `kikulink-core-exe`（`app/src/core`） | `kikulink-core.exe`：核心、系統匣（在 `tao` 事件迴圈上使用 `tray-icon`，Linux 上使用 D-Bus）、IPC 伺服器、`--cli` |
 | `app/src` | `kikulink-ui`（`app/src/ui`） | `kikulink.exe`：以 GPUI（`gpui-kit`）建構的畫面、控制項與佈景主題，以及系統匣視窗。在 macOS 上有選單列圖示（`os/macos`），沒有系統匣視窗；`os/windows` 與 `os/portable` 包含各系統不同的程式碼 |
-| `app/src` | `kikulink-driver`（`app/src/driver`） | `kikulink-driver.exe`：提高權限的輔助程式 |
+| `app/src` | `kikulink-driver`（`app/src/driver`） | `kikulink-driver.exe`：提高權限的輔助程式。它的 `audio-cable` 命令使用音訊驅動程式工作區中的 `audio-cables` crate（`drivers/kikulink-audio/cables`） |
 | `app/src` | `kikulink-hci-open`（`app/src/hci-open`） | Linux 上的輔助程式，替 KikuLink 的核心從 Linux 核心的藍牙驅動程式接手控制器。共用介面卡時，也會開啟 Linux 核心中用於虛擬控制器的裝置節點 |
 
 ## 音訊路徑與執行緒 {#audio-path-and-threads}
@@ -400,6 +404,12 @@ Windows 8 以上內建由 Microsoft 簽署的 WinUSB 驅動程式（`winusb.inf`
 - 進行指派或還原時，核心會以 UAC 提示（`ShellExecuteEx` "runas"）啟動輔助程式，並讀取輔助程式的 JSON 結果。
 - 列出介面卡及其驅動程式不需要提高權限。
 
+**KikuLink 自有的驅動程式**（實驗性，開發人員模式）：
+- `assign --method driver` 會在介面卡上安裝 KikuLink 自有的驅動程式，而不是 WinUSB。未加上 `--method` 時，輔助程式會指派 WinUSB。
+- 驅動程式套件必須位於 `kikulink-driver.exe` 旁邊的 `driver` 資料夾。目前還沒有任何版本包含這個套件，因此指派會失敗，並傳回 `driver_package_missing`。
+- 兩種驅動程式的**還原**方式相同。
+- 這個驅動程式及其目前狀態，請參閱[開發人員筆記](../driver-method-dev)。
+
 ```mermaid
 sequenceDiagram
     participant Core as kikulink-core
@@ -508,14 +518,28 @@ flowchart TD
 - **來源**：預設輸出裝置的系統回送、所選（虛擬）裝置的回送，或單一應用程式及其子處理程序的處理程序回送（Windows 10 組建 19041 以上）
 - **格式**：提供裝置共用模式的混音格式（通常為 float32）。管線會將這個格式轉換為編碼器所需的格式。
 - **應用程式模式**：等待應用程式啟動，並在應用程式重新啟動後繼續擷取
-- **在 macOS 上**（`src/macos/`）：透過 Core Audio（`cpal` crate）擷取，沒有單一應用程式的音源。擷取輸出裝置需要 macOS 14.6 或更新版本。
-- **在 Linux 上**（`src/linux/`）：透過 PipeWire（`pipewire` crate）擷取，沒有單一應用程式的音源。
+- **在 macOS 上**（`src/macos/`）：透過 Core Audio（`cpal` crate）擷取。擷取輸出裝置或應用程式需要 macOS 14.6 或更新版本。
+  - 應用程式模式透過 Core Audio 的 tap 錄製該應用程式各個處理程序的聲音，並隨處理程序的啟動與結束自動更新。應用程式套件內的輔助程式也屬於該應用程式。
+  - 同時具備輸入的輸出裝置透過 `mac-sys` 的 tap 錄製，因為 `cpal` 會改為錄製麥克風。
+  - 這兩種 tap 都尚未在 Mac 上測試過。
+- **在 Linux 上**（`src/linux/`）：透過 PipeWire（`pipewire` crate）擷取。
+  - 應用程式模式會將該應用程式的所有 PipeWire 串流連接到擷取串流。應用程式的聲音仍會在其自己的輸出裝置上播放。
   - 系統回送會錄製預設輸出裝置，預設裝置變更時也會跟著切換。
   - 虛擬裝置是 KikuLink 自有的虛擬音訊裝置（僅喇叭）。這個裝置就是擷取串流本身，因此只在擷取期間存在，也不需要驅動程式。用途相同的 [Windows 驅動程式](../virtual-audio-driver-dev) 正在開發中。
   - PipeWire 會把聲音轉換成要求的取樣率，並在自己的即時執行緒上以 float32 提供。
-- **應用程式音量**（`audio-devices`）：與 Windows 的音量混音程式一樣，設定預設輸出上各應用程式的音量與靜音。
+- **應用程式音量**（`audio-devices`）：與 Windows 的音量混音程式一樣，設定預設輸出上各應用程式的音量與靜音。在 Linux 上，則會設定該應用程式的 PipeWire 串流在所有輸出上的音量。
   - 工作階段的音量會套用到回送擷取。
   - 即使核心在系統回送串流期間將該輸出靜音（`kikulink-core::mute_output`），這一點仍然成立。
+
+### 音訊播放 (`audio-render`) {#audio-playback-audio-render}
+
+- **在 Windows 上**，透過 WASAPI 以共用模式播放。取樣率由 Windows 轉換。
+- **在 macOS 上**（`src/macos/`），透過 Core Audio（`cpal` crate）以裝置目前的取樣率播放。取樣率由 KikuLink 轉換。
+- **在 Linux 上**（`src/linux/`），透過 PipeWire（`pipewire` crate）播放。取樣率由 PipeWire 轉換。
+  - 如果沒有選擇裝置，一律在目前的預設輸出裝置上播放。
+  - 耳機麥克風的聲音會送到專用的輸入裝置 **KikuLink Microphone**。這個裝置就是播放串流本身，因此只在麥克風開啟期間存在，也不需要驅動程式。
+  - 沒有應用程式從這個裝置錄音時，KikuLink 仍會持續讀取麥克風的聲音並捨棄。因此，應用程式開始錄音時，收到的是當下的聲音。
+  - 播放功能目前只在使用無聲裝置的 PipeWire 工作階段中測試過，尚未在有音效卡的桌面系統上測試。
 
 ### 廠商協定 (`vendor-control`) {#vendor-protocols-kikulink-corevendor}
 
@@ -587,6 +611,7 @@ flowchart TD
 - `pairing\` 中的金鑰檔案（連結金鑰、LE 綁定資訊、協調集、從 Windows 匯入的 LE 金鑰、被取代的 Windows 金鑰）會以 DPAPI 依 Windows 使用者加密（`win-sys::dpapi`）。
 - 其他使用者無法讀取這些檔案，複製到其他電腦後也無法讀取。
 - 舊版本的明文檔案會被讀取，並以加密形式重新寫入。
+- 在 Linux 和 macOS 上，KikuLink 會使用儲存在桌面金鑰圈或 macOS 鑰匙圈中的金鑰加密這些檔案（`os-host::secret_store`）。如果 Linux 系統沒有金鑰圈，這些檔案會維持明文，但只有該使用者可以讀取。
 - 無法解密的檔案會保留為 `<name>.undecryptable`，對應的裝置則需重新配對。
 - BTstack 的 LE TLV 由 KikuLink 自行保存（`bt-store` 的 `TlvFile`，內容與 `btstack_tlv_windows` 寫入的相同）。
 - 還原時由提高權限的輔助程式讀取的 `keys_for_windows.json` 仍為明文，因為輔助程式可能以另一位系統管理員的身分執行。輔助程式結束後，這個檔案會被刪除。
@@ -607,14 +632,18 @@ flowchart TD
 | SBC XQ | 同一個 SBC 編碼器 | 約 385/505/552 kbps | 雙聲道（dual channel），44.1 / 48 kHz 時 bitpool 47 / 43（高）；只在接收端的 SBC 允許雙聲道且 bitpool 至少為 29 時使用（之後與 PipeWire 一樣，將 bitpool 限制在接收端的最大值）；與 SBC 共用串流端點、媒體酬載標頭與 RTP 標頭 |
 | SBC | Bluedroid 編碼器的 Rust 移植版 | 最高約 345 kbps | A2DP 必備的基本編解碼器；輸出與 C 編碼器位元完全一致（已測試所有設定組合） |
 | FastStream | 同一個 SBC 編碼器 | 198/216 kbps (44.1/48 kHz) | CSR 廠商編解碼器，只傳送音樂（無語音回傳通道）：SBC joint stereo、bitpool 29，訊框補齊至 72 位元組，每個封包 3 個訊框，沒有媒體酬載標頭也沒有 RTP 標頭（與 PipeWire 相同）；「自動」永遠不會選用 |
+| LC3 | liblc3 | 每聲道 32–124 kbps | LE Audio：16/24/32/48 kHz、16 位元、7.5 或 10 ms 訊框、每聲道一個訊框，透過等時通道傳送，沒有 RTP 標頭 |
+| LC3 LL | 同一個 LC3 編碼器 | 每聲道 64–124 kbps | 32/48 kHz 的低延遲預設集：耳機支援 GMAP 時使用 GMAP 的預設集，否則使用 BAP 的預設集 |
+| 遊戲模式 | le-game-codec | 立體聲 328 kbps，或每隻耳機 138 kbps | LE Audio、48 kHz：5 ms 立體聲訊框，或每隻耳機 6.25 ms 訊框；僅限開發人員模式，「自動」永遠不會選用 |
 
 #### LHDC V5 佇列保護 {#lhdc-v5-queue-guard}
 
 在低延遲開啟、ABR 關閉時套用。
 
+- **開始**：編碼器從 500 kbps 開始，在第一次降低之前，每平穩 10 秒就將位元率提高一級。
 - **降低**：傳送佇列在一秒內平均有 12 個以上的封包時，編碼器會將位元率降低一級（1000、900、再到 500 kbps），兩次之間至少間隔 2 s。
-- **提高**：平穩一分鐘後，編碼器會將位元率提高一級。
-- **退避**：若提高後未能維持 30 s，等待時間加倍，最長 10 分鐘。
+- **提高**：降低之後，編碼器會等到平穩 20 秒後，再將位元率提高一級。
+- **退避**：若提高後未能維持 30 s，等待時間加倍，最長 10 分鐘。若提高後能夠維持，等待時間就恢復為 20 s。
 
 #### LHDC V5 ABR {#lhdc-v5-abr}
 
@@ -726,19 +755,20 @@ AAC 與 SBC 使用 A2DP 規格中定義的標準 Codec ID。
 | `eq_presets.json` | 已儲存的等化器預設集，所有裝置共用 |
 | `devices\devices.txt` | 已知裝置 |
 | `devices\le_audio_devices.txt` | LE Audio：裝置清單中的 LE Audio 項目 |
+| `devices\play_record.json` | 每個裝置使用各編解碼器與介面卡型號順利播放的時間，用於決定是否請您提交裝置回報；僅保存在電腦上 |
 | `devices\le_audio_sets.txt` | LE Audio：已儲存裝置的協調集（僅成員位址；一對耳機視為一個裝置） |
 | `devices\device_codecs.json` | 每個傳統藍牙裝置上次連線時提供的內容（以及是否曾向 OPPO 耳機要求 Hi-Res、是否已檢查裝置的 LE Audio 支援，以及哪些編解碼器在變更製造商的設定後仍未出現） |
 | `pairing\link_keys.txt` | 連結金鑰：與 v1 或 2.0.x 配對過的耳機不需重新配對即可重新連線 |
 | `pairing\le_audio_bonds.tlv`、`pairing\le_audio_csip.txt` | LE Audio：LE 綁定資訊（含 GATT 伺服器持久保存的 CCC 值）以及協調集 |
 | `pairing\windows_le_keys.txt`、`pairing\replaced_windows_keys.json` | 從 Windows 匯入的 LE 金鑰（保存到藍牙堆疊將其加入為止）；以及 **還原原始驅動程式** 所取代的 Windows 金鑰 |
-| `adapters\adapter_caps.json` | 堆疊對每個介面卡得知的資訊（是否支援 LE Audio、位址、HCI 版本、Windows 中的名稱） |
-| `adapters\driver\<instance id>.json` | 每個曾指派 WinUSB 的介面卡先前使用的驅動程式 |
+| `adapters\adapter_caps.json` | 堆疊對每個介面卡得知的資訊（是否支援 LE Audio、位址、HCI 版本、Windows 中的名稱，在 Linux 和 macOS 上還有 USB 序號） |
+| `adapters\driver\<instance id>.json` | 每個曾由 KikuLink 變更驅動程式的介面卡先前使用的驅動程式 |
 | `firmware\` | 韌體檔案（`*.bin`、`*.hcd`、`ibt-*`；Intel 的也放在 `firmware\intel\`，與 linux-firmware 的配置相同）；舊版直接放在設定資料夾中的檔案會移到這裡 |
 | `logs\<YYYY-MM-DD>\core.log`、`ui.log`、`driver.log` | 核心、視窗與驅動程式輔助程式的記錄，每天一個資料夾（UTC）；未經遮蔽 |
-| `hci_<date>_<time>.pklg` | 您自行開始的 HCI 擷取檔（診斷）。其中保留配對金鑰，因此不會放入診斷套件 |
+| `hci_<date>_<time>.pklg` | 您自行開始的 HCI 擷取檔（診斷）。診斷套件只包含經過遮蔽的擷取檔：不含音訊、位址、名稱、金鑰以及鍵盤和滑鼠輸入 |
 | `logs\hci\*.pklg` | HCI 擷取檔：飛行記錄器的擷取檔，在串流失敗或連線中斷時寫入（最新的 10 個） |
 | `logs\probe\` | 晶片探測與晶片指令碼的報告（最新的 10 個） |
-| `logs\crash\` | 當機報告：每次當機一個 minidump（`*.dmp`）與一個文字檔（每個程式最新的 5 個） |
+| `logs\crash\` | 當機報告：每次當機一個文字檔，在 Windows 上還有一個 minidump（`*.dmp`）（每個程式最新的 5 個） |
 | `logs\bundles\*.zip` | 診斷套件（最新的 3 個） |
 | `backup\v1\` | v1 設定的複本，在 v2 首次啟動時建立一次 |
 | `backup\v2\` | 2.0.x 設定與配對的複本，在 3.0.0 首次啟動時建立一次 |
@@ -761,7 +791,7 @@ AAC 與 SBC 使用 A2DP 規格中定義的標準 Codec ID。
   - 只有開發者工具 `tools/a2dp_decode` 以 CMake 建置。
 - **供第三方工具使用的 TypeScript 型別**：`cargo test -p ipc export_bindings` 會從 Rust 型別產生 IPC 通訊協定的 TypeScript 型別，輸出到 `crates/platform/ipc/bindings`。
 - **語言檔**（`app/lang/*.json`）：由視窗與核心的系統匣選單共同使用。
-- **發行**：`installer/build-release.ps1` 會產生安裝程式（Inno Setup，`installer/KikuLink.iss`）、免安裝版 zip、符號 zip 與更新程式資訊清單。在 macOS 上，`packaging/macos/build-bundle.sh` 會產生應用程式套件與 `.dmg`。請參閱 [建置](building)。
+- **發行**：`installer/build-release.ps1` 會產生安裝程式（Inno Setup，`installer/KikuLink.iss`）、免安裝版 zip、符號 zip 與更新程式資訊清單。在 macOS 上，`packaging/macos/build-bundle.sh` 會產生應用程式套件與 `.dmg`。在 Linux 上，`packaging/linux/build-deb.sh` 會產生兩個 Debian 套件：`kikulink-core` 包含核心及其輔助程式，`kikulink` 包含視窗。沒有桌面環境的電腦只需要 `kikulink-core`。請參閱 [建置](building)。
 
 ## 重要注意事項 {#important-considerations}
 

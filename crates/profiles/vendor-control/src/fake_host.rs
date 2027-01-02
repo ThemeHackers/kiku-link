@@ -1,6 +1,7 @@
 //! A Bluetooth host for the tests, without a stack: link-api's traits over a
 //! scripted device. RFCOMM channels open to any service and carry what the
-//! device answers to each send; everything else finds nothing.
+//! device answers to each send; so does the one LE device, when a test gives
+//! its services ([`FakeHost::le`]). Everything else finds nothing.
 
 use std::sync::mpsc;
 use std::sync::{Mutex, MutexGuard};
@@ -15,6 +16,9 @@ use link_api::{
 /// What the device sends back to the bytes sent to it
 type Device = Box<dyn FnMut(Vec<u8>) -> Vec<Vec<u8>> + Send>;
 
+/// The one LE device of [`FakeHost::le`]
+pub(crate) const LE_DEVICE: LeDeviceId = LeDeviceId(1);
+
 /// The id of the one channel the fake opens at a time
 pub(crate) const CHANNEL: u32 = 1;
 
@@ -26,6 +30,10 @@ pub(crate) struct FakeHost {
     pub(crate) opened: Mutex<Vec<([u8; 6], [u8; 16])>>,
     /// Every close by its client: the channel's id
     pub(crate) closed: Mutex<Vec<u32>>,
+    /// The services of LE device 1
+    services: Vec<LeGattService>,
+    /// The subscription to its notifications; None again when its link goes
+    notify: Mutex<Option<mpsc::Sender<Vec<u8>>>>,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -46,7 +54,18 @@ impl FakeHost {
             sink: Mutex::new(None),
             opened: Mutex::new(Vec::new()),
             closed: Mutex::new(Vec::new()),
+            services: Vec::new(),
+            notify: Mutex::new(None),
         }
+    }
+
+    /// With an LE device, [`LE_DEVICE`], that has `services`. An empty
+    /// answer of `device` ends its link.
+    pub(crate) fn le(
+        services: Vec<LeGattService>,
+        device: impl FnMut(Vec<u8>) -> Vec<Vec<u8>> + Send + 'static,
+    ) -> FakeHost {
+        FakeHost { services, ..FakeHost::new(device) }
     }
 }
 
@@ -146,26 +165,40 @@ impl GattClient for FakeHost {
         Err("no LE in the fake host".into())
     }
 
-    fn le_connected(&self, _: LeDeviceId) -> bool {
-        false
+    fn le_connected(&self, d: LeDeviceId) -> bool {
+        d == LE_DEVICE && lock(&self.notify).is_some()
     }
 
     fn le_disconnect(&self, _: LeDeviceId) {}
 
-    fn le_services(&self, _: LeDeviceId) -> Vec<LeGattService> {
-        Vec::new()
+    fn le_services(&self, d: LeDeviceId) -> Vec<LeGattService> {
+        if d == LE_DEVICE { self.services.clone() } else { Vec::new() }
     }
 
     fn le_write(&self, _: LeDeviceId, _: u16, _: Vec<u8>) -> Result<(), u8> {
         Err(link_api::LE_NO_ANSWER)
     }
 
-    fn le_write_command(&self, _: LeDeviceId, _: u16, _: Vec<u8>) -> Result<(), u8> {
-        Err(link_api::LE_NO_ANSWER)
+    fn le_write_command(&self, _: LeDeviceId, _: u16, data: Vec<u8>) -> Result<(), u8> {
+        let mut notify = lock(&self.notify);
+        let Some(tx) = notify.as_ref() else { return Err(link_api::LE_NO_ANSWER) };
+        for answer in (lock(&self.device))(data) {
+            if answer.is_empty() {
+                *notify = None;
+                break;
+            }
+            let _ = tx.send(answer);
+        }
+        Ok(())
     }
 
-    fn le_watch(&self, _: LeDeviceId, _: u16) -> Result<mpsc::Receiver<Vec<u8>>, u8> {
-        Err(link_api::LE_NO_ANSWER)
+    fn le_watch(&self, d: LeDeviceId, _: u16) -> Result<mpsc::Receiver<Vec<u8>>, u8> {
+        if d != LE_DEVICE || self.services.is_empty() {
+            return Err(link_api::LE_NO_ANSWER);
+        }
+        let (tx, rx) = mpsc::channel();
+        *lock(&self.notify) = Some(tx);
+        Ok(rx)
     }
 
     fn le_watch_any(&self, _: LeDeviceId, _: u16) -> Result<mpsc::Receiver<Vec<u8>>, u8> {
