@@ -14,4 +14,9 @@ manifest_url: string,
  * A few lines on what is new, shown with the update (the release's
  * in-app notes); empty when it has none
  */
-notes: string, };
+notes: string, 
+/**
+ * The release has a file for the core's system. Off Windows it may have
+ * none, and the user has to build it.
+ */
+has_build: boolean, };

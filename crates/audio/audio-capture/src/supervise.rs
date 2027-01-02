@@ -15,6 +15,8 @@
 //! The log lines keep the target they had in the core
 //! (`bluecaster_core::stream`).
 
+use std::time::{Duration, Instant};
+
 use crate::{Capture, CaptureError, CaptureOptions, Running, Sink, Source};
 
 /// The log target this code had in bluecaster-core's stream.rs, which log
@@ -111,8 +113,13 @@ impl AppSource {
 /// plays through to it (issue #625).
 pub struct DeviceSource {
     source: Source,
+    /// Only system loopback follows Windows' default. A named device stays pinned.
+    follow_default: Option<fn() -> Option<String>>,
+    retry: Retry,
     options: CaptureOptions,
     running: Option<Running>,
+    /// When `running` started
+    started: Option<Instant>,
     /// Logged once per outage
     failed: bool,
     /// `running` records the device's recording side, not `source`
@@ -121,11 +128,88 @@ pub struct DeviceSource {
     held: bool,
 }
 
+/// Audio and Bluetooth wake the session at different rates. Use elapsed
+/// time so that an idle suspension or a burst of events cannot spin retries.
+#[derive(Default)]
+struct Retry {
+    failures: u32,
+    next: Option<Instant>,
+}
+
+/// A capture that ended sooner than this after its start did not work: the
+/// next one waits [`SHORT_LIVED_PAUSE`]. Its end wakes the session at once,
+/// so a device that keeps ending its captures would be opened without a pause.
+const SHORT_LIVED: Duration = Duration::from_secs(1);
+const SHORT_LIVED_PAUSE: Duration = Duration::from_millis(200);
+
+impl Retry {
+    /// After a capture that ran for `ran` ended
+    fn after_end(now: Instant, ran: Duration) -> Retry {
+        Retry { failures: 0, next: (ran < SHORT_LIVED).then(|| now + SHORT_LIVED_PAUSE) }
+    }
+
+    fn due(&self, now: Instant, changed: bool) -> bool {
+        changed || self.next.is_none_or(|t| now >= t)
+    }
+
+    fn failed(&mut self, now: Instant, held: bool) {
+        self.failures = self.failures.saturating_add(1);
+        let seconds = if held || self.failures <= 10 { 1 } else { 10 };
+        self.next = Some(now + Duration::from_secs(seconds));
+    }
+}
+
 impl DeviceSource {
+    /// Remember the exact endpoint opened. A change to the default can leave
+    /// the old capture alive and silent, with no invalidation from WASAPI.
+    pub fn open(
+        source: Source,
+        options: CaptureOptions,
+        default: fn() -> Option<String>,
+    ) -> Result<(Self, Capture), CaptureError> {
+        let mut dev = Self::following(source, options, default);
+        dev.refresh_default();
+        let (capture, side) = open_or_recording_side(&dev.source, &dev.options)?;
+        dev.on_recording_side = side;
+        Ok((dev, capture))
+    }
+
+    /// `source` not opened yet: [`DeviceSource::replacement`] opens it. System
+    /// loopback follows Windows' default.
+    pub fn following(source: Source, options: CaptureOptions, default: fn() -> Option<String>) -> DeviceSource {
+        let mut dev = Self::new(source, options, false);
+        if cfg!(windows) && dev.source == Source::SystemLoopback {
+            dev.follow_default = Some(default);
+        }
+        dev
+    }
+
+    fn refresh_default(&mut self) -> bool {
+        let Some(id) = self.follow_default.and_then(|get| get()).filter(|id| !id.is_empty()) else {
+            return false;
+        };
+        let next = Source::RenderDevice { id };
+        if next == self.source {
+            return false;
+        }
+        self.source = next;
+        true
+    }
+
     /// `source` opened with `options` ([`open_or_recording_side`]), not
     /// started yet; `on_recording_side`: what was opened is its recording side
     pub fn new(source: Source, options: CaptureOptions, on_recording_side: bool) -> DeviceSource {
-        DeviceSource { source, options, running: None, failed: false, on_recording_side, held: false }
+        DeviceSource {
+            source,
+            options,
+            running: None,
+            started: None,
+            failed: false,
+            on_recording_side,
+            held: false,
+            follow_default: None,
+            retry: Retry::default(),
+        }
     }
 
     /// The capture while one runs
@@ -136,6 +220,10 @@ impl DeviceSource {
     /// The first capture, started by the caller
     pub fn set_running(&mut self, running: Running) {
         self.running = Some(running);
+        self.started = Some(Instant::now());
+        self.failed = false;
+        self.held = false;
+        self.retry = Retry::default();
     }
 
     /// The running capture records the device's recording side
@@ -159,6 +247,39 @@ impl DeviceSource {
         }
     }
 
+    /// Return a replacement for the session to start after checking the new
+    /// format. Silence on a healthy capture is never a reason to restart it.
+    pub fn replacement(&mut self, endpoints_changed: bool) -> Option<Capture> {
+        let moved = endpoints_changed && self.refresh_default();
+        if self.ended() || moved {
+            if self.ended() {
+                let why = self.running().and_then(Running::end_reason);
+                tracing::warn!(target: LOG_TARGET, "audio capture ended ({why:?}), opening the device again");
+            } else {
+                tracing::info!(target: LOG_TARGET, "audio capture: the default output changed, capturing the new one");
+            }
+            self.detach();
+            let now = Instant::now();
+            let ran = self.started.map_or(Duration::MAX, |t| now.duration_since(t));
+            self.retry = if moved { Retry::default() } else { Retry::after_end(now, ran) };
+        }
+        let now = Instant::now();
+        if !self.retry.due(now, endpoints_changed) {
+            return None;
+        }
+        if self.running.is_none() {
+            if !endpoints_changed {
+                self.refresh_default();
+            }
+            return self.reopen();
+        }
+        if self.on_recording_side {
+            self.retry.next = Some(now + Duration::from_secs(1));
+            return self.device_free();
+        }
+        None
+    }
+
     /// Opens the source again; the caller starts it (its format may differ).
     /// A device another app holds exclusively: its recording side instead,
     /// if it has one.
@@ -170,11 +291,7 @@ impl DeviceSource {
                 Some(c)
             }
             Err(e) => {
-                self.held = e.in_exclusive_use();
-                if !self.failed {
-                    tracing::warn!(target: LOG_TARGET, "audio capture: cannot open the device again yet: {e}");
-                }
-                self.failed = true;
+                self.failure("open", &e);
                 None
             }
         }
@@ -195,9 +312,19 @@ impl DeviceSource {
         Some(capture)
     }
 
-    /// Nothing to capture: another app holds the device exclusively
+    fn failure(&mut self, step: &str, error: &CaptureError) {
+        let held = error.in_exclusive_use();
+        if !self.failed || held != self.held {
+            tracing::warn!(target: LOG_TARGET, "audio capture: cannot {step} the device again yet: {error}");
+        }
+        self.failed = true;
+        self.held = held;
+        self.retry.failed(Instant::now(), held);
+    }
+
+    /// An intentional detach for a call does not count as a capture failure.
     pub fn waiting(&self) -> bool {
-        self.held && self.running.is_none()
+        self.failed && self.running.is_none()
     }
 
     /// Starts what [`DeviceSource::reopen`] or [`DeviceSource::device_free`]
@@ -206,15 +333,11 @@ impl DeviceSource {
         match capture.start(Box::new(sink.clone())) {
             Ok(r) => {
                 tracing::info!(target: LOG_TARGET, "audio capture: device opened again, capturing");
-                self.running = Some(r);
-                self.failed = false;
+                self.set_running(r);
                 true
             }
             Err(e) => {
-                if !self.failed {
-                    tracing::warn!(target: LOG_TARGET, "audio capture: cannot start the device again yet: {e}");
-                }
-                self.failed = true;
+                self.failure("start", &e);
                 false
             }
         }
@@ -257,5 +380,76 @@ pub fn open_or_recording_side(source: &Source, options: &CaptureOptions) -> Resu
             );
             Err(held)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn backoff_uses_elapsed_time_and_device_notifications_bypass_it() {
+        let mut retry = Retry::default();
+        let now = Instant::now();
+        let second = Duration::from_secs(1);
+        assert!(retry.due(now, false));
+        for _ in 0..10 {
+            retry.failed(now, false);
+            assert!(!retry.due(now, false));
+            assert!(retry.due(now + second, false));
+        }
+        retry.failed(now, false);
+        assert!(!retry.due(now + 9 * second, false));
+        assert!(retry.due(now + 10 * second, false));
+        assert!(retry.due(now, true));
+        retry.failed(now, true);
+        assert!(retry.due(now + second, false));
+    }
+
+    #[test]
+    fn a_capture_that_ends_right_after_its_start_is_not_reopened_at_once() {
+        let now = Instant::now();
+        let short = Retry::after_end(now, Duration::from_millis(5));
+        assert!(!short.due(now, false));
+        assert!(short.due(now, true));
+        assert!(short.due(now + SHORT_LIVED_PAUSE, false));
+        assert!(Retry::after_end(now, SHORT_LIVED).due(now, false));
+    }
+
+    #[test]
+    fn only_system_loopback_follows_a_new_default() {
+        let hdmi = Source::RenderDevice { id: "HDMI".into() };
+        let mut dev = DeviceSource::new(hdmi.clone(), CaptureOptions::default(), false);
+        assert!(!dev.refresh_default());
+        assert_eq!(dev.source, hdmi);
+        dev.follow_default = Some(|| None);
+        assert!(!dev.refresh_default());
+        dev.follow_default = Some(|| Some("speakers".into()));
+        assert!(dev.refresh_default());
+        assert_eq!(dev.source, Source::RenderDevice { id: "speakers".into() });
+        assert!(!dev.refresh_default());
+    }
+
+    #[test]
+    fn failed_capture_recovers_on_a_notification_without_restarting_a_healthy_source() {
+        #[derive(Clone)]
+        struct Discard;
+        impl Sink for Discard {
+            fn audio(&mut self, _: &[u8], _: usize, _: crate::Format) {}
+            fn silence(&mut self, _: usize, _: crate::Format) {}
+        }
+        let mut dev = DeviceSource::new(Source::TestTone, CaptureOptions::default(), false);
+        assert!(!dev.waiting());
+        dev.failure("open", &CaptureError::Remote { hresult: Some(0x8889_000a), message: String::new() });
+        assert!(dev.waiting() && dev.held());
+        dev.failure("start", &CaptureError::NoDevice);
+        assert!(dev.waiting() && !dev.held());
+        let capture = dev.replacement(true).expect("retry immediately");
+        assert!(dev.start(capture, &Discard));
+        assert!(!dev.waiting());
+        assert!(dev.replacement(true).is_none());
+        assert!(dev.running().is_some());
+        dev.detach();
+        assert!(!dev.waiting());
     }
 }

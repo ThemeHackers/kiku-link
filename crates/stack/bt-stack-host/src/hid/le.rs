@@ -306,6 +306,13 @@ impl Setup {
         };
         self.inner.capture.hide_att_values(self.handle, super::hogp::private_values(&services));
         let Some(work) = self.update(|s| s.on_le_services(self.id, &services)) else { return Ok(()) };
+        if let Some(value) = self.update(|s| s.pnp_id(self.id, &services)) {
+            let id = match self.gatt(Operation::Read { value }) {
+                Ok(GattAnswer::Value(v)) => Some(v),
+                _ => None,
+            };
+            self.update(|s| s.on_pnp_id(self.id, id.as_deref()));
+        }
         for w in &work {
             if let Some(value) = w.map {
                 let map = match self.gatt(Operation::Read { value }) {

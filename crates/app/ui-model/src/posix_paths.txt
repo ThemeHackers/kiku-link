@@ -152,7 +152,7 @@
 = /users/xxxx/x.txt
 = /rustc/0123456789abcdef/library/std\src\backtrace.rs:331
 = /rustc/0123456789abcdef/library/std/src/backtrace.rs:331
-= host/media/smtc.rs, tools/linux_sink/bluecaster_sink.py, logs/2026-10-27/core.log
+= host/media/smtc.rs, tools/bluecaster-sink/README.md, logs/2026-10-27/core.log
 = link quality 255/255, AFH 40/79 in use, volume 64/127 (128/255), (%d/%d)..., bitpool %u/%u
 = %u / %u packets, 12 / 16 / 22 kHz, RTN 2 / 2, rx 60 / tx 60 bytes, 2 dropped / 0 repeated
 = %.1f /s, %.0f bytes, 0.12/s lately, SDUs/s, (80 kbps/ch), (kbit/s), ms/min, (%s/s), Frames/packet | Packets/s

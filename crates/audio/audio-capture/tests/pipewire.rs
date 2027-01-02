@@ -1,7 +1,7 @@
 //! The Linux capture and device functions against a running PipeWire, in a
 //! session of their own:
 //!
-//! `python tools/emu/pipewire_session.py cargo test -p audio-capture --test pipewire`
+//! `bluecaster-emu-pipewire cargo test -p audio-capture --test pipewire`
 //!
 //! Outside such a session the tests pass without doing anything: they change
 //! the default device and end PipeWire.
@@ -15,8 +15,8 @@ use std::sync::{Arc, Mutex, MutexGuard, mpsc};
 use std::time::{Duration, Instant};
 
 use audio_capture::{
-    Capture, CaptureError, CaptureOptions, EndReason, Format, Running, Sink, Source, default_render_device, mix_format,
-    render_devices, set_default_render_device, watch_devices,
+    Capture, CaptureError, CaptureOptions, EndReason, Format, Running, Sink, Source, audio_apps, default_render_device,
+    find_process, mix_format, process_exited, render_devices, set_default_render_device, watch_devices,
 };
 use pipewire::context::ContextRc;
 use pipewire::loop_::Timeout;
@@ -38,7 +38,7 @@ const WAIT: Duration = Duration::from_secs(15);
 fn session() -> Option<MutexGuard<'static, ()>> {
     static ONE: Mutex<()> = Mutex::new(());
     if std::env::var_os("BLUECASTER_PIPEWIRE_SESSION").is_none() {
-        eprintln!("skipped: not in a session of tools/emu/pipewire_session.py");
+        eprintln!("skipped: not in a session of bluecaster-emu-pipewire");
         return None;
     }
     Some(ONE.lock().unwrap_or_else(|e| e.into_inner()))
@@ -154,6 +154,11 @@ impl Drop for Program {
 
 /// Another program plays `hz` left and `hz` * 1.5 right at amplitude 0.5
 fn play(hz: u32, target: Option<&str>) -> Program {
+    play_as("pw-cat", hz, target)
+}
+
+/// As [`play`], with `program` in place of pw-cat
+fn play_as(program: &str, hz: u32, target: Option<&str>) -> Program {
     let path = std::env::temp_dir().join(format!("bluecaster-tone-{}-{hz}.wav", std::process::id()));
     let rate = 48_000u32;
     let seconds = 40;
@@ -176,7 +181,7 @@ fn play(hz: u32, target: Option<&str>) -> Program {
         }
     }
     std::fs::write(&path, wav).unwrap();
-    let mut command = Command::new("pw-cat");
+    let mut command = Command::new(program);
     command.args(["--playback", "--latency", "20ms"]);
     if let Some(t) = target {
         // Without the property WirePlumber moves it with the default device
@@ -355,6 +360,106 @@ fn the_own_device_takes_the_system_sound_over_and_gives_it_back() {
     speakers.plays(1000.0, 0.5);
 }
 
+/// A player under another name: another app
+struct Player(std::path::PathBuf);
+
+impl Player {
+    fn new(name: &str) -> Player {
+        let dir = std::env::temp_dir().join(format!("bluecaster-players-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(name);
+        std::fs::copy("/usr/bin/pw-cat", &path).unwrap();
+        Player(path)
+    }
+
+    fn play(&self, hz: u32, target: Option<&str>) -> Program {
+        play_as(self.0.to_str().unwrap(), hz, target)
+    }
+}
+
+#[test]
+fn one_app_is_captured_and_keeps_playing_on_its_device() {
+    let Some(_one) = session() else { return };
+    default_is(SPEAKERS);
+    let (wanted, other) = (Player::new("bc-Wanted"), Player::new("bc-other"));
+    assert_eq!(find_process("bc-wanted"), None);
+    let _other = other.play(3000, None);
+    let first = wanted.play(1000, None);
+    let listed = || audio_apps().into_iter().find(|a| a.exe == "bc-Wanted");
+    wait("the app in the list", || listed().is_some());
+    assert_eq!(listed().unwrap().process_id, first.0.id());
+    // As the core does it: the program's name, then its process
+    let process_id = find_process("bc-wanted").unwrap();
+    assert_eq!(process_id, first.0.id());
+    for rate in [44_100, 48_000] {
+        let r = record(&Source::Application { process_id }, rate);
+        r.plays(1000.0, 0.5);
+        // The speakers still have both
+        let speakers = record(&Source::SystemLoopback, 48_000);
+        wait("both on the speakers", || {
+            let heard = &speakers.next(Duration::from_millis(500))[0];
+            [1000.0, 3000.0].iter().all(|&hz| (amplitude(heard, hz, 48_000) - 0.5).abs() < 0.05)
+        });
+        r.running.stop();
+    }
+    assert!(!process_exited(process_id));
+}
+
+#[test]
+fn an_apps_streams_come_and_go_on_any_device() {
+    let Some(_one) = session() else { return };
+    default_is(SPEAKERS);
+    add_sink("elsewhere");
+    let wanted = Player::new("bc-many");
+    let first = wanted.play(1000, None);
+    wait("its process", || find_process("bc-many").is_some());
+    let process_id = find_process("bc-many").unwrap();
+    let r = record(&Source::Application { process_id }, 48_000);
+    r.plays(1000.0, 0.5);
+    // Another stream of the same program, on another device
+    let second = wanted.play(2000, Some("elsewhere"));
+    let has = |hz: f64, there: bool| {
+        wait("the change", || {
+            let heard = amplitude(&r.next(Duration::from_millis(300))[0], hz, 48_000);
+            if there { (heard - 0.5).abs() < 0.05 } else { heard < 0.001 }
+        });
+    };
+    has(2000.0, true);
+    has(1000.0, true);
+    drop(second);
+    has(2000.0, false);
+    r.plays(1000.0, 0.5);
+    // The device under the app changes
+    set_default_render_device("elsewhere").unwrap();
+    default_is("elsewhere");
+    r.plays(1000.0, 0.5);
+    remove_sink("elsewhere");
+    default_is(SPEAKERS);
+    set_default_render_device(SPEAKERS).unwrap();
+    r.plays(1000.0, 0.5);
+    drop(first);
+    wait("end", || r.running.ended());
+    assert_eq!(r.running.end_reason(), Some(EndReason::ProcessExited));
+    assert!(process_exited(process_id));
+    let gone = Capture::open(&Source::Application { process_id }, &options(48_000));
+    assert!(matches!(gone, Err(CaptureError::ProcessNotFound(_))), "{gone:?}");
+}
+
+/// An app that runs but plays nothing: silence flows and the capture waits
+#[test]
+fn a_silent_app_is_waited_for() {
+    let Some(_one) = session() else { return };
+    default_is(SPEAKERS);
+    let _other = play(3000, None);
+    let silent = Program(Command::new("sleep").arg("60").stdin(Stdio::null()).spawn().unwrap());
+    let process_id = silent.0.id();
+    wait("its process", || find_process("sleep").is_some());
+    let r = record(&Source::Application { process_id }, 48_000);
+    let heard = r.next(Duration::from_secs(1));
+    assert!(heard.iter().flatten().all(|&s| s == 0.0));
+    assert!(!r.running.ended());
+}
+
 #[test]
 fn packets_come_at_a_short_period() {
     let Some(_one) = session() else { return };
@@ -436,6 +541,9 @@ fn clicks(ask: Arc<AtomicBool>, stop: Arc<AtomicBool>, written: mpsc::Sender<Ins
     let _ = stream.disconnect();
 }
 
+/// A click that has not arrived by then never will
+const LOST_AFTER: Duration = Duration::from_secs(2);
+
 /// From the moment a program writes a sample to the moment the capture's sink
 /// has it, printed
 #[test]
@@ -465,18 +573,29 @@ fn the_delay_is_short() {
             move || clicks(ask, stop, written_tx)
         });
         std::thread::sleep(Duration::from_secs(1));
-        let mut delays: Vec<Duration> = (0..20)
-            .map(|_| {
-                ask.store(true, Ordering::Release);
-                let from = written.recv_timeout(WAIT).unwrap();
-                let to = heard.recv_timeout(WAIT).unwrap();
-                std::thread::sleep(Duration::from_millis(60));
-                while heard.try_recv().is_ok() {}
-                to.saturating_duration_since(from)
-            })
-            .collect();
+        let end = Instant::now() + 2 * WAIT;
+        let (mut delays, mut lost) = (Vec::new(), 0);
+        while delays.len() < 20 {
+            assert!(Instant::now() < end, "{source:?}: {} clicks heard, {lost} lost", delays.len());
+            while heard.try_recv().is_ok() {}
+            ask.store(true, Ordering::Release);
+            let from = written.recv_timeout(WAIT).unwrap();
+            // Without a real-time priority, which CI does not have, a busy
+            // machine makes PipeWire skip a packet, and the click with it
+            let Ok(to) = heard.recv_timeout(LOST_AFTER) else {
+                lost += 1;
+                continue;
+            };
+            delays.push(to.saturating_duration_since(from));
+            std::thread::sleep(Duration::from_millis(60));
+        }
         delays.sort();
-        println!("{source:?}, low latency {low_latency}: median {:?}, longest {:?}", delays[10], delays[19]);
+        println!(
+            "{source:?}, low latency {low_latency}: median {:?}, longest {:?}, {lost} clicks lost, {} gaps",
+            delays[10],
+            delays[19],
+            running.discontinuities()
+        );
         stop.store(true, Ordering::Release);
         player.join().unwrap();
         running.stop();

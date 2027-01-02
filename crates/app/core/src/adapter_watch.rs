@@ -222,6 +222,10 @@ impl Service {
                 hold: Box::new(hold),
                 asleep: Box::new(move || power.upgrade().is_some_and(|s| s.inner().power.suspending())),
                 changed: Box::new(move |change| {
+                    // Before the list is made anew
+                    if change.arrivals > 0 {
+                        crate::silent_adapter::arrived();
+                    }
                     changed(change);
                     if change.arrivals > 0
                         && let Some(service) = session.upgrade()

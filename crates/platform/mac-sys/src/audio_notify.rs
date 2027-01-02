@@ -1,5 +1,6 @@
 //! Core Audio's devices changing: one came or went, the default output or
-//! input is another one, or a device's volume or mute changed.
+//! input is another one, or a device's volume or mute changed. Also the
+//! processes that use Core Audio.
 //!
 //! Core Audio reports a change to a listener block, on a dispatch queue that
 //! belongs to the watch. No thread's run loop has to run for that.
@@ -12,7 +13,7 @@ use dispatch2::{DispatchQueue, DispatchQueueAttr, DispatchRetained};
 use objc2_core_audio::{
     AudioObjectAddPropertyListenerBlock, AudioObjectID, AudioObjectPropertyAddress,
     AudioObjectRemovePropertyListenerBlock, kAudioHardwarePropertyDefaultInputDevice,
-    kAudioHardwarePropertyDefaultOutputDevice, kAudioHardwarePropertyDevices,
+    kAudioHardwarePropertyDefaultOutputDevice, kAudioHardwarePropertyDevices, kAudioHardwarePropertyProcessObjectList,
 };
 
 use crate::Error;
@@ -49,6 +50,20 @@ impl VolumeWatch {
     /// watched for its volume only.
     pub fn new(volume: &OutputVolume, changed: impl Fn() + Send + Sync + 'static) -> Result<VolumeWatch, Error> {
         Listener::new(volume.device(), volume.addresses(), changed).map(|l| VolumeWatch { _listener: l })
+    }
+}
+
+/// Calls back when a process began or ended to use Core Audio
+/// ([`crate::audio_process::processes`]), until it is dropped
+pub struct ProcessWatch {
+    _listener: Listener,
+}
+
+impl ProcessWatch {
+    /// `changed` as for [`DeviceWatch::new`]
+    pub fn new(changed: impl Fn() + Send + Sync + 'static) -> Result<ProcessWatch, Error> {
+        let processes = global(kAudioHardwarePropertyProcessObjectList);
+        Listener::new(SYSTEM, [processes], changed).map(|l| ProcessWatch { _listener: l })
     }
 }
 
@@ -134,6 +149,7 @@ mod tests {
     fn a_device_watch_starts_and_stops() {
         for _ in 0..2 {
             drop(DeviceWatch::new(|| {}).unwrap());
+            drop(ProcessWatch::new(|| {}).unwrap());
         }
         // Two at once, the first one dropped first
         let first = DeviceWatch::new(|| {}).unwrap();

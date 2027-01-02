@@ -21,7 +21,7 @@ nav_order: 4
 - **Visual Studio 2022 or later** (or its Build Tools) with the "Desktop development with C++" workload, because MSVC compiles the C libraries (BTstack, the codecs)
 - **Git** (for the submodules)
 - **PowerShell 7** (`pwsh`) for `build.ps1` / `build.bat` (`winget install Microsoft.PowerShell`)
-- **Python 3.11 or later** for the checks (`tools/check_lang.py`) and the [emulator test](#emu)
+- **Python 3.11 or later** for the checks (`tools/check_lang.py`)
 - **For ARM64 builds**:
   - The Visual Studio component "MSVC v143 - VS 2022 C++ ARM64 build tools"
   - On an x64 PC, also "C++ Clang Compiler for Windows". rustls' `ring` assembles its ARM64 code with clang; `installer/build-release.ps1` finds Visual Studio's clang automatically.
@@ -42,10 +42,12 @@ Or double-click `build.bat` in Explorer. `build.bat` runs `build.ps1` and passes
 |:--------|:-----|
 | `bluecaster-core.exe` | The resident core: Bluetooth, audio, tray. `bluecaster-core.exe --cli` streams without the window |
 | `bluecaster.exe` | The window |
-| `bluecaster-driver.exe` | The elevated helper that assigns / restores the WinUSB driver |
+| `bluecaster-driver.exe` | The elevated helper that assigns an adapter's driver and restores the previous one: WinUSB by default, or BlueCaster's own driver with `--method driver`. Its [`audio-cable` commands](virtual-audio-driver-dev#commands-of-bluecasters-helper) manage BlueCaster's own virtual audio cables, which are still experimental |
 
 {: .note }
 Keep all three programs in the same folder.
+
+`bluecaster-driver.exe assign <instance-id> --method driver` needs BlueCaster's own driver package in a `driver` folder next to the program. `build.ps1` does not build this package. The [developer note](driver-method-dev) describes the driver, which is still experimental.
 
 ### Switches
 
@@ -65,20 +67,28 @@ cargo build --release -p bluecaster-core-exe -p bluecaster-driver -p bluecaster-
 
 ## Building on Linux {#linux}
 
-On Linux, you can build the command-line program, `bluecaster-core`, and its helper `bluecaster-hci-open`. There is no window. On Ubuntu 24.04 or Debian, install the required packages, then build:
+On Linux, you can build the window (`bluecaster`), the command-line program (`bluecaster-core`) and its helper (`bluecaster-hci-open`). The window has not been tested on a real Linux desktop yet. On Ubuntu 24.04 or Debian, install the required packages, then build:
 
 ```bash
-sudo apt install build-essential cmake pkg-config libpipewire-0.3-dev libclang-dev
-cargo build --release -p bluecaster-core-exe -p bluecaster-hci-open
+sudo apt install build-essential cmake pkg-config libpipewire-0.3-dev libclang-dev \
+    libwayland-dev libxkbcommon-x11-dev libfontconfig-dev fonts-dejavu-core
+cargo build --release -p bluecaster-ui -p bluecaster-core-exe -p bluecaster-hci-open
 ```
 
-The tests that capture sound also need the `pipewire`, `pipewire-bin` and `wireplumber` packages. The tests run in their own PipeWire session, separate from your desktop's:
+The tests that capture and play sound also need the `pipewire`, `pipewire-bin` and `wireplumber` packages. The tests run in their own PipeWire session, separate from your desktop's:
 
 ```bash
-python3 tools/emu/pipewire_session.py cargo test -p audio-capture --test pipewire -- --test-threads 1
+cargo build --release -p bluecaster-emu-test
+target/release/bluecaster-emu-pipewire cargo test -p audio-capture -p audio-render --test pipewire -- --test-threads 1
+target/release/bluecaster-emu-pipewire cargo test -p audio-devices --test pipewire -- --test-threads 1
+target/release/bluecaster-emu-pipewire cargo test -p bluecaster-core --test pipewire_volume -- --test-threads 1
 ```
 
-Start the program with `target/release/bluecaster-core --cli`. The [setup guide](setup#linux) explains how to set up adapter access and choose what to send.
+Open the window with `target/release/bluecaster`. Closing the window does not stop the audio. To quit BlueCaster, run `target/release/bluecaster-core --quit`.
+
+To use BlueCaster from the command line instead, run `target/release/bluecaster-core --cli`. The [setup guide](setup#linux) explains how to set up adapter access and choose what to send.
+
+To add BlueCaster to the app menu, build and install the [Debian packages](setup#linux-package).
 
 ## Building on macOS {#macos}
 
@@ -115,7 +125,7 @@ BlueCaster/
 │   ├── src/
 │   │   ├── core/           bluecaster-core.exe: resident core, tray, IPC server, --cli
 │   │   ├── ui/             bluecaster.exe: the window and the tray flyout (GPUI)
-│   │   ├── driver/         bluecaster-driver.exe: WinUSB assign / restore (elevated)
+│   │   ├── driver/         bluecaster-driver.exe: adapter driver assign / restore, virtual audio cables (elevated)
 │   │   └── hci-open/       bluecaster-hci-open: takes over a controller from the kernel (Linux)
 │   ├── lang/               Localization (en.json is the source; tools/check_lang.py checks the others)
 │   └── resources/          Icon and manifest
@@ -124,7 +134,7 @@ BlueCaster/
 │   ├── codecs/             codec, codec-api, codec-sbc … codec-g722, a2dp-caps, a2dp-sink, aptx-adaptive (aptX Adaptive encoder), le-game-codec,
 │   │                       sbc-voice-sys and the encoders' -sys crates
 │   ├── processing/         pipeline, media-queue, le-stream, multi-output, chain-api, spatial-matrix, dsp, speaker-layout
-│   ├── profiles/           le-audio, auracast, voice-link, lan-audio, hid-types, hid-input, input-helper, link-api, vendor-control
+│   ├── profiles/           le-audio, auracast, voice-link, lan-audio, hid-types, hid-input, hid-bridge, input-helper, link-api, vendor-control
 │   ├── stack/              bt-api, bt-config, bt-store, bt-host, btstack-sys, bt-stack-host, bt-stack, bt-engine, bt-proto
 │   ├── transport/          bt-hci, bt-chips, hci-transport, driver-proto, driver-logic, driver-info, hci-open-proto, hci-socket-sys
 │   ├── platform/           win-sys, mac-sys, linux-sys, os-api, os-host, ipc, service-trust, session-host, extern-version
@@ -135,7 +145,7 @@ BlueCaster/
 │   ├── bluecaster-usb/     USB driver for the Bluetooth adapter
 │   └── bluecaster-audio/   Virtual audio cable
 ├── installer/              Release script, Inno Setup script, updater notes (installer/README.md)
-├── packaging/              Linux: udev rule and scripts for adapter access; macOS: app bundle script
+├── packaging/              Linux: Debian package script, desktop and service files, udev rule, scripts for adapter access; macOS: app bundle script
 ├── compat/                 MSVC compatibility headers for the AOSP code
 ├── docs/                   Documentation (this site)
 ├── extern/                 Third-party C libraries (git submodules)
@@ -145,19 +155,24 @@ BlueCaster/
 │   ├── fdk-aac/            Fraunhofer AAC encoder
 │   ├── lhdcv5-enc/         LHDC V5 encoder
 │   ├── opus/               libopus (Opus encoder)
-│   └── ssc-enc/            SSC encoder (Samsung Scalable Codec)
+│   ├── ssc-enc/            SSC encoder (Samsung Scalable Codec)
+│   └── libldacdec/         LDAC decoder
 └── tools/
     ├── a2dp_decode/        bluecaster_decode: checks / decodes the media stream in an HCI capture (.pklg)
     ├── bluecaster-emu/     Virtual Bluetooth adapters for tests without hardware
-    ├── bluecaster-emu-test/ Test runner that replaces emu/run_test.py step by step
+    ├── bluecaster-emu-*/   Emulated Bluetooth devices, and the test runner (bluecaster-emu-test)
+    ├── bluecaster-lea-probe/ Poses as LE Audio headphones and records what a source sets up and sends
+    ├── bluecaster-sink/   Measuring A2DP receiver for a second PC running Linux
     ├── bt-virtual-controller/ Virtual Bluetooth controllers, the library behind bluecaster-emu
-    ├── emu/                End-to-end test against a virtual Bluetooth sink (Python)
-    ├── linux_sink/         bluecaster_sink: measuring A2DP receiver on Linux (Python, Bumble)
+    ├── emu/                Scenarios and virtual machine scripts for the emulator tests
     ├── nrf5340-hci/        Firmware that turns an nRF5340 DK into an adapter for Auracast
     ├── sign-update/        Signs the installer for in-app updates
     ├── ui-shot/            Takes screenshots of the window's screens
+    ├── check_docs.py       Checks the links and the translations of docs/
     ├── check_lang.py       Checks the language files
-    └── check_layers.py     Checks the dependencies between the crate layers
+    ├── check_layers.py     Checks the dependencies between the crate layers
+    ├── check_lproj.py      Checks the permission texts of the macOS app
+    └── check_macos.sh      Checks the macOS code on Linux
 ```
 
 ## Tests
@@ -166,11 +181,15 @@ BlueCaster/
 cargo fmt --all --check
 cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
+python tools/check_docs.py
 python tools/check_lang.py
 python tools/check_layers.py
+python tools/check_lproj.py
 ```
 
 `cargo test --workspace` also tests the window. `ui-model` holds the screens' rules, the translations and the formatting, and needs no window to run.
+
+On Linux or in WSL, `sh tools/check_macos.sh` checks the macOS code with Clippy, so you don't need a Mac. CI runs this script on every pull request.
 
 ### Screens without a core or an adapter
 
@@ -199,98 +218,75 @@ The script writes these files to `target/dist`:
 
 `installer/README.md` covers signing the in-app updates and other details.
 
-## Testing Without Hardware (tools/emu) {#emu}
+## Testing Without Hardware {#emu}
 
-`tools/emu` streams every codec from BlueCaster to a virtual Bluetooth sink on the same PC, with no adapter or headphones.
+`bluecaster-emu-test` streams audio from BlueCaster to emulated headphones on the same PC. You don't need a Bluetooth adapter or headphones.
 
-- Runs on Windows, Linux and macOS. The commands below are for Windows. CI runs only a few SBC and [debug peer](debug-peer) cases on Linux, and only one SBC case on macOS.
-- Needs **CMake** (bundled with Visual Studio) for the decoder tool.
+- It runs on Windows, Linux and macOS. The commands below are for Windows.
+- Building the decoder tool requires **CMake**, which comes with Visual Studio.
 
 ```bash
-python tools/emu/setup_env.py                       # once: creates tools/emu/.venv with pinned packages
 cmake -S tools/a2dp_decode -B build/a2dp_decode     # once: the decoder tool
 cmake --build build/a2dp_decode --config Release
-cargo build --release -p bluecaster-core-exe
-python tools/emu/run_test.py                        # every codec and negotiation case
-python tools/emu/run_test.py --jobs 8               # same, but 8 cases at a time
+cargo build --release -p bluecaster-core-exe -p bluecaster-emu -p bluecaster-emu-headset -p bluecaster-emu-test
+target/release/bluecaster-emu-test "codecs/*"             # every codec
+target/release/bluecaster-emu-test "codecs/*" --jobs 8    # the same, 8 cases at a time
+target/release/bluecaster-emu-test sbc ldac               # only these cases
 ```
 
 ### How it works
 
 ```mermaid
 flowchart LR
-    subgraph emu["emu_sink.py (Bumble)"]
-        c1["Virtual controller 1"] <-->|"in-process link"| c2["Virtual controller 2"]
-        c2 <--> sink["A2DP sink"]
+    subgraph emu["bluecaster-emu"]
+        c1["Virtual adapter 1"] <-->|"virtual link"| c2["Virtual adapter 2"]
     end
     core["bluecaster-core.exe<br>--cli"] <-->|"H4 over TCP<br>(127.0.0.1)"| c1
+    c2 <--> sink["Emulated headphones<br>(bluecaster-emu-headset)"]
     core -->|"bluecaster.pklg"| dec["bluecaster_decode"]
     sink -->|"sink.pklg"| dec
 ```
 
-1. `emu_sink.py` runs two [Bumble](https://github.com/google/bumble) virtual controllers on an in-process link.
-   - The sink offers SBC (SBC XQ capable), AAC, aptX, aptX HD, aptX LL, LDAC, LHDC V5, FastStream, Opus, Opus 05, aptX Adaptive and SSC.
-2. `run_test.py` runs `bluecaster-core.exe --cli` for each codec with development options:
-   - `--hci-tcp`: virtual controller instead of WinUSB
-   - `--test-tone`: 1 kHz left / 1.5 kHz right instead of system audio
-   - `--duration`
-   - `--hci-capture`
-   - The environment variable `BLUECASTER_CONFIG_DIR` points BlueCaster at a separate settings folder, so pairing with the virtual sink never touches your real link keys.
-3. `bluecaster_decode` then checks both HCI captures (the sink side with `--received`).
+1. `bluecaster-emu` provides two virtual adapters: one for BlueCaster and one for the emulated headphones.
+2. `bluecaster-emu-test` starts `bluecaster-core.exe --cli` for each case. BlueCaster plays a test tone (1 kHz left, 1.5 kHz right) instead of the system's sound.
+3. `bluecaster_decode` checks what BlueCaster sent and what the headphones received.
+
+Each case has its own settings folder, so the tests never touch your real pairing keys.
 
 ### When a codec passes
 
 A codec passes when all of these hold:
 
-- the requested codec was negotiated
-- `bluecaster_decode` finds no problem on the sent side or the received side
-- the sink received every media packet and frame BlueCaster sent, and at least 90% of the requested audio duration was sent
-- the decoded audio is identical on both sides and matches the test tone (except LDAC, LHDC V5 and aptX Adaptive, which have no open-source decoder)
+- BlueCaster and the headphones agreed on the requested codec.
+- `bluecaster_decode` finds no problem on either side.
+- The headphones received every packet, and at least 90% of the requested duration was sent.
+- The decoded audio is identical on both sides and matches the test tone. LDAC, LHDC V5 and aptX Adaptive audio is not compared, because `bluecaster_decode` cannot decode it.
 
 ### Options
 
 | Option | Description |
 |:-------|:------------|
-| `--codecs sbc aac ...` | Test only these codecs (`sbc sbcxq aac aptx aptxhd aptxll ldac lhdcv5 faststream opus opus05`) or negotiation cases (sample rates, low bitpools, SBC frame setups, aptX Adaptive, SSC, ...; `-h` lists them); default: all |
-| `--le-audio [case ...]` | Run the LE Audio cases instead (default: all of them) |
-| `--auracast [case ...]` | Run the Auracast cases instead (default: all of them) |
-| `--scan [case ...]` | Run the device scan cases instead (`eir`, `name-request`, `le-audio`) |
-| `--sink [case ...]` | Run the A2DP sink tool cases instead: a simulated phone replays each codec's stream to BlueCaster, plus volume, a stream to headphones at the same time, and BlueCaster to BlueCaster |
-| `--link [case ...]` | Run the link cases instead (disconnects, reconnects, connections that the device opens; `-h` lists them) |
-| `--voice [case ...]` | Run the headset microphone cases instead (HFP) |
-| `--le-pairing [case ...]` | Run the cases that pair one device over both LE and Classic instead |
-| `--multi [case ...]` | Run the cases with more than one pair of headphones instead |
-| `--asha [case ...]` | Run the hearing aid cases instead |
-| `--hid [case ...]` | Run the keyboard and mouse cases instead |
-| `--peer [case ...]` | Run the [debug peer](debug-peer) cases instead |
+| `<case> ...` | Runs only these cases. `*` matches any text, and `"link/*"` selects a whole suite |
+| `--list` | Lists all cases by suite |
 | `--jobs <n>` | Cases to run at a time (default 1) |
-| `--duration <s>` | Seconds of streaming per codec (default 5) |
-| `--max-packet <bytes>` | Passed to BlueCaster (max media packet size, see [Usage](usage)) |
-| `--bluecaster <exe>` | The core to test (default `target/release/bluecaster-core.exe`) |
-| `--decoder <exe>` | The decoder tool (default `<build-dir>/a2dp_decode/<config>/bluecaster_decode.exe`) |
-| `--rust-controller <program>` | Run the cases on the virtual adapters of this `bluecaster-emu` instead of Bumble's (only some cases; `-h` lists them) |
-| `--build-dir <dir>`, `--config <cfg>` | Where the decoder tool was built (default `build`, `Release`) |
-| `--base-port <port>` | First TCP port (default 9101; LE Audio cases use +100); change it to run several tests at once |
-| `--out <dir>` | Output folder (default `tools/emu/out`) |
+| `--duration <s>` | Seconds of streaming per case (default 5) |
+| `--bluecaster <file>` | The `bluecaster-core` to test |
+| `--decoder <file>` | The decoder tool (default `build/a2dp_decode/Release/bluecaster_decode.exe`) |
+| `--out <folder>` | Output folder (default `tools/emu/out`) |
+
+`--help` lists all options. Other suites test LE Audio, Auracast, the headset microphone, hearing aids, keyboards and more. The [test runner note](emu-test-dev) describes each suite and the programs it needs.
 
 ### Results
 
-- For each codec, `tools/emu/out/<codec>/` holds the captures (`bluecaster.pklg`, `sink.pklg`), logs, the `bluecaster_decode` reports and the decoded WAV files.
-- The exit code is 0 when every codec passed.
+- `tools/emu/out/<case>/` holds the Bluetooth captures, the logs, the reports of `bluecaster_decode` and the decoded WAV files.
+- The exit code is 0 when no case failed.
 
 {: .note }
-The virtual link has no radio. The test checks encoding, packetization, AVDTP / L2CAP signaling and interoperability with an independent Bluetooth stack (Bumble). It does not check radio conditions, timing on real hardware or how real headphones play the audio.
+The virtual link has no radio. The tests cannot show how BlueCaster behaves with poor reception, or how real headphones play the audio.
 
-The Bumble packages are test tooling only and are not part of BlueCaster (see THIRD_PARTY_LICENSES.md).
+### Linux receiver {#linux-receiver}
 
-### Linux receiver (emu_vhci.py)
-
-`emu_vhci.py` does the same for the Linux Bluetooth stack.
-
-- On Linux, `emu_vhci.py` attaches a virtual adapter to BlueZ through `/dev/vhci`.
-- The measuring receiver `tools/linux_sink` then uses that adapter like a real one.
-- This tests the receiver without hardware, optionally with lost or held-back media packets (`--drop`, `--stall`).
-- See `tools/linux_sink/README.md`.
+`bluecaster-emu` can also provide a virtual adapter to Linux itself. The measuring receiver `tools/bluecaster-sink` then uses that adapter like a real one, so you can test the receiver without hardware. See `tools/bluecaster-sink/README.md`.
 
 ## Dependencies
 
@@ -307,6 +303,8 @@ Cargo fetches the Rust crates. Their versions are pinned in `Cargo.lock`, and `c
 | libopenaptx | git submodule | 0.2.0 (do not update) | LGPL-2.1+ |
 | fdk-aac | git submodule | v3.0.0 | FDK AAC License |
 | LHDC V5 encoder | git submodule | as pinned | Apache-2.0 |
+| LHDC V5 decoder | copy in `crates/codecs/lhdcv5-dec-sys` | as copied | Apache-2.0 |
+| LDAC decoder (libldacdec) | git submodule | as pinned | MIT |
 | libopus | git submodule | v1.6.1 | BSD-3-Clause |
 | SSC encoder | git submodule | as pinned | BSD-3-Clause |
 | GPUI, Rust crates | Cargo | `Cargo.lock` | MIT / Apache-2.0 and others (`licenses/third-party/rust-crates.txt` in the release) |

@@ -1,0 +1,20 @@
+{
+  "description": "Share with Windows, beside a stream to a headset: voice links in both directions, one after the other",
+  "peers": ["windows", "device"],
+  "steps": [
+    {"peer": "device", "do": "state", "save": "device"},
+    {"peer": "windows", "do": "voice_open", "address": "00:A2:D0:00:00:03", "tone": 1000},
+    {"peer": "windows", "do": "voice_listen", "tone": 1500, "seconds": 4, "expect": {"tone_ok": true}},
+    {"peer": "windows", "do": "voice_close"},
+    {"peer": "windows", "do": "voice_take", "tone": 1000},
+    {"peer": "windows", "do": "set_scan", "connectable": true, "discoverable": true},
+    {"peer": "device", "do": "voice_open", "address": "00:A2:D0:00:00:01", "tone": 1250},
+    {"peer": "windows", "wait": "voice_asked", "match": {"taken": true}},
+    {"peer": "windows", "wait": "voice_up", "match": {"address": "${device.address}"}},
+    {"comment": "Both ways at once: each sends its tone all the time", "peer": "windows", "do": "voice_listen", "tone": 1250, "seconds": 4, "expect": {"tone_ok": true}},
+    {"peer": "device", "do": "voice_listen", "tone": 1000, "seconds": 2, "expect": {"tone_ok": true}},
+    {"comment": "One voice link at a time, and the first one goes on", "peer": "windows", "do": "voice_open", "address": "00:A2:D0:00:00:03", "expect_error": "a voice link is up"},
+    {"peer": "device", "do": "voice_close"},
+    {"peer": "windows", "do": "broker", "count_only": true, "expect": {"events": {"0x2c": {"bluecaster": 0, "windows": 2}}, "unanswered_count": 0}}
+  ]
+}

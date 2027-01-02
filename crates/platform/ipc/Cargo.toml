@@ -18,6 +18,8 @@ ts-rs = { version = "12", features = ["serde-json-impl"] }
 tokio = { version = "1", features = ["net"] }
 
 [dev-dependencies]
+# Any message, file and text
+proptest = "1"
 tokio = { version = "1", features = ["io-util", "rt", "macros", "time"] }
 
 [lints]

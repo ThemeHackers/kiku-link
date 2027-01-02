@@ -46,6 +46,20 @@ impl MmcssGuard {
     /// service is unavailable (stopped, or a Windows edition without it);
     /// the thread then simply keeps its normal priority.
     pub fn register(task: MmcssTask) -> windows::core::Result<MmcssGuard> {
+        Self::register_task(task, false)
+    }
+
+    /// The caller can fall back to Audio when either part of the request fails.
+    pub fn critical_capture() -> windows::core::Result<Self> {
+        Self::register_task(MmcssTask::ProAudio, true)
+    }
+
+    pub fn renew_critical(&self) -> windows::core::Result<()> {
+        // SAFETY: this guard can only be used by the registered thread.
+        unsafe { AvSetMmThreadPriority(self.handle, AVRT_PRIORITY_CRITICAL) }
+    }
+
+    fn register_task(task: MmcssTask, require_critical: bool) -> windows::core::Result<Self> {
         let name: Vec<u16> = task.name().encode_utf16().chain(Some(0)).collect();
         let mut task_index = 0u32;
         // SAFETY: `name` is a NUL-terminated UTF-16 string that outlives the
@@ -55,20 +69,22 @@ impl MmcssGuard {
             unsafe { AvSetMmThreadCharacteristicsW(PCWSTR(name.as_ptr()), &mut task_index) }.inspect_err(|e| {
                 tracing::debug!("MMCSS: registering {:?} as \"{}\" failed: {e}", thread_name(), task.name())
             })?;
+        let guard = MmcssGuard { handle, task_index };
         if task == MmcssTask::ProAudio {
             // SAFETY: this thread owns the live MMCSS registration. Keep
             // the task's normal scheduling if the priority request fails.
-            match unsafe { AvSetMmThreadPriority(handle, AVRT_PRIORITY_CRITICAL) } {
+            match guard.renew_critical() {
                 Ok(()) => {
                     // SAFETY: querying the calling thread requires no handle.
                     let tid = unsafe { GetCurrentThreadId() };
                     tracing::info!("MMCSS Pro Audio Critical: {} (thread {tid})", thread_name());
                 }
+                Err(e) if require_critical => return Err(e),
                 Err(e) => tracing::warn!("MMCSS: cannot raise {} to Critical: {e}", thread_name()),
             }
         }
         tracing::debug!("MMCSS: {:?} registered as \"{}\", task index {task_index}", thread_name(), task.name());
-        Ok(MmcssGuard { handle, task_index })
+        Ok(guard)
     }
 
     /// The task index MMCSS assigned

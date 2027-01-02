@@ -1,4 +1,4 @@
-//! The emulator's hands-free unit sends tools/emu/voice_frames.py as its
+//! The emulated headphones send the frames in voice_frames.rs as their
 //! microphone (mSBC, LC3-SWB): they must decode to its 1.5 kHz tone. And
 //! what BlueCaster's encoder sends for the test tone (1 kHz left, 1.5 kHz
 //! right, mixed to mono) must decode to both tones: the emulator has no
@@ -8,20 +8,19 @@ use audio_capture::{Format, SampleFormat, Sink};
 use voice_link::{UplinkSink, VoiceCodec, VoiceDecoder, VoiceEncoder, h2, pcm_channel};
 
 fn frames_file() -> String {
-    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../tools/emu/voice_frames.py");
-    std::fs::read_to_string(path).expect("tools/emu/voice_frames.py")
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../tools/bluecaster-emu-headset/src/voice_frames.rs");
+    std::fs::read_to_string(path).expect("voice_frames.rs of the emulated headphones")
 }
 
-/// The hex frames of the list `name = [ ... ]`
+/// The hex frames of the constant `name`
 fn frames(text: &str, name: &str) -> Vec<Vec<u8>> {
-    let start = text.find(&format!("{name} = [")).unwrap_or_else(|| panic!("{name} missing"));
-    let body = &text[start..text[start..].find(']').map(|e| start + e).unwrap()];
-    body.split("bytes.fromhex('")
+    let start = text.find(&format!("pub const {name}: ")).unwrap_or_else(|| panic!("{name} missing"));
+    let body = &text[start..text[start..].find("];").map(|e| start + e).unwrap()];
+    // Every second piece is between quotes
+    body.split('"')
         .skip(1)
-        .map(|s| {
-            let hex = &s[..s.find('\'').unwrap()];
-            (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect()
-        })
+        .step_by(2)
+        .map(|hex| (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect())
         .collect()
 }
 
@@ -56,7 +55,7 @@ fn decode(codec: VoiceCodec, stream: &[u8]) -> Vec<i16> {
 #[test]
 fn emulator_frames_decode_to_the_tone() {
     let text = frames_file();
-    for (codec, name, len) in [(VoiceCodec::Msbc, "MSBC_FRAMES", 57), (VoiceCodec::Lc3Swb, "LC3_SWB_FRAMES", 58)] {
+    for (codec, name, len) in [(VoiceCodec::Msbc, "MSBC", 57), (VoiceCodec::Lc3Swb, "LC3_SWB", 58)] {
         let list = frames(&text, name);
         assert_eq!(list.len(), 4, "{name}");
         assert!(list.iter().all(|f| f.len() == len), "{name}");
@@ -89,7 +88,7 @@ fn the_encoder_sends_the_test_tone_mix() {
         let mut packet = [0u8; 60];
         let bytes_per_s = if codec == VoiceCodec::Cvsd { 2 * rate as usize } else { 8000 };
         while stream.len() < 2 * bytes_per_s {
-            while uplink.queued() < rate as usize * 30 / 1000 {
+            while uplink.queued() < rate as usize * 40 / 1000 {
                 let mut bytes = Vec::with_capacity(block * 8);
                 for i in n..n + block {
                     let t = i as f64 / f64::from(rate);
@@ -115,8 +114,10 @@ fn the_encoder_sends_the_test_tone_mix() {
         } else {
             decode(codec, &stream)
         };
-        let tail = &pcm[rate as usize / 2..];
-        let (a, b) = (tone_share(tail, rate, 1000.0), tone_share(tail, rate, 1500.0));
+        // In blocks of 20 ms: the uplink plays up to 0.5 % faster or slower
+        let blocks: Vec<&[i16]> = pcm[rate as usize / 2..].chunks_exact(rate as usize / 50).collect();
+        let share = |hz| blocks.iter().map(|b| tone_share(b, rate, hz)).sum::<f64>() / blocks.len() as f64;
+        let (a, b) = (share(1000.0), share(1500.0));
         assert!(a > 0.4 && b > 0.4 && a + b > 0.9, "{codec:?}: 1 kHz {a:.3}, 1.5 kHz {b:.3}");
     }
 }

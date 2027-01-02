@@ -46,7 +46,13 @@ pub const RADIUS_CARD: Pixels = px(8.);
 /// UI on a Japanese Windows)
 pub const FONT: &str = ".SystemUIFont";
 pub const FONT_DISPLAY: &str = ".SystemUIFont";
-pub const FONT_MONO: &str = if cfg!(target_os = "macos") { "Menlo" } else { "Cascadia Mono" };
+pub const FONT_MONO: &str = if cfg!(target_os = "macos") {
+    "Menlo"
+} else if cfg!(target_os = "linux") {
+    "DejaVu Sans Mono"
+} else {
+    "Cascadia Mono"
+};
 
 /// The colours of the screens
 #[derive(Debug, Clone, Copy, PartialEq)]

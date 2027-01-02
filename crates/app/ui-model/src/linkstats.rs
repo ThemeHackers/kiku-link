@@ -220,7 +220,14 @@ mod tests {
             presentation_delay_us,
             codec_delay_us,
             channel_shift_us: 0,
+            channel_balance_mdb: 0,
             mono: false,
+            mic_preset: String::new(),
+            mic_frame_us: 0,
+            mic_octets: 0,
+            rate_hz: 0,
+            transport_ms: 0,
+            mic_rate_hz: 0,
         }
     }
 

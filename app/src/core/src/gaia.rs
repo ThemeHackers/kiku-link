@@ -16,6 +16,7 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use bluecaster_core::vendor::claims::{self, Claim};
 use bt_api::{Host, LeDeviceId, RfcommEvent};
 use ipc::{ErrorInfo, Event, GaiaBand, GaiaPreset, GaiaState};
 
@@ -377,7 +378,7 @@ struct GattLink {
     command: u16,
     rx: Receiver<Vec<u8>>,
     /// Keeps apps' gatt.open off the service while the tool uses it
-    _claim: crate::gatt::Claim,
+    _claim: Claim,
 }
 
 impl Link for GattLink {
@@ -536,7 +537,7 @@ fn open_gatt(state: &Arc<CoreState>, host: &Arc<dyn Host>, t: &Target) -> Result
         let handle = |u: Option<[u8; 16]>| s.chars.iter().find(|c| Some(c.uuid128) == u).map(|c| c.value_handle);
         let (Some(cmd), Some(resp)) = (handle(command), handle(response)) else { continue };
         // An app's GATT session on the service gets its answers too
-        let Some(claim) = crate::gatt::claim(d.id, service) else {
+        let Some(claim) = claims::claim(d.id, service) else {
             tracing::info!("GAIA: an app has the GATT service open");
             taken = true;
             continue;

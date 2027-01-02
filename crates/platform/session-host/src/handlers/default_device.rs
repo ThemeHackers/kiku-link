@@ -1,12 +1,14 @@
 //! Group `default_device` in the agent: switches Windows' default devices
 //! for the core and holds what it switched. Dropped with its connection
-//! (the core exited or died): restores the default output, and each role
+//! (the core exited or died): restores the default outputs, and each role
 //! of the default input that is still ours, as the core's guards do.
 
 use audio_capture::{CaptureError, EndpointRole};
 use serde_json::Value;
 
-use crate::host::default_device::{CaptureHold, DefaultDeviceHost, Event, GROUP, RenderHold, Request, Role};
+use crate::host::default_device::{
+    CaptureHold, DefaultDeviceHost, Event, GROUP, Output, PerOutput, RenderHold, Request, Role,
+};
 use crate::wire::{WireError, decode, reply, to_body};
 use crate::{AgentContext, Handler, LocalHost};
 
@@ -19,7 +21,8 @@ pub(crate) fn new(ctx: AgentContext) -> Box<dyn Handler> {
 /// Windows' default devices, behind a trait so the holding is tested with
 /// fakes
 pub(crate) trait Backend: Send + 'static {
-    fn set_render(&self, id: &str) -> Result<(), CaptureError>;
+    fn set_render(&self, output: Output, id: &str) -> Result<(), CaptureError>;
+    fn default_calls(&self) -> Option<String>;
     fn default_capture(&self, role: EndpointRole) -> Option<String>;
     fn paired_capture(&self, render_id: &str) -> Option<String>;
     fn set_capture(&self, id: &str, role: EndpointRole) -> Result<(), CaptureError>;
@@ -28,8 +31,12 @@ pub(crate) trait Backend: Send + 'static {
 struct Windows;
 
 impl Backend for Windows {
-    fn set_render(&self, id: &str) -> Result<(), CaptureError> {
-        LocalHost.restore_render_default(id)
+    fn set_render(&self, output: Output, id: &str) -> Result<(), CaptureError> {
+        LocalHost.restore_render_default(output, id)
+    }
+
+    fn default_calls(&self) -> Option<String> {
+        LocalHost.default_calls_device()
     }
 
     fn default_capture(&self, role: EndpointRole) -> Option<String> {
@@ -47,7 +54,7 @@ impl Backend for Windows {
 
 pub(crate) struct DefaultDevices<B: Backend> {
     backend: B,
-    render: Option<RenderHold>,
+    render: PerOutput<Option<RenderHold>>,
     capture: Option<CaptureHold>,
 }
 
@@ -63,7 +70,17 @@ fn done(what: &str, r: Result<(), CaptureError>) -> Result<Value, WireError> {
 
 impl<B: Backend> DefaultDevices<B> {
     pub(crate) fn new(backend: B) -> DefaultDevices<B> {
-        DefaultDevices { backend, render: None, capture: None }
+        DefaultDevices { backend, render: PerOutput::default(), capture: None }
+    }
+
+    fn switch_output(&mut self, output: Output, to: String, restore: Option<String>) -> Result<Value, WireError> {
+        *self.render.get_mut(output) = restore.map(|restore| RenderHold { to: to.clone(), restore });
+        done("switch output", self.backend.set_render(output, &to))
+    }
+
+    fn restore_output(&mut self, output: Output, id: &str) -> Result<Value, WireError> {
+        *self.render.get_mut(output) = None;
+        done("restore output", self.backend.set_render(output, id))
     }
 
     /// Restores `hold`'s roles that are still ours; the count restored
@@ -84,14 +101,11 @@ impl<B: Backend> DefaultDevices<B> {
 impl<B: Backend> Handler for DefaultDevices<B> {
     fn request(&mut self, body: Value) -> Result<Value, WireError> {
         match decode(body)? {
-            Request::SwitchRender { to, restore } => {
-                self.render = restore.map(|restore| RenderHold { to: to.clone(), restore });
-                done("switch output", self.backend.set_render(&to))
-            }
-            Request::RestoreRender { id } => {
-                self.render = None;
-                done("restore output", self.backend.set_render(&id))
-            }
+            Request::SwitchRender { to, restore } => self.switch_output(Output::Main, to, restore),
+            Request::RestoreRender { id } => self.restore_output(Output::Main, &id),
+            Request::SwitchCalls { to, restore } => self.switch_output(Output::Calls, to, restore),
+            Request::RestoreCalls { id } => self.restore_output(Output::Calls, &id),
+            Request::DefaultCalls => reply(self.backend.default_calls()),
             Request::DefaultCapture { role } => reply(self.backend.default_capture(role.into())),
             Request::PairedCapture { render } => reply(self.backend.paired_capture(&render)),
             Request::SetCapture { id, role } => done("switch input", self.backend.set_capture(&id, role.into())),
@@ -117,9 +131,11 @@ impl<B: Backend> Handler for DefaultDevices<B> {
 
 impl<B: Backend> Drop for DefaultDevices<B> {
     fn drop(&mut self) {
-        if let Some(h) = self.render.take() {
-            let ok = self.backend.set_render(&h.restore).is_ok();
-            tracing::info!("default output: the core went away, the device before restored: {ok}");
+        for output in Output::ALL {
+            if let Some(h) = self.render.get_mut(output).take() {
+                let ok = self.backend.set_render(output, &h.restore).is_ok();
+                tracing::info!("default output ({output:?}): the core went away, the device before restored: {ok}");
+            }
         }
         if let Some(h) = self.capture.take() {
             let restored = self.release(&h);
@@ -136,10 +152,10 @@ mod tests {
     use std::collections::HashMap;
     use std::sync::{Arc, Mutex};
 
-    /// Default devices in memory: the output, and the input per role
+    /// Default devices in memory: the outputs, and the input per role
     #[derive(Default)]
     struct Defaults {
-        render: Option<String>,
+        render: PerOutput<Option<String>>,
         capture: HashMap<EndpointRole, String>,
         sets: usize,
     }
@@ -148,14 +164,17 @@ mod tests {
     struct Fake(Arc<Mutex<Defaults>>);
 
     impl Backend for Fake {
-        fn set_render(&self, id: &str) -> Result<(), CaptureError> {
+        fn set_render(&self, output: Output, id: &str) -> Result<(), CaptureError> {
             if id == "{gone}" {
                 return Err(CaptureError::DeviceNotFound(id.into()));
             }
             let mut d = self.0.lock().unwrap();
-            d.render = Some(id.into());
+            *d.render.get_mut(output) = Some(id.into());
             d.sets += 1;
             Ok(())
+        }
+        fn default_calls(&self) -> Option<String> {
+            self.0.lock().unwrap().render.calls.clone()
         }
         fn default_capture(&self, role: EndpointRole) -> Option<String> {
             self.0.lock().unwrap().capture.get(&role).cloned()
@@ -175,7 +194,7 @@ mod tests {
         let f = Fake::default();
         {
             let mut d = f.0.lock().unwrap();
-            d.render = Some("{speakers}".into());
+            d.render = PerOutput { main: Some("{speakers}".into()), calls: Some("{headset}".into()) };
             d.capture.insert(EndpointRole::Console, "{pc-mic}".into());
             d.capture.insert(EndpointRole::Multimedia, "{pc-mic}".into());
             d.capture.insert(EndpointRole::Communications, "{usb}".into());
@@ -184,7 +203,7 @@ mod tests {
     }
 
     fn render(f: &Fake) -> Option<String> {
-        f.0.lock().unwrap().render.clone()
+        f.0.lock().unwrap().render.main.clone()
     }
 
     fn inputs(f: &Fake) -> [Option<String>; 3] {
@@ -215,6 +234,29 @@ mod tests {
         drop(h);
         assert_eq!(render(&f).as_deref(), Some("{speakers}"));
         assert_eq!(inputs(&f), [Some("{pc-mic}".into()), Some("{pc-mic}".into()), Some("{webcam}".into())]);
+    }
+
+    /// The output for calls goes back to its own device (issue #1308)
+    #[test]
+    fn the_output_for_calls_is_switched_and_restored_apart() {
+        let f = fake();
+        let mut h = DefaultDevices::new(f.clone());
+        h.request(json!({"op": "switch_render", "to": "{bt}", "restore": "{speakers}"})).unwrap();
+        assert_eq!(h.request(json!({"op": "default_calls"})).unwrap(), json!("{headset}"), "left alone");
+        h.request(json!({"op": "switch_calls", "to": "{bt}", "restore": "{headset}"})).unwrap();
+        assert_eq!(f.default_calls().as_deref(), Some("{bt}"));
+        let before = inputs(&f);
+        drop(h);
+        assert_eq!((render(&f).as_deref(), f.default_calls().as_deref()), (Some("{speakers}"), Some("{headset}")));
+        assert_eq!(inputs(&f), before, "no microphone was touched");
+        // Restored by the core: nothing left for later
+        let mut h = DefaultDevices::new(f.clone());
+        h.request(json!({"op": "switch_calls", "to": "{bt}", "restore": "{headset}"})).unwrap();
+        h.request(json!({"op": "restore_calls", "id": "{headset}"})).unwrap();
+        let sets = f.0.lock().unwrap().sets;
+        drop(h);
+        assert_eq!(f.0.lock().unwrap().sets, sets);
+        assert_eq!(f.default_calls().as_deref(), Some("{headset}"));
     }
 
     #[test]

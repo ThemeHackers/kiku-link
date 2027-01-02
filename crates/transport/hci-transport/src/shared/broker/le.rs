@@ -55,7 +55,7 @@ pub(super) struct Attempt {
     /// The broker cancelled it, to listen again
     given_up: bool,
     /// Windows is gone: it does not hear of the end
-    abandoned: bool,
+    pub(super) abandoned: bool,
 }
 
 /// Offsets into Create Connection's parameters
@@ -161,7 +161,7 @@ impl Broker {
         p.on_air = address.addr;
         p.seen = Some(now);
         p.adv_rssi = Some(rssi);
-        if connectable && self.attempt.is_none() && self.wanted(i) && self.taken() < MAX_LINKS {
+        if connectable && self.attempt.is_none() && self.wanted(i) && !self.peer_leaves(i) && self.taken() < MAX_LINKS {
             self.connect(io, i, Origin::Waited);
         }
     }
@@ -178,12 +178,16 @@ impl Broker {
 
     /// Windows' LE Create Connection (legacy or extended)
     pub(super) fn guest_create(&mut self, io: &mut dyn Io, op: u16, p: &[u8]) {
-        if self.create.is_some() || self.attempt.is_some() || self.taken() >= MAX_LINKS || !self.audio_ready {
-            self.deny(io, op, DISALLOWED);
+        if self.create.is_some()
+            || self.attempt.is_some_and(|a| !a.abandoned)
+            || self.taken() >= MAX_LINKS
+            || !self.audio_ready
+        {
+            io.guest(&status_event(op, DISALLOWED));
             return;
         }
         if !self.credits.room(true) {
-            self.deny(io, op, LIMITED_RESOURCES);
+            io.guest(&status_event(op, LIMITED_RESOURCES));
             return;
         }
         let layout = if op == OP_LE_CREATE && p.len() == 25 {
@@ -191,18 +195,18 @@ impl Broker {
         } else if op == OP_LE_EXT_CREATE && p.len() >= 26 {
             // Without the 1M PHY's parameters, the first are another PHY's
             if p[9] & 1 == 0 {
-                self.deny(io, op, UNSUPPORTED);
+                io.guest(&status_event(op, UNSUPPORTED));
                 return;
             }
             &EXTENDED
         } else {
-            self.deny(io, op, INVALID_PARAMETERS);
+            io.guest(&status_event(op, INVALID_PARAMETERS));
             return;
         };
         // Windows' private address cannot be shared with this host: only
         // the random address it set
         if p[layout.own] & 1 != 0 && self.random_address.is_none() {
-            self.deny(io, op, DISALLOWED);
+            io.guest(&status_event(op, DISALLOWED));
             return;
         }
         let peer = if p[layout.filter] != 0 {
@@ -212,13 +216,13 @@ impl Broker {
             let mut found = self.peer_at(asked, self.identities.resolve(asked));
             if self.nearby.all && found.is_none_or(|i| !self.peers[i].listed) {
                 if self.hidden(asked.addr) {
-                    self.deny(io, op, UNACCEPTABLE_ADDRESS);
+                    io.guest(&status_event(op, UNACCEPTABLE_ADDRESS));
                     return;
                 }
                 found = found.or_else(|| self.adopt(asked));
             }
             let Some(i) = found.filter(|&i| self.peers[i].address_type.is_some()) else {
-                self.deny(io, op, UNKNOWN_CONNECTION);
+                io.guest(&status_event(op, UNKNOWN_CONNECTION));
                 return;
             };
             Some(i)
@@ -233,21 +237,26 @@ impl Broker {
         }
         let Some(best) = best else {
             self.create = None;
-            self.deny(io, op, UNKNOWN_CONNECTION);
+            io.guest(&status_event(op, UNKNOWN_CONNECTION));
             return;
         };
         let now = (self.clock)();
         let known = self.peers[best].address_type.is_some();
         let fresh = self.peers[best].seen.is_some_and(|t| now.saturating_duration_since(t) < FRESH);
-        if self.scans() && !fresh {
+        // The connection of the Windows that left must be over
+        let busy = self.attempt.is_some() || self.peer_leaves(best);
+        if self.scans() && (!fresh || busy) {
             io.decided("LE connection waits until the device advertises");
             io.guest(&status_event(op, 0));
+        } else if busy {
+            self.create = None;
+            io.guest(&status_event(op, DISALLOWED));
         } else if known {
             self.connect(io, best, Origin::Guest);
         } else {
             // Nothing would hear it
             self.create = None;
-            self.deny(io, op, UNKNOWN_CONNECTION);
+            io.guest(&status_event(op, UNKNOWN_CONNECTION));
         }
     }
 
@@ -340,19 +349,18 @@ impl Broker {
     /// Windows' LE Create Connection Cancel. False: it connects to nothing
     pub(super) fn guest_cancels(&mut self, io: &mut dyn Io, packet: &[u8]) -> bool {
         match &mut self.attempt {
-            Some(a) if a.given_up => {
+            Some(a) if a.given_up && !a.abandoned => {
                 // The broker's cancel is on its way: its completion is
                 // Windows' now
                 a.given_up = false;
                 io.guest(&complete(OP_LE_CREATE_CANCEL, 0));
             }
-            Some(a) if a.abandoned => return false,
-            Some(_) => self.queue(io, Origin::Guest, packet.to_vec()),
-            None if self.create.is_some() => {
+            Some(a) if !a.abandoned => self.queue(io, Origin::Guest, packet.to_vec()),
+            _ if self.create.is_some() => {
                 io.guest(&complete(OP_LE_CREATE_CANCEL, 0));
                 self.connection_failed(io, UNKNOWN_CONNECTION);
             }
-            None => return false,
+            _ => return false,
         }
         true
     }
@@ -388,11 +396,16 @@ impl Broker {
 
     /// Windows' connection ends without a link: the completion it waits for
     pub(super) fn connection_failed(&mut self, io: &mut dyn Io, status: u8) {
-        self.attempt = None;
         self.create = None;
+        let abandoned = self.attempt.is_some_and(|a| a.abandoned);
+        if !abandoned {
+            self.attempt = None;
+        }
         let nobody = LeAddress { kind: 0, addr: [0; 6] };
         io.guest(&self.connection_event(&[status, 0, 0, 0], nobody, &[0; 7]));
-        self.restore_scan(io);
+        if !abandoned {
+            self.restore_scan(io);
+        }
     }
 
     /// LE Connection Complete as Windows' event mask has it. `start`: status,
@@ -429,22 +442,24 @@ impl Broker {
             self.restore_scan(io);
             return true;
         }
-        self.create = None;
-        if status == 0 {
-            self.identities.heard(a.address);
-            self.link_up(a.peer, packet, end);
-            tracing::info!(target: "shared_radio", "Windows LE connection established");
-        } else {
-            tracing::info!(target: "shared_radio", "Windows LE connection failed with status 0x{status:02x}");
-        }
-        if !a.abandoned {
+        self.unanswered_create = false;
+        if a.abandoned {
+            // Windows may wait for another connection by now
             if status == 0 {
+                // The link beat the cancel
+                self.end_le_link(io, u16_at(packet, 5) & 0x0FFF, a.peer);
+            }
+        } else {
+            self.create = None;
+            if status == 0 {
+                self.identities.heard(a.address);
+                self.link_up(a.peer, packet, end);
+                tracing::info!(target: "shared_radio", "Windows LE connection established");
                 io.links_changed(true);
+            } else {
+                tracing::info!(target: "shared_radio", "Windows LE connection failed with status 0x{status:02x}");
             }
             io.guest(&self.connection_event(&packet[4..8], a.address, &packet[end..end + 7]));
-        } else if status == 0 {
-            // The link beat the cancel
-            self.queue(io, Origin::Internal, cmd(OP_DISCONNECT, &[packet[5], packet[6], 0x13]));
         }
         // Connected or not, the scan goes on: Windows finds and connects its
         // other peripherals by their advertisements

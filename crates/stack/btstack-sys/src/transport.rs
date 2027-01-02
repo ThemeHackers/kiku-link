@@ -58,8 +58,9 @@ use std::sync::{Arc, Mutex};
 
 use crate::consts::{
     ERROR_CODE_UNKNOWN_HCI_COMMAND, HCI_ACL_DATA_PACKET, HCI_COMMAND_DATA_PACKET, HCI_EVENT_COMMAND_COMPLETE,
-    HCI_EVENT_PACKET, HCI_OPCODE_READ_LOCAL_SUPPORTED_COMMANDS, HCI_OPCODE_READ_LOCAL_SUPPORTED_FEATURES,
-    HCI_OPCODE_WRITE_LE_HOST_SUPPORTED, OGF_LE_CONTROLLER, TIMER_EARLY_ACL, TIMER_ENCRYPTION_GATE,
+    HCI_EVENT_NUMBER_OF_COMPLETED_PACKETS, HCI_EVENT_PACKET, HCI_OPCODE_READ_LOCAL_SUPPORTED_COMMANDS,
+    HCI_OPCODE_READ_LOCAL_SUPPORTED_FEATURES, HCI_OPCODE_WRITE_LE_HOST_SUPPORTED, OGF_LE_CONTROLLER, TIMER_EARLY_ACL,
+    TIMER_ENCRYPTION_GATE,
 };
 use crate::early_acl::EarlyAcl;
 use crate::encryption_gate::{Gate, HOLD_LIMIT_MS};
@@ -85,6 +86,8 @@ static RX: Mutex<RxQueue> = Mutex::new(RxQueue { packets: VecDeque::new(), free:
 static SENT: AtomicU32 = AtomicU32::new(0);
 static FAILED: AtomicBool = AtomicBool::new(false);
 static LOSS_EXPECTED: AtomicBool = AtomicBool::new(false);
+/// Reads of the controller's events that failed in this run
+static EVENT_READS_FAILED: AtomicU32 = AtomicU32::new(0);
 /// The controller's answer to Read Local Supported Commands of this run, as
 /// it sent it: 0 not seen, 1 without, 2 with the isochronous commands
 static CONTROLLER_ISO: AtomicU8 = AtomicU8::new(0);
@@ -372,6 +375,12 @@ impl HostSink for RunSink {
         WAKE_FLAGS.fetch_or(WAKE_APP, Ordering::AcqRel);
         post_wake();
     }
+
+    fn event_read_failed(&self) {
+        if self.current() {
+            EVENT_READS_FAILED.fetch_add(1, Ordering::AcqRel);
+        }
+    }
 }
 
 /// The adapter may go away now (the PC is going to sleep): a transport
@@ -394,6 +403,7 @@ pub(crate) fn reset() {
     q.packets.clear();
     SENT.store(0, Ordering::Release);
     FAILED.store(false, Ordering::Release);
+    EVENT_READS_FAILED.store(0, Ordering::Release);
     CONTROLLER_ISO.store(0, Ordering::Release);
     ISO_TX_SYNC.store(false, Ordering::Release);
     CONTROLLER_RESOLUTION.store(0, Ordering::Release);
@@ -406,6 +416,11 @@ pub(crate) fn reset() {
 
 pub(crate) fn failed() -> bool {
     FAILED.load(Ordering::Acquire)
+}
+
+/// See [`crate::Stack::event_reads_failed`]
+pub(crate) fn event_reads_failed() -> u32 {
+    EVENT_READS_FAILED.load(Ordering::Acquire)
 }
 
 pub(crate) fn install(backend: Box<dyn HciBackend>) -> TransportKind {
@@ -558,11 +573,28 @@ fn answer_locally(opcode: u16) {
     if is_async() {
         SENT.fetch_add(1, Ordering::AcqRel);
     }
+    queue_event(&le_hidden_command_complete(opcode));
+}
+
+/// See [`crate::Stack::packets_completed`]
+pub(crate) fn packets_completed(con_handle: u16, packets: u16) {
+    queue_event(&number_of_completed_packets(con_handle, packets));
+}
+
+/// Number Of Completed Packets for one link
+fn number_of_completed_packets(con_handle: u16, packets: u16) -> [u8; 7] {
+    let ([h0, h1], [n0, n1]) = (con_handle.to_le_bytes(), packets.to_le_bytes());
+    [HCI_EVENT_NUMBER_OF_COMPLETED_PACKETS, 5, 1, h0, h1, n0, n1]
+}
+
+/// An event of our own, for BTstack to get from the run loop as if from the
+/// controller
+fn queue_event(event: &[u8]) {
     {
         let mut q = RX.lock().unwrap_or_else(|e| e.into_inner());
         let mut buf = q.free.pop().unwrap_or_default();
         buf.clear();
-        buf.extend_from_slice(&le_hidden_command_complete(opcode));
+        buf.extend_from_slice(event);
         q.packets.push_back((HCI_EVENT_PACKET, buf));
     }
     post_wake();
@@ -822,6 +854,13 @@ mod tests {
         assert_eq!(le_hidden_intercept(HCI_ISO_DATA_PACKET, &[0x0B, 0x20, 4, 0, 1, 2, 3, 4]), None);
         // Too short to be a command
         assert_eq!(le_hidden_intercept(HCI_COMMAND_DATA_PACKET, &[0x0B, 0x20]), None);
+    }
+
+    #[test]
+    fn a_report_of_our_own_names_the_link_and_its_packets() {
+        let event = number_of_completed_packets(0x0B01, 260);
+        assert_eq!(event, [0x13, 5, 1, 0x01, 0x0B, 4, 1]);
+        assert_eq!(crate::events::completed_packets(&event).collect::<Vec<_>>(), [(0x0B01, 260)]);
     }
 
     #[test]

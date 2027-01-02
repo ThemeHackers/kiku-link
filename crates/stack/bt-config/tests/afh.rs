@@ -377,3 +377,20 @@ fn a_channel_marked_bad_before_stays_bad_a_little_longer() {
 fn approx(a: f32, b: f32) -> bool {
     (a - b).abs() < 1e-4
 }
+
+#[test]
+fn a_map_is_in_force_once_the_exclusions_are_in_it() {
+    let all = Classification::all_usable().map;
+    let allowed = avoid_wifi(&[11]).map;
+    // AFH on, the excluded channels still in use
+    assert!(!in_force(&all, Some(&allowed)));
+    assert!(in_force(&allowed, Some(&allowed)));
+    // The controller may leave out more of them, but not below the minimum
+    let mut fewer = allowed;
+    fewer[0] = 0;
+    assert!(in_force(&fewer, Some(&allowed)));
+    assert!(!in_force(&[0; 10], Some(&allowed)));
+    // Nothing asked for: any map of enough channels
+    assert!(in_force(&all, None));
+    assert!(!in_force(&[0; 10], None));
+}

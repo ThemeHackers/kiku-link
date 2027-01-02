@@ -32,6 +32,15 @@ pub struct DeviceInfo {
     pub capture_is_default: bool,
 }
 
+/// An audio device's ID beside the one a driver update does not change
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct StableId {
+    /// [`DeviceInfo::id`]
+    pub id: String,
+    /// Windows: PKEY_AudioEndpoint_StableId
+    pub stable_id: String,
+}
+
 /// The format the system mixes an output device's sound in, for the profile
 /// editor's "capture device" line and its warning when a profile asks for
 /// another rate or bit depth (v1 capture.device_format)

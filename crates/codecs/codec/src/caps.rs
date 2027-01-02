@@ -1686,12 +1686,12 @@ mod tests {
         }
         let sinks = sink_endpoints();
         // MAX_NR_AVDTP_STREAM_ENDPOINTS: 12 source slots, then the sink's
-        assert!(local_endpoints().len() <= 12 && sinks.len() <= 9);
+        assert!(local_endpoints().len() <= 12 && sinks.len() <= 11);
         for ep in &sinks {
             assert!(SINK_CODECS.contains(&ep.kind), "{}", ep.kind);
             assert!(ep.caps.len() <= 40 && ep.config.is_empty());
         }
-        for kind in [CodecKind::Ldac, CodecKind::LhdcV5, CodecKind::AptxAdaptive, CodecKind::SbcXq] {
+        for kind in [CodecKind::AptxAdaptive, CodecKind::SbcXq] {
             assert!(!sinks.iter().any(|e| e.kind == kind), "{kind}");
         }
         let sbc = &sinks[0];
@@ -1711,10 +1711,13 @@ mod tests {
         );
         assert_eq!(sink_codecs_from_keys::<&str>(&[]).unwrap(), vec![CodecKind::Sbc]);
         // Not a codec the tool decodes, or none at all
-        assert_eq!(sink_codecs_from_keys(&["sbc", "ldac"]), Err("ldac".to_string()));
+        assert_eq!(sink_codecs_from_keys(&["sbc", "aptxad"]), Err("aptxad".to_string()));
         assert_eq!(sink_codecs_from_keys(&["sbcxq"]), Err("sbcxq".to_string()));
         assert_eq!(sink_codecs_from_keys(&["mp3"]), Err("mp3".to_string()));
-        assert_eq!(sink_codecs(&[CodecKind::Ldac, CodecKind::Ssc]), vec![CodecKind::Sbc, CodecKind::Ssc]);
+        assert_eq!(
+            sink_codecs(&[CodecKind::Ldac, CodecKind::Ssc]),
+            vec![CodecKind::Sbc, CodecKind::Ssc, CodecKind::Ldac]
+        );
     }
 
     /// PipeWire's opus_05 sink SEP (codec_fill_caps): stereo at front left +

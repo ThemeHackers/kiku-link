@@ -43,8 +43,8 @@ Sie verwenden Linux oder einen Mac? Beide werden bisher nur experimentell unters
 | FastStream | 198/216 kbps | 44,1/48 kHz | 16 Bit | -- |
 | Opus 05 | 256 kbps | 48 kHz | 16 Bit | -- |
 | SSC | 192 kbps (96 kHz: 584), mit ABR herunter bis 88 (96 kHz: 152) | 44,1/48/96 kHz | 16/24 Bit | -- |
-| LC3 (LE Audio) 🧪 | 32--124 kbps pro Kanal | 16/24/32/48 kHz | 16 Bit | ~140 ms |
-| LC3 LL (LE Audio GMAP) 🧪 | 64--124 kbps pro Kanal | 32/48 kHz | 16 Bit | ~30 ms |
+| LC3 (LE Audio) | 32--124 kbps pro Kanal | 16/24/32/48 kHz | 16 Bit | ~140 ms |
+| LC3 LL (LE Audio GMAP) | 64--124 kbps pro Kanal | 32/48 kHz | 16 Bit | ~30 ms |
 
 Die Latenzwerte sind typische Werte und wurden nicht mit BlueCaster gemessen.
 
@@ -65,7 +65,7 @@ Die Latenzwerte sind typische Werte und wurden nicht mit BlueCaster gemessen.
 | FastStream | ❌ | ❌ | ✅ | ✅ (nur Musik, nur bei ausdrücklicher Auswahl) |
 | Opus 05 (eigenes Opus von PipeWire) | ❌ | ❌ | ✅ (nur zu PipeWire-Geräten) | ✅ (Entwicklermodus, [Details](advanced#opus-05)) |
 | SSC (Codec von Samsung für Galaxy Buds) | ❌ | ❌ | ❌ | 🧪 (nur bei ausdrücklicher Auswahl, [Details](advanced#ssc)) |
-| LC3 (LE Audio) | ❌ | ✅ mit LE-Audio-Hardware | ✅ | 🧪 ([Details](usage#le-audio)) |
+| LC3 (LE Audio) | ❌ | ✅ mit LE-Audio-Hardware | ✅ | ✅ ([Details](usage#le-audio)) |
 
 ✅ unterstützt · 🧪 experimentell · ❌ nicht unterstützt. „Integriert“ bedeutet das Bluetooth-Audio des Betriebssystems ohne BlueCaster. Die Ubuntu-Spalte zeigt Ubuntu 26.04.
 
@@ -82,6 +82,8 @@ Die Latenzwerte sind typische Werte und wurden nicht mit BlueCaster gemessen.
 | SBC XQ | Mit einem Sony WH-1000XM4 bestätigt (552 kbps). Lehnen die Kopfhörer es ab, verwendet BlueCaster normales SBC |
 | FastStream | Nur Musik. Die automatische Auswahl wählt es nie |
 | SSC | Für Galaxy Buds. Mit Galaxy Buds 2 bestätigt (48 kHz, 24 Bit, 192 kbps). Die automatische Auswahl wählt es nie |
+| LC3 | Für LE-Audio-Kopfhörer und -Ohrhörer. Mit Sony WH-1000XM6 und WF-1000XM5 bestätigt (48 kHz, 248 kbps Stereo) |
+| LC3 LL | LC3 mit geringerer Latenz, für Spiele. Mit EarFun Air Pro 4 bestätigt (48 kHz) |
 
 {: .warning }
 **Opus, Opus 05 und FastStream** sind noch nicht mit echten Kopfhörern geprüft.
@@ -109,7 +111,7 @@ Siehe [Aufnahmemodi](usage#capture-modes).
 - **Updates in der App**, die installiert werden, sobald das Audiogerät getrennt ist ([Verwendung](usage#updates))
 - **Diagnose** für Fehlerberichte
 - **12 Sprachen**: Englisch, Japanisch, vereinfachtes / traditionelles Chinesisch, Koreanisch, Deutsch, Französisch, Spanisch, Ukrainisch, Russisch, Türkisch und brasilianisches Portugiesisch
-- **LE Audio** (experimentell) ([Verwendung](usage#le-audio))
+- **LE Audio** ([Verwendung](usage#le-audio))
 
 ## Funktionsweise
 

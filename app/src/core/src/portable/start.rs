@@ -1,6 +1,6 @@
 //! The program's modes on other systems than Windows. Without an option (or
-//! with `--headless`): the core that keeps running, without a tray
-//! (portable/headless.rs). `--cli` is the command line, `--quit` and
+//! with `--headless`): the core that keeps running (portable/headless.rs).
+//! `--cli` is the command line, `--quit` and
 //! `--resync` ask the running core as on Windows. The service, the session
 //! agent and the input helper are Windows' own.
 
@@ -26,7 +26,18 @@ const WINDOWS_MODES: &[&str] = &[
 
 /// What the core that keeps running takes. `--background` and `--minimized`
 /// ask Windows' core not to open the window.
-const RUN_OPTIONS: &[&str] = &["--headless", "--background", "--minimized", settings_backup::RESTARTED_ARG];
+const RUN_OPTIONS: &[&str] = &[
+    "--headless",
+    "--background",
+    "--minimized",
+    #[cfg(target_os = "linux")]
+    TRAY,
+    settings_backup::RESTARTED_ARG,
+];
+
+/// Linux: only the icon in the tray shows, or the window if the desktop has no
+/// tray. "Start in the tray" starts the core with it (state.rs).
+pub(crate) const TRAY: &str = "--tray";
 
 /// Those of them with a value after it: the adapter and the way to it, as
 /// the command line's
@@ -194,6 +205,8 @@ mod tests {
         assert_eq!(mode(&[]), Mode::Resident);
         assert_eq!(mode(&args("--headless")), Mode::Resident);
         assert_eq!(mode(&args("--background --restarted")), Mode::Resident);
+        let tray = if cfg!(target_os = "linux") { Mode::Resident } else { Mode::Unknown(TRAY) };
+        assert_eq!(mode(&args("--tray")), tray);
     }
 
     #[test]

@@ -5,6 +5,8 @@ members = [
     "crates/stack/bt-api",
     "crates/stack/btstack-sys",
     "crates/codecs/ldac-sys",
+    "crates/codecs/ldacdec-sys",
+    "crates/codecs/lhdcv5-dec-sys",
     "crates/codecs/openaptx-sys",
     "crates/codecs/fdkaac-sys",
     "crates/codecs/lhdcv5-sys",
@@ -67,6 +69,7 @@ members = [
     "crates/audio/test-signal",
     "crates/audio/resample",
     "crates/profiles/link-api",
+    "crates/profiles/hid-bridge",
     "crates/profiles/hid-types",
     "crates/profiles/hid-input",
     "crates/profiles/input-helper",
@@ -86,24 +89,31 @@ members = [
     "tools/bluecaster-emu",
     "tools/bluecaster-emu-headset",
     "tools/bluecaster-emu-hearing-aid",
+    "tools/bluecaster-emu-broadcast-sink",
     "tools/bluecaster-emu-le-headset",
     "tools/bluecaster-emu-host",
+    "tools/bluecaster-emu-usb",
     "tools/bluecaster-emu-peer",
     "tools/bluecaster-emu-test",
+    "tools/bluecaster-sink",
+    "tools/bluecaster-lea-probe",
 ]
 # Vendored aptX Adaptive encoder: a path dependency of codec-aptx-adaptive,
 # kept out of the workspace (its unit tests read upstream's reference vectors, not vendored).
 # Vendored nusb, gpui-pre-windows and accesskit-windows: patched in below,
 # built as from crates.io.
+# audio-cables: a path dependency of bluecaster-driver, a member of the audio
+# driver's own workspace.
 exclude = [
     "crates/codecs/aptx-adaptive",
     "crates/vendored/nusb",
     "crates/vendored/gpui-pre-windows",
     "crates/vendored/accesskit-windows",
+    "drivers/bluecaster-audio/cables",
 ]
 
 [workspace.package]
-version = "3.2.0-beta.1.alpha.1"
+version = "3.2.0-beta.1.alpha.2"
 edition = "2024"
 license = "Apache-2.0 OR MIT"
 # Nothing here goes to crates.io (cargo-deny: path dependencies are fine)
@@ -160,6 +170,7 @@ driver-proto = { path = "crates/transport/driver-proto" }
 driver-logic = { path = "crates/transport/driver-logic" }
 driver-info = { path = "crates/transport/driver-info" }
 audio-capture = { path = "crates/audio/audio-capture" }
+audio-driver-proto = { path = "crates/audio/audio-driver-proto" }
 audio-render = { path = "crates/audio/audio-render" }
 audio-devices = { path = "crates/audio/audio-devices" }
 ipc = { path = "crates/platform/ipc" }
@@ -168,12 +179,15 @@ vendor-control = { path = "crates/profiles/vendor-control" }
 le-audio = { path = "crates/profiles/le-audio" }
 auracast = { path = "crates/profiles/auracast" }
 lc3-sys = { path = "crates/codecs/lc3-sys" }
+ldacdec-sys = { path = "crates/codecs/ldacdec-sys" }
+lhdcv5-dec-sys = { path = "crates/codecs/lhdcv5-dec-sys" }
 sbc-voice-sys = { path = "crates/codecs/sbc-voice-sys" }
 aptx-adaptive = { path = "crates/codecs/aptx-adaptive" }
 voice-link = { path = "crates/profiles/voice-link" }
 dsp = { path = "crates/processing/dsp" }
 test-signal = { path = "crates/audio/test-signal" }
 resample = { path = "crates/audio/resample" }
+hid-bridge = { path = "crates/profiles/hid-bridge" }
 hid-types = { path = "crates/profiles/hid-types" }
 hid-input = { path = "crates/profiles/hid-input" }
 input-helper = { path = "crates/profiles/input-helper" }
@@ -186,6 +200,7 @@ ui-host = { path = "crates/app/ui-host" }
 bt-virtual-controller = { path = "tools/bt-virtual-controller" }
 bluecaster-emu-headset = { path = "tools/bluecaster-emu-headset" }
 bluecaster-emu-host = { path = "tools/bluecaster-emu-host" }
+bluecaster-emu-usb = { path = "tools/bluecaster-emu-usb" }
 
 cc = "1.2"
 tracing = "0.1"

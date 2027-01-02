@@ -1,8 +1,10 @@
-//! Writes tools/emu/voice_frames.py: the frames the emulator's hands-free
-//! unit (tools/emu/hfp_audio.py) sends as its microphone for mSBC and
-//! LC3-SWB, a 1.5 kHz tone encoded by the codecs BlueCaster uses.
+//! Prints the frames that the emulated headphones send as their microphone
+//! with mSBC and LC3-SWB (tools/bluecaster-emu-headset/src/voice_frames.rs): a
+//! 1.5 kHz tone encoded by the codecs BlueCaster uses. Without the H2 header,
+//! which the sender adds with its sequence number; mSBC also without the last
+//! byte, which is always 0.
 //!
-//! cargo run -p voice-link --example emu_voice_frames > tools/emu/voice_frames.py
+//! cargo run -p voice-link --example emu_voice_frames
 //!
 //! Four frames make whole periods of the tone at both rates (4 x 120 samples
 //! at 16 kHz and 4 x 240 at 32 kHz are 45 periods), so they repeat without a
@@ -47,30 +49,16 @@ fn lc3_swb() -> Vec<Vec<u8>> {
 }
 
 fn print_list(name: &str, frames: &[Vec<u8>]) {
-    println!("{name} = [");
+    println!("pub const {name}: [&str; {}] = [", frames.len());
     for f in frames {
         let hex: String = f.iter().map(|b| format!("{b:02x}")).collect();
-        println!("    bytes.fromhex('{hex}'),");
+        println!("    \"{hex}\",");
     }
-    println!("]");
+    println!("];");
 }
 
 fn main() {
-    println!(
-        "\"\"\"The microphone frames of the emulator's hands-free unit (hfp_audio.py):\n\
-         a 1.5 kHz tone (amplitude 8000 of 32767) encoded by BlueCaster's codecs, four\n\
-         frames that repeat seamlessly (45 periods). Without the H2 header, which the\n\
-         sender adds with its sequence number; mSBC also without the padding byte.\n\
-         \n\
-         Generated, do not edit:\n\
-         cargo run -p voice-link --example emu_voice_frames > tools/emu/voice_frames.py\n\
-         (crates/profiles/voice-link/examples/emu_voice_frames.rs; the test\n\
-         voice-link/tests/emu_frames.rs checks that they decode to the tone)\n\
-         \"\"\"\n"
-    );
-    println!("TONE_HZ = {TONE_HZ:.0}\n");
-    println!("# mSBC: 57-byte frames of 120 samples at 16 kHz");
-    print_list("MSBC_FRAMES", &msbc());
-    println!("\n# LC3-SWB: 58-byte frames of 240 samples (7.5 ms) at 32 kHz");
-    print_list("LC3_SWB_FRAMES", &lc3_swb());
+    print_list("MSBC", &msbc());
+    println!();
+    print_list("LC3_SWB", &lc3_swb());
 }

@@ -10,9 +10,13 @@
 //! The registry's list has no endpoints. An adapter of the vendor class
 //! (FF/01/01) is therefore known by its USB ID alone, from the core's tables.
 
+use std::collections::HashMap;
+use std::hash::Hash;
+
 use driver_info::node::DevNodeStatus;
 use driver_info::usb::{UsbClass, UsbDevice, UsbNode};
 use driver_info::{DriverInfo, DriverKind};
+use os_api::adapters::AdapterEvent;
 
 /// What the list tells of a device. Not its serial number, which is
 /// personal.
@@ -31,11 +35,9 @@ pub(crate) struct Listed {
 }
 
 #[cfg(target_os = "macos")]
-pub(crate) fn list() -> Result<Vec<Listed>, nusb::Error> {
-    use nusb::MaybeFuture as _;
-    let devices = nusb::list_devices().wait()?;
-    Ok(devices
-        .map(|d| Listed {
+impl From<&nusb::DeviceInfo> for Listed {
+    fn from(d: &nusb::DeviceInfo) -> Listed {
+        Listed {
             vid: d.vendor_id(),
             pid: d.product_id(),
             location: d.location_id(),
@@ -46,8 +48,22 @@ pub(crate) fn list() -> Result<Vec<Listed>, nusb::Error> {
                 .collect(),
             product: d.product_string().map(str::to_owned),
             manufacturer: d.manufacturer_string().map(str::to_owned),
-        })
-        .collect())
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn list() -> Result<Vec<Listed>, nusb::Error> {
+    use nusb::MaybeFuture as _;
+    Ok(nusb::list_devices().wait()?.map(|d| Listed::from(&d)).collect())
+}
+
+/// Each device's instance ID with the serial number it tells
+#[cfg(target_os = "macos")]
+pub(crate) fn serials() -> Result<Vec<(String, String)>, nusb::Error> {
+    use nusb::MaybeFuture as _;
+    let of = |d: nusb::DeviceInfo| Some((instance_id(&Listed::from(&d)), d.serial_number()?.trim().to_owned()));
+    Ok(nusb::list_devices().wait()?.filter_map(of).filter(|(_, serial)| !serial.is_empty()).collect())
 }
 
 /// The bits of a location ID that name ports
@@ -144,6 +160,47 @@ pub(crate) fn nodes(mut listed: Vec<Listed>) -> Vec<UsbNode> {
         .collect()
 }
 
+/// The present devices by the key their notifications name them with
+/// (nusb's `DeviceId`: the registry entry, new at every plug). The one of a
+/// removal has nothing but that key.
+#[derive(Debug)]
+pub(crate) struct Present<Id>(HashMap<Id, String>);
+
+impl<Id: Copy + Eq + Hash> Present<Id> {
+    /// Those listed as the watch starts
+    pub(crate) fn new(listed: impl IntoIterator<Item = (Id, Listed)>) -> Present<Id> {
+        Present(listed.into_iter().map(|(id, d)| (id, instance_id(&d))).collect())
+    }
+
+    /// The events of a device that arrived. nusb tells of arrivals before
+    /// removals, so one that was replugged at once may arrive while it is
+    /// still here under its old key: it left first.
+    pub(crate) fn arrived(&mut self, id: Id, device: &Listed) -> Vec<AdapterEvent> {
+        let instance_id = instance_id(device);
+        let before = self.0.len();
+        self.0.retain(|known, name| *known == id || *name != instance_id);
+        let mut events = Vec::new();
+        if self.0.len() < before {
+            events.push(event(false, instance_id.clone()));
+        }
+        self.0.insert(id, instance_id.clone());
+        events.push(event(true, instance_id));
+        events
+    }
+
+    /// The event of a device that left. None: not known, or told of already
+    /// by [`Self::arrived`].
+    pub(crate) fn left(&mut self, id: Id) -> Option<AdapterEvent> {
+        self.0.remove(&id).map(|instance_id| event(false, instance_id))
+    }
+}
+
+/// Of any USB device: macOS binds no driver of BlueCaster's to an adapter,
+/// and lends none of its own
+fn event(arrived: bool, instance_id: String) -> AdapterEvent {
+    AdapterEvent { arrived, bound: false, system_driver: false, instance_id }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -191,6 +248,35 @@ mod tests {
         assert!(!found[3].other_class());
         assert!(found[5].other_class());
         assert!(found.iter().all(|d| !d.in_use()));
+
+        // A network adapter: neither configuration says Bluetooth
+        for class in [(0xFF, 0xFF, 0), (2, 6, 0)] {
+            let network = &devices(vec![listed(0x0BDA, 0x8152, 0x0190_0000, (0, 0, 0), &[class])])[0];
+            assert!(!network.looks_like_bluetooth());
+        }
+    }
+
+    #[test]
+    fn a_removal_names_the_device_that_was_there() {
+        let adapter = listed(0x0BDA, 0x8771, 0x0142_0000, BLUETOOTH, &[]);
+        let stick = listed(0x0781, 0x5567, 0x0143_0000, (0, 0, 0), &[]);
+        let id = r"USB\VID_0BDA&PID_8771\01420000";
+        // As the adapter list names it
+        assert_eq!(devices(vec![adapter.clone()])[0].instance_id, id);
+        let told = |arrived| event(arrived, id.into());
+
+        let mut present = Present::new([(1u64, adapter.clone()), (2, stick)]);
+        assert_eq!(present.left(1), Some(told(false)));
+        assert_eq!(present.left(1), None);
+        assert_eq!(present.left(9), None, "never seen");
+        assert_eq!(present.arrived(3, &adapter), [told(true)]);
+        // In the list and told of, too: it came between the two
+        assert_eq!(present.arrived(3, &adapter), [told(true)]);
+        // Replugged: the arrival is told first
+        assert_eq!(present.arrived(4, &adapter), [told(false), told(true)]);
+        assert_eq!(present.left(3), None);
+        assert_eq!(present.left(4), Some(told(false)));
+        assert_eq!(present.0.len(), 1);
     }
 
     #[test]

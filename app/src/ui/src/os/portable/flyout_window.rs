@@ -1,5 +1,5 @@
-//! The tray flyout's window where there is no tray icon to open it from: the
-//! main window opens instead.
+//! The tray flyout's window on the systems that have none: the main window
+//! opens instead.
 
 use gpui_kit::App;
 

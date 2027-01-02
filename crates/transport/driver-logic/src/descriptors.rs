@@ -233,4 +233,40 @@ mod tests {
         c[2..4].copy_from_slice(&[0xFF, 0xFF]);
         assert_eq!(pipes_of(&c, 0, 0, Speed::Full, &mut out), Some(2));
     }
+
+    mod fuzz {
+        use proptest::collection::vec;
+        use proptest::prelude::*;
+
+        use super::*;
+
+        proptest! {
+            #![proptest_config(ProptestConfig { failure_persistence: None, ..ProptestConfig::default() })]
+
+            /// A device's descriptors, whatever they say
+            #[test]
+            fn any_descriptors(
+                changes in vec((0usize..85, any::<u8>()), 0..6),
+                keep in 0usize..100,
+                tail in vec(any::<u8>(), 0..40),
+                interface in 0u8..3,
+                alt in 0u8..3,
+            ) {
+                let mut c = config().to_vec();
+                for (at, value) in changes {
+                    if let Some(b) = c.get_mut(at) {
+                        *b = value;
+                    }
+                }
+                c.truncate(keep);
+                c.extend(tail);
+                for speed in [Speed::Full, Speed::High, Speed::Super] {
+                    let mut out = [PipeEntry::default(); MAX_PIPES];
+                    let n = pipes_of(&c, interface, alt, speed, &mut out);
+                    prop_assert!(n.is_none_or(|n| n <= MAX_PIPES));
+                    prop_assert_eq!(n.is_some(), has_setting(&c, interface, alt));
+                }
+            }
+        }
+    }
 }

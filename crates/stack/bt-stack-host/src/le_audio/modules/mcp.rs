@@ -15,12 +15,14 @@
 //! - Track Position (0x2B99), read, write, write without response, notify:
 //!   a write seeks
 //! - Playback Speed (0x2B9A), read, notify: 64 * log2(rate)
-//! - Seeking Speed (0x2B9B), read, notify: always 0 (no seeking state)
-//! - Media State (0x2BA3), read, notify: inactive / playing / paused
+//! - Seeking Speed (0x2B9B), read, notify: times the normal speed, negative
+//!   back, 0 while the player does not seek
+//! - Media State (0x2BA3), read, notify: inactive / playing / paused / seeking
 //! - Media Control Point (0x2BA4), write, write without response, notify:
 //!   (opcode, result)
 //! - Opcodes Supported (0x2BA5), read, notify: Play, Pause, Stop, Previous /
-//!   Next Track, + Move Relative if seekable
+//!   Next Track, + Move Relative if seekable, + Fast Forward / Fast Rewind if
+//!   the player has them
 //! - Content Control ID (0x2BBA), read: `CCID_GMCS`, also in the CCID List
 //!   of a media stream's Enable metadata (`add_ccids`)
 //!
@@ -150,7 +152,7 @@ impl McpModule {
             _ if handle == h.duration => le32(mi.duration),
             _ if handle == h.position => le32(mi.position_now(now_ms())),
             _ if handle == h.speed => vec![mi.playback_speed() as u8],
-            _ if handle == h.seeking_speed => vec![0],
+            _ if handle == h.seeking_speed => vec![mi.seeking_speed as u8],
             _ if handle == h.state => vec![self.own_state.get(&con).copied().unwrap_or(mi.state)],
             _ if handle == h.opcodes => mi.opcodes_supported().to_le_bytes().to_vec(),
             _ if handle == h.ccid => vec![CCID_GMCS],
@@ -215,6 +217,9 @@ impl McpModule {
         }
         if c.playback_speed {
             out.push((h.speed, vec![mi.playback_speed() as u8], false));
+        }
+        if c.seeking_speed {
+            out.push((h.seeking_speed, vec![mi.seeking_speed as u8], false));
         }
         if c.opcodes_supported {
             out.push((h.opcodes, mi.opcodes_supported().to_le_bytes().to_vec(), false));
@@ -567,7 +572,7 @@ mod tests {
     use super::*;
     use le_audio::mcp_model::{
         OP_MOVE_RELATIVE, RESULT_MEDIA_PLAYER_INACTIVE, RESULT_OPCODE_NOT_SUPPORTED, RESULT_SUCCESS, SIM_DURATION,
-        SIM_PLAYER, STATE_PAUSED, STATE_PLAYING,
+        SIM_PLAYER, STATE_PAUSED, STATE_PLAYING, STATE_SEEKING,
     };
     use std::sync::Mutex;
 
@@ -592,13 +597,13 @@ mod tests {
     fn gmcs_layout_and_reads() {
         let (mut m, _, server) = module();
         assert!(m.dry_run);
-        // After GAP and GATT (handles 1-11): service 12, then declaration +
+        // After GAP and GATT (handles 1-13): service 14, then declaration +
         // value (+ CCC for notify) per characteristic
-        assert_eq!(m.h.name, 14);
-        assert_eq!(m.h.track_changed, 17);
-        assert_eq!(m.h.title, 20);
-        assert_eq!(m.h.cp, 38);
-        assert_eq!(m.h.ccid, 44);
+        assert_eq!(m.h.name, 16);
+        assert_eq!(m.h.track_changed, 19);
+        assert_eq!(m.h.title, 22);
+        assert_eq!(m.h.cp, 40);
+        assert_eq!(m.h.ccid, 46);
         assert_eq!(server.database().owner(m.h.ccid), Some(2));
         let con = 0x40;
         assert_eq!(m.read_value(con, m.h.name, 0), Ok(SIM_PLAYER.as_bytes().to_vec()));
@@ -607,7 +612,7 @@ mod tests {
         assert_eq!(m.read_value(con, m.h.speed, 0), Ok(vec![0]));
         assert_eq!(m.read_value(con, m.h.seeking_speed, 0), Ok(vec![0]));
         assert_eq!(m.read_value(con, m.h.state, 0), Ok(vec![STATE_PAUSED]));
-        assert_eq!(m.read_value(con, m.h.opcodes, 0), Ok(0x1833u32.to_le_bytes().to_vec()));
+        assert_eq!(m.read_value(con, m.h.opcodes, 0), Ok(0x183Fu32.to_le_bytes().to_vec()));
         assert_eq!(m.read_value(con, m.h.ccid, 0), Ok(vec![CCID_GMCS]));
         assert!(m.read_value(con, m.h.title, 0).unwrap().starts_with(b"Test track 1"));
         assert_eq!(m.read_value(con, m.h.cp, 0), Err(ATT_ERROR_READ_NOT_PERMITTED));
@@ -642,7 +647,7 @@ mod tests {
         let (mut m, replies, _) = module();
         let con = 0x40;
         assert_eq!(m.on_control_point(con, &[], true), Err(error::INVALID_LENGTH));
-        m.on_control_point(con, &[OP_FAST_REWIND], true).unwrap();
+        m.on_control_point(con, &[0x20], true).unwrap();
         m.on_control_point(con, &[0x77], true).unwrap();
         m.on_control_point(con, &[OP_PLAY, 1], true).unwrap();
         m.on_control_point(con, &[OP_MOVE_RELATIVE, 1], true).unwrap();
@@ -653,7 +658,7 @@ mod tests {
         assert_eq!(
             replies.lock().unwrap()[..],
             [
-                (con, OP_FAST_REWIND, RESULT_OPCODE_NOT_SUPPORTED),
+                (con, 0x20, RESULT_OPCODE_NOT_SUPPORTED),
                 (con, 0x77, RESULT_OPCODE_NOT_SUPPORTED),
                 (con, OP_PLAY, RESULT_COMMAND_CANNOT_BE_COMPLETED),
                 (con, OP_MOVE_RELATIVE, RESULT_COMMAND_CANNOT_BE_COMPLETED),
@@ -685,7 +690,7 @@ mod tests {
         let (tx, rx) = std::sync::mpsc::channel();
         m.events = Some(tx);
         m.dry_run = false;
-        // Also refused (media keys off, an opcode not supported)
+        // Also refused (media keys off)
         m.on_control_point(0x40, &[OP_PLAY], false).unwrap();
         m.on_control_point(0x40, &[OP_FAST_REWIND], true).unwrap();
         m.on_control_point(0x40, &[OP_NEXT_TRACK], true).unwrap();
@@ -726,6 +731,16 @@ mod tests {
         let next = m.publish_values(now_ms());
         assert_eq!(handles(&next), [h.track_changed, h.title, h.duration, h.position]);
         assert!(next[1].1.starts_with(b"Test track 2"));
+        // Seeking: the state, the speed and where it is
+        m.on_control_point(0x40, &[OP_FAST_REWIND], true).unwrap();
+        let seek = m.publish_values(now_ms());
+        assert_eq!(handles(&seek), [h.state, h.position, h.seeking_speed]);
+        assert_eq!((seek[0].1[..].to_vec(), seek[2].1[..].to_vec()), (vec![STATE_SEEKING], vec![0xFE]));
+        assert_eq!(m.read_value(0x40, h.seeking_speed, 0), Ok(vec![0xFE]));
+        m.on_control_point(0x40, &[OP_PLAY], true).unwrap();
+        let play = m.publish_values(now_ms());
+        assert_eq!(handles(&play), [h.state, h.position, h.seeking_speed]);
+        assert_eq!(play[2].1, [0]);
     }
 
     #[test]

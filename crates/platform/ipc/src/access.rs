@@ -53,9 +53,15 @@ pub fn access(m: &Method) -> Access {
         | Method::StreamSetEqPreset { .. }
         | Method::StreamSetEqGains { .. }
         | Method::StreamSetMultipoint { .. }
+        | Method::StreamSetLeQuality { .. }
         | Method::StreamSetChannelShift { .. }
+        | Method::StreamSetChannelBalance { .. }
         | Method::StreamSetMono { .. }
-        | Method::StreamResync => Open,
+        | Method::StreamResync
+        // Nothing the methods above and profile.set_mic_muted do not do
+        | Method::HotkeyPress { .. }
+        // Only where the core shows no tray itself (macOS, no service mode)
+        | Method::TrayChoose { .. } => Open,
         Method::DeviceScan { .. }
         | Method::DeviceScanStop
         // A plain LE scan, as device.scan (developer mode only, and
@@ -103,11 +109,15 @@ pub fn access(m: &Method) -> Access {
         | Method::AuracastSetSource { .. }
         | Method::AuracastSetQuality { .. }
         | Method::AuracastReconnectReceiver { .. }
+        | Method::AuracastRepairReceiver { .. }
         | Method::AuracastMuteReceiver { .. }
         | Method::AuracastSetReceiverVolume { .. }
         | Method::AuracastAnnounce { .. }
+        | Method::AuracastConfirmReceiver { .. }
         | Method::AuracastSetFollowVolume { .. }
         | Method::AuracastFollowVolume
+        | Method::AuracastRestart
+        | Method::AuracastRestartBoth
         | Method::AuracastVolume
         | Method::AuracastLastStart
         | Method::MeasureSignal
@@ -164,24 +174,30 @@ pub fn access(m: &Method) -> Access {
         | Method::AdapterRunScript { .. } => Admin,
         Method::AudioDevices
         | Method::AudioInputDevices
+        | Method::AudioOwnMicrophone
+        | Method::AdapterUsbip
         | Method::AudioApps
         | Method::AudioMixer
         | Method::AudioMixerSet { .. } => Open,
         // Installs or removes a driver
-        Method::AudioInstallVbCable | Method::AudioUninstallCable { .. } => Admin,
-        // Log lines hold counts and states only
+        Method::AudioInstallVbCable | Method::AudioUninstallCable { .. } | Method::AdapterInstallUsbip => Admin,
+        // The log names a request, never its arguments, which can hold codes
+        // and keys (the core's server). A device's address can be in it.
         Method::DiagSubscribe { .. } => Open,
         // HCI captures hold link keys and typed input
         Method::DiagCaptureStart | Method::DiagBundle(_) => Admin,
         // Stopping is always safe
         Method::DiagCaptureStop => Open,
+        // More detail, for every client that reads the log
+        Method::DiagSetVerbose { .. } => Depends,
         // Unmasked: addresses, names, the user name, serial numbers
         Method::DiagInfo(_) => Depends,
         Method::DiagWifiScan
         | Method::DiagFlow
         | Method::DiagRecentLogs { .. }
-        | Method::DiagSetVerbose { .. }
         | Method::DiagCrashesSeen
+        | Method::AppSetAsideSeen
+        | Method::ReportWorksAnswered
         | Method::DiagMark { .. } => Open,
         Method::ReceiverDiscover => Open,
         // Connects the service to any host the client names
@@ -191,11 +207,18 @@ pub fn access(m: &Method) -> Access {
         Method::SinkStart { .. } => Admin,
         // The way out, and what it shows
         Method::SinkStop | Method::SinkStatus => Open,
+        // Makes the PC discoverable as an LE Audio sink and lets any source
+        // connect and play to it
+        Method::LeSinkStart { .. } => Admin,
+        // The way out, and what it shows
+        Method::LeSinkStop | Method::LeSinkStatus => Open,
         // Changes only the encoder of the stream that plays, for a while
         Method::RateTestPlan | Method::RateTestStart { .. } | Method::RateTestStop => Open,
         // PC audio link: asking the local networks who receives, closing
         // pairing and forgetting a PC change nothing others could use
-        Method::PcLinkScan { .. } | Method::PcLinkPairingClose | Method::PcLinkForget { .. } => Open,
+        Method::PcLinkPairingClose | Method::PcLinkForget { .. } => Open,
+        // A host the client names is looked up and contacted by the service
+        Method::PcLinkScan { .. } => Depends,
         // Lets another PC pair and then play to this one; pairs the
         // service with any PC the client names
         Method::PcLinkPairingOpen | Method::PcLinkPair { .. } => Admin,
@@ -241,13 +264,27 @@ pub fn access(m: &Method) -> Access {
         // Only removes a device being added (the way out, as hid.disable);
         // nothing confirms a device but its input reaching Windows
         Method::HidCheckCancel { .. } | Method::HidCheckDismiss => Open,
-        Method::AppCheckUpdate | Method::AppHiddenToTray => Open,
+        Method::AppCheckUpdate | Method::AppHiddenToTray | Method::AppUpdateLater { .. } => Open,
         // Windows starts and stops a service; the UI's Exit closes the UI
         Method::AppQuit | Method::AppQuitForUpdate => NotInService,
         // The user's Exit: the UI and the tray close, the service runs on
         Method::AppClose => Open,
         // The call inside must be one that needs an administrator
         Method::AppRunAsAdmin { .. } => Open,
+        // Developer-mode tool, as the Measure tool: reads capabilities and
+        // drives the ordinary stream path; no device secrets
+        Method::CodecTestStore
+        | Method::CodecTestScan { .. }
+        | Method::CodecTestForce { .. }
+        | Method::CodecTestForceCustom { .. }
+        | Method::CodecPresetCatalogue
+        | Method::CodecTestMark { .. }
+        | Method::CodecTestReset { .. }
+        | Method::CodecTestHeard { .. }
+        | Method::CodecTestSignal { .. }
+        | Method::CodecTestMicLevel => Open,
+        // A .wav microphone output makes the core write that file
+        Method::CodecTestMicOutput { .. } => Depends,
     }
 }
 
@@ -289,6 +326,7 @@ mod tests {
         assert_eq!(access(&Method::SharedRadioScan { seconds: 8 }), Access::Open);
         assert_eq!(access(&Method::AppQuit), Access::NotInService);
         assert_eq!(access(&Method::HidConnect { address: String::new() }), Access::Depends);
+        assert_eq!(access(&Method::CodecTestMicOutput { device: None }), Access::Depends);
     }
 
     #[test]

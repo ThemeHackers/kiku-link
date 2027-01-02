@@ -1,0 +1,2 @@
+# The function names stay in the program, for crash reports
+bluecaster: unstripped-binary-or-object [usr/bin/bluecaster]

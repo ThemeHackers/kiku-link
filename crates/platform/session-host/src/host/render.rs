@@ -30,6 +30,8 @@ use audio_render::PcmProducer;
 use pcm_link::{Kind, LOST_UNKNOWN, Stat, Writer};
 use serde::{Deserialize, Serialize};
 
+#[cfg(target_os = "linux")]
+use crate::own_microphone;
 use crate::{HostError, LocalHost};
 
 #[cfg(windows)]
@@ -193,6 +195,10 @@ impl RenderHost for LocalHost {
 
     fn open_voice(&self, target: &RenderTarget, rate: u32) -> Result<VoiceOutput, String> {
         match target {
+            #[cfg(target_os = "linux")]
+            RenderTarget::Endpoint { device_id, prefill_ms } if own_microphone::is_own(device_id) => {
+                own_microphone::Voice::open(rate, *prefill_ms).map(|v| VoiceOutput(Voice::Own(v)))
+            }
             RenderTarget::Endpoint { device_id, prefill_ms } => {
                 audio_render::Renderer::open(device_id, rate, *prefill_ms)
                     .map(|r| VoiceOutput(Voice::Device(r)))
@@ -315,9 +321,19 @@ enum Voice {
     Device(audio_render::Renderer),
     /// In this process: the WAV writer
     Wav(audio_render::WavSink),
+    /// BlueCaster's own microphone
+    #[cfg(target_os = "linux")]
+    Own(own_microphone::Voice),
     /// In the session agent, fed from here
     #[cfg(windows)]
     Agent(remote::AgentVoice),
+}
+
+/// An output the caller opened itself, in this process
+impl From<audio_render::Renderer> for VoiceOutput {
+    fn from(renderer: audio_render::Renderer) -> VoiceOutput {
+        VoiceOutput(Voice::Device(renderer))
+    }
 }
 
 impl std::fmt::Debug for VoiceOutput {
@@ -325,6 +341,8 @@ impl std::fmt::Debug for VoiceOutput {
         let kind = match &self.0 {
             Voice::Device(_) => "device",
             Voice::Wav(_) => "wav",
+            #[cfg(target_os = "linux")]
+            Voice::Own(_) => "own microphone",
             #[cfg(windows)]
             Voice::Agent(_) => "agent",
         };
@@ -339,6 +357,8 @@ impl VoiceOutput {
         match &mut self.0 {
             Voice::Device(r) => Some(r.producer()),
             Voice::Wav(w) => w.producer(),
+            #[cfg(target_os = "linux")]
+            Voice::Own(v) => v.producer(),
             #[cfg(windows)]
             Voice::Agent(a) => a.producer.take(),
         }
@@ -349,6 +369,8 @@ impl VoiceOutput {
     pub fn ended(&self) -> Option<String> {
         match &self.0 {
             Voice::Device(r) if r.ended() => Some(r.end_error().unwrap_or("ended").to_string()),
+            #[cfg(target_os = "linux")]
+            Voice::Own(v) => v.ended(),
             #[cfg(windows)]
             Voice::Agent(a) => a.shared.ended.get().cloned(),
             _ => None,
@@ -363,6 +385,8 @@ impl VoiceOutput {
         match &self.0 {
             Voice::Device(r) => Some(r.stats()),
             Voice::Wav(_) => None,
+            #[cfg(target_os = "linux")]
+            Voice::Own(v) => Some(v.stats()),
             #[cfg(windows)]
             Voice::Agent(a) => a.endpoint.then(|| *lock(&a.shared.stats)),
         }
@@ -372,6 +396,8 @@ impl VoiceOutput {
     pub fn in_agent(&self) -> bool {
         match &self.0 {
             Voice::Device(_) | Voice::Wav(_) => false,
+            #[cfg(target_os = "linux")]
+            Voice::Own(_) => false,
             #[cfg(windows)]
             Voice::Agent(_) => true,
         }

@@ -45,7 +45,7 @@
 //! MediaTek card has it even after the adapter moved to WinUSB. The MT7663
 //! driver installs its patch as a plain file instead.
 
-mod mt7663;
+pub(crate) mod mt7663;
 
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -109,7 +109,10 @@ const CHIP_FLAVORED: u16 = 0x7961;
 /// reports 0x7961, the MT7927 0x6639. USB IDs in chips::LOADER_CHIPS. The
 /// MT7925 (#86), MT7922 (#674, #983) and MT7921 (PR #432) work in users'
 /// reports; the others are untested.
-pub const CHIPS: &[u16] = &[0x7925, 0x7922, 0x7961, 0x7902, CHIP_MT6639];
+pub const CHIPS: &[u16] = &[0x7925, CHIP_MT7922, 0x7961, 0x7902, CHIP_MT6639];
+
+/// The chip that gets [`LAST_CHUNK_WAIT_MS`]
+const CHIP_MT7922: u16 = 0x7922;
 
 /// The MT7927's chip ID
 const CHIP_MT6639: u16 = 0x6639;
@@ -157,6 +160,13 @@ const WMT_TIMEOUT_MS: u128 = 3000;
 /// longer than one read near the end of a cold download (#674)
 const READ_RETRIES: u32 = 3;
 const READ_RETRY_MS: u32 = 100;
+/// An MT7922's answer to a section's last chunk is first read after this
+/// time, then every [`LAST_CHUNK_POLL_MS`]: cold downloads stopped at exactly
+/// that read, and the chip stayed silent until a restart (#1294, #674). That
+/// reading while it finishes the section causes this is an assumption, not
+/// confirmed on hardware.
+const LAST_CHUNK_WAIT_MS: u32 = 100;
+const LAST_CHUNK_POLL_MS: u32 = 20;
 /// The longest the failed reads of one command can have taken: the answer's
 /// own time limit starts after them
 fn failed_ms(failed: u32) -> u128 {
@@ -173,14 +183,14 @@ const SETTLE_MS: u32 = 100;
 
 /// One section to send: the 52 bytes of its map, its data
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct Section {
+pub(crate) struct Section {
     spec: Vec<u8>,
     data: Vec<u8>,
 }
 
 /// A firmware file as `chip` takes it: the sections with data, in the order
 /// to send them. Err: why the file is not one
-fn parse_firmware(file: &[u8], chip: u16) -> Result<Vec<Section>, &'static str> {
+pub(crate) fn parse_firmware(file: &[u8], chip: u16) -> Result<Vec<Section>, &'static str> {
     let count_at = HEADER_SIZE + 12;
     let count = file.get(count_at..count_at + 4).ok_or("too short for a MediaTek firmware header")?;
     let count = u32::from_le_bytes([count[0], count[1], count[2], count[3]]) as usize;
@@ -388,7 +398,20 @@ impl Loader {
     /// Sends a WMT command and starts reading its event
     fn send(&mut self, what: Wmt, command: Vec<u8>) -> Vec<Action> {
         self.state = State::Waiting { what, polls: 0, since: Instant::now(), failed: 0 };
+        if self.slow_reads(what) {
+            return vec![Action::Command(command), Action::Timer(LAST_CHUNK_WAIT_MS)];
+        }
         vec![Action::Command(command), Action::UsbControl(read_wmt_event())]
+    }
+
+    /// Whether `what` is a section's last chunk
+    fn last_chunk(&self, what: Wmt) -> bool {
+        what == Wmt::Chunk && self.next_chunk == self.chunks.len()
+    }
+
+    /// Whether the answer is read with pauses only ([`LAST_CHUNK_WAIT_MS`])
+    fn slow_reads(&self, what: Wmt) -> bool {
+        self.chip == CHIP_MT7922 && self.last_chunk(what)
     }
 
     /// Where the download stands, for the log: counts only
@@ -494,6 +517,15 @@ impl Loader {
                 _ => self.start_section(index),
             },
             Wmt::Chunk => {
+                if self.last_chunk(what)
+                    && let State::Waiting { polls, since, failed, .. } = self.state
+                {
+                    tracing::info!(target: LOG_TARGET,
+                        "mediatek: section {} complete, last answer after {} ms ({polls} empty reads, {failed} failed)",
+                        self.current,
+                        since.elapsed().as_millis()
+                    );
+                }
                 self.done_chunks += 1;
                 match self.chunks.get(self.next_chunk).cloned() {
                     Some(c) => {
@@ -617,6 +649,9 @@ impl Loader {
                 })));
             }
             self.state = State::Waiting { what, polls: polls + 1, since, failed };
+            if self.slow_reads(what) {
+                return vec![Action::Timer(LAST_CHUNK_POLL_MS)];
+            }
             if polls < QUICK_POLLS {
                 return vec![Action::UsbControl(read_wmt_event())];
             }
@@ -937,7 +972,7 @@ pub fn from_windows_driver(name: &str) -> Option<Vec<u8>> {
     driver_containers(&windows)
         .iter()
         .find_map(|path| {
-            let data = std::fs::read(path).ok()?;
+            let data = crate::driver_files::read(path)?;
             let file = driver_container_file(&data, name)?;
             tracing::info!(target: LOG_TARGET,
                 "mediatek: {name} from MediaTek's driver ({}), {} bytes",
@@ -951,7 +986,7 @@ pub fn from_windows_driver(name: &str) -> Option<Vec<u8>> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::collections::HashMap;
 
     use super::*;
@@ -1150,6 +1185,12 @@ mod tests {
     }
 
     const NAME: &str = "BT_RAM_CODE_MT7925_1_1_hdr.bin";
+
+    /// A chip that takes the files, and the loader with them (crate::fuzz)
+    pub(crate) fn working() -> (Box<dyn SimController>, Box<dyn crate::bringup::ChipLoader>) {
+        let files = files(&[600, 300]);
+        (Box::new(Chip::new()), Box::new(Loader::new(Box::new(move |name| files.get(name).cloned()))))
+    }
 
     fn run(chip: &mut Chip, files: HashMap<String, Vec<u8>>) -> sim::SimRun {
         let mut loader = Loader::new(Box::new(move |name| files.get(name).cloned()));
@@ -1366,6 +1407,40 @@ mod tests {
         assert_eq!(r.commands.len(), undisturbed.commands.len());
     }
 
+    /// #1294: an MT7922 went silent when its answer to a section's last
+    /// chunk was read at once
+    #[test]
+    fn an_mt7922_gets_time_after_a_sections_last_chunk() {
+        let files = || HashMap::from([("BT_RAM_CODE_MT7922_1_1_hdr.bin".to_owned(), firmware(&[600, 250]))]);
+        let mt7922 = || Chip { id_79xx: 0x7922, ..Chip::new() };
+        let count = |r: &sim::SimRun, ms| r.timers.iter().filter(|&&t| t == ms).count();
+        let mut chip = mt7922();
+        let r = run(&mut chip, files());
+        assert!(r.result.is_ok(), "{:?}", r.result);
+        assert!(chip.bluetooth_on);
+        assert_eq!(chip.received.iter().map(Vec::len).collect::<Vec<_>>(), [600, 250]);
+        // Once per section (and the settle time), then a pause after each of
+        // the two empty reads; the chunks before need no timer
+        assert_eq!(count(&r, LAST_CHUNK_WAIT_MS), 2 + usize::from(SETTLE_MS == LAST_CHUNK_WAIT_MS));
+        assert_eq!(count(&r, LAST_CHUNK_POLL_MS), 4);
+        assert_eq!(count(&r, POLL_INTERVAL_MS), 0);
+        // A failed read is still repeated
+        let r = run(&mut Chip { failed_reads: READ_RETRIES, ..mt7922() }, files());
+        assert!(r.result.is_ok(), "{:?}", r.result);
+    }
+
+    /// The wait comes before the first read, not after it
+    #[test]
+    fn an_mt7922s_last_chunk_is_not_followed_by_a_read() {
+        let mut loader = Loader::new(Box::new(|_| None));
+        loader.chip = CHIP_MT7922;
+        loader.sections = vec![Section { spec: vec![0; 52], data: vec![0; CHUNK + 1] }];
+        assert!(matches!(loader.start_section(0)[..], [Action::Command(_), Action::UsbControl(_)]));
+        let last = loader.on_wmt(Wmt::Chunk, WMT_PATCH_DOWNLOAD, 0, &[]);
+        assert!(matches!(last[..], [Action::Command(_), Action::Timer(LAST_CHUNK_WAIT_MS)]), "{last:?}");
+        assert!(matches!(loader.on_timeout()[..], [Action::UsbControl(_)]));
+    }
+
     #[test]
     fn event_reads_that_keep_failing_end_the_download() {
         let mut chip = Chip { failed_reads: READ_RETRIES + 1, ..Chip::new() };
@@ -1389,7 +1464,7 @@ mod tests {
 
     /// A file with these maps (offset, size, download size, type) and
     /// section data that tells its offset
-    fn file_with_maps(maps: &[(u32, u32, u32, u32)]) -> Vec<u8> {
+    pub(crate) fn file_with_maps(maps: &[(u32, u32, u32, u32)]) -> Vec<u8> {
         let len = maps.iter().map(|&(offset, size, _, _)| (offset + size) as usize).max().unwrap();
         let mut f: Vec<u8> = (0..len).map(|n| (n * 7 + n / 251) as u8).collect();
         f[..HEADER_SIZE + GLOBAL_SIZE + maps.len() * SECTION_MAP_SIZE].fill(0);

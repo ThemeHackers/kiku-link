@@ -13,7 +13,7 @@ BlueCaster ile kullanılan bağdaştırıcılar ve kulaklıklar. Liste, gelişti
 ✅ Çalışıyor · ⚠️ Kısıtlamalarla veya kısmen çalışıyor · ❌ Çalışmıyor · ❓ Doğrulanmadı
 
 {: .note }
-Başka bir donanım denediniz mi? Lütfen bir [issue](https://github.com/SeiyaFunaokaJP/BlueCaster/issues) açarak (codec'ler için [#11](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/11) numaralı konuya yazarak) bize bildirin ve **Tanılama > Tanılamayı kopyala** ile kopyalanan metni ekleyin.
+Başka bir donanım denediniz mi? Lütfen bir [cihaz raporu](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/new?template=device_report.yml) gönderin. Yonga, sürücü ve üretici yazılımı bilgilerini eklemek için **Tanılama > Tanılamayı kopyala** ile kopyalanan metni Notes alanına yapıştırın.
 
 ## İçindekiler
 {: .no_toc .text-delta }
@@ -30,7 +30,7 @@ Başka bir donanım denediniz mi? Lütfen bir [issue](https://github.com/SeiyaFu
 | Realtek RTL8852BE (dizüstü bilgisayar) | Realtek RTL8852BU | 0BDA:4853 | Yerleşik | ✅ | Üretici yazılımı `rtl8852bu` | [#81](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/81) |
 | Realtek RTL8922A (dizüstü bilgisayar) | Realtek RTL8922A | 0BDA:D922 | Yerleşik | ✅ | Mikrofon dahil LE Audio | [#662](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/662), [#686](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/686) |
 | ASUS BT400 | Broadcom BCM20702 | 0B05:17CB | USB bağdaştırıcı | ✅ | Üretici yazılımı dosyası gerekmez | [#18](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/18), [#27](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/27), [#30](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/30) |
-| ASUS USB-BT600 | Realtek RTL8761C | 0B05:1D70 | USB bağdaştırıcı | ✅ | LE Audio ve Auracast (aynı anda en fazla iki yayın) | [#498](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/498) |
+| ASUS USB-BT600 | Realtek RTL8761C | 0B05:1D70 | USB bağdaştırıcı | ✅ | LE Audio ve Auracast (aynı anda en fazla iki yayın) | [#498](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/498), [#1212](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/1212) |
 | ASUS USB-BT540 | Realtek RTL8761C | 0B05:1BEF | USB bağdaştırıcı | ✅ | Mikrofon dahil LE Audio | [#498](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/498) |
 | "Realtek Bluetooth 6.0" bağdaştırıcı | Realtek RTL8761B | 0BDA:A760 | USB bağdaştırıcı | ✅ | LE Audio yok | [#208](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/208) |
 | Edimax Bluetooth 5.4 Nano USB Adapter | Realtek RTL8761C | 7392:F611 | USB bağdaştırıcı | ✅ | Üretici yazılımı dosyası gerekmez. LE Audio ve Auracast (yalnızca herkese açık yayınlar denendi) | [#936](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/936) |
@@ -78,10 +78,11 @@ Ayrıca bkz. [Önerilen bağdaştırıcılar](setup#adapters).
 | Creative Aurvana Ace 2 | Edimax Bluetooth 5.4 Nano | ✅ aptX Adaptive · ✅ LE Audio · ✅ Oyun modu (48 kHz, 6,25 ms, kanal başına 138 kbps) | Gürültü denetimi çalışıyor. Yalnızca kısa süreliğine denendi | 3.1.7-beta.2 | [#936](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/936) |
 | Creative Aurvana Ace Mimi | Edimax Bluetooth 5.4 Nano | ✅ LE Audio · ❌ Oyun modu | Oyun modu seçiliyken kulaklık normal 10 ms çerçevelerle bağlanır. Yalnızca kısa süreliğine denendi | 3.1.7-beta.2 | [#936](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/936) |
 | Moondrop Pills (ZZZ edition) | Edimax Bluetooth 5.4 Nano | ⚠️ LE Audio | Kulaklıkta LE Audio'yu açın. Kısa takılmalar olur. Kulaklığın LE Audio desteği genel olarak kararsız | 3.1.7-beta.2 | [#936](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/936#issuecomment-7739332558) |
+| OnePlus Bullets Wireless Z3 | ASUS USB-BT600 | ✅ AAC 250 kbps | Mikrofon Otomatik modda çalışır (altı günde 291 kez kullanıldı). Windows 10 | 3.1.9 | [#1212](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/1212) |
 
 ## Henüz doğrulanmayanlar {#not-verified-yet}
 
 - **Gerçek kulaklıklarda codec'ler**: Opus, Opus 05, FastStream
-- **ARM64 üzerinde Windows** ve **v2 veya sonrasıyla Windows 10**
+- **ARM64 üzerinde Windows**
 
 Ayrıca bkz. [Test donanımı](advanced#test-equipment).

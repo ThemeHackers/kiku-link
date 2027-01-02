@@ -16,7 +16,7 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use crate::status::{BudsStatus, NoiseMode};
+use crate::status::{BudsStatus, LeQuality, NoiseMode};
 use link_api::{RfcommError, RfcommEvent, VendorHost};
 
 use super::channel::{Place, held, open_place, try_places};
@@ -242,6 +242,14 @@ pub trait Earbuds: Send {
     /// Turns low latency on or off over this channel; false: not offered
     /// now (the caller may then use a channel of its own)
     fn set_low_latency(&self, _on: bool) -> bool {
+        false
+    }
+    /// The LE Audio stream plays over the links of `devices` (`new_links`:
+    /// set up anew, not the ones it had)
+    fn le_playing(&self, _devices: &[link_api::LeDeviceId], _new_links: bool) {}
+    /// Chooses what the earbuds' LE Audio link favours; false: not offered
+    /// now
+    fn set_le_quality(&self, _mode: LeQuality) -> bool {
         false
     }
 }

@@ -36,6 +36,7 @@ commands! {
     REJECT_CONNECTION_REQUEST 0x040A Some((1, 1)), Status;
     LINK_KEY_REQUEST_REPLY 0x040B Some((1, 2)), Complete;
     LINK_KEY_REQUEST_NEGATIVE_REPLY 0x040C Some((1, 3)), Complete;
+    CHANGE_CONNECTION_PACKET_TYPE 0x040F Some((1, 6)), Status;
     AUTHENTICATION_REQUESTED 0x0411 Some((1, 7)), Status;
     SET_CONNECTION_ENCRYPTION 0x0413 Some((2, 0)), Status;
     REMOTE_NAME_REQUEST 0x0419 Some((2, 3)), Status;
@@ -44,15 +45,21 @@ commands! {
     READ_REMOTE_EXTENDED_FEATURES 0x041C Some((2, 6)), Status;
     READ_REMOTE_VERSION 0x041D Some((2, 7)), Status;
     READ_CLOCK_OFFSET 0x041F Some((3, 0)), Status;
+    SETUP_SYNCHRONOUS_CONNECTION 0x0428 Some((16, 3)), Status;
+    ACCEPT_SYNCHRONOUS_CONNECTION_REQUEST 0x0429 Some((16, 4)), Status;
+    REJECT_SYNCHRONOUS_CONNECTION_REQUEST 0x042A Some((16, 5)), Status;
     IO_CAPABILITY_REQUEST_REPLY 0x042B Some((18, 7)), Complete;
     USER_CONFIRMATION_REQUEST_REPLY 0x042C Some((19, 0)), Complete;
     USER_CONFIRMATION_REQUEST_NEGATIVE_REPLY 0x042D Some((19, 1)), Complete;
     USER_PASSKEY_REQUEST_REPLY 0x042E Some((19, 2)), Complete;
     USER_PASSKEY_REQUEST_NEGATIVE_REPLY 0x042F Some((19, 3)), Complete;
     IO_CAPABILITY_REQUEST_NEGATIVE_REPLY 0x0434 Some((20, 3)), Complete;
+    ENHANCED_SETUP_SYNCHRONOUS_CONNECTION 0x043D Some((29, 3)), Status;
+    ENHANCED_ACCEPT_SYNCHRONOUS_CONNECTION_REQUEST 0x043E Some((29, 4)), Status;
 
     SNIFF_MODE 0x0803 Some((4, 2)), Status;
     EXIT_SNIFF_MODE 0x0804 Some((4, 3)), Status;
+    QOS_SETUP 0x0807 Some((4, 6)), Status;
     ROLE_DISCOVERY 0x0809 Some((4, 7)), Complete;
     SWITCH_ROLE 0x080B Some((5, 0)), Status;
     READ_LINK_POLICY 0x080C Some((5, 1)), Complete;
@@ -84,8 +91,11 @@ commands! {
     READ_AUTOMATIC_FLUSH_TIMEOUT 0x0C27 Some((9, 4)), Complete;
     WRITE_AUTOMATIC_FLUSH_TIMEOUT 0x0C28 Some((9, 5)), Complete;
     READ_TRANSMIT_POWER_LEVEL 0x0C2D Some((10, 2)), Complete;
+    READ_SYNCHRONOUS_FLOW_CONTROL_ENABLE 0x0C2E Some((10, 3)), Complete;
+    WRITE_SYNCHRONOUS_FLOW_CONTROL_ENABLE 0x0C2F Some((10, 4)), Complete;
     READ_LINK_SUPERVISION_TIMEOUT 0x0C36 Some((11, 0)), Complete;
     WRITE_LINK_SUPERVISION_TIMEOUT 0x0C37 Some((11, 1)), Complete;
+    READ_NUMBER_OF_SUPPORTED_IAC 0x0C38 Some((11, 2)), Complete;
     READ_CURRENT_IAC_LAP 0x0C39 Some((11, 3)), Complete;
     WRITE_CURRENT_IAC_LAP 0x0C3A Some((11, 4)), Complete;
     SET_AFH_HOST_CHANNEL_CLASSIFICATION 0x0C3F Some((12, 1)), Complete;
@@ -95,6 +105,8 @@ commands! {
     WRITE_INQUIRY_MODE 0x0C45 Some((12, 7)), Complete;
     READ_PAGE_SCAN_TYPE 0x0C46 Some((13, 0)), Complete;
     WRITE_PAGE_SCAN_TYPE 0x0C47 Some((13, 1)), Complete;
+    READ_AFH_CHANNEL_ASSESSMENT_MODE 0x0C48 Some((13, 2)), Complete;
+    WRITE_AFH_CHANNEL_ASSESSMENT_MODE 0x0C49 Some((13, 3)), Complete;
     READ_EXTENDED_INQUIRY_RESPONSE 0x0C51 Some((17, 0)), Complete;
     WRITE_EXTENDED_INQUIRY_RESPONSE 0x0C52 Some((17, 1)), Complete;
     READ_SIMPLE_PAIRING_MODE 0x0C55 Some((17, 5)), Complete;
@@ -177,9 +189,15 @@ commands! {
     LE_READ_NUMBER_OF_ADVERTISING_SETS 0x203B Some((36, 7)), Complete;
     LE_REMOVE_ADVERTISING_SET 0x203C Some((37, 0)), Complete;
     LE_CLEAR_ADVERTISING_SETS 0x203D Some((37, 1)), Complete;
+    LE_SET_PERIODIC_ADVERTISING_PARAMETERS 0x203E Some((37, 2)), Complete;
+    LE_SET_PERIODIC_ADVERTISING_DATA 0x203F Some((37, 3)), Complete;
+    LE_SET_PERIODIC_ADVERTISING_ENABLE 0x2040 Some((37, 4)), Complete;
     LE_SET_EXTENDED_SCAN_PARAMETERS 0x2041 Some((37, 5)), Complete;
     LE_SET_EXTENDED_SCAN_ENABLE 0x2042 Some((37, 6)), Complete;
     LE_EXTENDED_CREATE_CONNECTION 0x2043 Some((37, 7)), Status;
+    LE_PERIODIC_ADVERTISING_CREATE_SYNC 0x2044 Some((38, 0)), Status;
+    LE_PERIODIC_ADVERTISING_CREATE_SYNC_CANCEL 0x2045 Some((38, 1)), Complete;
+    LE_PERIODIC_ADVERTISING_TERMINATE_SYNC 0x2046 Some((38, 2)), Complete;
     LE_SET_PRIVACY_MODE 0x204E Some((39, 2)), Complete;
     LE_READ_BUFFER_SIZE_V2 0x2060 Some((41, 5)), Complete;
     LE_READ_ISO_TX_SYNC 0x2061 Some((41, 6)), Complete;
@@ -189,6 +207,10 @@ commands! {
     LE_REMOVE_CIG 0x2065 Some((42, 2)), Complete;
     LE_ACCEPT_CIS_REQUEST 0x2066 Some((42, 3)), Status;
     LE_REJECT_CIS_REQUEST 0x2067 Some((42, 4)), Complete;
+    LE_CREATE_BIG 0x2068 Some((42, 5)), Status;
+    LE_TERMINATE_BIG 0x206A Some((42, 7)), Status;
+    LE_BIG_CREATE_SYNC 0x206B Some((43, 0)), Status;
+    LE_BIG_TERMINATE_SYNC 0x206C Some((43, 1)), Complete;
     LE_SETUP_ISO_DATA_PATH 0x206E Some((43, 3)), Complete;
     LE_REMOVE_ISO_DATA_PATH 0x206F Some((43, 4)), Complete;
     LE_SET_HOST_FEATURE 0x2074 Some((44, 1)), Complete;
@@ -200,6 +222,20 @@ pub fn is_le(opcode: u16) -> bool {
     opcode >> 10 == 0x08 || matches!(opcode, READ_LE_HOST_SUPPORT | WRITE_LE_HOST_SUPPORT)
 }
 
+/// The commands of SCO and eSCO connections
+pub fn is_synchronous(opcode: u16) -> bool {
+    matches!(
+        opcode,
+        SETUP_SYNCHRONOUS_CONNECTION
+            | ACCEPT_SYNCHRONOUS_CONNECTION_REQUEST
+            | REJECT_SYNCHRONOUS_CONNECTION_REQUEST
+            | ENHANCED_SETUP_SYNCHRONOUS_CONNECTION
+            | ENHANCED_ACCEPT_SYNCHRONOUS_CONNECTION_REQUEST
+            | READ_SYNCHRONOUS_FLOW_CONTROL_ENABLE
+            | WRITE_SYNCHRONOUS_FLOW_CONTROL_ENABLE
+    )
+}
+
 /// The commands isochronous channels came with (version 5.2)
 pub fn is_isochronous(opcode: u16) -> bool {
     matches!(opcode, LE_READ_BUFFER_SIZE_V2..=LE_READ_ISO_LINK_QUALITY)
@@ -207,7 +243,7 @@ pub fn is_isochronous(opcode: u16) -> bool {
 
 /// The commands extended advertising came with (version 5.0)
 pub fn is_extended_advertising(opcode: u16) -> bool {
-    matches!(opcode, LE_SET_ADVERTISING_SET_RANDOM_ADDRESS..=LE_EXTENDED_CREATE_CONNECTION)
+    matches!(opcode, LE_SET_ADVERTISING_SET_RANDOM_ADDRESS..=LE_PERIODIC_ADVERTISING_TERMINATE_SYNC)
 }
 
 /// Those they replace. Between two resets, a host uses one kind or the

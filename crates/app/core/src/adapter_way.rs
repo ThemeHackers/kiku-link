@@ -25,6 +25,7 @@ use os_api::Os;
 use os_api::adapters::SystemController;
 
 use crate::adapter::{Adapter, usable};
+use crate::messages::Msg;
 
 /// Whether this system has two ways
 pub const CHOICE: bool = cfg!(target_os = "linux");
@@ -108,6 +109,8 @@ struct Usb {
 const NO_ACCESS: Way = Way::Refused("error.adapter_no_access");
 /// The adapter to share needs firmware, which only the system's driver loads
 pub(crate) const NEEDS_SYSTEM_DRIVER: &str = "error.shared_needs_system_driver";
+/// The headset microphone needs the adapter opened directly
+pub const MIC_NEEDS_DIRECT: &str = "status.headset_mic_system_driver";
 const NOT_SUPPORTED: Way = Way::Refused("error.btstack_not_supported");
 const IN_USE: Way = Way::Refused("error.adapter_in_use");
 
@@ -184,6 +187,11 @@ pub fn force(way: WaySetting) {
     setup().forced = Some(way);
 }
 
+/// The command line's way, in place of Settings::adapter_way in this run
+pub fn forced() -> Option<WaySetting> {
+    setup().forced
+}
+
 fn setting() -> WaySetting {
     let s = setup();
     s.forced.unwrap_or(s.setting)
@@ -232,14 +240,41 @@ fn join_with(
             Chip::Runs
         };
         let usb = Usb { may_open: os.may_open(id), chip, in_use: a.device.in_use() };
-        set_way(a, decide(setting, Facts { usb: Some(usb), controller: controller.as_ref(), helper }));
+        set_ways(a, setting, Facts { usb: Some(usb), controller: controller.as_ref(), helper });
     }
     adapters.extend(controllers.iter().map(|c| {
         let mut a = listed(c);
-        set_way(&mut a, decide(setting, Facts { usb: None, controller: Some(c), helper }));
+        set_ways(&mut a, setting, Facts { usb: None, controller: Some(c), helper });
         a
     }));
     adapters
+}
+
+fn set_ways(a: &mut Adapter, setting: WaySetting, facts: Facts) {
+    a.auto_way = Some(decide(WaySetting::Auto, facts));
+    set_way(a, decide(setting, facts));
+}
+
+/// Whether BlueCaster could open the adapter itself, with the access to it: a
+/// USB device whose chip its stack runs. No other one carries a headset
+/// microphone.
+pub fn direct_possible(a: &Adapter) -> bool {
+    runs_directly(a.vendor, a.device.vid, a.device.pid)
+}
+
+fn runs_directly(vendor: ChipVendor, vid: u16, pid: u16) -> bool {
+    vid != 0 && crate::stack::runs_chip(vendor, vid, pid)
+}
+
+/// The message for a microphone that did not open because the adapter carries
+/// no voice (`msg`), when the way to it is why: `picked` goes through the
+/// system's driver, and BlueCaster could open it itself
+pub(crate) fn microphone_message(msg: Msg, picked: Option<&SystemPick>) -> Msg {
+    let direct = picked.is_some_and(|p| {
+        let (vid, pid) = p.ids;
+        runs_directly(chips::vendor_for_usb(vid, pid, None), vid, pid)
+    });
+    if msg.key == "status.headset_mic_adapter_failed" && direct { Msg::new(MIC_NEEDS_DIRECT) } else { msg }
 }
 
 fn set_way(a: &mut Adapter, way: Way) {
@@ -286,6 +321,7 @@ fn listed(c: &SystemController) -> Adapter {
         vendor,
         from_driver: None,
         way: None,
+        auto_way: None,
     }
 }
 

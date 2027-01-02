@@ -34,6 +34,10 @@ pub(crate) struct FakeDriverPort {
     /// What [`DriverPort::may_open`] answers; Some(false) refuses opens too,
     /// with the error the device's security gives
     pub(crate) may_open: Option<bool>,
+    /// How many configurations GET_DEVICE_INFO reports
+    pub(crate) configs_reported: u8,
+    /// How many GET_CONFIG_DESCRIPTOR has, all with the adapter's descriptor
+    pub(crate) configs_readable: u8,
     /// The driver's counters: they outlive each open
     stats: Arc<Stats>,
     ports: Arc<Ports>,
@@ -65,6 +69,8 @@ impl FakeDriverPort {
             version: VersionInfo::current([0, 1, 0, 0]),
             installed: true,
             may_open: Some(true),
+            configs_reported: 1,
+            configs_readable: 1,
             ports: Arc::default(),
         }
     }
@@ -119,7 +125,10 @@ impl DriverPort for FakeDriverPort {
         }
         self.state.note(format!("open {:04X}:{:04X}", spec.vid, spec.pid));
         self.stats.opened();
-        Ok(FakeFile::new(spec, self.state.clone(), self.version, self.stats.clone(), (index, self.ports.clone())))
+        let mut file =
+            FakeFile::new(spec, self.state.clone(), self.version, self.stats.clone(), (index, self.ports.clone()));
+        (file.configs_reported, file.configs_readable) = (self.configs_reported, self.configs_readable);
+        Ok(file)
     }
 }
 
@@ -210,6 +219,9 @@ pub(crate) struct FakeFile {
     port: (usize, Arc<Ports>),
     /// Its adapter left: every request fails
     gone: AtomicBool,
+    /// Of [`FakeDriverPort`]
+    configs_reported: u8,
+    configs_readable: u8,
 }
 
 impl Drop for FakeFile {
@@ -231,7 +243,18 @@ impl FakeFile {
         // test pushed
         let (weak, fake, counted) = (Arc::downgrade(&waiting), state.clone(), stats.clone());
         std::thread::spawn(move || answer_reads(&weak, &fake, &counted));
-        FakeFile { spec, state, version, file: Mutex::default(), waiting, stats, port, gone: AtomicBool::new(false) }
+        FakeFile {
+            spec,
+            state,
+            version,
+            file: Mutex::default(),
+            waiting,
+            stats,
+            port,
+            gone: AtomicBool::new(false),
+            configs_reported: 1,
+            configs_readable: 1,
+        }
     }
 
     /// The adapter leaves: pending transfers end cancelled (as seen on the
@@ -286,7 +309,7 @@ impl FakeFile {
                 device_descriptor.copy_from_slice(&self.spec.device[..18]);
                 let info = DeviceInfo {
                     speed: driver_proto::Speed::Full as u8,
-                    num_configurations: 1,
+                    num_configurations: self.configs_reported,
                     device_descriptor,
                     ..Default::default()
                 };
@@ -295,7 +318,7 @@ impl FakeFile {
             ioctl::GET_CONFIG_DESCRIPTOR => {
                 let r = ConfigRequest::decode(input).ok_or(bad)?;
                 let len = check::config_buffer(buffer.len()).map_err(|_| win32::INSUFFICIENT_BUFFER)?;
-                if r.index != 0 {
+                if r.index >= self.configs_readable {
                     return Err(bad);
                 }
                 let n = len.min(self.spec.config.len());

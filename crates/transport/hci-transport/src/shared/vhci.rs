@@ -28,9 +28,9 @@ const LOCAL_VERSION: [u8; 8] = [0x09, 0x00, 0x00, 0x09, 0xFF, 0xFF, 0x00, 0x00];
 /// transmitter tests), plus Read / Write Inquiry Scan Type, which the
 /// interlaced inquiry scan feature calls for, and the classic commands the
 /// broker carries out ([`super::broker`]: inquiry, connections, pairing,
-/// link policy). None for voice yet
+/// link policy, flush timeout). Those for voice are in [`VOICE_COMMANDS`]
 const SUPPORTED_COMMANDS: [u8; 64] = [
-    0xB3, 0xFF, 0xF9, 0x01, 0xCC, 0xC7, 0x00, 0xA9, 0x2A, 0x0A, 0xF4, 0x03, 0xB0, 0x02, 0xE8, 0x32, 0x00, 0x42, 0x81,
+    0xB3, 0xFF, 0xF9, 0x01, 0xCC, 0xC7, 0x00, 0xA9, 0x2A, 0x3A, 0xF4, 0x03, 0xB0, 0x02, 0xE8, 0x32, 0x00, 0x42, 0x81,
     0x8F, 0x18, 0x00, 0x04, 0x00, 0x60, 0xF7, 0xFF, 0xF7, 0x0F, 0x00, 0x00, 0x00, 0x38, 0xF0, 0xF9, 0x7F, 0x00, 0x00,
     0x80, 0x04, 0x00, 0x20, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
@@ -43,6 +43,20 @@ const LINUX_COMMANDS: &[(u16, usize, u8)] = &[
     (OP_READ_IAC_COUNT, 11, 2),
     (OP_READ_IAC, 11, 3),
     (OP_WRITE_IAC, 11, 4),
+];
+/// Commands a system gets while voice data can go to it and to the adapter,
+/// with their octet and bit. The broker answers them. The enhanced ones are
+/// left out: they can send the sound to a chip's own audio port, past the
+/// host
+const VOICE_COMMANDS: &[(u16, usize, u8)] = &[
+    // Read / Write Voice Setting
+    (0x0C25, 9, 2),
+    // Read Synchronous Flow Control Enable
+    (0x0C2E, 10, 3),
+    // Setup, Accept, Reject Synchronous Connection
+    (0x0428, 16, 3),
+    (0x0429, 16, 4),
+    (0x042A, 16, 5),
 ];
 /// The general inquiry access code's LAP, 0x9E8B33
 const GENERAL_INQUIRY: [u8; 3] = [0x33, 0x8B, 0x9E];
@@ -105,6 +119,8 @@ const OP_EXT_SCAN_ENABLE: u16 = 0x2042;
 pub(crate) struct VirtualController {
     /// It is Linux' ([`LINUX_COMMANDS`])
     pub linux: bool,
+    /// It gets voice links ([`VOICE_COMMANDS`])
+    pub voice: bool,
     /// Write Local Name, up to its first NUL
     local_name: Vec<u8>,
     /// Write Class of Device
@@ -132,6 +148,7 @@ impl Default for VirtualController {
             std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0x5EED, |d| d.as_nanos() as u64);
         Self {
             linux: false,
+            voice: false,
             local_name: b"Bumble".to_vec(),
             class_of_device: [0; 3],
             host_features: 0,
@@ -162,8 +179,15 @@ impl VirtualController {
             OP_INQUIRY => return vec![status_event(op, 0), vec![4, 0x01, 1, 0]],
             OP_HOST_COMPLETED_PACKETS => return Vec::new(),
             OP_RESET => {
-                self.inquiry_scan_type = 0;
-                self.class_of_device = [0; 3];
+                // Its scan stops, too. What it is and has logged stays
+                *self = Self {
+                    linux: self.linux,
+                    voice: self.voice,
+                    bd_addr: self.bd_addr,
+                    rand: self.rand,
+                    unknown: std::mem::take(&mut self.unknown),
+                    ..Self::default()
+                };
                 vec![0]
             }
             _ if SETTERS.contains(&op) => vec![0],
@@ -319,7 +343,8 @@ impl VirtualController {
 
     fn supported_commands(&self) -> [u8; 64] {
         let mut listed = SUPPORTED_COMMANDS;
-        for &(_, octet, bit) in LINUX_COMMANDS.iter().filter(|_| self.linux) {
+        let voice = VOICE_COMMANDS.iter().filter(|_| self.voice);
+        for &(_, octet, bit) in LINUX_COMMANDS.iter().filter(|_| self.linux).chain(voice) {
             listed[octet] |= 1 << bit;
         }
         listed
@@ -461,7 +486,7 @@ mod tests {
         (
             0x1002,
             "",
-            "00b3fff901ccc700a92a0af403b002e8320042818f1800040060f7fff70f00000038f0f97f00008004002000000000000000000000000000000000000000000000",
+            "00b3fff901ccc700a92a3af403b002e8320042818f1800040060f7fff70f00000038f0f97f00008004002000000000000000000000000000000000000000000000",
         ),
         (0x1003, "", "00bffecffedbff7b87"),
         (0x1004, "00", "000003bffecffedbff7b87"),
@@ -600,6 +625,8 @@ mod tests {
         (8, 5, 0x0C20),
         (9, 1, 0x0C24),
         (9, 3, 0x0C26),
+        (9, 4, 0x0C27),
+        (9, 5, 0x0C28),
         (10, 2, 0x0C2D),
         (10, 4, 0x0C2F),
         (10, 5, 0x0C31),
@@ -809,6 +836,20 @@ mod tests {
         assert_eq!(differ as usize, LINUX_COMMANDS.len());
     }
 
+    /// The broker answers them only then too
+    #[test]
+    fn voice_commands_are_listed_only_with_voice() {
+        let listed = |voice| VirtualController { voice, ..Default::default() }.supported_commands();
+        let (with, without) = (listed(true), listed(false));
+        for &(op, octet, bit) in VOICE_COMMANDS {
+            assert_eq!((with[octet] >> bit & 1, without[octet] >> bit & 1), (1, 0), "{op:04x}");
+        }
+        let differ: u32 = with.iter().zip(&without).map(|(a, b)| (a ^ b).count_ones()).sum();
+        assert_eq!(differ as usize, VOICE_COMMANDS.len());
+        // Write Voice Setting and Write Synchronous Flow Control always were
+        assert_eq!((without[9] >> 3 & 1, without[10] >> 4 & 1), (1, 1));
+    }
+
     #[test]
     fn inquiry_scan_type() {
         let mut c = VirtualController::default();
@@ -817,6 +858,32 @@ mod tests {
         assert_eq!(c.command(&cmd(0x0C43, "02")), vec![complete_with(0x0C43, &[0x12])]);
         c.command(&cmd(OP_RESET, ""));
         assert_eq!(c.command(&cmd(0x0C42, "")), vec![complete_with(0x0C42, &[0, 0])]);
+    }
+
+    /// All that a host set is gone; what the controller is stays
+    #[test]
+    fn a_reset_forgets_what_the_host_set() {
+        let mut c = VirtualController { linux: true, voice: true, bd_addr: Some([1; 6]), ..Default::default() };
+        let mut asked = |op| c.command(&cmd(op, ""));
+        let reads = [0x0C14, 0x0C23, 0x0C2E, 0x0C42, 0x0C6C, 0x1004, 0x2023];
+        let before = reads.map(&mut asked);
+        for (op, params) in [
+            (0x0C13, "416200"),
+            (0x0C24, "010203"),
+            (0x0C2F, "01"),
+            (0x0C43, "01"),
+            (0x0C6D, "0100"),
+            (0x2024, "fb004808"),
+            (0x2042, "010000000000"),
+        ] {
+            assert_eq!(c.command(&cmd(op, params)), vec![complete_with(op, &[0])], "{op:04x}");
+        }
+        assert!(c.scanning && c.extended_scan);
+        assert_ne!(reads.map(|op| c.command(&cmd(op, ""))), before);
+        c.command(&cmd(OP_RESET, ""));
+        assert_eq!(reads.map(|op| c.command(&cmd(op, ""))), before);
+        assert!(!c.scanning && !c.extended_scan);
+        assert!(c.linux && c.voice && c.bd_addr == Some([1; 6]));
     }
 
     #[test]

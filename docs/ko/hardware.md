@@ -13,7 +13,7 @@ BlueCaster에서 사용해 본 어댑터와 헤드폰입니다. 관리자의 테
 ✅ 작동 · ⚠️ 제한이 있거나 일부만 작동 · ❌ 작동하지 않음 · ❓ 확인되지 않음
 
 {: .note }
-다른 하드웨어를 사용해 보셨나요? [이슈](https://github.com/SeiyaFunaokaJP/BlueCaster/issues)(코덱은 [#11](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/11))로 알려 주세요. **진단 > 진단 정보 복사**로 복사한 텍스트도 붙여 주세요.
+다른 하드웨어를 사용해 보셨나요? [기기 보고서](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/new?template=device_report.yml)로 알려 주세요. **진단 > 진단 정보 복사**로 복사한 텍스트를 Notes 칸에 붙여 넣으면 칩, 드라이버, 펌웨어 정보도 함께 전달됩니다.
 
 ## 목차
 {: .no_toc .text-delta }
@@ -30,7 +30,7 @@ BlueCaster에서 사용해 본 어댑터와 헤드폰입니다. 관리자의 테
 | 노트북 내장 Realtek RTL8852BE | Realtek RTL8852BU | 0BDA:4853 | 내장 | ✅ | 펌웨어 `rtl8852bu` | [#81](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/81) |
 | 노트북 내장 Realtek RTL8922A | Realtek RTL8922A | 0BDA:D922 | 내장 | ✅ | LE Audio(마이크 포함) | [#662](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/662), [#686](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/686) |
 | ASUS BT400 | Broadcom BCM20702 | 0B05:17CB | USB 동글 | ✅ | 펌웨어 파일 불필요 | [#18](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/18), [#27](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/27), [#30](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/30) |
-| ASUS USB-BT600 | Realtek RTL8761C | 0B05:1D70 | USB 동글 | ✅ | LE Audio와 Auracast(동시에 최대 2개 브로드캐스트) | [#498](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/498) |
+| ASUS USB-BT600 | Realtek RTL8761C | 0B05:1D70 | USB 동글 | ✅ | LE Audio와 Auracast(동시에 최대 2개 브로드캐스트) | [#498](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/498), [#1212](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/1212) |
 | ASUS USB-BT540 | Realtek RTL8761C | 0B05:1BEF | USB 동글 | ✅ | LE Audio(마이크 포함) | [#498](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/498) |
 | "Realtek Bluetooth 6.0" 동글 | Realtek RTL8761B | 0BDA:A760 | USB 동글 | ✅ | LE Audio 미지원 | [#208](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/208) |
 | Edimax Bluetooth 5.4 Nano USB Adapter | Realtek RTL8761C | 7392:F611 | USB 동글 | ✅ | 펌웨어 파일 불필요. LE Audio와 Auracast(공개 브로드캐스트만 확인) | [#936](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/936) |
@@ -78,10 +78,11 @@ BlueCaster에서 사용해 본 어댑터와 헤드폰입니다. 관리자의 테
 | Creative Aurvana Ace 2 | Edimax Bluetooth 5.4 Nano | ✅ aptX Adaptive · ✅ LE Audio · ✅ 게임 모드(48 kHz, 6.25 ms, 채널당 138 kbps) | 소음 제어도 작동함. 짧게만 테스트함 | 3.1.7-beta.2 | [#936](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/936) |
 | Creative Aurvana Ace Mimi | Edimax Bluetooth 5.4 Nano | ✅ LE Audio · ❌ 게임 모드 | 게임 모드를 선택해도 일반 10 ms 프레임으로 연결됨. 짧게만 테스트함 | 3.1.7-beta.2 | [#936](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/936) |
 | Moondrop Pills (ZZZ edition) | Edimax Bluetooth 5.4 Nano | ⚠️ LE Audio | 이어폰에서 LE Audio를 켜야 함. 짧은 끊김 있음. 이 이어폰의 LE Audio 자체가 불안정함 | 3.1.7-beta.2 | [#936](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/936#issuecomment-7739332558) |
+| OnePlus Bullets Wireless Z3 | ASUS USB-BT600 | ✅ AAC 250 kbps | 마이크가 자동 모드에서 작동함(6일간 291회 사용). Windows 10 | 3.1.9 | [#1212](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/1212) |
 
 ## 아직 검증되지 않음 {#not-verified-yet}
 
 - **실제 헤드폰에서의 코덱**: Opus, Opus 05, FastStream
-- **ARM64용 Windows**와 **Windows 10에서의 v2 이상**
+- **ARM64용 Windows**
 
 [BlueCaster 테스트 방법](advanced#test-equipment)도 참고하세요.

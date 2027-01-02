@@ -430,11 +430,15 @@ void bluecaster_avrcp_init(void) {
 /* The report descriptors of the connected devices, read over SDP */
 static uint8_t hid_descriptor_storage[4096];
 
-/* Output reports (the keyboard lights): hid_host_send_report keeps the
- * pointer until the interrupt channel can send, so each link has its own
- * copy here. A report sent again before the last one went out replaces it. */
+/* Output and feature reports: BTstack keeps the pointer until the channel
+ * can send, so each link has its own copy here. An output report sent again
+ * before the last one went out replaces it; nothing else is sent before. */
 #define BLUECASTER_HID_OUTPUT_LINKS 8
-#define BLUECASTER_HID_OUTPUT_MAX 64
+#define BLUECASTER_HID_OUTPUT_MAX 255
+
+/* hid_host.c, as build.rs patches it */
+int bluecaster_hid_host_state(uint16_t hid_cid);
+
 static struct {
     uint16_t cid;
     uint8_t data[BLUECASTER_HID_OUTPUT_MAX];
@@ -496,19 +500,42 @@ uint16_t bluecaster_hid_host_descriptor(uint16_t hid_cid, uint8_t *out, uint16_t
     return len;
 }
 
-/* An output report on the interrupt channel; report_id 0xFFFF: the device
- * has no report IDs */
-uint8_t bluecaster_hid_host_send_output(uint16_t hid_cid, uint16_t report_id, const uint8_t *data, uint16_t len) {
+/* The copy of a report for a link; NULL: no link is left */
+static uint8_t *hid_output_copy(uint16_t hid_cid, const uint8_t *data, uint16_t len) {
     int slot = -1;
-    if (hid_cid == 0 || len > BLUECASTER_HID_OUTPUT_MAX) return ERROR_CODE_INVALID_HCI_COMMAND_PARAMETERS;
     for (int i = 0; i < BLUECASTER_HID_OUTPUT_LINKS; i++) {
         if (hid_output[i].cid == hid_cid) { slot = i; break; }
         if (slot < 0 && hid_output[i].cid == 0) slot = i;
     }
-    if (slot < 0) return ERROR_CODE_MEMORY_CAPACITY_EXCEEDED;
+    if (slot < 0) return NULL;
     hid_output[slot].cid = hid_cid;
     memcpy(hid_output[slot].data, data, len);
-    return hid_host_send_report(hid_cid, report_id, hid_output[slot].data, len);
+    return hid_output[slot].data;
+}
+
+/* An output report on the interrupt channel; report_id 0xFFFF: the device
+ * has no report IDs */
+uint8_t bluecaster_hid_host_send_output(uint16_t hid_cid, uint16_t report_id, const uint8_t *data, uint16_t len) {
+    if (hid_cid == 0 || len > BLUECASTER_HID_OUTPUT_MAX) return ERROR_CODE_INVALID_HCI_COMMAND_PARAMETERS;
+    if (bluecaster_hid_host_state(hid_cid) < 0) return ERROR_CODE_COMMAND_DISALLOWED;
+    data = hid_output_copy(hid_cid, data, len);
+    if (data == NULL) return ERROR_CODE_MEMORY_CAPACITY_EXCEEDED;
+    return hid_host_send_report(hid_cid, report_id, data, len);
+}
+
+/* Sets a feature report on the control channel: HID_SUBEVENT_SET_REPORT_RESPONSE
+ * follows; report_id as above */
+uint8_t bluecaster_hid_host_set_feature(uint16_t hid_cid, uint16_t report_id, const uint8_t *data, uint16_t len) {
+    if (hid_cid == 0 || len > BLUECASTER_HID_OUTPUT_MAX) return ERROR_CODE_INVALID_HCI_COMMAND_PARAMETERS;
+    if (bluecaster_hid_host_state(hid_cid) != 0) return ERROR_CODE_COMMAND_DISALLOWED;
+    data = hid_output_copy(hid_cid, data, len);
+    if (data == NULL) return ERROR_CODE_MEMORY_CAPACITY_EXCEEDED;
+    return hid_host_send_set_report(hid_cid, HID_REPORT_TYPE_FEATURE, report_id, data, (uint8_t) len);
+}
+
+/* Asks for one: HID_SUBEVENT_GET_REPORT_RESPONSE follows */
+uint8_t bluecaster_hid_host_get_feature(uint16_t hid_cid, uint16_t report_id) {
+    return hid_host_send_get_report(hid_cid, HID_REPORT_TYPE_FEATURE, report_id);
 }
 
 /* The link is closed: its output copy is free again */
@@ -605,6 +632,25 @@ uint8_t bluecaster_hfp_ag_audio_connect(uint16_t acl_handle) {
 
 uint8_t bluecaster_hfp_ag_audio_release(uint16_t acl_handle) {
     return hfp_ag_release_audio_connection(acl_handle);
+}
+
+/* Codec tester: present a virtual active call so the headset enters call
+ * mode and routes the SCO downlink to its speaker. Opening the audio
+ * connection alone (bluecaster_hfp_ag_audio_connect) leaves the "call"
+ * indicator at 0, so many HFs keep their speaker idle (no +CIEV call,1) and
+ * show no call. This drives the AG's outgoing-call state machine to an
+ * established (active) call, raising "call" to 1. Paired with
+ * bluecaster_hfp_ag_call_end. */
+void bluecaster_hfp_ag_call_start(void) {
+    hfp_ag_set_registration_status(1);
+    hfp_ag_outgoing_call_initiated();
+    hfp_ag_outgoing_call_ringing();
+    hfp_ag_outgoing_call_established();
+}
+
+/* End the virtual call started by bluecaster_hfp_ag_call_start ("call" -> 0). */
+void bluecaster_hfp_ag_call_end(void) {
+    hfp_ag_terminate_call();
 }
 
 /* The voice codecs the headphones listed (AT+BAC: 1 CVSD, 2 mSBC, 3
@@ -1138,6 +1184,12 @@ void bluecaster_gap_discoverable(int on) {
     gap_discoverable_control(on ? 1 : 0);
 }
 
+/* Page scan on or off: whether other devices can connect to the PC. L2CAP
+ * turns it on when its first service is registered */
+void bluecaster_gap_connectable(int on) {
+    gap_connectable_control(on ? 1 : 0);
+}
+
 void bluecaster_gap_class_of_device(uint32_t class_of_device) {
     gap_set_class_of_device(class_of_device);
 }
@@ -1323,6 +1375,13 @@ uint8_t bluecaster_request_central(uint16_t con_handle) {
     hci_connection_t *c = hci_connection_for_handle(con_handle);
     if (c == NULL) return ERROR_CODE_UNKNOWN_CONNECTION_IDENTIFIER;
     return gap_request_role(c->address, HCI_ROLE_MASTER);
+}
+
+/* QoS Setup, guaranteed: the controller takes the link's poll interval from
+   the latency (microseconds) and refuses a token rate (bytes/s) it cannot
+   serve with it */
+uint8_t bluecaster_cmd_qos_setup(uint16_t con_handle, uint32_t token_rate, uint32_t latency) {
+    return hci_send_cmd(&hci_qos_setup, con_handle, 0, 2, token_rate, token_rate, latency, 0xFFFFFFFFu);
 }
 
 /* What BTstack holds of a link; -1 when it has no such connection */
@@ -1612,8 +1671,11 @@ static void le_conn_parameters_apply(void) {
                                   le_conn_interval_max, le_conn_latency, le_conn_supervision_timeout, 0, 0);
 }
 
+static void sink_reset_advertising(void);
+
 int bluecaster_le_init(void) {
     le_slots_reset();
+    sink_reset_advertising();
     cig_slots_reset();
     broadcast_reset();
     btstack_tlv_set_instance(&le_tlv_rust, NULL);
@@ -1674,6 +1736,7 @@ void bluecaster_le_deinit(int att_server_started) {
     btstack_tlv_set_instance(NULL, NULL);
     cig_slots_reset();
     broadcast_reset();
+    sink_reset_advertising();
 }
 
 /* ---- GAP ---- */
@@ -2123,6 +2186,9 @@ uint8_t bluecaster_big_create(uint8_t big_handle, uint8_t num_bis, uint32_t sdu_
     p->framing = framing;
     p->encryption = code != NULL;
     if (code != NULL) memcpy(p->broadcast_code, code, 16);
+    /* gap_big_create keeps the request of the BIG this storage held before:
+     * the new BIG would give can-send-now nobody asked for (issue #1211) */
+    s->big.can_send_now_requested = false;
     uint8_t status = gap_big_create(&s->big, p);
     if (status == ERROR_CODE_SUCCESS) s->big_in_use = 1;
     return status;
@@ -2133,6 +2199,113 @@ uint8_t bluecaster_big_terminate(uint8_t big_handle) {
     bc_slot_t *s = bc_slot(big_handle);
     if (s == NULL || !s->big_in_use) return ERROR_CODE_COMMAND_DISALLOWED;
     return gap_big_terminate(big_handle);
+}
+
+/* ---- LE Audio unicast sink tool: connectable advertising, CIS accept ---- */
+
+static uint8_t sink_adv_data[255];
+static uint8_t sink_scan_data[255];
+static le_advertising_set_t sink_adv_set;
+static uint8_t sink_adv_handle;
+static uint8_t sink_adv_set_valid;
+static uint8_t sink_adv_legacy;
+
+static void sink_reset_advertising(void) {
+    sink_adv_set_valid = 0;
+    sink_adv_legacy = 0;
+}
+
+/* A stable static random LE address for the sink, derived from the public
+ * address: the phone then sees an LE-only identity different from the
+ * Classic BD_ADDR, so a cached Classic pairing cannot send it down the
+ * Classic path (where page scan is off while the LE sink runs). */
+static void sink_le_address(bd_addr_t out) {
+    bd_addr_t local;
+    gap_local_bd_addr(local);
+    for (int i = 0; i < 6; i++) out[i] = (uint8_t)(local[i] ^ (0x5A + i * 0x1D));
+    out[0] |= 0xC0; /* static random address: two most significant bits 11 (bd_addr_t is MSB first) */
+}
+
+/* Connectable, scannable extended advertising (BAP 3.5.3 requires extended
+ * PDUs for the Unicast Server's announcement) with the given data and scan
+ * response. Controllers without extended advertising get the legacy
+ * equivalent (data at most 31 bytes). BTstack keeps the pointers until the
+ * next change, so the buffers live here. */
+uint8_t bluecaster_sink_advertise_start(const uint8_t *adv, uint16_t adv_len, const uint8_t *scan,
+                                        uint16_t scan_len, uint16_t interval_min, uint16_t interval_max) {
+    if (adv_len > 255 || scan_len > 255) return ERROR_CODE_INVALID_HCI_COMMAND_PARAMETERS;
+    if (!hci_le_extended_advertising_supported()) {
+        if (adv_len > 31 || scan_len > 31) return ERROR_CODE_INVALID_HCI_COMMAND_PARAMETERS;
+        memcpy(sink_adv_data, adv, adv_len);
+        memcpy(sink_scan_data, scan, scan_len);
+        bd_addr_t null_addr = {0};
+        sink_adv_legacy = 1;
+        gap_advertisements_set_data((uint8_t)adv_len, sink_adv_data);
+        gap_scan_response_set_data((uint8_t)scan_len, sink_scan_data);
+        /* adv_type 0: connectable undirected (ADV_IND), public address */
+        gap_advertisements_set_params(interval_min, interval_max, 0, 0, null_addr, 7, 0);
+        gap_advertisements_enable(1);
+        return ERROR_CODE_SUCCESS;
+    }
+    if ((uint32_t)adv_len + scan_len > sizeof(sink_adv_data))
+        return ERROR_CODE_INVALID_HCI_COMMAND_PARAMETERS;
+    /* Non-legacy connectable extended advertising cannot be scannable: merge
+     * the scan response AD structures (name, service UUIDs) into the one
+     * extended advertising data field. */
+    memcpy(sink_adv_data, adv, adv_len);
+    memcpy(sink_adv_data + adv_len, scan, scan_len);
+    uint16_t ext_len = (uint16_t)(adv_len + scan_len);
+    sink_adv_legacy = 0;
+    if (sink_adv_set_valid) {
+        if (gap_extended_advertising_stop(sink_adv_handle) != ERROR_CODE_SUCCESS) sink_adv_set_valid = 0;
+    }
+    /* Of this advertising set only: connections the PC opens keep its public
+     * address, which bonded devices know. The SMP Identity Address sent over
+     * the link the phone opened is this one (build.rs, patched_sm). */
+    bd_addr_t rnd;
+    sink_le_address(rnd);
+    if (!sink_adv_set_valid) {
+        le_extended_advertising_parameters_t params;
+        memset(&params, 0, sizeof(params));
+        params.advertising_event_properties = 0x01; /* connectable, non-scannable, extended PDUs */
+        params.primary_advertising_interval_min = interval_min;
+        params.primary_advertising_interval_max = interval_max;
+        params.primary_advertising_channel_map = 7;
+        params.own_address_type = BD_ADDR_TYPE_LE_RANDOM;
+        params.peer_address_type = BD_ADDR_TYPE_LE_PUBLIC;
+        params.advertising_filter_policy = 0;
+        params.advertising_tx_power = 0; /* dBm, within -127..20 (0x7f was rejected) */
+        params.primary_advertising_phy = 1; /* LE 1M */
+        params.secondary_advertising_max_skip = 0;
+        params.secondary_advertising_phy = 1; /* LE 1M */
+        params.advertising_sid = 0;
+        params.scan_request_notification_enable = 0;
+        uint8_t status = gap_extended_advertising_setup(&sink_adv_set, &params, &sink_adv_handle);
+        if (status != ERROR_CODE_SUCCESS) return status;
+        gap_extended_advertising_set_random_address(sink_adv_handle, rnd);
+        sink_adv_set_valid = 1;
+    }
+    gap_extended_advertising_set_adv_data(sink_adv_handle, ext_len, sink_adv_data);
+    return gap_extended_advertising_start(sink_adv_handle, 0, 0);
+}
+
+uint8_t bluecaster_sink_advertise_stop(void) {
+    if (!sink_adv_legacy && sink_adv_set_valid) {
+        gap_extended_advertising_stop(sink_adv_handle);
+        uint8_t status = gap_extended_advertising_remove(sink_adv_handle);
+        sink_adv_set_valid = 0;
+        return status;
+    }
+    gap_advertisements_enable(0);
+    return ERROR_CODE_SUCCESS;
+}
+
+uint8_t bluecaster_cis_accept(uint16_t cis_handle) {
+    return gap_cis_accept(cis_handle);
+}
+
+uint8_t bluecaster_cis_reject(uint16_t cis_handle) {
+    return gap_cis_reject(cis_handle);
 }
 
 /* ---- LE credit based channels (ASHA: the audio of a hearing aid) ---- */
@@ -2243,6 +2416,9 @@ uint8_t bluecaster_l2cap_register_service(uint16_t psm, uint16_t mtu) {
 uint8_t bluecaster_le_update_connection(uint16_t con_handle, uint16_t interval, uint16_t latency, uint16_t timeout,
                                         uint16_t ce_length) {
     if (!hci_can_send_command_packet_now()) return BTSTACK_ACL_BUFFERS_FULL;
+    /* ce_length is both the minimum and the maximum connection event length:
+       the specification wants both non-zero. A larger value lets a serviced
+       link drain its queued SDUs in one event; the caller keeps it non-zero. */
     return hci_send_cmd(&hci_le_connection_update, con_handle, interval, interval, latency, timeout, ce_length,
                         ce_length);
 }

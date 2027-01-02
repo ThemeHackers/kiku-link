@@ -7,7 +7,7 @@ nav_order: 3.5
 
 # 칩 지원 추가
 
-BlueCaster는 Bluetooth 어댑터를 WinUSB로 직접 다룹니다. 그래서 어댑터를 작동시키려면 제조사의 Windows 드라이버가 하는 일을 BlueCaster가 대신 해야 합니다. 많은 칩에서는 시작할 때마다 펌웨어를 로드해야 합니다.
+BlueCaster는 Bluetooth 어댑터를 직접 다룹니다(Windows에서는 WinUSB 사용). 그래서 어댑터를 작동시키려면 제조사의 Windows 드라이버가 하는 일을 BlueCaster가 대신 해야 합니다. 많은 칩에서는 시작할 때마다 펌웨어를 로드해야 합니다.
 
 | 제조사 | 지원 | 아직 실제 하드웨어에서 테스트하지 않음 | 아직 로더 없음 |
 |:--|:--|:--|:--|
@@ -33,7 +33,7 @@ Linux에서는 BlueCaster가 다른 로더(`bt-chips`의 `realtek_common`)로 Re
 
 대부분의 배포판에는 펌웨어 파일이 `/lib/firmware/rtl_bt`에 들어 있습니다. 파일이 없으면 linux-firmware의 `rtl_bt/` 폴더에 있는 파일을 `~/.config/bluecaster/firmware`에 복사하세요. TP-Link UB500에는 `rtl8761bu_fw.bin`과 `rtl8761bu_config.bin`이 필요합니다.
 
-파일 이름이 `.zst`나 `.xz`로 끝나면 `~/.config/bluecaster/firmware`에 압축을 풀어 넣으세요.
+BlueCaster는 `/lib/firmware`에 있는 압축 파일(`.zst`, `.xz`)을 읽을 수 있습니다. 압축 파일을 `~/.config/bluecaster/firmware`에 복사하려면 먼저 압축을 푸세요.
 
 ### 로더 추가하기 {#adding-a-loader}
 
@@ -56,6 +56,32 @@ Linux에서는 BlueCaster가 다른 로더(`bt-chips`의 `realtek_common`)로 Re
 - Windows 10 / 11 PC에 연결한 해당 어댑터
 - BlueCaster 2.0.2 이상(아래 단계는 앱만 있으면 됩니다)
 - 로더를 작성하려면: [빌드](building)에 나온 빌드 환경, 그리고 Windows 드라이버의 동작을 기록할 [USBPcap](https://desowin.org/usbpcap/)과 [Wireshark](https://www.wireshark.org/)
+
+### Linux와 macOS {#linux-macos}
+
+아래 1~3단계는 Windows용입니다. Linux와 macOS에서도 칩 정보를 읽고 [칩 스크립트](#chip-scripts)를 실행할 수 있습니다. 두 운영 체제에서는 아직 실제 어댑터로 테스트하지 않았습니다.
+
+1. [Linux](building#linux)나 [macOS](building#macos)에서 BlueCaster를 소스에서 빌드합니다.
+2. BlueCaster가 어댑터를 열 수 있게 준비합니다. 드라이버를 설치할 필요는 없습니다.
+   - **Linux:** [udev 규칙](setup#linux-direct)을 설치한 다음 어댑터를 뽑았다가 다시 꽂으세요. Debian 패키지 `bluecaster-core`에는 이 규칙이 이미 들어 있습니다. 칩 도구는 항상 USB 어댑터를 직접 열기 때문에 시스템 드라이버용 도우미 프로그램만으로는 부족합니다.
+   - **macOS:** 시스템의 Bluetooth가 어댑터를 사용 중이면 [Bluetooth를 끄세요](setup#macos-adapter).
+3. BlueCaster 창에서 1단계와 같이 **개발자 모드**와 **칩 도구 및 미지원 어댑터**를 켭니다. 그런 다음 [2단계](#step-2-read-what-the-chip-says-chip-probe)로 넘어갑니다.
+
+명령줄을 사용하려면 먼저 BlueCaster를 종료하세요. 그런 다음 소스 폴더에서 프로브를 실행합니다.
+
+```bash
+target/release/bluecaster-core --quit
+target/release/bluecaster-core --cli -u 0e8d:7961 --probe
+```
+
+보고서와 펌웨어는 다음 폴더에 있습니다.
+
+| | Linux | macOS |
+|:--|:--|:--|
+| 보고서 | `~/.config/bluecaster/logs/probe` | `~/Library/Application Support/BlueCaster/logs/probe` |
+| 펌웨어 | `~/.config/bluecaster/firmware` | `~/Library/Application Support/BlueCaster/firmware` |
+
+보고서에 `could not open the Bluetooth adapter`가 있으면 BlueCaster가 어댑터를 열지 못한 것입니다. 어댑터를 사용하는 다른 프로그램을 닫고 위 목록의 2번을 다시 확인하세요.
 
 ## 1단계: 어댑터를 BlueCaster에 맡기기 {#step-1-give-the-adapter-to-bluecaster}
 
@@ -272,7 +298,7 @@ sequenceDiagram
 
 **펌웨어 파일**: 로더는 `FileReader`를 받아 **폴더 없는 파일 이름**(`"BT_RAM_CODE_MT7961_1_2_hdr.bin"`)으로 파일을 요청합니다. `bt-chips`의 `firmware_pick`이 다음 위치를 순서대로 찾습니다.
 
-1. 펌웨어 폴더(`%APPDATA%\BlueCaster\firmware`), 그다음 그 안의 벤더 하위 폴더(`firmware\mediatek\`)
+1. 펌웨어 폴더(`%APPDATA%\BlueCaster\firmware`, [Linux와 macOS](#linux-macos)에서는 다른 경로), 그다음 그 안의 벤더 하위 폴더(`firmware\mediatek\`)
 2. 설치되어 있다면 제조사의 Windows 드라이버
 3. Linux에서는 `/lib/firmware`
 

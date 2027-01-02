@@ -2804,3 +2804,36 @@ mod tests {
         assert!(out.take_sent().is_empty());
     }
 }
+
+#[cfg(test)]
+mod fuzz {
+    use super::*;
+    use crate::fuzz;
+    use crate::fuzz::byte;
+
+    const SOURCE: &str = include_str!("realme.rs");
+
+    fn known() -> Vec<Vec<u8>> {
+        let product = |p: u32| [&[0], &p.to_le_bytes()[..3]].concat();
+        let oppo = OPPO_MODELS.iter().map(|m| product(m.product));
+        let products = REALME_PRODUCTS.iter().map(|&p| product(p)).chain(oppo).step_by(4);
+        let more = [vec![0, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF], vec![0, 1, 1, 1], vec![0, 1, 1, 1, 0]];
+        fuzz::byte_strings(SOURCE).into_iter().chain(products).chain(more).collect()
+    }
+
+    fn reply(sent: &[u8], own: Option<(u16, u8)>, payload: &[u8]) -> Vec<u8> {
+        let (command, sequence) =
+            own.unwrap_or((u16::from_le_bytes([byte(sent, 4), byte(sent, 5)]) | ANSWER, byte(sent, 6)));
+        packet(command, sequence, payload)
+    }
+
+    #[test]
+    fn any_answer() {
+        fuzz::earbuds_that_answer_anything(|| (CONTROL.protocol)(&[]), known(), &reply);
+    }
+
+    #[test]
+    fn any_answer_oppo_control() {
+        fuzz::earbuds_that_answer_anything(|| (OPPO_CONTROL.protocol)(&[]), known(), &reply);
+    }
+}

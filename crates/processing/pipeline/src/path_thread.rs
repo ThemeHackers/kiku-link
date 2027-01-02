@@ -7,7 +7,9 @@
 //! thread of its own process, and overflowed it. So no path is built on a main
 //! thread, and the size is stated once.
 
+use std::fmt;
 use std::thread::Builder;
+use std::time::{Duration, Instant};
 
 /// The stack of a thread that builds or runs an audio path.
 ///
@@ -52,6 +54,65 @@ pub fn builder(name: &str) -> Builder {
     Builder::new().name(name.into()).stack_size(STACK_SIZE)
 }
 
+/// How long a thread took from the request for it to its first audio, by step.
+/// Each value is the time since the request, so they only grow.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct StartTimes {
+    asked: Instant,
+    running: Duration,
+    raised: Duration,
+    ready: Duration,
+}
+
+impl StartTimes {
+    /// On the thread that asks for the new one, just before it does
+    pub(crate) fn asked() -> StartTimes {
+        StartTimes { asked: Instant::now(), running: Duration::ZERO, raised: Duration::ZERO, ready: Duration::ZERO }
+    }
+
+    /// The new thread runs
+    pub(crate) fn running(&mut self) {
+        self.running = self.asked.elapsed();
+    }
+
+    /// It has its priority, or knows that it gets none yet
+    pub(crate) fn raised(&mut self) {
+        self.raised = self.asked.elapsed();
+    }
+
+    /// Its buffers are there, and it looks for audio
+    pub(crate) fn ready(&mut self) {
+        self.ready = self.asked.elapsed();
+    }
+
+    /// The first audio is there: what to log
+    pub(crate) fn first_audio(self) -> StartReport {
+        StartReport { times: self, audio: self.asked.elapsed() }
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct StartReport {
+    times: StartTimes,
+    audio: Duration,
+}
+
+impl fmt::Display for StartReport {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let StartTimes { running, raised, ready, .. } = self.times;
+        let ms = |d: Duration| d.as_secs_f64() * 1000.0;
+        write!(
+            f,
+            "first audio {:.1} ms after the start (running {:.1}, priority {:.1}, set up {:.1}, waiting {:.1} ms)",
+            ms(self.audio),
+            ms(running),
+            ms(raised.saturating_sub(running)),
+            ms(ready.saturating_sub(raised)),
+            ms(self.audio.saturating_sub(ready))
+        )
+    }
+}
+
 /// Runs `f` on such a thread and waits for it: for a program's main thread,
 /// whose own stack is not ours to choose. A panic in `f` goes on in the
 /// caller.
@@ -71,6 +132,16 @@ mod tests {
         let words = ["a", "b"];
         let (name, n) = run("path", || (std::thread::current().name().map(String::from), words.len()));
         assert_eq!((name.as_deref(), n), (Some("path"), 2));
+    }
+
+    #[test]
+    fn a_slow_start_names_its_step() {
+        let ms = Duration::from_millis;
+        let times = StartTimes { asked: Instant::now(), running: ms(2), raised: ms(177), ready: ms(178) };
+        assert_eq!(
+            StartReport { times, audio: ms(188) }.to_string(),
+            "first audio 188.0 ms after the start (running 2.0, priority 175.0, set up 1.0, waiting 10.0 ms)"
+        );
     }
 
     #[test]

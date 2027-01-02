@@ -612,7 +612,7 @@ mod tests {
         let all = codec::caps::SINK_CODECS.to_vec();
         let a = parse_child(&args(&format!("--hci-tcp x --config C:/x --codecs {}", codec_keys(&all)))).unwrap();
         assert_eq!(a.codecs, all);
-        assert!(parse_child(&args("--hci-tcp x --config C:/x --codecs ldac")).is_err());
+        assert!(parse_child(&args("--hci-tcp x --config C:/x --codecs aptxad")).is_err());
         assert!(parse_child(&args("--config C:/x")).is_err());
         assert!(parse_child(&args("--usb x --config C:/x --other")).is_err());
     }

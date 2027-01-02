@@ -48,7 +48,7 @@ nav_order: 2.7
 
 ### Linux と macOS のソケット {#socket}
 
-Linux と macOS への対応は実験的なもので、Linux にはウィンドウとトレイアイコンがまだありません。コアは `bluecaster-core` で起動し、`bluecaster-core --quit` で終了します。コアは、Unix ドメインのストリームソケットで待ち受けます。
+Linux と macOS への対応は実験的なものです。コアは `bluecaster-core` で起動し、`bluecaster-core --quit` で終了します。コアは、Unix ドメインのストリームソケットで待ち受けます。
 
 | システム | パス |
 |:-------|:-----|
@@ -112,7 +112,7 @@ BlueCaster サービスは、サインイン画面で Bluetooth のキーボー�
    {"type": "welcome", "protocol": 1, "server": "bluecaster-core/3.1.9", "features": ["rfcomm", "media_button", "tool_controls", ...]}
    {"type": "reject", "reason": "protocol 2 not supported (core speaks 1)"}
    ```
-3. コアは状態全体を含む `snapshot` を送り、その後は `event` を送ります。
+3. コアは準備が整うと、状態全体を含む `snapshot` を送り、その後は `event` を送ります。コアの起動直後は、`snapshot` が届くまでに数秒かかることがあります。リクエストは `snapshot` を受け取ってから送ってください。
 
 プロトコルのバージョンは完全に一致する必要があります。互換性を保った機能の追加は、バージョンではなく `features` で通知します（[互換性](#compatibility)を参照）。
 
@@ -155,7 +155,7 @@ sequenceDiagram
 | `update` | `update` |
 | `capture` | `capture` |
 | `hid_check` | `hid_checks` と `hid_rolled_back` |
-| `v1_running`、`verbose`、`crashes`、`hotkeys_failed`、`audio_endpoints`、`outputs`、`outputs_channel`、`sink`、`pc_link`、`gaia`、`rate_test`、`hid_devices`、`hid_candidates`、`hid_passkey`、`hid_health` | 同じ名前のフィールド |
+| `v1_running`、`verbose`、`crashes`、`works_report`、`hotkeys_failed`、`tray`、`tray_menu`、`audio_endpoints`、`outputs`、`outputs_channel`、`sink`、`le_sink`、`pc_link`、`gaia`、`rate_test`、`hid_devices`、`hid_candidates`、`hid_passkey`、`hid_health` | 同じ名前のフィールド |
 
 - `stream.state` は `idle`、`connecting`、`streaming`、`reconnecting`、`error` のいずれかです。
 - その理由は、`stream.message` が[メッセージキー](#errors-and-messages)で示します。
@@ -193,11 +193,13 @@ sequenceDiagram
 - 状態のイベントは、どれも次のリビジョン（`rev` + 1）を持ちます。
 - 番号が飛んだ場合はイベントを取りこぼしています。`state.snapshot` を送って新しいスナップショットを取得してください。
 - クライアントの読み取りが遅すぎる場合も、コアは要求を待たずに新しい `snapshot` を送ります。
-- 状態以外のイベント（`link`、`log`、`receiver`、`rfcomm_data`、`rfcomm_closed`、`gatt_notification`、`gatt_closed`、`media_button`、`ui_close`）は現在のリビジョンを持ち、リビジョンを進めません。
+- 状態以外のイベント（`link`、`log`、`receiver`、`rfcomm_data`、`rfcomm_closed`、`gatt_notification`、`gatt_closed`、`media_button`、`notification`、`ui_close`）は現在のリビジョンを持ち、リビジョンを進めません。
 
 コアは終了時にイベント `bye` を送り、パイプを閉じます。
 
 `ui_close` は、BlueCaster のウィンドウに閉じるよう求めるイベントです。コアはサービスとして動き続けます。ツールはこのイベントを無視して構いません。
+
+`notification` は、BlueCaster のウィンドウが macOS の通知として表示するメッセージを伝えるイベントです。ツールはこのイベントを無視して構いません。
 
 ## リクエスト {#requests}
 
@@ -397,7 +399,7 @@ RFCOMM と同じく、LE リンクは音声も運びます。大量のデータ�
 | `le_audio` | LE Audio のヘッドホンから届いたイベントでは `true` |
 
 - ヘッドホンは、再生中かどうかを自分で判断して `play` か `pause` を送ります。この判断は最新でないことがあります。再生と一時停止を切り替えるだけなら、両方を同じように扱ってください。
-- BlueCaster は、再生/一時停止、次へ、前へ、停止をこれまでどおりメディアキーとして Windows に渡します。ツールがボタンを自分で処理する場合は、**オーディオデバイス > オーディオデバイスのボタンで再生を操作** をオフにするようユーザーに案内してください。この設定がオフでもイベントは届きます。
+- BlueCaster は、再生/一時停止、次へ、前へ、停止をこれまでどおりメディアキーとして Windows に渡します。Linux では、これらのボタンでメディアプレーヤーを直接操作します。macOS には、ボタンの操作をまだ渡しません。ツールがボタンを自分で処理する場合は、**オーディオデバイス > オーディオデバイスのボタンで再生を操作** をオフにするようユーザーに案内してください。この設定がオフでもイベントは届きます。
 
 ## 簡易操作 {#quick-controls}
 
@@ -436,6 +438,7 @@ RFCOMM と同じく、LE リンクは音声も運びます。大量のデータ�
 - **不明なリクエスト。** コアが解釈できないリクエスト（不明なメソッド、不正なパラメーター）には、エラー `ipc.bad_request` で応答し、接続は開いたままにします。
   - 2.0.2-beta.10 より前のコアは、代わりに接続を閉じます。
   - それ以外の解釈できないフレームを受け取った場合は、接続を閉じます。
+- **起動中のリクエスト。** `snapshot` が届くまでの間、待機させておけるリクエストは、クライアントごとに最大 16 件、合計 256 KiB までです。それを超えるリクエストには、コアがエラー `ipc.busy` で応答します。1 件で 256 KiB を超えるリクエストはこのエラーにはならず、コアの起動が完了してから応答します。
 - **新しいフィールド。** コアは、状態やイベントに今後もフィールドを追加します。
   - 不明なフィールドは無視し、それを理由にメッセージを拒否しないでください。
   - イベントの種類も同じように追加されます。知らない `kind` のイベントは読み飛ばしてください。

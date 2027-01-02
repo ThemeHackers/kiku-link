@@ -2,7 +2,7 @@
  * btstack_config.h - BTstack compile-time configuration for BlueCaster v2
  *
  * Classic Bluetooth A2DP Source + AVRCP with vendor codecs over a host-side
- * HCI transport (WinUSB via nusb, or H4 over TCP to tools/emu), plus LE
+ * HCI transport (WinUSB via nusb, or H4 over TCP to bluecaster-emu), plus LE
  * central / ISO for the experimental LE Audio (bt-host's le module).
  *
  * Same values as v1 (app/src/btstack_config.h at b819893). LE is compiled in
@@ -88,6 +88,7 @@
  * le/asha.rs opens one per hearing aid; nothing listens for incoming ones) */
 #define ENABLE_L2CAP_LE_CREDIT_BASED_FLOW_CONTROL_MODE
 #define ENABLE_LE_EXTENDED_ADVERTISING     /* extended scanning when the controller has it */
+#define ENABLE_LE_ENHANCED_CONNECTION_COMPLETE_EVENT /* necessary with extended advertising */
 #define ENABLE_LE_ISOCHRONOUS_STREAMS      /* CIG / CIS as central, BIG, HCI ISO data */
 #define ENABLE_LE_PERIODIC_ADVERTISING     /* the BASE of a broadcast (Auracast source) */
 
@@ -116,10 +117,12 @@
 
 /* CCC values of bonded GATT clients att_server keeps in the bond TLV, for
  * all clients together (default 20; the oldest go first, and that client is
- * not notified again until it writes them anew). The PC's GATT server has 23
- * CCCs (Service Changed, GMCS 10, GTBS 12): room for all of them of every
- * bond. The TLV tags are bluecaster_ccc_tag (shim.c), at most 2560. */
-#define BLUECASTER_GATT_SERVER_CCCS  23
+ * not notified again until it writes them anew). The PC's GATT server has 29
+ * CCCs (Service Changed, GMCS 10, GTBS 12, and the LE Audio sink's 6: Sink
+ * PAC, Sink Audio Locations, Available Audio Contexts, 2 Sink ASEs, ASE
+ * Control Point): room for all of them of every bond. The TLV tags are bluecaster_ccc_tag (shim.c),
+ * at most 2560. */
+#define BLUECASTER_GATT_SERVER_CCCS  29
 #define NVN_NUM_GATT_SERVER_CCC    (NVM_NUM_DEVICE_DB_ENTRIES * BLUECASTER_GATT_SERVER_CCCS)
 #if NVN_NUM_GATT_SERVER_CCC > 2560
 #error "bluecaster_ccc_tag has no tags for this many CCC values"
@@ -131,12 +134,12 @@
 
 /* A2DP: 12 source stream endpoints (LDAC, aptX HD, aptX, aptX LL, SBC (also SBC XQ), AAC, LHDC V5, FastStream,
  * Opus, Opus 05, aptX Adaptive, SSC), and the A2DP sink tool's (developer mode, only while it is on) for every
- * codec BlueCaster decodes: SBC, AAC, aptX, aptX HD, aptX LL, FastStream, Opus, Opus 05, SSC.
+ * codec BlueCaster decodes: SBC, AAC, aptX, aptX HD, aptX LL, FastStream, Opus, Opus 05, SSC, LDAC, LHDC V5.
  * More headphones (developer mode): another 12 source endpoints for each further headphone
  * (bt-host outputs.rs, at most 3), created at its first use and listed only while it uses one.
- * 21 + 3 * 12 = 57 SEIDs, within AVDTP's 62.
+ * 23 + 3 * 12 = 59 SEIDs, within AVDTP's 62.
  * The pool is static: an endpoint beyond this count fails to register. */
-#define MAX_NR_AVDTP_STREAM_ENDPOINTS  57
+#define MAX_NR_AVDTP_STREAM_ENDPOINTS  59
 /* AVDTP connections: a stream to headphones; beside it, the A2DP sink tool's
  * from a phone (developer mode); and up to 3 further headphones (developer
  * mode), each opened by BlueCaster. Without the tool a device can open an

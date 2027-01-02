@@ -8,6 +8,8 @@ publish.workspace = true
 
 [dependencies]
 bluecaster-emu-host.workspace = true
+# Only for a real adapter
+bluecaster-emu-usb.workspace = true
 serde_json.workspace = true
 # The checksums of the files sent and received
 sha2 = "0.10"

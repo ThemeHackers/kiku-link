@@ -269,14 +269,44 @@ fn crash_notice(cx: &App) -> Option<AnyElement> {
     )
 }
 
+/// Data of the service that others could change was moved and is not used
+/// any more: where it is, and what that means for the user
+fn set_aside_notice(cx: &App) -> Option<AnyElement> {
+    let core = app::core(cx);
+    let folders = core.read(cx).snap()?.data_set_aside.join("\n");
+    if folders.is_empty() {
+        return None;
+    }
+    let body = div()
+        .flex()
+        .flex_col()
+        .gap(theme::S1)
+        .child(div().child(t!("ui.set_aside.text", &folders)))
+        .child(div().child(t("ui.set_aside.todo")));
+    let dismiss: ui::ClickHandler = Box::new(|_, _, cx| {
+        drop(app::request::<serde_json::Value>(Method::AppSetAsideSeen, cx));
+    });
+    Some(
+        ui::banner(
+            BannerKind::Error,
+            Some(t("ui.set_aside.title").into()),
+            Some(body.into_any_element()),
+            None,
+            Some(("set-aside-dismiss".into(), dismiss)),
+            cx,
+        )
+        .into_any_element(),
+    )
+}
+
 /// The version whose update dialog opened in this run: it does not open
 /// again while it is open or after it was answered. The answer (Later,
 /// Update now, or closed) is kept across starts in crate::ui_state.
 static UPDATE_SHOWN: Mutex<Option<String>> = Mutex::new(None);
 
 /// A newer release (issue #86): a dialog with its short notes and Update
-/// now (Open download page for a portable copy), once per version; Later
-/// leaves it to Settings, which has the details
+/// now (or a button for its page, where the app does not install it), once
+/// per version; Later leaves it to Settings, which has the details
 fn update_notice(cx: &App) {
     let core = app::core(cx);
     let state = app::state(cx);
@@ -330,28 +360,39 @@ fn on_main_window(cx: &App, f: impl Fn(&mut Window, &mut App) + 'static) {
     .detach();
 }
 
-fn open_update_dialog(u: UpdateInfo, current: String, window: &mut Window, cx: &mut App) {
+/// The dialog of this release was answered: it stays closed, and the core
+/// sends no more notifications about the release
+fn answer_update(version: &str, cx: &mut App) {
+    if crate::ui_state::update_later().as_deref() == Some(version) {
+        return;
+    }
+    crate::ui_state::set_update_later(version);
+    app::request::<serde_json::Value>(Method::AppUpdateLater { version: version.to_owned() }, cx).detach();
+}
+
+pub(crate) fn open_update_dialog(u: UpdateInfo, current: String, window: &mut Window, cx: &mut App) {
     window.open_dialog(cx, move |dialog, window, cx| {
         let p = *cx.palette();
         // Whether this copy updates itself
         let phase = host::state(cx).read(cx).update.clone();
-        let can_install = matches!(phase, UpdatePhase::Idle | UpdatePhase::Failed { .. });
+        let can_install =
+            host::offers(cx).update_install && matches!(phase, UpdatePhase::Idle | UpdatePhase::Failed { .. });
         let (manifest, url, url2) = (u.manifest_url.clone(), u.url.clone(), u.url.clone());
         // Closed in any way, it was answered: it shows again only for a newer release
         let (v1, v2, v3) = (u.version.clone(), u.version.clone(), u.version.clone());
         let footer = DialogFooter::new()
             .child(Button::new("dialog-cancel").label(t("ui.update.later")).on_click(move |_, window, cx| {
-                crate::ui_state::set_update_later(&v1);
+                answer_update(&v1, cx);
                 window.close_dialog(cx);
             }))
             .child(
                 ui::button(
                     "dialog-confirm",
-                    t(if can_install { "ui.update.install" } else { "ui.settings.open_download" }),
+                    t(if can_install { "ui.update.install" } else { host::release_page_label(&u, cx) }),
                     ButtonKind::Strong,
                 )
                 .on_click(move |_, window, cx| {
-                    crate::ui_state::set_update_later(&v2);
+                    answer_update(&v2, cx);
                     window.close_dialog(cx);
                     if can_install {
                         // Settings shows the download and the install
@@ -376,6 +417,7 @@ fn open_update_dialog(u: UpdateInfo, current: String, window: &mut Window, cx: &
             .flex_col()
             .gap(theme::S3)
             .child(div().child(ui::text(t!("ui.settings.update_available", &u.version, &current))))
+            .when(host::update_from_source(&u, cx), |d| d.child(div().child(ui::text(t("ui.update.from_source")))))
             .children(notes)
             .child(
                 div().flex().child(
@@ -390,18 +432,22 @@ fn open_update_dialog(u: UpdateInfo, current: String, window: &mut Window, cx: &
             .title(ui::text(t("update.available_title")))
             .child(body)
             .footer(footer)
-            .on_close(move |_, _, _| crate::ui_state::set_update_later(&v3))
+            .on_close(move |_, _, cx| answer_update(&v3, cx))
     });
 }
 
 /// The notices above every screen: input devices (in full on Home, one
-/// line on the others), a crash, an update
+/// line on the others), data set aside, a crash, an update
 pub fn app_notices(cx: &App) -> impl IntoElement + use<> {
     let core = app::core(cx);
     let hid = core.read(cx).snap().is_some_and(|s| hid_on(Some(&s.settings)));
     let home = app::state(cx).read(cx).route.name == app::RouteName::Home;
     let hid = hid.then(|| crate::screens::hid_host::hid_notice(home, cx).into_any_element());
-    let notices: Vec<AnyElement> = [hid, crash_notice(cx)].into_iter().flatten().collect();
+    let notices: Vec<AnyElement> =
+        [super::service_addon::error_notice(cx), hid, set_aside_notice(cx), crash_notice(cx)]
+            .into_iter()
+            .flatten()
+            .collect();
     update_notice(cx);
     div().when(!notices.is_empty(), |d| {
         d.flex()
@@ -415,4 +461,31 @@ pub fn app_notices(cx: &App) -> impl IntoElement + use<> {
             .pt(theme::S4)
             .children(notices)
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui_kit::test::TestWindowExt as _;
+    use gpui_kit::{AppContext as _, TestAppContext};
+    use serde_json::json;
+
+    use crate::testing::{Harness, snapshot};
+
+    #[gpui_kit::test]
+    fn later_is_told_to_the_core_once(cx: &mut TestAppContext) {
+        let mut h = Harness::start(cx, snapshot());
+        let (w, _) = h.open_sized(cx, (1000., 800.), |window, cx| {
+            cx.new(|cx| crate::screens::auracast::Auracast::new(window, cx))
+        });
+        let version = "99.1.0-later-test";
+        let update: ipc::UpdateInfo = serde_json::from_value(json!({"version": version, "url": "https://example.com",
+            "prerelease": false, "manifest_url": "", "notes": "", "has_build": false}))
+        .unwrap();
+        h.on(cx, w, |window, cx| super::open_update_dialog(update, "3.2.0".into(), window, cx));
+        h.settle(cx);
+        assert!(h.calls("app.update_later").is_empty());
+        h.on(cx, w, |window, cx| window.click("dialog-cancel", cx));
+        h.settle(cx);
+        assert_eq!(h.calls("app.update_later"), [json!({"version": version})]);
+    }
 }

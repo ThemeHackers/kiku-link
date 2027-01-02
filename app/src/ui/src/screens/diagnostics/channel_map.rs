@@ -84,8 +84,14 @@ impl ChannelMap {
 }
 
 /// The band: access points of the last scan (louder ones higher), the 79
-/// channels, Wi-Fi channels 1-13 under the strip
-fn band(in_use: Option<&[bool]>, avoided: &BTreeSet<usize>, aps: &[&WifiAccessPoint], p: &Palette) -> Div {
+/// channels, Wi-Fi channels 1-13 under the strip (those avoided highlighted)
+fn band(
+    in_use: Option<&[bool]>,
+    avoided_wifi: &[u32],
+    avoided: &BTreeSet<usize>,
+    aps: &[&WifiAccessPoint],
+    p: &Palette,
+) -> Div {
     // Room above the strip only for access points to draw
     let top = if aps.is_empty() { STRIP_Y - 4.0 } else { 0.0 };
     let mut marks = Vec::new();
@@ -104,6 +110,7 @@ fn band(in_use: Option<&[bool]>, avoided: &BTreeSet<usize>, aps: &[&WifiAccessPo
         let fill = match in_use.map(|u| u[n]) {
             None => p.surface_3,
             Some(true) => p.chart_1,
+            Some(false) if avoided.contains(&n) => avoided_fill(p),
             Some(false) => gpui_kit::Hsla { a: 0.55, ..p.bad },
         };
         marks.push(Mark::Rect {
@@ -117,7 +124,8 @@ fn band(in_use: Option<&[bool]>, avoided: &BTreeSet<usize>, aps: &[&WifiAccessPo
     }
     let view = ViewBox::new(0.0, top, W, H - top);
     let labels = (1u32..=13).map(|ch| {
-        let strong = WIFI_CLEAR_CHANNELS.contains(&ch);
+        let chosen = avoided_wifi.contains(&ch);
+        let strong = chosen || WIFI_CLEAR_CHANNELS.contains(&ch);
         let cx_frac = (x(wifi_center_mhz(ch) as f64) + 5.0) / W;
         div()
             .absolute()
@@ -130,6 +138,7 @@ fn band(in_use: Option<&[bool]>, avoided: &BTreeSet<usize>, aps: &[&WifiAccessPo
             .text_size(theme::FS_SMALL)
             .text_color(if strong { p.text } else { p.text_3 })
             .when(strong, |d| d.font_weight(FontWeight::SEMIBOLD))
+            .when(chosen, |d| d.rounded(theme::RADIUS).bg(p.surface_3))
             .child(ch.to_string())
     });
     div()
@@ -138,6 +147,11 @@ fn band(in_use: Option<&[bool]>, avoided: &BTreeSet<usize>, aps: &[&WifiAccessPo
         .aspect_ratio((W / (H - top)) as f32)
         .child(plot(view, marks, None).size_full())
         .children(labels)
+}
+
+/// Bluetooth channels left out because BlueCaster asked for it
+fn avoided_fill(p: &Palette) -> gpui_kit::Hsla {
+    gpui_kit::Hsla { a: 0.35, ..p.text_3 }
 }
 
 fn swatch(color: gpui_kit::Hsla) -> Div {
@@ -162,13 +176,12 @@ impl Render for ChannelMap {
         let used = in_use.as_ref().map_or(0, |u| u.iter().filter(|b| **b).count());
         // Bluetooth channels BlueCaster asked the adapter to avoid (Wi-Fi
         // channels of the AFH setting)
-        let avoided: BTreeSet<usize> = match &sample {
-            Some(s) if s.afh_usable.is_some() && !s.afh_avoided.is_empty() => {
-                parse_wifi_channels(&s.afh_avoided).into_iter().flat_map(wifi_covers).collect()
-            }
-            _ => BTreeSet::new(),
+        let avoided_wifi = match &sample {
+            Some(s) if s.afh_usable.is_some() => parse_wifi_channels(&s.afh_avoided),
+            _ => Vec::new(),
         };
-        let busiest = busiest_wifi_channel(in_use.as_deref());
+        let avoided: BTreeSet<usize> = avoided_wifi.iter().copied().flat_map(wifi_covers).collect();
+        let busiest = busiest_wifi_channel(in_use.as_deref(), &avoided);
         let scan_list = scan.clone().unwrap_or_default();
         let aps = near(&scan_list);
 
@@ -184,7 +197,7 @@ impl Render for ChannelMap {
             )
             .when(in_use.is_none(), |d| d.child(ui::muted(t("quality.not_streaming"), cx)))
             .when(in_use.is_some() || !aps.is_empty(), |d| {
-                d.child(band(in_use.as_deref(), &avoided, &aps, &p))
+                d.child(band(in_use.as_deref(), &avoided_wifi, &avoided, &aps, &p))
                     .child(
                         div()
                             .flex()
@@ -210,6 +223,16 @@ impl Render for ChannelMap {
                                         .child(t("ui.radio.legend_off")),
                                 )
                             })
+                            .when(!avoided.is_empty() && in_use.is_some(), |d| {
+                                d.child(
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .gap(theme::S1)
+                                        .child(swatch(avoided_fill(&p)).border_1().border_color(p.text_2))
+                                        .child(t("ui.radio.legend_avoided")),
+                                )
+                            })
                             .when(!aps.is_empty(), |d| {
                                 d.child(
                                     div()
@@ -222,6 +245,7 @@ impl Render for ChannelMap {
                             })
                             .child(div().text_color(p.text_2).child(t("ui.radio.axis"))),
                     )
+                    .when(!avoided.is_empty() && in_use.is_some(), |d| d.child(ui::hint(t("ui.radio.avoid_width"), cx)))
                     .when_some(busiest, |d, b| d.child(ui::hint(t!("ui.radio.busy_near", b), cx)))
             });
 

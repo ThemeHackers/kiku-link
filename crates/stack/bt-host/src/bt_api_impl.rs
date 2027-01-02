@@ -6,8 +6,9 @@ use std::time::Duration;
 
 use bt_api::hid::{Hid, HidCounters, InputSink};
 use bt_api::{
-    A2dpSource, Adapter, Asha, AshaLink, Avrcp, DiscoveredDevice, Discovery, GattClient, HostInfo, L2cap, LeCentral,
-    Links, NearbyLe, OutputLink, OutputStream, Outputs, Pairing, Rfcomm, Sdp, SinkSetup, SinkShared, SinkTool, Voice,
+    A2dpSource, Adapter, Asha, AshaLink, Avrcp, BusyStart, DiscoveredDevice, Discovery, GattClient, HostInfo, L2cap,
+    LeCentral, LeSinkSetup, LeSinkShared, LeSinkTool, Links, NearbyLe, OutputLink, OutputStream, Outputs, Pairing,
+    Rfcomm, Sdp, SinkSetup, SinkShared, SinkTool, Voice,
 };
 
 use crate::{
@@ -141,8 +142,8 @@ impl HostInfo for BtHost {
 }
 
 impl Voice for BtHost {
-    fn voice_start(&self, tx: Box<dyn VoiceTx>, rx: Box<dyn VoiceRx>) -> Result<(), HostError> {
-        BtHost::voice_start(self, tx, rx)
+    fn voice_start(&self, tx: Box<dyn VoiceTx>, rx: Box<dyn VoiceRx>, as_call: bool) -> Result<(), HostError> {
+        BtHost::voice_start(self, tx, rx, as_call)
     }
 
     fn voice_codec(&self, max: Option<u8>) {
@@ -173,6 +174,16 @@ impl SinkTool for BtHost {
 
     fn sink_disable(&self) {
         BtHost::sink_disable(self)
+    }
+}
+
+impl LeSinkTool for BtHost {
+    fn le_sink_enable(&self, setup: LeSinkSetup) -> Option<Arc<LeSinkShared>> {
+        BtHost::le_sink_enable(self, setup)
+    }
+
+    fn le_sink_disable(&self) {
+        BtHost::le_sink_disable(self)
     }
 }
 
@@ -394,10 +405,11 @@ impl Asha for BtHost {
         &self,
         addr: LeAddr,
         name: &str,
+        within: Duration,
         timeout: Duration,
         link: LeLinkParams,
     ) -> Result<LeDeviceId, (String, u8)> {
-        BtHost::le_connect_hearing_aid(self, addr, name, timeout, link)
+        BtHost::le_connect_hearing_aid(self, addr, name, within, timeout, link)
     }
 
     fn asha_prepare_link(&self, device: LeDeviceId) -> bool {
@@ -445,6 +457,10 @@ impl A2dpSource for BtHost {
 
     fn configure(&self, config: &SetConfiguration) -> Result<u16, ConfigureError> {
         BtHost::configure(self, config)
+    }
+
+    fn set_busy_start(&self, busy: Option<BusyStart>) {
+        BtHost::set_busy_start(self, busy)
     }
 
     fn start_stream(&self) -> bool {

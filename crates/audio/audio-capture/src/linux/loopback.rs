@@ -1,6 +1,6 @@
 //! PipeWire capture: what an output device plays (the default one or a chosen
-//! one), what plays to BlueCaster's own output device, or an input device as
-//! it is.
+//! one), what plays to BlueCaster's own output device, what one app plays, or
+//! an input device as it is.
 //!
 //! [`Opened::open`] settles the format. Nothing is opened until
 //! [`Opened::start`], whose thread connects to PipeWire, owns the stream and
@@ -16,6 +16,9 @@
 //! - BlueCaster's own device ([`OWN_DEVICE`]): the stream is the device. Apps
 //!   play to it, nothing is heard, and it goes away with the stream, also
 //!   when BlueCaster crashes.
+//! - An app: its streams are linked to the capture stream ([`crate::links`])
+//!   and keep playing where they are. Its volume is in the audio, the
+//!   device's is not. The capture ends with [`EndReason::ProcessExited`].
 //!
 //! PipeWire converts to the rate and channels asked for. The samples are
 //! always 32-bit float. An output device is recorded before its volume and
@@ -24,7 +27,7 @@
 //!
 //! `raw` changes nothing: PipeWire has no processing of its own on an input.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::io::Cursor;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::Rc;
@@ -45,7 +48,9 @@ use pipewire::spa::sys as spa;
 use pipewire::spa::utils::{Direction, SpaTypes};
 use pipewire::stream::{Stream, StreamBox, StreamFlags, StreamState};
 
+use crate::apps;
 use crate::format::{DEFAULT_RATE, STEREO_MASK};
+use crate::links::{self, Links};
 use crate::packets::{Packets, StreamShape};
 use crate::silence::silence_threshold;
 use crate::target::Target;
@@ -55,6 +60,10 @@ use crate::{CaptureError, CaptureOptions, EndReason, Format, SampleFormat, Share
 const START_TIMEOUT: Duration = Duration::from_secs(5);
 /// How often the capture thread looks for the end and fills silence
 const WAKE: Duration = Duration::from_millis(10);
+/// Every how many wakes it looks for new streams of the app, and whether the
+/// app still runs
+const LINK_TICKS: u32 = 5;
+const EXIT_TICKS: u32 = 25;
 /// The packet asked for, in frames at [`LATENCY_RATE`]: about 10 ms, the
 /// period of a capture on Windows. PipeWire's default is twice that.
 const PACKET_FRAMES: u32 = 512;
@@ -92,6 +101,11 @@ enum Kind {
     Input(String),
     /// Is BlueCaster's own output device
     OwnDevice,
+    /// Every stream of the app that this process belongs to
+    App {
+        process: u32,
+        key: String,
+    },
 }
 
 /// A device that is ready to be captured
@@ -107,6 +121,7 @@ pub(crate) struct Opened {
 
 impl Opened {
     pub fn open(target: Target, options: &CaptureOptions) -> Result<Opened, CaptureError> {
+        let stereo = CaptureNode { channels: 2, mask: STEREO_MASK, least_quantum: 0 };
         let (kind, node) = match target {
             Target::Device(None) => (Kind::DefaultOutput, capture_node(None)?),
             Target::Device(Some(id)) if id == OWN_DEVICE => (Kind::OwnDevice, capture_node(Some(&id))?),
@@ -118,7 +133,10 @@ impl Opened {
                 let node = input_node(&id)?;
                 (Kind::Input(id), node)
             }
-            Target::Process(_) => return Err(CaptureError::Unsupported("capturing an application")),
+            Target::Process(process) => {
+                let key = apps::program_of(process).ok_or(CaptureError::ProcessNotFound(process))?.to_lowercase();
+                (Kind::App { process, key }, stereo)
+            }
         };
         let channel_mask = speakers(&node);
         let format = Format {
@@ -134,6 +152,7 @@ impl Opened {
                 Kind::Output(_) => "a chosen output device",
                 Kind::Input(_) => "an input device",
                 Kind::OwnDevice => "BlueCaster's own output device",
+                Kind::App { .. } => "an app",
             },
             format.sample_rate,
             format.channels,
@@ -249,11 +268,16 @@ impl Opened {
         // Two listeners: the packets come on another thread than the states,
         // and a listener's callbacks share their data
         let (data_link, data_shared) = (link.clone(), shared.clone());
-        let channels = usize::from(self.format.channels);
+        let is_app = matches!(self.kind, Kind::App { .. });
+        let channels = self.stream_mask().count_ones() as usize;
         let mut samples: Vec<f32> = Vec::with_capacity(MAX_PACKET_FRAMES * channels);
         let data_listener = stream
             .add_local_listener::<()>()
-            .process(move |stream, ()| while deliver(stream, channels, &mut samples, &data_link, &data_shared) {})
+            .process(
+                move |stream, ()| {
+                    while deliver(stream, channels, is_app, &mut samples, &data_link, &data_shared) {}
+                },
+            )
             .register()
             .map_err(|e| error("the stream", &e))?;
         // Why the stream failed before it was ready
@@ -261,10 +285,14 @@ impl Opened {
         let (state_link, state_failure, state_ready) = (link.clone(), failure.clone(), ready.clone());
         let format = self.format;
         let is_ready = Cell::new(false);
+        // The stream's node, once PipeWire has it
+        let node: Rc<Cell<Option<u32>>> = Rc::default();
+        let state_node = node.clone();
         let state_listener = stream
             .add_local_listener::<()>()
-            .state_changed(move |_, (), _, state| match state {
+            .state_changed(move |stream, (), _, state| match state {
                 StreamState::Paused | StreamState::Streaming => {
+                    state_node.set(Some(stream.node_id()));
                     if !is_ready.replace(true) {
                         let _ = state_ready.try_send(Ok(()));
                         tracing::info!(
@@ -291,11 +319,19 @@ impl Opened {
         let format = self.format_param()?;
         let param = Pod::from_bytes(&format).ok_or_else(|| self.unsupported())?;
         let mut flags = StreamFlags::MAP_BUFFERS | StreamFlags::RT_PROCESS;
-        if self.kind != Kind::OwnDevice {
+        if self.kind != Kind::OwnDevice && !is_app {
             flags |= StreamFlags::AUTOCONNECT;
         }
         stream.connect(Direction::Input, None, flags, &mut [param]).map_err(|e| error("the stream", &e))?;
 
+        let app = match &self.kind {
+            Kind::App { process, key } => {
+                let links = Links::new(&core, key.clone()).map_err(|e| error("the app's streams", &e))?;
+                Some((*process, RefCell::new(links)))
+            }
+            _ => None,
+        };
+        let ticks = Cell::new(0u32);
         let (tick_link, tick_shared, weak_loop) = (link.clone(), shared.clone(), main_loop.downgrade());
         let timer = main_loop.loop_().add_timer(move |_| {
             if tick_shared.stop.load(Ordering::Acquire) || tick_link.end.get().is_some() {
@@ -305,6 +341,16 @@ impl Opened {
                 return;
             }
             tick_link.fill(quiet_after);
+            let Some((process, links)) = &app else { return };
+            let tick = ticks.replace(ticks.get().wrapping_add(1));
+            if tick.is_multiple_of(LINK_TICKS)
+                && let Some(own) = node.get()
+            {
+                links.borrow_mut().update(own);
+            }
+            if tick.is_multiple_of(EXIT_TICKS) && apps::process_exited(*process) {
+                tick_link.end(EndReason::ProcessExited);
+            }
         });
         timer
             .update_timer(Some(WAKE), Some(WAKE))
@@ -319,6 +365,7 @@ impl Opened {
         // The disconnect waits for the real-time thread to let go of the
         // stream; only then may the listeners go. It must not count as the
         // stream's end when the capture was stopped.
+        drop(timer);
         drop(state_listener);
         let _ = stream.disconnect();
         drop(data_listener);
@@ -349,7 +396,7 @@ impl Opened {
         // Neither a device nor a volume remembered from another time
         p.insert("state.restore-target", "false");
         p.insert("state.restore-props", "false");
-        if !matches!(self.kind, Kind::Input(_)) {
+        if !matches!(self.kind, Kind::Input(_) | Kind::App { .. }) {
             p.insert("stream.capture.sink", "true");
         }
         if let Kind::Output(name) | Kind::Input(name) = &self.kind {
@@ -361,16 +408,21 @@ impl Opened {
         p
     }
 
+    /// The speakers of PipeWire's stream. An app's surround is mixed down
+    /// here: the format is told before the app plays.
+    fn stream_mask(&self) -> u32 {
+        if matches!(self.kind, Kind::App { .. }) { links::MASK } else { self.channel_mask }
+    }
+
     /// The one format the stream offers, as PipeWire reads it
     fn format_param(&self) -> Result<Vec<u8>, CaptureError> {
         let mut info = AudioInfoRaw::new();
         info.set_format(AudioFormat::F32LE);
         info.set_rate(self.format.sample_rate);
-        info.set_channels(u32::from(self.format.channels));
+        let mask = self.stream_mask();
+        info.set_channels(mask.count_ones());
         let mut position = info.position();
-        for (slot, (_, channel)) in
-            position.iter_mut().zip(SPEAKERS.iter().filter(|(bit, _)| self.channel_mask & bit != 0))
-        {
+        for (slot, (_, channel)) in position.iter_mut().zip(SPEAKERS.iter().filter(|(bit, _)| mask & bit != 0)) {
             *slot = *channel;
         }
         info.set_position(position);
@@ -451,8 +503,9 @@ impl Link {
     }
 }
 
-/// Hands the stream's next buffer on; false if there is none
-fn deliver(stream: &Stream, channels: usize, samples: &mut Vec<f32>, link: &Link, shared: &Shared) -> bool {
+/// Hands the stream's next buffer on; false if there is none. `app`: mixed
+/// down to stereo.
+fn deliver(stream: &Stream, channels: usize, app: bool, samples: &mut Vec<f32>, link: &Link, shared: &Shared) -> bool {
     let Some(mut buffer) = stream.dequeue_buffer() else { return false };
     let at = stream.time().map_or(Duration::ZERO, |t| {
         let rate = t.rate();
@@ -465,6 +518,9 @@ fn deliver(stream: &Stream, channels: usize, samples: &mut Vec<f32>, link: &Link
     let whole = bytes.len() - bytes.len() % (channels * size_of::<f32>());
     samples.clear();
     samples.extend(bytes[..whole].as_chunks::<4>().0.iter().map(|&b| f32::from_le_bytes(b)));
+    if app {
+        links::downmix(samples);
+    }
     link.packet(samples, at, shared);
     true
 }
@@ -512,6 +568,8 @@ mod tests {
         assert_eq!(get(Kind::Output("x".into()), "target.object").as_deref(), Some("x"));
         assert_eq!(get(Kind::Input("x".into()), "stream.capture.sink"), None);
         assert_eq!(get(Kind::OwnDevice, "media.class").as_deref(), Some("Audio/Sink"));
+        let app = Kind::App { process: 1, key: "x".into() };
+        assert_eq!((get(app.clone(), "target.object"), get(app, "stream.capture.sink")), (None, None));
         assert_eq!(get(Kind::OwnDevice, "node.latency").as_deref(), Some("512/48000"));
     }
 

@@ -15,8 +15,7 @@ ends with commands:
 - The **stand-in for Windows** replaces Windows' Bluetooth stack. It finds the
   device, pairs with it and uses it through BlueCaster.
 
-`bluecaster-emu-peer` plays both ends. It is written in Rust and needs no
-Python. The virtual adapters come from
+`bluecaster-emu-peer` plays both ends. The virtual adapters come from
 [`bluecaster-emu`](virtual-controller-dev.md).
 
 Both ends log every message with a timestamp. BlueCaster's broker shares the
@@ -98,6 +97,15 @@ controller only to the stand-in and never attaches it to Windows.
 (see [the sharing note](shared-radio-dev.md#linux)). With a
 real adapter, still only Windows' driver can use the virtual controller.
 
+To test voice links, add `--sco-buffers 60 8` to each adapter of `bluecaster-emu` and
+choose one of these connections:
+
+- **As on Windows:** set `"shared_radio_voice": true` in `settings.json`. Voice then
+  goes through the isochronous interface of the virtual USB controller.
+- **As on Linux:** start BlueCaster with `--shared-radio-emu packets:9002` and the
+  stand-in with `--transport packets:127.0.0.1:9002`. The two then exchange whole
+  Bluetooth packets, as with `/dev/vhci`.
+
 ### The broker's log
 
 The `broker` command shows what the broker did with each packet:
@@ -147,6 +155,11 @@ status codes and lengths, but never addresses, keys or packet contents.
 - An inquiry finds the PC while the stand-in is discoverable, under BlueCaster's
   name and with the services of both. The device can then send a file to the
   stand-in.
+- Voice links work in both directions, over `packets:` or, with `shared_radio_voice` on, over USB/IP. The stand-in
+  can open a voice link to a hands-free headset, and a phone can open one to the stand-in.
+  No sound is lost in either direction, even while BlueCaster streams to another headset.
+- BlueCaster and the stand-in cannot use voice at the same time. The broker refuses
+  whichever asks second. The first voice link and BlueCaster's stream continue.
 
 The basic path through the broker therefore works. If a device fails
 on a real PC, first check what the emulation leaves out: Windows' own Bluetooth
@@ -154,7 +167,8 @@ driver, usbip-win2, the adapter's firmware and radio timing.
 
 ### What does not work, and why
 
-**Voice.** The broker carries no voice links (SCO).
+**Voice on a real PC.** Voice links with a real adapter are off by default and have only
+been tested in the emulator (see [Voice links](shared-radio-dev.md#voice-links)).
 
 Windows sees LE devices that aren't on BlueCaster's list only when **Let Windows see all
 nearby peripherals** is on (`shared_radio_all` in the settings).
@@ -171,13 +185,18 @@ Completed Packets (0x0C35), which the Bluetooth specification leaves unanswered.
 - The list of supported commands no longer includes 0x0420, 0x2014, 0x201D,
   0x201E, 0x201F, 0x2033 and 0x2034. They used to be listed, but were never
   answered.
+- An error for a command about a link or a device also names the connection handle or
+  address. Windows discards a shorter answer and logs BTHUSB event 5.
 
-We don't know whether Windows sends any unsupported commands.
+On the one PC tested so far (#983), Windows sent only one unsupported command: Write
+Automatic Flush Timeout (0x0C28), for a classic link. The virtual controller now supports
+it.
 
 ## Testing BlueCaster's own keyboard and mouse support
 
-In this setup, BlueCaster acts as the PC that uses the keyboard. This works on
-Windows only, because BlueCaster has no keyboard support on other systems yet.
+In this setup, BlueCaster acts as the PC that uses the keyboard. The test also works
+on Linux and macOS, because BlueCaster only decodes and counts the input here. Using
+a real keyboard or mouse still requires Windows.
 
 Start the virtual adapters and the device as in steps 1 and 2 above. The device
 prints `READY` and waits. Run a scenario in another terminal. The scenario waits
@@ -207,7 +226,8 @@ turned on in the settings.
 
 | Option | Meaning |
 | --- | --- |
-| `--transport SPEC` | `tcp:HOST:PORT` for an adapter of `bluecaster-emu`, or `usbip:HOST:PORT` for the stand-in for Windows |
+| `--transport SPEC` | `tcp:HOST:PORT` for an adapter of `bluecaster-emu`, `usbip:HOST:PORT` for the stand-in for Windows, `packets:HOST:PORT` for a stand-in without USB, as on Linux, or `usb:ADAPTER` for a [real adapter](#using-a-real-adapter-or-a-second-pc) |
+| `--firmware-dir DIR` | Folder with the [firmware](#adapter-firmware) for a real adapter (default: BlueCaster's own firmware folder) |
 | `--pc` | Bluetooth address of the PC under test. Commands without an `address` use it. |
 | `--name`, `--le-name` | The names other devices see, over classic Bluetooth and over LE |
 | `--pairing` | `just-works` (default), `keyboard`, or `passkey` for a keyboard on which you type a number |
@@ -219,7 +239,7 @@ turned on in the settings.
 | `--capture FILE` | Records the peer's Bluetooth traffic |
 | `--broker-trace FILE` | The file BlueCaster writes with `--shared-radio-trace`, for the `broker` command |
 
-The peer gets its Bluetooth address from the virtual adapter.
+The peer gets its Bluetooth address from the adapter.
 
 ## Commands
 
@@ -239,7 +259,7 @@ send `drop` while the peer is typing a long text.
 | Command | Arguments | What it does |
 | --- | --- | --- |
 | `start_role` | `role`, `le_address` | Starts a role: `hid` (classic keyboard and mouse), `hogp` (LE keyboard and
-mouse) or `gamepad` (classic). The LE address is `public`, `static` or `private` (changes each time). |
+mouse), `gamepad` (classic) or `le-gamepad`. The LE address is `public`, `static` or `private` (changes each time). |
 | `stop_role` | `role` | Stops that role |
 | `crowd` | `devices`, `seconds` | Advertises `devices` LE devices in turn, as fast as possible. The event `crowd_done` marks the end. |
 | `connect` | `address`, `encrypt`, `connect_timeout` | Connects the classic device to a PC. An LE keyboard waits for the PC instead. The peer encrypts the link first if possible. With `encrypt` set to `true`, the
@@ -271,7 +291,12 @@ command fails if the link is not encrypted. |
 | `pair`, `encrypt` | `address` | Pairs with an LE device, or encrypts the link with the keys of an earlier pairing |
 | `open_hid` | `address` | Reads the description of an LE keyboard or mouse and turns on its reports |
 | `set_lights` | `address`, `lights` | Sets the keyboard lights, for example `["caps_lock"]` |
+| `voice_take` | `on`, `tone` | Accepts voice links from other devices and sends them a tone |
+| `voice_open` | `address`, `tone`, `connect_timeout` | Opens a voice link and sends a tone. Connects to the device and pairs first if needed. |
+| `voice_listen` | `tone`, `seconds` | Listens to the voice link and reports whether the tone arrives (`tone_ok`). Also returns the number of packets received, damaged and sent. |
+| `voice_close` | | Ends the voice link. The classic link stays connected. |
 | `broker` | `since`, `source`, `opcode`, `limit`, `count_only` | Shows the broker's log |
+| `broker_wait` | `to`, `event`, `opcode`, `status`, `count`, `seconds` | Waits until the broker has sent `count` matching packets, counted from the start of the log |
 | `hci` | `hex`, `answer_timeout` | Sends a raw command to the virtual controller |
 | `help` | | Lists every command with its arguments |
 | `quit` | | Shuts down the peer |
@@ -287,6 +312,8 @@ Notes on the arguments:
   `ctrl+shift+a`, or a usage number such as `0x04`.
 - The peer types like a US keyboard. If Windows uses another layout, some
   characters come out differently.
+- `tone` is a frequency in Hz, a multiple of 50 from 100 to 3950. The default is 1000.
+  Voice links use CVSD. The peer sends no Hands-Free commands.
 - Every input command returns the exact reports sent, so a test can compare
   them with what BlueCaster passed on.
 - The other file options are `max_packet`, `encrypt`, `channel` and
@@ -304,6 +331,8 @@ Notes on the arguments:
 | `file_received` | A file arrived completely |
 | `file_refused`, `file_aborted`, `obex_error` | A file did not arrive, with the reason |
 | `file_sent`, `file_not_sent` | A `push` ended |
+| `voice_asked` | Another device requested a voice link. `taken` shows whether the peer accepted the link. |
+| `voice_up`, `voice_down`, `voice_failed` | A voice link started, ended or could not be opened |
 
 {: .note }
 When the peer opens the connection, BlueCaster reads the peer's description
@@ -369,11 +398,14 @@ classic Bluetooth.
 
 ## Using a real adapter or a second PC
 
-`bluecaster-emu-peer` cannot open a real adapter yet. For now, use the Python peer. To add USB or serial support, implement the traits
-`Source` and `Sink` in `tools/bluecaster-emu-host/src/transport.rs`.
+With `--transport usb:0`, the peer uses the first Bluetooth adapter on USB. The
+second adapter is `usb:1`. You can also give the adapter's USB ID, for example
+`usb:0a12:0001`. Many adapters need firmware, which the peer
+[loads itself](#adapter-firmware).
 
 {: .warning }
-These steps are untested.
+These steps are untested. The USB transport and the firmware download have only
+been tested with an emulated USB adapter on Linux.
 
 1. On the second PC, install the WinUSB driver for a spare Bluetooth adapter.
    Windows can no longer use that adapter afterwards.
@@ -386,8 +418,11 @@ These steps are untested.
 3. Start the peer on the second PC, using that PC's IP address:
 
    ```
-   tools/emu/.venv/Scripts/python.exe tools/emu/debug_peer.py --transport usb:0 --listen 192.168.1.20 --keys peer-keys.json
+   bluecaster-emu-peer --transport usb:0 --listen 192.168.1.20 --keys peer-keys.json
    ```
+
+   If the adapter needs firmware, copy the files to the second PC first and add
+   `--firmware-dir`.
 
 4. Allow the control port through the second PC's firewall.
 5. Send commands from the PC you are testing:
@@ -406,18 +441,84 @@ really types and clicks on the PC you are testing.
 The token stops other people on the network from sending commands. The
 connection is not encrypted, so use the peer only on a network you trust.
 
-## The Python peer
+### Adapter firmware
 
-`bluecaster-emu-peer` replaces `tools/emu/debug_peer.py`. The Python peer remains for comparison and for real adapters. It takes the same commands and
-runs the same scenarios, except `gamepad.json`. Set up the Python environment once with `python tools/emu/setup_env.py`. Then
-run the tests with the Python peer:
+Many adapters lose their firmware when they lose power. The peer uses the same
+firmware loaders as BlueCaster and loads the firmware before it starts. If the
+firmware is already running, the peer skips this step.
+
+The peer never downloads files from the internet. It looks for them in this order:
+
+1. The folder in `--firmware-dir`, or its subfolder for the chip's maker. Without
+   the option, the peer uses BlueCaster's firmware folder:
+   `%APPDATA%\BlueCaster\firmware` on Windows, `~/.config/bluecaster/firmware` on
+   Linux.
+2. On Windows, the chip maker's Bluetooth driver, if it is installed.
+3. On Linux, `/lib/firmware`, including compressed files (`.zst`, `.xz`).
+
+If BlueCaster runs as a service, its firmware folder is
+`%ProgramData%\BlueCaster\firmware`. In that case, specify the folder with
+`--firmware-dir`.
+
+| Chip | Firmware files | Subfolder |
+| --- | --- | --- |
+| Realtek, such as RTL8761B | `rtl8761bu_fw.bin` and `rtl8761bu_config.bin`. Other chips use different file names. | `rtl_bt` |
+| Realtek RTL8852BD, and on Windows also RTL8922A and RTL8852BT | The files from Realtek's Windows driver, such as `rtl8922a_mp_chip_new.dat` | `realtek` |
+| Intel | `ibt-*.sfi` and `ibt-*.ddc` | `intel` |
+| MediaTek MT79xx | `BT_RAM_CODE_*.bin` | `mediatek` |
+| Qualcomm QCA61x4, QCA9377, WCN6855, WCN785x | `rampatch_usb_*.bin` and `nvm_usb_*.bin` | `qca` |
+| Qualcomm Atheros AR30xx | `AthrBT_0x*.dfu` and `ramps_0x*.dfu` | `qca` |
+| Broadcom | The `.hex` file from Broadcom's Windows driver. If the file is missing, the adapter runs unpatched. The peer does not read `.hcd` files. | `brcm` |
+
+[Adding Chip Support](chip-support.md) lists the supported chips.
+
+These adapters do not get firmware from the peer:
+
+- CSR, Barrot and Actions chips and the RTL8761C do not need any.
+- The RTL8922D, the RTL8822E and older MediaTek chips have no loader in BlueCaster.
+  The peer shows a warning and tries to start anyway.
+- On Marvell chips, the Wi-Fi driver loads the firmware.
+
+If a required file is missing, the peer stops and names the file:
 
 ```
-target/debug/bluecaster-emu-test "peer/*" --python-peer --bluecaster target/debug/bluecaster-core.exe
+usb:0: Realtek firmware: rtl8761bu_fw.bin is missing. Put rtl8761bu_fw.bin from linux-firmware (rtl_bt/) in the firmware folder (--firmware-dir)
 ```
 
-`python tools/emu/run_test.py --peer` runs the same cases, except
-`peer-gamepad`, without the Rust programs.
+Some adapters disconnect from USB when their firmware starts. The peer waits up to
+15 seconds and reopens the adapter on the same USB port. On Windows, this
+requires WinUSB for the reconnected adapter too, even if its USB ID has changed.
+
+### Checking an adapter
+
+Use a spare USB adapter, with BlueCaster closed or using a different adapter.
+
+1. Unplug the adapter and plug it back in, so that it starts without firmware.
+2. Start the peer with an empty folder:
+
+   ```
+   bluecaster-emu-peer --transport usb:0 --firmware-dir empty
+   ```
+
+   The peer should name the missing file. If the firmware loads instead, the
+   file came from an installed driver or from `/lib/firmware`.
+3. Put the file in a folder and start the peer with that folder. The output should
+   end like this:
+
+   ```
+   adapter: Realtek firmware: rtl8761bu_fw.bin loaded
+   READY usb:0 control=127.0.0.1:9021 address=...
+   ```
+
+4. Send `quit` and start the peer again. The output should now say `already running`.
+5. Pair the peer with another device and [send some input or a file](#commands).
+   This shows that the firmware works.
+6. If a step fails, unplug the adapter before you try again. Note the adapter's USB
+   ID and every line that starts with `adapter:`.
+
+On Linux, the kernel driver usually loads the firmware first, so the peer
+reports `already running`. To test the download, unload the `btusb` module before
+you plug in the adapter.
 
 ## Tests
 
@@ -431,14 +532,18 @@ The suite `peer` has these cases:
 
 | Case | What it checks | Needs |
 | --- | --- | --- |
-| `peer-unit` | The Python peer's own tests. For the Rust peer, use `cargo test`. | `--python-peer` |
 | `peer-push` | Files between two peers arrive unchanged | |
-| `peer-gamepad` | Every report of the gamepad arrives unchanged | the Rust peer |
-| `peer-typing`, `peer-typing-le` | BlueCaster passes on exactly the input the peer sent | a debug build |
+| `peer-gamepad` | Every report of the gamepad arrives unchanged | |
+| `peer-gamepad-usb`, `peer-gamepad-usb-le` | BlueCaster passes on the gamepad's input reports, and sends feature and output reports back to the gamepad. A recorder takes the place of Windows. | a debug build |
+| `peer-typing`, `peer-typing-le` | BlueCaster passes on exactly the input the peer sent | Windows, a debug build |
 | `peer-lights` | The keyboard lights arrive (test values from `--hid-leds`) | BlueCaster |
 | `share-typing` | A keyboard and mouse reach the stand-in for Windows, report by report | a debug build |
 | `share-reconnect` | A device is switched off and reconnects | a debug build |
 | `share-private` | A device that changes its address pairs, and reconnects by its identity | a debug build |
+| `share-attached-again` | The stand-in disconnects from the virtual controller, and a new stand-in attaches the controller while BlueCaster streams to a headset. The paired device reconnects. | a debug build |
+| `share-windows-reset` | The stand-in resets its controller while a device is connected, then reconnects to the device immediately | a debug build |
+| `share-reset-repeated` | `share-typing` with an adapter that does not answer the first HCI Reset | a debug build |
+| `share-command-unanswered` | `share-reconnect` with an adapter that leaves one of the broker's own commands unanswered | a debug build |
 | `share-audio` | `share-typing` while BlueCaster streams to a headset | a debug build |
 | `share-classic-keyboard` | The stand-in finds, pairs and uses a classic keyboard and mouse, report by report | a debug build |
 | `share-classic-push` | Files from the stand-in arrive unchanged, in reasonable time and within Windows' share of the buffers | a debug build |
@@ -450,6 +555,11 @@ The suite `peer` has these cases:
 | `share-unlisted` | The stand-in neither finds nor connects to an LE device that is not on the list | a debug build |
 | `share-discover` | With all peripherals visible, the stand-in finds, pairs and uses an unlisted LE device | a debug build |
 | `share-discover-audio` | `share-discover` after 200 LE devices advertise at once, while BlueCaster streams to a headset | a debug build |
+| `share-voice` | The stand-in opens voice links to a hands-free headset, and a tone arrives in each direction | a debug build |
+| `share-voice-incoming` | An unknown phone connects and opens voice links to the stand-in. Either side can end them. | a debug build |
+| `share-voice-audio` | Voice links in both directions while BlueCaster streams to a headset | a debug build |
+| `share-voice-conflict` | BlueCaster's own headset microphone and the stand-in's voice links take turns. Whichever starts second is refused, and the stream continues. | a debug build |
+| `share-voice-usb`, `share-voice-usb-incoming`, `share-voice-usb-audio`, `share-voice-usb-conflict` | The same four over the virtual USB controller, as on Windows | a debug build |
 | `share-gaps` | Commands that the virtual controller does not support get an answer | a debug build |
 | `peer-dry-run` | With `--hci-tcp`, the settings cannot send input to Windows | BlueCaster |
 
@@ -461,8 +571,9 @@ together with `--hci-tcp`.
 
 - Windows' own Bluetooth driver and usbip-win2. The stand-in sends its own
   sequence of commands, not the one Windows sends.
+- Voice links with a real adapter, with Windows, or with a codec other than CVSD
 - Several shared devices at once, and switching between them
-- A real adapter, a second PC and commands over the network
+- A real adapter, including its firmware download, a second PC and commands over the network
 - A classic and an LE role at the same time
-- The gamepad with BlueCaster or Windows
+- The gamepad with Windows
 - File transfer with a phone or with Windows

@@ -19,8 +19,8 @@ use std::sync::Arc;
 pub use le_audio::db_hash::AttUuid;
 use le_audio::db_hash::{HashAttr, database_hash, hash_input};
 use le_audio::defs::{
-    UUID_CHR_APPEARANCE, UUID_CHR_DATABASE_HASH, UUID_CHR_DEVICE_NAME, UUID_CHR_SERVICE_CHANGED, UUID_SERVICE_GAP,
-    UUID_SERVICE_GATT,
+    UUID_CHR_APPEARANCE, UUID_CHR_DATABASE_HASH, UUID_CHR_DEVICE_NAME, UUID_CHR_SERVER_SUPPORTED_FEATURES,
+    UUID_CHR_SERVICE_CHANGED, UUID_SERVICE_GAP, UUID_SERVICE_GATT,
 };
 
 /// Properties of [`Builder::add_characteristic`]
@@ -39,6 +39,9 @@ pub const CCC_NOTIFY: u16 = 1;
 pub const CCC_INDICATE: u16 = 2;
 
 pub const ATT_DEFAULT_MTU: u16 = 23;
+
+/// GAP Appearance: Generic Computer
+pub const APPEARANCE_COMPUTER: u16 = 0x0080;
 
 /// ATT error codes
 pub mod error {
@@ -90,7 +93,7 @@ pub struct AttWrite<'a> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Kind {
     Fixed(Vec<u8>),
-    /// A characteristic's value; of no module: Service Changed
+    /// A characteristic's value; of no module: Service Changed, Appearance
     Value {
         owner: Option<usize>,
     },
@@ -214,6 +217,8 @@ pub struct GattServer {
     indicating: HashMap<u16, u32>,
     started: bool,
     service_changed: u16,
+    appearance: u16,
+    appearance_value: u16,
 }
 
 impl GattServer {
@@ -254,13 +259,18 @@ impl GattServer {
         self.add_service(AttUuid::Uuid16(UUID_SERVICE_GAP), true);
         let name = fixed(device_name.as_bytes());
         self.add_char(AttUuid::Uuid16(UUID_CHR_DEVICE_NAME), ATT_PROPERTY_READ, 0, 0, name);
-        // Generic Computer
-        self.add_char(AttUuid::Uuid16(UUID_CHR_APPEARANCE), ATT_PROPERTY_READ, 0, 0, fixed(&[0x80, 0]));
+        self.set_appearance(APPEARANCE_COMPUTER);
+        let owned = Kind::Value { owner: None };
+        self.appearance = self.add_char(AttUuid::Uuid16(UUID_CHR_APPEARANCE), ATT_PROPERTY_READ, 0, 0, owned);
         self.add_service(AttUuid::Uuid16(UUID_SERVICE_GATT), true);
         let of_ours = Kind::Value { owner: None };
         self.service_changed =
             self.add_char(AttUuid::Uuid16(UUID_CHR_SERVICE_CHANGED), ATT_PROPERTY_INDICATE, 0, 0, of_ours);
         self.add_char(AttUuid::Uuid16(UUID_CHR_DATABASE_HASH), ATT_PROPERTY_READ, 0, 0, fixed(&[0; 16]));
+        // No feature (no EATT). Phones read it while they check what they
+        // know of this server; without it, the service discovery of some
+        // never goes on.
+        self.add_char(AttUuid::Uuid16(UUID_CHR_SERVER_SUPPORTED_FEATURES), ATT_PROPERTY_READ, 0, 0, fixed(&[0]));
     }
 
     pub fn builder(&mut self, owner: usize) -> Builder<'_> {
@@ -308,6 +318,11 @@ impl GattServer {
 
     pub fn database(&self) -> Arc<Database> {
         self.db.clone()
+    }
+
+    /// GAP's Appearance: what kind of device this side is
+    pub fn set_appearance(&mut self, value: u16) {
+        self.appearance_value = value;
     }
 
     // ---- links ----
@@ -387,12 +402,13 @@ impl GattServer {
 
     // ---- for an [`Access`] ----
 
-    /// The value of a CCC, or of Service Changed (nothing). None: a
-    /// module's.
+    /// The value of a CCC, of the Appearance, or of Service Changed
+    /// (nothing). None: a module's.
     pub fn read_own(&self, con: u16, handle: u16) -> Option<Vec<u8>> {
         match self.db.at(handle)?.kind {
             Kind::Ccc(value) => Some(self.client_config(con, value).to_le_bytes().to_vec()),
             Kind::Value { owner: Some(_) } => None,
+            _ if handle == self.appearance => Some(self.appearance_value.to_le_bytes().to_vec()),
             _ => Some(Vec::new()),
         }
     }
@@ -706,19 +722,19 @@ mod tests {
         }
     }
 
-    /// GAP, GATT and a service with a value at 14, one that notifies at 16
+    /// GAP, GATT and a service with a value at 16, one that notifies at 18
     fn server() -> Values {
         let mut s = GattServer::default();
         s.build_base("BlueCaster");
         assert_eq!(s.service_changed, 8);
         let mut b = s.builder(3);
-        assert_eq!(b.begin_service(AttUuid::Uuid16(0x1849), true), 12);
+        assert_eq!(b.begin_service(AttUuid::Uuid16(0x1849), true), 14);
         let rw = ATT_PROPERTY_READ | ATT_PROPERTY_WRITE;
-        assert_eq!(b.add_characteristic(AttUuid::Uuid16(0x2B93), rw, 1, 1), 14);
-        assert_eq!(b.add_characteristic(AttUuid::Uuid128([7; 16]), rw | ATT_PROPERTY_NOTIFY, 1, 1), 16);
-        assert_eq!(b.end_service(), 17);
+        assert_eq!(b.add_characteristic(AttUuid::Uuid16(0x2B93), rw, 1, 1), 16);
+        assert_eq!(b.add_characteristic(AttUuid::Uuid128([7; 16]), rw | ATT_PROPERTY_NOTIFY, 1, 1), 18);
+        assert_eq!(b.end_service(), 19);
         s.start();
-        Values(s, vec![(14, (0..40).collect()), (16, vec![9])])
+        Values(s, vec![(16, (0..40).collect()), (18, vec![9])])
     }
 
     fn ask(v: &mut Values, pdu: &[u8]) -> Option<Vec<u8>> {
@@ -729,80 +745,84 @@ mod tests {
     #[test]
     fn a_client_finds_the_services_and_characteristics() {
         let v = &mut server();
-        assert_eq!(v.0.database().owner(16), Some(3));
+        assert_eq!(v.0.database().owner(18), Some(3));
         assert_eq!(v.0.database().owner(8), None);
         let all = [0x10, 1, 0, 0xFF, 0xFF, 0x00, 0x28];
-        let services = vec![0x11, 6, 1, 0, 5, 0, 0x00, 0x18, 6, 0, 11, 0, 0x01, 0x18, 12, 0, 17, 0, 0x49, 0x18];
+        let services = vec![0x11, 6, 1, 0, 5, 0, 0x00, 0x18, 6, 0, 13, 0, 0x01, 0x18, 14, 0, 19, 0, 0x49, 0x18];
         assert_eq!(ask(v, &all), Some(services));
-        assert_eq!(ask(v, &[0x10, 13, 0, 0xFF, 0xFF, 0x00, 0x28]), Some(vec![1, 0x10, 13, 0, 0x0A]));
-        assert_eq!(ask(v, &[0x06, 1, 0, 0xFF, 0xFF, 0, 0x28, 0x49, 0x18]), Some(vec![7, 12, 0, 17, 0]));
+        assert_eq!(ask(v, &[0x10, 15, 0, 0xFF, 0xFF, 0x00, 0x28]), Some(vec![1, 0x10, 15, 0, 0x0A]));
+        assert_eq!(ask(v, &[0x06, 1, 0, 0xFF, 0xFF, 0, 0x28, 0x49, 0x18]), Some(vec![7, 14, 0, 19, 0]));
         // Characteristics; the one with a long UUID does not fit beside
-        assert_eq!(ask(v, &[0x08, 12, 0, 17, 0, 0x03, 0x28]), Some(vec![9, 7, 13, 0, 0x0A, 14, 0, 0x93, 0x2B]));
-        assert_eq!(ask(v, &[0x08, 14, 0, 17, 0, 0x03, 0x28]).map(|a| (a[1], a.len())), Some((21, 23)));
-        assert_eq!(ask(v, &[0x04, 17, 0, 17, 0]), Some(vec![5, 1, 17, 0, 0x02, 0x29]));
-        assert_eq!(ask(v, &[0x04, 16, 0, 17, 0]).map(|a| a[1]), Some(2));
+        assert_eq!(ask(v, &[0x08, 14, 0, 19, 0, 0x03, 0x28]), Some(vec![9, 7, 15, 0, 0x0A, 16, 0, 0x93, 0x2B]));
+        assert_eq!(ask(v, &[0x08, 16, 0, 19, 0, 0x03, 0x28]).map(|a| (a[1], a.len())), Some((21, 23)));
+        assert_eq!(ask(v, &[0x04, 19, 0, 19, 0]), Some(vec![5, 1, 19, 0, 0x02, 0x29]));
+        assert_eq!(ask(v, &[0x04, 18, 0, 19, 0]).map(|a| a[1]), Some(2));
     }
 
     #[test]
     fn values_are_read_and_written() {
         let v = &mut server();
         assert_eq!(ask(v, &[0x0A, 3, 0]), Some(b"\x0BBlueCaster".to_vec()));
-        let first = ask(v, &[0x0A, 14, 0]).unwrap();
+        let first = ask(v, &[0x0A, 16, 0]).unwrap();
         assert_eq!((first.len(), first[1], first[22]), (23, 0, 21));
-        assert_eq!(ask(v, &[0x0C, 14, 0, 22, 0]).unwrap()[1..], (22..40).collect::<Vec<u8>>());
-        assert_eq!(ask(v, &[0x0C, 14, 0, 41, 0]), Some(vec![1, 0x0C, 14, 0, 7]));
-        assert_eq!(ask(v, &[0x0E, 16, 0, 5, 0]), Some(vec![0x0F, 9, 0x80, 0]));
-        assert_eq!(ask(v, &[0x20, 16, 0, 5, 0]), Some(vec![0x21, 1, 0, 9, 2, 0, 0x80, 0]));
-        assert_eq!(ask(v, &[0x12, 16, 0, 1, 2]), Some(vec![0x13]));
-        assert_eq!(ask(v, &[0x0A, 16, 0]), Some(vec![0x0B, 1, 2]));
+        assert_eq!(ask(v, &[0x0C, 16, 0, 22, 0]).unwrap()[1..], (22..40).collect::<Vec<u8>>());
+        assert_eq!(ask(v, &[0x0C, 16, 0, 41, 0]), Some(vec![1, 0x0C, 16, 0, 7]));
+        assert_eq!(ask(v, &[0x0E, 18, 0, 5, 0]), Some(vec![0x0F, 9, 0x80, 0]));
+        assert_eq!(ask(v, &[0x20, 18, 0, 5, 0]), Some(vec![0x21, 1, 0, 9, 2, 0, 0x80, 0]));
+        assert_eq!(ask(v, &[0x12, 18, 0, 1, 2]), Some(vec![0x13]));
+        assert_eq!(ask(v, &[0x0A, 18, 0]), Some(vec![0x0B, 1, 2]));
+        // No optional feature of the server
+        assert_eq!(ask(v, &[0x08, 1, 0, 0xFF, 0xFF, 0x3A, 0x2B]), Some(vec![9, 3, 13, 0, 0]));
+        v.0.set_appearance(0x0940);
+        assert_eq!(ask(v, &[0x0A, 5, 0]), Some(vec![0x0B, 0x40, 0x09]));
         // Read only, not there, no property for a command
         assert_eq!(ask(v, &[0x12, 3, 0, 1]), Some(vec![1, 0x12, 3, 0, 3]));
         assert_eq!(ask(v, &[0x12, 99, 0, 1]), Some(vec![1, 0x12, 99, 0, 1]));
-        assert_eq!(ask(v, &[0x52, 16, 0, 5]), None);
-        assert_eq!(ask(v, &[0x0A, 16, 0]), Some(vec![0x0B, 1, 2]));
+        assert_eq!(ask(v, &[0x52, 18, 0, 5]), None);
+        assert_eq!(ask(v, &[0x0A, 18, 0]), Some(vec![0x0B, 1, 2]));
         // Not over a link in the clear
         let db = v.0.database();
-        assert_eq!(answer(&db, &[0x0A, 16, 0], 23, false, v), Some(vec![1, 0x0A, 16, 0, 5]));
+        assert_eq!(answer(&db, &[0x0A, 18, 0], 23, false, v), Some(vec![1, 0x0A, 18, 0, 5]));
         assert_eq!(answer(&db, &[0x0A, 3, 0], 23, false, v).unwrap()[0], 0x0B);
     }
 
     #[test]
     fn a_long_write_comes_in_parts() {
         let v = &mut server();
-        assert_eq!(ask(v, &[0x16, 16, 0, 0, 0, 1, 2]), Some(vec![0x17, 16, 0, 0, 0, 1, 2]));
-        assert_eq!(ask(v, &[0x16, 16, 0, 2, 0, 3]), Some(vec![0x17, 16, 0, 2, 0, 3]));
+        assert_eq!(ask(v, &[0x16, 18, 0, 0, 0, 1, 2]), Some(vec![0x17, 18, 0, 0, 0, 1, 2]));
+        assert_eq!(ask(v, &[0x16, 18, 0, 2, 0, 3]), Some(vec![0x17, 18, 0, 2, 0, 3]));
         assert_eq!(ask(v, &[0x18, 1]), Some(vec![0x19]));
-        assert_eq!(ask(v, &[0x0A, 16, 0]), Some(vec![0x0B, 1, 2, 3]));
+        assert_eq!(ask(v, &[0x0A, 18, 0]), Some(vec![0x0B, 1, 2, 3]));
         // Cancelled, with a gap, too many
-        ask(v, &[0x16, 16, 0, 0, 0, 7]);
+        ask(v, &[0x16, 18, 0, 0, 0, 7]);
         assert_eq!(ask(v, &[0x18, 0]), Some(vec![0x19]));
-        ask(v, &[0x16, 16, 0, 5, 0, 7]);
-        assert_eq!(ask(v, &[0x18, 1]), Some(vec![1, 0x18, 16, 0, 7]));
-        assert_eq!(ask(v, &[0x0A, 16, 0]), Some(vec![0x0B, 1, 2, 3]));
+        ask(v, &[0x16, 18, 0, 5, 0, 7]);
+        assert_eq!(ask(v, &[0x18, 1]), Some(vec![1, 0x18, 18, 0, 7]));
+        assert_eq!(ask(v, &[0x0A, 18, 0]), Some(vec![0x0B, 1, 2, 3]));
         for _ in 0..MAX_PREPARED {
-            assert_eq!(ask(v, &[0x16, 16, 0, 0, 0, 7]).unwrap()[0], 0x17);
+            assert_eq!(ask(v, &[0x16, 18, 0, 0, 0, 7]).unwrap()[0], 0x17);
         }
-        assert_eq!(ask(v, &[0x16, 16, 0, 0, 0, 7]), Some(vec![1, 0x16, 16, 0, 9]));
+        assert_eq!(ask(v, &[0x16, 18, 0, 0, 0, 7]), Some(vec![1, 0x16, 18, 0, 9]));
     }
 
     #[test]
     fn devices_are_told_what_they_asked_for() {
         let v = &mut server();
-        assert!(!v.0.notify(0x40, 16, &[1]));
-        assert_eq!(ask(v, &[0x12, 17, 0, 1]), Some(vec![1, 0x12, 17, 0, 0x0D]));
-        assert_eq!(ask(v, &[0x12, 17, 0, 1, 0]), Some(vec![0x13]));
-        assert_eq!(ask(v, &[0x0A, 17, 0]), Some(vec![0x0B, 1, 0]));
-        assert!(v.0.notify(0x40, 16, &[5; 30]));
+        assert!(!v.0.notify(0x40, 18, &[1]));
+        assert_eq!(ask(v, &[0x12, 19, 0, 1]), Some(vec![1, 0x12, 19, 0, 0x0D]));
+        assert_eq!(ask(v, &[0x12, 19, 0, 1, 0]), Some(vec![0x13]));
+        assert_eq!(ask(v, &[0x0A, 19, 0]), Some(vec![0x0B, 1, 0]));
+        assert!(v.0.notify(0x40, 18, &[5; 30]));
         let sent = v.0.take_outbox(0);
-        assert_eq!((sent[0].0, &sent[0].1[..4], sent[0].1.len()), (0x40, &[0x1B, 16, 0, 5][..], 23));
-        assert_eq!((v.0.clients(), v.0.take_changed(), v.0.configs(0x40)), (vec![0x40], vec![0x40], vec![(16, 1)]));
+        assert_eq!((sent[0].0, &sent[0].1[..4], sent[0].1.len()), (0x40, &[0x1B, 18, 0, 5][..], 23));
+        assert_eq!((v.0.clients(), v.0.take_changed(), v.0.configs(0x40)), (vec![0x40], vec![0x40], vec![(18, 1)]));
         assert!(v.0.take_changed().is_empty());
         // Another database: only who asked for Service Changed is told
-        assert_eq!(v.0.after_change(&[(16, 1)]), (vec![], false));
-        assert_eq!(v.0.after_change(&[(16, 1), (8, 2)]), (vec![(8, 2)], true));
-        v.0.restore(0x41, &[(16, 1)], true);
+        assert_eq!(v.0.after_change(&[(18, 1)]), (vec![], false));
+        assert_eq!(v.0.after_change(&[(18, 1), (8, 2)]), (vec![(8, 2)], true));
+        v.0.restore(0x41, &[(18, 1)], true);
         v.0.tell(0x41, 8, &[1, 0, 9, 0], true);
-        assert!(v.0.notify(0x41, 16, &[1]));
+        assert!(v.0.notify(0x41, 18, &[1]));
         let sent: Vec<u8> = v.0.take_outbox(0).iter().map(|s| s.1[0]).collect();
         assert_eq!(sent, [0x1D, 0x1B], "the second indication waits");
         assert!(v.0.take_outbox(10).is_empty());
@@ -813,7 +833,7 @@ mod tests {
         assert!(v.0.take_outbox(20).is_empty());
         assert_eq!(v.0.take_outbox(10 + CONFIRM_MS).len(), 1);
         v.0.on_disconnected(0x41);
-        assert_eq!((v.0.clients(), v.0.client_config(0x41, 16)), (vec![0x40], 0));
+        assert_eq!((v.0.clients(), v.0.client_config(0x41, 18)), (vec![0x40], 0));
     }
 
     #[test]
@@ -832,5 +852,53 @@ mod tests {
         assert_eq!(ask(v, &[]), None);
         assert_eq!(ask(v, &[0x7F]), None);
         assert_eq!(ask(v, &[0x3F]), Some(vec![1, 0x3F, 0, 0, 6]));
+    }
+
+    mod fuzz {
+        use proptest::collection::vec;
+        use proptest::prelude::*;
+        use proptest::sample::select;
+
+        use super::*;
+
+        /// A request, its handles mostly ones there are
+        fn pdu() -> impl Strategy<Value = Vec<u8>> {
+            let codes = [0x04u8, 0x06, 0x08, 0x0A, 0x0C, 0x0E, 0x10, 0x12, 0x16, 0x18, 0x20, 0x52];
+            let uuid = select(vec![vec![0x00, 0x28], vec![0x03, 0x28], vec![0x93, 0x2B], vec![7; 16]]);
+            let handle = || prop_oneof![5 => 0u16..20, 1 => any::<u16>()];
+            let ranged = (select(codes.to_vec()), handle(), handle(), uuid)
+                .prop_map(|(code, a, b, rest)| [&[code][..], &a.to_le_bytes(), &b.to_le_bytes(), &rest].concat());
+            let on_one = (select(codes.to_vec()), select(vec![14u16, 16, 17]), 0u16..45, vec(any::<u8>(), 0..30))
+                .prop_map(|(code, h, offset, v)| [&[code][..], &h.to_le_bytes(), &offset.to_le_bytes(), &v].concat());
+            prop_oneof![3 => ranged, 3 => on_one, 1 => Just(vec![0x18, 1]), 1 => vec(any::<u8>(), 0..30)]
+        }
+
+        proptest! {
+            #![proptest_config(ProptestConfig { failure_persistence: None, ..ProptestConfig::default() })]
+
+            /// An answer fits, answers this request, and a command has none
+            #[test]
+            fn any_requests(pdus in vec((pdu(), any::<bool>()), 0..30), mtu in prop_oneof![0u16..100, any::<u16>()]) {
+                let v = &mut server();
+                let db = v.0.database();
+                for (pdu, encrypted) in &pdus {
+                    let answered = answer(&db, pdu, mtu, *encrypted, v);
+                    let Some(&code) = pdu.first() else {
+                        prop_assert_eq!(answered, None);
+                        continue;
+                    };
+                    prop_assert_eq!(answered.is_none(), code & 0x40 != 0);
+                    if let Some(a) = answered {
+                        prop_assert!(a[0] == code.wrapping_add(1) || a[..2] == [1, code], "{:02X?} {:02X?}", pdu, a);
+                        // An answer to a prepared write repeats it
+                        let fits = a.len() <= usize::from(mtu.max(ATT_DEFAULT_MTU)) || a.len() == pdu.len();
+                        prop_assert!(fits, "{:02X?} {}", pdu, a.len());
+                    }
+                }
+                v.0.take_outbox(0);
+                v.0.on_disconnected(0x40);
+                prop_assert!(v.0.clients().is_empty());
+            }
+        }
     }
 }

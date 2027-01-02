@@ -1,6 +1,6 @@
 //! buds.rs' tests: multipoint and the equalizer's row and dialog
 
-use ipc::{BudsStatus, EqBand, EqStatus, StreamState, StreamStatus};
+use ipc::{BudsStatus, EqBand, EqStatus, LeQuality, LeQualityStatus, StreamState, StreamStatus};
 
 use super::*;
 
@@ -14,6 +14,20 @@ fn streaming(buds: BudsStatus) -> StreamStatus {
 
 fn presets() -> Vec<String> {
     ["Standard", "Bass boost", "Vocal"].iter().map(|s| s.to_string()).collect()
+}
+
+#[test]
+fn the_le_audio_quality_shows_while_streaming_and_offered() {
+    let quality = LeQualityStatus {
+        mode: LeQuality::HighReliability,
+        modes: vec![LeQuality::HighReliability, LeQuality::LowLatencyLimitedEq],
+    };
+    let mut s = streaming(BudsStatus { le_quality: Some(quality.clone()), ..BudsStatus::default() });
+    assert_eq!(le_quality(&s), Some(&quality));
+    s.state = StreamState::Reconnecting;
+    assert_eq!(le_quality(&s), None);
+    let s = streaming(BudsStatus::default());
+    assert_eq!(le_quality(&s), None);
 }
 
 #[test]

@@ -3,9 +3,12 @@
 //! PDUs le_audio_bap.cpp builds inline).
 
 use crate::defs::{
-    ASE_OP_CONFIG_CODEC, ASE_OP_CONFIG_QOS, ASE_OP_RECEIVER_START_READY, ASE_OP_RECEIVER_STOP_READY, AseState,
-    CAP_CHANNEL_COUNTS, CAP_FRAME_DURATIONS, CAP_MAX_FRAMES_PER_SDU, CAP_OCTETS_PER_FRAME, CAP_SAMPLING_FREQUENCIES,
-    CODING_FORMAT_LC3, META_CCID_LIST, META_PREFERRED_CONTEXTS, META_STREAMING_CONTEXTS,
+    ASE_OP_CONFIG_CODEC, ASE_OP_CONFIG_QOS, ASE_OP_DISABLE, ASE_OP_ENABLE, ASE_OP_RECEIVER_START_READY,
+    ASE_OP_RECEIVER_STOP_READY, ASE_OP_RELEASE, ASE_OP_UPDATE_METADATA, ASE_RESP_INVALID_LENGTH,
+    ASE_RESP_UNSUPPORTED_OPCODE, AseState, CAP_CHANNEL_COUNTS, CAP_FRAME_DURATIONS, CAP_MAX_FRAMES_PER_SDU,
+    CAP_OCTETS_PER_FRAME, CAP_SAMPLING_FREQUENCIES, CODING_FORMAT_LC3, CONTEXT_MEDIA, FD_BIT_7500US, FD_BIT_10000US,
+    META_CCID_LIST, META_PREFERRED_CONTEXTS, META_STREAMING_CONTEXTS, SF_BIT_16000, SF_BIT_24000, SF_BIT_32000,
+    SF_BIT_48000,
 };
 use crate::ltv;
 
@@ -149,6 +152,36 @@ pub fn describe_pac_records(records: &[PacRecord]) -> String {
         })
         .collect();
     if parts.is_empty() { "none".into() } else { parts.join("; ") }
+}
+
+/// The Sink PAC record of BlueCaster as an LE Audio sink: LC3 at 16 / 24 /
+/// 32 / 48 kHz, 7.5 and 10 ms frames, 1 or 2 channels, 26 to 155 octets per
+/// frame, one frame per SDU, Media preferred
+pub fn sink_pac_record() -> Vec<u8> {
+    let mut caps = Vec::new();
+    let rates = SF_BIT_16000 | SF_BIT_24000 | SF_BIT_32000 | SF_BIT_48000;
+    ltv::put(&mut caps, CAP_SAMPLING_FREQUENCIES, &rates.to_le_bytes());
+    ltv::put(&mut caps, CAP_FRAME_DURATIONS, &[FD_BIT_7500US | FD_BIT_10000US]);
+    ltv::put(&mut caps, CAP_CHANNEL_COUNTS, &[0x03]);
+    let octets = [26u16.to_le_bytes(), 155u16.to_le_bytes()].concat();
+    ltv::put(&mut caps, CAP_OCTETS_PER_FRAME, &octets);
+    ltv::put(&mut caps, CAP_MAX_FRAMES_PER_SDU, &[1]);
+    let mut meta = Vec::new();
+    ltv::put(&mut meta, META_PREFERRED_CONTEXTS, &CONTEXT_MEDIA.to_le_bytes());
+    let mut rec = vec![CODING_FORMAT_LC3, 0, 0, 0, 0];
+    rec.push(caps.len() as u8);
+    rec.extend_from_slice(&caps);
+    rec.push(meta.len() as u8);
+    rec.extend_from_slice(&meta);
+    rec
+}
+
+/// The Sink PACs characteristic value: one record
+pub fn sink_pac_value() -> Vec<u8> {
+    let rec = sink_pac_record();
+    let mut v = vec![1u8];
+    v.extend_from_slice(&rec);
+    v
 }
 
 // ---- ASCS ----
@@ -400,6 +433,142 @@ pub fn parse_cp_response(data: &[u8]) -> Option<CpResponse> {
     Some(CpResponse { opcode, entries })
 }
 
+/// One ASE Control Point write as a server receives it
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CpOperation {
+    ConfigCodec(Vec<ConfigCodec>),
+    ConfigQos(Vec<ConfigQos>),
+    Enable(Vec<(u8, Vec<u8>)>),
+    UpdateMetadata(Vec<(u8, Vec<u8>)>),
+    Disable(Vec<u8>),
+    Release(Vec<u8>),
+    ReceiverStartReady(Vec<u8>),
+    ReceiverStopReady(Vec<u8>),
+}
+
+impl CpOperation {
+    /// The opcode that goes into the notification
+    pub fn opcode(&self) -> u8 {
+        match self {
+            CpOperation::ConfigCodec(_) => ASE_OP_CONFIG_CODEC,
+            CpOperation::ConfigQos(_) => ASE_OP_CONFIG_QOS,
+            CpOperation::Enable(_) => ASE_OP_ENABLE,
+            CpOperation::UpdateMetadata(_) => ASE_OP_UPDATE_METADATA,
+            CpOperation::Disable(_) => ASE_OP_DISABLE,
+            CpOperation::Release(_) => ASE_OP_RELEASE,
+            CpOperation::ReceiverStartReady(_) => ASE_OP_RECEIVER_START_READY,
+            CpOperation::ReceiverStopReady(_) => ASE_OP_RECEIVER_STOP_READY,
+        }
+    }
+
+    /// The ASE ids the operation names, in order
+    pub fn ase_ids(&self) -> Vec<u8> {
+        match self {
+            CpOperation::ConfigCodec(v) => v.iter().map(|a| a.ase_id).collect(),
+            CpOperation::ConfigQos(v) => v.iter().map(|a| a.ase_id).collect(),
+            CpOperation::Enable(v) | CpOperation::UpdateMetadata(v) => v.iter().map(|a| a.0).collect(),
+            CpOperation::Disable(v)
+            | CpOperation::Release(v)
+            | CpOperation::ReceiverStartReady(v)
+            | CpOperation::ReceiverStopReady(v) => v.clone(),
+        }
+    }
+}
+
+/// Parses a write to the ASE Control Point. Err is the response code of a
+/// whole-PDU refusal: Unsupported Opcode or Invalid Length
+pub fn parse_cp_operation(data: &[u8]) -> Result<CpOperation, u8> {
+    let (&op, rest) = data.split_first().ok_or(ASE_RESP_INVALID_LENGTH)?;
+    let (&count, mut p) = rest.split_first().ok_or(ASE_RESP_INVALID_LENGTH)?;
+    if count == 0 {
+        return Err(ASE_RESP_INVALID_LENGTH);
+    }
+    let count = usize::from(count);
+    let rd16 = |b: &[u8]| u16::from_le_bytes([b[0], b[1]]);
+    let rd24 = |b: &[u8]| u32::from_le_bytes([b[0], b[1], b[2], 0]);
+    let op = match op {
+        ASE_OP_CONFIG_CODEC => {
+            let mut v = Vec::with_capacity(count);
+            for _ in 0..count {
+                let h = take_bytes(&mut p, 3).ok_or(ASE_RESP_INVALID_LENGTH)?;
+                let cid: [u8; 5] =
+                    take_bytes(&mut p, 5).ok_or(ASE_RESP_INVALID_LENGTH)?.try_into().expect("five bytes");
+                let len = usize::from(take_bytes(&mut p, 1).ok_or(ASE_RESP_INVALID_LENGTH)?[0]);
+                let config = take_bytes(&mut p, len).ok_or(ASE_RESP_INVALID_LENGTH)?.to_vec();
+                v.push(ConfigCodec { ase_id: h[0], target_latency: h[1], target_phy: h[2], codec_id: cid, config });
+            }
+            CpOperation::ConfigCodec(v)
+        }
+        ASE_OP_CONFIG_QOS => {
+            let mut v = Vec::with_capacity(count);
+            for _ in 0..count {
+                let b = take_bytes(&mut p, 16).ok_or(ASE_RESP_INVALID_LENGTH)?;
+                v.push(ConfigQos {
+                    ase_id: b[0],
+                    cig_id: b[1],
+                    cis_id: b[2],
+                    sdu_interval_us: rd24(&b[3..]),
+                    framing: b[6],
+                    phy: b[7],
+                    max_sdu: rd16(&b[8..]),
+                    rtn: b[10],
+                    max_transport_latency_ms: rd16(&b[11..]),
+                    presentation_delay_us: rd24(&b[13..]),
+                });
+            }
+            CpOperation::ConfigQos(v)
+        }
+        ASE_OP_ENABLE | ASE_OP_UPDATE_METADATA => {
+            let mut v = Vec::with_capacity(count);
+            for _ in 0..count {
+                let id = take_bytes(&mut p, 1).ok_or(ASE_RESP_INVALID_LENGTH)?[0];
+                let len = usize::from(take_bytes(&mut p, 1).ok_or(ASE_RESP_INVALID_LENGTH)?[0]);
+                let meta = take_bytes(&mut p, len).ok_or(ASE_RESP_INVALID_LENGTH)?.to_vec();
+                v.push((id, meta));
+            }
+            if op == ASE_OP_ENABLE { CpOperation::Enable(v) } else { CpOperation::UpdateMetadata(v) }
+        }
+        ASE_OP_DISABLE | ASE_OP_RELEASE | ASE_OP_RECEIVER_START_READY | ASE_OP_RECEIVER_STOP_READY => {
+            let ids = take_bytes(&mut p, count).ok_or(ASE_RESP_INVALID_LENGTH)?.to_vec();
+            match op {
+                ASE_OP_DISABLE => CpOperation::Disable(ids),
+                ASE_OP_RELEASE => CpOperation::Release(ids),
+                ASE_OP_RECEIVER_START_READY => CpOperation::ReceiverStartReady(ids),
+                _ => CpOperation::ReceiverStopReady(ids),
+            }
+        }
+        _ => return Err(ASE_RESP_UNSUPPORTED_OPCODE),
+    };
+    if !p.is_empty() {
+        return Err(ASE_RESP_INVALID_LENGTH);
+    }
+    Ok(op)
+}
+
+fn take_bytes<'a>(p: &mut &'a [u8], n: usize) -> Option<&'a [u8]> {
+    if p.len() < n {
+        return None;
+    }
+    let (a, b) = p.split_at(n);
+    *p = b;
+    Some(a)
+}
+
+/// The notification for an ASE Control Point write: one entry per ASE
+pub fn cp_response_bytes(opcode: u8, entries: &[CpResponseEntry]) -> Vec<u8> {
+    let mut v = vec![opcode, entries.len() as u8];
+    for e in entries {
+        v.extend_from_slice(&[e.ase_id, e.code, e.reason]);
+    }
+    v
+}
+
+/// The notification for a write refused as a whole (Number_of_ASEs 0xFF):
+/// invalid length or unsupported opcode
+pub fn cp_refusal(opcode: u8, code: u8, reason: u8) -> Vec<u8> {
+    vec![opcode, 0xFF, 0x00, code, reason]
+}
+
 fn rd16(p: &[u8]) -> u16 {
     u16::from_le_bytes([p[0], p[1]])
 }
@@ -417,7 +586,7 @@ mod tests {
     use super::*;
     use crate::defs::*;
 
-    /// The PAC record of the emulator's sinks (tools/emu/le_audio/bap.py):
+    /// The PAC record of the emulator's sinks:
     /// LC3 16/24/32/48 kHz, 7.5 + 10 ms, `channels`, 26-155 octets, 1 frame
     pub(crate) fn emu_pac(channels: u8) -> Vec<u8> {
         let mut caps = Vec::new();
@@ -572,5 +741,70 @@ mod tests {
         assert_eq!(r.entries, [CpResponseEntry { ase_id: 0, code: 1, reason: 0 }]);
         assert_eq!(parse_cp_response(&[0x09, 0xFF]).unwrap().entries, []);
         assert_eq!(parse_cp_response(&[0x01]), None);
+    }
+
+    #[test]
+    fn the_sink_pac_lists_lc3_capabilities_and_parses_back() {
+        let v = sink_pac_value();
+        let recs = parse_pac_records(&v).unwrap();
+        assert_eq!(recs.len(), 1);
+        let c = &recs[0].caps;
+        assert!(recs[0].lc3);
+        assert_eq!(c.sampling_frequencies, 0x00B4);
+        assert_eq!(c.frame_durations, 0x03);
+        assert_eq!(c.channel_counts, 0x03);
+        assert_eq!((c.min_octets, c.max_octets), (26, 155));
+        assert_eq!(c.max_frames_per_sdu, 1);
+        assert_eq!(recs[0].preferred_contexts, CONTEXT_MEDIA);
+    }
+
+    #[test]
+    fn control_point_writes_are_parsed_for_the_server() {
+        let cc = ConfigCodec {
+            ase_id: 1,
+            target_latency: TARGET_LATENCY_HIGH_RELIABILITY,
+            target_phy: PHY_2M,
+            codec_id: [CODING_FORMAT_LC3, 0, 0, 0, 0],
+            config: vec![0x01, 0x08],
+        };
+        let pdu = cp_config_codec(std::slice::from_ref(&cc));
+        assert_eq!(parse_cp_operation(&pdu), Ok(CpOperation::ConfigCodec(vec![cc])));
+        let qos = ConfigQos {
+            ase_id: 2,
+            cig_id: 1,
+            cis_id: 2,
+            sdu_interval_us: 10000,
+            framing: 0,
+            phy: PHY_2M,
+            max_sdu: 100,
+            rtn: 2,
+            max_transport_latency_ms: 40,
+            presentation_delay_us: 40000,
+        };
+        assert_eq!(
+            parse_cp_operation(&cp_config_qos(std::slice::from_ref(&qos))),
+            Ok(CpOperation::ConfigQos(vec![qos]))
+        );
+        let meta = enable_metadata(CONTEXT_MEDIA, &[]);
+        let pdu = cp_with_metadata(ASE_OP_ENABLE, &[(1, meta.clone())]);
+        assert_eq!(parse_cp_operation(&pdu), Ok(CpOperation::Enable(vec![(1, meta)])));
+        assert_eq!(parse_cp_operation(&cp_ase_ids(ASE_OP_DISABLE, &[1, 2])), Ok(CpOperation::Disable(vec![1, 2])));
+        assert_eq!(parse_cp_operation(&cp_ase_ids(ASE_OP_RELEASE, &[2])), Ok(CpOperation::Release(vec![2])));
+        assert_eq!(parse_cp_operation(&[0x09, 1, 1]), Err(ASE_RESP_UNSUPPORTED_OPCODE));
+        assert_eq!(parse_cp_operation(&[0x01, 1, 1]), Err(ASE_RESP_INVALID_LENGTH));
+        assert_eq!(parse_cp_operation(&[0x08, 0]), Err(ASE_RESP_INVALID_LENGTH));
+    }
+
+    #[test]
+    fn control_point_responses_are_built_for_notifications() {
+        let entries = [
+            CpResponseEntry { ase_id: 1, code: ASE_RESP_SUCCESS, reason: ASE_REASON_NONE },
+            CpResponseEntry { ase_id: 2, code: ASE_RESP_INVALID_ASE_STATE, reason: ASE_REASON_NONE },
+        ];
+        let pdu = cp_response_bytes(ASE_OP_ENABLE, &entries);
+        assert_eq!(pdu, [0x03, 2, 1, 0, 0, 2, 0x04, 0]);
+        assert_eq!(cp_refusal(0x09, ASE_RESP_UNSUPPORTED_OPCODE, 0), [0x09, 0xFF, 0, 0x01, 0]);
+        let r = parse_cp_response(&pdu).unwrap();
+        assert_eq!(r.entries, entries);
     }
 }

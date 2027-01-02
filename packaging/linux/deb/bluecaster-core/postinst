@@ -1,0 +1,13 @@
+#!/bin/sh
+set -e
+
+if [ "$1" = configure ]; then
+    # The one privilege of the helper. Without it BlueCaster still works with
+    # the adapters it can open directly, so the installation goes on.
+    sh /usr/libexec/bluecaster/allow-helper.sh ||
+        echo "BlueCaster: adapters cannot be used through the system's driver." >&2
+    # The new udev rule, for adapters plugged in from now on
+    if [ -d /run/udev ] && command -v udevadm >/dev/null 2>&1; then
+        udevadm control --reload || true
+    fi
+fi

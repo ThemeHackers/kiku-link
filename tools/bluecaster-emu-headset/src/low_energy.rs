@@ -46,9 +46,6 @@ fn lc3() -> Vec<u8> {
 }
 
 pub fn services(kind: LowEnergy) -> Vec<Service> {
-    if kind == LowEnergy::Announced {
-        return Vec::new();
-    }
     let told = |uuid, value: Vec<u8>| Characteristic {
         uuid,
         properties: property::READ | property::NOTIFY,

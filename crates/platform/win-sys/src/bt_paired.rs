@@ -147,9 +147,7 @@ fn search(radio: HANDLE) -> windows::core::Result<Vec<PairedDevice>> {
     tracing::debug!("bt_paired: {} device(s)", devices.len());
     for d in &devices {
         tracing::debug!(
-            "bt_paired: {} \u{201C}{}\u{201D} CoD 0x{:06X} (A2DP sink {}), connected {}, remembered {}, authenticated {}",
-            d.address_string(),
-            d.name,
+            "bt_paired: a device, CoD 0x{:06X} (A2DP sink {}), connected {}, remembered {}, authenticated {}",
             d.class_of_device,
             d.is_a2dp_sink(),
             d.connected,
@@ -172,12 +170,9 @@ fn search(radio: HANDLE) -> windows::core::Result<Vec<PairedDevice>> {
 pub fn paired_through(instance_id: &str) -> Vec<PairedDevice> {
     let found: Vec<PairedDevice> = nodes_through("BTHENUM", instance_id).into_iter().map(|n| n.device).collect();
     tracing::debug!(
-        "bt_paired: paired through {instance_id}: {}",
-        found
-            .iter()
-            .map(|d| format!("{} \u{201C}{}\u{201D} CoD 0x{:06X}", d.address_string(), d.name, d.class_of_device))
-            .collect::<Vec<_>>()
-            .join(", ")
+        "bt_paired: {} device(s) paired through {}",
+        found.len(),
+        crate::usb_adapters::model_of(instance_id)
     );
     found
 }
@@ -198,12 +193,9 @@ pub fn le_of_classic_through(instance_id: &str) -> Vec<([u8; 6], [u8; 6])> {
     let classic = containers("BTHENUM");
     let pairs = pair_by_container(&le, &classic);
     tracing::debug!(
-        "bt_paired: LE of classic through {instance_id}: {}",
-        pairs
-            .iter()
-            .map(|(l, c)| format!("{} -> {}", format_address(l), format_address(c)))
-            .collect::<Vec<_>>()
-            .join(", ")
+        "bt_paired: {} LE device(s) of a classic one through {}",
+        pairs.len(),
+        crate::usb_adapters::model_of(instance_id)
     );
     pairs
 }

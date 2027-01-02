@@ -347,6 +347,21 @@ fn the_device_may_set_up_the_stream_during_our_discovery() {
 }
 
 #[test]
+fn the_endpoint_of_the_devices_own_stream_is_not_in_use_by_another() {
+    let mut s = session();
+    s.discover(T0, true);
+    out(&mut s);
+    command(&mut s, signal::SET_CONFIGURATION, &DEVICE_SET);
+    // 5 is the stream's, 6 plays for a phone
+    answer(&mut s, MessageKind::Accept, &[5 << 2 | 2, 8, 6 << 2 | 2, 8]);
+    let sbc = [1, 0, 7, 6, 0, 0, 0xFF, 0xFF, 2, 53];
+    answer(&mut s, MessageKind::Accept, &sbc);
+    let found = answer(&mut s, MessageKind::Accept, &sbc);
+    let [Event(SessionEvent::Discovered(found))] = &found[..] else { panic!("{found:?}") };
+    assert_eq!(found.iter().map(|e| (e.seid, e.in_use)).collect::<Vec<_>>(), [(5, false), (6, true)]);
+}
+
+#[test]
 fn rejects_name_what_is_wrong() {
     let mut s = session();
     let set = |change: &dyn Fn(&mut Vec<u8>)| {
@@ -386,6 +401,30 @@ fn rejects_name_what_is_wrong() {
     s.configure(T0, config());
     out(&mut s);
     assert_eq!(command(&mut s, signal::SET_CONFIGURATION, &DEVICE_SET), rejected(3, &[0, 0x13]));
+}
+
+#[test]
+fn a_refusal_is_told_with_its_signal_and_side() {
+    let mut s = session();
+    s.configure(T0, config());
+    out(&mut s);
+    assert_eq!(s.take_refusal(), None);
+    answer(&mut s, MessageKind::Reject, &[7, error::UNSUPPORTED_CONFIGURATION]);
+    let refusal = |signal, code, by_us| Some(Refusal { signal, code, by_us });
+    assert_eq!(s.take_refusal(), refusal(signal::SET_CONFIGURATION, 0x29, false));
+    assert_eq!(s.take_refusal(), None);
+    command(&mut s, signal::START, &[4]);
+    assert_eq!(s.take_refusal(), refusal(signal::START, error::BAD_STATE, true));
+    command(&mut s, 0x3E, &[]);
+    assert_eq!(s.take_refusal(), refusal(0x3E, error::NOT_SUPPORTED_COMMAND, true));
+    // A device that knows only GET_CAPABILITIES is asked with that
+    s.discover(T0, true);
+    out(&mut s);
+    answer(&mut s, MessageKind::Accept, &[1 << 2, 8]);
+    assert_eq!(s.pending.as_ref().map(|p| p.signal), Some(signal::GET_ALL_CAPABILITIES));
+    answer(&mut s, MessageKind::GeneralReject, &[]);
+    assert_eq!(s.pending.as_ref().map(|p| p.signal), Some(signal::GET_CAPABILITIES));
+    assert_eq!(s.take_refusal(), None);
 }
 
 #[test]

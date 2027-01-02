@@ -10,5 +10,9 @@ publish.workspace = true
 # binding.rs: the own driver's service, interface GUID and INF name
 driver-proto.workspace = true
 
+[dev-dependencies]
+# Any bytes: tests named fuzz
+proptest = "1"
+
 [lints]
 workspace = true

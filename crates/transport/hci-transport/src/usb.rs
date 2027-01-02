@@ -83,6 +83,10 @@
 //! (and reported sent, so BTstack's buffer is free again) and
 //! [`HciBackend::sco_ready`] is false, so bt-host gives the link up.
 //!
+//! The shared radio has two hosts behind one adapter, so a token that names no
+//! link is of no use to it. With [`UsbTransport::with_sco_counts`] the
+//! transport tells of each packet that is out instead ([`sco_packet_out`]).
+//!
 //! Full speed (the usual Bluetooth adapter) has one isochronous packet per
 //! 1 ms frame: a read is 3 packets, a write of one SCO packet is as many
 //! packets as its length takes at the pipe's packet size (3 for the
@@ -133,6 +137,8 @@ const CLOSE_RESET_WAIT: Duration = Duration::from_millis(1000);
 const EVENT_IN_MAX_ERRORS: u32 = 10;
 /// Consecutive failed ACL reads before ACL delivery is given up
 const ACL_IN_MAX_ERRORS: u32 = 10;
+/// Failed commands logged one by one while the adapter is open
+const LOGGED_WRITE_FAILURES: u32 = 10;
 /// How often the I/O threads look at the stop flag
 const POLL: Duration = Duration::from_millis(100);
 /// Transfers kept in flight per IN pipe
@@ -681,6 +687,8 @@ struct Sco<I: LinkInterface> {
     thread: Option<JoinHandle<()>>,
     /// Packets dropped because the pipes did not run (logged at stop)
     dropped: u64,
+    /// Each packet that is out is told, in place of the send token
+    counts: bool,
 }
 
 /// An isochronous endpoint of an alternate setting
@@ -696,7 +704,7 @@ struct IsoEndpoint {
 impl<I: LinkInterface> Sco<I> {
     /// Claims interface 1 if the adapter has isochronous endpoints there;
     /// None (logged) otherwise
-    fn claim<D: LinkDevice<Interface = I>>(device: &D) -> Option<Sco<I>> {
+    fn claim<D: LinkDevice<Interface = I>>(device: &D, counts: bool) -> Option<Sco<I>> {
         let has_iso = device.active_configuration().ok().is_some_and(|c| {
             c.interface_alt_settings().any(|a| {
                 a.interface_number() == SCO_INTERFACE
@@ -753,7 +761,7 @@ impl<I: LinkInterface> Sco<I> {
                 }
             },
         });
-        Some(Sco { interface, high_speed, shared, alt: None, thread: None, dropped: 0 })
+        Some(Sco { interface, high_speed, shared, alt: None, thread: None, dropped: 0, counts })
     }
 
     fn running(&self) -> bool {
@@ -855,12 +863,13 @@ impl<I: LinkInterface> Sco<I> {
         );
         let (shared, upstream) = (s.clone(), upstream.clone());
         let out_packet_len = ep_out.packet_len;
+        let counts = self.counts;
         let thread = std::thread::Builder::new()
             .name("usb-sco".into())
             .spawn(move || {
                 // Audio has a deadline, as the ACL writer's media data
                 let _priority = crate::thread_priority("USB voice thread");
-                sco_loop(input, output, out_packet_len, &shared, &upstream);
+                sco_loop(input, output, out_packet_len, counts, &shared, &upstream);
             })
             .map_err(|e| {
                 s.running.store(false, Ordering::Release);
@@ -916,7 +925,9 @@ impl<I: LinkInterface> Sco<I> {
         if !self.running() || packet.len() < 3 || packet.len() > SCO_OUT_SLOT_LEN {
             self.dropped += 1;
             tracing::trace!("USB: SCO packet of {} bytes dropped (pipes running {})", packet.len(), self.running());
-            upstream.packet_sent();
+            if !self.counts {
+                upstream.packet_sent();
+            }
             return;
         }
         let s = &self.shared;
@@ -927,6 +938,9 @@ impl<I: LinkInterface> Sco<I> {
         let room = s.credits.take();
         s.queue.lock().unwrap_or_else(|e| e.into_inner()).push_back(buf);
         s.wake.set();
+        if self.counts {
+            return;
+        }
         // Copied: BTstack may reuse its buffer
         upstream.packet_sent();
         if room {
@@ -938,6 +952,13 @@ impl<I: LinkInterface> Sco<I> {
 /// BTstack's SCO send token (USB SCO mode)
 fn sco_can_send_now(upstream: &Upstream) {
     upstream.deliver(HCI_EVENT_PACKET, &[HCI_EVENT_SCO_CAN_SEND_NOW, 0]);
+}
+
+/// A SCO packet for `handle` is out, or was lost on the way: the send token
+/// with its link ([`UsbTransport::with_sco_counts`]). Only from the SCO thread
+fn sco_packet_out(upstream: &Upstream, handle: u16) {
+    let [lo, hi] = handle.to_le_bytes();
+    upstream.deliver(HCI_EVENT_PACKET, &[HCI_EVENT_SCO_CAN_SEND_NOW, 2, lo, hi]);
 }
 
 /// The SCO IN stream: the reads in the order they were submitted (that is
@@ -1022,6 +1043,7 @@ fn sco_loop<SI: IsochInStream, SO: IsochOutStream>(
     input: SI,
     mut output: SO,
     out_packet_len: usize,
+    counts: bool,
     shared: &ScoShared,
     upstream: &Upstream,
 ) {
@@ -1029,6 +1051,8 @@ fn sco_loop<SI: IsochInStream, SO: IsochOutStream>(
     let mut reader = ScoReader::new(input);
     let n_out = output.slots();
     let (mut out_next, mut out_oldest, mut out_in_flight) = (0usize, 0usize, 0usize);
+    // The link of the packet in each write slot
+    let mut out_links = vec![0u16; n_out];
     // Reads that failed or lost every packet
     let mut in_lost_in_a_row = 0u32;
     let mut stats = ScoStats::default();
@@ -1068,9 +1092,11 @@ fn sco_loop<SI: IsochInStream, SO: IsochOutStream>(
                 );
             }
             let result = output.submit(out_next, &packet, out_in_flight > 0);
+            let link = le16(&packet) & 0x0FFF;
             shared.free.lock().unwrap_or_else(|e| e.into_inner()).push(packet);
             match result {
                 Ok(()) => {
+                    out_links[out_next] = link;
                     out_in_flight += 1;
                     out_next = (out_next + 1) % n_out;
                 }
@@ -1078,7 +1104,10 @@ fn sco_loop<SI: IsochInStream, SO: IsochOutStream>(
                     // The slot stays free for the next packet
                     stats.out_errors += 1;
                     tracing::debug!("USB: SCO write could not be submitted: error {e}, packet dropped");
-                    if shared.credits.give() {
+                    let room = shared.credits.give();
+                    if counts {
+                        sco_packet_out(upstream, link);
+                    } else if room {
                         sco_can_send_now(upstream);
                     }
                     if sco_device_gone(e) {
@@ -1167,6 +1196,7 @@ fn sco_loop<SI: IsochInStream, SO: IsochOutStream>(
         } else if Some(woken) == out_index {
             let Some(result) = output.complete(out_oldest) else { continue };
             out_in_flight -= 1;
+            let link = out_links[out_oldest];
             out_oldest = (out_oldest + 1) % n_out;
             match result {
                 Ok(_) => stats.out_packets += 1,
@@ -1187,7 +1217,10 @@ fn sco_loop<SI: IsochInStream, SO: IsochOutStream>(
                     }
                 }
             }
-            if shared.credits.give() && shared.running.load(Ordering::Acquire) {
+            let room = shared.credits.give();
+            if counts {
+                sco_packet_out(upstream, link);
+            } else if room && shared.running.load(Ordering::Acquire) {
                 sco_can_send_now(upstream);
             }
         }
@@ -1208,6 +1241,8 @@ pub struct UsbTransport<L: UsbLink = OsLink> {
     /// SCO over interface 1 wanted (the stack offers voice): an H2
     /// transport, interface 1 claimed at open
     sco: bool,
+    /// [`UsbTransport::with_sco_counts`]
+    sco_counts: bool,
 }
 
 impl UsbTransport<OsLink> {
@@ -1220,11 +1255,21 @@ impl UsbTransport<OsLink> {
 
 /// The transport for the selector's link method
 pub fn usb_backend(selector: UsbSelector, sco: bool) -> Box<dyn HciBackend> {
+    backend(selector, sco, false)
+}
+
+/// The same for the shared radio, which has the packets of voice links counted
+pub(crate) fn shared_usb_backend(selector: UsbSelector, sco: bool) -> Box<dyn HciBackend> {
+    backend(selector, sco, true)
+}
+
+fn backend(selector: UsbSelector, sco: bool, counts: bool) -> Box<dyn HciBackend> {
     match selector.link {
-        LinkMethod::WinUsb => Box::new(UsbTransport::with_link(OsLink, selector).with_sco(sco)),
+        LinkMethod::WinUsb => Box::new(UsbTransport::with_link(OsLink, selector).with_sco(sco).with_sco_counts(counts)),
         #[cfg(windows)]
         LinkMethod::Driver => {
-            Box::new(UsbTransport::with_link(DriverLink::<SystemPort>::default(), selector).with_sco(sco))
+            let link = DriverLink::<SystemPort>::default();
+            Box::new(UsbTransport::with_link(link, selector).with_sco(sco).with_sco_counts(counts))
         }
         // Its open fails with Unavailable::NotSupported
         #[cfg(not(windows))]
@@ -1243,13 +1288,22 @@ pub(crate) fn link_carries_sco(method: LinkMethod) -> bool {
 
 impl<L: UsbLink> UsbTransport<L> {
     pub fn with_link(link: L, selector: UsbSelector) -> UsbTransport<L> {
-        UsbTransport { link, selector, opened: None, sco: false }
+        UsbTransport { link, selector, opened: None, sco: false, sco_counts: false }
     }
 
     /// SCO audio over interface 1 (module docs, SCO); off by default. Set
     /// before the transport is installed: BTstack reads `is_h2` then.
     pub fn with_sco(mut self, sco: bool) -> UsbTransport<L> {
         self.sco = sco;
+        self
+    }
+
+    /// The transport tells of each SCO packet that is out, with its link, and
+    /// gives no other send token: the event `[0x6F, 2, handle]`, always from
+    /// the SCO thread. Packets that a stop or a restart of the pipes drops
+    /// are not told.
+    pub fn with_sco_counts(mut self, counts: bool) -> UsbTransport<L> {
+        self.sco_counts = counts;
         self
     }
 
@@ -1627,7 +1681,7 @@ impl<L: UsbLink> HciBackend for UsbTransport<L> {
             );
             None
         } else if self.sco {
-            Sco::claim(&device)
+            Sco::claim(&device, self.sco_counts)
         } else {
             None
         };
@@ -2070,6 +2124,7 @@ fn event_loop<P: LinkPipe>(ep: &mut P, stop: &AtomicBool, upstream: &Upstream) {
                 } else {
                     tracing::debug!("USB: event pipe 0x{addr:02x} cleared, reading again");
                 }
+                upstream.event_read_failed();
                 for _ in 0..IN_TRANSFERS {
                     submit_in(ep, EVENT_TRANSFER_SIZE);
                 }
@@ -2344,6 +2399,7 @@ fn writer_loop(
     upstream: &Upstream,
 ) {
     tracing::debug!("USB: command writer started");
+    let mut failures = 0u32;
     loop {
         let (packet_type, packet) = match rx.recv_timeout(POLL) {
             Ok(p) => p,
@@ -2377,6 +2433,17 @@ fn writer_loop(
                 }
                 match write_failure(packet_type, &e) {
                     WriteFailure::Fatal => {
+                        // The stack tells of the first failure only: a
+                        // command sent again to a chip that takes none
+                        // would look as if it had gone out (#1162)
+                        failures += 1;
+                        if failures <= LOGGED_WRITE_FAILURES {
+                            tracing::warn!(
+                                target: "hci",
+                                "USB: {what} 0x{head:04X} was not taken by the adapter after {} ms: {e}",
+                                started.elapsed().as_millis()
+                            );
+                        }
                         upstream.fail(&format!("{what}: {e}"));
                         if device_gone(&e) {
                             break;
@@ -2397,6 +2464,56 @@ fn writer_loop(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Counts the warnings logged while it is the thread's log
+    #[derive(Clone, Default)]
+    struct Warnings(Arc<Mutex<u32>>);
+
+    impl tracing::Subscriber for Warnings {
+        fn enabled(&self, m: &tracing::Metadata<'_>) -> bool {
+            *m.level() == tracing::Level::WARN
+        }
+        fn new_span(&self, _: &tracing::span::Attributes<'_>) -> tracing::span::Id {
+            tracing::span::Id::from_u64(1)
+        }
+        fn record(&self, _: &tracing::span::Id, _: &tracing::span::Record<'_>) {}
+        fn record_follows_from(&self, _: &tracing::span::Id, _: &tracing::span::Id) {}
+        fn event(&self, _: &tracing::Event<'_>) {
+            *self.0.lock().unwrap() += 1;
+        }
+        fn enter(&self, _: &tracing::span::Id) {}
+        fn exit(&self, _: &tracing::span::Id) {}
+    }
+
+    /// Each command a chip does not take is logged, up to a limit (#1162:
+    /// only the first was, and the ones sent again seemed to have gone out)
+    #[test]
+    fn every_command_not_taken_is_logged() {
+        struct Nowhere;
+        impl bt_hci::UpstreamTap for Nowhere {
+            fn deliver(&self, _: u8, _: &[u8]) {}
+        }
+        for (sent, logged) in [(1, 1), (3, 3), (LOGGED_WRITE_FAILURES + 5, LOGGED_WRITE_FAILURES)] {
+            let (tx, rx) = mpsc::channel();
+            for _ in 0..sent {
+                tx.send((HCI_COMMAND_DATA_PACKET, vec![0x03, 0x0C, 0x00])).unwrap();
+            }
+            drop(tx);
+            let (recycle, _packets) = mpsc::channel();
+            let warnings = Warnings::default();
+            tracing::subscriber::with_default(warnings.clone(), || {
+                writer_loop(
+                    |_, _| Err(TransferError::Stall),
+                    rx,
+                    recycle,
+                    &AtomicBool::new(true),
+                    &AtomicBool::new(false),
+                    &Upstream::for_test(Arc::new(Nowhere)),
+                )
+            });
+            assert_eq!(*warnings.0.lock().unwrap(), logged, "{sent} commands not taken");
+        }
+    }
 
     /// An IN pipe whose reads bring `answers`, the oldest first; then it
     /// sets `stop`. Notes the address and requested length of each buffer.
@@ -2476,6 +2593,42 @@ mod tests {
             assert!(ep.seen.iter().all(|b| first.contains(b)), "a new buffer after the first {IN_TRANSFERS}");
             assert_eq!(first[0].1, if events { 1000 } else { 5000 });
         }
+    }
+
+    /// What a failed read may have lost is the stack's to find out
+    #[test]
+    fn a_failed_event_read_is_reported_and_reading_goes_on() {
+        #[derive(Default)]
+        struct Host {
+            events: Mutex<Vec<Vec<u8>>>,
+            failed: std::sync::atomic::AtomicU32,
+        }
+        impl bt_hci::HostSink for Host {
+            fn current(&self) -> bool {
+                true
+            }
+            fn deliver(&self, _: u8, packet: &[u8]) {
+                self.events.lock().unwrap().push(packet.to_vec());
+            }
+            fn packet_sent(&self) {}
+            fn fail(&self, why: &str) {
+                panic!("{why}");
+            }
+            fn event_read_failed(&self) {
+                self.failed.fetch_add(1, Ordering::Relaxed);
+            }
+        }
+        let completed = |n: u8| vec![0x13, 5, 1, 0x0B, 0, n, 0];
+        let mut answers = VecDeque::from([Ok(completed(1)), Err(TransferError::Stall)]);
+        // The reads behind it come back cancelled
+        answers.extend((1..IN_TRANSFERS).map(|_| Err(TransferError::Cancelled)));
+        answers.push_back(Ok(completed(2)));
+        let stop = Arc::new(AtomicBool::new(false));
+        let mut ep = ScriptedIn { answers, submitted: VecDeque::new(), seen: Vec::new(), stop: stop.clone() };
+        let host = Arc::new(Host::default());
+        event_loop(&mut ep, &stop, &Upstream::new(host.clone()));
+        assert_eq!(*host.events.lock().unwrap(), [completed(1), completed(2)]);
+        assert_eq!(host.failed.load(Ordering::Relaxed), 1);
     }
 
     #[test]

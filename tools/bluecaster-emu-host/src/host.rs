@@ -3,16 +3,18 @@
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
+use crate::broadcast::{Broadcasts, GroupInfo};
 use crate::classic::Classic;
 use crate::classic_smp::Deriving;
 use crate::gatt_server::Database;
 use crate::hci::{COMMAND_BITS, command as cmd, event as ev, h4};
-use crate::iso::Iso;
+use crate::iso::{Iso, Sdu};
 use crate::keys::{KeyStore, PeerKeys};
-use crate::l2cap::{Channel, ChannelId};
+use crate::l2cap::{Channel, ChannelId, ChannelRequest, CloseRequest};
 use crate::le::{Le, LeParameters};
 use crate::le_channels::LeChannel;
 use crate::rfcomm::Multiplexer;
+use crate::sco::Sco;
 use crate::sdp::{Records, Search};
 use crate::smp::{Pairing, PairingRules};
 use crate::ticket::Tickets;
@@ -98,6 +100,12 @@ pub enum Event {
         link: Link,
         number: u32,
     },
+    /// Only after [`Host::ask_about_channels`]
+    ChannelRequested(ChannelRequest),
+    /// Only after [`Host::hold_next_close`]
+    CloseHeld(CloseRequest),
+    /// The other side asked for services of this host, and has the answer
+    Searched(Link),
     /// The other side opened a channel to a PSM of [`Host::listen`]
     ChannelOpened {
         link: Link,
@@ -116,6 +124,14 @@ pub enum Event {
         link: Link,
         stream: StreamId,
         channel: u8,
+    },
+    /// The data of [`Host::send_early`] is on its way
+    EarlySent {
+        stream: StreamId,
+        /// Those given to the other side in the same frame
+        credits: u8,
+        /// Those the other side had given until then
+        had: u32,
     },
     StreamData {
         stream: StreamId,
@@ -136,6 +152,43 @@ pub enum Event {
         connectable: bool,
         rssi: i8,
         data: Vec<u8>,
+        /// None: with the packets of Bluetooth 4
+        extended: Option<Extended>,
+    },
+    /// What [`Host::find_train`] looked for: periodic advertising, under the
+    /// number `train`
+    TrainFound {
+        train: u16,
+        advertiser: Address,
+        sid: u8,
+    },
+    /// The host gave up, or the controller did
+    TrainNotFound {
+        reason: u8,
+    },
+    /// Whole, once in each interval
+    TrainData {
+        train: u16,
+        data: Vec<u8>,
+    },
+    /// The train tells of a broadcast isochronous group, once in each interval
+    GroupTold {
+        train: u16,
+        info: GroupInfo,
+    },
+    TrainLost {
+        train: u16,
+    },
+    /// The host hears the streams it asked for in [`Host::join_group`], in
+    /// that order; their data is [`Event::IsoData`]
+    GroupUp {
+        group: u8,
+        streams: Vec<u16>,
+    },
+    /// It ended, or could not be heard
+    GroupDown {
+        group: u8,
+        reason: u8,
     },
     /// A GATT client of this host's server wrote a value
     Written {
@@ -143,7 +196,20 @@ pub enum Event {
         handle: u16,
         value: Vec<u8>,
     },
-    /// A GATT client turned the notifications of a value on or off
+    /// It wants to write one of [`Host::ask_before_writing`]:
+    /// [`Host::answer_write`]
+    WriteAsked {
+        link: Link,
+        handle: u16,
+        value: Vec<u8>,
+    },
+    /// A GATT client got a value, or its first part
+    Read {
+        link: Link,
+        handle: u16,
+    },
+    /// A GATT client turned the notifications or indications of a value on or
+    /// off
     Subscribed {
         link: Link,
         handle: u16,
@@ -178,8 +244,52 @@ pub enum Event {
         sequence: u16,
         data: Vec<u8>,
     },
+    /// In place of that after [`Host::tell_all_of_sdus`]
+    SduReceived(Sdu),
+    /// The other side wants to open a voice connection:
+    /// [`Host::accept_voice`] or [`Host::reject_voice`]. Only after
+    /// [`Host::take_voice`]
+    VoiceAsked {
+        link: Link,
+        /// eSCO, not SCO
+        extended: bool,
+    },
+    VoiceUp {
+        link: Link,
+        voice: u16,
+        /// Of HCI: 2 is CVSD, 3 is transparent
+        air_mode: u8,
+    },
+    VoiceFailed {
+        link: Link,
+        reason: u8,
+    },
+    VoiceDown {
+        voice: u16,
+        reason: u8,
+    },
+    VoiceData {
+        voice: u16,
+        /// Of the packet: 0 is received without errors
+        status: u8,
+        data: Vec<u8>,
+    },
+    /// This many of the SDUs given to [`Host::send_iso`] have left the
+    /// controller
+    IsoSent {
+        stream: u16,
+        count: u16,
+    },
     /// Something went wrong that nobody waits for
     Problem(String),
+}
+
+/// What only an extended advertisement has
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Extended {
+    /// Which of the advertising sets of the device
+    pub sid: u8,
+    pub scannable: bool,
 }
 
 pub struct Host {
@@ -193,6 +303,7 @@ pub struct Host {
     under_way: Option<Command>,
     supported_commands: Vec<u8>,
     ready: bool,
+    classic_only: bool,
     pub(crate) address: Address,
     pub(crate) links: BTreeMap<u16, LinkState>,
     classic_buffers: Buffers,
@@ -201,16 +312,22 @@ pub struct Host {
     last_id: u32,
 
     pub(crate) classic: Classic,
-    pub(crate) psms: BTreeSet<u16>,
+    /// Listened on, each with the longest payload this side takes there
+    pub(crate) psms: BTreeMap<u16, u16>,
+    pub(crate) asks_about_channels: bool,
+    pub(crate) held_closes: BTreeSet<u16>,
     pub(crate) channels: BTreeMap<ChannelId, Channel>,
     pub(crate) le_channels: BTreeMap<ChannelId, LeChannel>,
     pub(crate) records: Records,
     pub(crate) searches: BTreeMap<ChannelId, Search>,
     pub(crate) rfcomm_channels: BTreeSet<u8>,
+    pub(crate) early_data: BTreeMap<u8, Vec<u8>>,
     pub(crate) multiplexers: BTreeMap<ChannelId, Multiplexer>,
+    pub(crate) sco: Sco,
 
     pub(crate) le: Le,
     pub(crate) iso: Iso,
+    pub(crate) broadcasts: Broadcasts,
     pub(crate) database: Database,
     pub(crate) key_pair: crypto::KeyPair,
 }
@@ -256,6 +373,7 @@ pub(crate) struct LinkState {
     in_controller: usize,
     /// The start of an L2CAP frame whose rest is still to come
     partial: Vec<u8>,
+    deaf: bool,
     pub next_identifier: u8,
     pub next_cid: u16,
     pub disconnecting: Option<Ticket>,
@@ -290,6 +408,7 @@ impl LinkState {
             waiting: VecDeque::new(),
             in_controller: 0,
             partial: Vec::new(),
+            deaf: false,
             next_identifier: 1,
             next_cid: FIRST_DYNAMIC_CID,
             disconnecting: None,
@@ -318,27 +437,39 @@ impl Host {
             under_way: None,
             supported_commands: Vec::new(),
             ready: false,
+            classic_only: false,
             address: Address::NONE,
             links: BTreeMap::new(),
             classic_buffers: Buffers::default(),
             le_buffers: None,
             last_id: 0,
             classic: Classic::default(),
-            psms: BTreeSet::new(),
+            psms: BTreeMap::new(),
+            asks_about_channels: false,
+            held_closes: BTreeSet::new(),
             channels: BTreeMap::new(),
             le_channels: BTreeMap::new(),
             records: Records::default(),
             searches: BTreeMap::new(),
             rfcomm_channels: BTreeSet::new(),
+            early_data: BTreeMap::new(),
             multiplexers: BTreeMap::new(),
+            sco: Sco::default(),
             le: Le::default(),
             iso: Iso::default(),
+            broadcasts: Broadcasts::default(),
             database: Database::default(),
             key_pair: crypto::KeyPair::generate(),
         };
         host.command(cmd::RESET, &[], Then::Nothing);
         host.command(cmd::READ_LOCAL_COMMANDS, &[], Then::SupportedCommands);
         host
+    }
+
+    /// Leaves LE off. Only before the host's first packet goes out
+    pub fn without_le(mut self) -> Host {
+        self.classic_only = true;
+        self
     }
 
     /// Whether the controller is set up
@@ -363,6 +494,15 @@ impl Host {
     pub fn set_class_of_device(&mut self, class: u32) {
         self.config.class_of_device = class;
         self.command(cmd::WRITE_CLASS_OF_DEVICE, &class.to_le_bytes()[..3], Then::Nothing);
+    }
+
+    /// What inquiries are told beside the class of device: by default the name
+    pub fn set_inquiry_data(&mut self, data: &[u8]) {
+        let mut response = data.to_vec();
+        response.resize(240, 0);
+        // The first byte: no error correction needed
+        response.insert(0, 0);
+        self.command(cmd::WRITE_EXTENDED_INQUIRY_RESPONSE, &response, Then::Nothing);
     }
 
     pub fn links(&self) -> impl Iterator<Item = &Link> {
@@ -402,6 +542,9 @@ impl Host {
             Some((&h4::EVENT, rest)) if rest.len() >= 2 => self.on_event(rest[0], &rest[2..], rest),
             Some((&h4::ACL, rest)) => {
                 self.on_acl(rest);
+            }
+            Some((&h4::SCO, rest)) => {
+                self.on_sco(rest);
             }
             Some((&h4::ISO, rest)) => {
                 self.on_iso(rest);
@@ -486,10 +629,10 @@ impl Host {
         if self.supports(cmd::WRITE_SECURE_CONNECTIONS_SUPPORT) {
             self.command(cmd::WRITE_SECURE_CONNECTIONS_SUPPORT, &[1], Then::Nothing);
         }
-        if self.supports(cmd::LE_SET_EVENT_MASK) {
-            if self.supports(cmd::WRITE_LE_HOST_SUPPORT) {
-                self.command(cmd::WRITE_LE_HOST_SUPPORT, &[1, 0], Then::Nothing);
-            }
+        if self.supports(cmd::LE_SET_EVENT_MASK) && self.supports(cmd::WRITE_LE_HOST_SUPPORT) {
+            self.command(cmd::WRITE_LE_HOST_SUPPORT, &[u8::from(!self.classic_only), 0], Then::Nothing);
+        }
+        if self.supports(cmd::LE_SET_EVENT_MASK) && !self.classic_only {
             // Connections, reports, parameter and key requests (7.8.1)
             self.command(cmd::LE_SET_EVENT_MASK, &[0x7F, 0x12, 0, 0, 0, 0, 0, 0], Then::Nothing);
             self.command(cmd::LE_READ_BUFFER_SIZE, &[], Then::LeBuffers);
@@ -527,6 +670,7 @@ impl Host {
                     // Nothing more comes for it: the next try is a new one
                     self.classic.connecting.retain(|_, t| *t != ticket);
                     self.classic.names.retain(|_, t| *t != ticket);
+                    self.sco.opening.retain(|_, t| *t != ticket);
                     self.le.connecting.take_if(|t| *t == ticket);
                     self.fail(ticket, Failure::Status(status));
                 }
@@ -550,8 +694,9 @@ impl Host {
             }
             Then::ClassicBuffers => {
                 let mut r = Reader(returned.get(1..).unwrap_or_default());
-                if let (Some(length), Some(_sco), Some(packets)) = (r.u16(), r.u8(), r.u16()) {
+                if let (Some(length), Some(_), Some(packets), Some(voice)) = (r.u16(), r.u8(), r.u16(), r.u16()) {
                     self.classic_buffers = Buffers { length: length.into(), packets: packets.into() };
+                    self.set_voice_buffers(voice);
                 }
             }
             Then::LeBuffers => {
@@ -647,12 +792,13 @@ impl Host {
             }
             return Some(());
         }
-        if self.iso_ended(handle, reason) {
+        if self.iso_ended(handle, reason) || self.voice_ended(handle, reason) {
             return Some(());
         }
         let state = self.links.remove(&handle)?;
         self.channels_lost(handle);
         self.le_channels_lost(handle);
+        self.voice_link_lost(handle);
         self.database.forget_link(handle);
         let waiting = state.att.waiting.into_iter().map(|(ticket, _)| ticket);
         let tickets = [state.authenticating, state.encrypting, state.att.open, state.pairing.and_then(|p| p.ticket)];
@@ -769,6 +915,10 @@ impl Host {
             let (handle, count) = (r.handle()?, r.u16()?);
             if let Some(link) = self.links.get_mut(&handle) {
                 link.in_controller = link.in_controller.saturating_sub(count.into());
+            } else if self.is_stream(handle) {
+                self.tell(Event::IsoSent { stream: handle, count });
+            } else {
+                self.voice_sent(handle, count);
             }
         }
         Some(())
@@ -779,12 +929,19 @@ impl Host {
         self.links.get(&handle).is_none_or(|l| l.waiting.is_empty() && l.in_controller == 0)
     }
 
+    /// From now on, what arrives on a link gets no answer
+    pub fn ignore_data(&mut self, handle: u16) {
+        if let Some(link) = self.links.get_mut(&handle) {
+            link.deaf = true;
+        }
+    }
+
     fn on_acl(&mut self, packet: &[u8]) -> Option<()> {
         let mut r = Reader(packet);
         let (head, length) = (r.u16()?, r.u16()?);
         let (handle, continues) = (head & 0x0FFF, head >> 12 & 3 == 1);
         let part = r.bytes(length.into())?;
-        let link = self.links.get_mut(&handle)?;
+        let link = self.links.get_mut(&handle).filter(|link| !link.deaf)?;
         if !continues {
             link.partial.clear();
         } else if link.partial.is_empty() {

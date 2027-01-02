@@ -609,7 +609,8 @@ impl DevicePicker {
 
     /// A device Windows' Bluetooth has paired too may be taken by both: a
     /// warning first (issue #86; importing Windows' pairings is the setup's
-    /// job). LE Audio entries and a list Windows cannot give pass.
+    /// job). LE Audio entries and a list Windows cannot give pass, as does
+    /// every device where adapters have no driver of Windows' to go back to.
     fn unless_windows_paired(
         &mut self,
         address: String,
@@ -622,7 +623,7 @@ impl DevicePicker {
         // `go` updates this picker: once this update is over (as the paths
         // below, which ask the core first), or the app stops on a picker
         // updated twice
-        if le_audio {
+        if le_audio || !crate::host::offers(cx).adapter_drivers {
             return window.defer(cx, move |window, cx| go(window, cx));
         }
         let adapter = self.core.read(cx).snap().and_then(winusb_adapter);
@@ -674,7 +675,7 @@ impl DevicePicker {
                     .flex()
                     .flex_col()
                     .gap(theme::S2)
-                    .child(div().child(t("ui.device.forget_confirm")))
+                    .child(div().min_w_0().child(t("ui.device.forget_confirm")))
                     .child(
                         div()
                             .flex()
@@ -713,7 +714,7 @@ impl DevicePicker {
                     .flex_col()
                     .gap(theme::S2)
                     .child(div().font_weight(FontWeight::BOLD).child(label.clone()))
-                    .child(div().child(t("ui.device.repair_confirm")))
+                    .child(div().min_w_0().child(t("ui.device.repair_confirm")))
                     .into_any_element()
             },
             move |window, cx| {

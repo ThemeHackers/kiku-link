@@ -14,8 +14,8 @@
 //! descriptors Windows keeps ([`ProbeReport::usb`]).
 //!
 //! [`Probe`] is a [`ChipLoader`]: the app runs it on the raw transport in
-//! place of HCI init (bt-host's `BtHost::probe`), so its packets are in the
-//! HCI capture as well.
+//! place of HCI init ([`crate::tool`]), so its packets are in the HCI capture
+//! as well.
 
 use std::collections::VecDeque;
 use std::time::Instant;

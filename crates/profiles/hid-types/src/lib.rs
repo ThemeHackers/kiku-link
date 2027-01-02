@@ -6,6 +6,8 @@
 //! - [`InputSink`]: where decoded input goes, with its counters
 //!   ([`HidCounters`]) and answers ([`Delivery`], [`SelfTest`]).
 //! - [`VirtualKeyboard`]: a keyboard shown to Windows as a USB one.
+//! - [`InputBridge`]: the devices shown to Windows as USB devices of their
+//!   own, and what Windows sends them ([`ToDevice`]).
 //! - [`DryRunSink`]: the sink that only counts, and [`DeliveryLog`], which
 //!   every sink records its deliveries in.
 //!
@@ -68,6 +70,37 @@ pub struct InputKind {
     pub keyboard: bool,
     /// Pointer motion or mouse buttons
     pub pointer: bool,
+    /// A gamepad's or joystick's buttons and sticks
+    pub game_controller: bool,
+    /// A touchpad's, touchscreen's or pen's contacts
+    pub touch: bool,
+}
+
+impl std::ops::BitOr for InputKind {
+    type Output = InputKind;
+
+    /// What two reports of one device carry together
+    fn bitor(self, other: InputKind) -> InputKind {
+        InputKind {
+            keyboard: self.keyboard || other.keyboard,
+            pointer: self.pointer || other.pointer,
+            game_controller: self.game_controller || other.game_controller,
+            touch: self.touch || other.touch,
+        }
+    }
+}
+
+impl std::fmt::Display for InputKind {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let parts = [
+            (self.keyboard, "keys"),
+            (self.pointer, "pointer"),
+            (self.game_controller, "game controller"),
+            (self.touch, "touch"),
+        ];
+        let parts: Vec<&str> = parts.into_iter().filter(|(on, _)| *on).map(|(_, name)| name).collect();
+        if parts.is_empty() { f.write_str("no usable report") } else { f.write_str(&parts.join(", ")) }
+    }
 }
 
 /// What the HID host did, for diagnostics (counts only)
@@ -113,6 +146,66 @@ pub trait VirtualKeyboard: Send {
 /// run on this PC (the log says why), and input stays with the
 /// [`InputSink`].
 pub type StartVirtualKeyboard = fn() -> Option<Box<dyn VirtualKeyboard>>;
+
+/// A device's Device ID (SDP record, or PnP ID over LE). `source` 1:
+/// `vendor` is a Bluetooth company id, 2: a USB vendor id.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DeviceId {
+    pub source: u16,
+    pub vendor: u16,
+    pub product: u16,
+    pub version: u16,
+}
+
+impl DeviceId {
+    /// The value of the PnP ID characteristic
+    pub fn from_pnp(value: &[u8]) -> Option<DeviceId> {
+        let &[source, v0, v1, p0, p1, n0, n1, ..] = value else { return None };
+        let [vendor, product, version] = [[v0, v1], [p0, p1], [n0, n1]].map(u16::from_le_bytes);
+        Some(DeviceId { source: source.into(), vendor, product, version })
+    }
+}
+
+/// A report for a device, without its ID; `id` 0: its reports have none
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ToDevice {
+    Output {
+        id: u8,
+        data: Vec<u8>,
+    },
+    SetFeature {
+        id: u8,
+        data: Vec<u8>,
+    },
+    /// Answered with [`InputBridge::feature`]
+    GetFeature {
+        id: u8,
+    },
+}
+
+/// The devices Windows sees as USB devices of their own, such as game
+/// controllers (developer mode): what the stacks tell and ask it. `service`
+/// tells a device's HID services apart (LE; 0 over classic). Called on the
+/// stack's thread: no call waits.
+pub trait InputBridge: std::fmt::Debug + Send + Sync {
+    /// A stack starts: whatever the one before had connected is gone. `wake`
+    /// is called, on any thread, when [`Self::take`] has something.
+    fn start(&self, wake: Box<dyn Fn() + Send + Sync>);
+    fn connected(&self, device: [u8; 6]);
+    fn disconnected(&self, device: [u8; 6]);
+    /// Its report descriptor: a stored one or the one just read, again if
+    /// it is the same
+    fn descriptor(&self, device: [u8; 6], service: u16, descriptor: &[u8]);
+    /// Its Device ID; None: it has none. Nothing is shown before.
+    fn identify(&self, device: [u8; 6], id: Option<DeviceId>);
+    /// An input report, its ID first if it has IDs. True: Windows got it
+    /// this way, and it must not go to the [`InputSink`].
+    fn report(&self, device: [u8; 6], service: u16, report: &[u8]) -> bool;
+    /// The next report for a device
+    fn take(&self) -> Option<([u8; 6], u16, ToDevice)>;
+    /// The feature report asked for, without its ID; None: it did not come
+    fn feature(&self, device: [u8; 6], service: u16, id: u8, data: Option<&[u8]>);
+}
 
 /// When input of one device last reached Windows ([`InputSink::delivered`])
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

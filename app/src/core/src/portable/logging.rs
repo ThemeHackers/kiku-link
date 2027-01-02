@@ -1,9 +1,10 @@
-//! Logging on other systems than Windows: a panic is in the log and on the
-//! console, but no crash report is written yet. There is no session agent,
-//! so nothing is forwarded.
+//! Logging on other systems than Windows: a panic leaves a crash
+//! report, a crash in native code does not. There is no session agent, so
+//! nothing is forwarded.
 
 use std::path::{Path, PathBuf};
 
+use bluecaster_core::crash_report;
 pub use tracing_subscriber::layer::Identity as ForwardLayer;
 
 /// Nothing is forwarded: the console shows every line
@@ -15,15 +16,20 @@ pub fn forward_layer() -> ForwardLayer {
     ForwardLayer::new()
 }
 
-pub fn install_crash_reports(_dir: &Path) {}
+/// Crash reports of panics go to `dir` from now on
+pub fn install_crash_reports(dir: &Path) {
+    let about = format!("bluecaster-core {}", env!("CARGO_PKG_VERSION"));
+    crash_report::install(dir, "bluecaster-core", &about, &system_text());
+}
 
-pub fn write_crash_report(_reason: &str, _backtrace: &str) -> Option<PathBuf> {
-    None
+/// A panic's report; None: not written
+pub fn write_crash_report(reason: &str, backtrace: &str) -> Option<PathBuf> {
+    crash_report::write(reason, backtrace)
 }
 
 /// The system, for the log's first line
 pub fn system_text() -> String {
-    std::env::consts::OS.into()
+    bluecaster_core::environment::os_text()
 }
 
 /// The running program, for the log's first line: without its folder, which

@@ -1,6 +1,7 @@
 /*
  * bluecaster_decode --le-audio: checker / decoder for the LE Audio (LC3 over
- * CIS) stream in PacketLogger captures of BlueCaster or the tools/emu LE sink.
+ * CIS) stream in PacketLogger captures of BlueCaster or
+ * bluecaster-emu-le-headset.
  *
  * From the capture it follows:
  *   - the ASE Control Point writes (ATT Write Request / Command with a
@@ -56,32 +57,13 @@ extern "C" {
 #include "lc3.h"
 }
 
+#include "le_common.h"
+
 #ifdef BLUECASTER_LE_GAME_CODEC
 #include "le_game_codec.h"
 #endif
 
 namespace {
-
-uint16_t le16(const uint8_t *p) { return (uint16_t)(p[0] | (p[1] << 8)); }
-uint32_t le24(const uint8_t *p) { return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16); }
-uint32_t le32(const uint8_t *p) { return le24(p) | ((uint32_t)p[3] << 24); }
-uint32_t be32(const uint8_t *p) {
-    return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | p[3];
-}
-
-std::string strf(const char *fmt, ...) {
-    char buf[512];
-    va_list ap;
-    va_start(ap, fmt);
-    vsnprintf(buf, sizeof(buf), fmt, ap);
-    va_end(ap);
-    return buf;
-}
-
-uint32_t sf_code_to_hz(uint8_t c) {
-    static const uint32_t t[] = {0, 8000, 11025, 16000, 22050, 24000, 32000, 44100, 48000, 88200, 96000};
-    return c < sizeof(t) / sizeof(t[0]) ? t[c] : 0;
-}
 
 /* Keys: capture file index in the upper bits, so handles of several
  * captures (several controllers) do not collide */
@@ -126,43 +108,6 @@ struct AseConfig {
     size_t sdu_bytes() const {
         if (game) return octets;
         return (size_t)channels() * octets * blocks;
-    }
-};
-
-/* A mono 16-bit WAV (the microphone) */
-void write_mono_wav(const std::string &path, const std::vector<int16_t> &samples, uint32_t rate) {
-    FILE *f = fopen(path.c_str(), "wb");
-    if (!f) { fprintf(stderr, "Cannot create %s\n", path.c_str()); return; }
-    uint32_t data = (uint32_t)(samples.size() * 2);
-    uint8_t h[44];
-    auto p16 = [&](int o, uint32_t v) { h[o] = (uint8_t)v; h[o + 1] = (uint8_t)(v >> 8); };
-    auto p32 = [&](int o, uint32_t v) { p16(o, v); p16(o + 2, v >> 16); };
-    memcpy(h, "RIFF", 4); p32(4, 36 + data);
-    memcpy(h + 8, "WAVEfmt ", 8); p32(16, 16); p16(20, 1); p16(22, 1);
-    p32(24, rate); p32(28, rate * 2); p16(32, 2); p16(34, 16);
-    memcpy(h + 36, "data", 4); p32(40, data);
-    fwrite(h, 1, 44, f);
-    fwrite(samples.data(), 2, samples.size(), f);
-    fclose(f);
-}
-
-struct WavOut {
-    std::string path;
-    std::vector<int16_t> samples;   /* interleaved stereo */
-    void write(uint32_t rate) const {
-        FILE *f = fopen(path.c_str(), "wb");
-        if (!f) { fprintf(stderr, "Cannot create %s\n", path.c_str()); return; }
-        uint32_t data = (uint32_t)(samples.size() * 2);
-        uint8_t h[44];
-        auto p16 = [&](int o, uint32_t v) { h[o] = (uint8_t)v; h[o + 1] = (uint8_t)(v >> 8); };
-        auto p32 = [&](int o, uint32_t v) { p16(o, v); p16(o + 2, v >> 16); };
-        memcpy(h, "RIFF", 4); p32(4, 36 + data);
-        memcpy(h + 8, "WAVEfmt ", 8); p32(16, 16); p16(20, 1); p16(22, 2);
-        p32(24, rate); p32(28, rate * 4); p16(32, 4); p16(34, 16);
-        memcpy(h + 36, "data", 4); p32(40, data);
-        fwrite(h, 1, 44, f);
-        fwrite(samples.data(), 2, samples.size(), f);
-        fclose(f);
     }
 };
 
@@ -644,9 +589,8 @@ int LeAnalyzer::finish() {
         printf("  Audio         : %.3f s of audio at %u Hz\n", audio_s, cfg.sample_rate);
         if (wav_ && lo <= hi) {
             int samples = cfg.frame_samples() * cfg.blocks;
-            WavOut w;
-            w.path = strf("%s.%d.lc3.wav", prefix_.c_str(), index);
-            w.samples.assign((size_t)(hi - lo + 1) * samples * 2, 0);
+            std::string path = strf("%s.%d.lc3.wav", prefix_.c_str(), index);
+            std::vector<int16_t> stereo((size_t)(hi - lo + 1) * samples * 2, 0);
             bool has_left = false, has_right = false;
             for (CisStream *s : g.second) {
                 has_left |= (s->cfg.allocation & 1u) != 0;
@@ -667,14 +611,14 @@ int LeAnalyzer::finish() {
                         bool both = sd < 0 || !(has_left && has_right);
                         for (int i = 0; i < samples; i++) {
                             int16_t v = e.second[ch][i];
-                            if (both || sd == 0) w.samples[base + 2 * i] = v;
-                            if (both || sd == 1) w.samples[base + 2 * i + 1] = v;
+                            if (both || sd == 0) stereo[base + 2 * i] = v;
+                            if (both || sd == 1) stereo[base + 2 * i + 1] = v;
                         }
                     }
                 }
             }
-            w.write(cfg.sample_rate);
-            printf("  WAV           : %s\n", w.path.c_str());
+            write_wav(path, stereo, 2, cfg.sample_rate);
+            printf("  WAV           : %s\n", path.c_str());
         }
         if (issues.empty()) {
             printf("  Result        : OK, no problems found\n");
@@ -721,7 +665,7 @@ int LeAnalyzer::finish() {
                 }
             }
             std::string path = strf("%s.mic.%d.lc3.wav", prefix_.c_str(), mic_index);
-            write_mono_wav(path, mono, cfg.sample_rate);
+            write_wav(path, mono, 1, cfg.sample_rate);
             printf("  Mic PCM file  : %s\n", path.c_str());
         }
         if (issues.empty()) {
@@ -753,23 +697,11 @@ int le_audio_decode_main(const std::vector<std::string> &inputs, const std::stri
         FILE *f = fopen(inputs[file].c_str(), "rb");
         if (!f) { fprintf(stderr, "Cannot open %s\n", inputs[file].c_str()); return 2; }
         printf("bluecaster_decode --le-audio: %s\n", inputs[file].c_str());
-        std::vector<uint8_t> rec;
-        for (;;) {
-            uint8_t hdr[13];
-            size_t got = fread(hdr, 1, sizeof(hdr), f);
-            if (got < sizeof(hdr)) break;
-            uint32_t len = be32(hdr);
-            if (len < 9 || len > (1u << 20)) {
-                fprintf(stderr, "error: invalid record length %u - not a PacketLogger file?\n", len);
-                fclose(f);
-                return 2;
-            }
-            rec.resize(len - 9);
-            if (!rec.empty() && fread(rec.data(), 1, rec.size(), f) != rec.size()) break;
-            double t = be32(hdr + 4) + be32(hdr + 8) / 1e6;
-            an.on_record((int)file, t, hdr[12], rec.data(), rec.size());
-        }
+        bool ok = read_records(f, [&](double t, uint8_t type, const uint8_t *p, size_t n) {
+            an.on_record((int)file, t, type, p, n);
+        });
         fclose(f);
+        if (!ok) return 2;
     }
     printf("\n");
     return an.finish();

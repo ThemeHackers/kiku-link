@@ -4,12 +4,13 @@
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus, Stdio};
-use std::sync::mpsc::{self, Receiver};
+use std::sync::Mutex;
+use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::time::{Duration, Instant};
 
 use tokio::net::UnixStream;
 
-use super::{Host, Status};
+use super::{Host, Status, lock};
 use crate::logging::paths;
 
 /// The connection to the core
@@ -18,8 +19,10 @@ pub(super) type Stream = UnixStream;
 /// Where the core listens, and what starts it
 pub(super) struct Address {
     socket: PathBuf,
-    /// None: only waited for
-    core: Option<PathBuf>,
+    /// None: only waited for. Kept from one connection to the next: a core
+    /// that ends while it starts has its socket open already, and is not
+    /// started again at once.
+    core: Option<Mutex<OwnCore>>,
 }
 
 impl Address {
@@ -27,15 +30,56 @@ impl Address {
     pub(super) fn waiting_at(socket: PathBuf) -> Address {
         Address { socket, core: None }
     }
+
+    /// The socket of a core that is started from the file `core`
+    fn starting(socket: PathBuf, core: PathBuf, start_wait: Duration, respawn: Duration) -> Address {
+        let core = OwnCore {
+            path: core,
+            start_wait,
+            respawn,
+            running: None,
+            started: None,
+            waiting: None,
+            failed: false,
+            served: false,
+            forgiven: None,
+        };
+        Address { socket, core: Some(Mutex::new(core)) }
+    }
+}
+
+/// The core beside the window: whether it was started here, and how that went
+struct OwnCore {
+    path: PathBuf,
+    /// [`CORE_START_WAIT`]
+    start_wait: Duration,
+    /// [`CORE_RESPAWN_INTERVAL`]
+    respawn: Duration,
+    /// How the core started last ended, while it runs
+    running: Option<Receiver<io::Result<ExitStatus>>>,
+    started: Option<Instant>,
+    /// Since when a socket that answers is waited for
+    waiting: Option<Instant>,
+    /// The last start failed (the reason is the status already)
+    failed: bool,
+    /// The socket answered since the last start
+    served: bool,
+    /// When a core that had listened and crashed was last started again at once
+    forgiven: Option<Instant>,
 }
 
 const CORE: &str = "bluecaster-core";
 /// Without the folder: the log has the status too, and a path names the user
 const NOT_FOUND: &str = "bluecaster-core was not found next to the app";
-/// How long the core may take to open its socket after we started it, and
-/// how long to look for one that something else starts
-const CORE_START_WAIT: Duration = Duration::from_secs(8);
-/// Starting the core again after it did not come up
+/// How long to look for a core that something else starts
+const OTHERS_WAIT: Duration = Duration::from_secs(8);
+/// How long a core that runs may take to open its socket: seconds on a busy
+/// computer, and only one that hangs takes this long
+const CORE_START_WAIT: Duration = Duration::from_secs(60);
+/// Between two starts of a core that does not come up or crashes again. A
+/// crash writes a crash report, and each start opens the adapter: often
+/// enough for a cause that goes away (an adapter plugged in again), seldom
+/// enough to show the window's message in between.
 const CORE_RESPAWN_INTERVAL: Duration = Duration::from_secs(30);
 /// Between two looks
 const RETRY: Duration = Duration::from_millis(200);
@@ -45,7 +89,7 @@ const RETRY: Duration = Duration::from_millis(200);
 pub(super) fn address() -> Result<Address, String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let socket = ipc::socket::path(&paths::user_config_dir(), &ipc::instance_suffix());
-    Ok(Address { socket, core: Some(core_beside(&exe)) })
+    Ok(Address::starting(socket, core_beside(&exe), CORE_START_WAIT, CORE_RESPAWN_INTERVAL))
 }
 
 /// The core in the folder of `exe`. When `exe` is a link and no core is
@@ -63,48 +107,95 @@ fn core_beside(exe: &Path) -> PathBuf {
 /// other ends by itself.
 pub(super) async fn connect(host: &Host, address: &Address) -> Stream {
     let since = Instant::now();
-    let mut started: Option<Instant> = None;
-    // How the core started last ended, while it runs
-    let mut ended: Option<Receiver<io::Result<ExitStatus>>> = None;
-    // The last start failed (its reason is the status already)
-    let mut failed = false;
     loop {
         match ipc::socket::connect(&address.socket).await {
-            Ok(stream) => return stream,
-            // No core, or one that was killed and left its file
-            Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::ConnectionRefused) => {
-                if let Some(core) = &address.core
-                    && started.is_none_or(|t| t.elapsed() >= CORE_RESPAWN_INTERVAL)
-                {
-                    started = Some(Instant::now());
-                    failed = false;
-                    match spawn_core(core) {
-                        Ok(end) => ended = Some(end),
-                        Err(detail) => {
-                            // Keep looking: the user may start it by hand
-                            host.set_status(Status::CoreMissing { detail });
-                            failed = true;
-                        }
-                    }
+            Ok(stream) => {
+                if let Some(core) = &address.core {
+                    lock(core).answered();
                 }
-                if let Some(end) = ended.as_ref().and_then(|e| e.try_recv().ok()) {
-                    ended = None;
-                    // It ends without an error when another core was faster
-                    if !end.as_ref().is_ok_and(ExitStatus::success) {
-                        let why = end.map_or_else(|e| e.to_string(), |status| status.to_string());
-                        host.set_status(Status::CoreMissing { detail: format!("{CORE} stopped ({why})") });
-                        failed = true;
-                    }
-                }
-                if !failed && started.unwrap_or(since).elapsed() >= CORE_START_WAIT {
-                    host.set_status(Status::CoreMissing { detail: format!("{CORE} is not responding") });
-                }
+                return stream;
             }
+            // No core, or one that was killed and left its file
+            Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::ConnectionRefused) => match &address.core {
+                Some(core) => lock(core).no_answer(host),
+                None if since.elapsed() >= OTHERS_WAIT => host.set_status(silent()),
+                None => {}
+            },
             // Such as a path that is too long: the error says what to do
             Err(e) => host.set_status(Status::CoreMissing { detail: e.to_string() }),
         }
         tokio::time::sleep(RETRY).await;
     }
+}
+
+impl OwnCore {
+    fn answered(&mut self) {
+        (self.waiting, self.failed, self.served) = (None, false, true);
+    }
+
+    /// No socket answers: starts the core when none runs, and sets the
+    /// status when it does not come up
+    fn no_answer(&mut self, host: &Host) {
+        self.look_at_process(host);
+        let now = Instant::now();
+        let waiting = *self.waiting.get_or_insert(now);
+        // Never a second one while the first still starts
+        if self.running.is_none() && self.started.is_none_or(|t| t.elapsed() >= self.respawn) {
+            if self.failed {
+                self.waiting = Some(now);
+            }
+            (self.started, self.failed, self.served) = (Some(now), false, false);
+            match spawn_core(&self.path) {
+                Ok(end) => self.running = Some(end),
+                Err(detail) => {
+                    // Keep looking: the user may start it by hand
+                    host.set_status(Status::CoreMissing { detail });
+                    self.failed = true;
+                }
+            }
+        } else if !self.failed && waiting.elapsed() >= self.start_wait {
+            host.set_status(silent());
+        }
+    }
+
+    /// Whether the core started here has ended, and how
+    fn look_at_process(&mut self, host: &Host) {
+        let Some(running) = &self.running else { return };
+        match running.try_recv() {
+            Err(TryRecvError::Empty) => return,
+            // Without an error: another core was faster (its socket
+            // answers soon), or this one was told to exit
+            Ok(Ok(status)) if status.success() => {
+                tracing::info!("the core started here has ended ({status})");
+                if self.served {
+                    self.started = None;
+                }
+            }
+            Ok(end) => {
+                let why = end.map_or_else(|e| e.to_string(), |status| status.to_string());
+                let detail = format!("{CORE} stopped ({why})");
+                // Logged each time, the same status only once
+                tracing::warn!("{detail}");
+                // One crash of a core that ran: started again at once, and
+                // the window only connects anew
+                if self.served && self.forgiven.is_none_or(|t| t.elapsed() >= self.respawn) {
+                    self.forgiven = Some(Instant::now());
+                    self.started = None;
+                } else {
+                    host.set_status(Status::CoreMissing { detail });
+                    self.failed = true;
+                }
+            }
+            // Not watched (spawn_core said so)
+            Err(TryRecvError::Disconnected) => {}
+        }
+        self.running = None;
+    }
+}
+
+/// No core answers, or one does not finish its start
+pub(super) fn silent() -> Status {
+    Status::CoreMissing { detail: format!("{CORE} is not responding") }
 }
 
 /// Starts `core --background`; the receiver gets how it ended. The instance
@@ -179,6 +270,11 @@ mod tests {
             core
         }
 
+        /// The way to `script` as the core
+        fn address(&self, script: &str, start_wait: Duration, respawn: Duration) -> Address {
+            Address::starting(self.socket(), self.core(script), start_wait, respawn)
+        }
+
         fn starts(&self) -> Vec<String> {
             let text = std::fs::read_to_string(self.0.join("starts")).unwrap_or_default();
             text.lines().map(str::to_owned).collect()
@@ -190,6 +286,9 @@ mod tests {
             let _ = std::fs::remove_dir_all(&self.0);
         }
     }
+
+    /// Longer than any test here takes
+    const LONG: Duration = Duration::from_secs(600);
 
     /// The next status that `wanted` accepts
     fn status(
@@ -221,7 +320,7 @@ mod tests {
     #[test]
     fn a_core_that_does_not_run_is_started() {
         let dir = Folder::new("start");
-        let address = Address { socket: dir.socket(), core: Some(dir.core("exec sleep 5")) };
+        let address = dir.address("exec sleep 5", LONG, LONG);
         let (_host, mut events) = start_with(|host| run_at(host, address));
         let limit = Instant::now() + Duration::from_secs(20);
         let group = loop {
@@ -241,6 +340,7 @@ mod tests {
             let mut client = ipc::socket::accept(&listener, file.owner()).await.unwrap();
             assert!(read_frame::<_, ClientMessage>(&mut client).await.unwrap().is_some());
             write_frame(&mut client, &json!({ "type": "welcome", "server": "started" })).await.unwrap();
+            write_frame(&mut client, &json!({ "type": "snapshot", "rev": 0, "state": {} })).await.unwrap();
             (listener, file, client)
         });
         status(&mut events, |s| *s == Status::Connected { server: "started".into() });
@@ -250,7 +350,7 @@ mod tests {
     #[test]
     fn a_core_that_stops_at_once_is_reported() {
         let dir = Folder::new("exit");
-        let address = Address { socket: dir.socket(), core: Some(dir.core("exit 3")) };
+        let address = dir.address("exit 3", LONG, LONG);
         let (_host, mut events) = start_with(|host| run_at(host, address));
         let Status::CoreMissing { detail } = status(&mut events, missing) else { unreachable!() };
         assert!(detail.starts_with("bluecaster-core stopped (") && detail.contains('3'), "{detail}");
@@ -262,18 +362,61 @@ mod tests {
     #[test]
     fn a_core_that_leaves_the_socket_to_another_is_no_failure() {
         let dir = Folder::new("second");
-        let address = Address { socket: dir.socket(), core: Some(dir.core("exit 0")) };
+        let wait = Duration::from_secs(1);
+        let address = dir.address("exit 0", wait, LONG);
         let since = Instant::now();
         let (_host, mut events) = start_with(|host| run_at(host, address));
-        let detail = "bluecaster-core is not responding".to_owned();
-        assert_eq!(status(&mut events, missing), Status::CoreMissing { detail });
-        assert!(since.elapsed() >= CORE_START_WAIT);
+        assert_eq!(status(&mut events, missing), silent());
+        assert!(since.elapsed() >= wait);
+    }
+
+    /// A core that runs but does not listen yet is waited for: not reported
+    /// before the limit, not started again
+    #[test]
+    fn a_core_that_listens_late_is_waited_for() {
+        assert!(CORE_START_WAIT >= Duration::from_secs(60));
+        let dir = Folder::new("late");
+        let wait = Duration::from_secs(2);
+        let address = dir.address("exec sleep 10", wait, Duration::from_millis(100));
+        let since = Instant::now();
+        let (_host, mut events) = start_with(|host| run_at(host, address));
+        assert_eq!(status(&mut events, missing), silent());
+        assert!(since.elapsed() >= wait);
+        assert_eq!(dir.starts().len(), 1);
+    }
+
+    /// A core whose socket answered and that then crashed is started again at
+    /// once, but not over and over; one that was told to exit always is
+    #[test]
+    fn a_core_that_keeps_crashing_is_not_started_over_and_over() {
+        for (name, script) in [("crash", "exit 3"), ("quit", "exit 0")] {
+            let dir = Folder::new(name);
+            let address = dir.address(script, LONG, LONG);
+            let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+            let (host, _events) = crate::connection::tests_support::host(rt.handle().clone());
+            let mut core = lock(address.core.as_ref().unwrap());
+            core.no_answer(&host);
+            for round in 0..3 {
+                core.answered();
+                let before = core.started;
+                let limit = Instant::now() + Duration::from_secs(20);
+                // Until the end of the last one is seen
+                while core.running.is_some() && core.started == before {
+                    assert!(Instant::now() < limit, "timed out");
+                    std::thread::sleep(Duration::from_millis(20));
+                    core.no_answer(&host);
+                }
+                let again = name == "quit" || round == 0;
+                assert_eq!(core.running.is_some(), again, "{name} {round}");
+            }
+            assert_eq!(host.status() == Status::Connecting, name == "quit", "{name}");
+        }
     }
 
     #[test]
     fn a_window_without_a_core_beside_it_says_so() {
         let dir = Folder::new("none");
-        let address = Address { socket: dir.socket(), core: Some(dir.0.join(CORE)) };
+        let address = Address::starting(dir.socket(), dir.0.join(CORE), LONG, LONG);
         let (_host, mut events) = start_with(|host| run_at(host, address));
         assert_eq!(status(&mut events, missing), Status::CoreMissing { detail: NOT_FOUND.into() });
     }
@@ -325,6 +468,8 @@ mod tests {
                     assert!(matches!(hello, Some(ClientMessage::Hello { .. })), "{hello:?}");
                     let welcome = json!({ "type": "welcome", "server": format!("test {run}") });
                     write_frame(&mut client, &welcome).await.unwrap();
+                    let snapshot = json!({ "type": "snapshot", "rev": 0, "state": {} });
+                    write_frame(&mut client, &snapshot).await.unwrap();
                     let Some(ClientMessage::Request { id, .. }) = read_frame(&mut client).await.unwrap() else {
                         panic!("a request");
                     };

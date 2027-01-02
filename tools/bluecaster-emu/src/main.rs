@@ -1,7 +1,7 @@
 //! Virtual Bluetooth adapters on one virtual link, for tests without
 //! hardware. A host stack connects to an adapter's TCP port and talks H4:
-//! `bluecaster-core --cli --hci-tcp 127.0.0.1:9001`, or Bumble's transport
-//! `tcp-client:127.0.0.1:9001`. Usage and commands:
+//! `bluecaster-core --cli --hci-tcp 127.0.0.1:9001`. On Linux, an adapter can
+//! also be the system's own. Usage and commands:
 //! docs/virtual-controller-dev.md
 
 #![forbid(unsafe_code)]
@@ -11,6 +11,7 @@ mod commands;
 mod control;
 mod emulator;
 mod host;
+mod impairment;
 mod outlet;
 mod ticker;
 

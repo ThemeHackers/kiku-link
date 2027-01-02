@@ -1275,3 +1275,42 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod fuzz {
+    use super::*;
+    use crate::fuzz;
+    use crate::fuzz::byte;
+
+    const SOURCE: &str = include_str!("xiaomi.rs");
+
+    fn known() -> Vec<Vec<u8>> {
+        fuzz::byte_strings(SOURCE)
+    }
+
+    fn reply(sent: &[u8], own: Option<(u16, u8)>, payload: &[u8]) -> Vec<u8> {
+        match own {
+            Some((c, s)) => encode(if s & 1 == 1 { COMMAND | WANTS_ANSWER } else { 0 }, c as u8, payload),
+            // The right answer to the login's challenge, most of the time
+            None if byte(sent, 4) == LOGIN && !payload.len().is_multiple_of(4) => {
+                let challenge = sent.get(9..25).and_then(|c| c.try_into().ok()).unwrap_or([0; 16]);
+                let answer = safer::e21(&challenge, &LOGIN_ADDRESS);
+                encode(0, LOGIN, &[&[0, byte(sent, 7), LOGIN_VERSION], &answer[..]].concat())
+            }
+            None => encode(0, byte(sent, 4), &[&[0, byte(sent, 7)], payload].concat()),
+        }
+    }
+
+    #[test]
+    fn any_answer() {
+        fuzz::earbuds_that_answer_anything(|| (CONTROL.protocol)(&[]), known(), &reply);
+    }
+
+    #[test]
+    fn pieces() {
+        fuzz::pieces_read_as_the_whole(SOURCE, &reply, |pieces| {
+            let mut r = Frames::default();
+            pieces.iter().flat_map(|p| r.feed(p)).collect()
+        });
+    }
+}

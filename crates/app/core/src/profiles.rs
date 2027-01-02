@@ -318,6 +318,11 @@ pub struct Profile {
     /// when not the default)
     #[serde(skip_serializing_if = "crossfeed_is_default")]
     pub crossfeed: ipc::CrossfeedSetting,
+    /// The stable IDs of the output devices this profile names, by their
+    /// endpoint IDs, which a driver update changes ([`follow_outputs`]).
+    /// Empty in files of older versions and before Windows 11 24H2
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub stable_device_ids: BTreeMap<String, String>,
     #[serde(flatten)]
     pub other: BTreeMap<String, serde_json::Value>,
 }
@@ -386,6 +391,7 @@ impl Default for Profile {
             media_eq: MediaEq::default(),
             call_media_eq: BTreeMap::new(),
             crossfeed: ipc::CrossfeedSetting::default(),
+            stable_device_ids: BTreeMap::new(),
             other: BTreeMap::new(),
         }
     }
@@ -722,6 +728,10 @@ impl Profile {
             // What the PC audio link receives (developer mode, its role
             // "receive"; System Loopback without it)
             "pc_link" => SourceRequest::PcLink,
+            // BlueCaster's own virtual audio cable (developer mode; System
+            // Loopback without it): the one numbered audio_device_id, else
+            // the one with the lowest number
+            "cable" => SourceRequest::Cable { number: self.audio_device_id.parse().ok() },
             // "loopback", "output" without a device (none chosen: the
             // default output), and v1's legacy "apo"
             _ => SourceRequest::SystemLoopback,
@@ -1022,6 +1032,7 @@ impl Profile {
             headset_mic: HeadsetMic::Off,
             mic_output: None,
             voice_codec: None,
+            voice_as_call: false,
             mic_processing: self.mic_processing,
         })
     }
@@ -1424,6 +1435,84 @@ pub fn refresh_names(list: &mut [Profile], outputs: &[Cable]) -> usize {
     changed
 }
 
+/// One of Windows' active audio devices, as [`follow_devices`] takes them
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Output {
+    pub id: String,
+    pub name: String,
+    /// None before Windows 11 24H2
+    pub stable_id: Option<String>,
+}
+
+/// What [`follow_outputs`] changed: how many profiles
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Followed {
+    /// They name a device by its new ID now
+    pub moved: usize,
+    /// They are to be saved: those, and the ones whose stable IDs changed
+    pub changed: usize,
+}
+
+/// The outputs the profiles name, followed over a driver update
+/// ([`follow_devices`])
+pub fn follow_outputs(list: &mut [Profile], outputs: &[Output]) -> Followed {
+    let mut followed = Followed::default();
+    for p in list.iter_mut() {
+        let named = [
+            (&mut p.audio_device_id, Some(&mut p.audio_device_name)),
+            (&mut p.mic_device_id, Some(&mut p.mic_device_name)),
+            (&mut p.volume_device_id, Some(&mut p.volume_device_name)),
+        ];
+        let one = follow_devices(named, &mut p.stable_device_ids, outputs);
+        followed.moved += one.moved;
+        followed.changed += one.changed;
+    }
+    followed
+}
+
+/// The devices one saved entry names (`named`: ID and, where it is saved
+/// too, name), followed over a driver update, which gives a device a new
+/// endpoint ID but keeps its stable ID. `stable_ids`: the stable IDs saved
+/// with the entry, by endpoint ID. An endpoint ID that Windows still has
+/// (`devices`: every active one) wins, and its stable ID is kept for later.
+/// One that is gone becomes the ID of the device with the stable ID kept for
+/// it. Without such a device (unplugged, or no stable ID known) the entry
+/// stays as it is. Counts one entry.
+pub fn follow_devices<'a>(
+    named: impl IntoIterator<Item = (&'a mut String, Option<&'a mut String>)>,
+    stable_ids: &mut BTreeMap<String, String>,
+    devices: &[Output],
+) -> Followed {
+    let kept = std::mem::take(stable_ids);
+    let mut moved = false;
+    for (id, name) in named {
+        if id.is_empty() {
+            continue;
+        }
+        let known = kept.get(id.as_str());
+        let stable = match devices.iter().find(|o| o.id == *id) {
+            // Unread this once: the one kept is still right
+            Some(o) => o.stable_id.as_ref().or(known),
+            None => {
+                let mut same = devices.iter().filter(|o| known.is_some() && o.stable_id.as_ref() == known);
+                // Two would be a guess
+                if let (Some(o), None) = (same.next(), same.next()) {
+                    *id = o.id.clone();
+                    if let Some(name) = name {
+                        *name = o.name.clone();
+                    }
+                    moved = true;
+                }
+                known
+            }
+        };
+        if let Some(stable) = stable {
+            stable_ids.insert(id.clone(), stable.clone());
+        }
+    }
+    Followed { moved: usize::from(moved), changed: usize::from(moved || *stable_ids != kept) }
+}
+
 /// A source or a microphone on a cable that is gone (uninstalled; issue #86:
 /// the lists showed nothing chosen) is chosen again as the first-run setup
 /// would with what is left: the sound on the cable left where both were
@@ -1711,6 +1800,75 @@ mod tests {
         assert_eq!(on.to_request(679).unwrap().mic_processing, on.mic_processing);
     }
 
+    fn output(id: &str, name: &str, stable_id: Option<&str>) -> Output {
+        Output { id: id.into(), name: name.into(), stable_id: stable_id.map(Into::into) }
+    }
+
+    /// Captures `{a}`, the microphone on `{b}`, as a version without stable
+    /// IDs saved it
+    fn on_two_outputs() -> Profile {
+        let text = r#"{"name":"Buds","capture_mode":"virtual","audio_device_id":"{a}","audio_device_name":"Cable 1",
+            "headset_mic":"auto","mic_device_id":"{b}","mic_device_name":"Cable 2"}"#;
+        serde_json::from_str(text).unwrap()
+    }
+
+    #[test]
+    fn a_device_is_followed_over_a_driver_update() {
+        let mut list = vec![on_two_outputs(), Profile::default()];
+        assert!(list[0].stable_device_ids.is_empty());
+        let before = [output("{a}", "Cable 1", Some("s1")), output("{b}", "Cable 2", Some("s2"))];
+        assert_eq!(follow_outputs(&mut list, &before), Followed { moved: 0, changed: 1 });
+        assert_eq!(follow_outputs(&mut list, &before), Followed::default());
+        // Saved and read again; a profile that names no device has no key
+        let text = serde_json::to_string(&list).unwrap();
+        assert_eq!(text.matches("stable_device_ids").count(), 1);
+        let mut list: Vec<Profile> = serde_json::from_str(&text).unwrap();
+        // The update: new endpoint IDs, in another order
+        let after = [output("{b2}", "Cable 2", Some("s2")), output("{a2}", "Cable One", Some("s1"))];
+        assert_eq!(follow_outputs(&mut list, &after), Followed { moved: 1, changed: 1 });
+        let p = &list[0];
+        assert_eq!((p.audio_device_id.as_str(), p.audio_device_name.as_str()), ("{a2}", "Cable One"));
+        assert_eq!((p.mic_device_id.as_str(), p.mic_device_name.as_str()), ("{b2}", "Cable 2"));
+        assert_eq!(follow_outputs(&mut list, &after), Followed::default());
+        // And the next one
+        let third = [output("{a3}", "Cable One", Some("s1")), output("{b3}", "Cable 2", Some("s2"))];
+        assert_eq!(follow_outputs(&mut list, &third).moved, 1);
+        assert_eq!((list[0].audio_device_id.as_str(), list[0].mic_device_id.as_str()), ("{a3}", "{b3}"));
+    }
+
+    #[test]
+    fn the_endpoint_id_wins_over_the_stable_id() {
+        let mut list = vec![on_two_outputs()];
+        list[0].stable_device_ids.insert("{a}".into(), "s1".into());
+        // The stable ID is another endpoint's now: not followed, but renewed
+        let outputs = [output("{a}", "Cable 1", Some("s9")), output("{x}", "Other", Some("s1"))];
+        assert_eq!(follow_outputs(&mut list, &outputs), Followed { moved: 0, changed: 1 });
+        assert_eq!(list[0].audio_device_id, "{a}");
+        assert_eq!(list[0].stable_device_ids["{a}"], "s9");
+    }
+
+    #[test]
+    fn a_device_that_cannot_be_found_stays_chosen() {
+        let mut list = vec![on_two_outputs()];
+        list[0].stable_device_ids.insert("{a}".into(), "s1".into());
+        let saved = list.clone();
+        // Unplugged, and none listed at all
+        for outputs in [vec![], vec![output("{x}", "Other", Some("s7")), output("{y}", "Old Windows", None)]] {
+            assert_eq!(follow_outputs(&mut list, &outputs), Followed::default());
+            assert_eq!(list, saved);
+        }
+        // Two with its stable ID
+        let two = [output("{x}", "One", Some("s1")), output("{y}", "Two", Some("s1"))];
+        assert_eq!(follow_outputs(&mut list, &two), Followed::default());
+        // Back, its stable ID not read this time
+        assert_eq!(follow_outputs(&mut list, &[output("{a}", "Cable 1", None)]), Followed::default());
+        assert_eq!(list, saved);
+        // Another device chosen by hand: the old one's stable ID goes
+        list[0].audio_device_id = "{x}".into();
+        assert_eq!(follow_outputs(&mut list, &[output("{x}", "Other", None)]), Followed { moved: 0, changed: 1 });
+        assert!(list[0].stable_device_ids.is_empty());
+    }
+
     const VB: &str = "CABLE Input (VB-Audio Virtual Cable)";
     const HIFI: &str = "Hi-Fi Cable Input (VB-Audio Hi-Fi Cable)";
 
@@ -1811,6 +1969,16 @@ mod tests {
         let back: Profile = serde_json::from_str(&serde_json::to_string(&p).unwrap()).unwrap();
         assert_eq!(back.capture_mode, "pc_link");
         assert_eq!(back.source(), SourceRequest::PcLink);
+    }
+
+    #[test]
+    fn the_cable_mode_is_a_numbered_cable_or_the_first() {
+        let p = |id: &str| Profile { capture_mode: "cable".into(), audio_device_id: id.into(), ..Profile::default() };
+        assert_eq!(p("").source(), SourceRequest::Cable { number: None });
+        assert_eq!(p("3").source(), SourceRequest::Cable { number: Some(3) });
+        // Left from another source
+        assert_eq!(p("{0.0.0.00000000}.{x}").source(), SourceRequest::Cable { number: None });
+        assert_eq!(p("3").source().info().kind, "cable");
     }
 
     #[test]

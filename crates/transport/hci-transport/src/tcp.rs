@@ -1,4 +1,4 @@
-//! H4 over TCP: a virtual controller of tools/emu (Bumble), for development
+//! H4 over TCP: a virtual controller of bluecaster-emu, for development
 //! and the end-to-end tests. Synchronous for BTstack: a packet is written to
 //! the socket before `send` returns.
 

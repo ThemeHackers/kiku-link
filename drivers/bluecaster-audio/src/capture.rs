@@ -22,7 +22,7 @@ use crate::acx::{
 };
 use crate::cable::Cable;
 use crate::device;
-use crate::packets::{self, MAX_PACKET_BYTES, WAITING_EVERY, now};
+use crate::packets::{self, MAX_PACKET_BYTES, now};
 use crate::wdf::{self, attributes_with, context, locked, status};
 
 struct CaptureContext {
@@ -83,9 +83,8 @@ impl CaptureContext {
     fn arm(&self, state: &State, now: u64) {
         let next = |r: &Recorder| Some(r.clock().until_packet_end(now)?.min(r.clock().look_every()));
         let Some(wait) = state.recorder.as_ref().and_then(next) else { return };
-        let wait = if self.cable().waits() { WAITING_EVERY } else { wait };
         // SAFETY: the timer lives as long as the stream; at DISPATCH_LEVEL.
-        unsafe { packets::set_timer(self.timer, wait) };
+        unsafe { packets::set_timer(self.timer, self.cable().wait_for(wait)) };
     }
 }
 

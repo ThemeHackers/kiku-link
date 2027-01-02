@@ -6,6 +6,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::time::Duration;
 
+use bt_engine::iso::Connectable;
 use bt_engine::le::att::{self, Answer, Operation};
 use bt_engine::le::link::ConnectFailure;
 use bt_engine::le::{ConnectionParams, Event, LeAddr, ScanTiming};
@@ -42,6 +43,9 @@ pub enum Request {
     BackgroundScan(Option<ScanTiming>),
     Connect { peer: LeAddr, scan: ScanTiming, params: ConnectionParams, within: Duration, reply: Connected },
     CancelConnect,
+    Accept(Connectable),
+    StopAccept { set: u8 },
+    LeOnly(bool),
     Disconnect { handle: u16, reply: Sender<()> },
     Encrypt { handle: u16, key: Key, ediv: u16, rand: [u8; 8], reply: Sender<Result<(), LeError>> },
     Pair { handle: u16, display: bool, reply: Sender<Result<Bond, smp::Failure>> },
@@ -130,6 +134,23 @@ impl Stack {
 
     pub fn le_cancel_connect(&self) {
         self.post_le(Request::CancelConnect);
+    }
+
+    /// Advertises, so that one device may connect to this side: the observer
+    /// is told of it ([`Event::Accepted`]) and of what it does then. After
+    /// that this is to be called again for another.
+    pub fn le_accept(&self, advertising: Connectable) {
+        self.post_le(Request::Accept(advertising));
+    }
+
+    pub fn le_stop_accept(&self, set: u8) {
+        self.post_le(Request::StopAccept { set });
+    }
+
+    /// Whether BR/EDR devices find this side not at all, as they are to see
+    /// an LE device
+    pub fn set_le_only(&self, on: bool) {
+        self.post_le(Request::LeOnly(on));
     }
 
     /// Whether the link is down, `within` at most
@@ -261,6 +282,9 @@ impl Le {
                 }
             }
             Request::CancelConnect => engine.le_cancel_connect(now),
+            Request::Accept(advertising) => engine.le_accept(now, advertising),
+            Request::StopAccept { set } => engine.le_stop_accept(now, set),
+            Request::LeOnly(on) => engine.set_le_only(on),
             Request::Disconnect { handle, reply } => {
                 // Without such a link there is nothing to wait for
                 if engine.le_links().contains(&handle) {
@@ -337,7 +361,7 @@ impl Le {
                     }
                 }
             }
-            Event::Paired { handle, result } => {
+            Event::Paired { handle, by_device: false, result } => {
                 for w in self.take(*handle, |w| matches!(w, Waiter::Pair(_))) {
                     if let Waiter::Pair(reply) = w {
                         let _ = reply.send(result.clone());
@@ -368,7 +392,10 @@ impl Le {
                     };
                 }
             }
-            Event::Report(_)
+            Event::Accepted { .. }
+            | Event::KeyAsked { .. }
+            | Event::Paired { .. }
+            | Event::Report(_)
             | Event::Heard(_)
             | Event::Passkey { .. }
             | Event::ScanFailed(_)

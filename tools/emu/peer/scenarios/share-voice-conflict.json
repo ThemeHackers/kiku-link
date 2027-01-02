@@ -1,0 +1,20 @@
+{
+  "description": "Share with Windows, while BlueCaster uses its own headset's microphone from time to time: who has a voice link keeps it, and the other gets one afterwards",
+  "peers": ["windows", "device"],
+  "steps": [
+    {"peer": "device", "do": "state", "save": "device"},
+    {"peer": "windows", "do": "voice_take", "tone": 1000},
+    {"peer": "windows", "do": "set_scan", "connectable": true, "discoverable": true},
+    {"comment": "BlueCaster's microphone is on", "peer": "windows", "do": "broker_wait", "to": "bluecaster", "event": "0x2c", "status": "0x00", "seconds": 40},
+    {"peer": "windows", "do": "voice_open", "address": "00:A2:D0:00:00:03", "tone": 1000, "expect_error": "LIMITED_RESOURCES"},
+    {"peer": "device", "do": "voice_open", "address": "00:A2:D0:00:00:01", "expect_error": "LIMITED_RESOURCES"},
+    {"comment": "Off again: the stand-in is next", "peer": "windows", "do": "broker_wait", "to": "bluecaster", "event": "0x05", "seconds": 30},
+    {"peer": "windows", "do": "voice_open", "address": "00:A2:D0:00:00:03", "tone": 1000},
+    {"comment": "BlueCaster's next try is refused, and the stand-in's voice link goes on", "peer": "windows", "do": "broker_wait", "to": "bluecaster", "opcode": "0x0428", "status": "0x0d", "seconds": 30},
+    {"peer": "windows", "do": "voice_listen", "tone": 1500, "seconds": 4, "expect": {"tone_ok": true}},
+    {"peer": "windows", "do": "voice_close"},
+    {"comment": "BlueCaster's third try works", "peer": "windows", "do": "broker_wait", "to": "bluecaster", "event": "0x2c", "status": "0x00", "count": 2, "seconds": 40},
+    {"sleep": 3},
+    {"peer": "windows", "do": "broker", "count_only": true, "expect": {"events": {"0x2c": {"bluecaster": 2, "windows": 1}}, "unanswered_count": 0}}
+  ]
+}

@@ -81,9 +81,9 @@ pub fn create_server(name: &str, first: bool) -> std::io::Result<NamedPipeServer
     // SAFETY: allocated by ConvertStringSecurityDescriptorToSecurityDescriptorW.
     unsafe { LocalFree(Some(HLOCAL(sd.0))) };
     match &server {
-        Ok(_) => tracing::debug!("pipe: instance of {name} created (first {first}, owner {sid})"),
+        Ok(_) => tracing::debug!("pipe: instance created (first {first})"),
         Err(e) => {
-            tracing::debug!("pipe: creating {name} (first {first}) failed: {e} (os error {:?})", e.raw_os_error())
+            tracing::debug!("pipe: creating an instance (first {first}) failed: {e} (os error {:?})", e.raw_os_error())
         }
     }
     server

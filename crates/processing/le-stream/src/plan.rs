@@ -166,6 +166,16 @@ pub struct StreamPlan {
 }
 
 impl StreamPlan {
+    /// A vendor-codec sink with the microphone planned next to it: the Game
+    /// Mode duplex a module leaves to the planner (game_48 with game_mic),
+    /// which carries no `StreamRequest::duplex_sinks`, so
+    /// `StreamRequest::planned_duplex` does not see it. A stream of this that
+    /// fails or stays silent is still worth retrying without the vendor
+    /// duplex (the LC3 game duplex), so the caller tracks it apart.
+    pub fn is_vendor_duplex(&self) -> bool {
+        self.preset.vendor.is_some() && self.source.is_some()
+    }
+
     /// The highest LC3 rate of the CIS with a sink direction (the encode
     /// thread works at it; a CIS of a lower rate gets its audio decimated)
     pub fn top_sampling_hz(&self) -> u32 {

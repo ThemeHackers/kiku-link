@@ -1463,6 +1463,8 @@ pub struct Environment {
     pub app_version: String,
     /// None on another system than Windows
     pub windows_build: Option<u32>,
+    /// [`crate::environment::os_text`], for the systems without that build
+    pub os: String,
     pub arch: &'static str,
 }
 
@@ -1484,6 +1486,7 @@ impl Environment {
             windows_build: Some(audio_capture::windows_build()),
             #[cfg(not(windows))]
             windows_build: None,
+            os: crate::environment::os_text(),
             arch: std::env::consts::ARCH,
         }
     }
@@ -1607,6 +1610,26 @@ pub fn driver_name(kind: driver_info::DriverKind, service: &str) -> String {
     }
 }
 
+/// The driver part of [`adapter_line`]. `windows`: adapters have a driver
+/// that BlueCaster changes ([`driver_name`]). Elsewhere it is the way to the
+/// adapter that counts, or the driver the system has it on; None where
+/// neither is known (macOS does not tell).
+fn driver_part(a: &crate::adapter::Adapter, windows: bool) -> Option<String> {
+    use crate::adapter_way::Way;
+    let service = a.device.driver.service.as_str();
+    if windows {
+        return Some(driver_name(a.device.driver_kind, service));
+    }
+    // "usbfs": no driver, a program has the device open
+    let driver = Some(service).filter(|s| !s.is_empty() && *s != "usbfs");
+    match (&a.way, driver) {
+        (Some(Way::Direct), _) => Some("direct USB access".into()),
+        (_, Some(driver)) => Some(format!("system driver ({driver})")),
+        (Some(Way::System(_)), None) => Some("system driver".into()),
+        _ => None,
+    }
+}
+
 /// One adapter's block of the diagnostics (Copy Diagnostics and the
 /// bundle): [`adapter_line`] with its driver facts, packages and filters,
 /// then, indented, what Windows tells of it (`radio`: its state, whether
@@ -1622,10 +1645,21 @@ pub fn adapter_block(
     radio: Option<&crate::environment::RadioIn>,
     driver: Option<&ipc::DriverFacts>,
 ) -> String {
-    let mut s = adapter_line(a, packages);
+    adapter_block_on(cfg!(windows), a, packages, info, radio, driver)
+}
+
+fn adapter_block_on(
+    windows: bool,
+    a: &crate::adapter::Adapter,
+    packages: Option<&bt_chips::driver_package::Index>,
+    info: Option<&ipc::AdapterInfo>,
+    radio: Option<&crate::environment::RadioIn>,
+    driver: Option<&ipc::DriverFacts>,
+) -> String {
+    let mut s = adapter_line_on(windows, a, packages);
     let mut state: Vec<String> = Vec::new();
     match radio {
-        Some(r) => state.push(crate::environment::radio_state(r)),
+        Some(r) => state.push(crate::environment::radio_state(r, windows)),
         None => state.extend(a.device.status.problem.map(|c| format!("problem code {c}"))),
     }
     if let Some(h) = info.and_then(|i| i.health.as_ref()) {
@@ -1684,17 +1718,29 @@ fn vendor_firmware_text(note: Option<&str>) -> &'static str {
     }
 }
 
-/// One adapter for the diagnostics: name, VID:PID, driver; then, after
+/// One adapter for the diagnostics: name, VID:PID (of a USB device), driver
+/// ([`driver_part`]); then, after
 /// "; ", what tells its chip when no table knows it: the driver's INF,
 /// version and provider (not WinUSB's), its filter drivers, and the
 /// vendors' driver packages on this PC that name its USB ID with the files
 /// they install for it (`packages`: bt_chips::driver_package, None when not
 /// read)
 pub fn adapter_line(a: &crate::adapter::Adapter, packages: Option<&bt_chips::driver_package::Index>) -> String {
+    adapter_line_on(cfg!(windows), a, packages)
+}
+
+fn adapter_line_on(
+    windows: bool,
+    a: &crate::adapter::Adapter,
+    packages: Option<&bt_chips::driver_package::Index>,
+) -> String {
     use driver_info::DriverKind;
     let d = &a.device;
-    let mut s =
-        format!("{} [{:04X}:{:04X}], {}", a.display_name, d.vid, d.pid, driver_name(d.driver_kind, &d.driver.service));
+    let id = ipc::usb_id(d.vid, d.pid).map(|id| format!(" [{id}]")).unwrap_or_default();
+    let mut s = format!("{}{id}", a.display_name);
+    if let Some(driver) = driver_part(a, windows) {
+        let _ = write!(s, ", {driver}");
+    }
     if let Some(code) = d.problem_code {
         let _ = write!(s, ", problem code {code}");
     }
@@ -1754,6 +1800,16 @@ pub fn adapter_line(a: &crate::adapter::Adapter, packages: Option<&bt_chips::dri
     s
 }
 
+/// The check for updates in the Settings line: every system has one
+fn updates_text(s: &Settings) -> String {
+    let channel = match s.update_channel() {
+        crate::update::Channel::Alpha => " (alphas too)",
+        crate::update::Channel::Beta => " (pre-releases too)",
+        crate::update::Channel::Stable => "",
+    };
+    format!(", updates {}{channel}", on_off(s.check_updates_on_startup))
+}
+
 /// Everything the "copy diagnostic info" text is made of
 pub struct DiagInput<'a> {
     pub env: Environment,
@@ -1793,6 +1849,9 @@ pub struct DiagInput<'a> {
     /// The [Environment] section (crate::environment::Report::section):
     /// the PC around the adapter; None leaves it out
     pub environment: Option<&'a str>,
+    /// BlueCaster's own virtual audio cables (developer mode), a line each
+    /// (audio_capture::own_cable_lines); None leaves the section out
+    pub own_cables: Option<&'a [String]>,
 }
 
 /// What the diagnostics tell about LE Audio (experimental) of the running
@@ -1807,12 +1866,12 @@ pub struct LeAudioDiag {
     pub devices: Vec<bt_api::LeDeviceInfo>,
 }
 
-/// The [LE Audio (experimental)] section: only with the setting on or an LE stack running
+/// The [LE Audio] section: only with the setting on or an LE stack running
 fn le_audio_section(out: &mut String, s: &Settings, le: Option<&LeAudioDiag>) {
     if !s.le_audio() && !s.hearing_aids() && le.is_none() {
         return;
     }
-    out.push_str("\n[LE Audio (experimental)]\n");
+    out.push_str("\n[LE Audio]\n");
     let _ = writeln!(
         out,
         "  Setting: {}, low latency {}, hearing aids {}; BTstack LE {}",
@@ -1868,7 +1927,12 @@ fn link_lines(out: &mut String, ls: &LinkStats, rates: Option<AudioRates>) {
     if let Some(state) = crate::link::link_state_text(&link) {
         let _ = writeln!(
             out,
-            "  Link: {state}; this stream: {} role change(s), {} sniff entr{}",
+            "  Link: {state}{}; this stream: {} role change(s), {} sniff entr{}",
+            match link.by_device {
+                Some(true) => ", opened by the device",
+                Some(false) => ", opened by this PC",
+                None => "",
+            },
             link.role_changes,
             link.sniff_entries,
             if link.sniff_entries == 1 { "y" } else { "ies" }
@@ -1913,26 +1977,25 @@ pub fn diag_text(d: &DiagInput<'_>) -> String {
     let _ = writeln!(out, "Version      : {}", d.env.app_version);
     let _ = match d.env.windows_build {
         Some(build) => writeln!(out, "OS           : Windows build {build} ({})", d.env.arch),
-        None => writeln!(out, "OS           : {} ({})", std::env::consts::OS, d.env.arch),
+        None => writeln!(out, "OS           : {} ({})", d.env.os, d.env.arch),
     };
     let _ = writeln!(out, "Language     : {}, theme {}", s.language, s.theme);
     let _ = writeln!(
         out,
-        "Settings     : media keys {}, reconnect {}, connect at startup {}, volume sync {}, mute output {}, auto-select {}, AFH {}, updates {}{}",
-        on_off(s.media_keys),
+        "Settings     : media keys {}, reconnect {}, connect at startup {}, volume sync {}, mute output {}, auto-select {}, AFH {}{}",
+        on_off(s.media_keys()),
         on_off(s.auto_reconnect),
         on_off(s.connect_at_startup),
         on_off(s.volume_sync),
         on_off(s.mute_output),
         on_off(s.auto_codec),
         s.afh,
-        on_off(s.check_updates_on_startup),
-        match s.update_channel() {
-            crate::update::Channel::Alpha => " (alphas too)",
-            crate::update::Channel::Beta => " (pre-releases too)",
-            crate::update::Channel::Stable => "",
-        }
+        updates_text(s)
     );
+    let by_hand = s.device_modes.values().filter(|m| m.no_auto_connect).count();
+    if by_hand > 0 {
+        let _ = writeln!(out, "Auto-connect : off for {by_hand} device(s)");
+    }
     if let Some(l) = d.logging {
         let _ = writeln!(out, "Logging      : {l}");
     }
@@ -2037,7 +2100,12 @@ pub fn diag_text(d: &DiagInput<'_>) -> String {
                 } else {
                     format!(" {}", quoted(&src.name))
                 },
-                if src.waiting { " (waiting for the app to start)" } else { "" }
+                match (src.waiting, src.kind) {
+                    (false, _) => "",
+                    (true, "app") => " (waiting for the app to start)",
+                    (true, _) if src.unavailable => " (cannot be opened, trying again)",
+                    (true, _) => " (held exclusively by another app)",
+                }
             );
             if let Some(req) = &i.requested_codec {
                 let _ = writeln!(
@@ -2104,6 +2172,15 @@ pub fn diag_text(d: &DiagInput<'_>) -> String {
         let _ = writeln!(out, "  HCI capture running: {} ({:.1} MB)", path.display(), bytes as f64 / (1024.0 * 1024.0));
     }
     le_audio_section(&mut out, s, d.le_audio);
+    if let Some(cables) = d.own_cables {
+        out.push_str("\n[BlueCaster cables]\n");
+        if cables.is_empty() {
+            out.push_str("  None running\n");
+        }
+        for c in cables {
+            let _ = writeln!(out, "  {c}");
+        }
+    }
     if let Some(env) = d.environment {
         out.push_str(env);
     }
@@ -2157,7 +2234,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn an_adapter_line_tells_its_driver_and_filters() {
+    fn the_check_for_updates_is_told_with_its_channel() {
+        let mut s = Settings { check_updates_on_startup: true, include_prereleases: false, ..Settings::default() };
+        assert_eq!(updates_text(&s), ", updates on");
+        s.include_prereleases = true;
+        s.check_updates_on_startup = false;
+        assert_eq!(updates_text(&s), ", updates off (pre-releases too)");
+    }
+
+    /// A USB adapter that no table of BlueCaster knows, on Windows' driver
+    fn no_table_adapter() -> crate::adapter::Adapter {
         use driver_info::{DriverInfo, DriverKind};
         let device = driver_info::usb::UsbDevice {
             instance_id: r"USB\VID_1234&PID_0001\00E04C000001".into(),
@@ -2185,23 +2271,30 @@ mod tests {
             status: Default::default(),
             functions: Vec::new(),
         };
-        let mut a = crate::adapter::Adapter {
+        crate::adapter::Adapter {
             device,
             realtek_pid: None,
             vendor: bt_chips::chips::ChipVendor::Unknown,
             display_name: "0x1234:0x0001".into(),
             from_driver: None,
             way: None,
-        };
+            auto_way: None,
+        }
+    }
+
+    #[test]
+    fn an_adapter_line_tells_its_driver_and_filters() {
+        use driver_info::{DriverInfo, DriverKind};
+        let mut a = no_table_adapter();
         assert_eq!(
-            adapter_line(&a, None),
+            adapter_line_on(true, &a, None),
             "0x1234:0x0001 [1234:0001], original driver (BTHUSB); driver oem12.inf 1.9.1051.3009 OEM Corp.; \
              lower filters RtkBtFilter"
         );
         // On WinUSB: WinUSB's INF is not told, filters still are; never
         // the instance ID (its serial)
         a.device.driver_kind = DriverKind::WinUsb;
-        let line = adapter_line(&a, None);
+        let line = adapter_line_on(true, &a, None);
         assert_eq!(line, "0x1234:0x0001 [1234:0001], WinUSB driver; lower filters RtkBtFilter");
         assert!(!line.contains("00E04C"));
         // On BlueCaster's own driver: its version, to compare with the one
@@ -2215,7 +2308,7 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(
-            adapter_line(&a, None),
+            adapter_line_on(true, &a, None),
             "0x1234:0x0001 [1234:0001], BlueCaster's driver; driver oem42.inf 0.1.0.0 (2026-12-22)"
         );
         // With the adapter open, what the running driver tells
@@ -2224,6 +2317,215 @@ mod tests {
         assert!(!closed.contains("protocol"));
         let open = adapter_block(&a, None, None, None, Some(&facts));
         assert_eq!(open, format!("{closed}\n    Driver in use: 0.1.0.0, protocol 1.0, capabilities 0x0"));
+        // Linux's own adapter that is no USB device: no made-up USB ID
+        (a.device.vid, a.device.pid) = (0, 0);
+        a.display_name = "Bluetooth adapter (hci0)".into();
+        let line = adapter_line_on(true, &a, None);
+        assert!(line.starts_with("Bluetooth adapter (hci0), "), "{line}");
+        assert!(!line.contains("0000"), "{line}");
+    }
+
+    /// Outside Windows no adapter is on WinUSB, whatever the list calls one
+    /// that BlueCaster can open
+    #[test]
+    fn an_adapter_elsewhere_names_the_systems_driver() {
+        use crate::adapter_way::Way;
+        let mut a = no_table_adapter();
+        a.device.driver_kind = driver_info::DriverKind::WinUsb;
+        let mut line = |service: &str, way: Option<Way>| {
+            a.device.driver = driver_info::DriverInfo { service: service.into(), ..Default::default() };
+            a.way = way;
+            adapter_line_on(false, &a, None)
+        };
+        let system = || Some(Way::System("hci0".into()));
+        assert_eq!(line("btusb", system()), "0x1234:0x0001 [1234:0001], system driver (btusb)");
+        // A built-in one that is not on USB: its driver is not told
+        assert_eq!(line("", system()), "0x1234:0x0001 [1234:0001], system driver");
+        for service in ["", "btusb", "usbfs"] {
+            assert_eq!(line(service, Some(Way::Direct)), "0x1234:0x0001 [1234:0001], direct USB access");
+        }
+        let refused = || Some(Way::Refused("error.adapter_permission"));
+        assert_eq!(line("btusb", refused()), "0x1234:0x0001 [1234:0001], system driver (btusb)");
+        assert_eq!(line("usbfs", refused()), "0x1234:0x0001 [1234:0001]");
+        // macOS
+        assert_eq!(line("", None), "0x1234:0x0001 [1234:0001]");
+    }
+
+    /// What Copy Diagnostics tells from its first line to the end of
+    /// [Adapter]: the system, the check for updates, each adapter
+    fn head_on(windows: bool, os: &str, settings: &Settings, adapters: &[(crate::adapter::Adapter, bool)]) -> String {
+        let blocks: Vec<String> = adapters
+            .iter()
+            .map(|(a, in_use)| {
+                let info: ipc::AdapterInfo = serde_json::from_value(serde_json::json!({
+                    "instance_id": a.device.instance_id, "vid": a.device.vid, "pid": a.device.pid,
+                    "display_name": a.display_name, "device_name": "", "vendor": "", "driver": "winusb",
+                    "driver_service": "", "realtek_chip": null, "firmware_present": null, "firmware_files": []
+                }))
+                .unwrap();
+                let radio = crate::environment::RadioIn {
+                    instance_id: a.device.instance_id.clone(),
+                    vid: a.device.vid,
+                    pid: a.device.pid,
+                    vendor: String::new(),
+                    service: a.device.driver.service.clone(),
+                    winusb: a.device.driver_kind.is_bluecaster(),
+                    problem: None,
+                    windows_runs: windows && !a.device.driver_kind.is_bluecaster(),
+                    company: None,
+                    in_use: *in_use,
+                };
+                // Environment::radios reads the USB adapters alone
+                let radio = (a.device.vid != 0).then_some(&radio);
+                adapter_block_on(windows, a, None, Some(&info), radio, None)
+            })
+            .collect();
+        let text = diag_text(&DiagInput {
+            clients: &[],
+            env: Environment {
+                generated: "2026-12-30 10:00:00".into(),
+                app_version: "3.2.0".into(),
+                windows_build: windows.then_some(26200),
+                os: os.into(),
+                arch: "x86_64",
+            },
+            settings,
+            state: StreamState::Idle,
+            adapters: &blocks,
+            firmware: None,
+            profile: None,
+            stream: None,
+            stats: None,
+            hci_capture: None,
+            flow: &ConnectionFlow::new(),
+            rates: None,
+            log: &[],
+            clock: None,
+            mask: true,
+            adapter_addresses: &[],
+            le_audio: None,
+            logging: None,
+            environment: None,
+            own_cables: None,
+        });
+        text.split_once("\n[Audio device]\n").expect("the next section").0.to_owned()
+    }
+
+    /// Settings with `updates`, and the text's lines that tell of them
+    fn updates_on_and_off() -> [(Settings, &'static str); 2] {
+        let s = |on, pre| Settings {
+            check_updates_on_startup: on,
+            include_prereleases: pre,
+            language: "en".into(),
+            ..Settings::default()
+        };
+        [(s(true, false), "updates on"), (s(false, true), "updates off (pre-releases too)")]
+    }
+
+    /// The text of [`head_on`] with these lines for the system and the
+    /// adapters. The media keys are in force as on the system the test runs
+    /// on: on a Mac they need developer mode ([`Settings::media_keys`]).
+    fn head(os: &str, updates: &str, adapters: &str) -> String {
+        let media_keys = if cfg!(target_os = "macos") { "off" } else { "on" };
+        format!(
+            "```text\n\
+             BlueCaster diagnostics - 2026-12-30 10:00:00\n\
+             Version      : 3.2.0\n\
+             OS           : {os} (x86_64)\n\
+             Language     : en, theme system\n\
+             Settings     : media keys {media_keys}, reconnect on, connect at startup off, volume sync on, mute output off, \
+             auto-select on, AFH auto, {updates}\n\
+             State        : Idle\n\
+             \n\
+             [Adapter]\n\
+             \x20 Setting: chip PID 0x0000 (auto)\n\
+             {adapters}"
+        )
+    }
+
+    fn adapter_on(kind: driver_info::DriverKind, service: &str) -> crate::adapter::Adapter {
+        let mut a = no_table_adapter();
+        a.device.driver_kind = kind;
+        a.device.driver = driver_info::DriverInfo { service: service.into(), ..Default::default() };
+        a
+    }
+
+    #[test]
+    fn the_adapter_driver_and_update_lines_on_windows() {
+        use driver_info::DriverKind::{Bluetooth, WinUsb};
+        let adapters = [
+            (adapter_on(WinUsb, "WinUSB"), true),
+            (adapter_on(WinUsb, "WinUSB"), false),
+            (adapter_on(Bluetooth, "BTHUSB"), false),
+        ];
+        for (settings, updates) in updates_on_and_off() {
+            let want = head(
+                "Windows build 26200",
+                updates,
+                "  0x1234:0x0001 [1234:0001], WinUSB driver\n\
+                 \x20   State: used by BlueCaster\n\
+                 \x20   Firmware: none needed\n\
+                 \x20 0x1234:0x0001 [1234:0001], WinUSB driver\n\
+                 \x20   State: on WinUSB, not used by BlueCaster\n\
+                 \x20   Firmware: none needed\n\
+                 \x20 0x1234:0x0001 [1234:0001], original driver (BTHUSB)\n\
+                 \x20   State: enabled, Windows' Bluetooth runs it\n\
+                 \x20   Firmware: none needed\n",
+            );
+            assert_eq!(head_on(true, "", &settings, &adapters), want);
+        }
+    }
+
+    #[test]
+    fn the_adapter_driver_and_update_lines_on_linux() {
+        use crate::adapter_way::Way;
+        use driver_info::DriverKind::WinUsb;
+        let with = |service: &str, way: Way| {
+            let mut a = adapter_on(WinUsb, service);
+            a.way = Some(way);
+            a
+        };
+        let mut built_in = with("", Way::System("hci1".into()));
+        (built_in.device.vid, built_in.device.pid) = (0, 0);
+        built_in.display_name = "Bluetooth adapter (hci1)".into();
+        let adapters =
+            [(with("usbfs", Way::Direct), true), (with("btusb", Way::System("hci0".into())), false), (built_in, false)];
+        for (settings, updates) in updates_on_and_off() {
+            let want = head(
+                "Ubuntu 24.04, kernel 6.8",
+                updates,
+                "  0x1234:0x0001 [1234:0001], direct USB access\n\
+                 \x20   State: used by BlueCaster\n\
+                 \x20   Firmware: none needed\n\
+                 \x20 0x1234:0x0001 [1234:0001], system driver (btusb)\n\
+                 \x20   State: not used by BlueCaster\n\
+                 \x20   Firmware: none needed\n\
+                 \x20 Bluetooth adapter (hci1), system driver\n\
+                 \x20   Firmware: none needed\n",
+            );
+            let text = head_on(false, "Ubuntu 24.04, kernel 6.8", &settings, &adapters);
+            assert_eq!(text, want);
+        }
+    }
+
+    #[test]
+    fn the_adapter_driver_and_update_lines_on_macos() {
+        use driver_info::DriverKind::WinUsb;
+        // The list tells no driver there, and there is one way to an adapter
+        let adapters = [(adapter_on(WinUsb, ""), true), (adapter_on(WinUsb, ""), false)];
+        for (settings, updates) in updates_on_and_off() {
+            let want = head(
+                "macOS 15.1, build 24B83",
+                updates,
+                "  0x1234:0x0001 [1234:0001]\n\
+                 \x20   State: used by BlueCaster\n\
+                 \x20   Firmware: none needed\n\
+                 \x20 0x1234:0x0001 [1234:0001]\n\
+                 \x20   State: not used by BlueCaster\n\
+                 \x20   Firmware: none needed\n",
+            );
+            assert_eq!(head_on(false, "macOS 15.1, build 24B83", &settings, &adapters), want);
+        }
     }
 
     /// The adapter lines of this PC's adapters, with its driver packages.
@@ -2961,7 +3263,13 @@ mod tests {
             bitrate_capped: false,
             hi_res_set: false,
             low_latency: false,
-            source: crate::stream::SourceInfo { kind: "app", name: "Spotify.exe".into(), waiting: true },
+            source: crate::stream::SourceInfo {
+                kind: "app",
+                name: "Spotify.exe".into(),
+                waiting: true,
+                unavailable: false,
+                pro_audio: false,
+            },
             details: Some(Box::new(crate::CodecDetails {
                 mtu: 679,
                 rtp: true,
@@ -3005,6 +3313,7 @@ mod tests {
             }),
             remote_features: Some(media_queue::RemoteFeatures([0x03, 0, 0, 0x06, 0x80, 0x01, 0, 0])),
             central: Some(true),
+            by_device: Some(true),
             role_changes: 1,
             mode: Some(media_queue::LinkMode::Active),
             encryption_key_size: Some(16),
@@ -3024,6 +3333,7 @@ mod tests {
                 generated: "2026-10-17 10:00:00".into(),
                 app_version: "2.0.0-alpha.1".into(),
                 windows_build: Some(26200),
+                os: "windows".into(),
                 arch: "x86_64",
             },
             settings: &settings,
@@ -3043,6 +3353,7 @@ mod tests {
             le_audio: None,
             logging: None,
             environment: None,
+            own_cables: None,
         };
         let text = diag_text(&input);
         assert!(text.starts_with("```text\nBlueCaster diagnostics - 2026-10-17 10:00:00\n"), "{text}");
@@ -3057,6 +3368,13 @@ mod tests {
         );
         input.environment = None;
         assert!(text.ends_with("```\n"));
+        assert!(!text.contains("[BlueCaster cables]"), "{text}");
+        input.own_cables = Some(&[]);
+        assert!(diag_text(&input).contains("\n[BlueCaster cables]\n  None running\n"));
+        let cables = ["Cable 1: playing nothing".to_string()];
+        input.own_cables = Some(&cables);
+        assert!(diag_text(&input).contains("\n[BlueCaster cables]\n  Cable 1: playing nothing\n"));
+        input.own_cables = None;
         // No other app connected: no line
         assert!(!text.contains("Clients"), "{text}");
         let clients = ["bluecaster-ui/2.0.2".to_string(), "encodeck/1.14.0".to_string()];
@@ -3065,6 +3383,10 @@ mod tests {
         assert!(with_clients.contains("Clients      : bluecaster-ui/2.0.2, encodeck/1.14.0\n"), "{with_clients}");
         input.clients = &[];
         assert!(text.contains("OS           : Windows build 26200 (x86_64)\n"));
+        let mac = Environment { windows_build: None, os: "macOS 15.1, build 24B83".into(), ..input.env.clone() };
+        let windows = std::mem::replace(&mut input.env, mac);
+        assert!(diag_text(&input).contains("OS           : macOS 15.1, build 24B83 (x86_64)\n"));
+        input.env = windows;
         assert!(
             text.contains(
                 "  Remote chip: Qualcomm (CSR) (0x000A), Bluetooth 5.2, LMP subversion 0x22BB; EDR 2/3 Mbps, up to 3-DH5\n"
@@ -3073,7 +3395,7 @@ mod tests {
         );
         assert!(
             text.contains(
-                "  Link: central, active, key 16 bytes, supervision timeout 5000 ms; this stream: 1 role change(s), 0 sniff entries\n"
+                "  Link: central, active, key 16 bytes, supervision timeout 5000 ms, opened by the device; this stream: 1 role change(s), 0 sniff entries\n"
             ),
             "{text}"
         );
@@ -3145,9 +3467,9 @@ mod tests {
         le_settings.debug_mode = false;
         input.settings = &le_settings;
         let text = diag_text(&input);
-        assert!(text.contains(
-            "[LE Audio (experimental)]\n  Setting: on, low latency off, hearing aids off; BTstack LE not running\n\n"
-        ));
+        assert!(
+            text.contains("[LE Audio]\n  Setting: on, low latency off, hearing aids off; BTstack LE not running\n\n")
+        );
         let le = LeAudioDiag {
             stream: Some("LC3 48 kHz 10 ms 100 octets (80 kbps/ch), 2 ch over 2 CIS, 48_4_2".into()),
             stats: Some(bt_api::LeStreamStats {

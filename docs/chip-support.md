@@ -6,7 +6,7 @@ nav_order: 4.5
 
 # Adding Chip Support
 
-BlueCaster drives the Bluetooth adapter directly (WinUSB). So BlueCaster must do what the vendor's Windows driver does to get the adapter working. On many chips, that means loading firmware at every start.
+BlueCaster drives the Bluetooth adapter directly (on Windows, through WinUSB). So BlueCaster must do what the vendor's Windows driver does to get the adapter working. On many chips, that means loading firmware at every start.
 
 | Vendor | Supported | Not tested on hardware yet | No loader yet |
 |:--|:--|:--|:--|
@@ -32,7 +32,7 @@ On Linux, BlueCaster loads Realtek firmware with a different loader (`realtek_co
 
 Most distributions include the firmware files in `/lib/firmware/rtl_bt`. If yours does not, copy the files from the `rtl_bt/` folder of linux-firmware to `~/.config/bluecaster/firmware`. The TP-Link UB500 needs `rtl8761bu_fw.bin` and `rtl8761bu_config.bin`.
 
-If a file ends in `.zst` or `.xz`, decompress it into `~/.config/bluecaster/firmware`.
+BlueCaster can read compressed files (`.zst`, `.xz`) in `/lib/firmware`. If you copy one to `~/.config/bluecaster/firmware`, decompress it first.
 
 ### Adding a loader
 
@@ -55,6 +55,32 @@ The [developer note](chip-bringup-dev) covers the design behind this and what is
 - The adapter, plugged into a Windows 10 / 11 PC
 - BlueCaster 2.0.2 or later (the steps below only need the app)
 - To write the loader: a build setup as in [Building](building), and [USBPcap](https://desowin.org/usbpcap/) with [Wireshark](https://www.wireshark.org/) to record what Windows' own driver does
+
+### Linux and macOS {#linux-macos}
+
+Steps 1 to 3 below are for Windows. On Linux and macOS, you can also read the chip info and run [chip scripts](#chip-scripts). These tools have not been tested with real adapters on Linux or macOS yet.
+
+1. Build BlueCaster from source on [Linux](building#linux) or [macOS](building#macos).
+2. Make sure BlueCaster can open the adapter. You do not need to install a driver.
+   - **Linux:** Install the [udev rule](setup#linux-direct), then unplug the adapter and plug it back in. The `bluecaster-core` Debian package already includes this rule. The tools always open the USB adapter directly, so the helper for the system's driver is not enough.
+   - **macOS:** If the system's Bluetooth is using the adapter, [turn off Bluetooth](setup#macos-adapter).
+3. In the BlueCaster window, turn on **Developer mode** and **Chip tools and unsupported adapters** as in step 1. Then continue with [step 2](#step-2-read-what-the-chip-says-chip-probe).
+
+To use the command line instead, quit BlueCaster first. Then run the probe from the source folder:
+
+```bash
+target/release/bluecaster-core --quit
+target/release/bluecaster-core --cli -u 0e8d:7961 --probe
+```
+
+The reports and the firmware are in these folders:
+
+| | Linux | macOS |
+|:--|:--|:--|
+| Reports | `~/.config/bluecaster/logs/probe` | `~/Library/Application Support/BlueCaster/logs/probe` |
+| Firmware | `~/.config/bluecaster/firmware` | `~/Library/Application Support/BlueCaster/firmware` |
+
+If the report says `could not open the Bluetooth adapter`, close other programs that use the adapter and check item 2 of the list above.
 
 ## Step 1: Give the adapter to BlueCaster
 
@@ -271,7 +297,7 @@ Helpers, so a loader does not parse bytes by hand:
 
 **Firmware files**: the loader gets a `FileReader` and asks it for a file **name without a folder** (`"BT_RAM_CODE_MT7961_1_2_hdr.bin"`). `firmware_pick` in `bt-chips` looks in these places, in this order:
 
-1. the firmware folder (`%APPDATA%\BlueCaster\firmware`), then the vendor's subfolder there (`firmware\mediatek\`)
+1. the firmware folder (`%APPDATA%\BlueCaster\firmware`; the path is different on [Linux and macOS](#linux-macos)), then the vendor's subfolder there (`firmware\mediatek\`)
 2. the vendor's Windows driver, if installed
 3. on Linux, `/lib/firmware`
 

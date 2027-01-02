@@ -2,7 +2,7 @@
 //! device is connected (issue #86): apps that record from the default
 //! microphone then record the headphones' microphone, and Auto opens it for
 //! them. The counterpart of "Set as Windows default output while connected"
-//! (stream.rs DefaultDeviceGuard), for the recording side ("CABLE Output")
+//! (default_output.rs), for the recording side ("CABLE Output")
 //! of the output the microphone plays into ("CABLE Input").
 //!
 //! The core's state follows each change of the stream and the profiles with
@@ -11,8 +11,8 @@
 //! the device is disconnected. A release waits [`RELEASE_GRACE`], so a
 //! profile started again does not flip the default input for a moment.
 //!
-//! Unlike the output switch (Console and Multimedia), all three roles are
-//! switched: call apps (Teams, Discord, ...) record from the default
+//! Unlike the output switch (Console and Multimedia, unless the user asks
+//! for the output of calls too), all three roles are switched: call apps (Teams, Discord, ...) record from the default
 //! communications device, and the microphone must reach them for Auto to
 //! open it. Each role's device before is kept and restored on its own, only
 //! while ours is still that role's default: one the user chose meanwhile

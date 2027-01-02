@@ -28,6 +28,10 @@ use crate::stack::addr_str;
 use crate::{ConnectionType, Stack, ffi};
 
 static ENABLED: AtomicBool = AtomicBool::new(false);
+/// Whether an LE pairing may derive/distribute a BR/EDR link key (CTKD from
+/// LE). Off while the LE Audio sink tool runs: a phone must not see a
+/// derived classic bond and try the Classic A2DP path (which is disabled).
+static FROM_LE_ALLOWED: AtomicBool = AtomicBool::new(true);
 
 thread_local! {
     /// Classic devices asked during this run (each once)
@@ -68,6 +72,20 @@ pub fn set_ctkd(enabled: bool) {
 
 pub fn ctkd_enabled() -> bool {
     ENABLED.load(Ordering::Acquire)
+}
+
+/// Allows or stops BR/EDR link keys derived from LE pairings (CTKD from LE)
+pub fn set_ctkd_from_le(allowed: bool) {
+    if FROM_LE_ALLOWED.swap(allowed, Ordering::AcqRel) != allowed {
+        tracing::debug!(target: "le", "CTKD: BR/EDR link key from LE pairings {}", if allowed { "on" } else { "off" });
+    }
+}
+
+/// Called by patched sm.c before offering or deriving a BR/EDR link key
+/// from an LE pairing
+#[unsafe(no_mangle)]
+extern "C" fn bluecaster_ctkd_from_le_allowed() -> c_int {
+    FROM_LE_ALLOWED.load(Ordering::Acquire) as c_int
 }
 
 pub(crate) fn reset() {

@@ -1,0 +1,5 @@
+Package {
+    name: "pcm"
+    version: "0.1.0"
+    ffi: Ffi { symbols: ["bluecaster_pcm_i32_v1"] }
+}

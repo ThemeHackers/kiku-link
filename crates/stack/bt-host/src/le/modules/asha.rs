@@ -18,13 +18,13 @@
 //! so a hearing aid that stalls never delays the audio.
 
 use std::collections::{BTreeMap, VecDeque};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use bt_api::asha::AshaLink;
 pub use bt_api::asha::{
-    INTERVAL_20_MS, LATENCY, SDU_BYTES, SUPERVISION_TIMEOUT, UUID_AUDIO_CONTROL_POINT, UUID_AUDIO_STATUS,
+    CE_LENGTH, INTERVAL_20_MS, LATENCY, SDU_BYTES, SUPERVISION_TIMEOUT, UUID_AUDIO_CONTROL_POINT, UUID_AUDIO_STATUS,
     UUID_LE_PSM_OUT, UUID_READ_ONLY_PROPERTIES, UUID_SERVICE_ASHA, UUID_VOLUME, level_of_volume, volume_of_level,
 };
 use btstack_sys::events::{cbm_channel_opened, l2cap_channel_closed, l2cap_packet_sent};
@@ -37,9 +37,10 @@ use crate::BtHost;
 
 /// SDUs waiting for one hearing aid (80 ms); the oldest goes when full
 const MAX_QUEUED: usize = 4;
-/// The connection event length asked for: 7.5 ms (0.625 ms units; the
-/// specification wants it non-zero)
-const CE_LENGTH: u16 = 12;
+// CE_LENGTH (the per-link connection event length) is bt_api::asha::CE_LENGTH;
+// with a pair, two aids share one 20 ms interval, so a serviced link drains
+// the SDUs that queued while it waited (MAX_QUEUED). The Developer > Debug
+// knob can raise the window to try that; the measurements showed no change.
 /// Link layer PDUs that hold a whole audio SDU: 160 bytes of G.722, the
 /// sequence counter, the SDU length (2) and the L2CAP header (4)
 const DATA_LENGTH: u8 = 167;
@@ -47,6 +48,9 @@ const DATA_LENGTH: u8 = 167;
 /// busy with another command, this many times
 const UPDATE_RETRY_MS: u32 = 20;
 const UPDATE_TRIES: u32 = 50;
+/// A volume the link has no room for is written again after this, so often
+const VOLUME_RETRY_MS: u32 = 10;
+const VOLUME_TRIES: u32 = 100;
 
 /// What the encode thread and the BTstack thread share of one channel
 #[derive(Default)]
@@ -162,23 +166,46 @@ struct VolumeState {
     /// Muted ([`BtHost::asha_mute`]): the hearing aids are at -128, and a
     /// new level waits for the unmute
     muted: std::sync::atomic::AtomicBool,
+    /// Counts the volumes written: one that still waits for the link gives
+    /// way to a newer one
+    writes: Arc<AtomicU32>,
 }
 
 impl VolumeState {
     /// Writes `volume` to each hearing aid of the stream
     fn write(&self, poster: &LePoster, volume: i8) {
         let targets = self.targets.lock().unwrap_or_else(|e| e.into_inner()).clone();
-        let value = [volume as u8];
+        let writes = self.writes.clone();
+        let number = writes.fetch_add(1, Ordering::AcqRel) + 1;
         poster.post(move |ctx| {
-            for (device, handle) in targets {
-                if let Some(con) = ctx.device(device).filter(|d| d.connected()).map(|d| d.acl) {
-                    let status = ctx.stack().gatt_write_without_response(con, handle, &value);
-                    if status != 0 {
-                        debug!("ASHA: device {device}: volume not written (0x{status:02x})");
-                    }
-                }
+            for target in targets {
+                write_volume(ctx, target, volume, (writes.clone(), number), VOLUME_TRIES);
             }
         });
+    }
+}
+
+/// Writes the volume of one hearing aid, again a little later while the
+/// link takes no packet: the audio may fill the adapter's buffers
+fn write_volume(
+    ctx: &mut LeCtx<'_>,
+    target: (LeDeviceId, u16),
+    volume: i8,
+    (writes, number): (Arc<AtomicU32>, u32),
+    tries: u32,
+) {
+    let (device, handle) = target;
+    if writes.load(Ordering::Acquire) != number {
+        return;
+    }
+    let Some(con) = ctx.device(device).filter(|d| d.connected()).map(|d| d.acl) else { return };
+    match ctx.stack().gatt_write_without_response(con, handle, &[volume as u8]) {
+        0 => {}
+        btstack_sys::consts::GATT_CLIENT_BUSY if tries > 1 => {
+            let again = move |ctx: &mut LeCtx<'_>| write_volume(ctx, target, volume, (writes, number), tries - 1);
+            ctx.run_after(VOLUME_RETRY_MS, Box::new(again));
+        }
+        status => warn!("ASHA: device {device}: volume not written (0x{status:02x})"),
     }
 }
 
@@ -340,9 +367,16 @@ fn update_connection(ctx: &mut LeCtx<'_>, device: LeDeviceId, con: u16, tries: u
     if ctx.device_on(device, con).is_none() {
         return;
     }
-    let status = ctx.stack().le_update_connection(con, INTERVAL_20_MS, LATENCY, SUPERVISION_TIMEOUT, CE_LENGTH);
+    // Developer > Debug may override the connection-event length and the
+    // peripheral latency to help a weak controller schedule two hearing-aid
+    // links; unset falls back to the defaults
+    let ce = bt_api::tuning::asha_ce().unwrap_or(CE_LENGTH);
+    let latency = bt_api::tuning::asha_latency().unwrap_or(LATENCY);
+    let status = ctx.stack().le_update_connection(con, INTERVAL_20_MS, latency, SUPERVISION_TIMEOUT, ce);
     match status {
-        0 => debug!("ASHA: device {device}: 20 ms connection interval asked for"),
+        0 => info!(
+            "ASHA: device {device} (handle 0x{con:04x}): asked interval 20 ms, latency {latency}, CE {ce} (×0.625 ms)"
+        ),
         btstack_sys::consts::BTSTACK_ACL_BUFFERS_FULL if tries > 1 => {
             ctx.run_after(UPDATE_RETRY_MS, Box::new(move |ctx| update_connection(ctx, device, con, tries - 1)));
         }

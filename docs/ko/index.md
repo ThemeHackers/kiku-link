@@ -43,8 +43,8 @@ Linux나 Mac을 사용하시나요? 두 시스템 모두 실험적으로 지원�
 | FastStream | 198/216 kbps | 44.1/48 kHz | 16 bit | -- |
 | Opus 05 | 256 kbps | 48 kHz | 16 bit | -- |
 | SSC | 192 kbps (96 kHz: 584), ABR은 88까지 (96 kHz: 152) | 44.1/48/96 kHz | 16/24 bit | -- |
-| LC3 (LE Audio) 🧪 | 채널당 32--124 kbps | 16/24/32/48 kHz | 16 bit | 약 140 ms |
-| LC3 LL (LE Audio GMAP) 🧪 | 채널당 64--124 kbps | 32/48 kHz | 16 bit | 약 30 ms |
+| LC3 (LE Audio) | 채널당 32--124 kbps | 16/24/32/48 kHz | 16 bit | 약 140 ms |
+| LC3 LL (LE Audio GMAP) | 채널당 64--124 kbps | 32/48 kHz | 16 bit | 약 30 ms |
 
 지연 시간은 일반적인 수치이며 BlueCaster로 측정한 값이 아닙니다.
 
@@ -65,7 +65,7 @@ Linux나 Mac을 사용하시나요? 두 시스템 모두 실험적으로 지원�
 | FastStream | ❌ | ❌ | ✅ | ✅ (음악 전용, 직접 선택한 경우만) |
 | Opus 05 (PipeWire 자체 Opus) | ❌ | ❌ | ✅ (PipeWire 장치로만) | ✅ (개발자 모드, [자세히](advanced#opus-05)) |
 | SSC (Galaxy Buds용 Samsung 코덱) | ❌ | ❌ | ❌ | 🧪 (직접 선택한 경우만, [자세히](advanced#ssc)) |
-| LC3 (LE Audio) | ❌ | ✅ LE Audio 하드웨어에서 | ✅ | 🧪 ([자세히](usage#le-audio)) |
+| LC3 (LE Audio) | ❌ | ✅ LE Audio 하드웨어에서 | ✅ | ✅ ([자세히](usage#le-audio)) |
 
 ✅ 지원 · 🧪 실험적 · ❌ 미지원. "기본"은 BlueCaster 없이 OS에 내장된 Bluetooth 오디오를 쓰는 경우입니다. Ubuntu 열은 Ubuntu 26.04 기준입니다.
 
@@ -82,6 +82,8 @@ Linux나 Mac을 사용하시나요? 두 시스템 모두 실험적으로 지원�
 | SBC XQ | Sony WH-1000XM4(552 kbps)로 확인했습니다. 헤드폰이 거부하면 일반 SBC로 전환합니다 |
 | FastStream | 음악 전용입니다. 자동 선택으로는 쓰이지 않습니다 |
 | SSC | Galaxy Buds용입니다. Galaxy Buds 2(48 kHz, 24비트, 192 kbps)로 확인했습니다. 자동 선택으로는 쓰이지 않습니다 |
+| LC3 | LE Audio 헤드폰과 이어폰용입니다. Sony WH-1000XM6과 WF-1000XM5(48 kHz, 스테레오 248 kbps)로 확인했습니다 |
+| LC3 LL | 지연을 줄인 게임용 LC3입니다. EarFun Air Pro 4(48 kHz)로 확인했습니다 |
 
 {: .warning }
 **Opus, Opus 05, FastStream**은 아직 실제 헤드폰으로 시험하지 않았습니다.
@@ -109,7 +111,7 @@ Linux나 Mac을 사용하시나요? 두 시스템 모두 실험적으로 지원�
 - 오디오 장치 연결이 끊기면 설치되는 **앱 내 업데이트** ([사용법](usage#updates))
 - 버그 보고용 **진단**
 - **12개 언어**: 영어, 일본어, 중국어 간체, 중국어 번체, 한국어, 독일어, 프랑스어, 스페인어, 우크라이나어, 러시아어, 튀르키예어, 포르투갈어(브라질)
-- **LE Audio** (실험적) ([사용법](usage#le-audio))
+- **LE Audio** ([사용법](usage#le-audio))
 
 ## 작동 방식
 

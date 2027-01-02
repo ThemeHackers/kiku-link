@@ -13,6 +13,8 @@ pub struct StreamFormat {
     pub rate: u32,
     /// Channels the source sends (the decoded audio is always stereo)
     pub channels: u8,
+    /// Sample bit depth the source sends (16 when the codec does not say)
+    pub bits: u8,
     /// A short description for the log and the tool's screen
     pub description: String,
 }
@@ -43,7 +45,7 @@ pub fn stream_format(kind: CodecKind, info: &[u8]) -> Result<StreamFormat, Strin
         return Err(format!("{kind}: no rate or channels in the configuration {info:02X?}"));
     }
     let description = format!("{kind}, {} kHz{}", khz(f.rate), f.detail);
-    Ok(StreamFormat { kind, rate: f.rate, channels: f.channels, description })
+    Ok(StreamFormat { kind, rate: f.rate, channels: f.channels, bits: f.bits, description })
 }
 
 fn khz(rate: u32) -> String {

@@ -93,6 +93,15 @@ pub(crate) fn instance_id((vid, pid): (u16, u16), port: &str) -> String {
     format!(r"USB\VID_{vid:04X}&PID_{pid:04X}\{port}")
 }
 
+/// Each device's instance ID with the serial number it tells
+pub(crate) fn serials(root: &Path) -> Vec<(String, String)> {
+    let of = |port: &String| {
+        let dir = root.join(port);
+        Some((instance_id(ids(&dir)?, port), text(&dir, "serial")?))
+    };
+    folders(root).iter().filter(|n| !is_root(n) && !n.contains(':')).filter_map(of).collect()
+}
+
 /// "usb1": a USB controller's own hub
 fn is_root(name: &str) -> bool {
     name.starts_with("usb")
@@ -265,6 +274,17 @@ mod tests {
     }
 
     const BLUETOOTH: [&str; 3] = ["e0", "01", "01"];
+
+    #[test]
+    fn a_devices_serial_number_is_read_by_its_port() {
+        let sys = Sys::new("serials");
+        sys.device("usb1", "1d6b", "0002", ["09", "00", "01"]);
+        sys.device("1-4.2", "0a12", "0001", BLUETOOTH);
+        sys.interface("1-4.2:1.0", BLUETOOTH, true, "");
+        // One without a serial number
+        sys.files("1-5", &[("idVendor", "0e8d"), ("idProduct", "7925")]);
+        assert_eq!(serials(&sys.0), [(r"USB\VID_0A12&PID_0001\1-4.2".to_owned(), "SECRET42".to_owned())]);
+    }
 
     #[test]
     fn adapters_are_told_from_other_devices() {

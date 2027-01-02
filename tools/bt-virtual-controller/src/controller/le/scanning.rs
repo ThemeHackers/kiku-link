@@ -16,7 +16,7 @@ use crate::{BdAddr, LeAddr, Time, What};
 
 /// Bytes of advertising data that fit in an extended report
 const REPORT_DATA: usize = 229;
-const NOT_KNOWN: u8 = 0x7F;
+pub const NOT_KNOWN: u8 = 0x7F;
 
 #[derive(Default)]
 pub struct Scan {
@@ -174,8 +174,8 @@ impl Controller {
             let params = peer.params(Params::new().u8(1).u16(kind | status));
             let params = params.u8(1).u8(heard.secondary_phy).u8(heard.sid);
             let params = params.u8(heard.tx_power.map_or(NOT_KNOWN, |p| p as u8)).u8(heard.rssi as u8);
-            // No periodic advertising
-            let params = params.u16(0).le_addr(target).u8(piece.len() as u8).bytes(piece);
+            let params = params.u16(heard.periodic_interval.unwrap_or(0));
+            let params = params.le_addr(target).u8(piece.len() as u8).bytes(piece);
             self.le_event(le_event::EXTENDED_ADVERTISING_REPORT, params);
             if rest.is_empty() {
                 return;

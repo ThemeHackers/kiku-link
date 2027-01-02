@@ -296,6 +296,130 @@ fn windows_leaves_while_it_connects() {
     }
 }
 
+/// The controller Windows reset has no links: what comes from the ones it had
+/// is not for the next session
+#[test]
+fn a_link_from_before_a_reset_stays_hidden() {
+    let mut r = one_peer().scanning();
+    let to = LeAddress { kind: 0, addr: r.raw(0) };
+    r.seen(0, 0, -60);
+    r.guest(&create_to(to));
+    r.connects_to(to);
+    r.controller(&connection_complete(0, 0x40, &to.addr, 24));
+    r.controller(&complete(OP_LE_SCAN_ENABLE, 0));
+    // A command of the old session is at the adapter
+    r.guest(&cmd(OP_READ_RSSI, &[0x40, 0]));
+    r.guest(&cmd(OP_RESET, &[]));
+    r.told();
+    r.controller(&complete_with(OP_READ_RSSI, &[0, 0x40, 0, 0xC4]));
+    assert_eq!(r.io.phy.last(), Some(&cmd(OP_DISCONNECT, &[0x40, 0, 0x13])));
+    r.controller(&status_event(OP_DISCONNECT, 0));
+    r.io.primary.clear();
+    r.controller(&[ACL, 0x40, 0x20, 1, 0, 7]);
+    r.controller(&[EVENT, 0x13, 5, 1, 0x40, 0, 1, 0]);
+    r.controller(&[EVENT, 0x3E, 10, 3, 0, 0x40, 0, 12, 0, 0, 0, 100, 0]);
+    assert!(r.told().is_empty() && r.io.primary.is_empty());
+    // Neither host may use it
+    r.guest(&cmd(OP_READ_RSSI, &[0x40, 0]));
+    assert_eq!(r.told(), [complete_with(OP_READ_RSSI, &[0x02, 0x40, 0, 0])]);
+    r.primary(&cmd(OP_DISCONNECT, &[0x40, 0, 0x13]));
+    assert_eq!(r.io.primary.pop(), Some(status_event(OP_DISCONNECT, 0x02)));
+    // Windows connects again: once the old link is down
+    let sent = r.io.phy.len();
+    r.advertises(0, to);
+    r.guest(&create_to(to));
+    assert_eq!(r.told(), [status_event(OP_LE_CREATE, 0)]);
+    r.advertises(0, to);
+    assert_eq!(r.io.phy.len(), sent);
+    r.controller(&[EVENT, 5, 4, 0, 0x40, 0, 0x16]);
+    assert!(r.told().is_empty());
+    r.advertises(0, to);
+    r.connects_to(to);
+    r.controller(&connection_complete(0, 0x40, &to.addr, 24));
+    assert_eq!(r.b.peers[0].handle, Some(0x40));
+    r.controller(&[ACL, 0x40, 0x20, 1, 0, 7]);
+    assert_eq!(r.told().last(), Some(&vec![ACL, 0x40, 0x20, 1, 0, 7]));
+}
+
+/// The next session connects while the attempt of the last one ends
+#[test]
+fn a_connection_after_a_reset_waits_for_the_abandoned_one() {
+    for cancels in [false, true] {
+        let mut r = one_peer().scanning();
+        let to = LeAddress { kind: 0, addr: r.raw(0) };
+        r.seen(0, 0, -60);
+        r.guest(&create_to(to));
+        r.connects_to(to);
+        r.guest(&cmd(OP_RESET, &[]));
+        r.told();
+        r.guest(&create_to(to));
+        assert_eq!(r.told(), [status_event(OP_LE_CREATE, 0)]);
+        if cancels {
+            r.guest(&cmd(OP_LE_CREATE_CANCEL, &[]));
+            let told = r.told();
+            assert_eq!(told[0], complete(OP_LE_CREATE_CANCEL, 0));
+            assert_eq!(&told[1][3..5], &[1, UNKNOWN_CONNECTION]);
+        }
+        r.cancelled();
+        assert!(r.told().is_empty());
+        assert_eq!(r.io.phy.last(), Some(&cmd(OP_LE_SCAN_ENABLE, &SCAN)));
+        r.controller(&complete(OP_LE_SCAN_ENABLE, 0));
+        let sent = r.io.phy.len();
+        r.advertises(0, to);
+        if cancels {
+            assert_eq!(r.io.phy.len(), sent);
+        } else {
+            r.connects_to(to);
+        }
+    }
+}
+
+/// The adapter refuses the connection of the Windows that left
+#[test]
+fn a_refusal_after_a_reset() {
+    let mut r = one_peer().scanning();
+    let to = LeAddress { kind: 0, addr: r.raw(0) };
+    r.seen(0, 0, -60);
+    r.guest(&create_to(to));
+    r.controller(&complete(OP_LE_SCAN_ENABLE, 0));
+    r.guest(&cmd(OP_RESET, &[]));
+    r.told();
+    r.controller(&status_event(OP_LE_CREATE, DISALLOWED));
+    r.controller(&complete(OP_LE_CREATE_CANCEL, DISALLOWED));
+    assert_eq!(r.io.phy.last(), Some(&cmd(OP_LE_SCAN_ENABLE, &SCAN)));
+    assert!(r.told().is_empty());
+    assert!(r.b.create.is_none() && r.b.attempt.is_none());
+}
+
+/// The adapter answers nothing to the connection command: it may have
+/// started it all the same
+#[test]
+fn an_unanswered_connection_is_cancelled() {
+    for connected in [false, true] {
+        let mut r = one_peer().scanning();
+        let to = LeAddress { kind: 0, addr: r.raw(0) };
+        r.seen(0, 0, -60);
+        r.guest(&create_to(to));
+        r.controller(&complete(OP_LE_SCAN_ENABLE, 0));
+        r.advance(3_000);
+        r.b.tick(&mut r.io);
+        assert_eq!(r.told(), [status_event(OP_LE_CREATE, UNSPECIFIED)]);
+        assert_eq!(r.io.phy.last(), Some(&cmd(OP_LE_CREATE_CANCEL, &[])));
+        r.io.primary.clear();
+        if connected {
+            r.controller(&connection_complete(0, 0x40, &to.addr, 24));
+            r.controller(&complete(OP_LE_CREATE_CANCEL, DISALLOWED));
+            r.controller(&complete(OP_LE_SCAN_ENABLE, 0));
+            assert_eq!(r.io.phy.last(), Some(&cmd(OP_DISCONNECT, &[0x40, 0, 0x13])));
+        } else {
+            r.controller(&complete(OP_LE_CREATE_CANCEL, DISALLOWED));
+            assert_eq!(r.io.phy.last(), Some(&cmd(OP_LE_SCAN_ENABLE, &SCAN)));
+        }
+        assert!(r.told().is_empty() && r.io.primary.is_empty());
+        assert!(r.b.create.is_none() && r.b.attempt.is_none());
+    }
+}
+
 #[test]
 fn a_reset_of_the_adapter_ends_a_waiting_connection() {
     let mut r = two_peers().scanning();

@@ -55,6 +55,7 @@ impl Shared {
                 tracing::info!("AVRCP disconnected (cid 0x{cid:04x})");
                 store(UNKNOWN);
             }
+            AvrcpEvent::Failed(why) => tracing::warn!("AVRCP connection failed ({why:?})"),
             AvrcpEvent::VolumeSent { volume, restored } => {
                 if restored {
                     tracing::info!("AVRCP: restoring volume {volume} ({}%)", percent(volume));

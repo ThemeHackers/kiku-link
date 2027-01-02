@@ -23,7 +23,9 @@ static SEQ: AtomicU32 = AtomicU32::new(0);
 fn temp(name: &str) -> PathBuf {
     let d = std::env::temp_dir().join(format!("bluecaster-rules-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
-    std::fs::create_dir_all(&d).unwrap();
+    // Not with the temp folder's own rules: the service trusts no folder that
+    // others can write to
+    win_sys::acl::create_service_dir(&d).unwrap();
     d
 }
 

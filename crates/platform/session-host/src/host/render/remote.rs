@@ -16,6 +16,7 @@ use super::{
     lock,
 };
 use crate::hub::{ChannelState, Hub};
+use crate::peer::Asked;
 use crate::wire::{decode_reply, to_body};
 use crate::{HostError, RemoteHost};
 
@@ -78,6 +79,11 @@ impl RemoteRender {
         decode_reply(reply)
     }
 
+    /// Asks for the counters without waiting for them
+    fn ask_stats(&self) -> Result<Asked, HostError> {
+        self.hub.ask(self.state.generation, GROUP, to_body(&Request::Stats { channel: self.id }))
+    }
+
     pub(super) fn close(&mut self, timeout: Duration) {
         if self.lost() {
             return;
@@ -105,7 +111,8 @@ impl Drop for RemoteRender {
 const VOICE_QUEUE_MS: usize = 200;
 /// How often the thread moves the queue into the channel
 const PUMP_EVERY: Duration = Duration::from_millis(5);
-/// How often it reads the renderer's counters, and how long it waits
+/// How often it asks for the renderer's counters, and how long it waits for
+/// them once nothing is played any more (never while the queue fills)
 const STATS_EVERY: Duration = Duration::from_secs(1);
 const STATS_TIMEOUT: Duration = Duration::from_millis(250);
 /// After a lost agent: between tries to open the output again, and how
@@ -176,14 +183,25 @@ impl AgentVoice {
             refused: 0,
             discarded: 0,
             next_stats: now + STATS_EVERY,
+            asked: None,
             next_open: now,
             buf: vec![0; (rate as usize / 10).max(1)],
             bytes: Vec::new(),
         };
+        let (running, runs) = std::sync::mpsc::sync_channel(1);
         let thread = std::thread::Builder::new()
             .name("voice-agent-render".into())
-            .spawn(move || pump.run())
+            .spawn(move || {
+                // It carries audio: on a busy PC, a thread of normal priority
+                // comes back later than the queue lasts
+                let _priority = audio_capture::register_mmcss();
+                let _ = running.send(());
+                pump.run();
+            })
             .map_err(|e| format!("cannot start the render thread: {e}"))?;
+        // Until then it may be as late as any other: nothing is queued before.
+        // Not for ever: a priority that never comes is no reason for no voice
+        let _ = runs.recv_timeout(Duration::from_secs(1));
         tracing::info!("voice render: the microphone output runs in the session agent ({rate} Hz)");
         Ok(AgentVoice { shared, producer: Some(producer), endpoint, thread: Some(thread) })
     }
@@ -215,6 +233,8 @@ struct Pump {
     refused: u64,
     discarded: u64,
     next_stats: Instant,
+    /// The counters asked for and not answered yet
+    asked: Option<Asked>,
     next_open: Instant,
     buf: Vec<i16>,
     bytes: Vec<u8>,
@@ -246,7 +266,7 @@ impl Pump {
         }
         if let Some(ch) = self.channel.take() {
             if !ch.lost() {
-                self.current_stats(&ch);
+                self.last_stats(&ch);
             }
             ch.close(CLOSE_TIMEOUT);
         }
@@ -284,16 +304,35 @@ impl Pump {
         }
     }
 
-    /// The renderer's counters into `current`; false if it did not answer
-    fn current_stats(&mut self, ch: &RenderChannel) -> bool {
-        match ch.stats_within(STATS_TIMEOUT) {
-            Ok(s) => {
-                if let Some(o) = s.output {
-                    self.current = o.into();
-                }
-                true
+    /// The renderer's counters into `current`, waited for: at the end only
+    fn last_stats(&mut self, ch: &RenderChannel) {
+        if let Ok(s) = ch.stats_within(STATS_TIMEOUT) {
+            self.take_stats(s);
+        }
+    }
+
+    fn take_stats(&mut self, s: RenderStats) {
+        if let Some(o) = s.output {
+            self.current = o.into();
+        }
+    }
+
+    /// Asks for the renderer's counters now and then, and takes them once
+    /// they are there. The agent may be busy (it opens another output) for
+    /// longer than the queue lasts: the microphone does not wait for it.
+    fn poll_stats(&mut self, ch: &RenderChannel, now: Instant) {
+        if let Some(answer) = self.asked.as_ref().map(Asked::answer) {
+            let Some(answer) = answer else { return };
+            self.asked = None;
+            if let Ok(s) = answer.and_then(decode_reply) {
+                self.take_stats(s);
             }
-            Err(_) => false,
+        }
+        if now >= self.next_stats
+            && let Inner::Remote(r) = &ch.inner
+        {
+            self.next_stats = now + STATS_EVERY;
+            self.asked = r.ask_stats().ok();
         }
     }
 
@@ -303,15 +342,15 @@ impl Pump {
             if ch.lost() {
                 self.base = add(self.base, self.current);
                 self.current = audio_render::RenderStats::default();
+                self.asked = None;
                 self.next_open = now;
                 tracing::warn!("voice render: the session agent was lost, opening the microphone output again");
             } else {
                 if ch.ended() && self.shared.ended.get().is_none() {
                     let why = ch.stats_within(STATS_TIMEOUT).ok().and_then(|s| s.end_error);
                     let _ = self.shared.ended.set(why.unwrap_or_else(|| "the microphone output ended".into()));
-                } else if now >= self.next_stats {
-                    self.next_stats = now + STATS_EVERY;
-                    self.current_stats(&ch);
+                } else {
+                    self.poll_stats(&ch, now);
                 }
                 self.channel = Some(ch);
             }

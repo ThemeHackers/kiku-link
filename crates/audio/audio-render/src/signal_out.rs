@@ -6,7 +6,8 @@
 
 #[cfg_attr(windows, path = "windows/signal_output.rs")]
 #[cfg_attr(target_os = "macos", path = "macos/signal_output.rs")]
-#[cfg_attr(not(any(windows, target_os = "macos")), path = "portable/signal_output.rs")]
+#[cfg_attr(target_os = "linux", path = "linux/signal_output.rs")]
+#[cfg_attr(not(any(windows, target_os = "macos", target_os = "linux")), path = "portable/signal_output.rs")]
 mod signal_output;
 
 use std::sync::atomic::{AtomicBool, Ordering};

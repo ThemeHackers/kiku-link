@@ -310,7 +310,7 @@ pub(crate) fn faststream_sink_format(info: &[u8]) -> SinkFormat {
         Some(FASTSTREAM_SINK_44100) => 44100,
         _ => 0,
     };
-    SinkFormat { rate, channels: 2, detail: String::new() }
+    SinkFormat { rate, channels: 2, bits: 16, detail: String::new() }
 }
 
 /// FastStream sink (music) rates: 0x02 44.1k, 0x01 48k

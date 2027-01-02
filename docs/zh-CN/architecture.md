@@ -18,12 +18,12 @@ nav_order: 4
 
 ## 概述 {#overview}
 
-BlueCaster 无需内核驱动程序，就能让 Windows 使用高音质的蓝牙编解码器。
+BlueCaster 让 Windows 能够使用高音质的蓝牙编解码器。BlueCaster 默认使用 Windows 自带的 WinUSB 驱动程序，因此无需另外安装内核驱动程序。
 
-- **编解码器**：LHDC V5、LDAC、aptX Adaptive、aptX HD、aptX Low Latency、aptX、Opus、AAC、SBC XQ 和 SBC，以及通过 LE Audio 使用的 LC3（实验性）。
+- **编解码器**：LHDC V5、LDAC、aptX Adaptive、aptX HD、aptX Low Latency、aptX、Opus、AAC、SBC XQ 和 SBC，以及通过 LE Audio 使用的 LC3。
 - **Windows 自带的蓝牙堆栈**：在 A2DP 上只支持 SBC、经典 aptX 和 AAC（仅限 Windows 11）。其他编解码器由 BlueCaster 提供。
-- **传输层**：**BTstack + WinUSB**。一切都在用户模式下运行，因此无需驱动程序签名。
-  - BlueCaster 自己的适配器驱动程序正在开发中，将作为开发者模式下的实验性选项提供。详情请参阅[开发者笔记](../driver-method-dev)。
+- **传输层**：默认使用 **BTstack + WinUSB**。此时 BlueCaster 的所有代码都在用户模式下运行，因此无需驱动程序签名。
+  - BlueCaster 自己的适配器内核驱动程序正在开发中，将作为开发者模式下的实验性选项提供。该驱动程序会取代 WinUSB。详情请参阅[开发者笔记](../driver-method-dev)。
 - **语言**：BlueCaster 自 2.0 版起使用 Rust 编写。
   - 无法替换的 C 库（BTstack 和各编解码器的编码器）从源代码编译，并通过小型 FFI crate 调用。
   - 其余部分均为 Rust，包括 SBC 编码器。
@@ -36,7 +36,7 @@ BlueCaster 最多以三个程序运行：
 |:--------|:-----|:-----|
 | `bluecaster-core.exe` | BlueCaster 运行期间（由窗口、“开始”菜单或**随 Windows 启动**启动） | 蓝牙、音频捕获和编码、配置文件和设置、托盘图标及其菜单、IPC 服务器。`--cli` 则在控制台中运行同一个核心 |
 | `bluecaster.exe` | 仅在有窗口打开时（最后一个窗口关闭 3 分钟后退出） | 主窗口和托盘浮出窗口（Rust，GPUI）。自身不保存任何状态 |
-| `bluecaster-driver.exe` | 更改驱动程序或导入密钥时，以管理员权限（UAC）短暂运行 | 为适配器分配 WinUSB、恢复适配器之前的驱动程序，或读取 Windows 蓝牙为某个适配器保存的链接密钥（`windows-keys`），然后退出 |
+| `bluecaster-driver.exe` | 更改驱动程序或导入密钥时，以管理员权限（UAC）短暂运行 | 为适配器分配 WinUSB（或 BlueCaster 自己的实验性驱动程序）、恢复适配器之前的驱动程序，或读取 Windows 蓝牙为某个适配器保存的链接密钥（`windows-keys`），然后退出。还可以管理 BlueCaster 自己的虚拟音频驱动程序的线缆（[`audio-cable`](../virtual-audio-driver-dev#commands-of-bluecasters-helper)，实验性） |
 
 ```mermaid
 ---
@@ -61,7 +61,7 @@ flowchart TB
     src --> cap
     bt -->|"WinUSB（nusb）"| usb["USB 蓝牙适配器<br>（WinUSB 驱动程序）"]
     usb -. 蓝牙 .-> hp["耳机 / 音箱"]
-    svc -->|UAC| drv["bluecaster-driver.exe（提升权限）：<br>分配 / 恢复 WinUSB，<br>读取 Windows 的链接密钥"]
+    svc -->|UAC| drv["bluecaster-driver.exe（提升权限）：<br>分配 / 恢复适配器的驱动程序，<br>读取 Windows 的链接密钥"]
     drv -->|SetupAPI| usb
 ```
 
@@ -70,15 +70,17 @@ flowchart TB
   - 每个会话的互斥体保证只运行一个实例。再次启动核心会打开窗口。
   - [BlueCaster 服务](integration#the-service-pipe)是例外。这项服务是开发者模式中的原型功能，让用户可以在登录屏幕上使用蓝牙键盘和鼠标。核心由服务运行，音频则由用户会话中的会话代理捕获和播放。
 - **托盘属于核心。**
-  - 托盘图标的右键菜单（打开、前 10 台设备、断开连接、退出）会立即打开，无需启动窗口。
+  - 托盘图标的右键菜单（打开、设备、串流和适配器操作、退出）会立即打开，无需启动窗口。
   - 左键单击会打开浮出窗口或主窗口，取决于设置。
 - **窗口只负责显示状态。**
   - 窗口先接收核心状态的快照，之后接收每次变更。
   - 关闭窗口或窗口崩溃都不会中断音频。
   - 关闭窗口只是将其隐藏，因此从托盘重新打开会立即显示。
 - **Linux 和 macOS 与 Windows 有所不同。**
-  - Linux 上还没有窗口和托盘图标。
+  - 在 Linux 上，只有桌面带有系统托盘时，核心才会显示托盘图标。单击图标会打开窗口。图标和窗口都尚未在真实的 Linux 桌面上测试过。
+  - 在 Wayland 上，窗口能否显示到最前面由桌面决定。单击托盘图标时，核心会将桌面授予的许可（激活令牌）传给窗口。如果桌面不提供令牌，窗口可能会留在其他窗口后面。
   - 在 macOS 上，菜单栏图标取代了托盘图标。从菜单栏图标退出 BlueCaster 时，核心也会停止。
+  - 在 macOS 上，由窗口进程显示核心的通知并注册快捷键，因为 macOS 只允许应用使用这两项功能。登录时启动、通知和快捷键尚未在 Mac 上测试。
   - 不带 `--cli` 启动的 `bluecaster-core` 会持续运行，其他程序通过核心的套接字控制核心。
   - 套接字只能由一个核心占用。启动第二个核心时，会提示 BlueCaster 已在运行。
   - `bluecaster-core --quit`、Ctrl+C 和 `SIGTERM` 会停止串流、释放适配器并删除套接字。
@@ -140,9 +142,10 @@ USB 传输层保留了 v1 中真实适配器所需的恢复措施，这样下一
 BlueCaster 自有的协议栈（`bt-stack-host`）使用同一个 USB 传输层。在 Windows 以外的系统上，它是唯一的协议栈。在 Windows 上，开发时可以用环境变量 `BLUECASTER_STACK=rust` 选择这个协议栈。
 
 - **Linux**：传输层通过 usbfs 从内核的蓝牙驱动程序手中接管适配器，关闭时再把适配器交还给该驱动程序。耳机麦克风使用等时传输，BlueCaster 自带的 `nusb` 副本增加了对它的支持。
+- **macOS**：传输层通过 IOKit 访问适配器。与 Linux 上一样，耳机麦克风使用等时传输。麦克风尚未用实际适配器测试过。
 - **固件**：`bt-stack` 在设置控制器之前运行 `bt-chips` 中的芯片加载程序。`realtek_common` 涵盖大多数 Realtek 芯片（RTL8761B 等）。`bt-stack` 会拒绝没有加载程序的 Realtek 芯片。
 - **数据包顺序**：事件和 ACL 数据经由不同的 USB 端点到达，因此到达顺序可能错乱。`bt-engine` 会暂存新链路的数据，直到通告该链路的事件到达。
-- **LE Audio**：`bt-stack-host` 还支持播放 LE Audio、Auracast 广播和助听器（ASHA）音频。这部分目前只在模拟器上运行过。`bt-engine` 根据流句柄识别从 bulk 管道收到的 ISO 数据。
+- **LE Audio**：`bt-stack-host` 还支持播放 LE Audio、Auracast 广播和助听器（ASHA）音频。LE Audio 接收器工具也可以在此协议栈上使用。这部分目前只在模拟器上运行过。`bt-engine` 根据流句柄识别从 bulk 管道收到的 ISO 数据。
 
 ### 通过内核的蓝牙驱动程序运行 BlueCaster 自有的协议栈（Linux） {#bluecasters-own-stack-over-the-kernels-bluetooth-driver-linux}
 
@@ -154,7 +157,7 @@ BlueCaster 自有的协议栈（`bt-stack-host`）使用同一个 USB 传输层�
 - **不支持**：语音链路。内核会接受数据包，但不会把数据包发送给适配器。
 - **交还**：套接字关闭后，内核会把处于关闭状态的控制器交还给系统，崩溃后也是如此。正常退出时，BlueCaster 会先重置控制器。崩溃后，已连接的耳机会保持连接，直到控制器再次打开。
 
-`tools/emu/hci_socket_test.py` 使用内核中的虚拟 USB 适配器测试这条路径。`tools/emu/usb_voice_test.py` 使用同一个虚拟适配器测试经由 usbfs 的语音链路。
+`bluecaster-emu-test` 的测试组 `hci-socket` 使用内核中的虚拟 USB 适配器测试这条路径。测试组 `usb` 使用同一个虚拟适配器测试经由 usbfs 的语音链路。
 
 ### 在两条路径之间选择（Linux） {#choosing-between-the-two-paths-linux}
 
@@ -219,14 +222,15 @@ flowchart LR
 
 | 文件夹 | Crate | 作用 |
 |:--|:--|:--|
-| `crates/audio` | `audio-capture` | WASAPI 捕获（`wasapi` crate）：系统环回、虚拟设备、单个应用（进程环回）；在 Linux 上是 PipeWire 捕获（`pipewire` crate）：默认输出设备、BlueCaster 自有的输出设备；在 macOS 上是 Core Audio 捕获（`cpal` crate）：输出设备或输入设备；应用列表、测试音、重新打开已停止的音源（`supervise`） |
-| `crates/audio` | `audio-render` | Windows 和 macOS 上的播放：在输出设备上播放耳机麦克风和 A2DP 接收工具的音乐（WASAPI 或 Core Audio）、WAV 文件、在第二个输出上播放测试信号 |
-| `crates/audio` | `audio-devices` | 系统的音频设备：设备列表、默认设备、输出音量、按应用的音量（音量合成器，仅限 Windows） |
+| `crates/audio` | `audio-capture` | WASAPI 捕获（`wasapi` crate）：系统环回、虚拟设备、单个应用（进程环回）、BlueCaster 自有的虚拟线缆；在 Linux 上是 PipeWire 捕获（`pipewire` crate）：默认输出设备、BlueCaster 自有的输出设备、单个应用；在 macOS 上是 Core Audio 捕获（`cpal` crate）：输出设备、输入设备或单个应用；应用列表、测试音、重新打开已停止的音源（`supervise`） |
+| `crates/audio` | `audio-render` | 播放：在输出设备上播放耳机麦克风和 A2DP 接收工具的音乐（WASAPI、Core Audio 或 PipeWire）、Linux 上 BlueCaster 自己的麦克风设备、WAV 文件、在第二个输出上播放测试信号 |
+| `crates/audio` | `audio-devices` | 系统的音频设备：设备列表、默认设备、输出音量、按应用的音量（音量合成器，仅限 Windows 和 Linux） |
 | `crates/audio` | `audio-driver-proto` | 应用与 BlueCaster 自有虚拟音频驱动程序之间的消息 |
 | `crates/audio` | `pcm-link` | 两个进程之间的 PCM：共享内存中的无锁环形缓冲区和一个唤醒事件 |
 | `crates/audio` | `resample` | 在音频 API 不转换采样率的系统上，转换流式音频的采样率。采用带限重采样，可以安全地在音频回调中运行 |
 | `crates/audio` | `test-signal` | 用于测量的测试信号（音调、扫频、噪声、咔嗒声）及其 WAV 文件 |
 | `crates/codecs` | `ldac-sys`、`openaptx-sys`、`fdkaac-sys`、`lhdcv5-sys`、`opus-sys`、`ssc-sys`、`lc3-sys` | 构建 C 编码器并对外提供；每个库一个 crate，使各自的许可证保持分离 |
+| `crates/codecs` | `ldacdec-sys`、`lhdcv5-dec-sys` | 构建 A2DP 接收工具的 LDAC 和 LHDC V5 解码器并对外提供 |
 | `crates/codecs` | `sbc-voice-sys` | 独立于协议栈构建 BTstack 自带的编解码器：SBC 解码器、mSBC 编码器和解码器、CVSD 丢包补偿 |
 | `crates/codecs` | `a2dp-caps` | A2DP 编解码器及其协商所用的类型（不含编码器）：编解码器表（`CodecKind`）、SBC 和 AAC 的 Codec Information 格式、`Negotiate` trait 及其读取的 `Offer`、配置、开发者模式设置 |
 | `crates/codecs` | `codec-api` | 编码器的公共接口：`Encoder` trait 及其配置和错误类型，以及描述符 trait `Codec`；不含任何编解码器专用内容 |
@@ -244,9 +248,9 @@ flowchart LR
 | `crates/processing` | `dsp`、`speaker-layout` | 均衡器、噪声门和限幅器；各声道对应的扬声器以及立体声缩混 |
 | `crates/profiles` | `le-audio` | LE Audio：不依赖 BTstack 和 Windows 的逻辑（assigned numbers、LTV、PACS / ASCS PDU、预设、CSIP / VCP / MCP / CCP 模型） |
 | `crates/profiles` | `auracast` | Auracast 广播：广播的配置和音量、通过两个适配器发送 5.1、指示接收器播放广播的助手 |
-| `crates/profiles` | `voice-link` | 耳机麦克风的音频：把捕获的音频缩混后用于上行，以及基于 SCO 负载的语音编解码器 CVSD / mSBC / LC3-SWB。麦克风的声音由 `audio-render` 在所选的输出设备上播放 |
+| `crates/profiles` | `voice-link` | 耳机麦克风的音频：把捕获的音频缩混后用于上行，以及基于 SCO 负载的语音编解码器 CVSD / mSBC / LC3-SWB。麦克风的声音由 `audio-render` 在所选的输出设备上播放；在 Linux 上，也可以作为输入设备提供给应用 |
 | `crates/profiles` | `lan-audio` | 电脑音频互联：通过局域网把 PCM 从一台 PC 发送到另一台 PC，经过配对和加密 |
-| `crates/profiles` | `hid-types`、`hid-input`、`input-helper` | 键盘和鼠标：把 HID 报告解码为按键和鼠标事件，再由用户会话中的辅助进程传给 Windows。`hid-types` 提供 `bt-api` 使用的输入类型 |
+| `crates/profiles` | `hid-types`、`hid-input`、`hid-bridge`、`input-helper` | 键盘和鼠标：把 HID 报告解码为按键和鼠标事件，再由用户会话中的辅助进程传给 Windows。`hid-types` 提供 `bt-api` 使用的输入类型。`hid-bridge` 在 Windows 中将游戏控制器和触摸板显示为 USB 设备。 |
 | `crates/profiles` | `link-api` | 协议栈之上的代码与已连接设备通信所用的 API：RFCOMM、L2CAP、GATT 和 SDP 各一个 trait，以及它们的数据类型。`bt-api` 也包含全部这些内容 |
 | `crates/profiles` | `vendor-control` | 耳机厂商自己的控制协议（噪声控制、均衡器、多点连接、电量、编解码器设置），通过 RFCOMM、经典 L2CAP 和 GATT 传输 |
 | `crates/stack` | `btstack-sys` | 用 `cc`（MSVC）构建 BTstack，手写的 FFI 声明和安全封装，`btstack_config.h`。BTstack 只能在其运行循环线程上调用，`!Send` 的 `Stack` 令牌保证了这一点 |
@@ -255,20 +259,20 @@ flowchart LR
 | `crates/stack` | `bt-api` | 供协议栈之上的代码使用、不依赖具体协议栈的 API：按角色划分的调用（A2DP 流、音量和按键、语音链路、LE Audio、广播、助听器、键盘和鼠标、配对、设备搜索、RFCOMM、L2CAP、GATT、SDP）以 trait 形式提供，以及它们的数据类型；还有以原始编解码器信息表示的 A2DP 流端点。这些 trait 由 `bt-host`（`BtHost`）和 `bt-stack-host`（`StackHost`）实现 |
 | `crates/stack` | `bt-store` | 配对文件：链接密钥、LE 绑定、从 Windows 获取的 LE 密钥、协调集、GATT 缓存和 HID 描述符。协议栈在运行期间使用这些文件；协议栈停止时由核心修改 |
 | `crates/stack` | `bt-stack-host` | 以 `bt-api` 为接口的 BlueCaster 自有协议栈：连接策略、链接密钥、事件和日志行 |
-| `crates/stack` | `bt-stack` | 在独立线程上运行 `bt-engine`，并负责传输层、HCI 捕获、计时器和媒体队列。首先运行 `bt-chips` 中的芯片加载程序 |
+| `crates/stack` | `bt-stack` | 在独立线程上运行 `bt-engine`，并负责传输层、HCI 捕获、计时器和媒体队列。首先运行 `bt-chips` 中的芯片加载程序。还负责运行芯片探测和芯片脚本 |
 | `crates/stack` | `bt-engine` | BlueCaster 自有协议栈的状态机，不含 I/O、线程和时钟：HCI、ACL 链路、L2CAP、SDP、AVDTP 源端和接收端、AVRCP、RFCOMM、HFP、HID 主机，以及带有 GATT 客户端、配对和 ISO 流功能的 LE |
 | `crates/stack` | `bt-proto` | 为 `bt-engine` 编码和解析蓝牙数据包：HCI、L2CAP、SDP、AVDTP、AVRCP、RFCOMM、HFP、ATT、SMP、RTP。不保存任何状态 |
 | `crates/transport` | `bt-hci` | 协议栈与其 HCI 传输之间的约定：数据包、USB 控制请求、返回协议栈的路径；HCI 捕获（`.pklg`） |
-| `crates/transport` | `hci-transport` | USB 上的 HCI（“H2”），使用 `nusb`（WinUSB、macOS 上的 IOKit、Linux 上的 usbfs）或 BlueCaster 自有的 Windows 驱动程序；通过 TCP 连接虚拟控制器（`tools/emu`）的 H4；在 Linux 上，还可通过 `bluecaster-hci-open` 打开的原始套接字收发 HCI。还可以与系统自带的蓝牙协议栈共享适配器（`shared`，实验性） |
+| `crates/transport` | `hci-transport` | USB 上的 HCI（“H2”），使用 `nusb`（WinUSB、macOS 上的 IOKit、Linux 上的 usbfs）或 BlueCaster 自有的 Windows 驱动程序；通过 TCP 连接虚拟控制器（`tools/bluecaster-emu`）的 H4；在 Linux 上，还可通过 `bluecaster-hci-open` 打开的原始套接字收发 HCI。还可以与系统自带的蓝牙协议栈共享适配器（`shared`，实验性） |
 | `crates/transport` | `bt-chips` | HCI 初始化之前的控制器准备：芯片加载程序（`bringup`）、固件查找、芯片探测和芯片脚本、芯片检测 |
-| `crates/transport` | `hci-socket-sys` | 从内核的蓝牙驱动程序手中接管控制器的 Linux 系统调用：打开套接字、关闭控制器、绑定。只有 `bluecaster-hci-open` 使用 |
+| `crates/transport` | `hci-socket-sys` | 从内核的蓝牙驱动程序手中接管控制器的 Linux 系统调用：打开套接字、关闭控制器、绑定。由 `bluecaster-hci-open` 和测试接收器 `bluecaster-sink` 使用 |
 | `crates/transport` | `hci-open-proto` | 核心传给 `bluecaster-hci-open` 的参数，以及辅助程序的答复 |
 | `crates/transport` | `driver-proto` | 应用与 BlueCaster 自有 USB 驱动程序之间传递的消息 |
 | `crates/transport` | `driver-logic` | BlueCaster 自有 USB 驱动程序中无需调用 Windows 就能做出的判断，因此不用驱动程序工具包也能测试。只有该驱动程序使用 |
 | `crates/transport` | `driver-info` | 以纯数据表示 Windows 中有关 USB 适配器及其驱动程序的信息：设备的 ID 和状态、驱动程序包的 INF、Zadig 等工具生成的程序包、已安装的驱动程序。由 `win-sys` 读取，供 `bt-chips` 和核心使用 |
 | `crates/platform` | `win-sys` | 没有 Rust 库可用的 Win32 API：MMCSS、默认音频设备（IPolicyConfig）、WLAN API（AFH）、电源通知、Run 注册表项、媒体键、管道的 DACL、权限提升、WinUSB 驱动程序分配（SetupAPI），以及 Windows 自带的蓝牙（其无线电、已配对设备和链接密钥） |
-| `crates/platform` | `mac-sys` | 没有安全的 Rust 库可用的 macOS API：音频线程的调度、音频设备的连接方式及其音量、默认设备、设备变更通知、共享时钟、睡眠和唤醒、电源、macOS 版本，以及进程的 CPU 时间和线程。在其他系统上为空 |
-| `crates/platform` | `linux-sys` | 在 Linux 上提高音频线程的优先级：通过 D-Bus 使用 RealtimeKit，或直接调用内核。在其他系统上为空 |
+| `crates/platform` | `mac-sys` | 没有安全的 Rust 库可用的 macOS API：音频线程的调度、音频设备的连接方式及其音量、默认设备、设备变更通知、共享时钟、睡眠和唤醒、电源、macOS 版本、进程的 CPU 时间和线程、为进程停用 App Nap、Wi-Fi 信道、菜单栏中的图标、强调色、正在录音的应用、录制应用或设备所播放声音的 tap、应用的通知、在所有应用中都有效的快捷键，以及按下媒体键。在其他系统上为空 |
+| `crates/platform` | `linux-sys` | 没有安全的 Rust 库可用的 Linux 服务：提高音频线程的优先级（通过 D-Bus 使用 RealtimeKit，或直接调用内核），并通过 D-Bus 处理睡眠和唤醒、与系统配对的设备、媒体播放器、桌面通知、托盘图标和 Wi-Fi 频率（来自 NetworkManager）。在其他系统上为空 |
 | `crates/platform` | `os-api` | 核心需要操作系统提供的功能：每种角色一个 trait（加密文件、USB 适配器、Windows 自带的蓝牙、Wi-Fi、电源、系统信息、进程、输入、名称）及其数据类型 |
 | `crates/platform` | `os-host` | 实现 `os-api` 的 trait：在 Windows 上使用 `win-sys`，在 macOS 上使用 `mac-sys`，在 Linux 上使用 `linux-sys`、内核和 D-Bus |
 | `crates/platform` | `ipc` | 核心与窗口共享的协议类型（serde；用 `ts-rs` 生成 TypeScript 类型）、消息分帧，以及用于 Linux 和 macOS 的 Unix 域套接字 |
@@ -277,11 +281,11 @@ flowchart LR
 | `crates/platform` | `extern-version` | 构建时检查 `extern/` 中的每个库是否位于 `extern/versions.txt` 列出的提交 |
 | `crates/app` | `bluecaster-core`（目录 `core`） | 状态机、重新连接、睡眠 / 恢复、配置文件、设置和 v1 迁移、音量同步、输出静音、更新检查、Realtek 固件下载、接收器测试客户端、统计 |
 | `crates/app` | `ui-model` | 不依赖窗口本身的窗口逻辑：窗口所见的核心状态、翻译、格式化以及各页面的规则；全部可用普通的 `cargo test` 测试 |
-| `crates/app` | `ui-host` | 窗口进程中与界面无关的工作：与核心的连接、应用内更新（用 `minisign-verify` 校验签名）、服务附加组件、单实例处理和日志。在 Windows 以外的系统上，只有与核心的连接、单实例处理和日志可用 |
+| `crates/app` | `ui-host` | 窗口进程中与界面无关的工作：与核心的连接、应用内更新（用 `minisign-verify` 校验签名）、服务附加组件、单实例处理和日志。在 Windows 以外的系统上，没有服务附加组件，有更新时只会提示，不会安装 |
 | `crates/vendored` | `nusb`、`gpui-pre-windows`、`accesskit-windows` | 经 BlueCaster 修改的第三方 crate，用来替代其 crates.io 版本 |
-| `app/src` | `bluecaster-core-exe`（`app/src/core`） | `bluecaster-core.exe`：核心、托盘（`tao` 事件循环上的 `tray-icon`）、IPC 服务器、`--cli` |
+| `app/src` | `bluecaster-core-exe`（`app/src/core`） | `bluecaster-core.exe`：核心、托盘（`tao` 事件循环上的 `tray-icon`，Linux 上使用 D-Bus）、IPC 服务器、`--cli` |
 | `app/src` | `bluecaster-ui`（`app/src/ui`） | `bluecaster.exe`：基于 GPUI（`gpui-kit`）的页面、控件和主题，以及托盘浮出窗口。在 macOS 上有菜单栏图标（`os/macos`），没有浮出窗口；不同系统的代码分别位于 `os/windows` 和 `os/portable` |
-| `app/src` | `bluecaster-driver`（`app/src/driver`） | `bluecaster-driver.exe`：提升权限运行的辅助程序 |
+| `app/src` | `bluecaster-driver`（`app/src/driver`） | `bluecaster-driver.exe`：提升权限运行的辅助程序。它的 `audio-cable` 命令使用音频驱动程序工作区中的 `audio-cables` crate（`drivers/bluecaster-audio/cables`） |
 | `app/src` | `bluecaster-hci-open`（`app/src/hci-open`） | Linux 上的辅助程序，替核心从内核的蓝牙驱动程序手中接管控制器。共享适配器时，还会打开内核中用于虚拟控制器的设备节点 |
 
 ## 音频路径与线程 {#audio-path-and-threads}
@@ -400,6 +404,12 @@ Windows 8 及更高版本自带 Microsoft 签名的 WinUSB 驱动程序（`winus
 - 分配或恢复驱动程序时，核心会通过 UAC 提示（`ShellExecuteEx` "runas"）启动辅助程序，并读取辅助程序的 JSON 结果。
 - 列出适配器及其驱动程序不需要提升权限。
 
+**BlueCaster 自己的驱动程序**（实验性，开发者模式）：
+- `assign --method driver` 会在适配器上安装 BlueCaster 自己的驱动程序，而不是 WinUSB。不带 `--method` 时，辅助程序分配 WinUSB。
+- 驱动程序包必须位于 `bluecaster-driver.exe` 旁边的 `driver` 文件夹中。目前还没有任何版本包含该程序包，因此分配会失败，并返回 `driver_package_missing`。
+- 两种驱动程序的**恢复**方式相同。
+- 该驱动程序及其当前状态请参阅[开发者笔记](../driver-method-dev)。
+
 ```mermaid
 sequenceDiagram
     participant Core as bluecaster-core
@@ -508,14 +518,28 @@ flowchart TD
 - **来源**：默认输出设备的系统环回、所选（虚拟）设备的环回，或单个应用及其子进程的进程环回（Windows 10 内部版本 19041 或更高版本）
 - **格式**：提供设备在共享模式下的混音格式（通常为 float32）。由流水线为编码器转换。
 - **应用程序模式**：等待应用启动，并在应用重启后继续捕获
-- **在 macOS 上**（`src/macos/`）：通过 Core Audio（`cpal` crate）捕获，没有单个应用的音源。捕获输出设备需要 macOS 14.6 或更高版本。
-- **在 Linux 上**（`src/linux/`）：通过 PipeWire（`pipewire` crate）捕获，没有单个应用的音源。
+- **在 macOS 上**（`src/macos/`）：通过 Core Audio（`cpal` crate）捕获。捕获输出设备或应用需要 macOS 14.6 或更高版本。
+  - 应用程序模式通过 Core Audio 的 tap 录制该应用各个进程的声音，并随进程的启动和结束自动更新。应用包内的辅助程序也属于该应用。
+  - 同时带有输入的输出设备通过 `mac-sys` 的 tap 录制，因为 `cpal` 会改为录制麦克风。
+  - 这两种 tap 都尚未在 Mac 上测试过。
+- **在 Linux 上**（`src/linux/`）：通过 PipeWire（`pipewire` crate）捕获。
+  - 应用程序模式会将该应用的所有 PipeWire 流连接到捕获流。应用的声音仍会在其自己的输出设备上播放。
   - 系统环回录制默认输出设备，默认设备更改时会跟着切换。
   - 虚拟设备是 BlueCaster 自有的虚拟音频设备（仅扬声器）。这个设备就是捕获流本身，因此只在捕获期间存在，也不需要驱动程序。用途相同的 [Windows 驱动程序](../virtual-audio-driver-dev)正在开发中。
   - PipeWire 把声音转换为所请求的采样率，并在自己的实时线程上以 float32 提供。
-- **应用音量**（`audio-devices`）：像 Windows 的音量合成器一样，在默认输出上设置应用的音量和静音。
+- **应用音量**（`audio-devices`）：像 Windows 的音量合成器一样，在默认输出上设置应用的音量和静音。在 Linux 上，则设置该应用的 PipeWire 流在所有输出上的音量。
   - 会话的音量会作用于环回捕获。
   - 即使在系统环回串流期间核心将该输出静音，也是如此（`bluecaster-core::mute_output`）。
+
+### 音频播放（`audio-render`） {#audio-playback-audio-render}
+
+- **在 Windows 上**，通过 WASAPI 以共享模式播放。采样率由 Windows 转换。
+- **在 macOS 上**（`src/macos/`），通过 Core Audio（`cpal` crate）以设备当前的采样率播放。采样率由 BlueCaster 转换。
+- **在 Linux 上**（`src/linux/`），通过 PipeWire（`pipewire` crate）播放。采样率由 PipeWire 转换。
+  - 如果没有选择设备，则始终在当前的默认输出设备上播放。
+  - 耳机麦克风的声音会送到专用的输入设备 **BlueCaster Microphone**。这个设备就是播放流本身，因此只在麦克风开启期间存在，也不需要驱动程序。
+  - 没有应用从该设备录音时，BlueCaster 仍会持续读取麦克风的声音并将其丢弃。因此，应用开始录音时得到的是当下的声音。
+  - 播放功能目前只在使用无声设备的 PipeWire 会话中测试过，尚未在带声卡的桌面系统上测试。
 
 ### 厂商协议（`vendor-control`） {#vendor-protocols-bluecaster-corevendor}
 
@@ -587,6 +611,7 @@ flowchart TD
 - `pairing\` 中的密钥文件（链接密钥、LE 绑定信息、协调集、从 Windows 接管的 LE 密钥、被替换的 Windows 密钥）使用 DPAPI 按 Windows 用户加密（`win-sys::dpapi`）。
 - 其他用户无法读取这些文件，复制到其他电脑上也无法读取。
 - 旧版本的明文文件会被读取并以加密形式重写。
+- 在 Linux 和 macOS 上，BlueCaster 使用保存在桌面密钥环或 macOS 钥匙串中的密钥加密这些文件（`os-host::secret_store`）。如果 Linux 系统没有密钥环，这些文件会保持明文，但只有该用户可以读取。
 - 无法解密的文件保留为 `<name>.undecryptable`，其设备需要重新配对。
 - BTstack 的 LE TLV 由 BlueCaster 自己保存（`bt-store` 的 `TlvFile`，内容与 `btstack_tlv_windows` 写入的相同）。
 - 恢复时由管理员权限的辅助程序读取的 `keys_for_windows.json` 仍为明文，因为辅助程序可能以另一位管理员身份运行。辅助程序结束后即删除该文件。
@@ -607,14 +632,18 @@ flowchart TD
 | SBC XQ | 同一 SBC 编码器 | 约 385/505/552 kbps | 双声道（Dual Channel），44.1 / 48 kHz 下 bitpool 为 47 / 43（高）；仅当接收端的 SBC 允许双声道且 bitpool 至少为 29 时使用（bitpool 随后与 PipeWire 一样限制在接收端的最大值）；与 SBC 共用流端点、媒体负载标头和 RTP 标头 |
 | SBC | Bluedroid 编码器的 Rust 移植版 | 最高约 345 kbps | A2DP 必备的基础编解码器；与 C 编码器逐位一致（已在所有配置下测试） |
 | FastStream | 同一 SBC 编码器 | 198/216 kbps（44.1/48 kHz） | CSR 厂商编解码器，仅音乐方向（无语音回传）：SBC 联合立体声、bitpool 29，帧填充到 72 字节，每个数据包 3 帧，无媒体负载标头也无 RTP 标头（与 PipeWire 相同）；“自动”从不选择 |
+| LC3 | liblc3 | 每声道 32–124 kbps | LE Audio：16/24/32/48 kHz，16-bit，7.5 或 10 ms 帧，每声道一帧，通过等时通道发送，无 RTP 标头 |
+| LC3 LL | 同一 LC3 编码器 | 每声道 64–124 kbps | 32/48 kHz 的低延迟预设：耳机支持 GMAP 时使用 GMAP 的预设，否则使用 BAP 的预设 |
+| 游戏模式 | le-game-codec | 立体声 328 kbps，或每只耳塞 138 kbps | LE Audio，48 kHz：5 ms 立体声帧，或每只耳塞 6.25 ms 帧；仅限开发者模式，“自动”从不选择 |
 
 #### LHDC V5 队列保护 {#lhdc-v5-queue-guard}
 
 在低延迟开启、ABR 关闭时生效。
 
+- **开始**：编码器从 500 kbps 开始，在第一次降低之前，每平稳 10 秒就将比特率升高一级。
 - **降低**：当发送队列在一秒内平均有 12 个或更多数据包时，编码器将比特率降低一级（1000、900、再到 500 kbps），两次之间至少间隔 2 s。
-- **升高**：平稳一分钟后，编码器将比特率升高一级。
-- **退避**：如果升高后未能保持 30 s，等待时间加倍，最长 10 分钟。
+- **升高**：降低之后，编码器会等到平稳 20 秒后，再将比特率升高一级。
+- **退避**：如果升高后未能保持 30 s，等待时间加倍，最长 10 分钟。如果升高后能够保持，等待时间就恢复为 20 s。
 
 #### LHDC V5 ABR {#lhdc-v5-abr}
 
@@ -726,19 +755,20 @@ AAC 和 SBC 使用 A2DP 规范中定义的标准 A2DP 编解码器 ID。
 | `eq_presets.json` | 已保存的均衡器预设，所有设备共用 |
 | `devices\devices.txt` | 已知设备 |
 | `devices\le_audio_devices.txt` | LE Audio：设备列表中的 LE Audio 条目 |
+| `devices\play_record.json` | 每个设备使用各编解码器和适配器型号无故障播放的时长，用于决定是否请你提交设备报告；仅保存在电脑上 |
 | `devices\le_audio_sets.txt` | LE Audio：已保存设备的协调集（仅成员地址；一对耳机算作一个设备） |
 | `devices\device_codecs.json` | 每台经典设备上次连接时提供的内容（以及是否已向 OPPO 耳塞请求过 Hi-Res、是否已检查过设备的 LE Audio，以及更改制造商的设置后仍未出现的编解码器） |
 | `pairing\link_keys.txt` | 链接密钥：与 v1 或 2.0.x 配对过的耳机无需重新配对即可再次连接 |
 | `pairing\le_audio_bonds.tlv`、`pairing\le_audio_csip.txt` | LE Audio：LE 绑定信息（含 GATT 服务器持久保存的 CCC 值）以及协调集 |
 | `pairing\windows_le_keys.txt`、`pairing\replaced_windows_keys.json` | 从 Windows 接管的 LE 密钥（保留到某个协议栈将其加入为止）；**恢复原始驱动程序**替换掉的 Windows 密钥 |
-| `adapters\adapter_caps.json` | 堆栈对每个适配器所了解的信息（是否支持 LE Audio、地址、HCI 版本、Windows 中的名称） |
-| `adapters\driver\<instance id>.json` | 每个被分配了 WinUSB 的适配器之前的驱动程序 |
+| `adapters\adapter_caps.json` | 堆栈对每个适配器所了解的信息（是否支持 LE Audio、地址、HCI 版本、Windows 中的名称，在 Linux 和 macOS 上还有 USB 序列号） |
+| `adapters\driver\<instance id>.json` | 每个被 BlueCaster 更改过驱动程序的适配器之前的驱动程序 |
 | `firmware\` | 固件文件（`*.bin`、`*.hcd`、`ibt-*`；Intel 的固件也位于 `firmware\intel\`，与 linux-firmware 的布局相同）；早期版本散放在设置文件夹中的文件会被移到这里 |
 | `logs\<YYYY-MM-DD>\core.log`、`ui.log`、`driver.log` | 核心、窗口和驱动程序辅助程序的日志，每天一个文件夹（UTC）；内容未做遮盖 |
-| `hci_<date>_<time>.pklg` | 你自己开始的 HCI 捕获（诊断）。其中保留配对密钥，因此不会放入诊断包 |
+| `hci_<date>_<time>.pklg` | 你自己开始的 HCI 捕获（诊断）。诊断包只包含经过遮盖的捕获：不含音频、地址、名称、密钥以及键盘和鼠标输入 |
 | `logs\hci\*.pklg` | HCI 捕获：飞行记录器在串流失败或连接断开时写入的捕获（保留最新的 10 个） |
 | `logs\probe\` | 芯片探测和芯片脚本的报告（最新的 10 个） |
-| `logs\crash\` | 崩溃报告：每次崩溃一个小型转储（`*.dmp`）和一个文本文件（每个程序最新的 5 个） |
+| `logs\crash\` | 崩溃报告：每次崩溃一个文本文件，在 Windows 上还有一个小型转储（`*.dmp`）（每个程序最新的 5 个） |
 | `logs\bundles\*.zip` | 诊断包（最新的 3 个） |
 | `backup\v1\` | v1 设置的副本，在 v2 首次启动时创建一次 |
 | `backup\v2\` | 2.0.x 设置和配对的副本，在 3.0.0 首次启动时创建一次 |
@@ -761,7 +791,7 @@ AAC 和 SBC 使用 A2DP 规范中定义的标准 A2DP 编解码器 ID。
   - 只有开发者工具 `tools/a2dp_decode` 使用 CMake 构建。
 - 供第三方工具使用的 **TypeScript 类型**：`cargo test -p ipc export_bindings` 会根据 Rust 类型生成 IPC 协议的 TypeScript 类型，输出到 `crates/platform/ipc/bindings`。
 - **语言文件**（`app/lang/*.json`）：窗口和核心的托盘菜单都使用这些文件。
-- **发布**：`installer/build-release.ps1` 生成安装程序（Inno Setup，`installer/BlueCaster.iss`）、便携版 zip、符号 zip 和更新程序清单。在 macOS 上，`packaging/macos/build-bundle.sh` 生成应用程序包和 `.dmg`。请参阅[构建](building)。
+- **发布**：`installer/build-release.ps1` 生成安装程序（Inno Setup，`installer/BlueCaster.iss`）、便携版 zip、符号 zip 和更新程序清单。在 macOS 上，`packaging/macos/build-bundle.sh` 生成应用程序包和 `.dmg`。在 Linux 上，`packaging/linux/build-deb.sh` 生成两个 Debian 软件包：`bluecaster-core` 包含核心及其辅助程序，`bluecaster` 包含窗口。没有桌面环境的计算机只需要 `bluecaster-core`。请参阅[构建](building)。
 
 ## 重要注意事项 {#important-considerations}
 

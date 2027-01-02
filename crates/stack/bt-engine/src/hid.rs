@@ -35,10 +35,19 @@ const THEIRS: ChannelConfig = ChannelConfig { secure: false, ..OURS };
 const SECURITY_GRACE: Duration = Duration::from_millis(500);
 /// From the first channel to the second, security included
 const OPEN_TIMEOUT: Duration = Duration::from_secs(45);
+/// A device answers a request on the control channel within this
+const ANSWER_TIMEOUT: Duration = Duration::from_secs(3);
+/// Requests that wait for the one before, per device
+const REQUESTS_MAX: usize = 16;
 
 /// Message headers (7.3 and 7.4): the kind of message and its parameter
 const DATA_INPUT: u8 = 0xA1;
 const DATA_OUTPUT: u8 = 0xA2;
+const DATA_FEATURE: u8 = 0xA3;
+const GET_FEATURE: u8 = 0x43;
+const SET_FEATURE: u8 = 0x53;
+/// A HANDSHAKE has its result in the low half, 0 for success
+const HANDSHAKE_MAX: u8 = 0x0F;
 const VIRTUAL_CABLE_UNPLUG: u8 = 0x15;
 /// The kind of class descriptor that holds the report descriptor
 const REPORT_DESCRIPTOR: u32 = 0x22;
@@ -55,6 +64,9 @@ pub enum HidEvent {
     Connected,
     /// An input report, its ID first if the device has IDs
     Report(Vec<u8>),
+    /// The feature report [`Hid::get_feature`] asked for, without its ID;
+    /// None: the device did not give it
+    Feature { id: u8, data: Option<Vec<u8>> },
     /// The channels did not open, whoever wanted them (HCI status)
     ConnectFailed(u8),
     /// The channels are gone, or [`Hid::disconnect`] gave them up before
@@ -70,6 +82,7 @@ impl std::fmt::Debug for HidEvent {
             HidEvent::Descriptor(Err(status)) => write!(f, "Descriptor(status 0x{status:02X})"),
             HidEvent::Connected => f.write_str("Connected"),
             HidEvent::Report(_) => f.write_str("Report"),
+            HidEvent::Feature { data, .. } => write!(f, "Feature({:?} bytes)", data.as_ref().map(Vec::len)),
             HidEvent::ConnectFailed(status) => write!(f, "ConnectFailed(0x{status:02X})"),
             HidEvent::Disconnected => f.write_str("Disconnected"),
         }
@@ -101,6 +114,20 @@ enum Phase {
     Closing,
 }
 
+/// A request on the control channel, where one at a time is answered (7.4)
+struct Ask {
+    message: Vec<u8>,
+    /// The feature report it asks for; None: it sets one
+    get: Option<u8>,
+}
+
+/// What is written there is nobody's business either
+impl std::fmt::Debug for Ask {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Ask({:?}, {} bytes)", self.get, self.message.len())
+    }
+}
+
 #[derive(Debug)]
 struct Peer {
     addr: BdAddr,
@@ -117,6 +144,9 @@ struct Peer {
     deadline: Option<Time>,
     /// The service record was asked for on this connection
     queried: bool,
+    /// The first is sent once `answer_by` is set
+    asks: VecDeque<Ask>,
+    answer_by: Option<Time>,
 }
 
 impl Peer {
@@ -132,6 +162,8 @@ impl Peer {
             secure_at: None,
             deadline: None,
             queried: false,
+            asks: VecDeque::new(),
+            answer_by: None,
         }
     }
 
@@ -229,7 +261,7 @@ impl Hid {
     fn close(&mut self, now: Time, core: &mut Core, i: usize) {
         let p = &mut self.peers[i];
         p.phase = Phase::Closing;
-        (p.secure_at, p.deadline) = (None, None);
+        (p.secure_at, p.deadline, p.answer_by) = (None, None, None);
         let (interrupt, control) = (p.interrupt, p.control);
         if let Some(handle) = p.handle {
             core.sdp.cancel(now, &mut core.l2cap, Client::Hid, handle);
@@ -275,6 +307,67 @@ impl Hid {
         let peer = self.peers.iter().find(|p| p.addr == addr && p.phase == Phase::Open);
         let Some(cid) = peer.and_then(|p| p.interrupt) else { return false };
         core.l2cap.send(cid, &[&[DATA_OUTPUT], report].concat(), Class::Control)
+    }
+
+    /// Asks for a feature report (0: the device has no IDs):
+    /// [`HidEvent::Feature`] follows
+    pub fn get_feature(&mut self, now: Time, core: &mut Core, addr: BdAddr, id: u8) {
+        let mut message = vec![GET_FEATURE];
+        message.extend((id != 0).then_some(id));
+        self.ask(now, core, addr, Ask { message, get: Some(id) });
+    }
+
+    /// Sets a feature report, its ID first if the device has IDs
+    pub fn set_feature(&mut self, now: Time, core: &mut Core, addr: BdAddr, report: &[u8]) {
+        self.ask(now, core, addr, Ask { message: [&[SET_FEATURE], report].concat(), get: None });
+    }
+
+    fn ask(&mut self, now: Time, core: &mut Core, addr: BdAddr, ask: Ask) {
+        let peer = self.peers.iter().position(|p| p.addr == addr && p.phase == Phase::Open);
+        match peer.filter(|i| self.peers[*i].asks.len() < REQUESTS_MAX) {
+            Some(i) => {
+                self.peers[i].asks.push_back(ask);
+                self.ask_next(now, core, i);
+            }
+            None => self.answer(addr, &ask, None),
+        }
+    }
+
+    /// Sends the next request unless one waits for its answer
+    fn ask_next(&mut self, now: Time, core: &mut Core, i: usize) {
+        while self.peers[i].answer_by.is_none() {
+            let p = &mut self.peers[i];
+            let (Some(cid), Some(ask)) = (p.control, p.asks.front()) else { return };
+            if core.l2cap.send(cid, &ask.message, Class::Control) {
+                p.answer_by = Some(now + ANSWER_TIMEOUT);
+            } else {
+                let addr = p.addr;
+                let ask = p.asks.pop_front();
+                ask.iter().for_each(|ask| self.answer(addr, ask, None));
+            }
+        }
+    }
+
+    fn answer(&mut self, addr: BdAddr, ask: &Ask, data: Option<Vec<u8>>) {
+        if let Some(id) = ask.get {
+            self.event(addr, HidEvent::Feature { id, data });
+        }
+    }
+
+    /// The answer to the request sent last, or none in time
+    fn answered(&mut self, now: Time, core: &mut Core, i: usize, feature: Option<&[u8]>) {
+        let p = &mut self.peers[i];
+        if p.answer_by.take().is_none() {
+            return;
+        }
+        let Some(ask) = p.asks.pop_front() else { return };
+        let addr = p.addr;
+        let data = feature.and_then(|r| match ask.get {
+            Some(0) | None => Some(r),
+            Some(id) => r.strip_prefix(&[id]),
+        });
+        self.answer(addr, &ask, data.map(<[u8]>::to_vec));
+        self.ask_next(now, core, i);
     }
 
     fn by_handle(&self, handle: u16) -> Option<usize> {
@@ -425,6 +518,8 @@ impl Hid {
                 // The user unplugged it on its side: it may end the link or
                 // leave that to the host (7.4.2)
                 Some((&VIRTUAL_CABLE_UNPLUG, _)) if p.control == Some(cid) => self.close(now, core, i),
+                Some((&DATA_FEATURE, report)) if p.control == Some(cid) => self.answered(now, core, i, Some(report)),
+                Some((0..=HANDSHAKE_MAX, _)) if p.control == Some(cid) => self.answered(now, core, i, None),
                 _ => {}
             },
             ChannelEvent::Closed { reason, .. } => {
@@ -449,7 +544,7 @@ impl Hid {
     }
 
     pub fn next_timeout(&self) -> Option<Time> {
-        self.peers.iter().flat_map(|p| [p.secure_at, p.deadline]).flatten().min()
+        self.peers.iter().flat_map(|p| [p.secure_at, p.deadline, p.answer_by]).flatten().min()
     }
 
     pub fn on_timeout(&mut self, now: Time, core: &mut Core) {
@@ -459,6 +554,9 @@ impl Hid {
             {
                 core.links.secure(now, handle);
             }
+        }
+        while let Some(i) = self.peers.iter().position(|p| p.answer_by.is_some_and(|t| t <= now)) {
+            self.answered(now, core, i, None);
         }
         while let Some(i) = self.peers.iter().position(|p| p.deadline.is_some_and(|t| t <= now)) {
             self.peers[i].deadline = None;

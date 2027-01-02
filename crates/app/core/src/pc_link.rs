@@ -1217,8 +1217,13 @@ fn waiting(role: &str, shared: &Shared, mut ctx: Ctx) {
         ..ipc::PcLinkState::default()
     };
     ctx.publish(state());
-    while !ctx.stopping() {
+    loop {
         ctx.wait(REPORT_EVERY);
+        // Stopped because the user answered: the keys are being read again,
+        // and `asking` is off by now, so this would report them unreadable
+        if ctx.stopping() {
+            break;
+        }
         ctx.publish(state());
     }
 }
@@ -2753,6 +2758,28 @@ mod tests {
         ctx.last = Some(Instant::now() - REPORT_EVERY);
         ctx.publish(state(21, error("error.pc_link_socket")));
         assert_eq!(rx.try_iter().count(), 1);
+    }
+
+    /// The user answered: the asking ends, then the run is stopped for the
+    /// next one. The keys were not found unreadable
+    #[test]
+    fn a_wait_for_the_keys_stopped_by_the_answer_reports_no_error() {
+        let shared = Arc::new(Shared::default());
+        shared.asking.store(true, Ordering::Release);
+        let (stop, report) = (Arc::new(AtomicBool::new(false)), Arc::new(Mutex::new(ipc::PcLinkState::default())));
+        let (events, told) = mpsc::channel();
+        let ctx = Ctx { stop: stop.clone(), report: report.clone(), events, last: None };
+        let run = {
+            let shared = shared.clone();
+            std::thread::spawn(move || waiting("send", &shared, ctx))
+        };
+        // The first state is out: the run waits now
+        told.recv_timeout(Duration::from_secs(10)).expect("a first state");
+        stop.store(true, Ordering::Release);
+        shared.asking.store(false, Ordering::Release);
+        run.join().unwrap();
+        let state = report.lock().unwrap();
+        assert_eq!((state.role.as_str(), state.error.is_none()), ("send", true));
     }
 
     #[test]

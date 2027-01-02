@@ -1,0 +1,3 @@
+"NSAudioCaptureUsageDescription" = "BlueCaster envía el sonido del Mac a tus auriculares Bluetooth.";
+"NSLocalNetworkUsageDescription" = "BlueCaster comparte el sonido con otros ordenadores de tu red.";
+"NSMicrophoneUsageDescription" = "BlueCaster envía el sonido de un micrófono u otra entrada de audio a tus auriculares Bluetooth.";

@@ -36,8 +36,6 @@
 //! The volume logic is [`Group`] (no BTstack: it returns the GATT
 //! operations to run, unit-tested below); [`VcpModule`] runs them with the
 //! GATT client queue. The scale and values are `le_audio::vcp_scale`.
-//!
-//! Bumble side: tools/emu/le_audio/vcp.py (bumble.profiles.vcs on the sink).
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -660,7 +658,7 @@ mod tests {
     const STATE: u16 = 0x20;
     const CP: u16 = 0x22;
 
-    /// A VCS server as Bumble's: Volume State and Control Point
+    /// A VCS server: Volume State and Control Point
     #[derive(Clone, Copy)]
     struct Sink {
         setting: u8,

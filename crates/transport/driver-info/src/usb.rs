@@ -126,6 +126,27 @@ impl UsbDevice {
         matches!(&self.probe, Some(Err(e)) if e.starts_with("open failed (error 5)"))
     }
 
+    /// The device node which is a USB hub: USB class = 09,  
+    /// compatible ID = `USB\USBxx_HUB` (what usbhub3's nodes carry instead
+    /// of a class triple), hub service, a root hub's instance ID.
+    pub fn is_hub(&self) -> bool {
+        if self.usb_class.is_some_and(|c| c.class == 0x09) {
+            return true;
+        }
+        if self.compatible_ids.iter().any(|id| {
+            let u = id.to_ascii_uppercase();
+            u.strip_prefix(r"USB\USB").is_some_and(|rest| rest.ends_with("_HUB"))
+        }) {
+            return true;
+        }
+        // usbhub / usbhub2 / usbhub3 / usbhub4
+        let service = self.driver.service.to_ascii_lowercase();
+        if service.starts_with("usbhub") {
+            return true;
+        }
+        is_root_hub(&self.instance_id)
+    }
+
     /// Worth listing as a possible adapter: WinUSB-bound, Bluetooth class
     /// or compatible ID, or Windows' Bluetooth setup class. A vendor-class
     /// adapter without a driver is caught only by a VID known to bt-host's
@@ -153,6 +174,9 @@ impl UsbDevice {
     /// does not make it an adapter: a CSR headset charging, a MediaTek phone.
     /// No class known, the vendor class or any Bluetooth function: false.
     pub fn other_class(&self) -> bool {
+        if self.is_hub() {
+            return true;
+        }
         if self.has_bluetooth_compat_id() || self.function_classes.contains(&UsbClass::BLUETOOTH) {
             return false;
         }
@@ -315,6 +339,57 @@ mod tests {
         d.usb_class = Some(class(r"USB\Class_03&SubClass_00&Prot_00"));
         d.compatible_ids = vec![r"USB\Class_E0&SubClass_01&Prot_01".into()];
         assert!(!d.other_class());
+    }
+
+    /// A hub is not an adapter, whatever its VID:PID (Broadcom's USB 2.0 Hub
+    /// 0A5C:4500 comes in a BCM2046 module)
+    #[test]
+    fn hubs_are_not_adapters() {
+        let mut d = UsbDevice {
+            instance_id: r"USB\VID_0A5C&PID_4500\6&d679fee&0&1".into(),
+            device_path: String::new(),
+            vid: 0x0A5C,
+            pid: 0x4500,
+            name: "USB Root Hub (USB 3.0)".into(),
+            bus_reported_name: None,
+            manufacturer: String::new(),
+            hardware_ids: vec![r"USB\VID_0A5C&PID_4500&REV_0100".into(), r"USB\VID_0A5C&PID_4500".into()],
+            compatible_ids: vec![r"USB\USB20_HUB".into()],
+            usb_class: None,
+            function_classes: vec![],
+            driver: DriverInfo { service: "USBHUB3".into(), class_name: "USB".into(), ..Default::default() },
+            driver_kind: DriverKind::classify("USBHUB3", "USB"),
+            problem_code: None,
+            probe: None,
+            status: DevNodeStatus::default(),
+            functions: vec![],
+        };
+        assert_eq!(d.driver_kind, DriverKind::Other);
+        assert!(d.is_hub());
+        assert!(d.other_class(), "a hub is something else");
+        assert!(!d.looks_like_bluetooth());
+        assert!(!d.says_bluetooth());
+
+        d.compatible_ids.clear();
+        d.driver.service = String::new();
+        d.usb_class = Some(UsbClass { class: 0x09, subclass: 0x00, protocol: 0x01 });
+        assert!(d.is_hub(), "class 09");
+        d.usb_class = None;
+        d.instance_id = r"USB\ROOT_HUB30\4&1234&0&0".into();
+        assert!(d.is_hub(), "root hub");
+        d.instance_id = r"USB\VID_0A5C&PID_4500\6&1".into();
+        d.compatible_ids = vec![r"USB\USB30_HUB".into()];
+        assert!(d.is_hub(), "USB30_HUB");
+
+        let bt = UsbDevice {
+            compatible_ids: vec![r"USB\Class_E0&SubClass_01&Prot_01".into()],
+            usb_class: Some(UsbClass::BLUETOOTH),
+            vid: 0x0A5C,
+            pid: 0x21E8,
+            ..d
+        };
+        assert!(!bt.is_hub());
+        assert!(!bt.other_class());
     }
 
     #[test]

@@ -504,7 +504,7 @@ pub(crate) static ON_CHECK_FAILED: std::sync::OnceLock<fn(&str)> = std::sync::On
 /// process ends, as the C runtime's assert() would end it. The log and the
 /// crash report get the file and line first.
 #[unsafe(no_mangle)]
-extern "C" fn bluecaster_rs_assert_failed(file: *const c_char, line: u16) -> ! {
+pub(crate) extern "C" fn bluecaster_rs_assert_failed(file: *const c_char, line: u16) -> ! {
     let file = if file.is_null() {
         "?".into()
     } else {

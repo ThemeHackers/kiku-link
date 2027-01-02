@@ -20,12 +20,7 @@ impl Controller {
         let secure = self.config.secure_connections;
         match page {
             0 => {
-                features = self.config.features;
-                if self.config.le.is_some() {
-                    // LE, and at the same time as BR/EDR
-                    features[4] |= 1 << 6;
-                    features[6] |= 1 << 1;
-                }
+                features = self.config.lmp_features();
             }
             1 => {
                 features[0] = u8::from(self.settings.simple_pairing())
@@ -67,8 +62,10 @@ impl Controller {
                 let status = if page > LAST_PAGE { error::INVALID_PARAMETERS } else { error::SUCCESS };
                 Params::new().u8(status).u8(page).u8(LAST_PAGE).bytes(&self.features_page(page))
             }
-            // No SCO
-            cmd::READ_BUFFER_SIZE => ok.u16(config.acl_length).u8(0).u16(config.acl_packets).u16(0),
+            cmd::READ_BUFFER_SIZE => {
+                let (sco_length, sco_packets) = config.sco.unwrap_or_default();
+                ok.u16(config.acl_length).u8(sco_length).u16(config.acl_packets).u16(sco_packets)
+            }
             cmd::READ_BD_ADDR => ok.addr(config.address),
             cmd::READ_INQUIRY_RESPONSE_TX_POWER => ok.u8(0),
             _ => return self.link_reading(opcode, r),

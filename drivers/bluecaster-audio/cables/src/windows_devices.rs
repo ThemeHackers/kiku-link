@@ -25,7 +25,8 @@ use windows::Win32::System::Registry::{
 };
 use windows::core::{BOOL, HRESULT, PCWSTR, w};
 
-use crate::{Applied, Device, Devices, Error, State};
+use crate::private_device::StatusDevice;
+use crate::{Applied, Device, Devices, Error, State, Status};
 
 /// Text with a zero at the end
 pub fn wide(text: &str) -> Vec<u16> {
@@ -271,6 +272,10 @@ impl Devices for WindowsDevices {
         Ok(devices)
     }
 
+    fn status(&self, number: u32) -> Result<Status, Error> {
+        StatusDevice::open(number)?.status()
+    }
+
     fn create(&self, id: &str, name: &str) -> Result<Option<Applied>, Error> {
         let mut entry = Entry { set: empty_set()?, data: new_data() };
         let id = wide(id);
@@ -329,10 +334,13 @@ impl Devices for WindowsDevices {
         let set = unsafe { SetupDiGetClassDevsW(None, PCWSTR(enumerator.as_ptr()), None, DIGCF_ALLCLASSES) };
         // An error means that Windows knows no such devices
         let Ok(set) = set.map(Set) else { return Ok(()) };
+        let mut result = Ok(());
         for id in set.devices().iter().filter_map(|data| set.id(data)) {
-            let _ = Entry::open(&id)?.remove()?;
+            let removed = Entry::open(&id).and_then(|entry| entry.remove());
+            // One that cannot be removed does not keep the others
+            result = result.and(removed.map(drop));
         }
-        Ok(())
+        result
     }
 
     fn set_name(&self, id: &str, name: &str) -> Result<(), Error> {

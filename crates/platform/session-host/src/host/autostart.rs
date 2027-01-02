@@ -6,6 +6,10 @@
 //! The core still decides what to write (`state.rs`: the start's plan, the
 //! settings toggle); the agent takes only the two value names BlueCaster
 //! uses and only command lines that start a `bluecaster-core.exe`.
+//! On Linux the entry is a file in the user's autostart folder
+//! (portable/xdg_autostart.rs), on macOS one in the LaunchAgents folder
+//! (portable/launch_agent.rs).
+//!
 //! Errors are text: Windows' own error, or what went wrong with the agent.
 
 use serde::{Deserialize, Serialize};

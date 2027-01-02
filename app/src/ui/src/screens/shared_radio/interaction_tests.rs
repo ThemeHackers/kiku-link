@@ -69,6 +69,11 @@ fn peripherals_to_share_are_found_typed_and_removed(cx: &mut TestAppContext) {
     h.on(cx, w, |window, cx| window.click("shared-all", cx));
     assert_eq!(saved(&h)["shared_radio_all"], json!(true));
 
+    // Off until it is asked for
+    assert_ne!(saved(&h)["shared_radio_voice"], json!(true));
+    h.on(cx, w, |window, cx| window.click("shared-voice", cx));
+    assert_eq!(saved(&h)["shared_radio_voice"], json!(true));
+
     // Removed
     h.on(cx, w, |window, cx| window.click(id("shared-remove-AC:8E:BD:28:83:A3"), cx));
     assert_eq!(peers(&h), json!([{"address": "F3:11:22:33:44:55", "name": ""}]));

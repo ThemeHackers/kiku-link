@@ -30,7 +30,9 @@ const WAIT: Duration = Duration::from_secs(40);
 fn temp(name: &str) -> PathBuf {
     let d = std::env::temp_dir().join(format!("bluecaster-user-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
-    std::fs::create_dir_all(&d).unwrap();
+    // Not with the temp folder's own rules: the service trusts no folder that
+    // others can write to
+    win_sys::acl::create_service_dir(&d).unwrap();
     d
 }
 
@@ -228,6 +230,8 @@ fn the_service_core_closes_for_the_user_and_keeps_running() {
             .args(["--headless", "--test-shell", "--service-data"])
             .arg(&svc)
             .env("BLUECASTER_INSTANCE", &inst)
+            // The most detailed log
+            .env("BLUECASTER_LOG", "info,bluecaster_core=trace")
             .env("BLUECASTER_CONFIG_DIR", &user)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
@@ -248,11 +252,17 @@ fn the_service_core_closes_for_the_user_and_keeps_running() {
         assert!(state["settings"]["developer_mode"].is_boolean());
         assert!(state["settings"]["dev_log"].get("always_verbose").is_some());
         let mut events = Vec::new();
-        assert_eq!(c.ask("diag.set_verbose", Some(json!({"level": "debug"})), &mut events).await, "ok");
-        let v = if events.iter().any(|e| e == "verbose") { None } else { Some(c.event("verbose").await) };
-        if let Some(v) = v {
-            assert_eq!(v["value"]["level"], "debug");
-        }
+        // More detail needs an administrator, as others read the log too
+        let set = c.ask("diag.set_verbose", Some(json!({"level": "debug"})), &mut events).await;
+        // This test is not one of BlueCaster's programs: elevated or not, it
+        // is refused
+        assert_eq!(set, ipc::access::NEEDS_ADMIN);
+        assert_eq!(c.ask("diag.set_verbose", Some(json!({"level": null})), &mut events).await, "ok");
+        // The most detailed log names a request without its arguments
+        c.ask("pc_link.forget", Some(json!({"id": "an-argument-to-hide"})), &mut events).await;
+        let log = wait_log(&svc, |l| l.contains("pc_link.forget"), &mut core.0);
+        assert!(log.lines().any(|l| l.contains("TRACE") && l.contains("pc_link.forget")), "{log}");
+        assert!(!log.contains("an-argument-to-hide"), "{log}");
         // The tray is the agent's; wait until it shows the menu
         wait_log(&svc, |l| tray_items(l).last().is_some_and(|&n| n > 0), &mut core.0);
         // Windows stops a service: app.quit is refused, app.close is not

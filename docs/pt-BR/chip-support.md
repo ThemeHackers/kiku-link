@@ -7,7 +7,7 @@ nav_order: 3.5
 
 # Adicionar suporte a chips
 
-O BlueCaster controla o adaptador Bluetooth diretamente (WinUSB). Por isso, o BlueCaster precisa fazer o mesmo que o driver do fabricante para Windows faz para o adaptador funcionar. Em muitos chips, isso significa carregar o firmware a cada inicialização.
+O BlueCaster controla o adaptador Bluetooth diretamente (no Windows, pelo WinUSB). Por isso, o BlueCaster precisa fazer o mesmo que o driver do fabricante para Windows faz para o adaptador funcionar. Em muitos chips, isso significa carregar o firmware a cada inicialização.
 
 | Fabricante | Compatíveis | Ainda não testados no hardware | Ainda sem carregador |
 |:--|:--|:--|:--|
@@ -33,7 +33,7 @@ No Linux, o BlueCaster carrega o firmware da Realtek com outro carregador (`real
 
 A maioria das distribuições inclui os arquivos de firmware em `/lib/firmware/rtl_bt`. Se a sua não incluir, copie os arquivos da pasta `rtl_bt/` do linux-firmware para `~/.config/bluecaster/firmware`. O TP-Link UB500 precisa de `rtl8761bu_fw.bin` e `rtl8761bu_config.bin`.
 
-Se o nome de um arquivo terminar em `.zst` ou `.xz`, descompacte o arquivo em `~/.config/bluecaster/firmware`.
+O BlueCaster consegue ler arquivos compactados (`.zst`, `.xz`) em `/lib/firmware`. Se você copiar um deles para `~/.config/bluecaster/firmware`, descompacte-o antes.
 
 ### Adicionar um carregador {#adding-a-loader}
 
@@ -56,6 +56,32 @@ A [nota para desenvolvedores](../chip-bringup-dev) explica o design por trás do
 - O adaptador, conectado a um PC com Windows 10 / 11
 - BlueCaster 2.0.2 ou posterior (as etapas abaixo só precisam do aplicativo)
 - Para escrever o carregador: um ambiente de compilação como em [Compilação](building), e o [USBPcap](https://desowin.org/usbpcap/) com o [Wireshark](https://www.wireshark.org/) para capturar o que o driver do Windows faz
+
+### Linux e macOS {#linux-macos}
+
+As etapas 1 a 3 abaixo são para o Windows. No Linux e no macOS, você também pode ler as informações do chip e executar [scripts do chip](#chip-scripts). Essas ferramentas ainda não foram testadas com adaptadores reais no Linux nem no macOS.
+
+1. Compile o BlueCaster a partir do código-fonte no [Linux](building#linux) ou no [macOS](building#macos).
+2. Verifique se o BlueCaster consegue abrir o adaptador. Não é preciso instalar nenhum driver.
+   - **Linux:** Instale a [regra do udev](setup#linux-direct) e, em seguida, desconecte o adaptador e conecte-o novamente. O pacote Debian `bluecaster-core` já inclui essa regra. As ferramentas sempre abrem o adaptador USB diretamente. Por isso, o programa auxiliar do driver do sistema não é suficiente.
+   - **macOS:** Se o Bluetooth do sistema estiver usando o adaptador, [desative o Bluetooth](setup#macos-adapter).
+3. Na janela do BlueCaster, ative **Modo de desenvolvedor** e **Ferramentas do chip e adaptadores incompatíveis**, como na etapa 1. Depois, continue com a [etapa 2](#step-2-read-what-the-chip-says-chip-probe).
+
+Se preferir a linha de comando, primeiro encerre o BlueCaster. Depois, execute a sondagem na pasta do código-fonte:
+
+```bash
+target/release/bluecaster-core --quit
+target/release/bluecaster-core --cli -u 0e8d:7961 --probe
+```
+
+Os relatórios e o firmware ficam nestas pastas:
+
+| | Linux | macOS |
+|:--|:--|:--|
+| Relatórios | `~/.config/bluecaster/logs/probe` | `~/Library/Application Support/BlueCaster/logs/probe` |
+| Firmware | `~/.config/bluecaster/firmware` | `~/Library/Application Support/BlueCaster/firmware` |
+
+Se o relatório disser `could not open the Bluetooth adapter`, o BlueCaster não conseguiu abrir o adaptador. Feche outros programas que estejam usando o adaptador e confira o item 2 da lista acima.
 
 ## Etapa 1: Entregar o adaptador ao BlueCaster {#step-1-give-the-adapter-to-bluecaster}
 
@@ -272,7 +298,7 @@ Funções auxiliares, para que o carregador não precise interpretar bytes manua
 
 **Arquivos de firmware**: o carregador recebe um `FileReader` e pede a ele um arquivo pelo **nome, sem pasta** (`"BT_RAM_CODE_MT7961_1_2_hdr.bin"`). O `firmware_pick`, no `bt-chips`, procura nestes lugares, nesta ordem:
 
-1. a pasta de firmware (`%APPDATA%\BlueCaster\firmware`) e depois a subpasta do fabricante dentro dela (`firmware\mediatek\`)
+1. a pasta de firmware (`%APPDATA%\BlueCaster\firmware`; no [Linux e no macOS](#linux-macos), outro caminho) e depois a subpasta do fabricante dentro dela (`firmware\mediatek\`)
 2. o driver do fabricante para Windows, se estiver instalado
 3. no Linux, `/lib/firmware`
 

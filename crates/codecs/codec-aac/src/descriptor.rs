@@ -107,6 +107,10 @@ impl Codec for AacCodec {
         Vec::new()
     }
 
+    fn fits_radio_packet(&self) -> bool {
+        true
+    }
+
     /// ABR is the variable bit rate the configuration has
     fn stream_abr(&self, ask: &StreamAsk, asks: Asks) -> bool {
         ask.abr && asks.vbr

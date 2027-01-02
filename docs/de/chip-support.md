@@ -7,7 +7,7 @@ nav_order: 3.5
 
 # Unterstützung für Chips hinzufügen
 
-BlueCaster steuert den Bluetooth-Adapter direkt (WinUSB). BlueCaster muss daher selbst erledigen, was sonst der Windows-Treiber des Herstellers tut, damit der Adapter funktioniert. Bei vielen Chips heißt das: bei jedem Start eine Firmware laden.
+BlueCaster steuert den Bluetooth-Adapter direkt (unter Windows über WinUSB). BlueCaster muss daher selbst erledigen, was sonst der Windows-Treiber des Herstellers tut, damit der Adapter funktioniert. Bei vielen Chips heißt das: bei jedem Start eine Firmware laden.
 
 | Hersteller | Unterstützt | Noch nicht auf der Hardware getestet | Noch kein Loader |
 |:--|:--|:--|:--|
@@ -33,7 +33,7 @@ Unter Linux lädt BlueCaster die Realtek-Firmware mit einem anderen Loader (`rea
 
 Die meisten Distributionen liefern die Firmware-Dateien in `/lib/firmware/rtl_bt` mit. Fehlen die Dateien bei Ihrer Distribution, kopieren Sie sie aus dem Ordner `rtl_bt/` von linux-firmware nach `~/.config/bluecaster/firmware`. Der TP-Link UB500 braucht `rtl8761bu_fw.bin` und `rtl8761bu_config.bin`.
 
-Endet ein Dateiname auf `.zst` oder `.xz`, entpacken Sie die Datei nach `~/.config/bluecaster/firmware`.
+In `/lib/firmware` kann BlueCaster auch komprimierte Dateien (`.zst`, `.xz`) lesen. Wenn Sie eine solche Datei nach `~/.config/bluecaster/firmware` kopieren, entpacken Sie sie vorher.
 
 ### Einen Loader hinzufügen {#adding-a-loader}
 
@@ -56,6 +56,32 @@ Das Konzept dahinter und die offenen Punkte stehen in der [Entwicklernotiz](../c
 - Den Adapter, angeschlossen an einen PC mit Windows 10 / 11
 - BlueCaster 2.0.2 oder neuer (für die folgenden Schritte genügt die App)
 - Um den Loader zu schreiben: eine Build-Umgebung wie unter [Bauen](building) beschrieben sowie [USBPcap](https://desowin.org/usbpcap/) mit [Wireshark](https://www.wireshark.org/), um mitzuschneiden, was der Windows-Treiber tut
+
+### Linux und macOS {#linux-macos}
+
+Die Schritte 1 bis 3 unten gelten für Windows. Auch unter Linux und macOS können Sie die Chip-Infos lesen und [Chip-Skripte](#chip-scripts) ausführen. Mit echten Adaptern wurden diese Tools dort noch nicht getestet.
+
+1. Bauen Sie BlueCaster unter [Linux](building#linux) oder [macOS](building#macos) aus dem Quellcode.
+2. Sorgen Sie dafür, dass BlueCaster den Adapter öffnen kann. Einen Treiber müssen Sie nicht installieren.
+   - **Linux:** Installieren Sie die [udev-Regel](setup#linux-direct), ziehen Sie dann den Adapter ab und stecken Sie ihn wieder ein. Das Debian-Paket `bluecaster-core` enthält diese Regel bereits. Die Tools öffnen den USB-Adapter immer direkt. Das Hilfsprogramm für den Treiber des Systems reicht deshalb nicht aus.
+   - **macOS:** Verwendet das Bluetooth des Systems den Adapter, [schalten Sie Bluetooth aus](setup#macos-adapter).
+3. Schalten Sie im BlueCaster-Fenster wie in Schritt 1 **Entwicklermodus** und **Chip-Tools und nicht unterstützte Adapter** ein. Fahren Sie dann mit [Schritt 2](#step-2-read-what-the-chip-says-chip-probe) fort.
+
+Wenn Sie lieber die Befehlszeile verwenden, beenden Sie zuerst BlueCaster. Starten Sie dann die Abfrage im Quellcode-Ordner:
+
+```bash
+target/release/bluecaster-core --quit
+target/release/bluecaster-core --cli -u 0e8d:7961 --probe
+```
+
+Die Berichte und die Firmware liegen in diesen Ordnern:
+
+| | Linux | macOS |
+|:--|:--|:--|
+| Berichte | `~/.config/bluecaster/logs/probe` | `~/Library/Application Support/BlueCaster/logs/probe` |
+| Firmware | `~/.config/bluecaster/firmware` | `~/Library/Application Support/BlueCaster/firmware` |
+
+Steht im Bericht `could not open the Bluetooth adapter`, konnte BlueCaster den Adapter nicht öffnen. Schließen Sie andere Programme, die den Adapter verwenden, und prüfen Sie Punkt 2 der Liste oben.
 
 ## Schritt 1: Den Adapter an BlueCaster übergeben {#step-1-give-the-adapter-to-bluecaster}
 
@@ -272,7 +298,7 @@ Hilfsfunktionen, damit ein Loader keine Bytes von Hand zerlegen muss:
 
 **Firmwaredateien**: Der Loader erhält einen `FileReader` und fragt ihn nach einem **Dateinamen ohne Ordner** (`"BT_RAM_CODE_MT7961_1_2_hdr.bin"`). `firmware_pick` in `bt-chips` sucht an diesen Stellen, in dieser Reihenfolge:
 
-1. im Firmware-Ordner (`%APPDATA%\BlueCaster\firmware`), dann in dessen Unterordner für den Hersteller (`firmware\mediatek\`)
+1. im Firmware-Ordner (`%APPDATA%\BlueCaster\firmware`, unter [Linux und macOS](#linux-macos) ein anderer Pfad), dann in dessen Unterordner für den Hersteller (`firmware\mediatek\`)
 2. im Windows-Treiber des Herstellers, falls installiert
 3. unter Linux in `/lib/firmware`
 

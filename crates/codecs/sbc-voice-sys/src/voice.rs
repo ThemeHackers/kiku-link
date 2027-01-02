@@ -31,13 +31,7 @@ unsafe extern "C" {
     fn bluecaster_msbc_decoder_new() -> *mut c_void;
     fn bluecaster_msbc_decode(decoder: *mut c_void, packet_status_flag: u8, data: *const u8, len: u16) -> c_int;
     fn bluecaster_msbc_decoder_take(decoder: *mut c_void, out: *mut i16, cap: u32) -> c_int;
-    fn bluecaster_msbc_decoder_stats(
-        decoder: *mut c_void,
-        good: *mut u32,
-        bad: *mut u32,
-        zero: *mut u32,
-        overflow: *mut u32,
-    );
+    fn bluecaster_msbc_decoder_stats(decoder: *mut c_void, good: *mut u32, concealed: *mut u32, overflow: *mut u32);
     fn bluecaster_msbc_decoder_free(decoder: *mut c_void);
 
     fn bluecaster_cvsd_plc_new() -> *mut c_void;
@@ -104,10 +98,9 @@ impl std::fmt::Debug for MsbcEncoder {
 pub struct MsbcStats {
     /// Frames decoded
     pub good: u32,
-    /// Frames concealed: bad packets, missing bytes, frames that failed to decode
-    pub bad: u32,
-    /// Frames concealed because they were all zero (a controller's filler)
-    pub zero: u32,
+    /// Frames concealed: bad packets, missing bytes, a controller's filler,
+    /// frames that failed to decode
+    pub concealed: u32,
     /// Samples dropped because they were not taken in time (should stay 0)
     pub overflow: u32,
 }
@@ -115,7 +108,8 @@ pub struct MsbcStats {
 /// The Bluedroid SBC decoder in mSBC mode, fed with SCO payload bytes of
 /// any length. It finds the H2 headers itself, decodes each 60-byte H2
 /// frame (2-byte header, 57-byte frame, padding byte) and conceals bad or
-/// missing ones (after the first good frame) with BTstack's SBC PLC.
+/// missing ones (after the first good frame) with BTstack's SBC PLC. A loss
+/// longer than 30 ms fades to silence.
 pub struct MsbcDecoder(NonNull<c_void>);
 
 // SAFETY: as MsbcEncoder: an owned heap block, no global state
@@ -151,10 +145,8 @@ impl MsbcDecoder {
 
     pub fn stats(&self) -> MsbcStats {
         let mut s = MsbcStats::default();
-        // SAFETY: live decoder; four valid u32 out pointers
-        unsafe {
-            bluecaster_msbc_decoder_stats(self.0.as_ptr(), &mut s.good, &mut s.bad, &mut s.zero, &mut s.overflow)
-        };
+        // SAFETY: live decoder; three valid u32 out pointers
+        unsafe { bluecaster_msbc_decoder_stats(self.0.as_ptr(), &mut s.good, &mut s.concealed, &mut s.overflow) };
         s
     }
 }
@@ -179,7 +171,8 @@ impl std::fmt::Debug for MsbcDecoder {
 }
 
 /// BTstack's CVSD packet loss concealment (8 kHz 16-bit PCM). Besides the
-/// frames marked bad it conceals frames its own check finds broken.
+/// frames marked bad it conceals frames its own check finds broken. A loss
+/// longer than 30 ms fades to silence.
 pub struct CvsdPlc(NonNull<c_void>);
 
 // SAFETY: as MsbcEncoder: an owned heap block, no global state
@@ -307,7 +300,7 @@ mod tests {
         let (delay, snr) = best_delay_snr(&pcm, &out);
         assert!(snr > 20.0, "SNR {snr:.1} dB at delay {delay}");
         let s = dec.stats();
-        assert_eq!((s.good, s.bad, s.zero, s.overflow), (40, 0, 0, 0));
+        assert_eq!((s.good, s.concealed, s.overflow), (40, 0, 0));
     }
 
     #[test]
@@ -338,10 +331,65 @@ mod tests {
         assert_eq!(out.len(), pcm.len());
         let s = dec.stats();
         assert_eq!(s.good, 19, "{s:?}");
-        assert_eq!(s.bad + s.zero, 1, "{s:?}");
+        assert_eq!(s.concealed, 1, "{s:?}");
         // The concealed frame is not silence
         let concealed = &out[10 * MSBC_SAMPLES..11 * MSBC_SAMPLES];
         assert!(concealed.iter().any(|&x| x.unsigned_abs() > 1000));
+    }
+
+    fn peak(pcm: &[i16]) -> u16 {
+        pcm.iter().map(|x| x.unsigned_abs()).max().unwrap_or(0)
+    }
+
+    #[test]
+    fn msbc_long_loss_fades_out_and_the_next_good_frame_fades_in() {
+        let pcm = sine(MSBC_SAMPLES * 200, 16_000.0, 500.0, 8000.0);
+        let mut bytes = msbc_stream(&pcm).concat();
+        // A second of zeros the controller does not mark as lost (#1212)
+        bytes[50 * 60..180 * 60].fill(0);
+        let mut dec = MsbcDecoder::new();
+        let mut out = Vec::new();
+        for p in bytes.chunks(24) {
+            dec.decode(0, p, |s| out.extend_from_slice(s));
+        }
+        assert_eq!(out.len(), pcm.len());
+        let s = dec.stats();
+        assert_eq!((s.good, s.concealed), (70, 130), "{s:?}");
+        let frames = |r: std::ops::Range<usize>| &out[r.start * MSBC_SAMPLES..r.end * MSBC_SAMPLES];
+        // 30 ms as loud as before, silent from 60 ms on
+        assert!(peak(frames(53..54)) > 7000, "{}", peak(frames(53..54)));
+        assert_eq!(peak(frames(58..180)), 0);
+        // Back without a jump: nothing louder than the sound itself
+        assert!(out[180 * MSBC_SAMPLES..].windows(2).all(|w| (i32::from(w[1]) - i32::from(w[0])).abs() < 2500));
+        assert!(peak(frames(182..200)) > 7500);
+    }
+
+    #[test]
+    fn msbc_counts_a_frame_once_when_only_its_header_arrives() {
+        let pcm = sine(MSBC_SAMPLES * 20, 16_000.0, 500.0, 8000.0);
+        let mut bytes = msbc_stream(&pcm).concat();
+        bytes[10 * 60 + 20..10 * 60 + 50].fill(0);
+        let mut dec = MsbcDecoder::new();
+        let mut n = 0;
+        dec.decode(0, &bytes, |s| n += s.len());
+        assert_eq!(n, pcm.len());
+        let s = dec.stats();
+        assert_eq!((s.good, s.concealed), (19, 1), "{s:?}");
+    }
+
+    #[test]
+    fn cvsd_long_loss_fades_out() {
+        let pcm = sine(24 * 200, 8000.0, 300.0, 8000.0);
+        let mut plc = CvsdPlc::new();
+        let mut out = vec![0i16; pcm.len()];
+        // 3 ms packets, 300 ms of them marked lost
+        for (i, (inp, o)) in pcm.chunks(24).zip(out.chunks_mut(24)).enumerate() {
+            plc.process((50..150).contains(&i), inp, o);
+        }
+        assert_eq!(&out[..24 * 50], &pcm[..24 * 50]);
+        assert!(peak(&out[24 * 50..24 * 60]) > 7000);
+        assert_eq!(peak(&out[24 * 70..24 * 150]), 0);
+        assert!(peak(&out[24 * 155..]) > 7500);
     }
 
     #[test]

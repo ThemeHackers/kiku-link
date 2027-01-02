@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use audio_capture::{CaptureError, EndpointRole};
 use serde_json::Value;
 
-use super::{CaptureHold, DefaultDeviceHost, Event, GROUP, OP_TIMEOUT, RenderHold, Request, Role};
+use super::{CaptureHold, DefaultDeviceHost, Event, GROUP, OP_TIMEOUT, Output, PerOutput, RenderHold, Request, Role};
 use crate::host::devices::capture_error;
 use crate::hub::Hub;
 use crate::wire::{decode, decode_reply, to_body};
@@ -38,10 +38,10 @@ fn unit(r: Result<Value, HostError>) -> Result<(), CaptureError> {
 /// What the core holds through the agent, to give to a new agent
 #[derive(Debug, Default, PartialEq)]
 pub(crate) struct Mirror {
-    render: Option<RenderHold>,
+    render: PerOutput<Option<RenderHold>>,
     /// A restore that did not reach an agent: the next one does it, unless
     /// the next switch takes it as its device to restore
-    lost_restore: Option<String>,
+    lost_restore: PerOutput<Option<String>>,
     capture: Option<CaptureHold>,
     /// A release of which a step did not reach an agent
     lost_release: Option<CaptureHold>,
@@ -52,23 +52,34 @@ pub(crate) struct Mirror {
 
 impl Mirror {
     const fn new() -> Mirror {
-        Mirror { render: None, lost_restore: None, capture: None, lost_release: None, capture_failed: false }
+        Mirror {
+            render: PerOutput { main: None, calls: None },
+            lost_restore: PerOutput { main: None, calls: None },
+            capture: None,
+            lost_release: None,
+            capture_failed: false,
+        }
     }
 
-    fn switch_render(&mut self, agent: &dyn Agent, to: &str, restore: Option<&str>) -> Result<(), CaptureError> {
+    fn switch_render(
+        &mut self,
+        agent: &dyn Agent,
+        output: Output,
+        to: &str,
+        restore: Option<&str>,
+    ) -> Result<(), CaptureError> {
         // Held even when the switch fails: Windows may have switched one
         // role before the other failed (the guard restores it too)
-        self.render = restore.map(|r| RenderHold { to: to.to_string(), restore: r.to_string() });
-        let request = Request::SwitchRender { to: to.to_string(), restore: restore.map(str::to_string) };
-        unit(agent.call(&request))
+        *self.render.get_mut(output) = restore.map(|r| RenderHold { to: to.to_string(), restore: r.to_string() });
+        unit(agent.call(&Request::switch(output, to, restore)))
     }
 
-    fn restore_render(&mut self, agent: &dyn Agent, id: &str) -> Result<(), CaptureError> {
-        self.render = None;
-        let r = agent.call(&Request::RestoreRender { id: id.to_string() });
+    fn restore_render(&mut self, agent: &dyn Agent, output: Output, id: &str) -> Result<(), CaptureError> {
+        *self.render.get_mut(output) = None;
+        let r = agent.call(&Request::restore(output, id));
         if !reached(&r) {
-            tracing::info!("default output: the restore waits for the next session agent");
-            self.lost_restore = Some(id.to_string());
+            tracing::info!("default output ({output:?}): the restore waits for the next session agent");
+            *self.lost_restore.get_mut(output) = Some(id.to_string());
         }
         unit(r)
     }
@@ -104,20 +115,25 @@ impl Mirror {
     /// A new agent connected: it does what the last one did not get, and
     /// holds (and applies again) what is switched
     fn resync(&mut self, agent: &dyn Agent) {
-        if self.render.is_none() && self.lost_restore.is_none() && self.capture.is_none() && self.lost_release.is_none()
+        if self.render == PerOutput::default()
+            && self.lost_restore == PerOutput::default()
+            && self.capture.is_none()
+            && self.lost_release.is_none()
         {
             return;
         }
         let mut lost = 0;
-        if let Some(id) = self.lost_restore.take()
-            && !reached(&agent.call(&Request::RestoreRender { id: id.clone() }))
-        {
-            self.lost_restore = Some(id);
-            lost += 1;
-        }
-        if let Some(h) = &self.render {
-            let request = Request::SwitchRender { to: h.to.clone(), restore: Some(h.restore.clone()) };
-            if !reached(&agent.call(&request)) {
+        for output in Output::ALL {
+            let restore = self.lost_restore.get_mut(output);
+            if let Some(id) = restore.take()
+                && !reached(&agent.call(&Request::restore(output, &id)))
+            {
+                *restore = Some(id);
+                lost += 1;
+            }
+            if let Some(h) = self.render.get(output)
+                && !reached(&agent.call(&Request::switch(output, &h.to, Some(&h.restore))))
+            {
                 lost += 1;
             }
         }
@@ -135,8 +151,9 @@ impl Mirror {
             }
         }
         tracing::info!(
-            "default devices: given to the new session agent (output held: {}, input held: {}, {lost} not delivered)",
-            self.render.is_some(),
+            "default devices: given to the new session agent (output held: {}, for calls: {}, input held: {}, {lost} not delivered)",
+            self.render.main.is_some(),
+            self.render.calls.is_some(),
             self.capture.is_some()
         );
     }
@@ -185,12 +202,19 @@ impl RemoteHost {
 }
 
 impl DefaultDeviceHost for RemoteHost {
-    fn switch_render_default(&self, to: &str, restore: Option<&str>) -> Result<(), CaptureError> {
-        self.mirror(|m, a| m.switch_render(a, to, restore))
+    fn switch_render_default(&self, output: Output, to: &str, restore: Option<&str>) -> Result<(), CaptureError> {
+        self.mirror(|m, a| m.switch_render(a, output, to, restore))
     }
 
-    fn restore_render_default(&self, id: &str) -> Result<(), CaptureError> {
-        self.mirror(|m, a| m.restore_render(a, id))
+    fn restore_render_default(&self, output: Output, id: &str) -> Result<(), CaptureError> {
+        self.mirror(|m, a| m.restore_render(a, output, id))
+    }
+
+    fn default_calls_device(&self) -> Option<String> {
+        HubAgent(&self.hub).call(&Request::DefaultCalls).and_then(decode_reply).unwrap_or_else(|e| {
+            tracing::warn!("session host: default output for calls not read: {e}");
+            None
+        })
     }
 
     fn default_capture_device(&self, role: EndpointRole) -> Option<String> {
@@ -226,8 +250,8 @@ impl DefaultDeviceHost for RemoteHost {
 }
 
 /// [`super::take_lost_restore`]
-pub(super) fn take_lost_restore() -> Option<String> {
-    lock(&MIRROR).lost_restore.take()
+pub(super) fn take_lost_restore(output: Output) -> Option<String> {
+    lock(&MIRROR).lost_restore.get_mut(output).take()
 }
 
 #[cfg(test)]
@@ -268,13 +292,13 @@ mod tests {
     #[test]
     fn a_held_switch_is_applied_again_by_the_next_agent() {
         let mut m = Mirror::default();
-        m.switch_render(&Fake::default(), "{bt}", Some("{speakers}")).unwrap();
+        m.switch_render(&Fake::default(), Output::Main, "{bt}", Some("{speakers}")).unwrap();
         // The agent died; the next one switches again and holds the same
         let next = Fake::default();
         m.resync(&next);
         assert_eq!(*next.sent.borrow(), [switch("{bt}", Some("{speakers}"))]);
         // Restored: the agent after that gets nothing
-        m.restore_render(&next, "{speakers}").unwrap();
+        m.restore_render(&next, Output::Main, "{speakers}").unwrap();
         let after = Fake::default();
         m.resync(&after);
         assert!(after.sent.borrow().is_empty());
@@ -283,13 +307,13 @@ mod tests {
     #[test]
     fn a_switch_that_did_not_get_through_is_held_for_the_next_agent() {
         let mut m = Mirror::default();
-        assert!(matches!(m.switch_render(&lost(), "{bt}", Some("{speakers}")), Err(CaptureError::Agent(_))));
+        assert!(matches!(m.switch_render(&lost(), Output::Main, "{bt}", Some("{speakers}")), Err(CaptureError::Agent(_))));
         let next = Fake::default();
         m.resync(&next);
         assert_eq!(*next.sent.borrow(), [switch("{bt}", Some("{speakers}"))]);
         // Nothing to restore: nothing held
         let mut m = Mirror::default();
-        m.switch_render(&Fake::default(), "{bt}", None).unwrap();
+        m.switch_render(&Fake::default(), Output::Main, "{bt}", None).unwrap();
         let next = Fake::default();
         m.resync(&next);
         assert!(next.sent.borrow().is_empty());
@@ -298,13 +322,35 @@ mod tests {
     #[test]
     fn a_lost_restore_is_done_by_the_next_agent() {
         let mut m = Mirror::default();
-        m.switch_render(&Fake::default(), "{bt}", Some("{speakers}")).unwrap();
-        assert!(m.restore_render(&lost(), "{speakers}").is_err());
+        m.switch_render(&Fake::default(), Output::Main, "{bt}", Some("{speakers}")).unwrap();
+        assert!(m.restore_render(&lost(), Output::Main, "{speakers}").is_err());
         // No agent for this one either: kept
         m.resync(&lost());
         let next = Fake::default();
         m.resync(&next);
         assert_eq!(*next.sent.borrow(), [Request::RestoreRender { id: "{speakers}".into() }]);
+        assert_eq!(m, Mirror::default());
+    }
+
+    /// The two outputs are held, restored and made up for apart (issue #1308)
+    #[test]
+    fn the_output_for_calls_is_held_on_its_own() {
+        let mut m = Mirror::default();
+        let agent = Fake::default();
+        m.switch_render(&agent, Output::Main, "{bt}", Some("{speakers}")).unwrap();
+        m.switch_render(&agent, Output::Calls, "{bt}", Some("{usb}")).unwrap();
+        let calls = Request::SwitchCalls { to: "{bt}".into(), restore: Some("{usb}".into()) };
+        assert_eq!(*agent.sent.borrow(), [switch("{bt}", Some("{speakers}")), calls.clone()]);
+        // Only the main one is restored: the next agent holds the other
+        m.restore_render(&agent, Output::Main, "{speakers}").unwrap();
+        let next = Fake::default();
+        m.resync(&next);
+        assert_eq!(*next.sent.borrow(), [calls]);
+        // Its restore did not get through: the agent after that does it
+        assert!(m.restore_render(&lost(), Output::Calls, "{usb}").is_err());
+        let after = Fake::default();
+        m.resync(&after);
+        assert_eq!(*after.sent.borrow(), [Request::RestoreCalls { id: "{usb}".into() }]);
         assert_eq!(m, Mirror::default());
     }
 
@@ -354,9 +400,9 @@ mod tests {
             }
         }
         let mut m = Mirror::default();
-        assert!(matches!(m.switch_render(&Refuses, "{bt}", Some("{a}")), Err(CaptureError::DeviceNotFound(_))));
+        assert!(matches!(m.switch_render(&Refuses, Output::Main, "{bt}", Some("{a}")), Err(CaptureError::DeviceNotFound(_))));
         // It got to the agent: no restore left for the next one
-        assert!(m.restore_render(&Refuses, "{a}").is_err());
-        assert_eq!(m.lost_restore, None);
+        assert!(m.restore_render(&Refuses, Output::Main, "{a}").is_err());
+        assert_eq!(m.lost_restore, PerOutput::default());
     }
 }

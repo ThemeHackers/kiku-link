@@ -24,7 +24,7 @@ const fn p(name: &'static str, hz: u32, frame_us: u32, octets: u32) -> LePreset 
 pub const GAME: &str = "game_48";
 
 /// Every unicast preset, in le-audio's table order, then Game Mode
-pub const PRESETS: [LePreset; 29] = [
+pub const PRESETS: [LePreset; 33] = [
     p("16_1_1", 16000, 7500, 30),
     p("16_2_1", 16000, 10000, 40),
     p("24_1_1", 24000, 7500, 45),
@@ -49,6 +49,10 @@ pub const PRESETS: [LePreset; 29] = [
     p("48_2_gr", 48000, 10000, 100),
     p("48_3_gr", 48000, 7500, 90),
     p("48_4_gr", 48000, 10000, 120),
+    p("48_5_gr", 48000, 7500, 117),
+    p("48_6_gr", 48000, 10000, 155),
+    p("16_1_gs", 16000, 7500, 30),
+    p("16_2_gs", 16000, 10000, 40),
     p("32_1_gs", 32000, 7500, 60),
     p("32_2_gs", 32000, 10000, 80),
     p("48_1_gs", 48000, 7500, 75),
@@ -200,7 +204,10 @@ mod tests {
         let mut d = sample_device("AC:80:0A:12:34:56");
         let (sinks, mics, known) = choices(&d);
         assert!(!known);
-        assert_eq!(sinks.len(), 24);
+        // Every playback preset (12 `_1` + 6 `_2` + 8 `_gr`); the source-only
+        // `_gs` microphones are never offered as a sink.
+        assert_eq!(sinks.len(), 26);
+        assert!(!sinks.iter().any(|s| s.ends_with("_gs")));
         assert!(mics.contains(&"32_2_1") && mics.contains(&"32_1_gs") && !mics.contains(&"48_2_2"));
         d.le_presets = vec!["48_2_2".into(), "48_4_1".into(), "nope".into()];
         d.le_mic_presets = vec!["16_2_1".into()];

@@ -426,7 +426,7 @@ impl PcLink {
             out.push(figure(t("receiver.row_loss"), state.lost.to_string()));
             if mic {
                 out.push(
-                    ui::setting_row(cx).child(div().child(t("ui.dev.pc_link_mic_status"))).child(
+                    ui::setting_row(cx).child(div().min_w_0().child(t("ui.dev.pc_link_mic_status"))).child(
                         div()
                             .flex()
                             .items_baseline()
@@ -500,7 +500,7 @@ impl PcLink {
                             .child(words)
                             .test_support(),
                     )
-                    .child(div().child(t("ui.dev.pc_link_code_hint"))),
+                    .child(div().min_w_0().child(t("ui.dev.pc_link_code_hint"))),
                 None => div().flex().flex_col().gap(theme::S1).child(
                     ui::alert("pc-link-open-no-code", t("ui.dev.pc_link_open_no_code"), false)
                         .child(t("ui.dev.pc_link_open_no_code"))

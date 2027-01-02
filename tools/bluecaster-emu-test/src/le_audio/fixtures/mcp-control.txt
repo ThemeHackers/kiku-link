@@ -1,0 +1,55 @@
+# What the headphones said in this case
+BlueCaster LE: ASE 1 metadata 03020400020501
+BlueCaster LE: ASE 1 metadata 03020400020501
+BlueCaster LE: client 1: MTU 64
+BlueCaster LE: client 1: found 2b93 with properties 12
+BlueCaster LE: client 1: found 2b96 with properties 10
+BlueCaster LE: client 1: found 2b97 with properties 12
+BlueCaster LE: client 1: found 2b98 with properties 12
+BlueCaster LE: client 1: found 2b99 with properties 1e
+BlueCaster LE: client 1: found 2b9a with properties 12
+BlueCaster LE: client 1: found 2b9b with properties 12
+BlueCaster LE: client 1: found 2ba3 with properties 12
+BlueCaster LE: client 1: found 2ba4 with properties 1c
+BlueCaster LE: client 1: found 2ba5 with properties 12
+BlueCaster LE: client 1: found 2bba with properties 02
+BlueCaster LE: client 1: read 2b93 -> 426c7565436173746572207465737420706c61796572
+BlueCaster LE: client 1: read 2b97 -> 5465737420747261636b203120e299aa20c39c6ec3af63c3b664c3a92074c3ad746cc3a920c39c6ec3af63c3b664c3a92074c3ad746cc3a920c39c6ec3af63c3b664c3a92074c3ad746cc3a920c39c6ec3af63c3b664c3a92074c3ad746cc3a920c39c6ec3af63c3b664c3a92074c3ad746cc3a9
+BlueCaster LE: client 1: read 2b98 -> 50460000
+BlueCaster LE: client 1: read 2b99 -> 00000000
+BlueCaster LE: client 1: read 2b9a -> 00
+BlueCaster LE: client 1: read 2b9b -> 00
+BlueCaster LE: client 1: read 2ba3 -> 02
+BlueCaster LE: client 1: read 2ba5 -> 3f180000
+BlueCaster LE: client 1: read 2bba -> 01
+BlueCaster LE: client 1: subscribed
+BlueCaster LE: client 1: told 2ba3 01
+BlueCaster LE: client 1: told 2b99 00000000
+BlueCaster LE: client 1: told 2ba4 0101
+BlueCaster LE: client 1: asked 2ba4 01 -> 0101
+BlueCaster LE: client 1: told 2ba3 02
+BlueCaster LE: client 1: told 2b99 1e000000
+BlueCaster LE: client 1: told 2ba4 0201
+BlueCaster LE: client 1: asked 2ba4 02 -> 0201
+BlueCaster LE: client 1: told 2b96
+BlueCaster LE: client 1: told 2b97 5465737420747261636b203220e299aa20c39c6ec3af63c3b664c3a92074c3ad746cc3a920c39c6ec3af63c3b664c3a92074c3ad746cc3a920c39c6e
+BlueCaster LE: client 1: told 2b98 50460000
+BlueCaster LE: client 1: told 2b99 00000000
+BlueCaster LE: client 1: told 2ba4 3101
+BlueCaster LE: client 1: asked 2ba4 31 -> 3101
+BlueCaster LE: client 1: told 2b96
+BlueCaster LE: client 1: told 2b97 5465737420747261636b203120e299aa20c39c6ec3af63c3b664c3a92074c3ad746cc3a920c39c6ec3af63c3b664c3a92074c3ad746cc3a920c39c6e
+BlueCaster LE: client 1: told 2b98 50460000
+BlueCaster LE: client 1: told 2b99 00000000
+BlueCaster LE: client 1: told 2ba4 3001
+BlueCaster LE: client 1: asked 2ba4 30 -> 3001
+BlueCaster LE: client 1: told 2b99 dc050000
+BlueCaster LE: client 1: told 2ba4 1001
+BlueCaster LE: client 1: asked 2ba4 10dc050000 -> 1001
+BlueCaster LE: client 1: told 2b99 00000000
+BlueCaster LE: client 1: told 2ba4 0501
+BlueCaster LE: client 1: asked 2ba4 05 -> 0501
+BlueCaster LE: client 1: read 2b99 -> 00000000
+BlueCaster LE: client 1: read 2ba3 -> 02
+BlueCaster LE: client 1: read 2b97 -> 5465737420747261636b203120e299aa20c39c6ec3af63c3b664c3a92074c3ad746cc3a920c39c6ec3af63c3b664c3a92074c3ad746cc3a920c39c6ec3af63c3b664c3a92074c3ad746cc3a920c39c6ec3af63c3b664c3a92074c3ad746cc3a920c39c6ec3af63c3b664c3a92074c3ad746cc3a9
+BlueCaster LE: client 1: done

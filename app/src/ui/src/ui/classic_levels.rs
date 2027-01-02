@@ -26,7 +26,11 @@ use crate::ui;
 const PCT_MAX: f32 = 100.0;
 /// The fronts' delay against the rear's (ms; below 0 the rear's)
 const DELAY_MAX: f32 = 400.0;
+/// The delay slider's drag step (ms)
 const STEP: f32 = 0.5;
+/// The fine ±buttons' step (ms): finer than a slider drag, for a precise
+/// front↔rear balance by ear
+const FINE: f32 = 0.1;
 const SLIDER_H: f32 = 160.0;
 /// A pair's group (two sliders and their link) and the delay's, wide
 /// enough for their options under them
@@ -62,8 +66,10 @@ fn delay(mix: &AuracastMix) -> f32 {
     pair_delay(mix, 0) - pair_delay(mix, 2)
 }
 
+/// To the fine 0.1 ms step ([`FINE`]); `* 10 / 10` keeps a one-decimal value
+/// exact (unlike `/ 0.1 * 0.1`)
 fn snap(v: f32, lo: f32, hi: f32) -> f32 {
-    ((v / STEP).round() * STEP).clamp(lo, hi)
+    ((v * 10.0).round() / 10.0).clamp(lo, hi)
 }
 
 /// `mix` with the delay at `v`: on the fronts (above 0) or the rear
@@ -173,7 +179,7 @@ impl ClassicLevels {
     fn set(&mut self, i: usize, v: f32, last: bool, cx: &mut Context<Self>) {
         if i == DELAY {
             let Some(mix) = self.mix(cx) else { return };
-            if (delay(&mix) - v).abs() < STEP / 2.0 {
+            if (delay(&mix) - v).abs() < FINE / 2.0 {
                 return;
             }
             let _ = self.mixer.update(cx, |m, cx| m.edit(|mix| with_delay(mix, v), cx));
@@ -207,6 +213,15 @@ impl ClassicLevels {
     fn edit(&self, f: impl FnOnce(&mut AuracastMix), cx: &mut gpui_kit::App) {
         let _ = self.mixer.update(cx, |m, cx| m.edit(f, cx));
     }
+
+    /// The fronts↔rear delay by `by` ms (the ±0.1 buttons): the fine step the
+    /// slider's own drag does not reach. Bypasses `set`'s coarse guard.
+    fn nudge_delay(&mut self, by: f32, cx: &mut Context<Self>) {
+        let Some(mix) = self.mix(cx) else { return };
+        let v = delay(&mix) + by;
+        self.edit(|m| with_delay(m, v), cx);
+        cx.notify();
+    }
 }
 
 impl Render for ClassicLevels {
@@ -231,8 +246,10 @@ impl Render for ClassicLevels {
             if i == DELAY { Some(delay(&mix)) } else { shown[lane(i)].map(f32::from) }
         };
         for (i, s) in self.sliders.iter().enumerate() {
+            // The delay tracks the fine (0.1 ms) buttons, the levels their step
+            let thr = if i == DELAY { FINE / 4.0 } else { STEP / 4.0 };
             if let Some(v) = value(i)
-                && (s.read(cx).value().end() - v).abs() > STEP / 4.0
+                && (s.read(cx).value().end() - v).abs() > thr
             {
                 s.update(cx, |s, cx| s.set_value(v, window, cx));
             }
@@ -322,15 +339,65 @@ impl Render for ClassicLevels {
                 .into_any_element(),
             ],
         );
+        // The front↔rear delay's fine ±0.1 ms buttons (+0.1 toward the fronts,
+        // −0.1 toward the rear); they sit to the right of the slider. The
+        // slider's own drag stays at 0.5 ms.
+        let fine = |id: &'static str, label: &'static str, by: f32, cx: &mut Context<Self>| {
+            let past = (by > 0.0 && d >= DELAY_MAX) || (by < 0.0 && d <= -DELAY_MAX);
+            ui::button(id, label, ui::ButtonKind::Default)
+                .disabled(off || past)
+                .on_click(cx.listener(move |this, _, _, cx| this.nudge_delay(by, cx)))
+        };
+        let delay_col = div()
+            .flex()
+            .flex_col()
+            .items_center()
+            .gap(theme::S2)
+            .w(px(DELAY_W))
+            .child(div().text_size(theme::FS_SMALL).text_color(p.text).child(delay_text.clone()))
+            .child(
+                // The slider keeps the four level sliders' size and level; the
+                // fine ±0.1 buttons sit to its right, out of the column's flow
+                div()
+                    .relative()
+                    .flex()
+                    .justify_center()
+                    .w_full()
+                    .h(px(SLIDER_H))
+                    .child(
+                        Slider::new(&self.sliders[DELAY])
+                            .vertical()
+                            .flex_none()
+                            .h(px(SLIDER_H))
+                            .disabled(off)
+                            .accessibility_label(format!("{}, {delay_text}", t("ui.dev.classic_delay"))),
+                    )
+                    .child(
+                        // Spread over the slider's full height, so +0.1's top
+                        // is level with the slider's top and −0.1's bottom
+                        // with the slider's bottom
+                        div()
+                            .absolute()
+                            .top(px(0.))
+                            .right(px(0.))
+                            .h(px(SLIDER_H))
+                            .flex()
+                            .flex_col()
+                            .justify_between()
+                            .child(fine("classic-delay-plus", "+0.1", FINE, cx))
+                            .child(fine("classic-delay-minus", "\u{2212}0.1", -FINE, cx)),
+                    ),
+            )
+            .child(div().text_size(theme::FS_SMALL).text_color(p.text_2).child(t("ui.dev.classic_delay")));
         let middle = group(
             DELAY_W,
-            vec![column(DELAY, t("ui.dev.classic_delay"), delay_text, off).into_any_element()],
+            vec![delay_col.into_any_element()],
             vec![
                 option("classic-mono-all", "ui.dev.classic_mono_all", mix.mono_all, |m, v| m.mono_all = v)
                     .into_any_element(),
                 // The fronts and the rear at once again
                 ui::button("classic-delay-reset", t("ui.dev.shift_reset"), ui::ButtonKind::Default)
-                    .disabled(off || delay(&mix).abs() < STEP / 2.0)
+                    .disabled(off || d.abs() < FINE / 2.0)
                     .on_click(cx.listener(|this, _, _, cx| this.set(DELAY, 0.0, true, cx)))
                     .into_any_element(),
             ],
@@ -375,9 +442,10 @@ mod tests {
         // Not known: only the one moved
         assert_eq!(moved([None; 4], 3, 10, true), vec![(3, 10)]);
         let mut mix = AuracastMix::default();
-        with_delay(&mut mix, 40.2);
-        assert_eq!(&mix.delay_ms[..4], &[40.0, 40.0, 0.0, 0.0]);
-        assert_eq!(delay(&mix), 40.0);
+        // Snapped to the fine 0.1 ms step (the ±0.1 buttons), not 0.5
+        with_delay(&mut mix, 40.23);
+        assert_eq!(&mix.delay_ms[..4], &[40.2, 40.2, 0.0, 0.0]);
+        assert_eq!(delay(&mix), 40.2);
         with_delay(&mut mix, -12.0);
         assert_eq!(&mix.delay_ms[..4], &[0.0, 0.0, 12.0, 12.0]);
         assert_eq!(delay(&mix), -12.0);

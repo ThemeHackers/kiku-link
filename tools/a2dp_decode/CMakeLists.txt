@@ -1,6 +1,6 @@
 # bluecaster_decode - offline checker / decoder for the media stream recorded in
 # an BlueCaster debug-mode HCI capture (.pklg). Developer tool: not part of
-# the release package; tools/emu uses it to check what the app sent.
+# the release package; tools/bluecaster-emu-test uses it to check what the app sent.
 #
 # A project of its own (the app is built with Cargo):
 #   cmake -S tools/a2dp_decode -B build/a2dp_decode
@@ -98,7 +98,7 @@ if(MSVC)
     target_compile_definitions(ssc_decoder PRIVATE _CRT_SECURE_NO_WARNINGS)
 endif()
 
-add_executable(bluecaster_decode a2dp_decode.cpp le_audio_decode.cpp)
+add_executable(bluecaster_decode a2dp_decode.cpp le_audio_decode.cpp broadcast_decode.cpp)
 
 # Game Mode (vendor codec, experimental): its decoder (le_game_codec.h, a
 # port of crates/codecs/le-game-codec), on by default like the app's

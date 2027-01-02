@@ -43,8 +43,8 @@ Linux や Mac で使う場合は、[Linux](setup#linux) または [macOS](setup#
 | FastStream | 198/216 kbps | 44.1/48 kHz | 16 bit | -- |
 | Opus 05 | 256 kbps | 48 kHz | 16 bit | -- |
 | SSC | 192 kbps（96 kHz: 584）、ABR で 88 まで（96 kHz: 152） | 44.1/48/96 kHz | 16/24 bit | -- |
-| LC3（LE Audio） 🧪 | 1 チャネルあたり 32--124 kbps | 16/24/32/48 kHz | 16 bit | 約 140 ms |
-| LC3 LL（LE Audio GMAP） 🧪 | 1 チャネルあたり 64--124 kbps | 32/48 kHz | 16 bit | 約 30 ms |
+| LC3（LE Audio） | 1 チャネルあたり 32--124 kbps | 16/24/32/48 kHz | 16 bit | 約 140 ms |
+| LC3 LL（LE Audio GMAP） | 1 チャネルあたり 64--124 kbps | 32/48 kHz | 16 bit | 約 30 ms |
 
 レイテンシーは一般的な目安で、BlueCaster で測定した値ではありません。
 
@@ -65,7 +65,7 @@ Linux や Mac で使う場合は、[Linux](setup#linux) または [macOS](setup#
 | FastStream | ❌ | ❌ | ✅ | ✅（音楽のみ。手動で選んだ場合） |
 | Opus 05（PipeWire 独自の Opus） | ❌ | ❌ | ✅（相手も PipeWire の場合のみ） | ✅（開発者モード、[詳細](advanced#opus-05)） |
 | SSC（Galaxy Buds 向けの Samsung のコーデック） | ❌ | ❌ | ❌ | 🧪（手動で選んだ場合、[詳細](advanced#ssc)） |
-| LC3（LE Audio） | ❌ | ✅ LE Audio 対応のハードウェアのみ | ✅ | 🧪（[詳細](usage#le-audio)） |
+| LC3（LE Audio） | ❌ | ✅ LE Audio 対応のハードウェアのみ | ✅ | ✅（[詳細](usage#le-audio)） |
 
 ✅ 対応 · 🧪 実験的 · ❌ 非対応。「標準」は、BlueCaster を使わない OS 自身の Bluetooth オーディオを指します。Ubuntu の列は Ubuntu 26.04 での対応状況です。
 
@@ -82,6 +82,8 @@ Linux や Mac で使う場合は、[Linux](setup#linux) または [macOS](setup#
 | SBC XQ | Sony WH-1000XM4 で確認済み（552 kbps）。ヘッドホンが拒否した場合は SBC で接続 |
 | FastStream | 音楽のみ。自動選択では選ばれない |
 | SSC | Galaxy Buds 向け。Galaxy Buds 2 で確認済み（48 kHz、24 bit、192 kbps）。自動選択では選ばれない |
+| LC3 | LE Audio 対応のヘッドホンとイヤホン向け。Sony WH-1000XM6 と WF-1000XM5 で確認済み（48 kHz、ステレオ 248 kbps） |
+| LC3 LL | LC3 の低遅延版。ゲーム向け。EarFun Air Pro 4 で確認済み（48 kHz） |
 
 {: .warning }
 **Opus・Opus 05・FastStream** は、実際のヘッドホンではまだ検証していません。
@@ -109,7 +111,7 @@ Linux や Mac で使う場合は、[Linux](setup#linux) または [macOS](setup#
 - **アプリ内での更新**: オーディオデバイスが切断されるとインストール（[使い方](usage#updates)）
 - **診断**: 不具合報告用
 - **12 言語**: 英語、日本語、中国語（簡体字 / 繁体字）、韓国語、ドイツ語、フランス語、スペイン語、ウクライナ語、ロシア語、トルコ語、ポルトガル語（ブラジル）
-- **LE Audio**（実験的）（[使い方](usage#le-audio)）
+- **LE Audio**（[使い方](usage#le-audio)）
 
 ## 動作の仕組み
 

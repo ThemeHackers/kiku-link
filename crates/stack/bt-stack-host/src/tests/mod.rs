@@ -2,21 +2,25 @@
 
 mod earbud;
 mod fake;
+mod fuzz;
 mod headset;
 mod hid;
 mod keyboard;
 mod le;
+mod shared_radio;
 mod usb;
 mod voice;
 
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
-use std::time::Duration;
+use std::sync::{Condvar, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
 
 use bt_api::{
-    A2dpSetup, Button, CapsObserver, ConfigureError, ConnectFailure, EndpointDef, Host, HostEvent, InitFailure,
-    MediaKey, RawSep, ReconnectError, RemoteSeps, RfcommError, SepHint, SetConfiguration,
+    A2dpSetup, A2dpSource as _, BusyStart, Button, CapsObserver, ConfigureError, ConnectFailure, EndpointDef, Host,
+    HostEvent, InitFailure, MediaKey, RawSep, ReconnectError, RemoteSeps, RfcommError, SepHint, SetConfiguration,
 };
+use bt_config::afh::ControllerHistory;
 use bt_proto::avdtp::signal;
 use bt_proto::hci::status;
 use bt_stack::operation;
@@ -24,6 +28,7 @@ use media_queue::MediaPacket;
 
 use super::*;
 use fake::{ADAPTER, Behaviour, Fake, HEADPHONES, SBC_ALL};
+use usb::UsbFake;
 
 const SBC: [u8; 4] = [0x21, 0x15, 2, 53];
 const TAG: u16 = 7;
@@ -170,6 +175,9 @@ fn a_session_over_a_transport_with_room_for_one_packet() {
         let (fake, host) = start(Behaviour { is_async: true, late_events, ..paired() });
         play(&*host);
         let mut media = host.take_media_sink().unwrap();
+        // The packets held back below wait as long as a slow test machine
+        // takes: by the queue's own limit they would be dropped as too old
+        host.stats().queue_max_wait_ms.store(60_000, Ordering::Relaxed);
         for n in 1..=60 {
             assert!(media.send(&packet(true)));
             until("the packet", || fake.world().media == n);
@@ -197,6 +205,9 @@ fn audio_waits_for_a_transport_without_room_for_data() {
     let (fake, host) = start(Behaviour { is_async: true, ..paired() });
     play(&*host);
     let mut media = host.take_media_sink().unwrap();
+    // The packet waits as long as a slow test machine takes: by the queue's
+    // own limit it would be dropped as too old
+    host.stats().queue_max_wait_ms.store(60_000, Ordering::Relaxed);
     fake.world().how.no_data_room = true;
     assert!(media.send(&packet(true)));
     std::thread::sleep(Duration::from_millis(50));
@@ -245,6 +256,23 @@ fn more_headphones_have_a_queue_and_a_volume_of_their_own() {
     assert!(!host.output_link(slot).used);
 }
 
+/// Headphones that accept the connection and never go on do not hold up the
+/// others' next try
+#[test]
+fn more_headphones_that_do_not_finish_connecting_are_given_up() {
+    use bt_api::Outputs as _;
+    let fake = Fake::new(Behaviour { stays_silent: 1, ..paired() });
+    let host = try_start(&fake, config()).unwrap();
+    let begun = Instant::now();
+    let failure = host.output_connect_within(HEADPHONES, true, Duration::from_millis(500)).err();
+    assert_eq!(failure, Some(bt_api::ConnectFailure::NoAnswer));
+    assert!(begun.elapsed() >= Duration::from_millis(500));
+    until("the link's end", || !fake.world().has_link());
+    // The slot is free, and the next try finds them ready
+    let out = host.output_connect(HEADPHONES, true).ok().unwrap();
+    assert!(out.slot == 0 && host.output_link(0).connected);
+}
+
 #[test]
 fn a_transport_that_sends_no_more_is_a_lost_connection() {
     let (fake, host) = start(Behaviour { is_async: true, ..paired() });
@@ -264,6 +292,28 @@ fn a_start_that_fails_says_how() {
     let dead = Fake::new(Behaviour { dead: true, ..Behaviour::default() });
     assert_eq!(try_start(&dead, config()).err(), Some(InitFailure::NoAnswer));
     assert!(!dead.world().open);
+}
+
+/// Issue #1162 on a simulated USB adapter: hung, it is told as one that does
+/// not answer (which is what offers and runs a port reset), it starts once a
+/// reset cleared the hang, and the stack leaves it reset at the end
+#[test]
+fn a_hung_usb_adapter_starts_after_a_reset_and_is_left_reset() {
+    const RESET: &str = "command [03, 0c, 00]";
+    let usb = UsbFake::new(Behaviour { dead: true, ..paired() });
+    let start = || StackHost::start(config(), Box::new(usb.clone()), Arc::default());
+    let commands = || usb.state.log().into_iter().filter(|l| l.starts_with("command")).collect::<Vec<_>>();
+    assert_eq!(start().err(), Some(InitFailure::NoAnswer));
+    // Opening it again without a reset changes nothing
+    assert_eq!(start().err(), Some(InitFailure::NoAnswer));
+    usb.fake.world().how.dead = false;
+    let host: Arc<dyn Host> = Arc::new(start().unwrap());
+    play(&*host);
+    let before = commands().len();
+    host.shutdown();
+    let sent = commands();
+    assert!(sent.len() > before);
+    assert_eq!(sent.last().map(String::as_str), Some(RESET));
 }
 
 #[test]
@@ -452,6 +502,16 @@ fn headphones_that_close_the_stream_are_lost() {
     assert!(!fake.world().has_link() && !host.lost_to_the_device());
 }
 
+/// The core drops a slow link to connect again (#1298)
+#[test]
+fn a_link_dropped_under_a_stream_is_lost() {
+    let (fake, host) = start(paired());
+    play(&*host);
+    host.drop_acl_link(Duration::from_secs(5));
+    until("the loss", || host.check_disconnected());
+    assert!(!fake.world().has_link() && !host.is_connected() && !host.lost_to_the_device());
+}
+
 #[test]
 fn a_device_that_connects_itself_is_told_and_used() {
     let (fake, host) = start(paired());
@@ -482,6 +542,50 @@ fn an_adapter_pulled_out_stalls_the_stack() {
     assert_eq!(connect(&*host), (Err(ConnectFailure::Stalled), 0));
     assert!(matches!(host.reconnect(&rebuild), Err(ReconnectError::Failed)));
     host.shutdown_lost();
+}
+
+/// The levels of the lines this crate logs about the end of the stack
+#[derive(Clone, Default)]
+struct EndLines(Arc<Mutex<Vec<(tracing::Level, String)>>>);
+
+impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for EndLines {
+    fn on_event(&self, event: &tracing::Event<'_>, _: tracing_subscriber::layer::Context<'_, S>) {
+        struct Text(String);
+        impl tracing::field::Visit for Text {
+            fn record_debug(&mut self, _: &tracing::field::Field, value: &dyn std::fmt::Debug) {
+                self.0 += &format!("{value:?}");
+            }
+        }
+        let mut text = Text(String::new());
+        event.record(&mut text);
+        if text.0.starts_with("Bluetooth stack st") {
+            lock(&self.0).push((*event.metadata().level(), text.0));
+        }
+    }
+}
+
+#[test]
+fn an_adapter_that_goes_as_the_pc_sleeps_is_no_error() {
+    use tracing_subscriber::layer::SubscriberExt;
+    // nextest runs each test in a process of its own; under cargo test the
+    // other tests' lines come here as well
+    let lines = EndLines::default();
+    let _ = tracing::subscriber::set_global_default(tracing_subscriber::registry().with(lines.clone()));
+    let end = |expected, why: &str| {
+        let (fake, host) = start(paired());
+        let events = host.take_events().unwrap();
+        expect_transport_loss(expected);
+        fake.world().pc().fail(why);
+        assert_eq!(events.recv_timeout(Duration::from_secs(5)), Ok(HostEvent::TransportFailed));
+        expect_transport_loss(false);
+        assert!(host.stalled());
+        let lines = lock(&lines.0);
+        lines.iter().find(|l| l.1.ends_with(why)).map(|l| (l.0, l.1.clone())).unwrap()
+    };
+    let slept = "Bluetooth stack stopped as expected: gone to sleep".to_owned();
+    assert_eq!(end(true, "gone to sleep"), (tracing::Level::INFO, slept));
+    let broke = "Bluetooth stack stalled: broken".to_owned();
+    assert_eq!(end(false, "broken"), (tracing::Level::ERROR, broke));
 }
 
 #[test]
@@ -580,7 +684,7 @@ fn a_shutdown_closes_a_running_stream() {
 fn channels_are_left_to_wifi() {
     let fake = Fake::new(paired());
     let mut config = config();
-    config.channels = Some(Box::new(|policy: &str| {
+    config.channels = Some(Box::new(|policy: &str, _: &ControllerHistory| {
         (policy == "6").then(|| ChannelChoice { map: [0x0F; 10], usable: 40, avoided: "6".into() })
     }));
     let host = try_start(&fake, config).unwrap();
@@ -591,6 +695,242 @@ fn channels_are_left_to_wifi() {
     assert_eq!((host.stats().radio().afh_usable, &*host.stats().radio().afh_avoided), (Some(40), "6"));
     host.set_afh_policy("off");
     until("all channels again", || sent() == 2);
+}
+
+#[test]
+fn the_controllers_own_channel_map_reaches_the_chooser() {
+    // The first 8 channels are left out
+    let map = [0, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF];
+    let fake = Fake::new(Behaviour { channels: Some((1, map)), ..paired() });
+    let (tx, seen) = mpsc::channel();
+    let mut config = config();
+    config.channels = Some(Box::new(move |policy: &str, controller: &ControllerHistory| {
+        let _ = tx.send((policy.to_owned(), controller.readings()));
+        None
+    }));
+    let host = try_start(&fake, config).unwrap();
+    let host: &dyn Host = &host;
+    let next = || seen.recv_timeout(Duration::from_secs(5)).unwrap();
+    assert_eq!(next(), ("auto".into(), 0));
+    play(host);
+    until("a reading", || host.stats().radio().afh_map.is_some());
+    let radio = host.stats().radio();
+    // Bit 79 is no channel
+    assert_eq!((radio.afh_in_use, radio.afh_map.unwrap()[9]), (Some(71), 0x7F));
+    let ask = |policy: &str| {
+        host.set_afh_policy(policy);
+        next()
+    };
+    let (policy, readings) = ask("blend-mild");
+    assert!(policy == "blend-mild" && readings > 0);
+    // The next link's maps are other ones
+    assert!(host.release_classic_link(HEADPHONES));
+    assert_eq!(ask("off"), ("off".into(), 0));
+    assert_eq!(host.stats().radio().afh_map, None);
+}
+
+/// Without the first 8 channels
+const FEWER: [u8; 10] = [0, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x7F];
+const BUSY: Option<BusyStart> = Some(BusyStart { afh_wait: Duration::from_secs(20), leave_bad_channels: true });
+
+/// A host that leaves those out, on a controller with adaptive hopping off
+fn start_with_channels(how: Behaviour) -> (Fake, Arc<dyn Host>) {
+    let fake = Fake::new(Behaviour { channels: Some((0, FEWER)), ..how });
+    let mut config = config();
+    config.channels = Some(Box::new(|_: &str, _: &ControllerHistory| {
+        Some(ChannelChoice { map: FEWER, usable: 71, avoided: "1".into() })
+    }));
+    let host = try_start(&fake, config).unwrap();
+    until("the channels", || fake.world().commands.contains(&0x0C3F));
+    host.set_busy_start(BUSY);
+    (fake, Arc::new(host))
+}
+
+#[test]
+fn a_busy_stream_waits_for_its_channels() {
+    let (fake, host) = start_with_channels(paired());
+    let seps = connect(&*host).0.unwrap();
+    assert!(host.configure(&rebuild(&seps).unwrap()).is_ok());
+    std::thread::scope(|s| {
+        let started = s.spawn(|| host.start_stream());
+        until("a reading", || fake.world().commands.iter().filter(|&&c| c == 0x1406).count() > 2);
+        // Adaptive hopping is on, but not yet over the channels asked for
+        fake.world().how.channels = Some((1, [0xFF; 10]));
+        std::thread::sleep(Duration::from_millis(600));
+        assert!(!host.is_streaming() && !fake.world().signals.contains(&signal::START));
+        fake.world().how.channels = Some((1, FEWER));
+        assert!(started.join().unwrap());
+    });
+    // Only the first start waits
+    fake.world().how.channels = Some((1, [0xFF; 10]));
+    assert!(host.restart_stream());
+}
+
+#[test]
+fn a_wait_for_the_channels_ends_with_the_connection() {
+    let (fake, host) = start_with_channels(paired());
+    let seps = connect(&*host).0.unwrap();
+    assert!(host.configure(&rebuild(&seps).unwrap()).is_ok());
+    std::thread::scope(|s| {
+        let started = s.spawn(|| host.start_stream());
+        until("a reading", || fake.world().commands.contains(&0x1406));
+        fake.world().link_down(status::CONNECTION_TIMEOUT);
+        assert!(!started.join().unwrap());
+    });
+    let seps = connect(&*host).0.unwrap();
+    assert!(host.configure(&rebuild(&seps).unwrap()).is_ok());
+    std::thread::scope(|s| {
+        let started = s.spawn(|| host.start_stream());
+        std::thread::sleep(Duration::from_millis(300));
+        host.cancel_pending_waits();
+        assert!(!started.join().unwrap());
+    });
+    assert!(!fake.world().signals.contains(&signal::START));
+}
+
+#[test]
+fn another_makers_controller_is_not_waited_for() {
+    // CSR
+    let (fake, host) = start_with_channels(Behaviour { company: 0x0A, ..paired() });
+    play(&*host);
+    fake.world().how.channels = Some((1, FEWER));
+    until("a reading", || host.stats().radio().afh_map == Some(FEWER));
+}
+
+/// Told between two packets, an RTL8761BU's link would not take the channels
+/// over
+#[test]
+fn channels_change_while_the_media_rests() {
+    const READ_MAP: u16 = 0x1406;
+    const CLASSIFY: u16 = 0x0C3F;
+    let switch = |on| {
+        let t = bt_api::media_tuning::MediaTuning { leave_bad_channels: on, ..Default::default() };
+        bt_api::media_tuning::set(t);
+    };
+    let mut rounds = vec![(true, true), (true, false), (false, true)];
+    let mut slow = 0;
+    while let Some((rtl8761bu, developer)) = rounds.pop() {
+        switch(developer);
+        let fake = Fake::new(Behaviour { channels: Some((1, FEWER)), ..paired() });
+        let mut config = HostConfig { rtl8761bu, ..config() };
+        config.channels = Some(Box::new(|policy: &str, _: &ControllerHistory| {
+            (policy != "auto").then(|| ChannelChoice { map: FEWER, usable: 71, avoided: "1".into() })
+        }));
+        let host: Arc<dyn Host> = Arc::new(try_start(&fake, config).unwrap());
+        host.set_busy_start(Some(BusyStart { afh_wait: Duration::ZERO, leave_bad_channels: true }));
+        play(&*host);
+        let mut media = host.take_media_sink().unwrap();
+        assert!(media.send(&packet(true)));
+        until("the first packet", || fake.world().media == 1);
+        // The controller keeps the next one for a while
+        fake.world().how.holds_credits = true;
+        assert!(media.send(&packet(true)));
+        until("the second packet", || fake.world().media == 2);
+        let before = fake.world().commands.len();
+        let rest = Instant::now();
+        host.set_afh_policy("1");
+        let since = |c: u16| fake.world().commands[before..].contains(&c);
+        if !(rtl8761bu && developer) {
+            until("the channels at once", || since(CLASSIFY));
+            continue;
+        }
+        until("the choice", || host.stats().radio().afh_usable == Some(71));
+        std::thread::sleep(Duration::from_millis(40));
+        assert!(!since(CLASSIFY));
+        assert!(media.send(&packet(true)));
+        fake.world().gives_credits();
+        // The media rests 150 ms at most. A machine that took longer to get
+        // here shows nothing about the order: once more
+        if rest.elapsed() > Duration::from_millis(100) {
+            slow += 1;
+            assert!(slow < 20, "the machine is too slow for the rest");
+            host.shutdown();
+            rounds.push((rtl8761bu, developer));
+            continue;
+        }
+        until("the channels", || since(CLASSIFY));
+        until("the media goes on", || fake.world().media == 3);
+        let w = fake.world();
+        let told = w.commands[before..].iter().position(|&o| o == CLASSIFY).unwrap();
+        // Read where the command arrived: by now the media may have gone on
+        assert_eq!(w.media_before[before + told], 2, "the media rests");
+        assert!(w.commands[before + told..].contains(&READ_MAP));
+        drop(w);
+        assert_eq!(host.stats().queue_drops.load(Ordering::Relaxed), 0);
+        host.shutdown();
+    }
+}
+
+/// Connects and starts a stream as [`BusyStart`] has it, without a wait
+fn play_busy(host: &dyn Host) {
+    host.set_busy_start(Some(BusyStart { afh_wait: Duration::ZERO, leave_bad_channels: false }));
+    play(host);
+}
+
+#[test]
+fn no_device_can_connect_while_a_busy_stream_plays() {
+    let (fake, host) = start(paired());
+    let scans = || fake.world().scans.clone();
+    play_busy(&*host);
+    until("page scan off", || scans() == [2, 0]);
+    host.stop_stream();
+    until("page scan on", || scans() == [2, 0, 2]);
+    assert!(host.start_stream());
+    until("page scan off again", || scans() == [2, 0, 2, 0]);
+    host.disconnect();
+    until("page scan on at the end", || scans() == [2, 0, 2, 0, 2]);
+    // They can come back after a loss, and the next stream is a light one
+    play_busy(&*host);
+    until("page scan off", || scans().len() == 6);
+    fake.world().link_down(status::CONNECTION_TIMEOUT);
+    until("page scan on after the loss", || scans() == [2, 0, 2, 0, 2, 0, 2]);
+    host.set_busy_start(None);
+    play(&*host);
+    host.disconnect();
+    assert_eq!(scans().len(), 7);
+}
+
+#[test]
+fn devices_can_connect_beside_other_streams() {
+    // A light one, and one on a CSR controller
+    let (fake, host) = start(paired());
+    play(&*host);
+    host.disconnect();
+    assert_eq!(fake.world().scans, [2]);
+    let (fake, host) = start(Behaviour { company: 0x0A, ..paired() });
+    play_busy(&*host);
+    host.disconnect();
+    assert_eq!(fake.world().scans, [2]);
+}
+
+#[test]
+fn a_stream_asks_for_a_short_poll_interval() {
+    // Guaranteed, 20 kB/s twice, 7.5 ms, any variation
+    const ASKED: [u8; 18] = [0, 2, 0x20, 0x4E, 0, 0, 0x20, 0x4E, 0, 0, 0x4C, 0x1D, 0, 0, 0xFF, 0xFF, 0xFF, 0xFF];
+    let (fake, host) = start(paired());
+    let asked = || fake.world().qos.clone();
+    play(&*host);
+    until("the poll interval", || asked() == [ASKED]);
+    host.stop_stream();
+    assert!(host.start_stream());
+    until("the poll interval again", || asked() == [ASKED; 2]);
+    // The headphones lead now: theirs to decide
+    fake.world().leads();
+    until("their role", || host.stats().link().central == Some(false));
+    host.stop_stream();
+    assert!(host.start_stream() && host.controller_responds(Duration::from_secs(2)));
+    assert_eq!(asked().len(), 2);
+    // Refused values change nothing
+    let (fake, host) = start(Behaviour { refuses_qos: 0x2D, ..paired() });
+    play(&*host);
+    until("the poll interval", || fake.world().qos.len() == 1);
+    assert!(host.controller_responds(Duration::from_secs(2)) && host.is_streaming());
+    for how in [Behaviour { company: 0x0A, ..paired() }, Behaviour { no_qos_setup: true, ..paired() }] {
+        let (fake, host) = start(how);
+        play(&*host);
+        assert!(host.controller_responds(Duration::from_secs(2)));
+        assert!(!fake.world().commands.contains(&0x0807));
+    }
 }
 
 /// A folder of the test's own
@@ -610,14 +950,54 @@ impl Drop for Folder {
     }
 }
 
+/// The folder whose files no write gets to for now
+static BUSY_DISK: (Mutex<Option<PathBuf>>, Condvar) = (Mutex::new(None), Condvar::new());
+
+/// While it is there. The thread that saves files is stuck from the start.
+struct BusyDisk {
+    _saver: Arc<Saver>,
+    /// One test at a time
+    _turn: MutexGuard<'static, ()>,
+}
+
+impl BusyDisk {
+    fn new(folder: &Folder) -> BusyDisk {
+        static TURN: Mutex<()> = Mutex::new(());
+        let turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
+        *BUSY_DISK.0.lock().unwrap() = Some(folder.0.clone());
+        let saver = Arc::new(Saver::start().unwrap());
+        bt_store::le_sets::save(&folder.0.join("busy"), &[], Some(&saver));
+        BusyDisk { _saver: saver, _turn: turn }
+    }
+}
+
+impl Drop for BusyDisk {
+    fn drop(&mut self) {
+        *BUSY_DISK.0.lock().unwrap() = None;
+        BUSY_DISK.1.notify_all();
+    }
+}
+
+/// The program encrypts the pairing files; made-up keys need none. One hook
+/// for all tests of the process: the first one set stays.
+fn use_plain_files() {
+    bt_store::secret_files::set(bt_store::secret_files::SecretFiles {
+        read: |path| std::fs::read(path),
+        write: |path, data| {
+            let busy = |folder: &mut Option<PathBuf>| folder.as_ref().is_some_and(|f| path.starts_with(f));
+            let _free = BUSY_DISK.1.wait_while(BUSY_DISK.0.lock().unwrap(), busy).unwrap();
+            // Others read it meanwhile
+            let tmp = path.with_extension("tmp");
+            std::fs::write(&tmp, data)?;
+            std::fs::rename(&tmp, path)
+        },
+    });
+}
+
 #[test]
 fn keys_are_kept_in_the_adapters_file() {
     let folder = Folder::new("keys");
-    // The program encrypts them; made-up keys need none
-    bt_store::secret_files::set(bt_store::secret_files::SecretFiles {
-        read: |path| std::fs::read(path),
-        write: |path, data| std::fs::write(path, data),
-    });
+    use_plain_files();
     let start = |fake: &Fake| {
         let config = HostConfig { link_key_file: Some(folder.0.join("link_keys.txt")), ..config() };
         try_start(fake, config).unwrap()
@@ -637,6 +1017,27 @@ fn keys_are_kept_in_the_adapters_file() {
     assert!(host.take_pairing(HEADPHONES, true, true).unwrap().is_empty());
 }
 
+/// A pairing's key is stored on the stack's thread, which other headphones'
+/// audio needs meanwhile
+#[test]
+fn a_pairing_does_not_wait_for_the_disk() {
+    let folder = Folder::new("pairing-busy-disk");
+    use_plain_files();
+    let shared = folder.0.join("link_keys.txt");
+    let fake = Fake::new(paired());
+    let host = try_start(&fake, HostConfig { link_key_file: Some(shared.clone()), ..config() }).unwrap();
+    let host: Arc<dyn Host> = Arc::new(host);
+    let keys = || std::fs::read_to_string(&shared).unwrap_or_default().lines().filter(|l| !l.starts_with('#')).count();
+    let busy = BusyDisk::new(&folder);
+    play(&*host);
+    // The core knows the key, the disk does not
+    assert_eq!(bt_store::link_keys::entries_for_adapter(&shared, None).len(), 1);
+    assert_eq!(keys(), 0);
+    drop(busy);
+    host.shutdown();
+    assert_eq!(keys(), 1);
+}
+
 #[test]
 fn a_role_that_is_off_answers_at_once() {
     let (_fake, host) = start(paired());
@@ -646,4 +1047,32 @@ fn a_role_that_is_off_answers_at_once() {
     assert_eq!(host.hid_connect(HEADPHONES), Err(status::COMMAND_DISALLOWED));
     assert!(host.remote_volume().is_none() && !host.volume_watch().is_zero());
     assert_eq!(host.le_iso_buffers(), (0, 0));
+}
+
+/// Over the USB transport itself
+#[test]
+fn a_chip_tool_leaves_a_usb_adapter_as_it_was() {
+    use bt_chips::tool::Tool;
+    use bt_hci::UsbNeeds;
+    use bt_hci::capture::HciCapture;
+    let run = |usb: &UsbFake, tool| {
+        run_tool(ToolSetup {
+            tool,
+            transport: Box::new(usb.clone()),
+            usb: UsbNeeds::default(),
+            capture: HciCapture::new(),
+            firmware_dir: PathBuf::new(),
+        })
+    };
+    let usb = UsbFake::new(Behaviour::default());
+    let report = run(&usb, Tool::probe());
+    assert_eq!((report.error.as_deref(), report.steps.len()), (None, 9));
+    assert!(report.steps[..8].iter().all(|s| s.answer.is_some()), "{report:?}");
+    assert!(report.usb.is_some_and(|u| !u.device.is_empty()));
+    // No reset, neither before nor after
+    assert_eq!(usb.fake.world().commands, [0x1001, 0x1009, 0x1002, 0x1003, 0x1005, 0x0C14, 0x2003, 0x2002]);
+    // One that answers nothing: that is told, too
+    let usb = UsbFake::new(Behaviour { dead: true, ..Behaviour::default() });
+    let report = run(&usb, Tool::script(bt_chips::script::parse("wait 1\nhci 1001").unwrap()));
+    assert!(report.error.unwrap().starts_with("line 2: "));
 }

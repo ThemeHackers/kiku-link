@@ -53,6 +53,19 @@ unsafe extern "C" {
     fn _set_invalid_parameter_handler(handler: usize) -> usize;
 }
 
+static LAST_SAVE: OnceLock<fn() -> bool> = OnceLock::new();
+
+/// Called once a crash is reported, for files that still wait for the disk:
+/// on the thread that crashed, whatever that holds. So `save` must not wait
+/// for a lock, allocate or log, and return soon. False: files are not saved.
+pub fn set_last_save(save: fn() -> bool) {
+    let _ = LAST_SAVE.set(save);
+}
+
+fn last_save() -> bool {
+    LAST_SAVE.get().is_none_or(|save| save())
+}
+
 /// How long the log writer (a background thread) gets to write what it
 /// still holds before the process ends
 const LOG_DRAIN: std::time::Duration = std::time::Duration::from_millis(300);
@@ -93,6 +106,7 @@ unsafe extern "system" fn on_exception(info: *const EXCEPTION_POINTERS) -> i32 {
         None => "unhandled exception".into(),
     };
     write_report(&reason, "", info);
+    last_save();
     CONTINUE_SEARCH
 }
 
@@ -115,11 +129,15 @@ pub fn before_fatal_end(reason: &str) {
         "{reason}: ending the process ({})",
         if report.is_some() { "crash report written" } else { "no crash report" }
     );
+    if !last_save() {
+        tracing::error!("files that waited for the disk are not saved");
+    }
     std::thread::sleep(LOG_DRAIN);
 }
 
 extern "C" fn on_abort(_sig: i32) {
     write_report("abort() called", "", std::ptr::null());
+    last_save();
 }
 
 fn write_report(reason: &str, details: &str, exception: *const EXCEPTION_POINTERS) -> Option<PathBuf> {
@@ -285,6 +303,65 @@ mod tests {
         assert!(!status.success());
         assert_eq!(texts.len(), 1, "{texts:?}");
         assert!(texts[0].contains("invalid parameter"), "{}", texts[0]);
+    }
+
+    /// Run by [`a_crash_is_reported_before_the_last_save`] in a child process
+    #[test]
+    #[ignore = "ends its process; run by a_crash_is_reported_before_the_last_save"]
+    fn last_save_child() {
+        static DIR: OnceLock<PathBuf> = OnceLock::new();
+        let Some(dir) = std::env::var_os("BLUECASTER_CRASH_TEST_DIR") else { return };
+        let how = std::env::var("BLUECASTER_CRASH_TEST_HOW").unwrap();
+        unsafe extern "C" {
+            fn fclose(file: *mut core::ffi::c_void) -> i32;
+            fn abort() -> !;
+        }
+        install(DIR.get_or_init(|| dir.into()), "child", "crash test");
+        set_last_save(|| {
+            // How many reports there are by now
+            let reports = std::fs::read_dir(DIR.get().unwrap()).unwrap().count();
+            std::fs::write(DIR.get().unwrap().join("saved"), reports.to_string()).is_ok()
+        });
+        // SAFETY: none; these are the crashes under test
+        unsafe {
+            match how.as_str() {
+                "invalid parameter" => _ = fclose(std::ptr::null_mut()),
+                "abort()" => abort(),
+                _ => std::ptr::without_provenance_mut::<u32>(8).write_volatile(1),
+            }
+        }
+        unreachable!("the process went on after its crash");
+    }
+
+    #[test]
+    fn a_crash_is_reported_before_the_last_save() {
+        for how in ["invalid parameter", "abort()", "unhandled exception 0xC0000005"] {
+            let dir = std::env::temp_dir().join(format!("bluecaster-last-save-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            let status = std::os::windows::process::CommandExt::creation_flags(
+                &mut std::process::Command::new(std::env::current_exe().unwrap()),
+                0x0800_0000,
+            )
+            .args(["--exact", "crash::tests::last_save_child", "--ignored", "--nocapture"])
+            .env("BLUECASTER_CRASH_TEST_DIR", &dir)
+            .env("BLUECASTER_CRASH_TEST_HOW", how)
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .unwrap();
+            let saved = std::fs::read_to_string(dir.join("saved"));
+            let texts: Vec<String> = std::fs::read_dir(&dir)
+                .unwrap()
+                .flatten()
+                .filter(|e| e.file_name().to_string_lossy().ends_with(".txt"))
+                .map(|e| std::fs::read_to_string(e.path()).unwrap())
+                .collect();
+            let _ = std::fs::remove_dir_all(&dir);
+            assert!(!status.success());
+            assert!(texts.len() == 1 && texts[0].contains(how), "{how}: {texts:?}");
+            // The dump and its text file
+            assert_eq!(saved.ok().as_deref(), Some("2"), "{how}");
+        }
     }
 
     /// Run by [`writes_a_dump_of_this_process`] in a child process

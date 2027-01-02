@@ -41,7 +41,7 @@ use crate::theme::{self, ActivePalette as _};
 use crate::ui::stream::{
     CodecBadge, LinkSparkline, OnError, QualityIndicator, VolumeControl, adapter_hung, battery_level, bud_batteries,
     codec_badge, connect_button, dot, error_panel, firmware_download, firmware_folder_button, low_latency_row, mic_row,
-    quality_now, ring_sized, state_colors, tip, v1_running,
+    open_bug_report, open_device_report, quality_now, ring_sized, state_colors, tip, v1_running, works_answered,
 };
 use crate::ui::{self, BannerKind, ButtonKind, IconName, icon};
 
@@ -102,7 +102,7 @@ fn firmware_missing(snap: &Snapshot, cx: &App) -> Option<AnyElement> {
                         .child(what)
                 }))
                 // Missing files and the ROM code at once: say it is not usable (issue #81)
-                .when(snap.adapter.rom_firmware, |d| d.child(div().child(t("firmware.rom_short"))));
+                .when(snap.adapter.rom_firmware, |d| d.child(div().min_w_0().child(t("firmware.rom_short"))));
             // The Adapter screen's actions right here (issue #81): the
             // download, the folder for the files fetched by hand, the details
             let actions = ui::inline()
@@ -171,6 +171,64 @@ fn receiver_near(cx: &App) -> Option<AnyElement> {
             Some(("receiver-near-dismiss".into(), dismiss)),
             cx,
         )
+        .into_any_element(),
+    )
+}
+
+/// The headphones that play have worked without trouble for a while: how
+/// well, for a device report. In one line where it fits; asked once per
+/// headphones and codec (the core remembers the answer).
+fn works_question(snap: &Snapshot, cx: &App) -> Option<AnyElement> {
+    let ask = snap.works_report.as_ref()?;
+    let codec = &ask.codecs.first()?.codec;
+    let words = SharedString::from(ui_model::t!("ui.home.works_ask", &ask.device, codec));
+    let actions = ui::inline()
+        .child(
+            ui::button("works-yes", t("ui.home.works_yes"), ButtonKind::Default)
+                .icon(icon(IconName::Open))
+                .on_click(|_, _, cx| open_device_report(cx)),
+        )
+        .child(ui::button("works-no", t("ui.diag.report"), ButtonKind::Subtle).icon(icon(IconName::Open)).on_click(
+            |_, _, cx| {
+                open_bug_report(cx);
+                works_answered(cx);
+            },
+        ))
+        .child(ui::button("works-never", t("ui.home.works_never"), ButtonKind::Subtle).on_click(|_, _, cx| {
+            // Settings > Notifications turns it on again
+            app::save_settings(|s| s.ask_device_report = false, cx);
+        }));
+    let line = div()
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .gap(theme::S2)
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_w(px(240.))
+                .child(words.clone())
+                // Also after "Don't ask again"
+                .child(ui::hint(ui_model::t!("ui.home.works_about", t("ui.nav.about")), cx)),
+        )
+        .child(actions);
+    let dismiss: OnDismiss = Box::new(|_, _, cx| works_answered(cx));
+    Some(
+        ui::banner(
+            BannerKind::Info,
+            None,
+            Some(line.into_any_element()),
+            None,
+            Some(("works-dismiss".into(), dismiss)),
+            cx,
+        )
+        // Its own id: the numbered one can change while a button is pressed
+        .id("works-question")
+        // Named by its words, as it has no title
+        .aria_label(words)
+        .test_support()
         .into_any_element(),
     )
 }
@@ -293,7 +351,7 @@ impl Render for Home {
                 .px(theme::S4)
                 .text_color(p.text_2)
                 .child(icon(IconName::Headphones).size(px(40.)))
-                .child(div().child(t("ui.home.no_device")))
+                .child(div().min_w_0().child(t("ui.home.no_device")))
                 .child(
                     ui::button("home-add-first", t("ui.home.add_device"), ButtonKind::Strong)
                         .icon(icon(IconName::Add))
@@ -358,6 +416,7 @@ impl Render for Home {
             .children(receiver)
             .children(hi_res)
             .children(app_hint)
+            .children(works_question(&snap, cx))
             .child(devices)
             .into_any_element()
     }
@@ -497,6 +556,7 @@ impl Render for DeviceCard {
         let p = *cx.palette();
         let stream = &snap.stream;
         let key = self.key.clone();
+        self.volume.update(cx, |v, cx| v.set_max_percent(crate::ui::stream::slider_max(&snap), cx));
 
         // The link quality while it streams: its views ask for the link's
         // samples only while on screen

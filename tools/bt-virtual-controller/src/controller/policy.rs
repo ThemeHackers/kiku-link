@@ -1,5 +1,5 @@
-//! Roles, sniff mode, link policy and the supervision timeout (7.2, 7.3.41,
-//! 7.3.42).
+//! Roles, sniff mode, link policy, quality of service and the supervision
+//! timeout (7.2, 7.3.41, 7.3.42).
 
 use super::Controller;
 use crate::codes::{error, event};
@@ -42,6 +42,26 @@ impl Controller {
             return Some(());
         }
         let handle = r.handle()?;
+        // Any values are granted; packets go at once, whatever they say
+        if opcode == cmd::QOS_SETUP {
+            let (_unused, service) = (r.u8()?, r.u8()?);
+            let [rate, peak, latency, variation] = [r.u32()?, r.u32()?, r.u32()?, r.u32()?];
+            if self.peer_or_refuse(opcode, handle).is_some() {
+                self.status(opcode, error::SUCCESS);
+                let granted = Params::new().u8(error::SUCCESS).u16(handle).u8(0).u8(service);
+                self.event(event::QOS_SETUP_COMPLETE, granted.u32(rate).u32(peak).u32(latency).u32(variation));
+            }
+            return Some(());
+        }
+        if opcode == cmd::CHANGE_CONNECTION_PACKET_TYPE {
+            let types = r.u16()?;
+            if self.peer_or_refuse(opcode, handle).is_some() {
+                self.status(opcode, error::SUCCESS);
+                let granted = Params::new().u8(error::SUCCESS).u16(handle).u16(types);
+                self.event(event::CONNECTION_PACKET_TYPE_CHANGED, granted);
+            }
+            return Some(());
+        }
         // Sniff Mode: the longest interval is taken
         let value = match opcode {
             cmd::WRITE_LINK_POLICY | cmd::WRITE_LINK_SUPERVISION_TIMEOUT | cmd::SNIFF_MODE => r.u16()?,

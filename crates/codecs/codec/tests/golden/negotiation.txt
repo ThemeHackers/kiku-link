@@ -21,10 +21,12 @@ FastStream type 0xFF caps [0A 00 00 00 01 00 01 03] config []
 Opus type 0xFF caps [E0 00 00 00 01 00 9B] config []
 Opus05 type 0xFF caps [F1 05 00 00 05 10 02 00 03 00 00 00 0C 00 00 00 00 00 00 00 00 00 00 00] config []
 Ssc type 0xFF caps [75 00 00 00 03 01 3E] config []
+Ldac type 0xFF caps [2D 01 00 00 AA 00 3C 05] config []
+LhdcV5 type 0xFF caps [3A 05 00 00 35 4C 35 06 11 00 00] config []
 # sink codecs
-default [Sbc, Aac, Aptx, AptxHd, AptxLl, FastStream, Opus05, Ssc]
+default [Sbc, Aac, Aptx, AptxHd, AptxLl, FastStream, Opus05, Ssc, Ldac, LhdcV5]
 from keys ["opus", "aac", "aac"]: Ok([Sbc, Aac, Opus])
-from keys [" ldac "]: Err("ldac")
+from keys [" ldac "]: Ok([Sbc, Ldac])
 from keys [""]: Ok([Sbc])
 from keys ["ssc", "aptxll"]: Ok([Sbc, AptxLl, Ssc])
 # identities

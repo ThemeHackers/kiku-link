@@ -1,5 +1,5 @@
 //! Cases that must fail, and why. The programs are played by
-//! examples/stand-in.rs, so this needs neither BlueCaster nor Python.
+//! examples/stand-in.rs, so this needs no BlueCaster.
 //! `with_the_real_programs` breaks real cases:
 //!
 //! ```text
@@ -10,11 +10,16 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
+use bluecaster_emu_headset::description::{Description, VoiceCodec};
 use bluecaster_emu_test::args::{self, Options, Request};
+use bluecaster_emu_test::auracast::AuracastCase;
 use bluecaster_emu_test::case::{Case, Check, Counterpart, Plan, Steps, Until};
 use bluecaster_emu_test::process::{Command, Exit, Programs};
-use bluecaster_emu_test::runner::{self, Console};
+use bluecaster_emu_test::runner;
+use bluecaster_emu_test::sink::SinkCase;
 use bluecaster_emu_test::stage::{self, Outcome, Stage};
+use bluecaster_emu_test::suites::multi_table::{ROWS, Row};
+use bluecaster_emu_test::voice::{Mode, VoiceCase};
 use bluecaster_emu_test::{checks, pklg, read_text, suites};
 
 const TOTALS: &str = "sink: totals: codec SBC, 48 kHz, stereo, 200 packets, 0 lost, 0 errors, 0 late";
@@ -51,25 +56,22 @@ fn options(folder: &Folder) -> Options {
         bluecaster: program.clone(),
         controllers: program.clone(),
         decoder: program.clone(),
-        python: program,
+        headset: program,
         out: folder.0.clone(),
         duration: 2,
-        base_port: 23101,
         ..Options::default()
     }
 }
 
 fn find(options: &Options, name: &str) -> Case {
-    let chosen = suites::choose(suites::all(options), &[name.to_string()]).expect("a case");
+    let chosen = suites::choose(suites::all(options), &[name.to_string()], &[]).expect("a case");
     chosen[0].cases[0].clone()
 }
 
 fn plan(case: &mut Case) -> &mut Plan {
     match &mut case.steps {
         Steps::Plan(plan) => plan,
-        Steps::Peer(_) | Steps::Hid(_) | Steps::LePairing(_) | Steps::LeAudio(_) | Steps::HearingAid(_) => {
-            panic!("{}: has no plan", case.name)
-        }
+        _ => panic!("{}: has no plan", case.name),
     }
 }
 
@@ -84,7 +86,7 @@ fn core_to_core(receiver: &[&str], sender: &[&str]) -> Outcome {
     let mut case = find(&options, "b2b-sbc");
     plan(&mut case).cores[0].args = words(receiver);
     plan(&mut case).cores[1].args = words(sender);
-    stage::run(&options, &case, &Console::buffered())
+    stage::run(&options, &case)
 }
 
 const RECEIVER: &[&str] = &["say", "sink: on", "wav", "{out}/sink-out.wav", "1000", "say", TOTALS];
@@ -155,7 +157,7 @@ fn a_core_that_hangs_is_killed() {
     plan.cores[0].args = words(RECEIVER);
     plan.cores[1].args = words(&["say", "[Streaming]", "sleep", "60"]);
     plan.cores[1].until = Until::Ends(Duration::from_secs(1));
-    let failures = stage::run(&options, &case, &Console::buffered()).failures;
+    let failures = stage::run(&options, &case).failures;
     assert_eq!(
         failures,
         [
@@ -215,16 +217,22 @@ fn counted(packets: &str, lost: u32) -> String {
 /// on the left. The headphones count what they capture. `more` may change the
 /// case
 fn stream(sent: [&str; 2], received: [&str; 2], more: impl Fn(&mut Plan)) -> Vec<String> {
+    stream_counted(sent, received, &counted(received[0], 0), more)
+}
+
+/// The same with headphones that say this
+fn stream_counted(sent: [&str; 2], received: [&str; 2], said: &str, more: impl Fn(&mut Plan)) -> Vec<String> {
     let folder = Folder::new();
     let options = options(&folder);
     let mut case = find(&options, "codecs/sbc");
     let plan = plan(&mut case);
     let sink = folder.0.join("sbc").join("sink.pklg").to_string_lossy().into_owned();
-    plan.counterpart =
-        Counterpart::PythonSink(words(&["say", &counted(received[0], 0), "capture", &sink, received[0], received[1]]));
+    // What the stand-in for the headphones does
+    let script = ["say", said, "capture", &sink, received[0], received[1]].join("\n");
+    plan.files.push(("headphones.txt", script));
     plan.cores[0].args = words(&["capture", "{out}/bluecaster.pklg", sent[0], sent[1]]);
     more(plan);
-    stage::run(&options, &case, &Console::buffered()).failures
+    stage::run(&options, &case).failures
 }
 
 #[test]
@@ -263,12 +271,7 @@ fn a_stream_that_loses_packets_is_short_or_differs_fails() {
 
 #[test]
 fn headphones_that_count_something_else_fail() {
-    let says = |line: String| {
-        stream(["200", "1000"], ["200", "1000"], |plan| {
-            let Counterpart::PythonSink(words) = &mut plan.counterpart else { panic!("other headphones") };
-            words[1].clone_from(&line);
-        })
-    };
+    let says = |line: String| stream_counted(["200", "1000"], ["200", "1000"], &line, |_| ());
     assert_eq!(says(counted("199", 0)), ["the headphones counted [199] packets, their capture has [200]"]);
     assert_eq!(says(counted("200", 1)), ["the headphones counted 1 lost, 0 late, 0 back in time, 0 broken"]);
     assert_eq!(says("nothing".into()), ["the headphones counted [] packets, their capture has [200]"]);
@@ -289,7 +292,7 @@ fn failed_cases_run_again_only_beside_others() {
     let run = |jobs| {
         let tries = AtomicUsize::new(0);
         // b2b-opus fails the first time, b2b-aptxhd always
-        let results = runner::run(&cases, jobs, &folder.0, |case, _| {
+        let results = runner::run(&cases, jobs, &folder.0, |case| {
             let first = case.name == "b2b-opus" && tries.fetch_add(1, Ordering::Relaxed) == 0;
             assert!(case.name != "b2b-aptxhd", "a mistake in the test");
             let failures = if first { vec!["once".to_string()] } else { Vec::new() };
@@ -310,9 +313,8 @@ fn with_the_real_programs() {
         panic!("BLUECASTER_EMU_TEST_ARGS: {given}");
     };
     let folder = Folder::new();
-    let options = Options { out: folder.0.clone(), base_port: 24101, duration: 3, ..*options };
-    let console = Console::direct();
-    let run = |case: &Case| stage::run(&options, case, &console).failures;
+    let options = Options { out: folder.0.clone(), duration: 3, ..*options };
+    let run = |case: &Case| stage::run(&options, case).failures;
 
     // Right first: what fails below fails for its own reason
     let sbc = find(&options, "codecs/sbc");
@@ -326,16 +328,12 @@ fn with_the_real_programs() {
     let kept = records.iter().enumerate().filter(|(i, _)| *i != lost).flat_map(|(_, r)| r.raw.iter().copied());
     std::fs::write(out.join("sink.pklg"), kept.collect::<Vec<_>>()).expect("written");
     let mut outcome = Outcome::default();
-    let stage = Stage::over(&options, out, &console).expect("a stage");
+    let stage = Stage::over(&options, out).expect("a stage");
     checks::run(&stage, &plan(&mut sbc.clone()).checks, Exit::Code(Some(0)), &mut outcome);
     println!("one packet lost: {:#?}", outcome.failures);
     assert!(outcome.failures.iter().any(|f| f.starts_with("received: RTP")), "{:?}", outcome.failures);
     assert!(outcome.failures.iter().any(|f| f.contains("packets /")), "{:?}", outcome.failures);
-    assert!(
-        options.python_headset || outcome.failures.iter().any(|f| f.starts_with("the headphones counted [")),
-        "{:?}",
-        outcome.failures
-    );
+    assert!(outcome.failures.iter().any(|f| f.starts_with("the headphones counted [")), "{:?}", outcome.failures);
 
     // Another codec than the case expects
     let mut other = sbc.clone();
@@ -352,6 +350,79 @@ fn with_the_real_programs() {
     let failures = run(&quiet);
     println!("another level: {failures:#?}");
     assert!(failures.len() == 1 && failures[0].starts_with("test tone not found: 1000 Hz amp 0.4"), "{failures:?}");
+
+    // Headphones that do not do what a case is about
+    let headset = |case: &mut Case, change: fn(&mut Description)| {
+        let Counterpart::Headset(headset) = &mut plan(case).counterpart else { panic!("no headphones") };
+        change(&mut headset.what);
+    };
+    let mut straight = find(&options, "link/crossed-page");
+    assert_eq!(run(&straight), Vec::<String>::new());
+    headset(&mut straight, |what| what.pc.pages_cross = false);
+    let failures = run(&straight);
+    println!("no crossed page: {failures:#?}");
+    assert!(!failures.is_empty() && failures.iter().all(|f| f.ends_with(" missing")), "{failures:?}");
+    let mut silent = find(&options, "link/avrcp-keys");
+    headset(&mut silent, |what| what.buttons = None);
+    let failures = run(&silent);
+    println!("no button pressed: {failures:#?}");
+    for part in ["avrcp keys: 6 of 6", "AVRCP operation 0x49 released", "Headphone button: FastForward released"] {
+        assert!(failures.iter().any(|f| f.contains(part) && f.ends_with(" missing")), "{part}: {failures:?}");
+    }
+    let mut hidden = find(&options, "scan/eir");
+    headset(&mut hidden, |what| what.hides_name = true);
+    let failures = run(&hidden);
+    println!("no name in the inquiry: {failures:#?}");
+    assert_eq!(failures, ["named never (at most 3 s)"]);
+
+    // The second headphones do not report the delay that the case is about
+    let row = |name: &str| ROWS.iter().find(|r| r.name == name).expect("a case");
+    let mut unaligned = find(&options, "multi-align");
+    unaligned.steps = Steps::Multi(Box::leak(Box::new(Row { second_delay: Some(150.0), ..*row("multi-align") })));
+    let failures = run(&unaligned);
+    println!("no delay between the headphones: {failures:#?}");
+    assert!(failures.iter().any(|f| f.starts_with("second: the tone starts after 0.0")), "{failures:?}");
+    assert!(failures.iter().any(|f| f.starts_with("second: the tone arrived 0.0")), "{failures:?}");
+
+    // The phone plays another codec than the case says
+    let mut other = find(&options, "sink-sbc");
+    other.steps = Steps::Sink(SinkCase::Codec { source: "aac", said: "SBC, ", lead_byte: false });
+    let failures = run(&other);
+    println!("another codec from the phone: {failures:#?}");
+    assert!(failures.len() == 1 && failures[0].starts_with("codec \"AAC, "), "{failures:?}");
+
+    // Other broadcasts than the cases expect
+    let broadcast = |name: &str, change: fn(&mut AuracastCase)| {
+        let mut case = find(&options, name);
+        let Steps::Auracast(auracast) = &mut case.steps else { panic!("no broadcast") };
+        change(auracast);
+        run(&case)
+    };
+    let failures = broadcast("auracast-matrix-single", |c| c.args = &["--auracast-layout", "single-located"]);
+    println!("another layout: {failures:#?}");
+    assert!(failures.len() == 1 && failures[0].contains(": allocations "), "{failures:?}");
+    let failures = broadcast("auracast-stereo", |c| c.args = &["--auracast-mono"]);
+    println!("a mono broadcast: {failures:#?}");
+    assert!(failures.iter().any(|f| f.starts_with("BIG 0: (BIS, ")), "{failures:?}");
+    assert!(failures.iter().any(|f| f.contains("SDUs on 1 BIS, expected 2")), "{failures:?}");
+
+    // Voice: right first, then headphones that have only CVSD, and headset
+    // mode that ends too late
+    let voice = |change: fn(&mut VoiceCase)| {
+        let mut case = find(&options, "voice/msbc");
+        let Steps::Voice(mut what) = case.steps else { panic!("no voice case") };
+        change(&mut what);
+        case.steps = Steps::Voice(what);
+        run(&case)
+    };
+    assert_eq!(voice(|_| ()), Vec::<String>::new());
+    let failures = voice(|case| (case.offered, case.chosen) = (VoiceCodec::Cvsd, Some(VoiceCodec::Msbc)));
+    println!("headphones without mSBC: {failures:#?}");
+    assert!(failures.contains(&"bluecaster.log: an audio connection with CVSD, not mSBC".into()), "{failures:?}");
+    assert!(failures.iter().any(|f| f.starts_with("sink.log: codec cvsd, not msbc")), "{failures:?}");
+    let failures = voice(|case| case.mode = Mode::Toggled(&[3, 9]));
+    println!("no time for A2DP after the voice link: {failures:#?}");
+    assert!(failures.len() == 1 && failures[0].starts_with("sink.pklg: A2DP for only "), "{failures:?}");
 
     // A core that does not start to stream
     let mut early = find(&options, "b2b-sbc");

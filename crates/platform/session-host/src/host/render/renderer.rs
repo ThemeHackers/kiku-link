@@ -5,6 +5,7 @@
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
 
 use audio_capture::{Format, Link, SampleFormat};
 use audio_render::{PcmProducer, RenderError};
@@ -14,6 +15,10 @@ use super::{OutputStats, RenderStats, RenderTarget};
 
 /// The renderer's wait between checks of its stop flag
 const WAIT_MS: u32 = 20;
+/// How long a file's writer may take nothing before what it is given is
+/// lost, and how often it is asked meanwhile
+const FILE_PATIENCE: Duration = Duration::from_secs(5);
+const FILE_RETRY: Duration = Duration::from_millis(5);
 /// [`Stat::EndCode`] of a channel whose output ended by itself
 const END_OUTPUT: u64 = 1;
 
@@ -69,8 +74,7 @@ impl Output for Discard {
     fn discontinuity(&mut self, _lost: Option<u64>) {}
 }
 
-/// Mono 16-bit PCM into a `audio_render` queue (the renderer's or the WAV
-/// writer's)
+/// Mono 16-bit PCM into the renderer's queue
 struct VoiceQueue {
     producer: PcmProducer,
     pcm: Vec<i16>,
@@ -114,6 +118,30 @@ impl Output for EndpointOut {
     }
 }
 
+/// BlueCaster's own microphone
+#[cfg(target_os = "linux")]
+struct OwnMicrophoneOut {
+    queue: VoiceQueue,
+    voice: crate::own_microphone::Voice,
+}
+
+#[cfg(target_os = "linux")]
+impl Output for OwnMicrophoneOut {
+    fn audio(&mut self, data: &[u8], _frames: u32) {
+        self.queue.audio(data);
+    }
+    fn silence(&mut self, frames: u32) {
+        self.queue.silence(frames);
+    }
+    fn discontinuity(&mut self, _lost: Option<u64>) {}
+    fn stats(&self) -> Option<OutputStats> {
+        Some(self.voice.stats().into())
+    }
+    fn ended(&self) -> Option<String> {
+        self.voice.ended()
+    }
+}
+
 /// Stereo 16-bit PCM into a [`audio_render::StereoRenderer`] (the A2DP sink
 /// tool's music)
 struct StereoEndpointOut {
@@ -143,17 +171,66 @@ impl Output for StereoEndpointOut {
     }
 }
 
+/// Hands all of `pcm` to `push`, which says how much it took, and waits
+/// while it takes nothing, up to `patience`. The samples nobody took.
+fn push_all(mut pcm: &[i16], patience: Duration, mut push: impl FnMut(&[i16]) -> usize) -> usize {
+    let mut taken_at = Instant::now();
+    loop {
+        let n = push(pcm);
+        pcm = &pcm[n..];
+        if pcm.is_empty() {
+            return 0;
+        }
+        if n > 0 {
+            taken_at = Instant::now();
+        } else if taken_at.elapsed() >= patience {
+            return pcm.len();
+        }
+        std::thread::sleep(FILE_RETRY);
+    }
+}
+
+/// A WAV file. Unlike a device it is in no hurry: when a busy disk holds up
+/// its writer for longer than the writer's queue lasts, what follows waits
+/// here and in the channel's ring.
 struct WavOut {
-    queue: VoiceQueue,
+    producer: PcmProducer,
+    channels: usize,
+    pcm: Vec<i16>,
+    /// The writer took nothing for [`FILE_PATIENCE`] (its file cannot be
+    /// written): it is not waited for again
+    stuck: bool,
+    lost: usize,
     _sink: audio_render::WavSink,
+}
+
+impl WavOut {
+    fn push(&mut self) {
+        let patience = if self.stuck { Duration::ZERO } else { FILE_PATIENCE };
+        let lost = push_all(&self.pcm, patience, |pcm| self.producer.push(pcm));
+        self.stuck = lost > 0;
+        self.lost += lost;
+    }
+}
+
+impl Drop for WavOut {
+    fn drop(&mut self) {
+        if self.lost > 0 {
+            tracing::warn!("render: {} sample(s) are missing in a WAV file, it was not written in time", self.lost);
+        }
+    }
 }
 
 impl Output for WavOut {
     fn audio(&mut self, data: &[u8], _frames: u32) {
-        self.queue.audio(data);
+        self.pcm.clear();
+        self.pcm.extend(data.as_chunks::<2>().0.iter().map(|b| i16::from_le_bytes(*b)));
+        self.push();
     }
     fn silence(&mut self, frames: u32) {
-        self.queue.silence(frames);
+        self.pcm.clear();
+        self.pcm.resize(frames as usize * self.channels, 0);
+        self.push();
     }
     fn discontinuity(&mut self, _lost: Option<u64>) {}
 }
@@ -210,6 +287,13 @@ fn output_for(target: &RenderTarget, format: Format) -> Result<Box<dyn Output>, 
             let producer = renderer.producer().ok_or_else(|| OpenError::both("the output has no queue".into()))?;
             Ok(Box::new(StereoEndpointOut { producer, renderer, pcm: Vec::new() }))
         }
+        #[cfg(target_os = "linux")]
+        RenderTarget::Endpoint { device_id, prefill_ms } if crate::own_microphone::is_own(device_id) => {
+            let rate = voice("an endpoint")?;
+            let mut voice = crate::own_microphone::Voice::open(rate, *prefill_ms).map_err(OpenError::both)?;
+            let producer = voice.producer().ok_or_else(|| OpenError::both("the output has no queue".into()))?;
+            Ok(Box::new(OwnMicrophoneOut { queue: VoiceQueue { producer, pcm: Vec::new() }, voice }))
+        }
         RenderTarget::Endpoint { device_id, prefill_ms } => {
             let rate = voice("an endpoint")?;
             let renderer = audio_render::Renderer::open(device_id, rate, *prefill_ms)
@@ -230,7 +314,8 @@ fn output_for(target: &RenderTarget, format: Format) -> Result<Box<dyn Output>, 
                 full: format!("{}: {e}", path.display()),
             })?;
             let producer = sink.producer().ok_or_else(|| OpenError::both("the WAV file has no queue".into()))?;
-            Ok(Box::new(WavOut { queue: VoiceQueue { producer, pcm: Vec::new() }, _sink: sink }))
+            let channels = usize::from(format.channels);
+            Ok(Box::new(WavOut { producer, channels, pcm: Vec::new(), stuck: false, lost: 0, _sink: sink }))
         }
     }
 }
@@ -266,6 +351,9 @@ impl Renderer {
         counters.checksum.store(FNV_OFFSET, Ordering::Relaxed);
         let (s, c) = (stop.clone(), counters.clone());
         let thread = std::thread::Builder::new().name("render-channel".into()).spawn(move || {
+            // As the threads before and after it: it carries audio
+            #[cfg(windows)]
+            let _priority = audio_capture::register_mmcss();
             let mut reader = Reader::new(link.clone());
             let mut checksum = FNV_OFFSET;
             loop {
@@ -353,7 +441,6 @@ mod tests {
     use super::*;
     use crate::LocalHost;
     use crate::host::render::RenderHost;
-    use std::time::{Duration, Instant};
 
     const FORMAT: Format = Format { sample_rate: 16_000, channels: 1, sample_format: SampleFormat::I16 };
 
@@ -392,6 +479,27 @@ mod tests {
         let data = std::fs::read(&path).unwrap();
         let _ = std::fs::remove_file(&path);
         assert_eq!(&data[44..], &[1, 0, 2, 0]);
+    }
+
+    #[test]
+    fn a_files_writer_that_is_held_up_loses_nothing() {
+        let pcm: Vec<i16> = (0..1000).collect();
+        // Room for 100: the writer comes back now and then
+        let (mut producer, mut queue) = audio_render::pcm_channel(100);
+        let writer = std::thread::spawn(move || {
+            let (mut got, mut buf) = (Vec::new(), [0; 70]);
+            while got.len() < 1000 {
+                std::thread::sleep(Duration::from_millis(3));
+                let n = queue.pop(&mut buf);
+                got.extend_from_slice(&buf[..n]);
+            }
+            got
+        });
+        assert_eq!(push_all(&pcm, Duration::from_secs(60), |p| producer.push(p)), 0);
+        assert_eq!(writer.join().unwrap(), pcm);
+        // One that never comes back is given up
+        let (mut producer, _queue) = audio_render::pcm_channel(100);
+        assert_eq!(push_all(&pcm, Duration::from_millis(20), |p| producer.push(p)), 900);
     }
 
     #[test]

@@ -2420,3 +2420,37 @@ mod tests {
         assert_eq!(NEWER_SEEN.lock().unwrap().iter().filter(|&&a| a == addr).count(), 1);
     }
 }
+
+#[cfg(test)]
+mod fuzz {
+    use super::*;
+    use crate::fuzz;
+    use crate::fuzz::byte;
+
+    const SOURCE: &str = include_str!("edifier.rs");
+
+    fn known() -> Vec<Vec<u8>> {
+        fuzz::byte_strings(SOURCE)
+    }
+
+    fn reply(sent: &[u8], own: Option<(u16, u8)>, payload: &[u8]) -> Vec<u8> {
+        let old = sent.first() == Some(&REQUEST) && sent.get(1) != Some(&APP);
+        let framing = if old { Framing::Old } else { Framing::New };
+        let command = own.map_or_else(|| byte(sent, 2), |(c, _)| c as u8);
+        let mut f = frame(framing, command, payload);
+        f[0] = if own.is_some_and(|(_, s)| s & 1 == 1) { ACK } else { VALUE };
+        let end = f.len() - if old { 2 } else { 1 };
+        f.truncate(end);
+        if old {
+            f.extend(old_sum(&f).to_be_bytes());
+        } else {
+            f.push(new_sum(&f));
+        }
+        f
+    }
+
+    #[test]
+    fn any_answer() {
+        fuzz::earbuds_that_answer_anything(|| (CONTROL.protocol)(&[]), known(), &reply);
+    }
+}

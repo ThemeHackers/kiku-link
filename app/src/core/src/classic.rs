@@ -26,12 +26,14 @@ use ipc::{
     ClassicConfig, ClassicDevice, ClassicStatus, ClientMessage, Method, PROTOCOL_VERSION, read_frame, write_frame,
 };
 use serde_json::Value;
+use tokio::io::{AsyncRead, AsyncWrite};
 
 /// The rear core's instance tag (its pipe's and mutex's suffix)
 const TAG: &str = "classic-rear";
 /// BLUECASTER_CLASSIC_PARENT: the process id of the core that started it
 const PARENT_VAR: &str = "BLUECASTER_CLASSIC_PARENT";
-/// How long the rear core may take to serve its pipe
+/// How long the rear core may take to start: to serve its pipe, and then to
+/// answer (it serves the pipe before it reads the adapters)
 const RUN_WAIT: Duration = Duration::from_secs(30);
 /// How long one of its answers may take
 const ANSWER_WAIT: Duration = Duration::from_secs(20);
@@ -160,6 +162,11 @@ impl Classic {
         self.lock().on
     }
 
+    /// The rear core's process runs (classic surround on or not)
+    pub fn is_running(&self) -> bool {
+        self.lock().child.as_mut().is_some_and(|c| matches!(c.try_wait(), Ok(None)))
+    }
+
     pub fn set_on(&self, on: bool) {
         self.lock().on = on;
     }
@@ -246,8 +253,7 @@ impl Classic {
 
     /// The rear core quits (Auracast's assistant needs the adapter back)
     pub async fn shutdown(&self) {
-        let running = self.lock().child.as_mut().is_some_and(|c| matches!(c.try_wait(), Ok(None)));
-        if running {
+        if self.is_running() {
             tracing::info!("classic surround: the second adapter's core quits");
             if let Err(e) = self.call(Method::AppQuit).await {
                 tracing::debug!("classic surround: quit: {e}");
@@ -296,29 +302,8 @@ impl Classic {
                 }
             }
         };
-        let io = |e: ipc::FrameError| e.to_string();
-        let client = format!("bluecaster-classic/{}", env!("CARGO_PKG_VERSION"));
-        write_frame(&mut pipe, &ClientMessage::Hello { protocol: PROTOCOL_VERSION, client }).await.map_err(io)?;
-        write_frame(&mut pipe, &ClientMessage::Request { id: 1, call: method }).await.map_err(io)?;
-        let answer = async {
-            loop {
-                let msg: Value = match read_frame(&mut pipe).await.map_err(io)? {
-                    Some(m) => m,
-                    None => return Err("the second adapter's core closed the connection".to_string()),
-                };
-                match msg.get("type").and_then(Value::as_str) {
-                    Some("reject") => return Err(format!("refused: {}", msg["reason"])),
-                    Some("response") if msg.get("id").and_then(Value::as_u64) == Some(1) => {
-                        return match msg.get("error").filter(|e| !e.is_null()) {
-                            Some(e) => Err(e.get("code").and_then(Value::as_str).unwrap_or("error").to_string()),
-                            None => Ok(msg.get("result").cloned().unwrap_or(Value::Null)),
-                        };
-                    }
-                    _ => {}
-                }
-            }
-        };
-        let r = tokio::time::timeout(ANSWER_WAIT, answer).await.map_err(|_| "no answer".to_string())?;
+        let phase = self.lock().phase;
+        let r = ask(&mut pipe, method, phase).await;
         if r.is_ok() {
             let mut g = self.lock();
             if g.phase == Phase::Starting {
@@ -447,9 +432,56 @@ pub fn watch_parent(state: &Arc<crate::state::CoreState>) {
     });
 }
 
+/// Sends `method` to the rear core at the other end of `pipe` -> its answer.
+/// One in [`Phase::Starting`] may first have to finish its start.
+async fn ask<S: AsyncRead + AsyncWrite + Unpin>(pipe: &mut S, method: Method, phase: Phase) -> Result<Value, String> {
+    let io = |e: ipc::FrameError| e.to_string();
+    let client = format!("bluecaster-classic/{}", env!("CARGO_PKG_VERSION"));
+    write_frame(pipe, &ClientMessage::Hello { protocol: PROTOCOL_VERSION, client }).await.map_err(io)?;
+    write_frame(pipe, &ClientMessage::Request { id: 1, call: method }).await.map_err(io)?;
+    let answer = async {
+        loop {
+            let msg: Value = match read_frame(pipe).await.map_err(io)? {
+                Some(m) => m,
+                None => return Err("the second adapter's core closed the connection".to_string()),
+            };
+            match msg.get("type").and_then(Value::as_str) {
+                Some("reject") => return Err(format!("refused: {}", msg["reason"])),
+                Some("response") if msg.get("id").and_then(Value::as_u64) == Some(1) => {
+                    return match msg.get("error").filter(|e| !e.is_null()) {
+                        Some(e) => Err(e.get("code").and_then(Value::as_str).unwrap_or("error").to_string()),
+                        None => Ok(msg.get("result").cloned().unwrap_or(Value::Null)),
+                    };
+                }
+                _ => {}
+            }
+        }
+    };
+    let wait = if phase == Phase::Starting { RUN_WAIT + ANSWER_WAIT } else { ANSWER_WAIT };
+    tokio::time::timeout(wait, answer).await.map_err(|_| "no answer".to_string())?
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A second core that serves its pipe at once and needs most of
+    /// [`RUN_WAIT`] to start is waited for; one that is up has to answer
+    /// within [`ANSWER_WAIT`]
+    #[tokio::test(flavor = "current_thread", start_paused = true)]
+    async fn a_rear_core_that_starts_slowly_is_waited_for() {
+        for (phase, answers) in [(Phase::Starting, true), (Phase::Up, false)] {
+            let (mut pipe, mut core) = tokio::io::duplex(1 << 16);
+            tokio::spawn(async move {
+                write_frame(&mut core, &serde_json::json!({"type": "welcome"})).await.unwrap();
+                tokio::time::sleep(RUN_WAIT + ANSWER_WAIT / 2).await;
+                let _ = write_frame(&mut core, &serde_json::json!({"type": "response", "id": 1, "result": 7})).await;
+                std::future::pending::<()>().await;
+            });
+            let answer = ask(&mut pipe, Method::StateSnapshot, phase).await;
+            assert_eq!(answer, if answers { Ok(7.into()) } else { Err("no answer".into()) });
+        }
+    }
 
     #[test]
     fn the_rear_settings_keep_what_they_had() {

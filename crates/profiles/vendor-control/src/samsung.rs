@@ -1288,3 +1288,37 @@ mod tests {
         assert!(sent(&mut out).is_empty());
     }
 }
+
+#[cfg(test)]
+mod fuzz {
+    use super::*;
+    use crate::fuzz;
+    use crate::fuzz::byte;
+
+    const SOURCE: &str = include_str!("samsung.rs");
+
+    fn known() -> Vec<Vec<u8>> {
+        // An extended status of each kind of model
+        let status = [0x0118u16, 0x012A, 0x013C, 0x0154, 0x0170].map(|model| {
+            let [lo, hi] = model.to_le_bytes();
+            let head = [4, 0, 80, 70, 1, 1, 0x11, 60, 0, 0, 0, 0, 1, 0, lo, hi, lo, hi];
+            [&head[..], &[0; 22]].concat()
+        });
+        [fuzz::byte_strings(SOURCE), status.to_vec()].concat()
+    }
+
+    fn reply(sent: &[u8], own: Option<(u16, u8)>, payload: &[u8]) -> Vec<u8> {
+        let id = own.map_or_else(|| byte(sent, 3), |(c, _)| c as u8);
+        // The earbuds' state comes unasked, whatever was sent
+        if sent.is_empty() || own.is_some_and(|(_, s)| s & 1 == 1) {
+            frame(MSG_EXTENDED_STATUS, payload)
+        } else {
+            frame(id, payload)
+        }
+    }
+
+    #[test]
+    fn any_answer() {
+        fuzz::earbuds_that_answer_anything(|| (CONTROL.protocol)(&[]), known(), &reply);
+    }
+}

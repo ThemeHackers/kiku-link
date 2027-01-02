@@ -109,4 +109,38 @@ mod tests {
         assert_eq!(out, vec![a.to_vec(), b.to_vec()]);
         assert_eq!(r.pending(), 2);
     }
+
+    mod fuzz {
+        use proptest::collection::vec;
+        use proptest::prelude::*;
+
+        use super::*;
+
+        proptest! {
+            #![proptest_config(ProptestConfig { failure_persistence: None, ..ProptestConfig::default() })]
+
+            /// However the bytes are split, the same packets come out, none
+            /// is lost, and less than one packet waits
+            #[test]
+            fn any_bytes_in_any_parts(
+                packet_type in 0u8..7,
+                parts in vec(vec(prop_oneof![3 => 0u8..6, 1 => any::<u8>()], 0..80), 0..12),
+            ) {
+                let (mut split, mut whole) = (Reassembler::new(packet_type), Reassembler::new(packet_type));
+                let (mut a, mut b) = (Vec::new(), Vec::new());
+                for p in &parts {
+                    split.push(p, |p| a.push(p.to_vec()));
+                }
+                let all = parts.concat();
+                whole.push(&all, |p| b.push(p.to_vec()));
+                prop_assert_eq!(&a, &b);
+                prop_assert_eq!(split.pending(), whole.pending());
+                prop_assert_eq!(a.iter().map(Vec::len).sum::<usize>() + split.pending(), all.len());
+                for p in &a {
+                    prop_assert_eq!(packet_length(packet_type, p), Some(p.len()));
+                }
+                split.drop_zero_tail();
+            }
+        }
+    }
 }

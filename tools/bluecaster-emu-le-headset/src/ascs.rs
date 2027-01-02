@@ -11,6 +11,8 @@ pub enum State {
     QosConfigured = 2,
     Enabling = 3,
     Streaming = 4,
+    /// Only endpoints that send: until the client takes no more
+    Disabling = 5,
     Releasing = 6,
 }
 
@@ -22,6 +24,7 @@ impl State {
             State::QosConfigured => "QOS_CONFIGURED",
             State::Enabling => "ENABLING",
             State::Streaming => "STREAMING",
+            State::Disabling => "DISABLING",
             State::Releasing => "RELEASING",
         }
     }
@@ -61,9 +64,12 @@ const QOS: usize = 13;
 
 /// Metadata: the contexts of the audio
 const STREAMING_CONTEXTS: u8 = 2;
-/// Codec configuration: the duration of a frame, and its code for 7.5 ms
+/// Codec configuration: the sampling frequency, the duration of a frame (and
+/// its code for 7.5 ms) and the length of a frame in bytes
+const FREQUENCY: u8 = 1;
 const FRAME_DURATION: u8 = 2;
 const MS_7_5: u8 = 0;
+const FRAME_LENGTH: u8 = 4;
 pub const CONTEXT_GAME: u16 = 1 << 3;
 
 /// Which Enable operations fail with "unspecified error"
@@ -76,6 +82,23 @@ pub enum Refused {
     ShortFrames,
 }
 
+/// Which way the audio of an endpoint goes, as the headphones see it
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Direction {
+    /// It plays
+    Sink,
+    /// It is a microphone
+    Source,
+}
+
+/// How long a frame is, and at which frequency (as the number in the codec
+/// configuration)
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Frames {
+    pub frequency: u8,
+    pub length: u16,
+}
+
 /// Something the headphones have to do, in order
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Act {
@@ -83,11 +106,17 @@ pub enum Act {
     Answer(Vec<u8>),
     /// Notify the value of the endpoint at this place, and say its state
     Tell { place: usize, value: Vec<u8>, state: &'static str },
-    /// Take the audio of a stream
-    OpenPath(u16),
+    /// Take the audio of a stream, or get ready to send it
+    OpenPath(u16, Direction),
+    /// The client takes the audio of the microphone from now on. None: its
+    /// configuration does not say what to send
+    Send(u16, Option<Frames>),
+    /// ... and no longer
+    StopSending(u16),
 }
 
 struct Endpoint {
+    direction: Direction,
     state: State,
     codec: [u8; CODEC_ID],
     configuration: Vec<u8>,
@@ -97,9 +126,11 @@ struct Endpoint {
     metadata: Vec<u8>,
     /// The isochronous stream that is up for it
     handle: Option<u16>,
-    /// Its audio is taken, until the stream is gone. What is on its way at
+    /// Its audio has a way, until the stream is gone. What is on its way at
     /// Disable and Release still arrives
     open: bool,
+    /// Its audio is being sent
+    sending: bool,
 }
 
 /// The value of a field of length, type and value
@@ -113,6 +144,16 @@ fn field(fields: &[u8], wanted: u8) -> Option<&[u8]> {
         }
     }
     None
+}
+
+/// The metadata in the value of an endpoint that has some
+pub fn metadata(value: &[u8]) -> Option<&[u8]> {
+    match value {
+        [_, state, _, _, _, metadata @ ..] if [State::Enabling as u8, State::Streaming as u8].contains(state) => {
+            Some(metadata)
+        }
+        _ => None,
+    }
 }
 
 pub struct Endpoints {
@@ -150,9 +191,14 @@ fn operations(opcode: u8, parameters: &[u8]) -> Option<Vec<Operation<'_>>> {
 }
 
 impl Endpoints {
-    /// The endpoints have the numbers from 1
-    pub fn new(count: usize, refused: Option<Refused>, release_waits: bool) -> Endpoints {
-        let idle = || Endpoint {
+    /// The endpoints have the numbers from 1, and are in this order
+    pub fn new(
+        directions: impl IntoIterator<Item = Direction>,
+        refused: Option<Refused>,
+        release_waits: bool,
+    ) -> Endpoints {
+        let idle = |direction| Endpoint {
+            direction,
             state: State::Idle,
             codec: [0; CODEC_ID],
             configuration: Vec::new(),
@@ -162,8 +208,9 @@ impl Endpoints {
             metadata: Vec::new(),
             handle: None,
             open: false,
+            sending: false,
         };
-        Endpoints { endpoints: std::iter::repeat_with(idle).take(count).collect(), refused, release_waits }
+        Endpoints { endpoints: directions.into_iter().map(idle).collect(), refused, release_waits }
     }
 
     /// What reading an endpoint gives (4.1, tables 4.3 to 4.5)
@@ -176,7 +223,7 @@ impl Endpoints {
                 [&PREFERRED_QOS[..], &PRESENTATION_DELAYS, &e.codec, &length, &e.configuration].concat()
             }
             State::QosConfigured => [&[e.group, e.stream][..], &e.qos].concat(),
-            State::Enabling | State::Streaming => {
+            State::Enabling | State::Streaming | State::Disabling => {
                 [&[e.group, e.stream, e.metadata.len() as u8][..], &e.metadata].concat()
             }
         };
@@ -197,12 +244,12 @@ impl Endpoints {
         }
         let Some(operations) = operations(opcode, parameters) else { return whole(response::INVALID_LENGTH) };
         let mut answer = vec![opcode, operations.len() as u8];
-        let (mut changed, mut paths) = (Vec::new(), Vec::new());
+        let (mut changed, mut audio) = (Vec::new(), Vec::new());
         for Operation { id, parameters } in operations {
             let place = usize::from(id).wrapping_sub(1);
             let code = match self.endpoints.get_mut(place) {
                 None => response::INVALID_ASE,
-                Some(endpoint) => endpoint.operate(opcode, parameters, self.refused, &mut paths),
+                Some(endpoint) => endpoint.operate(opcode, parameters, self.refused, &mut audio),
             };
             answer.extend([id, code, 0]);
             if code == response::SUCCESS {
@@ -211,7 +258,7 @@ impl Endpoints {
         }
         let mut acts = vec![Act::Answer(answer)];
         acts.extend(changed.iter().map(|&place| self.tell(place)));
-        acts.extend(paths);
+        acts.extend(audio);
         if opcode == opcode::RELEASE {
             for place in changed {
                 let endpoint = &mut self.endpoints[place];
@@ -237,10 +284,11 @@ impl Endpoints {
             if (e.group, e.stream) == (group, stream) && matches!(e.state, State::Enabling | State::QosConfigured) {
                 e.handle = Some(handle);
                 if e.state == State::Enabling {
-                    // It takes audio at once: the receiver, itself, is ready
-                    e.state = State::Streaming;
-                    e.open = true;
-                    acts.extend([Act::OpenPath(handle), self.tell(place)]);
+                    let before = e.state;
+                    e.has_stream(&mut acts);
+                    if e.state != before {
+                        acts.push(self.tell(place));
+                    }
                 }
             }
         }
@@ -255,8 +303,9 @@ impl Endpoints {
                 continue;
             }
             e.open = false;
+            e.stop_sending(handle, &mut acts);
             e.state = match e.state {
-                State::Streaming => State::QosConfigured,
+                State::Streaming | State::Disabling => State::QosConfigured,
                 State::Releasing => State::Idle,
                 _ => continue,
             };
@@ -267,28 +316,69 @@ impl Endpoints {
 
     /// The link is gone, and with it all that was set up
     pub fn reset(&mut self) -> Vec<Act> {
-        let count = self.endpoints.len();
-        *self = Endpoints::new(count, self.refused, self.release_waits);
-        (0..count).map(|place| self.tell(place)).collect()
+        let mut acts = Vec::new();
+        for e in &mut self.endpoints {
+            if let Some(handle) = e.handle {
+                e.stop_sending(handle, &mut acts);
+            }
+        }
+        *self = Endpoints::new(self.endpoints.iter().map(|e| e.direction), self.refused, self.release_waits);
+        acts.extend((0..self.endpoints.len()).map(|place| self.tell(place)));
+        acts
     }
 }
 
 impl Endpoint {
+    /// Its stream is up while it is being enabled. One that plays is ready at
+    /// once: it is itself the receiver. A microphone waits for the client
+    fn has_stream(&mut self, acts: &mut Vec<Act>) {
+        let Some(handle) = self.handle else { return };
+        if self.direction == Direction::Sink {
+            self.state = State::Streaming;
+        }
+        if !std::mem::replace(&mut self.open, true) {
+            acts.push(Act::OpenPath(handle, self.direction));
+        }
+    }
+
+    fn stop_sending(&mut self, handle: u16, acts: &mut Vec<Act>) {
+        if std::mem::take(&mut self.sending) {
+            acts.push(Act::StopSending(handle));
+        }
+    }
+
+    fn frames(&self) -> Option<Frames> {
+        let &[frequency] = field(&self.configuration, FREQUENCY)? else { return None };
+        let length = field(&self.configuration, FRAME_LENGTH)?.try_into().ok()?;
+        Some(Frames { frequency, length: u16::from_le_bytes(length) })
+    }
+
     /// Returns the answer's code
-    fn operate(&mut self, opcode: u8, parameters: &[u8], refused: Option<Refused>, paths: &mut Vec<Act>) -> u8 {
+    fn operate(&mut self, opcode: u8, parameters: &[u8], refused: Option<Refused>, audio: &mut Vec<Act>) -> u8 {
         use State::*;
+        if matches!(opcode, opcode::RECEIVER_START_READY | opcode::RECEIVER_STOP_READY)
+            && self.direction == Direction::Sink
+        {
+            // The client is no receiver of these (5.4, 5.6)
+            return response::INVALID_DIRECTION;
+        }
         let allowed: &[State] = match opcode {
             opcode::CONFIG_CODEC => &[Idle, CodecConfigured, QosConfigured],
             opcode::CONFIG_QOS => &[CodecConfigured, QosConfigured],
             opcode::ENABLE => &[QosConfigured],
             opcode::DISABLE | opcode::UPDATE_METADATA => &[Enabling, Streaming],
-            opcode::RELEASE => &[CodecConfigured, QosConfigured, Enabling, Streaming],
-            // The client tells these to endpoints that send (5.4, 5.6)
-            opcode::RECEIVER_START_READY | opcode::RECEIVER_STOP_READY => return response::INVALID_DIRECTION,
+            opcode::RELEASE => &[CodecConfigured, QosConfigured, Enabling, Streaming, Disabling],
+            // Without a stream there is nothing to be ready for
+            opcode::RECEIVER_START_READY if self.handle.is_some() => &[Enabling],
+            opcode::RECEIVER_START_READY => &[],
+            opcode::RECEIVER_STOP_READY => &[Disabling],
             _ => return response::UNSUPPORTED_OPCODE,
         };
         if !allowed.contains(&self.state) {
             return response::INVALID_TRANSITION;
+        }
+        if let (opcode::DISABLE | opcode::RELEASE, Some(handle)) = (opcode, self.handle) {
+            self.stop_sending(handle, audio);
         }
         match opcode {
             opcode::CONFIG_CODEC => {
@@ -308,14 +398,15 @@ impl Endpoint {
                 self.metadata = parameters[1..].to_vec();
                 self.state = Enabling;
                 // The stream may have come first
-                if let Some(handle) = self.handle {
-                    self.state = Streaming;
-                    if !std::mem::replace(&mut self.open, true) {
-                        paths.push(Act::OpenPath(handle));
-                    }
-                }
+                self.has_stream(audio);
             }
-            opcode::DISABLE => self.state = QosConfigured,
+            opcode::RECEIVER_START_READY => {
+                self.state = Streaming;
+                self.sending = true;
+                audio.extend(self.handle.map(|handle| Act::Send(handle, self.frames())));
+            }
+            opcode::DISABLE if self.direction == Direction::Source => self.state = Disabling,
+            opcode::DISABLE | opcode::RECEIVER_STOP_READY => self.state = QosConfigured,
             opcode::UPDATE_METADATA => self.metadata = parameters[1..].to_vec(),
             _ => self.state = Releasing,
         }
@@ -367,24 +458,55 @@ mod tests {
     }
 
     fn streaming(refused: Option<Refused>, release_waits: bool) -> Endpoints {
-        let mut e = Endpoints::new(2, refused, release_waits);
+        let mut e = Endpoints::new([Direction::Sink; 2], refused, release_waits);
         for write in [config(1, 1), qos(1), enable(1, 4)] {
             assert_eq!(code(&mut e, &write), response::SUCCESS);
         }
         assert!(e.expects(1, 1) && !e.expects(1, 2));
         let acts = e.stream_up(HANDLE, 1, 1);
-        assert_eq!((acts[0].clone(), states(&acts)), (Act::OpenPath(HANDLE), vec!["STREAMING"]));
+        assert_eq!((acts[0].clone(), states(&acts)), (Act::OpenPath(HANDLE, Direction::Sink), vec!["STREAMING"]));
         e
+    }
+
+    #[test]
+    fn a_microphone_waits_for_its_receiver() {
+        let ready = [opcode::RECEIVER_START_READY, 1, 2];
+        let stopped = [opcode::RECEIVER_STOP_READY, 1, 2];
+        let sends = Act::Send(HANDLE, Some(Frames { frequency: 6, length: 80 }));
+        let mut e = Endpoints::new([Direction::Sink, Direction::Source], None, false);
+        // 32 kHz, 10 ms, 80 bytes, on the stream of the sink
+        let config = [&[opcode::CONFIG_CODEC, 1, 2, 2, 2][..], &LC3, &[10, 2, 1, 6, 2, 2, 1, 3, 4, 80, 0]].concat();
+        let qos = [&[opcode::CONFIG_QOS, 1, 2, 1, 1][..], &[7; QOS]].concat();
+        for write in [&self::config(1, 1), &self::qos(1), &enable(1, 4), &config, &qos, &enable(2, 2)] {
+            assert_eq!(code(&mut e, write), response::SUCCESS);
+        }
+        assert_eq!(code(&mut e, &ready), response::INVALID_TRANSITION, "no stream yet");
+        let acts = e.stream_up(HANDLE, 1, 1);
+        assert!(acts.contains(&Act::OpenPath(HANDLE, Direction::Source)));
+        assert_eq!((states(&acts), e.value(1)[1]), (vec!["STREAMING"], State::Enabling as u8));
+        assert_eq!(code(&mut e, &stopped), response::INVALID_TRANSITION);
+        let acts = e.write(&ready);
+        assert_eq!((states(&acts), acts.last()), (vec!["STREAMING"], Some(&sends)));
+        let acts = e.write(&[opcode::DISABLE, 1, 2]);
+        assert_eq!((states(&acts), acts.last()), (vec!["DISABLING"], Some(&Act::StopSending(HANDLE))));
+        assert_eq!(e.value(1), [2, 5, 1, 1, 4, 3, 2, 2, 0]);
+        assert_eq!(states(&e.write(&stopped)), ["QOS_CONFIGURED"]);
+        // It can be enabled again on the same stream, and the link may go
+        assert_eq!(states(&e.write(&enable(2, 2))), ["ENABLING"]);
+        assert!(e.write(&ready).contains(&sends));
+        let mut lost = e.reset();
+        assert_eq!((lost.remove(0), states(&lost)), (Act::StopSending(HANDLE), vec!["IDLE", "IDLE"]));
     }
 
     #[test]
     fn an_endpoint_goes_through_its_states() {
         let mut e = streaming(None, false);
         assert_eq!(e.value(0), [1, 4, 1, 1, 4, 3, 2, 4, 0]);
+        assert_eq!((metadata(&e.value(0)), metadata(&e.value(1))), (Some(&[3, 2, 4, 0][..]), None));
         assert_eq!(e.value(1), [2, 0]);
         assert_eq!(states(&e.write(&[opcode::DISABLE, 1, 1])), ["QOS_CONFIGURED"]);
         assert_eq!(e.value(0), [&[1, 2, 1, 1][..], &[7; QOS]].concat());
-        assert!(!e.write(&enable(1, 4)).contains(&Act::OpenPath(HANDLE)));
+        assert!(!e.write(&enable(1, 4)).contains(&Act::OpenPath(HANDLE, Direction::Sink)));
         assert_eq!(e.value(0)[1], State::Streaming as u8);
         let acts = e.write(&[opcode::RELEASE, 1, 1]);
         assert_eq!(states(&acts), ["RELEASING", "IDLE"]);
@@ -411,7 +533,7 @@ mod tests {
 
     #[test]
     fn wrong_writes_are_refused() {
-        let mut e = Endpoints::new(1, None, false);
+        let mut e = Endpoints::new([Direction::Sink], None, false);
         assert_eq!(e.write(&[9, 1, 1]), [Act::Answer(vec![9, 0xFF, 0, response::UNSUPPORTED_OPCODE, 0])]);
         for cut in [&config(1, 1)[..8], &qos(1)[..9], &[opcode::RELEASE, 0], &[opcode::RELEASE, 1, 1, 1]] {
             assert_eq!(code(&mut e, cut), response::INVALID_LENGTH, "{cut:?}");
@@ -430,7 +552,7 @@ mod tests {
             (Refused::ShortFrames, 0, 4, response::UNSPECIFIED),
             (Refused::ShortFrames, 1, 4, response::SUCCESS),
         ] {
-            let mut e = Endpoints::new(1, Some(refused), false);
+            let mut e = Endpoints::new([Direction::Sink], Some(refused), false);
             e.write(&config(1, duration));
             e.write(&qos(1));
             assert_eq!(code(&mut e, &enable(1, contexts)), expected, "{refused:?}");

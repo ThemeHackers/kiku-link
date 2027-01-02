@@ -3,6 +3,10 @@
 //! 16-bit PCM at the voice rate, as it comes off the voice link, with no
 //! prefill or drift control. The A2DP sink tool writes interleaved stereo
 //! the same way ([`WavSink::create_channels`]).
+//!
+//! With [`CLOCK_PPM`] set, for the emulator tests, a mono file is what an
+//! output device with a clock of its own would play instead: through the
+//! prefill and [`crate::VoiceFeed`], paced in real time.
 
 use std::fs::File;
 use std::io::{self, BufWriter, Seek, SeekFrom, Write};
@@ -10,9 +14,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::{self, JoinHandle};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use crate::render::{PcmConsumer, PcmProducer, pcm_channel};
+use crate::render::{Endpoint, Feeder, PcmConsumer, PcmProducer, RenderError, pcm_channel};
 
 /// The log target this module had in voice-link, which log filters match on
 const LOG_TARGET: &str = "voice_link::wav";
@@ -22,6 +26,19 @@ const DRAIN_EVERY: Duration = Duration::from_millis(20);
 /// The header's sizes are brought up to date about this often, so a file
 /// of a process that was killed still plays
 const HEADER_EVERY: u32 = 50;
+
+/// The environment variable with how much faster than the PC's the clock of
+/// the played file is, in ppm (below 0: slower)
+const CLOCK_PPM: &str = "BLUECASTER_WAV_CLOCK_PPM";
+/// What waits before a played file starts, as before an output device
+const PLAYED_PREFILL_MS: u32 = 40;
+/// A played file takes this much at a time, as most output devices do
+const PLAYED_PERIOD_MS: u32 = 10;
+
+fn clock_ppm() -> Option<i32> {
+    let ppm = std::env::var(CLOCK_PPM).ok()?.parse().ok()?;
+    (-10_000..=10_000).contains(&ppm).then_some(ppm)
+}
 
 /// Writes what its [`PcmProducer`] gets to a mono 16-bit WAV file
 pub struct WavSink {
@@ -49,9 +66,14 @@ impl WavSink {
         let (producer, consumer) = pcm_channel(rate as usize * usize::from(channels));
         let stop = Arc::new(AtomicBool::new(false));
         let thread_stop = stop.clone();
-        let thread = thread::Builder::new()
-            .name("voice-wav".into())
-            .spawn(move || write_loop(file, rate, channels, consumer, &thread_stop))?;
+        let clock = clock_ppm().filter(|_| channels == 1);
+        let thread = thread::Builder::new().name("voice-wav".into()).spawn(move || match clock {
+            Some(ppm) => play_loop(file, rate, ppm, consumer, &thread_stop),
+            None => write_loop(file, rate, channels, consumer, &thread_stop),
+        })?;
+        if let Some(ppm) = clock {
+            tracing::info!(target: LOG_TARGET, "voice link: the WAV file plays by a clock {ppm:+} ppm fast");
+        }
         tracing::info!(target: LOG_TARGET, "voice link: WAV file {} ({rate} Hz, {channels} ch)", path.display());
         Ok(WavSink { path: path.to_owned(), rate, channels, producer: Some(producer), stop, thread: Some(thread) })
     }
@@ -129,6 +151,62 @@ fn write_loop(
     }
 }
 
+/// A file that takes audio as an output device does
+struct Played {
+    file: BufWriter<File>,
+    rate: u32,
+    started: Instant,
+    /// Samples a second of the PC's clock
+    speed: f64,
+    written: u64,
+    failed: Option<io::Error>,
+}
+
+impl Played {
+    fn save(&mut self, samples: &[i16]) -> io::Result<()> {
+        for s in samples {
+            self.file.write_all(&s.to_le_bytes())?;
+        }
+        let before = self.written / u64::from(self.rate);
+        self.written += samples.len() as u64;
+        if self.written / u64::from(self.rate) > before {
+            update_header(&mut self.file, self.rate, 1, self.written)?;
+        }
+        Ok(())
+    }
+}
+
+impl Endpoint for Played {
+    fn wait_space(&mut self) -> Result<usize, RenderError> {
+        let period = u64::from(self.rate * PLAYED_PERIOD_MS / 1000).max(1);
+        if (self.started.elapsed().as_secs_f64() * self.speed) as u64 >= self.written + period {
+            return Ok(period as usize);
+        }
+        thread::sleep(Duration::from_millis(2));
+        Ok(0)
+    }
+
+    fn write(&mut self, samples: &[i16]) -> Result<(), RenderError> {
+        self.failed = self.save(samples).err();
+        Ok(())
+    }
+}
+
+fn play_loop(file: BufWriter<File>, rate: u32, ppm: i32, queue: PcmConsumer, stop: &AtomicBool) -> io::Result<u64> {
+    let speed = f64::from(rate) * (1.0 + f64::from(ppm) * 1e-6);
+    let mut played = Played { file, rate, started: Instant::now(), speed, written: 0, failed: None };
+    let mut feeder = Feeder::new(rate, (rate * PLAYED_PREFILL_MS / 1000) as usize, queue);
+    while !stop.load(Ordering::Acquire) {
+        feeder.step(&mut played).map_err(io::Error::other)?;
+        if let Some(e) = played.failed.take() {
+            return Err(e);
+        }
+    }
+    update_header(&mut played.file, rate, 1, played.written)?;
+    played.file.flush()?;
+    Ok(played.written)
+}
+
 /// Rewrites the header for `samples` samples, then goes back to the end
 fn update_header(file: &mut BufWriter<File>, rate: u32, channels: u16, samples: u64) -> io::Result<()> {
     file.seek(SeekFrom::Start(0))?;
@@ -199,6 +277,28 @@ mod tests {
         let audio: Vec<i16> = data[44..].as_chunks::<2>().0.iter().map(|b| i16::from_le_bytes(*b)).collect();
         assert_eq!(audio.len(), pcm.len());
         assert!(audio == pcm);
+    }
+
+    #[test]
+    fn a_played_file_keeps_to_its_own_clock() {
+        let path = std::env::temp_dir().join(format!("voice-link-wav-played-{}.wav", std::process::id()));
+        let (mut producer, consumer) = pcm_channel(16_000);
+        producer.push(&[8192; 12_000]);
+        let mut file = BufWriter::new(File::create(&path).unwrap());
+        file.write_all(&header(16_000, 1, 0)).unwrap();
+        let stop = Arc::new(AtomicBool::new(false));
+        let thread_stop = stop.clone();
+        let thread = thread::spawn(move || play_loop(file, 16_000, -5000, consumer, &thread_stop));
+        thread::sleep(Duration::from_millis(400));
+        stop.store(true, Ordering::Release);
+        let written = thread.join().unwrap().unwrap();
+        let data = std::fs::read(&path).unwrap();
+        let _ = std::fs::remove_file(&path);
+        // At least most of the time, in whole periods
+        assert!(written >= 4800 && written.is_multiple_of(160), "{written}");
+        assert_eq!(data.len() as u64, 44 + written * 2);
+        assert_eq!(u32::from_le_bytes(data[40..44].try_into().unwrap()) as u64, written * 2);
+        assert_eq!(i16::from_le_bytes(data[44 + 400..44 + 402].try_into().unwrap()), 8192);
     }
 
     #[test]

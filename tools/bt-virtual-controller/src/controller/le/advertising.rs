@@ -2,6 +2,7 @@
 //! extended ones (7.8.5 to 7.8.9, 7.8.52 to 7.8.60).
 
 use super::addresses::Peer;
+use super::periodic::Train;
 use super::{Controller, LeTimer};
 use crate::codes::{error, le_event};
 use crate::commands as cmd;
@@ -49,6 +50,8 @@ pub struct Set {
     data: Vec<u8>,
     scan_response: Vec<u8>,
     run: Option<Run>,
+    /// Its periodic advertising
+    pub train: Option<Train>,
 }
 
 struct Run {
@@ -75,7 +78,19 @@ impl Set {
             data: Vec::new(),
             scan_response: Vec::new(),
             run: None,
+            train: None,
         }
+    }
+
+    /// Only plain extended advertisements tell of periodic advertising
+    /// (7.8.61)
+    pub fn can_be_periodic(&self) -> bool {
+        !self.has(CONNECTABLE | SCANNABLE | LEGACY_PDUS | ANONYMOUS)
+    }
+
+    /// Neither advertising nor periodic advertising is enabled
+    fn is_idle(&self) -> bool {
+        !self.runs() && !self.train.as_ref().is_some_and(Train::enabled)
     }
 
     pub fn runs(&self) -> bool {
@@ -151,7 +166,7 @@ impl Controller {
             cmd::LE_READ_MAXIMUM_ADVERTISING_DATA_LENGTH => ok.u16(EXTENDED_DATA as u16),
             cmd::LE_READ_NUMBER_OF_ADVERTISING_SETS => ok.u8(SETS as u8),
             cmd::LE_CLEAR_ADVERTISING_SETS => {
-                if self.le.sets.values().any(Set::runs) {
+                if !self.le.sets.values().all(Set::is_idle) {
                     Params::new().u8(error::COMMAND_DISALLOWED)
                 } else {
                     self.le.sets.clear();
@@ -248,7 +263,7 @@ impl Controller {
         let Some(set) = self.le.sets.get_mut(&handle) else { return Some(error::UNKNOWN_ADVERTISING_SET) };
         match opcode {
             cmd::LE_REMOVE_ADVERTISING_SET => {
-                if set.runs() {
+                if !set.is_idle() {
                     return Some(error::COMMAND_DISALLOWED);
                 }
                 self.le.sets.remove(&handle);
@@ -320,6 +335,7 @@ impl Controller {
                 self.start_timer(lasts, Timer::Le(LeTimer::AdvertisingEnds(handle, id)));
             }
             self.advertise(handle, id);
+            self.start_train(handle);
         }
     }
 
@@ -342,7 +358,7 @@ impl Controller {
         self.start_timer(interval, Timer::Le(LeTimer::Advertise(handle, id)));
     }
 
-    fn advertisement(&mut self, handle: u8, is_scan_response: bool) -> Option<Advertisement> {
+    pub(super) fn advertisement(&mut self, handle: u8, is_scan_response: bool) -> Option<Advertisement> {
         let random = self.random_address_of(handle);
         let (own_type, peer) = self.le.sets.get(&handle).map(|s| (s.own_type, s.peer))?;
         let advertiser = self.own_address(own_type, random, Some(peer))?;
@@ -364,6 +380,7 @@ impl Controller {
             secondary_phy: if handle == LEGACY { 0 } else { set.secondary_phy },
             sid: if handle == LEGACY { 0xFF } else { set.sid },
             tx_power: set.has(WITH_TX_POWER).then_some(set.tx_power),
+            periodic_interval: set.train.as_ref().and_then(Train::on_air),
             rssi: self.config.le.as_ref()?.rssi,
         })
     }

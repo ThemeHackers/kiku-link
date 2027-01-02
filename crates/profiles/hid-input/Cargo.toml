@@ -11,5 +11,9 @@ publish.workspace = true
 hid-types.workspace = true
 thiserror.workspace = true
 
+[dev-dependencies]
+# tests/fuzz.rs: any descriptor and any report
+proptest = "1"
+
 [lints]
 workspace = true

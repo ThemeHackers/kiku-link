@@ -17,6 +17,14 @@ pub struct LeRequest {
     /// Try only this preset (`--le-preset`, e.g. "48_2_2"); None: the
     /// default order
     pub preset: Option<String>,
+    /// Try exactly the forced preset(s) and nothing else: the sink keeps
+    /// only `preferred_preset`/`preferred_call_preset` and the microphone
+    /// only `preferred_mic_preset`, with the usual fallback order dropped.
+    /// The codec tester uses it so a forced codec that will not hold stays
+    /// down (silence) instead of the stream descending to another codec —
+    /// the result then matches what is heard and streamed. Normal streaming
+    /// leaves it false and keeps its fallback.
+    pub exact: bool,
     /// The profile's preset (the LC3 manual card): tried first, then the
     /// usual order; None: the usual order
     pub preferred_preset: Option<String>,
@@ -47,4 +55,9 @@ pub struct LeRequest {
     pub mic_rate: Option<u32>,
     /// The earbud whose microphone is used (the profile's `le_mic_side`)
     pub mic_side: le_audio::plan::MicSide,
+    /// Force the sink's Streaming Audio Context to this raw `CONTEXT_*`
+    /// bitmask (the codec tester's per-branch Audio Context selector); None
+    /// keeps the context the chosen preset implies (Game for `_gr`/`_gs`,
+    /// Media otherwise).
+    pub audio_context: Option<u16>,
 }

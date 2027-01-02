@@ -612,12 +612,13 @@ static SIDE_DELAY_US: [AtomicU32; 2] = [AtomicU32::new(0), AtomicU32::new(0)];
 static CHANNEL_SHIFT_US: AtomicI32 = AtomicI32::new(0);
 
 /// The largest [`set_channel_shift`], either way
-pub const CHANNEL_SHIFT_MAX_US: i32 = 100_000;
+pub const CHANNEL_SHIFT_MAX_US: i32 = crate::mix::PAIR_SHIFT_MAX_US;
 
 /// Delays one channel of the stream that plays (positive: the left one,
 /// negative: the right one), for earbuds that start out of step. A
-/// correction by ear for this stream only: how far apart they play differs
-/// from one stream to the next, so whoever sets one up starts at 0.
+/// correction by ear, not a setting: how far apart they play differs from one
+/// connection to the next, so whoever connects other earbuds, or the same ones
+/// again after a loss, starts at 0.
 pub fn set_channel_shift(us: i32) -> i32 {
     let us = us.clamp(-CHANNEL_SHIFT_MAX_US, CHANNEL_SHIFT_MAX_US);
     CHANNEL_SHIFT_US.store(us, Ordering::Relaxed);
@@ -627,6 +628,35 @@ pub fn set_channel_shift(us: i32) -> i32 {
 /// [`set_channel_shift`]'s value
 pub fn channel_shift() -> i32 {
     CHANNEL_SHIFT_US.load(Ordering::Relaxed)
+}
+
+/// The running stream's own loudness balance between its channels
+/// (millidecibels; positive: the right one louder). See [`set_channel_balance`]
+static CHANNEL_BALANCE_MDB: AtomicI32 = AtomicI32::new(0);
+
+/// The largest [`set_channel_balance`], either way (±12 dB)
+pub const CHANNEL_BALANCE_MAX_MDB: i32 = crate::mix::PAIR_BALANCE_MAX_MDB;
+
+/// Trims the loudness of the left vs. the right channel of the stream that
+/// plays (millidecibels; positive: the right one louder, the sound moves
+/// right). The quieter side is turned down: raising the louder one could clip.
+/// A correction by ear, not a setting: 0 again for other earbuds.
+pub fn set_channel_balance(mdb: i32) -> i32 {
+    let mdb = mdb.clamp(-CHANNEL_BALANCE_MAX_MDB, CHANNEL_BALANCE_MAX_MDB);
+    CHANNEL_BALANCE_MDB.store(mdb, Ordering::Relaxed);
+    mdb
+}
+
+/// [`set_channel_balance`]'s value
+pub fn channel_balance() -> i32 {
+    CHANNEL_BALANCE_MDB.load(Ordering::Relaxed)
+}
+
+/// The left and right linear gains for a balance (millidecibels): the quieter
+/// side down by all of it, the louder one as it is. 0 -> (1.0, 1.0).
+fn balance_gains(mdb: i32) -> [f32; 2] {
+    let down = 10f64.powf(-f64::from(mdb.abs()) / 20_000.0) as f32;
+    if mdb > 0 { [down, 1.0] } else { [1.0, down] }
 }
 
 /// Both channels of the stream to a device play their mix: with the same
@@ -760,13 +790,22 @@ pub fn set_side_delay(left_us: u32, right_us: u32) {
     SIDE_DELAY_US[1].store(right_us.min(SIDE_DELAY_MAX_US), Ordering::Relaxed);
 }
 
-/// The delay lines of [`set_side_delay`], at the codec's rate
+/// The delay lines of [`set_side_delay`], at the codec's rate. The service
+/// tail of a stream to a device: Mono, the shift, the balance and the invert
+/// last of all.
 struct SideDelay {
     rate: u32,
     lines: [Vec<f32>; 2],
     at: usize,
     samples: [usize; 2],
     mono: bool,
+    /// The left and right linear gains of the loudness balance
+    gains: [f32; 2],
+    /// The left and right polarity as a sign (−1.0 inverted), applied last of
+    /// all — after Mono, the shift and the balance — so the invert is the
+    /// final step on the output, the same order as the classic mixer. The
+    /// mixer's per-output invert (saved) sets it; 1.0 without a mixer.
+    sign: [f32; 2],
 }
 
 impl SideDelay {
@@ -774,12 +813,21 @@ impl SideDelay {
         // Both at their longest
         let us = SIDE_DELAY_MAX_US + CHANNEL_SHIFT_MAX_US.unsigned_abs();
         let n = (u64::from(rate) * u64::from(us) / 1_000_000) as usize + 1;
-        SideDelay { rate, lines: std::array::from_fn(|_| vec![0.0; n]), at: 0, samples: [0; 2], mono: false }
+        SideDelay {
+            rate,
+            lines: std::array::from_fn(|_| vec![0.0; n]),
+            at: 0,
+            samples: [0; 2],
+            mono: false,
+            gains: [1.0, 1.0],
+            sign: [1.0, 1.0],
+        }
     }
 
     /// Takes the settings (once a frame)
     fn refresh(&mut self) {
         self.mono = mono();
+        self.gains = balance_gains(channel_balance());
         let shift = shift_delays(channel_shift());
         for ((n, us), shift) in self.samples.iter_mut().zip(&SIDE_DELAY_US).zip(shift) {
             let us = us.load(Ordering::Relaxed) + shift;
@@ -796,7 +844,11 @@ impl SideDelay {
             line[self.at] = if self.mono { mix } else { s[side] };
             // (At most a line's length less one: SideDelay::new)
             let held = self.samples[side];
-            out[side] = line[if self.at >= held { self.at - held } else { self.at + len - held }];
+            // The delayed sample, trimmed by the balance's gain for this side,
+            // then the polarity last of all (the invert is the final step).
+            out[side] = line[if self.at >= held { self.at - held } else { self.at + len - held }]
+                * self.gains[side]
+                * self.sign[side];
         }
         self.at = if self.at + 1 == len { 0 } else { self.at + 1 };
         out
@@ -1282,6 +1334,14 @@ impl LeEncoder {
         // In blocks: the spatial slot makes the lanes, the outputs' levels,
         // the crossfeed and the EQs change them, then a frame at a time what
         // follows, up to the channels' encoders
+        // A device stream (earbuds) applies the invert last of all, in the
+        // service tail (SideDelay), not in the mixer's post: take the two
+        // earbuds' polarity from the mixer (saved with it), 1.0 without a
+        // mixer. A broadcast has no tail and keeps the polarity in post.
+        let has_tail = frame.side_delay.is_some();
+        if let Some(d) = frame.side_delay.as_mut() {
+            d.sign = mixer.as_ref().map_or([1.0, 1.0], |m| m.pair_sign());
+        }
         let mut f0 = 0;
         while f0 < frames {
             let n = (frames - f0).min(BLOCK);
@@ -1316,7 +1376,10 @@ impl LeEncoder {
             }
             for s in made {
                 if let Some(m) = mixer.as_mut() {
-                    m.post(s);
+                    // With a service tail the polarity is deferred to it (the
+                    // invert must be the last step of all); a broadcast keeps
+                    // the polarity here.
+                    m.post(s, !has_tail);
                 }
                 if let Some(p) = stereo.as_mut() {
                     p.post(s);
@@ -2263,6 +2326,26 @@ mod tests {
     }
 
     #[test]
+    fn a_channel_balance_turns_the_quieter_side_down() {
+        // 0 is unity on both sides.
+        assert_eq!(balance_gains(0), [1.0, 1.0]);
+        // Positive: the left down by all of it, the right not raised (no clipping)
+        let [l, r] = balance_gains(12_000);
+        assert_eq!(r, 1.0);
+        assert!((l - 0.251_189).abs() < 1e-5, "left {l}");
+        // A negative balance is the mirror.
+        assert_eq!(balance_gains(-12_000), [r, l]);
+        // The gains land in SideDelay::apply (set directly to avoid touching the
+        // shared balance the encode tests read).
+        let mut d = SideDelay::new(48000);
+        d.gains = balance_gains(12_000);
+        let mut s = [0.0; LANES];
+        (s[0], s[1]) = (1.0, 1.0);
+        let out = d.apply(&s);
+        assert!((out[0] - l).abs() < 1e-5 && (out[1] - r).abs() < 1e-5);
+    }
+
+    #[test]
     fn mono_is_the_mix_on_both_sides_with_the_shift_kept() {
         let mut d = SideDelay::new(48000);
         (d.samples, d.mono) = ([1, 0], true);
@@ -2270,6 +2353,26 @@ mod tests {
         (s[0], s[1]) = (0.8, 0.2);
         assert_eq!(d.apply(&s)[..2], [0.0, 0.5]);
         assert_eq!(d.apply(&[0.0; LANES])[..2], [0.5, 0.0]);
+    }
+
+    #[test]
+    fn the_invert_is_the_last_step_after_mono_and_balance() {
+        // The right earbud inverted (sign = −1) with Mono on: both sides take
+        // the mix first, then the right side's polarity flips last. So the
+        // invert comes after Mono — the same order as the classic mixer, not
+        // before it (which would give the (0.8 − 0.2)/2 = 0.3 side signal).
+        let mut d = SideDelay::new(48000);
+        d.mono = true;
+        d.sign = [1.0, -1.0];
+        let mut s = [0.0; LANES];
+        (s[0], s[1]) = (0.8, 0.2); // mix = 0.5
+        assert_eq!(d.apply(&s)[..2], [0.5, -0.5]);
+        // The balance gain and the sign are both per-side scalars at the end.
+        let mut d = SideDelay::new(48000);
+        (d.gains, d.sign) = ([2.0, 0.5], [-1.0, 1.0]);
+        let mut s = [0.0; LANES];
+        (s[0], s[1]) = (1.0, 1.0);
+        assert_eq!(d.apply(&s)[..2], [-2.0, 0.5]);
     }
 
     #[test]

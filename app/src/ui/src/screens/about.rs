@@ -143,6 +143,11 @@ impl Render for About {
                         ui::inline()
                             .child(page_button("github", t("help.github"), LINKS.repo))
                             .child(page_button("report-issue", t("menu.help.report_issue"), LINKS.issues))
+                            .child(
+                                ui::button("report-works", t("menu.help.report_works"), ButtonKind::Subtle)
+                                    .icon(icon(IconName::Open))
+                                    .on_click(|_, _, cx| crate::ui::stream::open_device_report(cx)),
+                            )
                             .child(page_button("sponsor", t("help.sponsor"), LINKS.sponsor)),
                     ),
             )

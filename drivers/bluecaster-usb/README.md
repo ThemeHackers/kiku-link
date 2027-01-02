@@ -103,6 +103,10 @@ The app compares `DriverVer` with the installed driver, the date first, and
 offers an update when the shipped package is newer. Ship the same package
 again until the driver changes.
 
+The `driver` workflow sets `STAMPINF_VERSION` this way for both drivers. In a
+local build the version stays the time of day, so each rebuild counts as newer
+in the test VM.
+
 `cargo make` (the older flow, see `Makefile.toml`) builds the same package,
 but it needs permission to create symbolic links (Developer Mode or an
 elevated shell). With current Cargo, its scripts can also fail to link
@@ -242,7 +246,7 @@ up (else `CANCELLED`). Input lengths must equal the structure's
 | IOCTL | Queue | Checks | Sends |
 |---|---|---|---|
 | `GET_VERSION` | default | no input; output ≥ 24 | nothing: `VersionInfo::current(<crate version>)` |
-| `GET_DEVICE_INFO` | default | no input; output ≥ 24 | nothing: cached speed and device descriptor |
+| `GET_DEVICE_INFO` | default | no input; output ≥ 24 | nothing: cached speed and device descriptor, and how many interfaces the driver has no room for |
 | `GET_STATS` (protocol 1.2) | default | `check::stats`: no input; output ≥ 384 | nothing: `DriverStats`, the counters since device add; sets the longest completion back to 0 |
 | `GET_CONFIG_DESCRIPTOR` | default | `ConfigRequest`; `check::config_buffer`; index read at start | nothing: cached descriptor, cut to the output |
 | `GET_ALT_SETTING` | default | interface claimed | nothing: current alt from the table |
@@ -251,8 +255,8 @@ up (else `CANCELLED`). Input lengths must equal the structure's
 | `READ_PIPE` / `WRITE_PIPE` | default | `check::pipe_transfer`; pipe in a claimed interface's current setting; bulk or interrupt; direction; interface not changing (`DEVICE_BUSY`) | `URB_FUNCTION_BULK_OR_INTERRUPT_TRANSFER` on the app's MDL; WDF send timeout when `timeout_ms` > 0. A read with `PIPE_READ_TIME` (protocol 1.1) reads into a partial MDL of all but the last 8 bytes; the completion routine writes `KeQueryInterruptTimePrecise` there |
 | `ISOCH_READ` / `ISOCH_WRITE` | default | stream is this handle's; `check::isoch_transfer`; direction; READ output = `isoch_read_len`, WRITE 1..=slot length; slot free (`DEVICE_BUSY`) | the slot's `URB_FUNCTION_ISOCH_TRANSFER`, ASAP |
 | `CLAIM_INTERFACE` | passive | interface exists | nothing |
-| `RELEASE_INTERFACE` | passive | claimed | ends its streams, stops and drains its pipes, back to alt 0, restarts |
-| `SET_ALT_SETTING` | passive | claimed; setting exists | ends its streams, stops and drains its pipes, `WdfUsbInterfaceSelectSetting`, new pipe table, restarts |
+| `RELEASE_INTERFACE` | passive | claimed | ends its streams, stops and drains its pipes, back to alt 0, restarts. The interface is released even if this fails |
+| `SET_ALT_SETTING` | passive | claimed; setting exists | ends its streams, stops and drains its pipes, `WdfUsbInterfaceSelectSetting`, new pipe table, restarts. If a pipe does not start, the request fails but the new setting stays; sending the request again retries |
 | `ABORT_PIPE` | passive | any pipe of a claimed interface's current setting | `WdfUsbTargetPipeAbortSynchronously` (streams stay registered) |
 | `RESET_PIPE` | passive | as above | `WdfUsbTargetPipeResetSynchronously` (host side + CLEAR_FEATURE(ENDPOINT_HALT)) |
 | `ISOCH_REGISTER` | passive | isochronous pipe of a claimed interface's current setting; no other stream on it; ≤ 8 streams; `check::isoch_register` | nothing: allocates the stream and one URB per slot |
@@ -378,7 +382,9 @@ rest need a high-speed adapter, a physical PC or the app.
    open worked, but that run did not test D0 exit on its own. Check D0 exit
    on a physical PC.
 9. **Interfaces**: at most 16, claims by table index below 32; at most 4
-   configurations are read at start.
+   configurations are read at start. Bluetooth adapters have 2 to 4
+   interfaces. If an adapter has more than 16, `GET_DEVICE_INFO` reports how
+   many were left out (`interfaces_left_out`), and the app logs a warning.
 10. **Isochronous reads that lose every packet: changed, not yet seen on
     hardware.** On 2026-12-21, with Driver Verifier on, six real voice links
     ran in the VM. In 4 of them, 1 to 5 reads failed with Win32 57 in some

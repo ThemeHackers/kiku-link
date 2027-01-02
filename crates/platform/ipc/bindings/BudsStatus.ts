@@ -2,6 +2,7 @@
 import type { BudBattery } from "./BudBattery";
 import type { EarState } from "./EarState";
 import type { EqStatus } from "./EqStatus";
+import type { LeQualityStatus } from "./LeQualityStatus";
 import type { NoiseMode } from "./NoiseMode";
 
 /**
@@ -46,4 +47,9 @@ ear: Array<EarState>,
  * Low latency (Huawei earbuds) on or off; None: not offered.
  * stream.set_earbuds_low_latency changes it.
  */
-low_latency?: boolean | null, };
+low_latency?: boolean | null, 
+/**
+ * What the earbuds' LE Audio link favours (Sony earbuds); None: not
+ * offered. stream.set_le_quality changes it.
+ */
+le_quality?: LeQualityStatus | null, };

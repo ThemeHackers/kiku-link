@@ -100,7 +100,7 @@ use crate::device_health::{DevNodeStatus, LadderOutcome, RepairGoal, RepairStep,
 use crate::device_health::{locate, parent as parent_of};
 use crate::elevation::is_elevated;
 use crate::generated_package::{self, Generated, InfUser, Refusal};
-use crate::usb_adapters::{DevInfoSet, OwnedHandle, format_guid, parse_multi_sz};
+use crate::usb_adapters::{DevInfoSet, OwnedHandle, format_guid, model_of, parse_multi_sz};
 
 /// The device interface GUID BlueCaster registers for adapters it puts on
 /// WinUSB (`DeviceInterfaceGUIDs`), so its own adapters can be told apart
@@ -371,7 +371,7 @@ pub fn driver_state(instance_id: &str) -> Result<DriverState, DriverError> {
         status,
     };
     tracing::debug!(
-        "driver: state of {instance_id}: present {}, {:?}, service {:?}, {} {} ({}), class {} {}, problem {:?}, interface GUIDs {:?}",
+        "driver: state of {adapter}: present {}, {:?}, service {:?}, {} {} ({}), class {} {}, problem {:?}, interface GUIDs {:?}",
         state.present,
         state.kind,
         state.driver.service,
@@ -381,7 +381,8 @@ pub fn driver_state(instance_id: &str) -> Result<DriverState, DriverError> {
         state.driver.class_name,
         state.driver.class_guid,
         state.problem_code,
-        state.interface_guids
+        state.interface_guids,
+        adapter = model_of(instance_id)
     );
     Ok(state)
 }
@@ -484,7 +485,7 @@ pub fn assign(
     let previous = DriverRecord::from_info(&before);
     let kind_before = DriverKind::classify(&before.service, &before.class_name);
     if kind_before == DriverKind::of_method(method) {
-        tracing::info!("driver: {instance_id} is on {} already", method_name(method));
+        tracing::info!("driver: {adapter} is on {} already", method_name(method), adapter = model_of(instance_id));
         hide_from_safe_removal(instance_id, true);
         return Ok(AssignOutcome {
             method,
@@ -501,7 +502,11 @@ pub fn assign(
     if let Some(now) = kind_before.method() {
         // Its record names the driver before that method: a switch would
         // record the other method as the driver to go back to
-        tracing::info!("driver: {instance_id} is on {} already; restore it first", method_name(now));
+        tracing::info!(
+            "driver: {adapter} is on {} already; restore it first",
+            method_name(now),
+            adapter = model_of(instance_id)
+        );
         return Err(DriverError::OtherMethod { now });
     }
     let target = target(method, package)?;
@@ -529,11 +534,12 @@ pub fn assign(
         }
     };
     tracing::info!(
-        "driver: assigning {} to {instance_id} (now {} {} {})",
+        "driver: assigning {} to {adapter} (now {} {} {})",
         target.name(),
         before.service,
         before.inf_name,
-        before.version
+        before.version,
+        adapter = model_of(instance_id)
     );
     tracing::debug!(
         "driver: previous driver {:?} ({}), section {}, class {} {}; INF {}",
@@ -580,8 +586,9 @@ pub fn assign(
             // stopped: a port reset loads it, otherwise the next restart
             // of Windows
             tracing::warn!(
-                "driver: installing {} on {instance_id} did not finish in {INSTALL_LIMIT:?}; resetting the USB port",
-                method_name(method)
+                "driver: installing {} on {adapter} did not finish in {INSTALL_LIMIT:?}; resetting the USB port",
+                method_name(method),
+                adapter = model_of(instance_id)
             );
             let replugged = replug(instance_id).filter(running);
             let reboot_required = replugged.is_none();
@@ -591,10 +598,11 @@ pub fn assign(
             };
             if reboot_required {
                 tracing::warn!(
-                    "driver: {instance_id} now {} ({:?}), problem {:?}: restart needed",
+                    "driver: {adapter} now {} ({:?}), problem {:?}: restart needed",
                     state.driver.service,
                     state.kind,
-                    state.problem_code
+                    state.problem_code,
+                    adapter = model_of(instance_id)
                 );
                 radio_back_on();
             }
@@ -614,13 +622,14 @@ pub fn assign(
         }
     };
     tracing::debug!(
-        "driver: install on {instance_id}: {}, class changed {class_changed}",
+        "driver: install on {adapter}: {}, class changed {class_changed}",
         match &result {
             Ok(reboot) => format!("ok (reboot flag {reboot})"),
             Err(Failure::ModelNotFound(class)) => format!("no wanted model for class {class}"),
             Err(Failure::Win32(step, e)) =>
                 format!("{step} failed: {e} (error {})", crate::usb_adapters::win32_code(e)),
-        }
+        },
+        adapter = model_of(instance_id)
     );
     match result {
         Ok(mut reboot_required) => {
@@ -641,10 +650,11 @@ pub fn assign(
             hide_from_safe_removal(instance_id, true);
             let state = driver_state(instance_id)?;
             tracing::info!(
-                "driver: {instance_id} is now on {} ({:?}){}",
+                "driver: {adapter} is now on {} ({:?}){}",
                 state.driver.service,
                 state.kind,
-                if reboot_required { ", restart needed" } else { "" }
+                if reboot_required { ", restart needed" } else { "" },
+                adapter = model_of(instance_id)
             );
             Ok(AssignOutcome {
                 method,
@@ -662,7 +672,7 @@ pub fn assign(
             drop(set); // release the device before putting it back
             let rollback = undo_assign(instance_id, &previous, class_changed, guids_before);
             radio_back_on();
-            tracing::debug!("driver: rollback of {instance_id}: {rollback:?}");
+            tracing::debug!("driver: rollback of {adapter}: {rollback:?}", adapter = model_of(instance_id));
             Err(match failure {
                 Failure::ModelNotFound(class) => match method {
                     BindingMethod::WinUsb => DriverError::WinUsbModelNotFound { class, rollback },
@@ -695,7 +705,11 @@ pub fn restore(instance_id: &str, previous: Option<&DriverRecord>) -> Result<Res
         // Not ours to undo (also when the user already fixed it by hand, or
         // removing a generated WinUSB package gave it back): only what the
         // switch to WinUSB left on the device goes
-        tracing::info!("driver: {instance_id} is not on WinUSB ({}); nothing to restore", now.service);
+        tracing::info!(
+            "driver: {adapter} is not on WinUSB ({}); nothing to restore",
+            now.service,
+            adapter = model_of(instance_id)
+        );
         drop(set);
         hide_from_safe_removal(instance_id, false);
         remove_interface_guid(instance_id);
@@ -711,8 +725,9 @@ pub fn restore(instance_id: &str, previous: Option<&DriverRecord>) -> Result<Res
         });
     }
     tracing::info!(
-        "driver: restoring {instance_id} from {}",
-        if kind_now == DriverKind::WinUsb { "WinUSB" } else { "BlueCaster's driver" }
+        "driver: restoring {adapter} from {}",
+        if kind_now == DriverKind::WinUsb { "WinUSB" } else { "BlueCaster's driver" },
+        adapter = model_of(instance_id)
     );
     // The own driver's package (its published oemNN.inf), removed from the
     // driver store at the end when no other device runs on it
@@ -753,8 +768,9 @@ pub fn restore(instance_id: &str, previous: Option<&DriverRecord>) -> Result<Res
                 (reboot, driver_state(instance_id).ok().or(state))
             } else {
                 tracing::warn!(
-                    "driver: after the install {instance_id} is on {:?}, not the recorded driver; removing the device",
-                    state.as_ref().map(|s| s.driver.service.as_str())
+                    "driver: after the install {adapter} is on {:?}, not the recorded driver; removing the device",
+                    state.as_ref().map(|s| s.driver.service.as_str()),
+                    adapter = model_of(instance_id)
                 );
                 let (set, data) = open(instance_id)?;
                 let reboot = uninstall_and_reenumerate(&set, &data, instance_id)?;
@@ -810,13 +826,14 @@ pub fn restore(instance_id: &str, previous: Option<&DriverRecord>) -> Result<Res
     }
     if let Some(s) = &state {
         tracing::info!(
-            "driver: {instance_id} is now on {} {} {} (matches the record: {matches_previous:?})",
+            "driver: {adapter} is now on {} {} {} (matches the record: {matches_previous:?})",
             s.driver.service,
             s.driver.inf_name,
-            s.driver.version
+            s.driver.version,
+            adapter = model_of(instance_id)
         );
     } else {
-        tracing::warn!("driver: {instance_id} did not come back within {RESTORE_WAIT:?}");
+        tracing::warn!("driver: {adapter} did not come back within {RESTORE_WAIT:?}", adapter = model_of(instance_id));
     }
     Ok(RestoreOutcome { already_restored: false, own_package_removed, reboot_required, state, matches_previous })
 }
@@ -1132,7 +1149,7 @@ pub fn repair(instance_id: &str, goal: RepairGoal) -> Result<RepairOutcome, Driv
         before.status.problem,
         before.status.need_restart
     );
-    let ladder = if before.status.working() {
+    let ladder = if !goal.needed(&before.status) {
         tracing::info!("driver: the device runs already; nothing to repair");
         LadderOutcome::default()
     } else {
@@ -1470,6 +1487,17 @@ fn uninstall_own_package(path: &[u16; 260]) -> bool {
 /// The published names (oemNN.inf) of every installed package of
 /// BlueCaster's own driver, any version. Read-only.
 fn own_packages() -> Vec<String> {
+    published_packages(driver_info::version::is_own_package)
+}
+
+/// Whether the driver store has a package for `hardware_id`, of any
+/// version. Without administrator rights; read-only.
+pub fn package_installed(hardware_id: &str) -> bool {
+    !published_packages(|inf| inf.hardware_ids().iter().any(|id| id.eq_ignore_ascii_case(hardware_id))).is_empty()
+}
+
+/// The published names of the installed packages whose INF `is_wanted`
+fn published_packages(is_wanted: impl Fn(&crate::inf::Inf) -> bool) -> Vec<String> {
     let Some(entries) = windows_dir().and_then(|d| std::fs::read_dir(format!(r"{d}\INF")).ok()) else {
         return Vec::new();
     };
@@ -1477,7 +1505,7 @@ fn own_packages() -> Vec<String> {
         .flatten()
         .map(|e| e.file_name().to_string_lossy().into_owned())
         .filter(|name| generated_package::published_name(name))
-        .filter(|name| installed_inf(name).is_some_and(|inf| driver_info::version::is_own_package(&inf)))
+        .filter(|name| installed_inf(name).is_some_and(|inf| is_wanted(&inf)))
         .collect()
 }
 
@@ -1812,7 +1840,7 @@ fn undo_assign(
     let (set, data) = match open(instance_id) {
         Ok(o) => o,
         Err(e) => {
-            tracing::debug!("driver: undo: cannot open {instance_id}: {e}");
+            tracing::debug!("driver: undo: cannot open {adapter}: {e}", adapter = model_of(instance_id));
             return Rollback::Failed;
         }
     };
@@ -1847,14 +1875,14 @@ fn undo_assign(
         }
         return Rollback::NotNeeded;
     }
-    tracing::warn!("driver: assignment failed half way; putting {instance_id} back");
+    tracing::warn!("driver: assignment failed half way; putting {adapter} back", adapter = model_of(instance_id));
     match uninstall_and_reenumerate(&set, &data, instance_id) {
         Ok(_) => {
             drop(set);
             if wait_for_driver(instance_id).is_some() { Rollback::Restored } else { Rollback::Failed }
         }
         Err(e) => {
-            tracing::error!("driver: putting {instance_id} back failed: {e}");
+            tracing::error!("driver: putting {adapter} back failed: {e}", adapter = model_of(instance_id));
             Rollback::Failed
         }
     }
@@ -1866,7 +1894,7 @@ fn uninstall_and_reenumerate(set: &DevInfoSet, data: &SP_DEVINFO_DATA, instance_
     // The parent (the hub port) must be found before the device is gone
     let devnode = locate(instance_id);
     let parent = devnode.and_then(parent_of);
-    tracing::debug!("driver: uninstalling {instance_id} (parent devnode {parent:?})");
+    tracing::debug!("driver: uninstalling {adapter} (parent devnode {parent:?})", adapter = model_of(instance_id));
     if let Some(devnode) = devnode {
         stop_device(devnode);
     }
@@ -2003,7 +2031,12 @@ fn wait_for_driver(instance_id: &str) -> Option<DriverState> {
         }
         if start.elapsed() >= RESTORE_WAIT {
             let last = driver_state(instance_id);
-            tracing::debug!("driver: waited {:?} for {instance_id}; last state {last:?}", start.elapsed());
+            tracing::debug!(
+                "driver: waited {:?} for {adapter}; last state {:?}",
+                start.elapsed(),
+                last.as_ref().map(|s| (s.present, s.kind, s.problem_code)).ok(),
+                adapter = model_of(instance_id)
+            );
             return last.ok().filter(|s| s.present);
         }
         std::thread::sleep(RESTORE_POLL);
@@ -2208,8 +2241,9 @@ fn running_on_own_driver(state: &DriverState) -> bool {
 fn open(instance_id: &str) -> Result<(DevInfoSet, SP_DEVINFO_DATA), DriverError> {
     DevInfoSet::open(instance_id).map_err(|e| {
         tracing::debug!(
-            "driver: SetupDiOpenDeviceInfo({instance_id}): {e} (error {})",
-            crate::usb_adapters::win32_code(&e)
+            "driver: SetupDiOpenDeviceInfo({adapter}): {e} (error {})",
+            crate::usb_adapters::win32_code(&e),
+            adapter = model_of(instance_id)
         );
         if e.code() == ERROR_NO_SUCH_DEVINST.to_hresult() || e.code() == ERROR_INVALID_DEVINST_NAME.to_hresult() {
             DriverError::DeviceNotFound(instance_id.to_string())

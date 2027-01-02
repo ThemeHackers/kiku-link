@@ -26,10 +26,12 @@
 | SBC | up to ~345 kbps | 44.1/48 kHz | 16 bit |
 | FastStream | 198/216 kbps | 44.1/48 kHz | 16 bit |
 | SSC (Samsung) | 192 kbps (96 kHz: 584) | 44.1/48/96 kHz | 16/24 bit |
+| LC3 (LE Audio) | 32–124 kbps per channel | 16/24/32/48 kHz | 16 bit |
+| LC3 LL (LE Audio) | 64–124 kbps per channel | 32/48 kHz | 16 bit |
 
 ## Requirements
 
-- **Windows 10 or 11**, x64 or ARM64 (ARM64 and Windows 10 not yet tested on real hardware)
+- **Windows 10 or 11**, x64 or ARM64 (ARM64 not yet tested on real hardware)
 - **A USB Bluetooth adapter for BlueCaster**. A separate dongle is recommended. A built-in adapter also works if it is a USB device (as on many laptops), but Windows loses its own Bluetooth while BlueCaster uses it. See [Recommended Adapters](https://seiyafunaokajp.github.io/BlueCaster/setup#adapters) and the [verified hardware](https://seiyafunaokajp.github.io/BlueCaster/hardware).
 
 Support for [macOS 14.6 or later](https://seiyafunaokajp.github.io/BlueCaster/setup#macos) and [Linux](https://seiyafunaokajp.github.io/BlueCaster/setup#linux) is experimental, and neither has a release yet.
@@ -59,7 +61,7 @@ See the [Setup guide](https://seiyafunaokajp.github.io/BlueCaster/setup) and the
 ## Features
 
 - **Codec choice**: uses the best codec your headphones support, or the one you choose; ABR for LHDC V5, LDAC and aptX Adaptive
-- **LE Audio (experimental)**: LC3 to LE Audio headphones and earbuds with a Bluetooth 5.2 adapter. LE Audio works on some adapters, but is not reliable on the MediaTek MT7925 yet ([details](https://seiyafunaokajp.github.io/BlueCaster/usage#le-audio))
+- **LE Audio**: LC3 to LE Audio headphones and earbuds with a Bluetooth 5.2 adapter. LE Audio works on some adapters, but is not reliable on the MediaTek MT7925 yet ([details](https://seiyafunaokajp.github.io/BlueCaster/usage#le-audio))
 - **Auracast broadcast (experimental, developer mode only)**: LC3 to any number of Auracast receivers, as stereo, mono, left / right as two broadcasts, or a **matrix** of four speakers (front and rear, each stereo or one broadcast per speaker) from a multichannel source, with a live mixer (gains, presets, delay, polarity) and front and rear rates of their own. One broadcast per speaker needs an adapter that runs more than two BIGs: the ASUS BT600 runs two; an **nRF5340 DK** with the firmware in [tools/nrf5340-hci](tools/nrf5340-hci/README.md) runs four ([details](docs/le-audio-dev.md))
 - **Capture**: all system audio, a virtual audio device (e.g. VB-CABLE), another sound device, or one application
 - **Runs in the tray**: keeps streaming when the window is closed, and reconnects after a dropped link or sleep
@@ -87,6 +89,8 @@ pwsh ./build.ps1 -Release -Arch x64   # installer and portable zip (-Arch arm64 
 Double-clicking `build.bat` runs the first command. The other switches (debug build, tests, emulator test) are listed at the top of [build.ps1](build.ps1). See [Building](https://seiyafunaokajp.github.io/BlueCaster/building) for step-by-step instructions and [Architecture](https://seiyafunaokajp.github.io/BlueCaster/architecture) for how the programs fit together.
 
 The nRF5340 DK firmware for Auracast is a separate nRF Connect SDK project: see [tools/nrf5340-hci](tools/nrf5340-hci/README.md).
+
+On Windows x64, developers can also [test the optional Blood PCM converter](crates/processing/pipeline/blood/README.md).
 
 ## License
 

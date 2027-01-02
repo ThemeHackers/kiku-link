@@ -59,7 +59,45 @@ impl From<Role> for EndpointRole {
     }
 }
 
-/// The default output switched to `to`; `restore` is the device before
+/// The default outputs Windows keeps apart, each switched and restored on
+/// its own
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Output {
+    /// What apps play to (Console and Multimedia)
+    Main,
+    /// What call apps play to (Communications), switched only on request
+    /// (issue #1308)
+    Calls,
+}
+
+impl Output {
+    pub const ALL: [Output; 2] = [Output::Main, Output::Calls];
+}
+
+/// One value for each [`Output`]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PerOutput<T> {
+    pub main: T,
+    pub calls: T,
+}
+
+impl<T> PerOutput<T> {
+    pub fn get(&self, output: Output) -> &T {
+        match output {
+            Output::Main => &self.main,
+            Output::Calls => &self.calls,
+        }
+    }
+
+    pub fn get_mut(&mut self, output: Output) -> &mut T {
+        match output {
+            Output::Main => &mut self.main,
+            Output::Calls => &mut self.calls,
+        }
+    }
+}
+
+/// A default output switched to `to`; `restore` is the device before
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RenderHold {
     pub to: String,
@@ -83,6 +121,12 @@ pub enum Request {
     /// Makes `id` the default output again; nothing held any more. Reply
     /// as for `switch_render`
     RestoreRender { id: String },
+    /// As `switch_render`, for the output calls use
+    SwitchCalls { to: String, restore: Option<String> },
+    /// As `restore_render`, for the output calls use
+    RestoreCalls { id: String },
+    /// The output calls use. Reply: `Option<String>`
+    DefaultCalls,
     /// Reply: `Option<String>`
     DefaultCapture { role: Role },
     /// The recording side of a render endpoint. Reply: `Option<String>`
@@ -97,6 +141,28 @@ pub enum Request {
     ReleaseCapture { hold: CaptureHold },
 }
 
+impl Request {
+    /// Makes `to` the default `output` and holds `restore`
+    #[cfg(windows)]
+    fn switch(output: Output, to: &str, restore: Option<&str>) -> Request {
+        let (to, restore) = (to.to_string(), restore.map(str::to_string));
+        match output {
+            Output::Main => Request::SwitchRender { to, restore },
+            Output::Calls => Request::SwitchCalls { to, restore },
+        }
+    }
+
+    /// Makes `id` the default `output` again
+    #[cfg(windows)]
+    fn restore(output: Output, id: &str) -> Request {
+        let id = id.to_string();
+        match output {
+            Output::Main => Request::RestoreRender { id },
+            Output::Calls => Request::RestoreCalls { id },
+        }
+    }
+}
+
 /// What the agent's handler sends unasked
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -108,13 +174,15 @@ pub enum Event {
 /// The facade's default-device methods. They block until Windows (or the
 /// agent) answers: not for the BTstack thread or an audio thread.
 pub trait DefaultDeviceHost {
-    /// Makes `to` the default output device (Console and Multimedia).
-    /// `restore`: the device to restore if the core goes away (None:
-    /// nothing to restore). Changes the user's setting: the caller restores
-    /// it with [`DefaultDeviceHost::restore_render_default`].
-    fn switch_render_default(&self, to: &str, restore: Option<&str>) -> Result<(), CaptureError>;
-    /// Makes `id` the default output device again, ending the switch
-    fn restore_render_default(&self, id: &str) -> Result<(), CaptureError>;
+    /// Makes `to` the default `output` device. `restore`: the device to
+    /// restore if the core goes away (None: nothing to restore). Changes the
+    /// user's setting: the caller restores it with
+    /// [`DefaultDeviceHost::restore_render_default`].
+    fn switch_render_default(&self, output: Output, to: &str, restore: Option<&str>) -> Result<(), CaptureError>;
+    /// Makes `id` the default `output` device again, ending the switch
+    fn restore_render_default(&self, output: Output, id: &str) -> Result<(), CaptureError>;
+    /// The ID of the output device calls use by default
+    fn default_calls_device(&self) -> Option<String>;
     /// The default input device's ID for `role`
     fn default_capture_device(&self, role: EndpointRole) -> Option<String>;
     /// The capture endpoint paired with the render endpoint `render_id`
@@ -128,12 +196,19 @@ pub trait DefaultDeviceHost {
 }
 
 impl DefaultDeviceHost for LocalHost {
-    fn switch_render_default(&self, to: &str, _restore: Option<&str>) -> Result<(), CaptureError> {
-        audio_capture::set_default_render_device(to)
+    fn switch_render_default(&self, output: Output, to: &str, _restore: Option<&str>) -> Result<(), CaptureError> {
+        match output {
+            Output::Main => audio_capture::set_default_render_device(to),
+            Output::Calls => audio_devices::set_default_communications_device(to),
+        }
     }
 
-    fn restore_render_default(&self, id: &str) -> Result<(), CaptureError> {
-        audio_capture::set_default_render_device(id)
+    fn restore_render_default(&self, output: Output, id: &str) -> Result<(), CaptureError> {
+        self.switch_render_default(output, id, None)
+    }
+
+    fn default_calls_device(&self) -> Option<String> {
+        audio_devices::default_communications_device()
     }
 
     fn default_capture_device(&self, role: EndpointRole) -> Option<String> {
@@ -153,26 +228,31 @@ impl DefaultDeviceHost for LocalHost {
 }
 
 /// [`DefaultDeviceHost::switch_render_default`] of this process's host
-pub fn switch_render_default(to: &str, restore: Option<&str>) -> Result<(), CaptureError> {
-    DefaultDeviceHost::switch_render_default(crate::host(), to, restore)
+pub fn switch_render_default(output: Output, to: &str, restore: Option<&str>) -> Result<(), CaptureError> {
+    DefaultDeviceHost::switch_render_default(crate::host(), output, to, restore)
 }
 
 /// [`DefaultDeviceHost::restore_render_default`] of this process's host
-pub fn restore_render_default(id: &str) -> Result<(), CaptureError> {
-    DefaultDeviceHost::restore_render_default(crate::host(), id)
+pub fn restore_render_default(output: Output, id: &str) -> Result<(), CaptureError> {
+    DefaultDeviceHost::restore_render_default(crate::host(), output, id)
 }
 
-/// A restore of the default output that no agent got yet (the agent was
+/// [`DefaultDeviceHost::default_calls_device`] of this process's host
+pub fn default_calls_device() -> Option<String> {
+    DefaultDeviceHost::default_calls_device(crate::host())
+}
+
+/// A restore of the default `output` that no agent got yet (the agent was
 /// lost), taken by the caller as the device to restore after its own switch
 #[cfg(windows)]
-pub fn take_lost_restore() -> Option<String> {
-    remote::take_lost_restore()
+pub fn take_lost_restore(output: Output) -> Option<String> {
+    remote::take_lost_restore(output)
 }
 
 /// A restore of the default output that got lost: none, there is no agent
 /// here to lose it
 #[cfg(not(windows))]
-pub fn take_lost_restore() -> Option<String> {
+pub fn take_lost_restore(_output: Output) -> Option<String> {
     None
 }
 
@@ -204,6 +284,8 @@ mod tests {
     fn requests_have_a_stable_shape() {
         let json = serde_json::to_string(&Request::SwitchRender { to: "{a}".into(), restore: Some("{b}".into()) }).unwrap();
         assert_eq!(json, r#"{"op":"switch_render","to":"{a}","restore":"{b}"}"#);
+        let json = serde_json::to_string(&Request::SwitchCalls { to: "{a}".into(), restore: None }).unwrap();
+        assert_eq!(json, r#"{"op":"switch_calls","to":"{a}","restore":null}"#);
         let json = serde_json::to_string(&Request::DefaultCapture { role: Role::Communications }).unwrap();
         assert_eq!(json, r#"{"op":"default_capture","role":"communications"}"#);
         assert_eq!(serde_json::to_string(&Event::Ready).unwrap(), r#"{"kind":"ready"}"#);

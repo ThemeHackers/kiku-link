@@ -1,6 +1,7 @@
 """Builds the BlueCaster icon from app/resources/icon-source.png and writes
-app/resources/app.ico, the window's app-icon.png (About, the setup) and
-menu-bar.png and menu-bar@2x.png (the menu bar on macOS).
+app/resources/app.ico, the window's app-icon.png (About, the setup),
+menu-bar.png and menu-bar@2x.png (the menu bar on macOS) and the icons of
+the Linux package (packaging/linux/icons).
 
     python app/resources/make_icon.py        (needs Pillow)
 
@@ -23,6 +24,9 @@ SOURCE = ROOT / "app/resources/icon-source.png"
 SIZES = [16, 20, 24, 32, 40, 48, 64, 256]
 REDRAWN = (16, 20)
 SS = 8  # supersampling
+# Linux: the usual sizes of the hicolor theme, named after the app's identifier
+HICOLOR_SIZES = [16, 24, 32, 48, 64, 128, 256, 512]
+HICOLOR_NAME = "io.github.seiyafunaokajp.bluecaster.png"
 
 # Taken from the artwork
 TILE_LEFT = (0x02, 0x2E, 0x8C)
@@ -176,6 +180,10 @@ def main() -> None:
     images[256].save(ROOT / "app/src/ui/resources/app-icon.png", optimize=True)
     for scale, name in ((1, "menu-bar.png"), (2, "menu-bar@2x.png")):
         render_menu_bar(scale).save(ROOT / "app/src/ui/resources" / name, optimize=True)
+    for size in HICOLOR_SIZES:
+        folder = ROOT / f"packaging/linux/icons/hicolor/{size}x{size}/apps"
+        folder.mkdir(parents=True, exist_ok=True)
+        render(size, source).save(folder / HICOLOR_NAME, optimize=True)
 
 
 if __name__ == "__main__":

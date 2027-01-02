@@ -13,6 +13,13 @@ pub const MAX_INTERFACES: usize = 16;
 /// Every table index fits a bit of [`Claims`]
 const _: () = assert!(MAX_INTERFACES <= u32::BITS as usize);
 
+/// Of `count` interfaces, how many the table takes and how many it leaves
+/// out
+pub fn split_count(count: usize) -> (usize, u8) {
+    let kept = count.min(MAX_INTERFACES);
+    (kept, u8::try_from(count - kept).unwrap_or(u8::MAX))
+}
+
 /// The interfaces a handle claimed, by table index. Valid when zeroed: none.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Claims(u32);
@@ -98,6 +105,9 @@ impl<I, P: Copy> Interface<I, P> {
 pub struct Table<I, P> {
     pub interfaces: [Interface<I, P>; MAX_INTERFACES],
     pub interface_count: usize,
+    /// Interfaces the adapter has beyond [`MAX_INTERFACES`], which no handle
+    /// can claim ([`split_count`])
+    pub left_out: u8,
 }
 
 impl<I, P: Copy> Table<I, P> {
@@ -163,7 +173,7 @@ mod tests {
     /// Interface 0 with an event and a bulk pipe, interface 1 with an
     /// isochronous one, interface 7 (table index 2) with a bulk OUT pipe
     fn table() -> Table<u32, u32> {
-        let mut t = Table { interfaces: [Interface::new(0, 0, 0, 0); MAX_INTERFACES], interface_count: 3 };
+        let mut t = Table { interfaces: [Interface::new(0, 0, 0, 0); MAX_INTERFACES], interface_count: 3, left_out: 0 };
         let pipes: [&[Pipe<u32>]; 3] = [
             &[pipe(0x81, PIPE_INTERRUPT, 1), pipe(0x82, PIPE_BULK, 2)],
             &[pipe(0x83, PIPE_ISOCHRONOUS, 3)],
@@ -192,6 +202,14 @@ mod tests {
         }
         c.remove(0);
         assert!(!c.has(0) && c.has(MAX_INTERFACES - 1));
+    }
+
+    #[test]
+    fn interfaces_beyond_the_table_are_counted() {
+        assert_eq!(split_count(0), (0, 0));
+        assert_eq!(split_count(MAX_INTERFACES), (MAX_INTERFACES, 0));
+        assert_eq!(split_count(MAX_INTERFACES + 3), (MAX_INTERFACES, 3));
+        assert_eq!(split_count(1000), (MAX_INTERFACES, u8::MAX));
     }
 
     #[test]

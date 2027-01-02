@@ -1,0 +1,17 @@
+[package]
+name = "bluecaster-emu-usb"
+description = "A real Bluetooth adapter for BlueCaster's emulated devices: opens it on USB and loads the firmware its chip needs"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+bluecaster-emu-host.workspace = true
+# The firmware loaders. Nothing else of BlueCaster: bluecaster-emu-host is
+# independent of it, and the loaders are done before the host starts
+bt-chips.workspace = true
+nusb = "0.2.8"
+
+[lints]
+workspace = true

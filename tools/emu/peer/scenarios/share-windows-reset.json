@@ -1,0 +1,19 @@
+{
+  "description": "Share with Windows: Windows resets its controller while a keyboard and mouse is connected, and connects to it again at once",
+  "peers": ["device", "windows"],
+  "steps": [
+    {"peer": "device", "do": "start_role", "role": "hogp", "save": "device"},
+    {"peer": "windows", "do": "scan", "seconds": 2, "expect": {"devices": [{"address": "${device.address}", "connectable": true}]}},
+    {"peer": "windows", "do": "le_connect", "address": "${device.address}"},
+    {"peer": "device", "wait": "connected"},
+    {"peer": "windows", "do": "pair", "address": "${device.address}", "expect": {"encrypted": true}},
+    {"peer": "windows", "do": "open_hid", "address": "${device.address}"},
+    {"peer": "device", "do": "mouse_move", "dx": 10, "dy": 10},
+    {"sleep": 0.5},
+    {"comment": "HCI Reset", "peer": "windows", "do": "hci", "hex": "03 0c 00", "expect": {"event": "0x0e", "hex": "0e 04 01 03 0c 00"}},
+    {"comment": "LE Create Connection to the device: it waits until the old link is down", "peer": "windows", "do": "hci", "hex": "0d 20 19 60 00 30 00 00 00 20 00 00 d0 a2 00 00 18 00 28 00 00 00 f4 01 00 00 00 00", "expect": {"event": "0x0f", "hex": "0f 04 00 01 0d 20"}},
+    {"peer": "device", "wait": "disconnected", "match": {"reason": "0x13"}},
+    {"peer": "device", "wait": "connected"},
+    {"comment": "A controller that was reset has no links that could end", "peer": "windows", "do": "broker_wait", "to": "windows", "event": "0x05", "seconds": 1, "expect_error": "0 of 1 such packets"}
+  ]
+}

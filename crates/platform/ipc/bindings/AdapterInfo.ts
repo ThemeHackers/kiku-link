@@ -125,4 +125,15 @@ driver_packages?: AdapterDriverPackages | null,
  * How BlueCaster reaches the adapter on a system with two ways (Linux);
  * None on other systems, or when neither way works (`health` tells why)
  */
-way?: AdapterWay | null, };
+way?: AdapterWay | null, 
+/**
+ * The way that Automatic picks for it (Settings::adapter_way "auto"),
+ * also while another one is chosen; None as for `way`
+ */
+way_auto?: AdapterWay | null, 
+/**
+ * BlueCaster could open the adapter itself if the user chose that way:
+ * only then a headset microphone can work with it. False on a system
+ * with one way, and from a core that does not tell.
+ */
+direct_possible: boolean, };

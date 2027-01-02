@@ -56,12 +56,14 @@ impl Queue {
         self.records.push_back(record);
     }
 
-    /// Says in the file how many records are missing at this place
-    fn mark_missed(&mut self) {
+    /// Says in the file how many records are missing before `next`, whose time
+    /// the note has
+    fn mark_missed(&mut self, next: &[u8]) {
         let missed = std::mem::take(&mut self.missed);
         if missed > 0 {
             let note = format!("BlueCaster: packets missing here: {missed} (the disk was too slow)");
-            self.add(record(0xFC, note.as_bytes()));
+            let time = next.get(4..).and_then(|r| r.first_chunk()).copied().unwrap_or_default();
+            self.add(record(time, 0xFC, note.as_bytes()));
             self.unlogged += missed;
         }
     }
@@ -95,7 +97,7 @@ impl Writer {
             q.missed += 1;
             return;
         }
-        q.mark_missed();
+        q.mark_missed(&record);
         q.add(record);
         self.shared.filled.notify_one();
     }
@@ -103,7 +105,7 @@ impl Writer {
     /// The last record, whatever waits already
     pub fn push_last(&self, record: Vec<u8>) {
         let mut q = self.shared.lock();
-        q.mark_missed();
+        q.mark_missed(&record);
         q.add(record);
         self.shared.filled.notify_one();
     }
@@ -202,7 +204,7 @@ mod tests {
     }
 
     fn numbered(n: u8) -> Vec<u8> {
-        record(0x01, &[n])
+        record([n; 8], 0x01, &[n])
     }
 
     /// The payloads of the records in a file

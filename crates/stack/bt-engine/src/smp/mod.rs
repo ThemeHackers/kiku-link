@@ -141,6 +141,16 @@ impl Smp {
         self.links.iter().any(|l| l.handle == handle && l.pairing.is_some())
     }
 
+    /// The address the link's device was connected with
+    pub fn peer(&self, handle: u16) -> Option<LeAddr> {
+        self.links.iter().find(|l| l.handle == handle).map(|l| l.peer)
+    }
+
+    /// See [`Pairing::responder_key`]
+    pub fn responder_key(&self, handle: u16) -> Option<Key> {
+        self.links.iter().find(|l| l.handle == handle)?.pairing.as_ref()?.responder_key()
+    }
+
     /// From now on a device that asks for security is told that there is
     /// none
     pub fn refuse(&mut self, handle: u16) {

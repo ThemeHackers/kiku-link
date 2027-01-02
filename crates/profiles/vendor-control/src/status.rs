@@ -28,6 +28,26 @@ pub struct BudsStatus {
     pub ear: Vec<EarState>,
     /// Low latency (Huawei earbuds) on or off; None: not offered
     pub low_latency: Option<bool>,
+    /// What the earbuds' LE Audio link favours (Sony earbuds); None: not
+    /// offered
+    pub le_quality: Option<LeQualityStatus>,
+}
+
+/// The earbuds' own LE Audio setting ([`BudsStatus::le_quality`])
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LeQualityStatus {
+    pub mode: LeQuality,
+    /// Those the earbuds offer, in their order
+    pub modes: Vec<LeQuality>,
+}
+
+/// What the earbuds' LE Audio link favours
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LeQuality {
+    HighReliability,
+    LowLatency,
+    /// Low latency, with less of the earbuds' own equalizer
+    LowLatencyLimitedEq,
 }
 
 /// The earbuds' equalizer ([`BudsStatus::eq`])

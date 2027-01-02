@@ -1,0 +1,31 @@
+# Runs BlueCaster's core in the background from sign-in, and starts it again
+# after a crash. For the user's own service manager, never as root. The
+# package installs this unit as /usr/lib/systemd/user/bluecaster.service and
+# does not turn it on:
+#
+#   systemctl --user enable --now bluecaster.service
+#
+# It takes the place of the entry in ~/.config/autostart. With both, the
+# second core finds the first one and ends.
+[Unit]
+Description=BlueCaster Bluetooth audio
+Documentation=https://seiyafunaokajp.github.io/BlueCaster/setup#linux
+After=pipewire.service wireplumber.service
+
+[Service]
+ExecStart=/usr/bin/bluecaster-core --background
+# Ends the stream and gives the adapter back. The core also answers when it
+# started itself again (restored settings) and is not the main process now.
+ExecStop=-/usr/bin/bluecaster-core --quit
+# Such a restart is not the end of the service
+ExitType=cgroup
+KillMode=mixed
+TimeoutStopSec=20
+Restart=on-failure
+RestartSec=5
+# Do not add NoNewPrivileges=, or an option that implies it (most sandbox
+# options do for a user's service): bluecaster-hci-open would run without
+# the privilege it needs to open the adapter.
+
+[Install]
+WantedBy=default.target

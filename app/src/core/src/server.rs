@@ -9,7 +9,12 @@
 //! every state change; requests run concurrently and their responses go out
 //! through the same writer. A client that falls behind on events gets a new
 //! snapshot instead (it sees the revision gap).
+//!
+//! The server runs before the core has started (crate::running::Starting):
+//! Welcome goes out at once, the Snapshot and everything after it once the
+//! core is ready.
 
+use std::collections::VecDeque;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -19,8 +24,9 @@ use ipc::{
     read_frame, write_frame,
 };
 use tokio::io::{AsyncRead, AsyncWrite};
-use tokio::sync::{broadcast, mpsc};
+use tokio::sync::{Semaphore, SemaphorePermit, broadcast, mpsc, oneshot};
 
+use crate::running::Starting;
 use crate::state::CoreState;
 
 /// The pipes or the socket
@@ -49,7 +55,7 @@ fn ui_version_reject(name: &str, own: &str) -> Option<&'static str> {
 /// Serves the client on `pipe` until it leaves; `identify` in service mode
 /// only
 async fn session<S: AsyncRead + AsyncWrite + Unpin>(
-    state: Arc<CoreState>,
+    state: Starting,
     mut pipe: S,
     identify: Option<Identify<S>>,
 ) -> Result<(), ipc::FrameError> {
@@ -101,7 +107,7 @@ async fn session<S: AsyncRead + AsyncWrite + Unpin>(
         Some(c) => tracing::info!("IPC: {client} connected (elevated {})", c.is_elevated()),
         None => tracing::info!("IPC: {client} connected"),
     }
-    lock_clients().push(client.clone());
+    let _listed = Listed::new(&client);
     // Service mode: BlueCaster's window started again after an Exit brings
     // the tray icon back
     if caller.is_some() && client.starts_with("bluecaster-ui/") {
@@ -116,13 +122,26 @@ async fn session<S: AsyncRead + AsyncWrite + Unpin>(
         },
     )
     .await?;
+    // Responses come from request tasks through this channel
+    let (resp_tx, mut resp_rx) = mpsc::channel::<ServerMessage>(32);
+    let mut early = Early::default();
+    // Service mode: the rules refuse app.quit, as any other request
+    let quit = caller.is_none().then_some(&resp_tx);
+    let Some(state) = while_starting(&state, &mut frames, &mut wr, &mut early, quit).await else {
+        tracing::info!("IPC: {client} disconnected while the core started");
+        return Ok(());
+    };
     // Subscribe before the snapshot so no change falls in between
     let mut events = state.subscribe();
+    // An app.quit during the start may have been carried out first. Without
+    // its Bye the window would start the core again.
+    if state.said_bye() {
+        tracing::info!("IPC: {client} came while the core ends");
+        return write_frame(&mut wr, &EventMessage::new(state.rev(), &Event::Bye)).await;
+    }
     let (rev, snap) = state.snapshot();
     write_frame(&mut wr, &ServerMessage::Snapshot { rev, state: Box::new(snap) }).await?;
 
-    // Responses come from request tasks through this channel
-    let (resp_tx, mut resp_rx) = mpsc::channel::<ServerMessage>(32);
     let mut link = false;
     let mut receiver = false;
     // Log lines while subscribed; the sender stays alive for the session so
@@ -138,7 +157,7 @@ async fn session<S: AsyncRead + AsyncWrite + Unpin>(
     let gatt = crate::gatt::Sessions::new(state.clone(), client.clone(), gatt_tx);
     let result = loop {
         tokio::select! {
-            msg = frames.read::<serde_json::Value>() => {
+            msg = next_message(&mut early, &mut frames) => {
                 // The request's method, for the log
                 let mut method = String::new();
                 let msg = match msg.map(|m| m.map(|v| parse(&client, v))) {
@@ -191,7 +210,9 @@ async fn session<S: AsyncRead + AsyncWrite + Unpin>(
                         let client = client.clone();
                         let ticket = caller.as_ref().and_then(|c| c.ticket());
                         tokio::spawn(async move {
-                            tracing::trace!("IPC: {client} #{id} {call:?}");
+                            // The name only: the arguments hold codes, keys
+                            // and addresses, and any client can read the log
+                            tracing::trace!("IPC: {client} #{id} {method}");
                             let started = std::time::Instant::now();
                             let r = state.handle(call).await;
                             // The elevated helper's call: its result goes to
@@ -265,13 +286,132 @@ async fn session<S: AsyncRead + AsyncWrite + Unpin>(
     set_subscribed(&state.link_subscribers, &mut link, false);
     set_subscribed(&state.receiver_subscribers, &mut receiver, false);
     tracing::info!("IPC: {client} disconnected");
-    {
-        let mut clients = lock_clients();
-        if let Some(i) = clients.iter().position(|c| *c == client) {
-            clients.remove(i);
+    result
+}
+
+/// What one client may have waiting while the core starts: so many
+/// requests, and so many bytes of them. More are answered with ipc.busy.
+const EARLY_REQUESTS: usize = 16;
+const EARLY_BYTES: usize = 256 << 10;
+
+/// Bytes of requests that all clients together may have waiting
+const EARLY_TOTAL: usize = 4 << 20;
+static EARLY_ROOM: Semaphore = Semaphore::const_new(EARLY_TOTAL);
+
+/// A frame up to this size is read while [`EARLY_ROOM`] is used up too:
+/// app.quit gets through
+const EARLY_SMALL: usize = 1 << 10;
+
+/// How long app.quit waits for the client's requests before it to be taken
+/// up: its client may not read what it is sent
+const EARLY_QUIT_WAIT: Duration = Duration::from_secs(2);
+
+/// What a client asked while the core starts
+#[derive(Default)]
+struct Early {
+    /// Each request's JSON and its part of [`EARLY_ROOM`]
+    requests: VecDeque<(Vec<u8>, SemaphorePermit<'static>)>,
+    /// Bytes of them
+    bytes: usize,
+    /// app.quit came too: dropped once the requests are taken up, or with
+    /// the session
+    quit: Option<oneshot::Sender<()>>,
+}
+
+/// Waits for the core to start and keeps what the client asks meanwhile in
+/// `early`, for as long as the client stays. None: the core ended, or the
+/// client left.
+///
+/// Only app.quit outlives its client (`--quit` waits for seconds, not for
+/// the start): it is carried out once the core has started, whatever else
+/// the client sent. Its answer goes to `quit`; None: a request like others.
+async fn while_starting<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
+    state: &Starting,
+    frames: &mut FrameReader<R>,
+    wr: &mut W,
+    early: &mut Early,
+    quit: Option<&mpsc::Sender<ServerMessage>>,
+) -> Option<Arc<CoreState>> {
+    /// What tells the requests apart, without the memory their parameters
+    /// would take
+    #[derive(Default, serde::Deserialize)]
+    struct Head {
+        id: Option<u64>,
+        method: Option<String>,
+    }
+    let mut ready = std::pin::pin!(state.ready());
+    let mut answers = true;
+    loop {
+        let (json, room) = tokio::select! {
+            biased;
+            state = &mut ready => return state,
+            frame = early_frame(frames) => frame.ok()??,
+        };
+        // One that does not read is kept too: [`parse`] decides about it
+        let head: Head = serde_json::from_slice(&json).unwrap_or_default();
+        if let Some(quit) = quit
+            && let (Some(id), Some("app.quit"), false) = (head.id, head.method.as_deref(), early.quit.is_some())
+        {
+            let (hold, taken) = oneshot::channel::<()>();
+            early.quit = Some(hold);
+            let (state, quit) = (state.clone(), quit.clone());
+            tokio::spawn(async move {
+                let Some(state) = state.ready().await else { return };
+                let _ = tokio::time::timeout(EARLY_QUIT_WAIT, taken).await;
+                let (result, error) = match state.handle(Method::AppQuit).await {
+                    Ok(v) => (Some(v), None),
+                    Err(e) => (None, Some(e)),
+                };
+                let _ = quit.send(ServerMessage::Response { id, result, error }).await;
+            });
+            continue;
+        }
+        if early.requests.len() < EARLY_REQUESTS
+            && early.bytes + json.len() <= EARLY_BYTES
+            && let Some(room) = room.or_else(|| EARLY_ROOM.try_acquire_many(json.len() as u32).ok())
+        {
+            early.bytes += json.len();
+            early.requests.push_back((json, room));
+            continue;
+        }
+        if let (Some(id), true) = (head.id, answers) {
+            let error = ErrorInfo {
+                code: "ipc.busy".into(),
+                message: Msg { key: "ipc.error.services_busy".into(), args: Vec::new() },
+            };
+            let busy = ServerMessage::Response { id, result: None, error: Some(error) };
+            // A client that left: its app.quit may still be in the pipe
+            answers = write_frame(wr, &busy).await.is_ok();
         }
     }
-    result
+}
+
+/// The client's next frame while the core starts; with its part of
+/// [`EARLY_ROOM`] unless it is small. One that is too large to be kept stays
+/// in the pipe: the returned future then never ends.
+async fn early_frame<R: AsyncRead + Unpin>(
+    frames: &mut FrameReader<R>,
+) -> Result<Option<(Vec<u8>, Option<SemaphorePermit<'static>>)>, ipc::FrameError> {
+    let room = match frames.next_len().await? {
+        None => return Ok(None),
+        Some(len) if len <= EARLY_SMALL => None,
+        Some(len) if len > EARLY_BYTES => return std::future::pending().await,
+        // Fails only if closed, which nothing does
+        Some(len) => EARLY_ROOM.acquire_many(len as u32).await.ok(),
+    };
+    Ok(frames.read_raw().await?.map(|json| (json, room)))
+}
+
+/// The client's next message, those kept in `early` first
+async fn next_message<R: AsyncRead + Unpin>(
+    early: &mut Early,
+    frames: &mut FrameReader<R>,
+) -> Result<Option<serde_json::Value>, ipc::FrameError> {
+    if let Some((json, _room)) = early.requests.pop_front() {
+        return Ok(Some(serde_json::from_slice(&json)?));
+    }
+    early.quit = None;
+    frames.read().await
 }
 
 /// The clients connected now, by their hello's name ("bluecaster-ui/2.0.2",
@@ -284,6 +424,25 @@ fn lock_clients() -> std::sync::MutexGuard<'static, Vec<String>> {
 
 pub(crate) fn clients() -> Vec<String> {
     lock_clients().clone()
+}
+
+/// A client's place in [`CLIENTS`], until its session ends in any way
+struct Listed(String);
+
+impl Listed {
+    fn new(client: &str) -> Listed {
+        lock_clients().push(client.to_owned());
+        Listed(client.to_owned())
+    }
+}
+
+impl Drop for Listed {
+    fn drop(&mut self) {
+        let mut clients = lock_clients();
+        if let Some(i) = clients.iter().position(|c| *c == self.0) {
+            clients.remove(i);
+        }
+    }
 }
 
 /// A client's frame after the hello
@@ -386,6 +545,10 @@ mod tests {
     }
 
     fn state(name: &str) -> (Arc<CoreState>, std::path::PathBuf) {
+        state_with(name, Box::new(|| {}))
+    }
+
+    fn state_with(name: &str, quit: Box<dyn Fn() + Send + Sync>) -> (Arc<CoreState>, std::path::PathBuf) {
         crate::os::install();
         let dir = std::env::temp_dir().join(format!("bluecaster-server-{name}-{}", std::process::id()));
         let (tx, _rx) = std::sync::mpsc::channel();
@@ -397,7 +560,7 @@ mod tests {
             usb: Default::default(),
         };
         let service = Arc::new(bluecaster_core::Service::new(options, tx));
-        (CoreState::new(service, Box::new(|_| {}), Box::new(|| {}), Box::new(|_| {})), dir)
+        (CoreState::new(service, Box::new(|_| {}), quit, Box::new(|_| {})), dir)
     }
 
     /// An event that goes out while a request is still arriving (a large one
@@ -410,7 +573,7 @@ mod tests {
         let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
         let talk = async {
             let (client, server) = tokio::io::duplex(1 << 20);
-            tokio::spawn(session(state.clone(), server, None));
+            tokio::spawn(session(state.clone().into(), server, None));
             let (mut rd, mut wr) = tokio::io::split(client);
             let hello = ClientMessage::Hello { protocol: PROTOCOL_VERSION, client: "test".into() };
             write_frame(&mut wr, &hello).await.unwrap();
@@ -436,5 +599,417 @@ mod tests {
         rt.block_on(async { tokio::time::timeout(Duration::from_secs(20), talk).await.expect("an answer") });
         rt.shutdown_background();
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A client that connects while the core is still starting (it reads the
+    /// adapters) is welcomed at once; its snapshot and the answer to its
+    /// request come when the core is ready, and nothing before
+    #[test]
+    fn a_client_is_welcomed_before_the_core_is_ready() {
+        let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
+        let talk = async {
+            let (start, starting) = Starting::new();
+            let (client, server) = tokio::io::duplex(1 << 20);
+            tokio::spawn(session(starting, server, None));
+            let (rd, mut wr) = tokio::io::split(client);
+            let mut frames = FrameReader::new(rd);
+            let hello = ClientMessage::Hello { protocol: PROTOCOL_VERSION, client: "test".into() };
+            write_frame(&mut wr, &hello).await.unwrap();
+            write_frame(&mut wr, &ClientMessage::Request { id: 1, call: Method::StateSnapshot }).await.unwrap();
+            let m: serde_json::Value = frames.read().await.unwrap().unwrap();
+            assert_eq!(m["type"], "welcome");
+            let early = tokio::time::timeout(Duration::from_millis(300), frames.read::<serde_json::Value>()).await;
+            assert!(early.is_err(), "{early:?}");
+            let (state, dir) = tokio::task::spawn_blocking(|| state("starting")).await.unwrap();
+            start.done(&state);
+            let m: serde_json::Value = frames.read().await.unwrap().unwrap();
+            assert_eq!(m["type"], "snapshot");
+            let answer = loop {
+                let m: serde_json::Value = frames.read().await.unwrap().unwrap();
+                if m["type"] == "response" {
+                    break m;
+                }
+            };
+            assert_eq!((&answer["id"], &answer["error"]), (&1.into(), &serde_json::Value::Null));
+            dir
+        };
+        let dir = rt.block_on(async { tokio::time::timeout(Duration::from_secs(60), talk).await.expect("an answer") });
+        rt.shutdown_background();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Connects to a core that starts, says hello and takes the welcome
+    async fn welcomed(starting: &Starting, buffer: usize) -> (tokio::io::DuplexStream, Served) {
+        let (mut client, server) = tokio::io::duplex(buffer);
+        let served = tokio::spawn(session(starting.clone(), server, None));
+        let hello = ClientMessage::Hello { protocol: PROTOCOL_VERSION, client: "test".into() };
+        write_frame(&mut client, &hello).await.unwrap();
+        let m: serde_json::Value = read_frame(&mut client).await.unwrap().unwrap();
+        assert_eq!(m["type"], "welcome");
+        (client, served)
+    }
+
+    type Served = tokio::task::JoinHandle<Result<(), ipc::FrameError>>;
+
+    /// A request of `size` bytes or a little more that changes nothing
+    fn request_of(id: u64, size: usize) -> serde_json::Value {
+        serde_json::json!({"type": "request", "id": id, "method": "hid.status", "more": "x".repeat(size)})
+    }
+
+    /// Runs `clients` against a core that is still starting. They leave,
+    /// the core gets ready -> whether it quits then
+    fn quits_after<F: Future<Output = ()>>(name: &'static str, clients: impl FnOnce(Starting) -> F) -> bool {
+        let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
+        let (start, starting) = Starting::new();
+        let limit = Duration::from_secs(20);
+        rt.block_on(async { tokio::time::timeout(limit, clients(starting)).await.expect("the sessions end") });
+        let (quit_tx, quit) = std::sync::mpsc::channel();
+        let (state, dir) = state_with(name, Box::new(move || quit_tx.send(()).unwrap()));
+        assert!(quit.try_recv().is_err());
+        start.done(&state);
+        let quits = quit.recv_timeout(Duration::from_secs(3)).is_ok();
+        rt.shutdown_background();
+        let _ = std::fs::remove_dir_all(&dir);
+        quits
+    }
+
+    /// `--quit` gives up after seconds: the core that starts quits all the
+    /// same, whatever the client sent before, once it has started
+    #[test]
+    fn a_quit_during_the_start_outlives_its_client() {
+        // Below, at and above what is kept
+        for before in [0, 15, 16, 40] {
+            let quits = quits_after("quit", async |starting| {
+                let (mut client, _served) = welcomed(&starting, 1 << 20).await;
+                for id in 0..before {
+                    write_frame(&mut client, &ClientMessage::Request { id, call: Method::HidStatus }).await.unwrap();
+                }
+                let unknown = serde_json::json!({"type": "request", "id": 98, "method": "future.thing"});
+                write_frame(&mut client, &unknown).await.unwrap();
+                write_frame(&mut client, &ClientMessage::Request { id: 99, call: Method::AppQuit }).await.unwrap();
+                drop(client);
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            });
+            assert!(quits, "after {before} requests");
+        }
+    }
+
+    /// Reads until the core closes the connection -> whether it said goodbye
+    async fn hears_bye(mut client: tokio::io::DuplexStream) -> bool {
+        let mut bye = false;
+        while let Ok(Some(m)) = read_frame::<_, serde_json::Value>(&mut client).await {
+            bye = m["event"]["kind"] == "bye";
+        }
+        bye
+    }
+
+    /// The clients that stay hear of a quit during the start, whichever of
+    /// them and the quit is first once the core has started
+    #[test]
+    fn a_quit_during_the_start_says_goodbye_to_every_client() {
+        for round in 0..10 {
+            let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
+            let (start, starting) = Starting::new();
+            let (state, dir) = state("goodbye");
+            let talk = async {
+                let mut stay = Vec::new();
+                for n in 0..8 {
+                    // Before and after the one that quits
+                    if n == 4 {
+                        let (mut client, _served) = welcomed(&starting, 1 << 20).await;
+                        let quit = ClientMessage::Request { id: 1, call: Method::AppQuit };
+                        write_frame(&mut client, &quit).await.unwrap();
+                    }
+                    stay.push(tokio::spawn(hears_bye(welcomed(&starting, 1 << 20).await.0)));
+                }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+                start.done(&state);
+                let mut heard = 0;
+                for client in stay {
+                    heard += usize::from(client.await.unwrap());
+                }
+                assert_eq!(heard, 8, "round {round}");
+            };
+            rt.block_on(async { tokio::time::timeout(Duration::from_secs(20), talk).await.expect("they end") });
+            rt.shutdown_background();
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+
+    /// The same without the race: the goodbye went out before the session
+    /// could listen
+    #[test]
+    fn a_client_of_a_core_that_ends_is_told_so() {
+        let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
+        let (state, dir) = state("late");
+        state.quit();
+        rt.block_on(async {
+            let (client, _served) = welcomed(&state.clone().into(), 1 << 20).await;
+            let heard = tokio::time::timeout(Duration::from_secs(10), hears_bye(client)).await;
+            assert!(heard.expect("the connection ends"));
+        });
+        rt.shutdown_background();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Everything else goes with the client that asked for it
+    #[test]
+    fn other_requests_during_the_start_go_with_their_client() {
+        let quits = quits_after("dropped", async |starting| {
+            let (mut client, _served) = welcomed(&starting, 1 << 20).await;
+            write_frame(&mut client, &ClientMessage::Request { id: 1, call: Method::AppQuitForUpdate }).await.unwrap();
+            drop(client);
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        });
+        assert!(!quits);
+    }
+
+    /// A client that stays: what it asked before app.quit is done first
+    #[test]
+    fn a_quit_during_the_start_comes_after_the_requests_before_it() {
+        let quits = quits_after("order", async |starting| {
+            let (mut client, served) = welcomed(&starting, 1 << 20).await;
+            write_frame(&mut client, &ClientMessage::Request { id: 1, call: Method::HidStatus }).await.unwrap();
+            write_frame(&mut client, &ClientMessage::Request { id: 2, call: Method::AppQuit }).await.unwrap();
+            tokio::spawn(async move {
+                let mut kinds = Vec::new();
+                while let Ok(Some(m)) = read_frame::<_, serde_json::Value>(&mut client).await {
+                    kinds.push(m["type"].as_str().unwrap().to_owned());
+                }
+                // The goodbye ends the session
+                assert_eq!(kinds.first().map(String::as_str), Some("snapshot"));
+                served.await.unwrap().unwrap();
+            });
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        });
+        assert!(quits);
+    }
+
+    /// What one client may have waiting is limited in number and in bytes;
+    /// the rest is answered at once
+    #[test]
+    fn requests_beyond_the_limit_are_answered_during_the_start() {
+        for (size, sent, kept) in [(10, 20, EARLY_REQUESTS as u64), (100 << 10, 5, 2)] {
+            let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
+            let (start, starting) = Starting::new();
+            let (state, dir) = state("limit");
+            let talk = async {
+                let (client, _served) = welcomed(&starting, 1 << 20).await;
+                let (rd, mut wr) = tokio::io::split(client);
+                let mut frames = FrameReader::new(rd);
+                for id in 0..sent {
+                    write_frame(&mut wr, &request_of(id, size)).await.unwrap();
+                }
+                for id in kept..sent {
+                    let m: serde_json::Value = frames.read().await.unwrap().unwrap();
+                    assert_eq!((&m["id"], &m["error"]["code"]), (&id.into(), &"ipc.busy".into()), "{m}");
+                }
+                start.done(&state);
+                let mut answered = std::collections::BTreeSet::new();
+                while answered.len() < kept as usize {
+                    let m: serde_json::Value = frames.read().await.unwrap().unwrap();
+                    if m["type"] == "response" {
+                        assert_eq!(m["error"], serde_json::Value::Null, "{m}");
+                        answered.insert(m["id"].as_u64().unwrap());
+                    }
+                }
+                assert!(answered.into_iter().eq(0..kept));
+            };
+            rt.block_on(async { tokio::time::timeout(Duration::from_secs(20), talk).await.expect("the answers") });
+            rt.shutdown_background();
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+
+    /// Many clients with large requests: together they take no more than
+    /// [`EARLY_TOTAL`], and the rest stays in their pipes. A small request
+    /// of another client is still read, and in the end all are answered.
+    #[test]
+    fn all_clients_together_have_a_limit_during_the_start() {
+        let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
+        let (start, starting) = Starting::new();
+        let (state, dir) = state("total");
+        let size = 200 << 10;
+        let clients = 2 * EARLY_TOTAL / size;
+        let taken = Arc::new(AtomicUsize::new(0));
+        let talk = async {
+            let mut asked = Vec::new();
+            for id in 0..clients as u64 {
+                // The pipe holds next to nothing: written means read
+                let (client, _served) = welcomed(&starting, 1 << 10).await;
+                let (mut rd, mut wr) = tokio::io::split(client);
+                let taken = taken.clone();
+                asked.push(tokio::spawn(async move {
+                    // Written while the snapshot is read
+                    let write = tokio::spawn(async move {
+                        write_frame(&mut wr, &request_of(id, size)).await.unwrap();
+                        taken.fetch_add(1, Ordering::AcqRel);
+                        wr
+                    });
+                    loop {
+                        let m: serde_json::Value = read_frame(&mut rd).await.unwrap().unwrap();
+                        if m["type"] == "response" {
+                            assert_eq!((&m["id"], &m["error"]), (&id.into(), &serde_json::Value::Null));
+                            break;
+                        }
+                    }
+                    write.await.unwrap();
+                }));
+            }
+            while EARLY_ROOM.available_permits() > size {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            let (mut small, served) = welcomed(&starting, 1 << 10).await;
+            write_frame(&mut small, &ClientMessage::Request { id: 1, call: Method::HidStatus }).await.unwrap();
+            drop(small);
+            served.await.unwrap().unwrap();
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            assert!(taken.load(Ordering::Acquire) <= EARLY_TOTAL / size);
+            start.done(&state);
+            for a in asked {
+                a.await.unwrap();
+            }
+            assert_eq!(EARLY_ROOM.available_permits(), EARLY_TOTAL);
+        };
+        rt.block_on(async { tokio::time::timeout(Duration::from_secs(60), talk).await.expect("the answers") });
+        rt.shutdown_background();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A request too large to be kept waits in the pipe, and is answered
+    /// once the core has started
+    #[test]
+    fn a_large_request_during_the_start_waits_in_the_pipe() {
+        let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
+        let (start, starting) = Starting::new();
+        let (state, dir) = state("large");
+        let talk = async {
+            let (mut client, _served) = welcomed(&starting, 2 << 20).await;
+            write_frame(&mut client, &request_of(1, EARLY_BYTES)).await.unwrap();
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            assert_eq!(EARLY_ROOM.available_permits(), EARLY_TOTAL);
+            start.done(&state);
+            loop {
+                let m: serde_json::Value = read_frame(&mut client).await.unwrap().unwrap();
+                if m["type"] == "response" {
+                    assert_eq!((&m["id"], &m["error"]), (&1.into(), &serde_json::Value::Null));
+                    break;
+                }
+            }
+        };
+        rt.block_on(async { tokio::time::timeout(Duration::from_secs(20), talk).await.expect("an answer") });
+        rt.shutdown_background();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A request that does not read is answered after the start as at any
+    /// other time, and the connection stays
+    #[test]
+    fn a_malformed_request_during_the_start_is_answered() {
+        let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
+        let (start, starting) = Starting::new();
+        let (state, dir) = state("malformed");
+        let talk = async {
+            let (mut client, _served) = welcomed(&starting, 1 << 20).await;
+            let malformed = serde_json::json!({"type": "request", "id": 1, "method": 5});
+            write_frame(&mut client, &malformed).await.unwrap();
+            write_frame(&mut client, &ClientMessage::Request { id: 2, call: Method::HidStatus }).await.unwrap();
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            start.done(&state);
+            let mut codes = std::collections::BTreeMap::new();
+            while codes.len() < 2 {
+                let m: serde_json::Value = read_frame(&mut client).await.unwrap().unwrap();
+                if m["type"] == "response" {
+                    codes.insert(m["id"].as_u64(), m["error"]["code"].as_str().map(str::to_owned));
+                }
+            }
+            assert_eq!(codes.into_values().collect::<Vec<_>>(), [Some("ipc.bad_request".to_owned()), None]);
+        };
+        rt.block_on(async { tokio::time::timeout(Duration::from_secs(20), talk).await.expect("the answers") });
+        rt.shutdown_background();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Service mode: what a client asks during the start meets the rules
+    /// like any other request, and app.quit is refused there
+    #[cfg(windows)]
+    #[test]
+    fn requests_during_the_start_meet_the_service_rules() {
+        use ipc::access::{NEEDS_ADMIN, NOT_IN_SERVICE};
+        let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
+        let (start, starting) = Starting::new();
+        let (quit_tx, quit) = std::sync::mpsc::channel();
+        let (state, dir) = state_with("rules", Box::new(move || quit_tx.send(()).unwrap()));
+        let talk = async {
+            let (mut client, server) = tokio::io::duplex(1 << 20);
+            let user: Identify<tokio::io::DuplexStream> =
+                |_| Box::new(|_| Ok(crate::rules::Caller { elevated: false, ticket: None }));
+            tokio::spawn(session(starting, server, Some(user)));
+            let hello = ClientMessage::Hello { protocol: PROTOCOL_VERSION, client: "test".into() };
+            write_frame(&mut client, &hello).await.unwrap();
+            let calls = [
+                (Method::AppQuit, NOT_IN_SERVICE),
+                (Method::AppQuitForUpdate, NOT_IN_SERVICE),
+                (Method::DiagCaptureStart, NEEDS_ADMIN),
+                (Method::HidStatus, "ok"),
+            ];
+            for (id, (call, _)) in (0..).zip(&calls) {
+                write_frame(&mut client, &ClientMessage::Request { id, call: call.clone() }).await.unwrap();
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            start.done(&state);
+            let mut codes = calls.each_ref().map(|_| String::new());
+            while codes.iter().any(String::is_empty) {
+                let m: serde_json::Value = read_frame(&mut client).await.unwrap().unwrap();
+                if m["type"] == "response" {
+                    codes[m["id"].as_u64().unwrap() as usize] = m["error"]["code"].as_str().unwrap_or("ok").into();
+                }
+            }
+            assert_eq!(codes, calls.map(|(_, code)| code.to_owned()));
+        };
+        rt.block_on(async { tokio::time::timeout(Duration::from_secs(20), talk).await.expect("the answers") });
+        assert!(quit.try_recv().is_err());
+        rt.shutdown_background();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A client that leaves while the core starts is not listed any more
+    /// (Linux: the window would never open when the desktop has no tray)
+    #[test]
+    fn a_client_that_leaves_during_the_start_is_not_listed() {
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        rt.block_on(async {
+            let (_start, starting) = Starting::new();
+            let (mut client, server) = tokio::io::duplex(1 << 16);
+            let served = tokio::spawn(session(starting, server, None));
+            let hello = ClientMessage::Hello { protocol: PROTOCOL_VERSION, client: "leaves/1".into() };
+            write_frame(&mut client, &hello).await.unwrap();
+            let m: serde_json::Value = read_frame(&mut client).await.unwrap().unwrap();
+            assert_eq!(m["type"], "welcome");
+            let listed = || clients().iter().any(|c| c == "leaves/1");
+            assert!(listed());
+            drop(client);
+            let ended = tokio::time::timeout(Duration::from_secs(20), served).await;
+            ended.expect("the session ends").unwrap().unwrap();
+            assert!(!listed());
+        });
+    }
+
+    /// A core that ends while it starts closes the connection of its clients
+    #[test]
+    fn a_core_that_never_gets_ready_closes_its_connections() {
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        rt.block_on(async {
+            let (start, starting) = Starting::new();
+            let (mut client, server) = tokio::io::duplex(1 << 16);
+            let served = tokio::spawn(session(starting, server, None));
+            let hello = ClientMessage::Hello { protocol: PROTOCOL_VERSION, client: "test".into() };
+            write_frame(&mut client, &hello).await.unwrap();
+            let m: serde_json::Value = read_frame(&mut client).await.unwrap().unwrap();
+            assert_eq!(m["type"], "welcome");
+            drop(start);
+            assert!(read_frame::<_, serde_json::Value>(&mut client).await.unwrap().is_none());
+            served.await.unwrap().unwrap();
+        });
     }
 }

@@ -1,8 +1,5 @@
-//! Runs cases, one or several at a time, and prints what came of them, as
-//! `tools/emu/run_test.py` does.
+//! Runs cases, one or several at a time, and prints what came of them.
 
-use std::collections::BTreeSet;
-use std::net::TcpListener;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
 use std::sync::Mutex;
@@ -13,41 +10,21 @@ use crate::case::Case;
 use crate::stage::{self, Outcome};
 use crate::suites::Suite;
 
-/// How many ports are tried from the one asked for
-pub const PORTS_TRIED: u16 = 50;
-
-/// Ports of the cases that run now
-static PORTS_TAKEN: Mutex<BTreeSet<u16>> = Mutex::new(BTreeSet::new());
-
-/// `port` or one of the next ones: one that nobody listens on and that no
-/// other case has
-pub(crate) fn take_port(port: u16) -> Option<u16> {
-    let mut taken = PORTS_TAKEN.lock().unwrap_or_else(|e| e.into_inner());
-    let free = (port..port.saturating_add(PORTS_TRIED))
-        .find(|p| !taken.contains(p) && TcpListener::bind(("127.0.0.1", *p)).is_ok())?;
-    taken.insert(free);
-    Some(free)
-}
-
-pub(crate) fn give_back_ports(ports: &[u16]) {
-    PORTS_TAKEN.lock().unwrap_or_else(|e| e.into_inner()).retain(|p| !ports.contains(p));
-}
-
 /// Where a case prints: at once when it runs alone, otherwise in one piece
 /// when it ends
 #[derive(Default)]
-pub struct Console(Option<Mutex<String>>);
+struct Console(Option<Mutex<String>>);
 
 impl Console {
-    pub fn direct() -> Console {
+    fn direct() -> Console {
         Console(None)
     }
 
-    pub fn buffered() -> Console {
+    fn buffered() -> Console {
         Console(Some(Mutex::default()))
     }
 
-    pub fn say(&self, line: &str) {
+    fn say(&self, line: &str) {
         match &self.0 {
             None => println!("{line}"),
             Some(text) => {
@@ -79,7 +56,7 @@ pub struct Results {
 /// runs once more on its own after the others: the load of the cases beside
 /// it can hold up BlueCaster's threads for tens of milliseconds. The first
 /// try's output folder is kept as `<folder>-try1`
-pub fn run(cases: &[Case], jobs: usize, out: &Path, body: impl Fn(&Case, &Console) -> Outcome + Sync) -> Results {
+pub fn run(cases: &[Case], jobs: usize, out: &Path, body: impl Fn(&Case) -> Outcome + Sync) -> Results {
     let jobs = jobs.min(cases.len());
     let mut outcomes: Vec<Option<Outcome>>;
     let mut flaky = Vec::new();
@@ -112,11 +89,7 @@ pub fn run(cases: &[Case], jobs: usize, out: &Path, body: impl Fn(&Case, &Consol
     results
 }
 
-fn in_parallel(
-    cases: &[Case],
-    jobs: usize,
-    body: &(impl Fn(&Case, &Console) -> Outcome + Sync),
-) -> Vec<Option<Outcome>> {
+fn in_parallel(cases: &[Case], jobs: usize, body: &(impl Fn(&Case) -> Outcome + Sync)) -> Vec<Option<Outcome>> {
     let outcomes: Vec<_> = cases.iter().map(|_| Mutex::new(None)).collect();
     let next = AtomicUsize::new(0);
     std::thread::scope(|scope| {
@@ -135,11 +108,11 @@ fn in_parallel(
 }
 
 /// Runs one case and prints its result; None if it cannot run here
-fn one(case: &Case, console: Console, body: &impl Fn(&Case, &Console) -> Outcome) -> Option<Outcome> {
+fn one(case: &Case, console: Console, body: &impl Fn(&Case) -> Outcome) -> Option<Outcome> {
     console.say(&format!("--- {} ...", case.name));
     let run = || {
         // A mistake in one case must not end the others
-        catch_unwind(AssertUnwindSafe(|| body(case, &console))).unwrap_or_else(|panic| {
+        catch_unwind(AssertUnwindSafe(|| body(case))).unwrap_or_else(|panic| {
             let text = panic.downcast_ref::<String>().map(String::as_str);
             let text = text.or_else(|| panic.downcast_ref::<&str>().copied()).unwrap_or("panicked");
             Outcome { failures: vec![format!("the test itself failed: {text}")], ..Outcome::default() }
@@ -172,7 +145,7 @@ pub(crate) fn keep_first_try(out: &Path, folder: &str) {
 /// case passed
 pub fn run_suite(options: &Options, suite: &Suite, cases: &[Case]) -> bool {
     let jobs = if suite.one_at_a_time { 1 } else { options.jobs };
-    let results = run(cases, jobs, &options.out, |case, console| stage::run(options, case, console));
+    let results = run(cases, jobs, &options.out, |case| stage::run(options, case));
     for line in summary(&results, suite.title, &options.out) {
         println!("{line}");
     }

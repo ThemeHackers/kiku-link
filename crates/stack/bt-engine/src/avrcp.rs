@@ -19,7 +19,7 @@ use bt_proto::sdp::{Element, Record, attribute, uuid};
 use crate::Time;
 use crate::a2dp::Core;
 use crate::acl::Class;
-use crate::l2cap::{ChannelConfig, ChannelEvent, Client};
+use crate::l2cap::{ChannelConfig, ChannelEvent, Client, CloseReason};
 use crate::sink::SinkEvent;
 
 /// A volume command without an answer: the next one goes out
@@ -40,6 +40,8 @@ pub enum AvrcpEvent {
     Disconnected {
         cid: u16,
     },
+    /// The control channel did not open
+    Failed(CloseReason),
     /// A volume was sent, `restored`: the one of
     /// [`Avrcp::set_restore_volume`]
     VolumeSent {
@@ -145,6 +147,11 @@ impl Avrcp {
         self.beside(addr).is_some()
     }
 
+    /// There are headphones beside the stream's
+    pub fn has_beside(&self) -> bool {
+        !self.beside.is_empty()
+    }
+
     fn beside(&self, addr: BdAddr) -> Option<bool> {
         self.beside.iter().find(|b| b.0 == addr).map(|b| b.1)
     }
@@ -194,7 +201,7 @@ impl Avrcp {
                     self.on_message(now, core, i, m);
                 }
             }
-            ChannelEvent::Closed { cid, handle, .. } => self.on_closed(cid, handle),
+            ChannelEvent::Closed { cid, handle, reason } => self.on_closed(cid, handle, reason),
         }
     }
 
@@ -232,7 +239,7 @@ impl Avrcp {
         p.register(now, core);
     }
 
-    fn on_closed(&mut self, cid: u16, handle: u16) {
+    fn on_closed(&mut self, cid: u16, handle: u16, reason: CloseReason) {
         let Some(i) = self.peers.iter().position(|p| p.handle == handle) else { return };
         let p = &mut self.peers[i];
         if p.second == Some(cid) {
@@ -250,6 +257,10 @@ impl Avrcp {
                     self.restore = p.volume;
                 }
                 self.out.push_back((p.addr, AvrcpEvent::Disconnected { cid }));
+            } else if !p.source
+                && !matches!(reason, CloseReason::Local | CloseReason::Unconfirmed | CloseReason::LinkDown)
+            {
+                self.out.push_back((p.addr, AvrcpEvent::Failed(reason)));
             }
             if self.peers.is_empty() {
                 // The next device starts with a player that has not played

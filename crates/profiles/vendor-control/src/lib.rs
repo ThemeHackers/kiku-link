@@ -44,12 +44,15 @@ pub mod bose;
 pub mod bowers_wilkins;
 pub mod cambridge;
 mod channel;
+pub mod claims;
 pub mod control;
 pub mod earfun;
 pub mod edifier;
 #[cfg(test)]
 mod fake_host;
 pub mod fiio;
+#[cfg(test)]
+mod fuzz;
 pub mod gatt;
 pub mod haylou;
 pub mod huawei;
@@ -69,6 +72,7 @@ pub mod samsung;
 pub mod sennheiser;
 pub mod shokz;
 pub mod sony;
+pub mod sony_le;
 pub mod soundcore;
 pub mod soundpeats;
 pub mod status;

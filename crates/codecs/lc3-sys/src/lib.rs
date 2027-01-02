@@ -235,15 +235,22 @@ unsafe impl Send for Lc3Decoder {}
 
 impl Lc3Decoder {
     pub fn new(frame_us: u32, sample_rate: u32) -> Result<Lc3Decoder, Error> {
-        let (dt, sr, samples) = check_params(frame_us, sample_rate)?;
+        Self::with_pcm_rate(frame_us, sample_rate, sample_rate)
+    }
+
+    /// Resamples to `pcm_rate`, which must not be lower than the stream's
+    /// `sample_rate`: a frame then has more samples
+    pub fn with_pcm_rate(frame_us: u32, sample_rate: u32, pcm_rate: u32) -> Result<Lc3Decoder, Error> {
+        let (dt, sr, _) = check_params(frame_us, sample_rate)?;
+        let (_, sr_pcm, samples) = check_params(frame_us, pcm_rate)?;
         // SAFETY: plain values
-        let size = unsafe { ffi::lc3_decoder_size(dt, sr) } as usize;
+        let size = unsafe { ffi::lc3_decoder_size(dt, sr_pcm) } as usize;
         if size == 0 {
             return Err(Error::BadParameters);
         }
         let mut mem = alloc_blocks(size);
         // SAFETY: as in Lc3Encoder::new
-        let handle = unsafe { ffi::lc3_setup_decoder(dt, sr, 0, mem.as_mut_ptr().cast()) };
+        let handle = unsafe { ffi::lc3_setup_decoder(dt, sr, sr_pcm, mem.as_mut_ptr().cast()) };
         let handle = NonNull::new(handle).ok_or(Error::BadParameters)?;
         Ok(Lc3Decoder { frame_us, sample_rate, samples, handle, _mem: mem })
     }
@@ -418,5 +425,20 @@ mod tests {
         fn send<T: Send>() {}
         send::<Lc3Encoder>();
         send::<Lc3Decoder>();
+    }
+
+    #[test]
+    fn a_decoder_can_resample() {
+        let mut encoder = Lc3Encoder::new(10_000, 16_000).unwrap();
+        let mut decoder = Lc3Decoder::with_pcm_rate(10_000, 16_000, 48_000).unwrap();
+        assert_eq!(decoder.frame_samples(), 480);
+        let mut frame = [0; 40];
+        let mut pcm = [0; 480];
+        encoder.encode(&[8000; 160], 1, &mut frame).unwrap();
+        for _ in 0..5 {
+            assert_eq!(decoder.decode(Some(&frame), &mut pcm, 1), Ok(false));
+        }
+        assert!(pcm.iter().any(|s| *s != 0));
+        assert!(Lc3Decoder::with_pcm_rate(10_000, 48_000, 16_000).is_err());
     }
 }

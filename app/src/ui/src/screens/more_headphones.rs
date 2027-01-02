@@ -236,7 +236,7 @@ impl MoreHeadphones {
                     .child(div().min_w_0().truncate().font_weight(FontWeight::SEMIBOLD).child(card.name.clone()))
                     .children(card.status.clone().map(|s| ui::hint(s, cx))),
             )
-            .child(div().flex_none().flex().gap(theme::S2).children(buttons));
+            .child(div().min_w_0().flex().flex_wrap().justify_end().gap(theme::S2).children(buttons));
         // A label with its value right beside it
         let line = |label: String, value: AnyElement| {
             div()

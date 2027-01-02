@@ -9,14 +9,12 @@
 //! "stopped" and "needs an update" show on the connection screen instead
 //! ([`connection_notice`]), where no developer mode is needed.
 
-use std::rc::Rc;
-
 use gpui_kit::component::Disableable as _;
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyWindowHandle, App, AppContext as _, AsyncApp, AsyncWindowContext, Context, Entity, FontWeight, IntoElement,
-    ParentElement as _, Render, RenderOnce, Styled as _, Task, Window, div, px,
+    AnyElement, AnyWindowHandle, App, AppContext as _, AsyncApp, AsyncWindowContext, Context, Entity, FontWeight,
+    IntoElement, ParentElement as _, Render, RenderOnce, Styled as _, Task, Window, div, px,
 };
 use ui_model::i18n::t;
 use ui_model::links::LINKS;
@@ -30,7 +28,7 @@ use crate::app;
 use crate::host::{self, ServiceAction, ServiceOutcome, ServiceState};
 use crate::theme::{self, ActivePalette as _};
 use crate::ui::dialog::{self, Question};
-use crate::ui::{self, ButtonKind, IconName, icon};
+use crate::ui::{self, BannerKind, ButtonKind, IconName, icon};
 
 fn kind(s: &ServiceState) -> ServiceKind {
     match s {
@@ -45,22 +43,22 @@ fn kind(s: &ServiceState) -> ServiceKind {
 fn outcome(o: &ServiceOutcome) -> SetupOutcome {
     match o {
         ServiceOutcome::Done => SetupOutcome::Done,
+        ServiceOutcome::DataLeft => SetupOutcome::DataLeft,
         ServiceOutcome::Declined => SetupOutcome::Declined,
         ServiceOutcome::Failed { code } => SetupOutcome::Failed(*code),
         ServiceOutcome::NotStarted { .. } => SetupOutcome::NotStarted,
     }
 }
 
-/// Runs one set-up at a time; the state and the last error
+/// Runs one set-up at a time
 pub struct ServiceSetup {
     state: Option<ServiceState>,
     busy: bool,
-    error: Option<String>,
 }
 
 impl ServiceSetup {
     fn new() -> ServiceSetup {
-        ServiceSetup { state: None, busy: false, error: None }
+        ServiceSetup { state: None, busy: false }
     }
 
     fn read(&mut self, cx: &mut Context<Self>) {
@@ -75,27 +73,39 @@ impl ServiceSetup {
         .detach();
     }
 
-    /// -> whether it was done
-    fn run(this: &Entity<Self>, action: ServiceAction, remove_data: bool, cx: &mut App) -> Task<bool> {
+    /// An error goes to the window's own state ([`error_notice`]): the
+    /// window connects anew when the service comes or goes, and what showed
+    /// the set-up is gone by then
+    fn run(this: &Entity<Self>, action: ServiceAction, remove_data: bool, cx: &mut App) -> Task<()> {
         this.update(cx, |s, cx| {
             s.busy = true;
-            s.error = None;
             cx.notify();
         });
+        app::state(cx).update(cx, |s, cx| s.set_service_error(None, cx));
         let task = host::service_setup(action, remove_data, cx);
         let this = this.downgrade();
         cx.spawn(async move |cx: &mut AsyncApp| {
             let r = task.await;
-            let done = r.outcome == ServiceOutcome::Done;
+            let error = setup_error(outcome(&r.outcome));
+            cx.update(|cx| app::state(cx).update(cx, |s, cx| s.set_service_error(error, cx)));
             let _ = this.update(cx, |s, cx| {
-                s.error = setup_error(outcome(&r.outcome));
                 s.state = Some(r.service);
                 s.busy = false;
                 cx.notify();
             });
-            done
         })
     }
+}
+
+/// How the last set-up failed, until the user closes it or tries again.
+/// Every screen of the main window shows it, the connection screen too.
+pub fn error_notice(cx: &App) -> Option<AnyElement> {
+    let error = app::state(cx).read(cx).service_error.clone()?;
+    let dismiss: ui::ClickHandler =
+        Box::new(|_, _, cx| app::state(cx).update(cx, |s, cx| s.set_service_error(None, cx)));
+    let body = div().child(ui::text(error)).into_any_element();
+    let close = Some(("service-error-dismiss".into(), dismiss));
+    Some(ui::banner(BannerKind::Error, None, Some(body), None, close, cx).into_any_element())
 }
 
 /// Which question a dialog asks
@@ -107,24 +117,32 @@ enum Ask {
     Unneeded,
 }
 
+/// What adding the service means. The service starts without developer mode
+/// (bluecaster_core::service_data), which would otherwise go off unannounced.
+fn add_text(developer: bool) -> Vec<&'static str> {
+    let mut text = vec!["ui.service.add_all_users", "ui.service.add_headphones"];
+    if developer {
+        text.push("ui.service.add_developer_mode");
+    }
+    text
+}
+
 /// Asks before adding (what the service means for this PC) or removing
 /// (deleting the service's data is off unless chosen). The dialog stays,
-/// busy, until the set-up ended, then closes however it ended; `on_end`
-/// runs when it closes.
-fn ask(ask: Ask, setup: Entity<ServiceSetup>, on_end: Rc<dyn Fn(&mut App)>, window: &mut Window, cx: &mut App) {
+/// busy, until the set-up ended, then closes however it ended.
+fn ask(ask: Ask, setup: Entity<ServiceSetup>, window: &mut Window, cx: &mut App) {
     // Each opening starts with the data kept
     let data = cx.new(|_| false);
     let question = {
-        let (setup, on_end) = (setup.clone(), on_end.clone());
+        let setup = setup.clone();
         move |_: &mut Window, cx: &mut App| {
-            let on_end = on_end.clone();
             let q = match ask {
                 Ask::Add => Question::new(t("ui.service.add_title")).confirm(t("ui.service.add")),
                 Ask::Remove | Ask::Unneeded => {
                     Question::new(t("ui.service.remove_title")).warn().confirm(t("ui.service.remove"))
                 }
             };
-            q.confirm_icon(IconName::Shield).busy(setup.read(cx).busy).on_cancel(move |_, cx| on_end(cx))
+            q.confirm_icon(IconName::Shield).busy(setup.read(cx).busy)
         }
     };
     let body = {
@@ -133,12 +151,10 @@ fn ask(ask: Ask, setup: Entity<ServiceSetup>, on_end: Rc<dyn Fn(&mut App)>, wind
             let busy = setup.read(cx).busy;
             let remove_data = *data.read(cx);
             match ask {
-                Ask::Add => div()
-                    .flex()
-                    .flex_col()
-                    .gap(theme::S3)
-                    .child(t("ui.service.add_all_users"))
-                    .child(t("ui.service.add_headphones")),
+                Ask::Add => {
+                    let developer = app::core(cx).read(cx).snap().is_some_and(|s| s.settings.developer_mode);
+                    div().flex().flex_col().gap(theme::S3).children(add_text(developer).into_iter().map(t))
+                }
                 Ask::Remove | Ask::Unneeded => {
                     let data = data.clone();
                     let text = if ask == Ask::Unneeded { "ui.service.unneeded" } else { "ui.service.remove_text" };
@@ -169,14 +185,10 @@ fn ask(ask: Ask, setup: Entity<ServiceSetup>, on_end: Rc<dyn Fn(&mut App)>, wind
             Ask::Add => ServiceSetup::run(&setup, ServiceAction::Install, false, cx),
             Ask::Remove | Ask::Unneeded => ServiceSetup::run(&setup, ServiceAction::Remove, *data.read(cx), cx),
         };
-        let on_end = on_end.clone();
         window
             .spawn(cx, async move |cx: &mut AsyncWindowContext| {
                 task.await;
-                let _ = cx.update(|window, cx| {
-                    window.close_dialog(cx);
-                    on_end(cx);
-                });
+                let _ = cx.update(|window, cx| window.close_dialog(cx));
             })
             .detach();
     };
@@ -194,8 +206,8 @@ pub fn offer_removal(window: AnyWindowHandle, cx: &mut App) {
             return;
         }
         let _ = window.update(cx, |_, window, cx| {
-            let setup = cx.new(|_| ServiceSetup { state: Some(state), busy: false, error: None });
-            ask(Ask::Unneeded, setup, Rc::new(|_| {}), window, cx);
+            let setup = cx.new(|_| ServiceSetup { state: Some(state), busy: false });
+            ask(Ask::Unneeded, setup, window, cx);
         });
     })
     .detach();
@@ -204,8 +216,6 @@ pub fn offer_removal(window: AnyWindowHandle, cx: &mut App) {
 /// Tools > Peripherals: the optional service, by what it gives
 pub struct ServiceRow {
     setup: Entity<ServiceSetup>,
-    adding: bool,
-    removing: bool,
 }
 
 impl ServiceRow {
@@ -218,25 +228,7 @@ impl ServiceRow {
         cx.observe(&setup, |_, _, cx| cx.notify()).detach();
         // The row says when the service is not needed: keyboards and mice off
         cx.observe(&app::core(cx), |_, _, cx| cx.notify()).detach();
-        ServiceRow { setup, adding: false, removing: false }
-    }
-
-    /// The dialog closes however the set-up ended; the row shows an error
-    fn open(&mut self, which: Ask, window: &mut Window, cx: &mut Context<Self>) {
-        match which {
-            Ask::Add => self.adding = true,
-            Ask::Remove | Ask::Unneeded => self.removing = true,
-        }
-        cx.notify();
-        let weak = cx.weak_entity();
-        let on_end: Rc<dyn Fn(&mut App)> = Rc::new(move |cx| {
-            let _ = weak.update(cx, |this, cx| {
-                this.adding = false;
-                this.removing = false;
-                cx.notify();
-            });
-        });
-        ask(which, self.setup.clone(), on_end, window, cx);
+        ServiceRow { setup }
     }
 }
 
@@ -245,10 +237,8 @@ impl Render for ServiceRow {
         let s = self.setup.read(cx);
         let Some(state) = s.state.as_ref() else { return div().into_any_element() };
         let (busy, k) = (s.busy, kind(state));
-        let error = (!self.adding && !self.removing).then(|| s.error.clone()).flatten();
         let (first, remove) = service_buttons(k);
         let unneeded = remove && !hid_on(app::core(cx).read(cx).snap().map(|s| &s.settings));
-        let p = cx.palette();
         let setup = self.setup.clone();
         ui::setting_row(cx)
             .child(
@@ -260,8 +250,7 @@ impl Render for ServiceRow {
                     .gap(px(2.))
                     .child(t("ui.service.row"))
                     .child(ui::hint(t(service_state_text(k)), cx))
-                    .when(unneeded, |d| d.child(ui::hint(t("ui.service.unneeded"), cx)))
-                    .when_some(error, |d, e| d.child(div().text_size(theme::FS_SMALL).text_color(p.bad_text).child(e))),
+                    .when(unneeded, |d| d.child(ui::hint(t("ui.service.unneeded"), cx))),
             )
             .child(
                 ui::inline()
@@ -270,7 +259,9 @@ impl Render for ServiceRow {
                             ServiceButton::Add => ui::button("service-add", t("ui.service.add"), ButtonKind::Default)
                                 .icon(icon(IconName::Shield))
                                 .disabled(busy)
-                                .on_click(cx.listener(|this, _, window, cx| this.open(Ask::Add, window, cx))),
+                                .on_click(
+                                    cx.listener(|this, _, window, cx| ask(Ask::Add, this.setup.clone(), window, cx)),
+                                ),
                             ServiceButton::Update | ServiceButton::Start => {
                                 let label =
                                     if b == ServiceButton::Update { "ui.service.update" } else { "ui.service.start" };
@@ -289,7 +280,9 @@ impl Render for ServiceRow {
                         d.child(
                             ui::button("service-remove", t("ui.service.remove"), ButtonKind::Subtle)
                                 .disabled(busy)
-                                .on_click(cx.listener(|this, _, window, cx| this.open(Ask::Remove, window, cx))),
+                                .on_click(
+                                    cx.listener(|this, _, window, cx| ask(Ask::Remove, this.setup.clone(), window, cx)),
+                                ),
                         )
                     }),
             )
@@ -331,28 +324,10 @@ struct ServiceConnectionNotice {
     app: String,
 }
 
-/// The notice's own state: the set-up, and whether the remove dialog is open
-struct NoticeState {
-    setup: Entity<ServiceSetup>,
-    removing: bool,
-}
-
 impl RenderOnce for ServiceConnectionNotice {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let state = window.use_keyed_state("service-connection-notice", cx, |_, cx| {
-            let setup = cx.new(|_| ServiceSetup::new());
-            cx.observe(&setup, |_, _, cx| cx.notify()).detach();
-            NoticeState { setup, removing: false }
-        });
-        let (setup, removing) = {
-            let n = state.read(cx);
-            (n.setup.clone(), n.removing)
-        };
-        let (busy, error) = {
-            let s = setup.read(cx);
-            (s.busy, (!removing).then(|| s.error.clone()).flatten())
-        };
-        let p = cx.palette();
+        let setup = window.use_keyed_state("service-connection-notice", cx, |_, _| ServiceSetup::new());
+        let busy = setup.read(cx).busy;
         let head = if self.stopped {
             div()
                 .flex()
@@ -382,25 +357,9 @@ impl RenderOnce for ServiceConnectionNotice {
             .loading(busy)
             .on_click(move |_, _, cx| ServiceSetup::run(&setup, ServiceAction::Update, false, cx).detach())
         };
-        let remove = {
-            let state = state.clone();
-            ui::button("service-remove", t("ui.service.remove"), ButtonKind::Subtle).disabled(busy).on_click(
-                move |_, window, cx| {
-                    state.update(cx, |n, cx| {
-                        n.removing = true;
-                        cx.notify();
-                    });
-                    let weak = state.downgrade();
-                    let on_end: Rc<dyn Fn(&mut App)> = Rc::new(move |cx| {
-                        let _ = weak.update(cx, |n, cx| {
-                            n.removing = false;
-                            cx.notify();
-                        });
-                    });
-                    ask(Ask::Remove, setup.clone(), on_end, window, cx);
-                },
-            )
-        };
+        let remove = ui::button("service-remove", t("ui.service.remove"), ButtonKind::Subtle)
+            .disabled(busy)
+            .on_click(move |_, window, cx| ask(Ask::Remove, setup.clone(), window, cx));
         div()
             .flex()
             .flex_col()
@@ -408,7 +367,6 @@ impl RenderOnce for ServiceConnectionNotice {
             .gap(theme::S3)
             .child(head)
             .child(ui::inline().justify_center().child(update).child(remove))
-            .when_some(error, |d, e| d.child(div().text_size(theme::FS_SMALL).text_color(p.bad_text).child(e)))
     }
 }
 
@@ -431,4 +389,16 @@ pub fn newer_notice(version: &str, app: &str, cx: &App) -> impl IntoElement + us
                     .on_click(|_, _, cx| host::open_url(LINKS.releases, cx)),
             ),
         )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn adding_the_service_says_that_developer_mode_goes_off() {
+        let said = |developer| add_text(developer).contains(&"ui.service.add_developer_mode");
+        assert!(said(true) && !said(false));
+        assert!(add_text(true).into_iter().all(|key| t(key) != key));
+    }
 }

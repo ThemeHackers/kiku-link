@@ -1,7 +1,8 @@
 //! What os/windows/system.rs has, for the other systems: the toolkit does
 //! what they need, so most of it does nothing.
 
-use std::path::PathBuf;
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
 
 use gpui_kit::{App, AppContext as _, PathPromptOptions, Task, Window};
 
@@ -10,26 +11,43 @@ use crate::offers::Offers;
 /// What the screens offer here
 pub const OFFERS: Offers = Offers::PORTABLE;
 
-/// The accent colour of each theme ("#rrggbb")
-pub struct AccentColors {
-    pub light: String,
-    pub dark: String,
+/// The session has a screen to open a window on. Without one the toolkit makes
+/// windows that nobody sees, and on a Wayland display that does not answer or
+/// has no keyboard and pointer it panics.
+pub fn has_display() -> bool {
+    cfg!(target_os = "macos") || names_display(|name| std::env::var_os(name)) && wayland_usable()
 }
 
-/// Text spoken: mono 16-bit PCM and its sample rate
-pub struct Speech {
-    pub samples: Vec<i16>,
-    pub rate: u32,
+/// The toolkit takes Wayland whenever the session names one, X11 or not
+#[cfg(target_os = "linux")]
+fn wayland_usable() -> bool {
+    let display = std::env::var_os("WAYLAND_DISPLAY").filter(|v| !v.is_empty());
+    display.is_none_or(|display| linux_sys::wayland::usable(Path::new(&display)))
+}
+
+#[cfg(not(target_os = "linux"))]
+fn wayland_usable() -> bool {
+    true
+}
+
+/// The variables that name the session's Wayland or X11 display
+fn names_display(var: impl Fn(&str) -> Option<OsString>) -> bool {
+    ["WAYLAND_DISPLAY", "DISPLAY"].into_iter().any(|name| var(name).is_some_and(|v| !v.is_empty()))
 }
 
 const NO_DIALOG: &str = "the dialog did not open";
 
 /// Asks in the system's Save dialog where a file goes, `name` suggested
-/// -> the path, None when cancelled. The name is the user's as typed: no
-/// extension is added to it.
-pub fn pick_save_path(name: &str, _extension: &'static str, cx: &App) -> Task<Result<Option<PathBuf>, String>> {
+/// -> the path, None when cancelled. `extension` (without the dot) is added
+/// to a name typed without one ([`ui_host::shell::with_extension`]).
+pub fn pick_save_path(name: &str, extension: &'static str, cx: &App) -> Task<Result<Option<PathBuf>, String>> {
     let rx = cx.prompt_for_new_path(&ui_host::shell::save_folder(), Some(name));
-    cx.background_spawn(async move { rx.await.map_err(|_| NO_DIALOG.to_owned())?.map_err(|e| e.to_string()) })
+    cx.background_spawn(async move {
+        let picked = rx.await.map_err(|_| NO_DIALOG.to_owned())?.map_err(|e| e.to_string())?;
+        // A dangling link counts as a file that is there
+        let exists = |p: &Path| p.symlink_metadata().is_ok();
+        Ok(picked.map(|path| ui_host::shell::with_extension(path, extension, exists)))
+    })
 }
 
 /// Asks in the system's Open dialog for one file -> its path, None when
@@ -82,22 +100,46 @@ pub fn to_front(_hwnd: isize, cx: &App) {
     cx.activate(true);
 }
 
+/// Brings the window to the front with a token of the desktop's. Only Wayland
+/// has them: on X11 `activate_window` is enough.
+#[cfg(target_os = "linux")]
+pub fn activate_with(window: &Window, token: &str) {
+    match linux_sys::wayland::activate(window, token) {
+        Ok(()) => tracing::debug!("the desktop was asked to show the window"),
+        Err(e) => tracing::debug!("the desktop was not asked to show the window: {e}"),
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn activate_with(_window: &Window, _token: &str) {}
+
 /// The system reports a wheel notch as one line
 pub fn wheel_scroll_lines() -> u32 {
     1
 }
 
-/// Not read here: the window keeps its own accent colour
-pub fn accent_colors() -> Option<AccentColors> {
-    None
-}
+/// The accent colours of macOS; None on the other systems
+pub use ui_host::shell::accent_colors;
 
-/// No voice here yet
-pub fn speak(_text: &str, _lang: &str) -> Result<Speech, String> {
-    Err("no speech on this system yet".into())
-}
+pub use crate::voice::{available as has_voice, speak};
 
-/// No capture of one application here yet
+/// Whether BlueCaster can capture one application here
 pub fn captures_apps() -> bool {
-    false
+    cfg!(any(target_os = "macos", target_os = "linux"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::names_display;
+
+    #[test]
+    fn either_display_will_do() {
+        let with = |set: &'static [(&str, &str)]| {
+            names_display(|name| set.iter().find(|(n, _)| *n == name).map(|(_, value)| value.into()))
+        };
+        assert!(with(&[("WAYLAND_DISPLAY", "wayland-0")]));
+        assert!(with(&[("DISPLAY", ":0")]));
+        assert!(!with(&[]));
+        assert!(!with(&[("WAYLAND_DISPLAY", ""), ("DISPLAY", "")]));
+    }
 }

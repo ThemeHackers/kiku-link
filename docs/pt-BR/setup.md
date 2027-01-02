@@ -270,7 +270,7 @@ Coloque na pasta de firmware os arquivos do linux-firmware ou os arquivos indica
 
 ### Escolher entre vários adaptadores {#choosing-between-several-adapters}
 
-O BlueCaster usa o primeiro adaptador com WinUSB que encontra. Para usar outro, clique em **Usar este adaptador** no cartão desse adaptador, na tela **Adaptadores**.
+Se você escolheu um entre vários adaptadores no **Assistente de configuração**, o BlueCaster usa esse adaptador. Caso contrário, o BlueCaster usa o primeiro adaptador com WinUSB que encontra. Para usar outro, clique em **Usar este adaptador** no cartão desse adaptador, na tela **Adaptadores**.
 
 ### Detalhes da Broadcom {#broadcom-details}
 
@@ -288,7 +288,7 @@ O BlueCaster usa o primeiro adaptador com WinUSB que encontra. Para usar outro, 
 
 ## Linux (experimental) {#linux}
 
-Ainda não há uma versão para Linux. Você pode compilar o `bluecaster-core`, o programa de linha de comando do BlueCaster, [a partir do código-fonte](building#linux). O BlueCaster ainda não foi testado no Linux com adaptadores USB reais.
+Ainda não há uma versão para Linux, mas você pode compilar o BlueCaster [a partir do código-fonte](building#linux). O BlueCaster ainda não foi testado no Linux com adaptadores USB reais, nem a janela dele em uma área de trabalho Linux real. Este guia usa o `bluecaster-core`, o programa de linha de comando do BlueCaster.
 
 No Linux, você não precisa instalar nenhum driver. O BlueCaster pode usar um adaptador de duas maneiras e escolhe uma delas automaticamente:
 
@@ -302,12 +302,75 @@ No Linux, você não precisa instalar nenhum driver. O BlueCaster pode usar um a
 Comece pelo driver do sistema, que funciona com a maioria dos adaptadores. Se você preparar as duas maneiras, o BlueCaster escolhe de acordo com o chip do adaptador:
 
 - **O chip não precisa de firmware:** O BlueCaster usa o adaptador diretamente.
-- **O chip precisa de firmware:** O BlueCaster usa o driver do sistema, que já carregou o firmware. Para usar o microfone dos fones de ouvido com um adaptador desse tipo, adicione `--adapter-way direct`.
+- **O chip precisa de firmware:** O BlueCaster usa o driver do sistema, que já carregou o firmware. Para usar o microfone dos fones de ouvido com um adaptador desse tipo, defina **Adaptadores > Acesso ao adaptador** como **Direto** ou adicione `--adapter-way direct`.
 
 Nenhuma das duas maneiras foi testada ainda com LE Audio em adaptadores reais.
 
 {: .warning }
 Enquanto o BlueCaster usa um adaptador, o Bluetooth do próprio sistema não pode usar esse adaptador. Teclados, mouses e outros dispositivos conectados por esse adaptador são desconectados.
+
+### Instalar os pacotes Debian {#linux-package}
+
+No Debian e no Ubuntu, dois pacotes instalam o BlueCaster e preparam as duas maneiras de uma só vez, e você pode pular as etapas manuais abaixo.
+
+- **`bluecaster`:** A janela do BlueCaster.
+- **`bluecaster-core`:** O programa que reproduz o áudio, além da preparação do adaptador. A janela precisa deste pacote.
+
+Ainda não há pacotes para baixar, mas você pode criá-los:
+
+1. Instale os [requisitos de compilação](building#linux) e o cargo-about:
+
+   ```bash
+   cargo install cargo-about --locked
+   ```
+
+2. Compile o BlueCaster e depois crie os pacotes:
+
+   ```bash
+   cargo build --release --locked -p bluecaster-core-exe -p bluecaster-hci-open
+   cargo build --release --locked -p bluecaster-ui
+   sh packaging/linux/build-deb.sh
+   ```
+
+3. Instale os pacotes:
+
+   ```bash
+   sudo apt install ./target/dist/bluecaster_*.deb ./target/dist/bluecaster-core_*.deb
+   ```
+
+4. Se o adaptador já estava conectado, desconecte-o e conecte-o novamente.
+
+Agora você pode abrir o BlueCaster pelo menu de aplicativos. Para usar a linha de comando, execute o `bluecaster-core` em qualquer pasta.
+
+- **Sem área de trabalho:** Instale apenas o pacote `bluecaster-core`. O BlueCaster é executado em segundo plano ou pela linha de comando.
+- **Atualizações:** Crie e instale os novos pacotes. Não é preciso executar nenhum script depois.
+- **Desinstalação:** Execute `sudo apt remove bluecaster bluecaster-core`. Suas configurações e seus pareamentos são mantidos.
+- **Preparação manual anterior:** Remova os arquivos antigos com `sudo rm -rf /usr/local/libexec/bluecaster /etc/udev/rules.d/60-bluecaster.rules`.
+
+### Iniciar o BlueCaster ao entrar no sistema {#linux-autostart}
+
+Se você instalou os pacotes, o BlueCaster pode ser executado em segundo plano desde o momento em que você entra no sistema. Escolha um destes métodos:
+
+- **Pela janela do BlueCaster:** Ative **Configurações > Geral > Abrir ao iniciar sessão**. Se **Iniciar na área de notificação** também estiver ativado, apenas o ícone na área de notificação aparece. Em um ambiente de trabalho sem área de notificação, a janela é aberta em vez disso.
+
+- **Com o systemd:** O BlueCaster também reinicia automaticamente após uma falha.
+
+  ```bash
+  systemctl --user enable --now bluecaster.service
+  ```
+
+  Para desativar, execute `systemctl --user disable --now bluecaster.service`.
+
+- **Com a inicialização automática da sua área de trabalho:** Use este método se você não instalou a janela e o seu sistema não tem o systemd.
+
+  ```bash
+  mkdir -p ~/.config/autostart
+  cp /usr/share/doc/bluecaster-core/examples/BlueCaster.desktop ~/.config/autostart/
+  ```
+
+  Para desativar, exclua `BlueCaster.desktop` dessa pasta.
+
+Enquanto o BlueCaster é executado em segundo plano, outros programas podem controlá-lo pelo [socket](integration#socket). Para encerrar o BlueCaster, execute `bluecaster-core --quit`.
 
 ### Usar o driver do sistema {#linux-system-driver}
 
@@ -331,9 +394,12 @@ Enquanto o BlueCaster usa um adaptador, o Bluetooth do próprio sistema não pod
 
    Se você também instalou a regra do udev e o chip do seu adaptador não precisa de firmware, adicione `--adapter-way system`.
 
+   Se os fones de ouvido já estiverem pareados nas configurações de Bluetooth do sistema, você pode omitir `-d`: o BlueCaster se conecta ao primeiro dispositivo de áudio pareado. `target/release/bluecaster-core -l` lista os dispositivos pareados com seus endereços. Ainda é preciso parear os fones com o BlueCaster, então coloque-os em modo de pareamento na primeira vez.
+
 - **Permissão:** O programa auxiliar abre o adaptador para o BlueCaster, então você pode executar o BlueCaster sem `sudo`. Todos os usuários deste computador podem usar o programa auxiliar.
 - **Atualizações:** Execute o script de instalação novamente depois de atualizar o BlueCaster.
 - **Adaptador em uso:** Se o BlueCaster informar que o adaptador está em uso, desative o Bluetooth nas configurações do sistema e tente novamente.
+- **Bluetooth desativado:** Se o BlueCaster informar que o Bluetooth está desativado, desative o modo avião ou ative o Bluetooth nas configurações do sistema e tente novamente.
 - **Devolver o adaptador ao sistema:** Feche o BlueCaster. Se o Bluetooth continuar desativado, ative o Bluetooth nas configurações do sistema.
 
 ### Usar o adaptador diretamente {#linux-direct}
@@ -348,12 +414,12 @@ Enquanto o BlueCaster usa um adaptador, o Bluetooth do próprio sistema não pod
 2. Desconecte o adaptador e conecte-o novamente.
 
 - **Devolver o adaptador ao sistema:** Feche o BlueCaster. Se o Bluetooth do sistema ainda não conseguir usar o adaptador, desconecte o adaptador e conecte-o novamente.
-- **Firmware:** O BlueCaster procura primeiro na própria pasta de firmware e depois em `/lib/firmware`. O BlueCaster não consegue ler arquivos compactados (`.zst`, `.xz`). Descompacte esses arquivos na pasta de firmware do BlueCaster.
+- **Firmware:** O BlueCaster procura primeiro na própria pasta de firmware e depois em `/lib/firmware`. Arquivos compactados (`.zst`, `.xz`) em `/lib/firmware` também funcionam.
 - **Adaptadores Realtek:** O carregador de firmware para adaptadores como o TP-Link UB500 é novo e ainda não foi testado em hardware real. Consulte [Chips Realtek no Linux](chip-support#realtek-chips-on-linux).
 
 ### Escolher o adaptador {#linux-choose-adapter}
 
-Se o seu computador tiver vários adaptadores, escolha um com `-u`. Para escolher como o BlueCaster usa o adaptador, adicione `--adapter-way`. As duas opções funcionam com `--cli` e quando o BlueCaster [é executado em segundo plano](integration#socket).
+Se o seu computador tiver vários adaptadores, escolha um com `-u`. Para escolher como o BlueCaster usa o adaptador, adicione `--adapter-way` ou, na janela, altere **Adaptadores > Acesso ao adaptador**. As duas opções de linha de comando funcionam com `--cli` e quando o BlueCaster [é executado em segundo plano](integration#socket).
 
 | Opção | Efeito |
 |:--|:--|
@@ -374,12 +440,54 @@ Para capturar o som, o BlueCaster precisa do [PipeWire](https://pipewire.org) co
 | Nenhuma | O som do dispositivo de saída padrão | Continuam tocando |
 | `-m virtual` | Tudo o que os aplicativos reproduzem no dispositivo de saída **BlueCaster** | Sem som |
 | `-m virtual --audio-device <name>` | O som do dispositivo de saída cujo nó do PipeWire tem esse nome | Sem som, a menos que você escolha o dispositivo dos próprios alto-falantes |
+| `-m app --app <name>` | O som de um único aplicativo, como o `firefox` | Continuam tocando |
 
 - **Para ouvir o som apenas nos fones de ouvido**, use `-m virtual`. O BlueCaster adiciona um dispositivo de saída chamado **BlueCaster** e o define como padrão durante a transmissão. Quando a transmissão termina, o BlueCaster restaura o dispositivo de saída padrão anterior.
 - **Sem nenhuma opção**, os alto-falantes também continuam tocando. Se você silenciar os alto-falantes, os fones de ouvido continuam tocando.
 - Se você mudar o dispositivo de saída padrão durante a transmissão, o BlueCaster passa a usar o novo dispositivo.
-- No Linux, o BlueCaster ainda não consegue capturar um único aplicativo.
+- **Volume:** Quando o BlueCaster [é executado em segundo plano](integration#socket), o controle de volume dos alto-falantes também ajusta o volume dos fones de ouvido, e os botões de volume dos fones movem esse controle. Quando a transmissão termina, os alto-falantes voltam ao volume anterior. Com `--cli`, os dois volumes são independentes.
+- **Volume com `-m virtual`:** O controle de volume do dispositivo de saída **BlueCaster** muda o nível do áudio enviado aos fones de ouvido. O volume dos próprios fones não muda.
+- **Um único aplicativo:** `<name>` é o nome do arquivo do programa, como `firefox`. Se o aplicativo ainda não estiver em execução, o BlueCaster espera até ele iniciar.
 - **Se o som falhar quando o computador estiver sobrecarregado**, procure `normal priority` no registro do BlueCaster. Se encontrar esse texto, instale o pacote `rtkit` e reinicie o BlueCaster.
+
+### Usar o microfone dos fones de ouvido {#linux-microphone}
+
+Para usar o microfone dos fones de ouvido, o BlueCaster precisa de [acesso direto ao adaptador](#linux-direct).
+
+Enquanto os fones de ouvido estão conectados, o sistema tem um dispositivo de entrada chamado **BlueCaster Microphone**. Escolha esse dispositivo como microfone no seu aplicativo ou nas configurações de som do sistema. O microfone dos fones é ativado quando um aplicativo começa a gravar e desativado quando a gravação termina. Você não precisa de um cabo virtual.
+
+Na janela do BlueCaster, esse já é o padrão para fones de ouvido novos. Na linha de comando, adicione `--headset-mic auto`:
+
+```bash
+target/release/bluecaster-core --cli -d XX:XX:XX:XX:XX:XX --headset-mic auto
+```
+
+| Opção | Para onde vai o som do microfone |
+|:-------|:------|
+| Nenhuma | Para o dispositivo de entrada **BlueCaster Microphone** |
+| `--mic-output <name>` | Para o dispositivo de saída com esse nome |
+| `--mic-output <file>.wav` | Para um arquivo WAV |
+
+- Para manter o microfone ativado enquanto os fones de ouvido estiverem conectados, use `--headset-mic` sem `auto`.
+- O uso do microfone com o BlueCaster no Linux ainda não foi testado com fones de ouvido reais.
+
+### Desbloquear o chaveiro {#linux-keyring}
+
+O BlueCaster usa uma chave para criptografar os pareamentos salvos. Essa chave fica no chaveiro do seu ambiente de trabalho, como o GNOME Keyring ou o KWallet.
+
+- **Se o ambiente de trabalho pedir para desbloquear o chaveiro**, digite a senha dele. Muitas vezes, é a mesma senha que você usa para iniciar sessão.
+- **Se você não desbloquear o chaveiro em um minuto**, o BlueCaster não consegue ler os pareamentos salvos nem salvar novos. Para que o pedido apareça de novo, reinicie o BlueCaster.
+- **Se o sistema não tiver um chaveiro**, o BlueCaster salva os pareamentos sem criptografia em `~/.config/bluecaster/pairing`. Somente a sua conta de usuário pode ler esses arquivos.
+
+### Botões de mídia, notificações e suspensão {#linux-desktop}
+
+- **Botões de mídia:** Os botões de reproduzir, pausar, parar e trocar de faixa dos fones de ouvido controlam o player que está tocando ou o último que você usou. O player precisa ser compatível com os controles de mídia do seu ambiente de trabalho.
+- **Informações da faixa:** Fones de ouvido LE Audio também podem consultar o título, a duração e a posição da faixa atual.
+- **Notificações:** Enquanto o BlueCaster [é executado em segundo plano](integration#socket), sua área de trabalho mostra uma notificação quando os fones se conectam ou estão com a bateria fraca.
+- **Suspensão:** O BlueCaster se reconecta aos fones quando o computador sai da suspensão. Isso requer o systemd ou o elogind.
+- **Área de notificação:** Se o seu ambiente de trabalho tiver uma área de notificação, o BlueCaster mostra um ícone nela. No menu do ícone, você pode conectar ou desconectar um dispositivo e sair do BlueCaster. No GNOME, esses ícones precisam de uma extensão.
+
+Esses recursos ainda não foram testados com fones de ouvido reais nem em uma área de trabalho real.
 
 ## macOS (experimental) {#macos}
 
@@ -412,9 +520,25 @@ O macOS pode pedir as seguintes permissões:
 | Microfone | Enviar o som de um microfone ou de outra entrada de áudio |
 | Rede local | Compartilhar o som com outros computadores da sua rede |
 | Chaves | Proteger os pareamentos salvos |
+| Notificações | Avisar quando um dispositivo se conecta ou está com a bateria fraca |
 
 - **Se você não ouvir nada nos fones de ouvido**, verifique em **Ajustes do Sistema > Privacidade e Segurança** se o BlueCaster tem permissão para gravar o áudio do sistema.
 - **Depois de uma atualização**, o macOS pede novamente acesso às chaves. Clique em **Permitir Sempre**. O macOS também pode pedir de novo a permissão para o áudio do sistema e o microfone.
+
+### Usar o microfone dos fones de ouvido {#macos-microphone}
+
+O BlueCaster não consegue adicionar um microfone próprio ao macOS. Para usar o microfone dos fones de ouvido nos seus aplicativos, você precisa de um dispositivo de áudio virtual que tenha saída e entrada, como o VB-CABLE.
+
+1. Instale o dispositivo de áudio virtual.
+2. No BlueCaster, abra **Dispositivos de áudio** e selecione seus fones de ouvido.
+3. Em **Fonte de entrada**, escolha **Automático** e depois o dispositivo de áudio virtual na lista.
+4. No seu aplicativo, escolha o mesmo dispositivo de áudio virtual como microfone.
+
+- O microfone dos fones é ativado quando um aplicativo começa a gravar e desativado quando a gravação termina.
+- Enquanto os fones de ouvido estão conectados, o dispositivo de áudio virtual é a entrada padrão do Mac. Quando eles são desconectados, o BlueCaster restaura a entrada padrão anterior.
+- Não escolha o mesmo dispositivo de áudio virtual como saída de som do Mac nem como **Fonte de saída** no BlueCaster. Caso contrário, os aplicativos podem gravar também o som que está sendo reproduzido.
+- Para ouvir o som do Mac nos fones de ouvido, você não precisa de um dispositivo de áudio virtual.
+- O uso do microfone dos fones de ouvido ainda não foi testado em um Mac.
 
 ### Se o adaptador estiver em uso {#macos-adapter}
 
@@ -425,7 +549,7 @@ Ao desativar o Bluetooth, todos os dispositivos Bluetooth são desconectados do 
 
 ### Diferenças em relação ao Windows {#macos-differences}
 
-- **Barra de menus:** O BlueCaster tem um ícone na barra de menus em vez do ícone na área de notificação. O menu mostra o status da conexão, **Abrir BlueCaster** e **Sair do BlueCaster**.
+- **Barra de menus:** O BlueCaster tem um ícone na barra de menus em vez do ícone na área de notificação. O menu mostra o status da conexão e o nível da bateria. Pelo menu, você também pode conectar ou desconectar um dispositivo, mudar o controle de ruído, abrir ou encerrar o BlueCaster.
 - **Ao fechar a janela:** O áudio continua e o BlueCaster permanece no Dock. Para encerrar o BlueCaster, escolha **Sair do BlueCaster** ou pressione Cmd+Q.
-- **Atualizações:** No macOS, o BlueCaster não consegue se atualizar sozinho. Substitua o aplicativo pela nova versão.
-- **Ainda não disponível:** Envio do som de um único aplicativo, início automático ao fazer login, atalhos de teclado e os botões de reproduzir/pausar e de troca de faixa dos fones de ouvido.
+- **Atualizações:** O BlueCaster avisa quando há uma nova versão, mas não consegue instalá-la. Baixe a nova versão na página da versão ou, se não houver uma para macOS, [compile-a](building#macos). Depois, substitua o aplicativo antigo.
+- **Botões dos fones de ouvido:** Para controlar a reprodução com os botões de reproduzir/pausar e de troca de faixa dos fones de ouvido, ative **Desenvolvedor > Recursos > Controlar a reprodução pelos botões do dispositivo de áudio** no modo de desenvolvedor. Esse recurso ainda não foi testado em um Mac.

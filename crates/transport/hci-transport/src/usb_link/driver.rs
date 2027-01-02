@@ -470,7 +470,8 @@ impl<P: DriverPort> UsbLink for DriverLink<P> {
 pub struct DriverDevice<F: PortFile> {
     file: Arc<F>,
     info: DeviceInfo,
-    /// Each configuration's descriptor by index
+    /// Each configuration's descriptor by index, up to the first that could
+    /// not be read
     configs: Vec<Arc<Vec<u8>>>,
     /// The driver offers [`driver_proto::PIPE_READ_TIME`]
     read_time: bool,
@@ -529,10 +530,13 @@ impl<F: PortFile> DriverDevice<F> {
         if DeviceDescriptor::new(&info.device_descriptor).is_none() {
             return Err(LinkError::new(OpenRefusal::Other, None, "the device descriptor is malformed"));
         }
-        let mut configs = Vec::new();
-        for index in 0..info.num_configurations.max(1) {
-            configs.push(Arc::new(config_descriptor(&*file, index)?));
+        if info.interfaces_left_out > 0 {
+            tracing::warn!(
+                "USB: the driver has no room for {} of the adapter's interfaces; they cannot be used",
+                info.interfaces_left_out
+            );
         }
+        let configs = config_descriptors(&*file, info.num_configurations)?;
         let read_time = version.capabilities & driver_proto::CAP_READ_TIME != 0;
         tracing::debug!("USB: read completion times {}", if read_time { "on" } else { "not offered by the driver" });
         static NEXT: AtomicU64 = AtomicU64::new(1);
@@ -550,6 +554,24 @@ impl<F: PortFile> DriverDevice<F> {
     fn active(&self) -> Option<&Arc<Vec<u8>>> {
         self.configs.get(self.info.active_configuration as usize)
     }
+}
+
+/// The descriptors of `count` configurations by index. The adapter runs on
+/// configuration 0, so only that one must be readable. The list ends at the
+/// first other one that is not: early drivers report the device descriptor's
+/// count, but have at most 4 configurations.
+fn config_descriptors<F: PortFile>(file: &F, count: u8) -> Result<Vec<Arc<Vec<u8>>>, LinkError> {
+    let mut configs = vec![Arc::new(config_descriptor(file, 0)?)];
+    for index in 1..count {
+        match config_descriptor(file, index) {
+            Ok(c) => configs.push(Arc::new(c)),
+            Err(e) => {
+                tracing::debug!("USB: {index} of {count} configurations read, the next one not: {e}");
+                break;
+            }
+        }
+    }
+    Ok(configs)
 }
 
 /// Configuration descriptor `index`, read again whole when the first read

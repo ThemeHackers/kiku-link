@@ -6,10 +6,9 @@ use std::sync::atomic::Ordering;
 use std::sync::{Arc, mpsc};
 use std::time::Instant;
 
-use super::{LOG_TARGET, PcmConsumer, RenderError, Shared, StereoFrame, StereoPlayout, Summary, feed_voice};
+use super::{LOG_TARGET, PcmConsumer, RenderError, Shared, StereoFrame, StereoPlayout, Summary, VoiceFeed};
 use crate::device::Output;
-use crate::drift::Primed;
-use crate::pull::Puller;
+use crate::pull::{Puller, fill_voice};
 
 /// Notes the end of a stream that nobody stopped, for `Renderer::ended`
 fn ended(shared: &Shared, e: &cpal::Error) {
@@ -23,18 +22,14 @@ pub(super) fn voice_thread(
     device_id: &str,
     rate: u32,
     prefill: usize,
-    mut queue: PcmConsumer,
+    queue: PcmConsumer,
     ready: mpsc::SyncSender<Result<(), RenderError>>,
     shared: Arc<Shared>,
 ) {
     let opened = Output::find(device_id).and_then(|output| {
         let (device_rate, channels) = (output.rate(), output.channels());
-        // The drift control tolerates one device buffer, 10 ms
-        let mut primed = Primed::new(rate, prefill, (rate as usize / 100).max(1));
-        let mut puller = Puller::<1>::new(rate, device_rate);
-        let playing = output.play(move |data| {
-            puller.fill(data, channels, |block| feed_voice(&mut primed, &mut queue, block.as_flattened_mut()));
-        })?;
+        let mut feed = VoiceFeed::for_device(queue, rate, prefill, device_rate);
+        let playing = output.play(move |data| fill_voice(&mut feed, data, channels))?;
         Ok((playing, device_rate, channels))
     });
     let (playing, device_rate, channels) = match opened {
@@ -60,16 +55,7 @@ pub(super) fn voice_thread(
             summary.log(&shared);
         }
     });
-    let s = shared.stats();
-    tracing::debug!(target: LOG_TARGET,
-        "voice link: render totals: {} frames, {} silence, {} underruns, {} overflow, {} dropped / {} repeated",
-        s.frames_written,
-        s.silence_frames,
-        s.underruns,
-        s.overflow,
-        s.dropped,
-        s.duplicated
-    );
+    Summary::log_totals(&shared);
     match result {
         Ok(()) => tracing::info!(target: LOG_TARGET, "voice link: microphone render stopped"),
         Err(e) => {

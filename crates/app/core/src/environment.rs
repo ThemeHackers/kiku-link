@@ -259,10 +259,16 @@ fn company(id: Option<u16>) -> Option<String> {
 /// What Windows tells of a USB adapter, for its block of the diagnostics
 /// (crate::diag::adapter_block): whether BlueCaster uses it, else whether
 /// it is enabled and whether Windows' Bluetooth runs it, with the chip
-/// maker that radio reports
-pub fn radio_state(a: &RadioIn) -> String {
+/// maker that radio reports. `windows`: BlueCaster's adapters are on
+/// WinUSB; elsewhere none is, whatever the list calls it
+pub fn radio_state(a: &RadioIn, windows: bool) -> String {
     if a.winusb {
-        return if a.in_use { "used by BlueCaster" } else { "on WinUSB, not used by BlueCaster" }.to_owned();
+        return match (a.in_use, windows) {
+            (true, _) => "used by BlueCaster",
+            (false, true) => "on WinUSB, not used by BlueCaster",
+            (false, false) => "not used by BlueCaster",
+        }
+        .to_owned();
     }
     let mut s = match a.problem {
         None => "enabled".to_owned(),
@@ -558,6 +564,7 @@ pub struct Power {
     pub sleep: os_api::power::SleepSetup,
     pub uptime: Duration,
     pub last_wake: Option<Duration>,
+    pub wake_kind: os_api::power::WakeKind,
     /// The adapter's own values ([`os_api::Adapters::device_power`])
     pub adapter: Vec<(&'static str, u32)>,
     /// There is an adapter in use to read them from
@@ -599,6 +606,7 @@ fn power_source_text(s: &os_api::power::PowerSource) -> String {
 }
 
 fn power_lines(out: &mut String, p: &Power) {
+    use os_api::power::WakeKind;
     let source = power_source_text(&p.source);
     let plan = p.plan.scheme.map_or("unknown", plan_name);
     let _ = writeln!(
@@ -619,15 +627,14 @@ fn power_lines(out: &mut String, p: &Power) {
         (Some(false), _) => "off",
         (None, _) => "unknown",
     };
-    let wake = match p.last_wake {
-        Some(d) => format!("{} ago", duration_text(d)),
-        None => "none since Windows started".to_owned(),
+    let wake = match (p.last_wake.map(duration_text), p.wake_kind) {
+        (Some(d), WakeKind::Sleep) => format!("last wake from sleep {d} ago"),
+        (Some(d), WakeKind::Hibernation) => format!("last wake from hibernation {d} ago"),
+        (Some(d), WakeKind::FastStartup) => format!("last fast startup {d} ago"),
+        (Some(d), WakeKind::Unknown) => format!("last wake from sleep or fast startup {d} ago"),
+        (None, _) => "last wake from sleep none since Windows started".to_owned(),
     };
-    let _ = writeln!(
-        out,
-        "  Sleep: {sleep}, fast startup {fast}; up {}, last wake from sleep {wake}",
-        duration_text(p.uptime)
-    );
+    let _ = writeln!(out, "  Sleep: {sleep}, fast startup {fast}; up {}, {wake}", duration_text(p.uptime));
     if !p.adapter_known {
         return;
     }
@@ -707,6 +714,14 @@ fn arch_name(arch: &str) -> &str {
 // The report
 // ---------------------------------------------------------------------------
 
+/// This system's name for the log and the diagnostics, with its version
+/// where os-api tells it ("macOS 15.1, build 24B83", "Ubuntu 24.04.3
+/// LTS, kernel 6.8.0-45-generic"). On Windows
+/// they have more to say ([`windows_text`]).
+pub fn os_text() -> String {
+    crate::os_hooks::os().os_version().unwrap_or_else(|| std::env::consts::OS.into())
+}
+
 /// Everything [`gather`] read
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Report {
@@ -714,6 +729,8 @@ pub struct Report {
     /// Bluetooth, security settings, power plan, the old app) is then not
     /// known, and [`Report::section`] and [`Report::facts`] leave it out
     pub windows: Option<os_api::system::WindowsVersion>,
+    /// [`os_text`]
+    pub os: String,
     /// The PC's processor architecture (IMAGE_FILE_MACHINE_*)
     pub machine: Option<u16>,
     /// The app's ("x86_64")
@@ -754,7 +771,8 @@ pub fn gather(ctx: &Context) -> Report {
                 .map(|i| WifiIn { description: i.description, connected: i.connected, channel: i.channel })
                 .collect()
         })
-        .map_err(|e| format!("0x{:08X}", e.code));
+        // Linux' services have no error codes
+        .map_err(|e| if e.code == 0 { e.text } else { format!("0x{:08X}", e.code) });
     let running: Vec<String> = os.running_programs();
     let folder = |var: &str| std::env::var_os(var).map(std::path::PathBuf::from);
     let (local, roaming) = (folder("LOCALAPPDATA"), folder("APPDATA"));
@@ -774,6 +792,7 @@ pub fn gather(ctx: &Context) -> Report {
     );
     Report {
         windows: cfg!(windows).then(|| os.windows_version()),
+        os: os_text(),
         machine: os.native_machine(),
         app_arch: std::env::consts::ARCH,
         service: ctx.service,
@@ -792,6 +811,7 @@ pub fn gather(ctx: &Context) -> Report {
             sleep: os.sleep_setup(),
             uptime: os.uptime(),
             last_wake: os.since_last_wake(),
+            wake_kind: os.last_wake_kind(),
             adapter: in_use.map(|id| os.device_power(id)).unwrap_or_default(),
             adapter_known: in_use.is_some(),
         },
@@ -841,7 +861,10 @@ impl Report {
         let app = arch_name(self.app_arch);
         let emulated = if self.machine.is_some_and(|m| machine_name(m) != app) { ", emulated" } else { "" };
         let Some(windows) = &self.windows else {
-            let _ = writeln!(out, "  OS: {} on {machine}; app {app}{emulated}", std::env::consts::OS);
+            let _ = writeln!(out, "  OS: {} on {machine}; app {app}{emulated}", self.os);
+            if let Some(on) = self.radios.windows_on {
+                let _ = writeln!(out, "  System Bluetooth: {}", if on { "on" } else { "off" });
+            }
             receiver_lines(&mut out, &self.receivers);
             wifi_lines(&mut out, &self.wifi);
             let _ = writeln!(out, "  Power: {}", power_source_text(&self.power.source));
@@ -871,7 +894,7 @@ impl Report {
 mod tests {
     use super::*;
     use driver_info::usb::UsbNode;
-    use os_api::power::{PlanUsb, PowerSource, SleepSetup};
+    use os_api::power::{PlanUsb, PowerSource, SleepSetup, WakeKind};
     use os_api::system::{Hive, WindowsVersion};
 
     #[test]
@@ -959,7 +982,7 @@ mod tests {
              \x20   not on USB, Windows' Bluetooth runs it (chip: Qualcomm)\n"
         );
         // Each USB adapter's own state goes in its block
-        let states: Vec<String> = r.usb.iter().map(radio_state).collect();
+        let states: Vec<String> = r.usb.iter().map(|a| radio_state(a, true)).collect();
         assert_eq!(
             states,
             [
@@ -1065,6 +1088,7 @@ mod tests {
                 ubr: Some(4652),
                 installation_type: Some("Client".into()),
             }),
+            os: "windows".into(),
             machine: Some(0xAA64),
             app_arch: "x86_64",
             service: false,
@@ -1117,6 +1141,7 @@ mod tests {
                 },
                 uptime: Duration::from_secs(3 * 86_400 + 3600),
                 last_wake: Some(Duration::from_secs(125 * 60)),
+                wake_kind: WakeKind::Sleep,
                 adapter: vec![("IdleInWorkingState", 1), ("SystemWakeEnabled", 0)],
                 adapter_known: true,
             },
@@ -1143,6 +1168,21 @@ mod tests {
         assert_eq!(f.windows.as_deref(), Some("Windows 11 Home 24H2 (build 26100.4652, ARM64)"));
         assert_eq!(f.other_adapters, Some(1));
         assert_eq!(f.wifi_band.as_deref(), Some("2.4"));
+    }
+
+    /// Issue #1162: a fast startup read as a wake from sleep
+    #[test]
+    fn a_fast_startup_is_not_called_sleep() {
+        let mut r = sample();
+        for (kind, text) in [
+            (WakeKind::FastStartup, "last fast startup 2 h 5 min ago"),
+            (WakeKind::Hibernation, "last wake from hibernation 2 h 5 min ago"),
+            (WakeKind::Unknown, "last wake from sleep or fast startup 2 h 5 min ago"),
+        ] {
+            r.power.wake_kind = kind;
+            let s = r.section();
+            assert!(s.contains(&format!("fast startup on; up 3 d 1 h, {text}\n")), "{s}");
+        }
     }
 
     #[test]
@@ -1187,20 +1227,20 @@ mod tests {
 
     #[test]
     fn another_system_reports_nothing_only_windows_has() {
-        let mut r = Report { windows: None, ..sample() };
+        let mut r = Report { windows: None, os: "macOS 15.1, build 24B83".into(), ..sample() };
         r.receivers.clear();
         r.wifi = Err("0x80004001".into());
         assert_eq!(
             r.section(),
-            format!(
-                "\n[Environment]\n\
-                 \x20 OS: {} on ARM64; app x64, emulated\n\
-                 \x20 Wi-Fi: not readable (0x80004001)\n\
-                 \x20 Power: battery, battery saver on\n\
-                 \x20 Up 3 d 1 h\n",
-                std::env::consts::OS
-            )
+            "\n[Environment]\n\
+             \x20 OS: macOS 15.1, build 24B83 on ARM64; app x64, emulated\n\
+             \x20 System Bluetooth: on\n\
+             \x20 Wi-Fi: not readable (0x80004001)\n\
+             \x20 Power: battery, battery saver on\n\
+             \x20 Up 3 d 1 h\n"
         );
+        r.radios.windows_on = None;
+        assert!(!r.section().contains("Bluetooth"), "not known");
         let f = r.facts();
         assert_eq!((f.windows, f.other_adapters, f.wifi_band), (None, None, None));
     }

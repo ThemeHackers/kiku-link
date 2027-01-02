@@ -55,6 +55,8 @@ Una función desactivada queda oculta y no se usa.
 
 La pestaña también incluye **Crossfeed** (consulte [Crossfeed](#crossfeed)) y **Mostrar el nivel de batería en el icono de la bandeja** (consulte [Bandeja y panel desplegable](usage#tray)).
 
+En un Mac, la pestaña también incluye **Controlar la reproducción con los botones del dispositivo de audio**. Al activar la opción, macOS solicita el permiso de Accesibilidad. Puede cambiar su elección en **Ajustes del Sistema > Privacidad y seguridad > Accesibilidad**. Los botones funcionan entonces como las teclas multimedia de un teclado, por lo que macOS puede abrir Música si ninguna aplicación está reproduciendo contenido. El botón de detener no hace nada. Esta función aún no se ha probado en un Mac.
+
 ### Ajustes de códec {#developer-codec-settings}
 
 En la pestaña **Transmisión**, en **Ajustes de códec**:
@@ -120,6 +122,7 @@ Al elegir uno de estos códecs, BlueCaster cambia también el ajuste del propio 
 - FiiO: FiiO Control desactiva todos los códecs que no estén marcados en la app. BlueCaster nunca desactiva un códec. Si el códec sigue sin aparecer, BlueCaster restaura la lista de códecs anterior. Solo se modifican los modelos que BlueCaster conoce.
 - SoundPEATS, QCY y Moondrop: BlueCaster no puede reconocer estos auriculares por su fabricante, así que **Automático** nunca lo aplica. En su lugar, elija **Siempre** para ese fabricante. Así, BlueCaster solo modifica los auriculares que responden como los de ese fabricante y no toca los demás dispositivos. En los auriculares SoundPEATS no se cambia nada mientras la conexión multipunto está activada. Para QCY, LE Audio o los audífonos deben estar activados, porque BlueCaster encuentra los auriculares QCY mediante Bluetooth LE.
 - SoundPEATS, EarFun, UGREEN, 1MORE, Moondrop, Technics, Shokz, Baseus y Haylou: con **Automático**, BlueCaster puede reconocer estos auriculares por su forma de responder para el control de ruido. Si el control de ruido no aparece, elija **Siempre** para el fabricante y vuelva a conectar los auriculares.
+- Auriculares Sony por LE Audio: durante la reproducción, **Otros ajustes**, en **Dispositivos de audio**, incluye **Calidad de conexión de LE Audio**, el mismo ajuste que en la aplicación de Sony. Si el sonido se entrecorta o se oye apagado con el micrófono activado, elija **Baja latencia**. Los auriculares guardan el ajuste y se vuelven a conectar tras el cambio. El ajuste solo aparece si los auriculares lo ofrecen.
 - Si elige **Siempre** para varios fabricantes, BlueCaster los prueba uno tras otro para el control de ruido, empezando por el fabricante que indican los propios auriculares.
 - Los cambios se aplican al iniciarse la siguiente transmisión.
 - Estos ajustes no se usan mientras el modo de desarrollador está desactivado.
@@ -153,6 +156,10 @@ La herramienta transmite al receptor de medición de otro PC y compara lo que se
 
 Reproduce en este PC el audio de un teléfono o de otro PC, como un altavoz Bluetooth (consulte [Receptor A2DP](#a2dp-sink)).
 
+### Receptor LE Audio {#developer-le-sink}
+
+Reproduce en este PC el audio de un teléfono o PC con LE Audio (consulte [Receptor LE Audio](#le-audio-sink)).
+
 ### Más auriculares {#developer-more-headphones}
 
 Reproduce la transmisión en más auriculares al mismo tiempo (consulte [Más auriculares](#more-headphones)).
@@ -167,16 +174,19 @@ Prueba la transmisión con varias tasas de bits y cuenta los paquetes perdidos e
 
 ### TWS {#developer-tws}
 
-La herramienta contiene el **Mezclador matricial TWS** y **Desfase entre auriculares**.
+La herramienta contiene el **Mezclador matricial TWS**, **Desfase entre auriculares** y **Balance entre auriculares**.
 
 **Desfase entre auriculares** vuelve a centrar el sonido en auriculares true wireless cuyos lados izquierdo y derecho suenan desacompasados con LE Audio.
 
 - Funciona durante la reproducción LE Audio (no con Auracast).
-- Arrastre el control hacia el lado al que quiera mover el sonido. Los botones cambian el desfase en 0,1 ms o en una trama del códec. El desfase de los auriculares suele ser un número entero de tramas.
+- Con Bluetooth clásico, active primero **Usar la matriz** y vuelva a conectar.
+- Arrastre el control hacia el lado al que quiera mover el sonido. Los botones cambian el desfase en 0,1 ms o en una trama del códec (1 ms con Bluetooth clásico). El desfase de los auriculares suele ser un número entero de tramas.
 - Active **Mono** para oír lo mismo en ambos lados. Así es más fácil encontrar el centro.
-- La corrección solo se aplica a la transmisión actual y vuelve a 0 cuando la transmisión se configura de nuevo, porque el desfase suele cambiar. **Mono** sigue activado hasta la próxima conexión.
+- La corrección, el balance y **Mono** no se guardan. Se mantienen al cambiar de códec y se restablecen al conectar otros auriculares o al cambiar entre LE Audio y Bluetooth clásico. La corrección también vuelve a 0 si se pierde la conexión LE Audio, porque el desfase suele cambiar.
 - Al cambiar la corrección puede oírse un clic.
-- Al desactivar **TWS** o el modo de desarrollador, la corrección vuelve a 0 y se desactiva **Mono**.
+- Al desactivar **TWS** o el modo de desarrollador, la corrección y el balance vuelven a 0 y se desactiva **Mono**.
+
+**Balance entre auriculares** hace que un lado suene hasta 12 dB más fuerte que el otro. Sirve para comprobar si un auricular suena más bajo. Para ello baja el volumen del otro lado, de modo que el sonido no se distorsiona.
 
 Si una corrección centra el sonido, comuníquelo en GitHub e indique los auriculares, el adaptador, el códec y el número de tramas. Esos informes nos ayudan a crear una corrección automática.
 
@@ -187,6 +197,7 @@ Si una corrección centra el sonido, comuníquelo en GitHub e indique los auricu
 - La herramienta es para quien quiera añadir compatibilidad con un chip (consulte [Añadir compatibilidad con chips](chip-support#chip-scripts)).
 - Las líneas que pueden cambiar el chip solo se ejecutan después de hacer clic en **Permitir ejecutarlas**.
 - Para ello, Bluetooth se detiene y se vuelve a iniciar la próxima vez que se necesite.
+- Las herramientas del chip también funcionan en Linux y macOS, sin WinUSB. Consulte [Linux y macOS](chip-support#linux-macos).
 
 Con el mismo interruptor activado, **Adaptador** ofrece también:
 
@@ -270,6 +281,14 @@ Como receptor A2DP, PipeWire decodifica Opus 05 desde la 0.3.57 y el Opus de And
 - El modo de 96 kHz solo está disponible con auriculares que lo anuncian.
 - Los Galaxy Buds 2 anuncian 44,1 y 48 kHz a 16 bits y 48 kHz a 24 bits, pero ningún modo de 96 kHz. Por eso, con estos auriculares SSC funciona a 48 kHz, 24 bits y 192 kbps.
 - BlueCaster no está afiliado a Samsung, y Samsung no ha certificado la compatibilidad de BlueCaster con SSC.
+
+### Modo juego (LE Audio) {#game-mode}
+
+- El **Modo juego** es un códec de juego de baja latencia que algunos auriculares LE Audio admiten además de LC3.
+- Para mostrar la tarjeta **Modo juego**, active el modo de desarrollador y abra **Ajustes de LC3** (el engranaje de la tarjeta **LC3**) en **Códecs**. Después, active el interruptor del Modo juego en la pestaña **Desarrollador**.
+- BlueCaster solo usa el Modo juego si lo elige. Si los auriculares no admiten el códec, BlueCaster usa LC3 en su lugar.
+- El Modo juego funciona a 48 kHz. La tasa de bits es de 328 kbps con unos auriculares estéreo de diadema, o de 138 kbps por auricular con unos auriculares de botón.
+- El sonido puede tener artefactos. El Modo juego funciona con los Creative Aurvana Ace 2 (consulte [Hardware verificado](hardware#headphones)).
 
 ### OPPO Hi-Res {#oppo-hi-res-again}
 
@@ -418,8 +437,8 @@ La herramienta sigue la señalización AVDTP (SET_CONFIGURATION / RECONFIGURE y 
 | Códec | Qué se comprueba | Salida |
 |:------|:-----------------|:-------|
 | SBC, SBC XQ, FastStream, AAC, aptX, aptX HD, aptX LL, Opus, Opus 05, SSC | Decodificación completa con los decodificadores de referencia; parámetros de trama frente a la configuración; número de tramas en el encabezado de la carga útil multimedia | `<prefix>.<n>.<codec>.wav` para escuchar |
-| LDAC | Solo los encabezados de trama (palabra de sincronización, frecuencia de muestreo, modo de canal, longitud de trama), número de tramas, tasa de bits. No existe ningún decodificador LDAC de código abierto | Solo informe |
-| LHDC V5 | Solo los encabezados de trama (número de tramas en el encabezado de la carga útil multimedia, números de secuencia), tasa de bits. No existe ningún decodificador de código abierto | Solo informe |
+| LDAC | Solo los encabezados de trama (palabra de sincronización, frecuencia de muestreo, modo de canal, longitud de trama), número de tramas, tasa de bits. `bluecaster_decode` no incluye un decodificador LDAC | Solo informe |
+| LHDC V5 | Solo los encabezados de trama (número de tramas en el encabezado de la carga útil multimedia, números de secuencia), tasa de bits. `bluecaster_decode` no incluye un decodificador LHDC V5 | Solo informe |
 | aptX Adaptive | Solo su propio encabezado RTP (marca de tiempo por número de muestras, modo de latencia) y el encabezado de paquete del códec. No existe ningún decodificador de código abierto | Solo informe |
 
 - `bluecaster_decode --le-audio` hace lo mismo con una captura de LE Audio (LC3 sobre CIS).
@@ -435,9 +454,9 @@ Esto muestra lo que envió BlueCaster y que es válido para el códec negociado.
 
 **Diagnóstico > Radio** dibuja el mapa de canales que el adaptador indica para el enlace (Read AFH Channel Map). Así puede ver dónde encuentra interferencias el enlace, incluso en un PC sin Wi-Fi.
 
-- Los canales en rojo son los que el AFH del propio adaptador ha dejado fuera.
+- Los canales en rojo son los que el AFH del propio adaptador ha dejado fuera. Con LHDC V5 a 900 o 1000 kbps fijos en un adaptador RTL8761BU, BlueCaster también deja fuera los canales en los que los paquetes fallan repetidamente.
 - Cuando la mayor parte de un canal Wi-Fi está en rojo, la pestaña indica ese canal.
-- Los canales que BlueCaster pidió al adaptador que evitara (con Automático o Manual; consulte [Evitar canales Wi-Fi](usage#avoid-wifi)) aparecen con un contorno.
+- Los canales en gris con contorno son los que BlueCaster pidió al adaptador que evitara (con Automático o Manual; consulte [Evitar canales Wi-Fi](usage#avoid-wifi)). Los canales Wi-Fi correspondientes aparecen resaltados. Un canal Wi-Fi ocupa unos 22 MHz, pero los números están separados solo 5 MHz: si evita del 4 al 9, aparecen en gris aproximadamente del 2 al 11.
 
 En el modo de desarrollador, **Escanear** pide a Windows un nuevo escaneo Wi-Fi y dibuja cada red de 2,4 GHz sobre la banda, más alta cuanto más fuerte es.
 
@@ -468,25 +487,26 @@ Con **Adaptador > Desarrollador > Modo combinado para evitar canales Wi-Fi** act
 {: .warning }
 Combinado aún no se ha medido con adaptadores reales y puede empeorar el enlace respecto a Automático. Compárelo con la [prueba con receptor par](#receiver) antes de quedarse con él.
 
-## Prueba con receptor par (tools/linux_sink) {#receiver}
+## Prueba con receptor par (bluecaster-sink) {#receiver}
 
-La vista de calidad del enlace muestra lo que envía BlueCaster. Para ver lo que llega realmente, ejecute `tools/linux_sink/bluecaster_sink.py` en un segundo PC con Linux.
+La vista de calidad del enlace muestra lo que envía BlueCaster. Para ver lo que llega realmente, ejecute `bluecaster-sink` en un segundo PC con Linux.
 
-- El receptor controla directamente el adaptador Bluetooth normal de ese PC (sirve el integrado; usa Bumble sobre el canal de usuario HCI).
+- El receptor controla directamente el adaptador Bluetooth normal de ese PC. Sirve el adaptador integrado.
 - Funciona como receptor A2DP para todos los códecs, LDAC incluido.
 - Mide cada paquete multimedia que llega y ofrece las estadísticas por la red.
 
 ### Desde la línea de comandos {#receiver-cli}
 
-1. Copie la carpeta `tools/linux_sink` al PC con Linux. Basta con esa carpeta.
-2. En el PC con Linux, ejecute:
+1. En el PC con Linux, ejecute:
 
    ```bash
-   sh setup.sh      # una vez: bibliotecas de decodificación, entorno de Python (Ubuntu / Debian, Python 3.11+)
-   sudo sh run.sh   # iniciar el receptor (root: toma el control del adaptador Bluetooth)
+   git clone --depth 1 https://github.com/SeiyaFunaokaJP/BlueCaster
+   cd BlueCaster/tools/bluecaster-sink
+   sh setup.sh             # una vez: instala lo que falta y compila el receptor (Ubuntu / Debian)
+   sudo ./bluecaster-sink  # iniciar el receptor (root: toma el control del adaptador Bluetooth)
    ```
 
-3. En el PC con Windows, cierre BlueCaster (bandeja > **Salir**) y ejecute:
+2. En el PC con Windows, cierre BlueCaster (bandeja > **Salir**) y ejecute:
 
    ```bash
    bluecaster-core.exe --cli --remote-sink auto -c ldac --test-tone
@@ -524,17 +544,17 @@ Notas:
 
 - Mientras la herramienta se ejecuta, la pila Bluetooth de ese PC no puede usar el adaptador del receptor.
 - La búsqueda usa una difusión UDP en el puerto 51201, así que ambos PC deben estar en el mismo segmento de red. Si no, escriba la dirección.
-- Consulte `tools/linux_sink/README.md` para ver todas las opciones y el protocolo de estadísticas.
+- Consulte `tools/bluecaster-sink/README.md` para ver todas las opciones y el protocolo de estadísticas.
 
 ## Receptor A2DP {#a2dp-sink}
 
-Un teléfono u otro PC transmite a BlueCaster, y el audio suena en una salida de Windows.
+Un teléfono u otro PC transmite a BlueCaster, y el audio suena en el dispositivo de salida que elija.
 
 - Abra **Herramientas > Elegir herramientas** y active **Receptor A2DP**. Después, active **Recibir audio** en **Herramientas > Receptor A2DP**.
 - Durante 3 minutos, otros dispositivos encuentran el PC como receptor de audio. Empareje y conecte desde el teléfono. Un dispositivo ya emparejado puede conectarse más tarde, mientras la herramienta esté activada.
 - Elija la salida en la herramienta. Si no elige ninguna, se usa la predeterminada.
 - El volumen del teléfono determina el volumen de reproducción (volumen absoluto de AVRCP).
-- Los códecs admitidos son SBC (también SBC XQ), AAC, aptX, aptX HD, aptX LL, FastStream, Opus, Opus 05 y SSC. BlueCaster no tiene decodificador para LDAC, LHDC V5 ni aptX Adaptive, así que no los ofrece.
+- Los códecs admitidos son SBC (también SBC XQ), AAC, aptX, aptX HD, aptX LL, FastStream, Opus, Opus 05, SSC, LDAC y LHDC V5. BlueCaster no tiene decodificador para aptX Adaptive, así que no lo ofrece.
 - En **Códecs permitidos** se define qué códecs puede elegir el teléfono. Solo se pueden cambiar mientras **Recibir audio** está desactivado. SBC siempre está permitido. El Opus de Google está desactivado de forma predeterminada: un Pixel alternaba entre Opus y aptX HD cada vez que empezaba la reproducción, y no sonaba nada.
 - La transmisión a los auriculares continúa mientras la herramienta recibe. Ambas comparten el tiempo de radio de un adaptador: con códecs de alta tasa de bits en las dos, cualquiera puede entrecortarse. Ayuda bajar la calidad de los auriculares o usar un [segundo adaptador](#a2dp-sink-second-adapter).
 - Al desactivar la herramienta, el dispositivo se desconecta y el PC deja de ser visible. La herramienta también se desactiva al reiniciar BlueCaster o Bluetooth.
@@ -587,6 +607,23 @@ Con un segundo adaptador USB para recibir, la recepción y la transmisión a los
 - Aún no se ha probado con dos adaptadores reales.
 
 Desde la línea de comandos: añada `--sink-adapter <ID de instancia>` a `--a2dp-sink`. Es el mismo ID de instancia que usa `-u`.
+
+## Receptor LE Audio {#le-audio-sink}
+
+Un teléfono u otro PC transmite a BlueCaster por LE Audio, y el audio suena en el dispositivo de salida que elija.
+
+- El adaptador debe admitir LE Audio (consulte [LE Audio](usage#le-audio)). La herramienta no funciona mientras el uso compartido con Windows esté configurado en **Herramientas > Periféricos**.
+- Abra **Herramientas > Elegir herramientas** y active **Receptor LE Audio**. Después, active **Recibir audio** en **Herramientas > Receptor LE Audio**.
+- En el teléfono, empareje con **BlueCaster**. El PC es visible mientras la herramienta está activada.
+- El códec es LC3, hasta 48 kHz en estéreo. El teléfono no puede usar el micrófono del PC.
+- En un mismo adaptador solo puede estar activado uno de los dos: este receptor o el [receptor A2DP](#a2dp-sink). Al activar uno, se desactiva el otro. Un receptor A2DP en un [segundo adaptador](#a2dp-sink-second-adapter) sigue activado.
+- Mientras la herramienta está activada, los dispositivos no pueden conectarse al PC por Bluetooth clásico. Conecte los auriculares desde BlueCaster.
+- Al desactivar la herramienta, se desconecta el teléfono.
+
+Desde la línea de comandos: `bluecaster-core.exe --cli --le-audio-sink`, con `--sink-output <archivo>.wav` si lo desea.
+
+{: .warning }
+Mientras la herramienta está activada, cualquier dispositivo cercano puede emparejarse con el PC sin confirmación. Desactívela cuando termine.
 
 ## Más auriculares {#more-headphones}
 
@@ -740,7 +777,7 @@ Cualquiera que tenga estas claves puede hacerse pasar por el dispositivo. No las
 
 - El codificador es el codificador aptX Adaptive escrito íntegramente en Rust de [AKS-Logic/aptx-adaptive-linux](https://github.com/AKS-Logic/aptx-adaptive-linux) (MIT).
 - El proyecto original lo describe como una reimplementación en sala limpia cuyas tablas numéricas se reconstruyeron a partir de binarios de Qualcomm distribuidos y obtenidos legalmente, y de capturas por aire. No incluye código, SDK ni binarios de Qualcomm (consulte [Licencias](licenses)).
-- aptX Adaptive supera las pruebas unitarias, el conjunto de pruebas bit a bit del proyecto original y la prueba de extremo a extremo con el receptor Bluetooth virtual (`tools/emu`).
+- aptX Adaptive supera las pruebas unitarias, el conjunto de pruebas bit a bit del proyecto original y la prueba de extremo a extremo con el receptor Bluetooth virtual (`tools/bluecaster-emu-test`).
 - La prueba de extremo a extremo comprueba el encabezado RTP, el tamaño de los paquetes y los tipos de trama. El audio no se decodifica, porque no existe ningún decodificador abierto.
 - Según el proyecto original, funciona en Linux / PipeWire con Bose QuietComfort Ultra (1.ª generación) y B&W Px7 S2e a 48 kHz, en Alta y en Baja latencia.
 
@@ -757,16 +794,15 @@ Cualquiera que tenga estas claves puede hacerse pasar por el dispositivo. No las
 
 | Componente | Windows 10 (x64 / ARM64) | Windows 11 (x64 / ARM64) | Linux (Ubuntu) |
 |:----------|:----------------:|:----------------:|:--------------:|
-| **BlueCaster** (ventana, bandeja) | ✅ (aún no probado en hardware real) | ✅ | ❌ |
+| **BlueCaster** (ventana, bandeja) | ✅ (aún no probado en hardware real) | ✅ | Experimental, aún sin versión publicada (consulte [Linux](usage#linux)) |
 | `bluecaster-core --cli` (línea de comandos) | ✅ (aún no probado en hardware real) | ✅ | Experimental, aún sin versión publicada (consulte [Linux](setup#linux)) |
-| [Compilación desde el código fuente](building) | ✅ (Rust, Visual Studio 2022+) | ✅ (Rust, Visual Studio 2022+) | Solo la línea de comandos (consulte [Compilar en Linux](building#linux)) |
+| [Compilación desde el código fuente](building) | ✅ (Rust, Visual Studio 2022+) | ✅ (Rust, Visual Studio 2022+) | ✅ (consulte [Compilar en Linux](building#linux)) |
 | `bluecaster_decode` (comprobador del flujo) | ✅ | ✅ | ✅ |
-| Prueba de extremo a extremo `tools/emu/run_test.py` | ✅ | ✅ | ✅ (algunos casos necesitan Windows) |
-| Adaptador virtual `tools/emu/emu_vhci.py` | ❌ | ❌ | ✅ |
-| [Receptor de medición](#receiver) `tools/linux_sink` | ❌ | ❌ | ✅ |
+| Prueba de extremo a extremo `tools/bluecaster-emu-test` | ✅ | ✅ | ✅ (algunos casos necesitan Windows) |
+| Adaptador virtual `bluecaster-emu --controller vhci` | ❌ | ❌ | ✅ |
+| [Receptor de medición](#receiver) `tools/bluecaster-sink` | ❌ | ❌ | ✅ |
 
-- Las herramientas de Linux necesitan Python 3.11 o posterior (verificado en Ubuntu 26.04).
-- `setup.sh` está pensado para Ubuntu / Debian. En otras distribuciones, instale los paquetes a mano.
+- `setup.sh` instala Rust y las bibliotecas de decodificación del receptor de medición. El script es compatible con Ubuntu y Debian. En otras distribuciones, instale los paquetes por su cuenta.
 - Aún no hay una versión publicada para macOS. Puede compilar la aplicación desde el código fuente (consulte [Compilación](building#macos)).
 
 ## Detalles de los adaptadores {#adapter-details}
@@ -777,14 +813,14 @@ Cualquiera que tenga estas claves puede hacerse pasar por el dispositivo. No las
 - **Actions ATS2851**: el adaptador anuncia comandos que no admite. BlueCaster los oculta.
 - **Llave «Realtek Bluetooth 6.0» (0BDA:A760)**: indica la subversión LMP 0x8761.
 - **Firmware de Realtek**: si linux-firmware no tiene archivo config para un chip, **Descargar firmware** guarda un `_config.bin` vacío, y el chip usa su propia configuración. BlueCaster comprueba cada archivo con su hash SHA-256 esperado.
-- **LE Audio en el MediaTek MT7925** (experimental) solo reprodujo audio en algunas pruebas.
+- **LE Audio en el MediaTek MT7925** solo reprodujo audio en algunas pruebas.
 
 ## Equipo de prueba {#test-equipment}
 
 | Qué | Configuración | Códecs | Resultado |
 |:--|:--|:--|:--|
-| Receptor de medición [`tools/linux_sink`](#receiver) | TP-Link UB500 → Ubuntu 26.04 (Intel AX201) por el aire | SBC, AAC, aptX, aptX HD, aptX LL, LDAC | ✅ Recibido sin pérdidas |
-| Enlace virtual `tools/emu` (Bumble) | Sin radio | Todos los códecs, y LE Audio | ✅ Supera la prueba de extremo a extremo |
+| Receptor de medición [`tools/bluecaster-sink`](#receiver) (versión anterior en Python) | TP-Link UB500 → Ubuntu 26.04 (Intel AX201) por el aire | SBC, AAC, aptX, aptX HD, aptX LL, LDAC | ✅ Recibido sin pérdidas |
+| Enlace virtual `tools/bluecaster-emu` | Sin radio | Todos los códecs, y LE Audio | ✅ Supera la prueba de extremo a extremo |
 
 ## Todas las opciones {#all-options}
 
@@ -792,10 +828,10 @@ Las opciones principales de `bluecaster-core.exe --cli` (uso básico: [Modo CLI]
 
 | Opción | Descripción |
 |:-------|:------------|
-| `-d <addr>` | Dirección Bluetooth de los auriculares / del receptor (`AA:BB:CC:DD:EE:FF`; predeterminado: el primer dispositivo de audio emparejado con Windows) |
+| `-d <addr>` | Dirección Bluetooth de los auriculares / del receptor (`AA:BB:CC:DD:EE:FF`; predeterminado: el primer dispositivo de audio emparejado con Windows o Linux) |
 | `--device-name <name>` | El nombre del dispositivo, con `-d`, como en un dispositivo guardado |
 | `--noise-control <mode>` | Auriculares con control de ruido: cambia a este modo de control de ruido (`off`, `anc`, `transparency`, `adaptive`) en cuanto los auriculares lo admitan |
-| `-l` | Mostrar los dispositivos Bluetooth emparejados con Windows y salir |
+| `-l` | Mostrar los dispositivos Bluetooth emparejados con Windows o Linux y salir |
 | `-u <adapter>` | El adaptador USB que se usa cuando varios tienen WinUSB: ID de instancia, ruta de dispositivo o `VID:PID` (p. ej. `0bda:8771`). En Linux también puede usar el nombre del adaptador en el sistema, como `hci0` |
 | `-c <codec>` | `ldac`, `aptxhd`, `aptxll`, `aptx`, `aptxad`, `aac`, `sbcxq`, `sbc`, `lhdcv5`, `opus`, `opus05`, `ssc`, `faststream`, `auto` (predeterminado: `auto`) |
 | `-q <mode>` | Calidad: `hq` (Alta, predeterminado); LDAC y LHDC V5 también `sq` (Media) y `mq` (Baja); LHDC V5 también `mhq` (Media-alta); aptX Adaptive también `ll` (Baja latencia). Los demás códecs funcionan como `hq` con cualquier nivel |
@@ -803,9 +839,9 @@ Las opciones principales de `bluecaster-core.exe --cli` (uso básico: [Modo CLI]
 | `--fallback` | Si los auriculares no ofrecen el códec de `-c`, pasar al mejor que ofrezcan, como hace la aplicación, en lugar de detenerse con un error |
 | `-m <mode>` | Modo de captura: `loopback` (predeterminado), `virtual`, `app`, `bluetooth` (con `--a2dp-sink`), `pc_link` (consulte [Enlace de audio entre PC](#pc-audio-link)) |
 | `--audio-device <id>` | Dispositivo de reproducción para `-m virtual` |
-| `--app <exe>` | Ejecutable para `-m app` (p. ej. `spotify.exe`) |
+| `--app <exe>` | Archivo del programa para `-m app`, como `spotify.exe` en Windows, `firefox` en Linux o `Music` en macOS |
 | `--headset-mic` | Micrófono de los auriculares (consulte [Origen de entrada](usage#input-source)): reproduce el micrófono de los auriculares en `--mic-output`; mientras tanto, un dispositivo clásico suena con calidad de llamada. Con `--le-audio`, usa la configuración de LE Audio que también transporta el micrófono |
-| `--mic-output <name>` | El dispositivo de salida en el que se reproduce el micrófono, indicado por parte de su nombre (p. ej. `"CABLE Input"`; predeterminado: la salida predeterminada de Windows), o un archivo `.wav` en el que escribir |
+| `--mic-output <name>` | El dispositivo de salida en el que se reproduce el micrófono, indicado por parte de su nombre (p. ej. `"CABLE Input"`; predeterminado: la salida predeterminada de Windows), o un archivo `.wav` en el que escribir. En Linux, el valor predeterminado es un dispositivo de entrada llamado [BlueCaster Microphone](setup#linux-microphone) |
 | `--voice-codec <cvsd\|msbc\|lc3_swb>` | Con `--headset-mic` y un dispositivo clásico: el mejor códec de llamada que se usará (el siguiente inferior si los auriculares no lo admiten; predeterminado: el mejor que admiten ambos lados) |
 | `--mic-rate <Hz>` | Con `--headset-mic --le-audio`: la frecuencia de muestreo del micrófono (p. ej. `16000`; si los auriculares no la admiten, se usa la primera que admitan) |
 | `--mic-gain <dB>` | Con `--headset-mic`: la ganancia del micrófono (de -12 a 24; predeterminado 0) |
@@ -858,6 +894,7 @@ Consulte [Compilación](building#emu).
 
 - Sin `--cli`, `bluecaster-core.exe` se ejecuta como programa residente y también inicia la ventana.
 - `--background` inicia solo el icono de la bandeja. **Iniciar con Windows** lo usa cuando **Iniciar en la bandeja** está activado.
+- `--tray` (Linux) inicia solo el icono de la bandeja. Si el icono no aparece en 20 segundos, se abre la ventana. En Linux, **Iniciar en la bandeja** usa `--tray` en lugar de `--background`.
 - `bluecaster-core.exe --quit` pide a un BlueCaster en ejecución que detenga la transmisión y se cierre. Lo usa el instalador.
 - `bluecaster-core.exe --resync` reinicia el flujo de un BlueCaster en ejecución, igual que **Restablecer el retraso del audio**.
 

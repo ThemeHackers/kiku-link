@@ -52,8 +52,23 @@ pub fn device_radio(instance_id: &str) -> Option<WindowsRadio> {
         manufacturer: None,
     };
     radio.fill_from(&props);
-    tracing::debug!("bt_radios: from the device node of {instance_id}: {radio:?}");
+    tracing::debug!(
+        "bt_radios: from the device node of {}: {}",
+        crate::usb_adapters::model_of(instance_id),
+        for_log(&radio)
+    );
     Some(radio)
+}
+
+/// A radio for the log: not its name, address or instance IDs
+fn for_log(r: &WindowsRadio) -> String {
+    format!(
+        "HCI version {:?}, LMP version {:?}, manufacturer {:?}, address {}",
+        r.hci_version,
+        r.lmp_version,
+        r.manufacturer,
+        if r.address.is_some() { "known" } else { "not known" }
+    )
 }
 
 /// The first device node at or below `devinst` (`depth` levels of children)
@@ -179,7 +194,7 @@ pub fn disconnect_through(instance_id: &str) -> Vec<String> {
     if before.is_empty() {
         return Vec::new();
     }
-    for (addr, name) in &before {
+    for (addr, _) in &before {
         let mut returned = 0u32;
         // SAFETY: valid handle; the input is the 8-byte BTH_ADDR.
         let r = unsafe {
@@ -195,8 +210,8 @@ pub fn disconnect_through(instance_id: &str) -> Vec<String> {
             )
         };
         match r {
-            Ok(()) => tracing::info!("bt_radios: disconnecting {name} from Windows' Bluetooth"),
-            Err(e) => tracing::warn!("bt_radios: cannot disconnect {name}: {e}"),
+            Ok(()) => tracing::info!("bt_radios: disconnecting a device from Windows' Bluetooth"),
+            Err(e) => tracing::warn!("bt_radios: cannot disconnect a device: {e}"),
         }
     }
     let started = std::time::Instant::now();
@@ -208,7 +223,7 @@ pub fn disconnect_through(instance_id: &str) -> Vec<String> {
     }
     let left = connected(&radio);
     if !left.is_empty() {
-        tracing::warn!("bt_radios: still connected after {:?}: {left:?}", started.elapsed());
+        tracing::warn!("bt_radios: {} device(s) still connected after {:?}", left.len(), started.elapsed());
     }
     before.into_iter().map(|(_, name)| name).collect()
 }
@@ -294,7 +309,7 @@ pub fn radios() -> Vec<WindowsRadio> {
         if radio.address.is_none() {
             radio.fill_from(&node_properties(data.DevInst));
         }
-        tracing::debug!("bt_radios: {radio:?}");
+        tracing::debug!("bt_radios: {}", for_log(&radio));
         result.push(radio);
     }
     result
@@ -388,7 +403,7 @@ fn open(path: &str) -> Option<OwnedHandle> {
     match handle {
         Ok(h) => Some(OwnedHandle(h)),
         Err(e) => {
-            tracing::debug!("bt_radios: cannot open {path}: {e}");
+            tracing::debug!("bt_radios: cannot open a radio: {e}");
             None
         }
     }
@@ -413,7 +428,7 @@ fn local_info(path: &str) -> Option<BthLocalRadioInfo> {
         )
     };
     if let Err(e) = r {
-        tracing::debug!("bt_radios: IOCTL_BTH_GET_LOCAL_INFO on {path} failed: {e}");
+        tracing::debug!("bt_radios: IOCTL_BTH_GET_LOCAL_INFO failed: {e}");
         return None;
     }
     (returned as usize >= size_of::<BthLocalRadioInfo>()).then_some(info)

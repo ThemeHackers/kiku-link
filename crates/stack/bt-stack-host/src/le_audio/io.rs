@@ -8,8 +8,9 @@ use std::time::{Duration, Instant};
 
 use bt_api::LeAddr;
 use bt_hci::capture::HciCapture;
-use bt_stack::{Advertising, BdAddr, BigParams, CigParams, Operation, Stack};
+use bt_stack::{Advertising, BdAddr, BigParams, CigParams, CisRequest, Connectable, Operation, Stack};
 use le_audio::broadcast::BroadcastGroup;
+use le_audio::sink_server::sink_address;
 
 use super::Input;
 use super::pacing::Pacing;
@@ -158,6 +159,35 @@ impl Io {
 
     pub fn read_iso_tx_sync(&self, handle: u16) {
         self.stack.iso(move |_, iso| iso.read_tx_sync(handle));
+    }
+
+    // ---- the sink tool ----
+
+    /// Lets one device connect to this side, as an LE device and nothing
+    /// else
+    pub fn sink_advertise(&self, set: u8, interval: (u16, u16), data: Vec<u8>) {
+        let own = self.stack.controller().addr.map_or([0; 6], |a| a.0);
+        let addr = BdAddr(sink_address(own));
+        self.stack.set_le_only(true);
+        self.stack.le_accept(Connectable { set, addr, interval, data });
+    }
+
+    pub fn sink_advertise_stop(&self, set: u8) {
+        self.stack.le_stop_accept(set);
+        self.stack.set_le_only(false);
+    }
+
+    /// Does not wait for it
+    pub fn disconnect(&self, con: u16) {
+        self.stack.le_disconnect(con, Duration::ZERO);
+    }
+
+    pub fn cis_accept(&self, request: CisRequest) {
+        self.stack.iso(move |now, iso| iso.accept(now, request));
+    }
+
+    pub fn cis_reject(&self, handle: u16) {
+        self.stack.iso(move |_, iso| iso.reject(handle));
     }
 
     // ---- broadcasts ----

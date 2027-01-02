@@ -1,7 +1,13 @@
 //! The shortcut a key press records on Windows, from the virtual keys held
 
-use gpui_kit::Keystroke;
+use gpui_kit::{App, Keystroke};
+use ipc::Snapshot;
 pub use win_sys::hotkey::normalize;
+
+/// The actions whose key is not in force: the core registers the keys
+pub fn failed(snap: &Snapshot, _cx: &App) -> Vec<String> {
+    snap.hotkeys_failed.clone()
+}
 
 /// The shortcut a key press records, as saved ("ctrl+alt+r"); None for a
 /// press that is not one (no modifier, a key it cannot use). Called while

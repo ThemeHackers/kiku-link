@@ -1,9 +1,7 @@
 //! The two ends of a cable: a speaker apps play to and a microphone apps
 //! record from. Each is an ACX circuit with one pin apps stream through and
 //! one bridge pin that stands for the speaker or the microphone itself.
-//!
-//! No volume or mute element yet: without them Windows scales the samples
-//! itself (docs/virtual-audio-driver-dev.md, "Bit-perfect audio").
+//! The speaker also has a volume and a mute ([`crate::volume`]).
 
 use core::ptr::null_mut;
 
@@ -16,7 +14,7 @@ use crate::acx::{
 use crate::format::{self, KSCATEGORY_AUDIO, KSNODETYPE_MICROPHONE, KSNODETYPE_SPEAKER};
 use crate::interface::Name;
 use crate::wdf::{attributes_parent, check, status};
-use crate::{capture, stream};
+use crate::{capture, stream, volume};
 
 /// Which end of the cable
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -55,7 +53,12 @@ pub unsafe fn create(device: WDFDEVICE, end: End, name: &Name, rate: Option<u32>
     }
     let circuit = created?;
     // SAFETY: the circuit was just created and is not published yet.
-    unsafe { add_pins(device, circuit, end, rate)? };
+    unsafe {
+        if end == End::Speaker {
+            volume::add(device, circuit)?;
+        }
+        add_pins(device, circuit, end, rate)?;
+    }
     Ok(circuit)
 }
 

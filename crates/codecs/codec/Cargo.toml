@@ -43,5 +43,9 @@ codec-opus.workspace = true
 codec-ssc.workspace = true
 codec-lc3 = { workspace = true, optional = true }
 
+[dev-dependencies]
+# Any bytes: tests named fuzz
+proptest = "1"
+
 [lints]
 workspace = true

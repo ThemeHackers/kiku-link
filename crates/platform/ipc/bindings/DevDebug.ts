@@ -76,6 +76,12 @@ auracast_check_receivers: boolean,
  */
 auracast_control_receivers: Array<string>, 
 /**
+ * Auracast (5.1 on two adapters): channels ("SUB", ...) with no assistant
+ * whose speaker is tuned by hand; the front (second) broadcast waits until
+ * each is confirmed (auracast.confirm_receiver) so it catches the rear
+ */
+auracast_wait_channels: Array<string>, 
+/**
  * Auracast: each earbud of a set (one receiver each) has its own
  * volume; off: a set's earbuds move together
  */
@@ -86,6 +92,12 @@ auracast_set_volume_apart: boolean,
  * level put back; off: they set its own volume
  */
 auracast_sync_master_volume: boolean, 
+/**
+ * Auracast: a safety ceiling the broadcast's overall volume never
+ * passes (a percentage, 0..=100), every Auracast mode; None: no
+ * ceiling. Always in force; starts at 20 %.
+ */
+auracast_volume_limit?: number | null, 
 /**
  * LE Audio jitter buffer: frames over the prefill base at the
  * start (0..=7); None: the default (3)
@@ -106,6 +118,16 @@ le_send_lead: number,
  * realigned
  */
 le_realign_off: boolean, 
+/**
+ * ASHA: connection-event length (0.625 ms units) asked of the controller
+ * per hearing-aid link; null: the default (12). Applied on reconnect
+ */
+asha_ce_length?: number | null, 
+/**
+ * ASHA: peripheral latency (events a hearing aid may skip); null: the
+ * default (10). 0 keeps it listening every interval. Applied on reconnect
+ */
+asha_latency?: number | null, 
 /**
  * The LE Audio microphone's preset, taken as it is; empty: as planned
  */

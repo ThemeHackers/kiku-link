@@ -13,8 +13,7 @@ channels that Wi-Fi scans and the controller's own AFH map point at.
 - Available only in developer mode, with **Adapters > Developer > Blend mode for
   avoiding Wi-Fi channels** on: `blend-mild`, `blend-medium`, `blend-strong`.
 - With developer mode or that switch off, the core runs a saved `blend-*` as `auto`.
-- BlueCaster's own stack (`bt-stack-host`) does not read the controller's AFH map
-  yet. On that stack, Blend decides from the Wi-Fi scan alone.
+- Both stacks read the controller's AFH map every 5 s and decide the same way.
 - User documentation: [Blend](advanced#afh-blend).
 
 {: .warning }
@@ -115,7 +114,7 @@ known to work well and where it does not.
   - Start with the UB500 / RTL8761BU from the 2026-10-17 test, then every other
     adapter at hand: Intel, Broadcom, CSR.
   - Use a copy of the settings folder via `BLUECASTER_CONFIG_DIR`, never the real one.
-- **Receiver**: `tools/linux_sink` on a Linux PC, as in
+- **Receiver**: `tools/bluecaster-sink` on a Linux PC, as in
   [Peer Receiver Test](advanced#receiver).
   - BlueCaster is the central, so the host classification applies just as it
     does with headphones.

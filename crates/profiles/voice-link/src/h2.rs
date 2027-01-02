@@ -7,6 +7,8 @@
 pub const FRAME_LEN: usize = 60;
 /// Bytes of the H2 header
 pub const HEADER_LEN: usize = 2;
+/// The first byte of an mSBC frame, after the H2 header
+const MSBC_SYNCWORD: u8 = 0xAD;
 /// The second header byte for sequence numbers 0..=3
 pub const SEQUENCE: [u8; 4] = [0x08, 0x38, 0xC8, 0xF8];
 
@@ -48,6 +50,26 @@ pub fn sequence_of(b1: u8) -> u8 {
 
 fn find_header(data: &[u8]) -> Option<usize> {
     data.windows(2).position(|w| is_header(w[0], w[1]))
+}
+
+/// Counts the mSBC frames that arrive: the H2 header with mSBC's syncword
+/// after it, wherever the packets cut it. Frames concealed without their
+/// header never came; with it, they came damaged.
+#[derive(Debug, Default, Clone)]
+pub struct MsbcHeaders {
+    last: [u8; 2],
+}
+
+impl MsbcHeaders {
+    /// How many headers end in `data`, which follows the last call's
+    pub fn push(&mut self, data: &[u8]) -> u64 {
+        let mut n = 0;
+        for &b in data {
+            n += u64::from(b == MSBC_SYNCWORD && is_header(self.last[0], self.last[1]));
+            self.last = [self.last[1], b];
+        }
+        n
+    }
 }
 
 /// What [`H2Sync::push`] hands on

@@ -2417,3 +2417,55 @@ mod tests {
         assert!(n.wrong_place() && !n.identified());
     }
 }
+
+#[cfg(test)]
+mod fuzz {
+    use super::*;
+    use crate::fuzz;
+    use crate::fuzz::byte;
+
+    const SOURCE: &str = include_str!("earfun.rs");
+
+    fn known() -> Vec<Vec<u8>> {
+        fuzz::byte_strings(SOURCE)
+    }
+
+    fn reply(sent: &[u8], own: Option<(u16, u8)>, payload: &[u8]) -> Vec<u8> {
+        if sent.first() == Some(&OWN_START) {
+            return own_packet(
+                own.map_or_else(|| u16::from_be_bytes([byte(sent, 1), byte(sent, 2)]), |(c, _)| c),
+                payload,
+            );
+        }
+        // The command's vendor and word, with the answer bit
+        let vendor = [byte(sent, 4), byte(sent, 5)];
+        let command = own.map_or_else(|| u16::from_be_bytes([byte(sent, 6), byte(sent, 7)]) | ANSWER, |(c, _)| c);
+        let mut p = vec![START, 0x04, 0x00, payload.len() as u8];
+        p.extend(vendor);
+        p.extend(command.to_be_bytes());
+        p.extend(payload);
+        p
+    }
+
+    #[test]
+    fn any_answer() {
+        fuzz::earbuds_that_answer_anything(|| (CONTROL.protocol)(&[]), known(), &reply);
+    }
+
+    #[test]
+    fn pieces() {
+        fuzz::pieces_read_as_the_whole(SOURCE, &reply, |pieces| {
+            let mut r = Packets::default();
+            pieces.iter().flat_map(|p| r.feed(p)).collect()
+        });
+    }
+
+    #[test]
+    fn own_pieces() {
+        let reply = |_: &[u8], own: Option<(u16, u8)>, payload: &[u8]| own_packet(own.map_or(0, |(c, _)| c), payload);
+        fuzz::pieces_read_as_the_whole(SOURCE, &reply, |pieces| {
+            let mut r = OwnPackets::default();
+            pieces.iter().flat_map(|p| r.feed(p)).collect()
+        });
+    }
+}

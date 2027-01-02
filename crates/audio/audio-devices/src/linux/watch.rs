@@ -11,8 +11,12 @@
 //! same after a restart, and the session manager keeps the default devices by
 //! it. The session manager (WirePlumber) chooses the default devices and
 //! tells them in the metadata object "default".
+//!
+//! The volumes come the same way ([`Volumes`]): PipeWire sends every change
+//! of a node's or a sound card's, whoever makes it. So do the apps' streams
+//! ([`Streams`]).
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -20,22 +24,29 @@ use std::sync::{Arc, Mutex, MutexGuard, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use pipewire::client::{Client, ClientListener};
 use pipewire::context::ContextRc;
+use pipewire::core::CoreWeak;
+use pipewire::device::{Device, DeviceListener};
 use pipewire::main_loop::MainLoopRc;
 use pipewire::metadata::{Metadata, MetadataListener};
 use pipewire::node::{Node, NodeListener};
 use pipewire::registry::GlobalObject;
+use pipewire::spa::param::ParamType;
 use pipewire::spa::utils::dict::DictRef;
+use pipewire::spa::utils::result::AsyncSeq;
 use pipewire::types::ObjectType;
 
-use crate::CaptureError;
 use crate::notify::Told;
+use crate::streams::{App, Stream, Streams};
+use crate::volumes::{Output, Place, Volumes};
+use crate::{CaptureError, props};
 
 /// The target of audio-capture's device log lines, which log filters match on
 const LOG_TARGET: &str = "audio_capture::devices";
 /// How long the first question waits for the list
 const READY_TIMEOUT: Duration = Duration::from_secs(3);
-/// How long a change of the default device may take
+/// How long a change may take
 const CHANGE_TIMEOUT: Duration = Duration::from_secs(2);
 /// PipeWire was not there: not asked again before this time has passed
 const RETRY_AFTER: Duration = Duration::from_millis(500);
@@ -123,15 +134,30 @@ impl Devices {
     }
 }
 
+enum What {
+    /// The user's choice of default device; None: no choice any more
+    Default(Side, Option<String>),
+    /// The volume (the slider's position) and / or the mute of an output
+    Output { name: String, volume: Option<f32>, mute: Option<bool> },
+    /// The same of an app's streams, by its key
+    App { key: String, volume: Option<f32>, mute: Option<bool> },
+}
+
 struct Change {
-    side: Side,
-    /// None: no choice of the user's any more
-    name: Option<String>,
+    what: What,
     done: mpsc::SyncSender<Result<(), CaptureError>>,
 }
 
-struct Watch {
+/// What the thread keeps up to date
+#[derive(Clone, Default)]
+struct Kept {
     devices: Arc<Mutex<Devices>>,
+    volumes: Arc<Mutex<Volumes>>,
+    streams: Arc<Mutex<Streams>>,
+}
+
+struct Watch {
+    kept: Kept,
     alive: Arc<AtomicBool>,
     changes: pipewire::channel::Sender<Change>,
 }
@@ -184,31 +210,57 @@ fn watch(slot: &mut Slot) -> Result<&Watch, CaptureError> {
 /// The devices as they are now
 pub(crate) fn devices() -> Result<Devices, CaptureError> {
     let mut slot = lock(&SLOT);
-    let devices = lock(&watch(&mut slot)?.devices).clone();
+    let devices = lock(&watch(&mut slot)?.kept.devices).clone();
     Ok(devices)
+}
+
+/// Reads the volumes as they are now
+pub(crate) fn volumes<T>(read: impl FnOnce(&Volumes) -> Result<T, CaptureError>) -> Result<T, CaptureError> {
+    let volumes = watch(&mut lock(&SLOT))?.kept.volumes.clone();
+    let volumes = lock(&volumes);
+    read(&volumes)
+}
+
+/// Reads the apps' streams as they are now
+pub(crate) fn streams<T>(read: impl FnOnce(&Streams) -> T) -> Result<T, CaptureError> {
+    let streams = watch(&mut lock(&SLOT))?.kept.streams.clone();
+    let streams = lock(&streams);
+    Ok(read(&streams))
 }
 
 /// Makes `name` the user's choice of default device (None: no choice)
 pub(crate) fn set_configured(side: Side, name: Option<&str>) -> Result<(), CaptureError> {
+    change(What::Default(side, name.map(str::to_owned)), "changing the default device")
+}
+
+/// Asks PipeWire for this volume (the slider's position) and / or mute of an
+/// output device. It takes effect later.
+pub(crate) fn set_volume(name: &str, volume: Option<f32>, mute: Option<bool>) -> Result<(), CaptureError> {
+    change(What::Output { name: name.to_owned(), volume, mute }, "changing the device volume")
+}
+
+/// As [`set_volume`], for the streams of the app `key`; an error if it has
+/// none
+pub(crate) fn set_app(key: &str, volume: Option<f32>, mute: Option<bool>) -> Result<(), CaptureError> {
+    change(What::App { key: key.to_owned(), volume, mute }, "changing an app's volume")
+}
+
+fn change(what: What, context: &'static str) -> Result<(), CaptureError> {
     let (done, answer) = mpsc::sync_channel(1);
-    {
-        let mut slot = lock(&SLOT);
-        let change = Change { side, name: name.map(str::to_owned), done };
-        watch(&mut slot)?.changes.send(change).map_err(|_| CaptureError::NoAudioServer)?;
-    }
+    watch(&mut lock(&SLOT))?.changes.send(Change { what, done }).map_err(|_| CaptureError::NoAudioServer)?;
     match answer.recv_timeout(CHANGE_TIMEOUT) {
         Ok(result) => result,
-        Err(mpsc::RecvTimeoutError::Timeout) => Err(CaptureError::Timeout("changing the default device")),
+        Err(mpsc::RecvTimeoutError::Timeout) => Err(CaptureError::Timeout(context)),
         Err(mpsc::RecvTimeoutError::Disconnected) => Err(CaptureError::NoAudioServer),
     }
 }
 
 fn start() -> Result<Watch, CaptureError> {
-    let devices = Arc::new(Mutex::new(Devices::default()));
+    let kept = Kept::default();
     let alive = Arc::new(AtomicBool::new(true));
     let (changes, receiver) = pipewire::channel::channel();
     let (ready_tx, ready_rx) = mpsc::sync_channel(1);
-    let (thread_devices, thread_alive) = (devices.clone(), alive.clone());
+    let (thread_kept, thread_alive) = (kept.clone(), alive.clone());
     thread::Builder::new()
         .name("audio-devices".into())
         .spawn(move || {
@@ -221,13 +273,13 @@ fn start() -> Result<Watch, CaptureError> {
                 }
             }
             let ended = Ended(thread_alive);
-            if let Err(e) = run(&thread_devices, &ended.0, receiver, &ready_tx) {
+            if let Err(e) = run(&thread_kept, &ended.0, receiver, &ready_tx) {
                 let _ = ready_tx.try_send(Err(e));
             }
         })
         .map_err(|e| CaptureError::Thread(e.to_string()))?;
     match ready_rx.recv_timeout(READY_TIMEOUT) {
-        Ok(Ok(())) => Ok(Watch { devices, alive, changes }),
+        Ok(Ok(())) => Ok(Watch { kept, alive, changes }),
         Ok(Err(e)) => Err(e),
         Err(e) => {
             // It sees the flag at its next event and ends
@@ -243,14 +295,17 @@ fn start() -> Result<Watch, CaptureError> {
 /// What the thread is bound to. A listener goes before its object: the
 /// fields are dropped in this order.
 enum Bound {
-    Node { _listener: NodeListener, _node: Node },
+    Node { _listener: NodeListener, node: Node },
+    Card { _listener: DeviceListener, card: Rc<Device> },
+    Stream { _listener: NodeListener, node: Node },
+    Client { _listener: ClientListener, _client: Client },
     Settings { _listener: MetadataListener, _metadata: Metadata },
     Defaults { _listener: MetadataListener, metadata: Metadata },
 }
 
 /// Body of the thread: until PipeWire goes away
 fn run(
-    devices: &Arc<Mutex<Devices>>,
+    kept: &Kept,
     alive: &Arc<AtomicBool>,
     changes: pipewire::channel::Receiver<Change>,
     ready: &mpsc::SyncSender<Result<(), CaptureError>>,
@@ -267,23 +322,32 @@ fn run(
     // asked of them when they came
     const ROUNDS: u32 = 3;
     let rounds = Rc::new(RefCell::new(0));
+    // The round trip under way
+    let round: Rc<Cell<Option<AsyncSeq>>> = Rc::default();
+    // Round trips behind the binding of an object: once one is done, what
+    // PipeWire has to say of that object at first has come
+    let settling: Settling = Rc::default();
+    let (done_round, done_settling, settled) = (round.clone(), settling.clone(), kept.volumes.clone());
     let (weak_loop, weak_core, done_ready, done_alive) =
         (main_loop.downgrade(), core.downgrade(), ready.clone(), alive.clone());
     let error_loop = main_loop.downgrade();
     let _core_listener = core
         .add_listener_local()
-        .done(move |id, _| {
+        .done(move |id, seq| {
             if id != CORE_ID {
                 return;
             }
-            let mut rounds = rounds.borrow_mut();
-            *rounds += 1;
-            if *rounds < ROUNDS {
-                if let Some(core) = weak_core.upgrade() {
-                    let _ = core.sync(0);
+            if let Some(object) = done_settling.borrow_mut().remove(&seq.seq()) {
+                lock(&settled).settle(object);
+            }
+            if done_round.get() == Some(seq) {
+                let mut rounds = rounds.borrow_mut();
+                *rounds += 1;
+                let next = weak_core.upgrade().filter(|_| *rounds < ROUNDS);
+                done_round.set(next.and_then(|core| core.sync(0).ok()));
+                if *rounds == ROUNDS {
+                    let _ = done_ready.try_send(Ok(()));
                 }
-            } else if *rounds == ROUNDS {
-                let _ = done_ready.try_send(Ok(()));
             }
             if !done_alive.load(Ordering::Acquire)
                 && let Some(l) = weak_loop.upgrade()
@@ -301,15 +365,20 @@ fn run(
         })
         .register();
 
-    let (weak_registry, add_to, add_devices) = (registry.downgrade(), bound.clone(), devices.clone());
-    let (remove_from, remove_devices) = (bound.clone(), devices.clone());
+    let (weak_registry, add_to, add) = (registry.downgrade(), bound.clone(), kept.clone());
+    let settle = Settle { core: Rc::new(core.downgrade()), settling };
+    let (remove_from, remove) = (bound.clone(), kept.clone());
     let _registry_listener = registry
         .add_listener_local()
         .global(move |object| {
             let Some(registry) = weak_registry.upgrade() else { return };
             let made = match object.type_ {
-                ObjectType::Node => bind_node(&registry, object, &add_devices),
-                ObjectType::Metadata => bind_metadata(&registry, object, &add_devices),
+                ObjectType::Node => {
+                    bind_node(&registry, object, &add).or_else(|| bind_stream(&registry, object, &add.streams))
+                }
+                ObjectType::Client => bind_client(&registry, object, &add.streams),
+                ObjectType::Device => bind_card(&registry, object, &add.volumes, settle.clone()),
+                ObjectType::Metadata => bind_metadata(&registry, object, &add.devices),
                 _ => None,
             };
             if let Some(b) = made {
@@ -318,67 +387,264 @@ fn run(
         })
         .global_remove(move |id| {
             let gone = remove_from.borrow_mut().remove(&id);
-            let mut devices = lock(&remove_devices);
+            lock(&remove.volumes).remove(id);
+            lock(&remove.streams).remove(id);
+            let mut devices = lock(&remove.devices);
             match gone {
                 Some(Bound::Node { .. }) => devices.list.retain(|e| e.global != id),
                 Some(Bound::Defaults { .. }) => devices.defaults.clear(),
                 Some(Bound::Settings { .. }) => devices.settings.clear(),
-                None => return,
+                Some(Bound::Card { .. } | Bound::Stream { .. } | Bound::Client { .. }) | None => return,
             }
             drop(devices);
             may_have_changed();
         })
         .register();
 
+    let (volumes, streams) = (kept.volumes.clone(), kept.streams.clone());
     let _changes = changes.attach(main_loop.loop_(), move |change: Change| {
         let bound = bound.borrow();
-        let defaults = bound.values().find_map(|b| match b {
-            Bound::Defaults { metadata, .. } => Some(metadata),
-            _ => None,
-        });
-        let result = match defaults {
-            Some(metadata) => {
-                let value = change.name.map(|n| serde_json::json!({ "name": n }).to_string());
-                let kind = value.is_some().then_some("Spa:String:JSON");
-                metadata.set_property(0, change.side.configured_key(), kind, value.as_deref());
-                Ok(())
-            }
-            None => Err(CaptureError::Wasapi {
-                context: "changing the default device",
-                message: "no session manager is running".into(),
-            }),
+        let result = match change.what {
+            What::Default(side, name) => choose_default(&bound, side, name),
+            What::Output { name, volume, mute } => write_output(&bound, &lock(&volumes), &name, volume, mute),
+            What::App { key, volume, mute } => write_app(&bound, &mut lock(&streams), &key, volume, mute),
         };
         let _ = change.done.try_send(result);
     });
 
-    core.sync(0).map_err(failed)?;
+    round.set(Some(core.sync(0).map_err(failed)?));
     main_loop.run();
     tracing::info!(target: LOG_TARGET, "audio devices: the connection to PipeWire ended");
     Ok(())
 }
 
-fn bind_node(
+/// By the sequence number of the round trip: the object it was started for
+type Settling = Rc<RefCell<HashMap<i32, u32>>>;
+
+#[derive(Clone)]
+struct Settle {
+    core: Rc<CoreWeak>,
+    settling: Settling,
+}
+
+impl Settle {
+    /// What was asked of `object` so far is answered after this
+    fn after_now(&self, object: u32) {
+        if let Some(seq) = self.core.upgrade().and_then(|c| c.sync(0).ok()) {
+            self.settling.borrow_mut().insert(seq.seq(), object);
+        }
+    }
+}
+
+fn choose_default(bound: &HashMap<u32, Bound>, side: Side, name: Option<String>) -> Result<(), CaptureError> {
+    let defaults = bound.values().find_map(|b| match b {
+        Bound::Defaults { metadata, .. } => Some(metadata),
+        _ => None,
+    });
+    let Some(metadata) = defaults else {
+        return Err(CaptureError::Wasapi {
+            context: "changing the default device",
+            message: "no session manager is running".into(),
+        });
+    };
+    let value = name.map(|n| serde_json::json!({ "name": n }).to_string());
+    let kind = value.is_some().then_some("Spa:String:JSON");
+    metadata.set_property(0, side.configured_key(), kind, value.as_deref());
+    Ok(())
+}
+
+fn write_output(
+    bound: &HashMap<u32, Bound>,
+    volumes: &Volumes,
+    name: &str,
+    volume: Option<f32>,
+    mute: Option<bool>,
+) -> Result<(), CaptureError> {
+    let (place, write) = volumes.change(name, volume, mute)?;
+    let object = match place {
+        Place::Node(id) | Place::Route { card: id, .. } => bound.get(&id),
+    };
+    let written = match (place, object) {
+        (Place::Node(_), Some(Bound::Node { node, .. })) => {
+            props::with_props(write, |p| node.set_param(ParamType::Props, 0, p))
+        }
+        (Place::Route { index, device, .. }, Some(Bound::Card { card, .. })) => {
+            props::with_route(index, device, write, |p| card.set_param(ParamType::Route, 0, p))
+        }
+        _ => false,
+    };
+    if written { Ok(()) } else { Err(CaptureError::Unsupported("the device volume")) }
+}
+
+fn write_app(
+    bound: &HashMap<u32, Bound>,
+    streams: &mut Streams,
+    key: &str,
+    volume: Option<f32>,
+    mute: Option<bool>,
+) -> Result<(), CaptureError> {
+    let mut found = false;
+    for (id, write) in streams.change(key, volume, mute) {
+        let Some(Bound::Stream { node, .. }) = bound.get(&id) else { continue };
+        if props::with_props(write.clone(), |p| node.set_param(ParamType::Props, 0, p)) {
+            streams.changed(id, &write);
+            found = true;
+        }
+    }
+    // Its last stream ended
+    if found { Ok(()) } else { Err(CaptureError::NoDevice) }
+}
+
+/// Follows the volume of an app's stream
+fn bind_stream(
     registry: &pipewire::registry::Registry,
     object: &GlobalObject<&DictRef>,
-    devices: &Arc<Mutex<Devices>>,
+    streams: &Arc<Mutex<Streams>>,
 ) -> Option<Bound> {
-    let new = entry(object.id, object.props?)?;
-    lock(devices).list.push(new);
-    may_have_changed();
+    let new = stream(object.props?)?;
     let node: Node = registry.bind(object).ok()?;
-    let (id, devices) = (object.id, devices.clone());
-    // The channels are only in the node's own properties
+    lock(streams).put_stream(object.id, new);
+    let (id, info_streams, param_streams) = (object.id, streams.clone(), streams.clone());
     let listener = node
         .add_listener_local()
         .info(move |info| {
-            let Some(new) = info.props().and_then(|p| entry(id, p)) else { return };
+            if let Some(new) = info.props().and_then(stream) {
+                lock(&info_streams).put_stream(id, new);
+            }
+        })
+        .param(move |_, kind, _, _, param| {
+            if kind == ParamType::Props
+                && let Some(level) = param.and_then(props::level)
+            {
+                lock(&param_streams).put_level(id, level);
+            }
+        })
+        .register();
+    node.subscribe_params(&[ParamType::Props]);
+    Some(Bound::Stream { _listener: listener, node })
+}
+
+/// Learns which program a client is
+fn bind_client(
+    registry: &pipewire::registry::Registry,
+    object: &GlobalObject<&DictRef>,
+    streams: &Arc<Mutex<Streams>>,
+) -> Option<Bound> {
+    let client: Client = registry.bind(object).ok()?;
+    lock(streams).put_client(object.id, None);
+    let (id, streams) = (object.id, streams.clone());
+    let listener = client
+        .add_listener_local()
+        .info(move |info| {
+            if let Some(props) = info.props() {
+                lock(&streams).put_client(id, Some(app(props)));
+            }
+        })
+        .register();
+    Some(Bound::Client { _listener: listener, _client: client })
+}
+
+fn app(props: &DictRef) -> App {
+    let get = |key| props.get(key).map(str::to_owned);
+    App {
+        binary: get("application.process.binary"),
+        name: get("application.name"),
+        process: props.get("application.process.id").and_then(|p| p.parse().ok()),
+    }
+}
+
+/// The app's stream a node with these properties is; None if it is none
+fn stream(props: &DictRef) -> Option<Stream> {
+    // One in a link group is the output of a filter or a loopback, not an
+    // app's
+    (props.get("media.class")? == "Stream/Output/Audio" && props.get("node.link-group").is_none()).then(|| Stream {
+        app: app(props),
+        client: props.get("client.id").and_then(|c| c.parse().ok()),
+        node: props.get("node.name").unwrap_or_default().to_owned(),
+        role: props.get("media.role").map(str::to_owned),
+    })
+}
+
+/// Follows the volumes of a sound card's routes
+fn bind_card(
+    registry: &pipewire::registry::Registry,
+    object: &GlobalObject<&DictRef>,
+    volumes: &Arc<Mutex<Volumes>>,
+    settle: Settle,
+) -> Option<Bound> {
+    (object.props?.get("media.class")? == "Audio/Device").then_some(())?;
+    let card: Rc<Device> = Rc::new(registry.bind(object).ok()?);
+    lock(volumes).put_card(object.id);
+    let (id, volumes, weak_card) = (object.id, volumes.clone(), Rc::downgrade(&card));
+    let first = Cell::new(true);
+    let listener = card
+        .add_listener_local()
+        // PipeWire 1.0 tells a subscriber the routes once but not their
+        // changes, so they are asked for whenever the card says that
+        // something changed, as PipeWire's own programs do
+        .info(move |_| {
+            let Some(card) = weak_card.upgrade() else { return };
+            card.enum_params(0, Some(ParamType::Route), 0, u32::MAX);
+            if first.replace(false) {
+                settle.after_now(id);
+            }
+        })
+        .param(move |_, kind, _, _, param| {
+            if kind == ParamType::Route
+                && let Some((index, device, level)) = param.and_then(props::route)
+            {
+                lock(&volumes).put_route(id, index, device, level);
+            }
+        })
+        .register();
+    Some(Bound::Card { _listener: listener, card })
+}
+
+fn bind_node(registry: &pipewire::registry::Registry, object: &GlobalObject<&DictRef>, kept: &Kept) -> Option<Bound> {
+    let new = entry(object.id, object.props?)?;
+    let has_volume = new.side == Side::Output;
+    if has_volume {
+        lock(&kept.volumes).put_output(object.id, output(&new.name, object.props?));
+    }
+    lock(&kept.devices).list.push(new);
+    may_have_changed();
+    let node: Node = registry.bind(object).ok()?;
+    let (id, devices) = (object.id, kept.devices.clone());
+    let (info_volumes, param_volumes) = (kept.volumes.clone(), kept.volumes.clone());
+    // The channels, and which device of its card it is, are only in the
+    // node's own properties
+    let listener = node
+        .add_listener_local()
+        .param(move |_, kind, _, _, param| {
+            if kind == ParamType::Props
+                && let Some(level) = param.and_then(props::level)
+            {
+                lock(&param_volumes).put_level(id, level);
+            }
+        })
+        .info(move |info| {
+            let Some(props) = info.props() else { return };
+            let Some(new) = entry(id, props) else { return };
+            if new.side == Side::Output {
+                lock(&info_volumes).put_output(id, output(&new.name, props));
+            }
             if let Some(e) = lock(&devices).list.iter_mut().find(|e| e.global == id && **e != new) {
                 *e = new;
                 may_have_changed();
             }
         })
         .register();
-    Some(Bound::Node { _listener: listener, _node: node })
+    if has_volume {
+        node.subscribe_params(&[ParamType::Props]);
+    }
+    Some(Bound::Node { _listener: listener, node })
+}
+
+/// Where the volume of the output device with these properties is
+fn output(name: &str, props: &DictRef) -> Output {
+    let number = |key| props.get(key)?.parse::<u32>().ok();
+    let card = number("device.id").zip(number("card.profile.device").and_then(|d| i32::try_from(d).ok()));
+    Output { name: name.to_owned(), card }
 }
 
 fn bind_metadata(

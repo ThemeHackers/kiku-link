@@ -25,15 +25,15 @@ use std::time::Duration;
 use crate::shared::{IMPORTERS, attach_bus, client_owner, may_import, usbip_exe};
 
 const BUSID: &str = "1-2";
-const VERSION: u16 = 0x0111;
-const OP_REQ_DEVLIST: u16 = 0x8005;
-const OP_REQ_IMPORT: u16 = 0x8003;
+pub(crate) const VERSION: u16 = 0x0111;
+pub(crate) const OP_REQ_DEVLIST: u16 = 0x8005;
+pub(crate) const OP_REQ_IMPORT: u16 = 0x8003;
 const CMD_SUBMIT: u32 = 1;
-const CMD_UNLINK: u32 = 2;
-const RET_SUBMIT: u32 = 3;
-const RET_UNLINK: u32 = 4;
-const STALL: i32 = -32;
-const UNLINKED: i32 = -104;
+pub(crate) const CMD_UNLINK: u32 = 2;
+pub(crate) const RET_SUBMIT: u32 = 3;
+pub(crate) const RET_UNLINK: u32 = 4;
+pub(crate) const STALL: i32 = -32;
+pub(crate) const UNLINKED: i32 = -104;
 const QUEUE_MAX: usize = 64;
 const VID: u16 = 0x05AC;
 const PID: u16 = 0x0322;
@@ -112,15 +112,15 @@ enum ToBridge {
     Stop,
 }
 
-struct Urb {
-    command: u32,
-    seq: u32,
-    direction: u32,
-    ep: u32,
-    length: usize,
-    setup: [u8; 8],
-    unlink: u32,
-    payload: Vec<u8>,
+pub(crate) struct Urb {
+    pub command: u32,
+    pub seq: u32,
+    pub direction: u32,
+    pub ep: u32,
+    pub length: usize,
+    pub setup: [u8; 8],
+    pub unlink: u32,
+    pub payload: Vec<u8>,
 }
 
 impl UsbHidBridge {
@@ -401,7 +401,7 @@ fn control(s: &mut BridgeState, u: &Urb) -> io::Result<()> {
             let d = match kind {
                 1 => Some(device_descriptor()),
                 2 => Some(config_descriptor()),
-                3 => string_descriptor(n),
+                3 => string_descriptor(&STRINGS, n),
                 _ => None,
             };
             if let Some(d) = d {
@@ -545,7 +545,8 @@ fn config_descriptor() -> Vec<u8> {
     c
 }
 
-fn string_descriptor(n: usize) -> Option<Vec<u8>> {
+/// String descriptor `n`: 0 the languages, 0xEE Microsoft's
+pub(crate) fn string_descriptor(strings: &[&str], n: usize) -> Option<Vec<u8>> {
     if n == 0xEE {
         let mut d = vec![0x12, 3];
         for c in "MSFT100".encode_utf16() {
@@ -556,7 +557,7 @@ fn string_descriptor(n: usize) -> Option<Vec<u8>> {
         return Some(d);
     }
     let body: Vec<u8> =
-        if n == 0 { vec![0x09, 0x04] } else { STRINGS.get(n)?.encode_utf16().flat_map(u16::to_le_bytes).collect() };
+        if n == 0 { vec![0x09, 0x04] } else { strings.get(n)?.encode_utf16().flat_map(u16::to_le_bytes).collect() };
     let mut d = vec![(body.len() + 2) as u8, 3];
     d.extend_from_slice(&body);
     Some(d)
@@ -590,7 +591,7 @@ fn be32(b: &[u8], at: usize) -> u32 {
     u32::from_be_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]])
 }
 
-fn read_urb(r: &mut impl Read) -> io::Result<Urb> {
+pub(crate) fn read_urb(r: &mut impl Read) -> io::Result<Urb> {
     let mut h = [0u8; 48];
     r.read_exact(&mut h)?;
     let (command, seq, direction, ep) = (be32(&h, 0), be32(&h, 4), be32(&h, 12), be32(&h, 16));

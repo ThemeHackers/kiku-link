@@ -8,6 +8,7 @@
 #![forbid(unsafe_code)]
 
 pub mod afh;
+pub mod air;
 mod loader_failure;
 pub mod media_flush;
 
@@ -20,7 +21,7 @@ use std::time::Duration;
 use bt_api::{A2dpSetup, LeAddr};
 use bt_chips::{bringup, broadcom};
 use bt_hci::capture::HciCapture;
-use hid_types::{InputSink, StartVirtualKeyboard};
+use hid_types::{InputBridge, InputSink, StartVirtualKeyboard};
 use le_audio::mcp_model::MediaBackend;
 
 /// A query for a device's SDP services is answered within this time (a late
@@ -29,7 +30,8 @@ pub const SDP_SERVICES_DEADLINE: Duration = Duration::from_secs(15);
 
 /// Fills the AFH host channel classification from the PC's Wi-Fi (core
 /// implements it through os-api); called every 30 s or when the policy
-/// changes, by BTstack on its run loop thread
+/// changes: by BTstack on its run loop thread, by the Rust stack on a thread
+/// of its own
 pub trait AfhSource: Send {
     /// None: nothing to avoid (policy "off", no Wi-Fi). `controller` holds
     /// the current link's recent AFH maps (for "blend-*").
@@ -186,6 +188,9 @@ pub struct HidConfig {
     /// Starts the virtual USB keyboard (developer mode,
     /// `bt_api::Hid::hid_virtual_keyboard`); None: there is none
     pub virtual_keyboard: Option<StartVirtualKeyboard>,
+    /// The devices shown to Windows as USB devices of their own, such as
+    /// game controllers (developer mode); None: every device goes to the sink
+    pub bridge: Option<Arc<dyn InputBridge>>,
 }
 
 /// The name without a computer name

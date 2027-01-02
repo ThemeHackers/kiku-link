@@ -76,6 +76,23 @@ fn a_keyboard_is_connected_and_types() {
     assert!(s.e.hid_send_output(s.now, A, &[1, 5]));
     s.run();
     assert_eq!(s.hid, [(psm::HID_INTERRUPT, vec![0xA2, 1, 5])]);
+    // Feature reports: one request at a time, each with its answer
+    s.hid.clear();
+    s.e.hid_set_feature(s.now, A, &[3, 9]);
+    s.e.hid_get_feature(s.now, A, 2);
+    s.e.hid_get_feature(s.now, A, 4);
+    s.run();
+    assert_eq!(s.hid, [(psm::HID_CONTROL, vec![0x53, 3, 9])]);
+    s.hid_sends(psm::HID_CONTROL, &[0x00]);
+    assert_eq!(s.hid[1..], [(psm::HID_CONTROL, vec![0x43, 2])]);
+    s.hid_sends(psm::HID_CONTROL, &[0xA3, 2, 7, 8]);
+    assert_eq!(s.take_hid(), [HidEvent::Feature { id: 2, data: Some(vec![7, 8]) }]);
+    assert_eq!(s.hid[2..], [(psm::HID_CONTROL, vec![0x43, 4])]);
+    // No answer in time; a late one is nobody's
+    s.wait();
+    assert_eq!(s.take_hid(), [HidEvent::Feature { id: 4, data: None }]);
+    s.hid_sends(psm::HID_CONTROL, &[0xA3, 4, 1]);
+    assert_eq!(s.take_hid(), []);
     // Connected already
     s.e.hid_connect(s.now, A);
     s.run();

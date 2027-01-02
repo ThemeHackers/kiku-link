@@ -20,9 +20,14 @@ test-signal.workspace = true
 [target.'cfg(windows)'.dependencies]
 wasapi = "0.26.0"
 win-sys.workspace = true
+# cable.rs: what BlueCaster's virtual audio cable and the app say to each
+# other, and from a stream's rate to the source's
+audio-driver-proto.workspace = true
+resample.workspace = true
 
 [dev-dependencies]
-# packets.rs is tested on every system
+# packets.rs and cable.rs are tested on every system
+audio-driver-proto.workspace = true
 resample.workspace = true
 serde_json.workspace = true
 tracing-subscriber.workspace = true

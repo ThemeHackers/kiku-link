@@ -1,0 +1,32 @@
+# BlueCaster: checks the documentation: links, anchors, and the translated
+# pages against the English ones. A workflow of its own, so that a change to
+# the documentation does not start the builds of ci.yml.
+name: docs
+
+on:
+  pull_request:
+    paths: &paths
+      - "docs/**"
+      - "README.md"
+      - "crates/app/ui-model/src/links.rs"
+      - ".github/ISSUE_TEMPLATE/**"
+      - ".github/workflows/docs.yml"
+      - "tools/check_docs.py"
+  push:
+    branches: [develop-v3.x, main]
+    paths: *paths
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docs-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Documentation
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: python3 tools/check_docs.py

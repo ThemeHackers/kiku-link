@@ -91,7 +91,8 @@
 //! have room. Several BIGs (broadcasts of their own, e.g. left and right)
 //! share one round: each BIG is asked, and the round ends once every BIS
 //! of all of them got its SDU, so all carry the same set and sequence
-//! number. A BIS send refused while BTstack's packet buffer is taken is
+//! number. A BIS that is given room again in the same round waits for the
+//! next one. A BIS send refused while BTstack's packet buffer is taken is
 //! neither sent nor failed: the same SDU goes again with the same sequence
 //! number on HCI_EVENT_TRANSPORT_PACKET_SENT (or 1 ms later), and the round
 //! waits for it. The [`le_audio::sdu_queue::SendGuard`] keeps those rounds
@@ -1076,7 +1077,13 @@ impl IsoSender {
             bis_handles.extend_from_slice(bis);
         }
         let bis_handles = &bis_handles[..];
+        // The same queue: the same broadcast, its BIGs set up again. The
+        // queue's counters go on, so the sender's do too.
+        let so_far =
+            self.queue.as_ref().is_some_and(|q| Arc::ptr_eq(q, &queue)).then_some((self.counters, self.bytes_sent));
         self.reset(queue, frame_us);
+        (self.counters, self.bytes_sent) = so_far.unwrap_or_default();
+        self.refresh_queue_stats();
         self.cis.clear();
         self.cis_handles = bis_handles.to_vec();
         self.seq = vec![0; bis_handles.len()];
@@ -1280,8 +1287,8 @@ impl IsoSender {
     }
 
     /// BIG rounds well below the frame rate for [`RATE_SLOW_WINDOWS`]
-    /// windows in a row (the controller takes only some of the SDUs, the
-    /// jitter buffer drops the rest): why, once per start
+    /// windows in a row (the controller takes only some of the SDUs or none,
+    /// the jitter buffer drops the rest): why, once per start
     pub(crate) fn take_slow(&mut self) -> Option<String> {
         self.slow.take()
     }
@@ -1294,6 +1301,24 @@ impl IsoSender {
             return;
         };
         self.rate_rounds += 1;
+        self.check_rate_window(start, now);
+    }
+
+    /// Broadcast, about once a second: counters published and the rate
+    /// window closed without a round too, so that rounds that stopped
+    /// altogether count as slow sending
+    pub(crate) fn check_rounds(&mut self, now: u32) {
+        if !self.sending || self.bigs.is_empty() {
+            return;
+        }
+        self.refresh_queue_stats();
+        self.publish();
+        let start = *self.rate_start_ms.get_or_insert(now);
+        self.check_rate_window(start, now);
+    }
+
+    /// The rate window since `start`, once it is over
+    fn check_rate_window(&mut self, start: u32, now: u32) {
         let span = now.wrapping_sub(start);
         if span < RATE_WINDOW_MS {
             return;
@@ -1510,7 +1535,13 @@ impl IsoSender {
 
     fn on_bis_can_send(&mut self, out: &dyn IsoOut, handle: u16) {
         let Some(index) = self.cis_handles.iter().position(|&h| h == handle) else { return };
-        if !self.round_open || self.served[index] {
+        if self.round_open && self.served[index] {
+            // One more than asked for: the round still waits for the other
+            // BIS. A new round here would drop their SDUs, and no BIG would
+            // be asked again (issue #1211)
+            return;
+        }
+        if !self.round_open {
             if self.stopping {
                 // Stopping: no further round
                 return;
@@ -2698,6 +2729,25 @@ mod tests {
         s.on_bis_can_send_now(out, &bis_can_send(1, 0, 0x20));
         out.take();
         s
+    }
+
+    /// Issue #1211: BTstack gave the second BIG can-send-now twice after the
+    /// BIGs were set up again, the first BIG once
+    #[test]
+    fn a_big_given_room_twice_does_not_drop_the_round() {
+        let out = Fake::default();
+        let mut s = IsoSender::new(Arc::default());
+        s.start_bigs(&out, &[(0, vec![0x10]), (1, vec![0x20])], queue(2), 10_000, 2);
+        out.take();
+        s.on_bis_can_send_now(&out, &bis_can_send(1, 0, 0x20));
+        out.busy.set(1);
+        s.on_bis_can_send_now(&out, &bis_can_send(0, 0, 0x10));
+        s.on_bis_can_send_now(&out, &bis_can_send(1, 0, 0x20));
+        assert_eq!(out.take(), ["send 20 #0 ee", "busy 10 #0", "timer 1"]);
+        // The first BIG's SDU still goes, then both are asked again
+        s.on_hci_event(&out, &PACKET_SENT);
+        assert_eq!(out.take(), ["send 10 #0 ee", "request BIG 0", "request BIG 1"]);
+        s.stop(&out);
     }
 
     #[test]
@@ -4569,6 +4619,59 @@ mod tests {
         s.start_big(&out, 0, &[0x10, 0x11], queue(2), 10_000, 2);
         for i in 0..2000u32 {
             assert_eq!(round_at(&mut s, &out, i * 10), None, "at {i}");
+        }
+        s.stop(&out);
+    }
+
+    #[test]
+    fn big_rounds_that_stop_are_reported_and_counted() {
+        let out = Fake::default();
+        let stats = Arc::new(Mutex::new(LeStreamStats::default()));
+        let mut s = IsoSender::new(stats.clone());
+        let q = queue(2);
+        s.start_big(&out, 0, &[0x10, 0x11], q.clone(), 10_000, 2);
+        for i in 0..100u32 {
+            assert_eq!(round_at(&mut s, &out, i * 10), None);
+        }
+        // No room from here on: the queue overflows, no round starts
+        for tag in 0..100 {
+            q.lock().unwrap().push(set(tag));
+        }
+        let mut reports = Vec::new();
+        for ms in (1000..20_000u32).step_by(1000) {
+            s.check_rounds(ms);
+            if let Some(why) = s.take_slow() {
+                reports.push((ms, why));
+            }
+        }
+        assert_eq!(reports, [(6000, "BIG rounds at 0 % of the frame rate for 5 s".to_string())]);
+        let st = *stats.lock().unwrap();
+        assert_eq!((st.sets_sent, st.sdus_sent, st.sets_encoded), (100, 200, 100));
+        assert!(st.overflows > 0);
+        // Set up again on the same queue: the counters go on
+        s.stop(&out);
+        s.start_big(&out, 0, &[0x10, 0x11], q, 10_000, 2);
+        assert_eq!(*stats.lock().unwrap(), st);
+        round_at(&mut s, &out, 20_000);
+        assert_eq!(stats.lock().unwrap().sdus_sent, 202);
+        // Another queue: another broadcast
+        s.stop(&out);
+        s.start_big(&out, 0, &[0x10, 0x11], queue(2), 10_000, 2);
+        assert_eq!(stats.lock().unwrap().sdus_sent, 0);
+        s.stop(&out);
+    }
+
+    #[test]
+    fn checks_between_full_rate_rounds_find_nothing_slow() {
+        let out = Fake::default();
+        let mut s = IsoSender::new(Arc::default());
+        s.start_big(&out, 0, &[0x10, 0x11], queue(2), 10_000, 2);
+        for i in 0..2000u32 {
+            assert_eq!(round_at(&mut s, &out, i * 10), None, "at {i}");
+            if i % 101 == 0 {
+                s.check_rounds(i * 10 + 5);
+                assert_eq!(s.slow_windows, 0, "at {i}");
+            }
         }
         s.stop(&out);
     }

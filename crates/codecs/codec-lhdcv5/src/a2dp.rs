@@ -6,7 +6,7 @@ use a2dp_caps::caps::{
     Asks, CODEC_TYPE_VENDOR, ConfigError, ConfigRequest, LHDCV5_CODEC_ID, LHDCV5_VENDOR_ID, LocalEndpoint,
     vendor_header,
 };
-use codec_api::{Accept, CodecKind, Listed, Offer, Setup};
+use codec_api::{Accept, CodecKind, Listed, Offer, Setup, SinkFormat};
 
 /// The log target of the negotiation's lines, as before they moved here
 const LOG_TARGET: &str = "a2dp_caps::caps";
@@ -50,6 +50,42 @@ pub(crate) fn local_endpoint() -> LocalEndpoint {
         caps: element(&[LHDCV5_SR_MASK, LHDCV5_BITS_16 | LHDCV5_BITS_24, LHDCV5_CAPS_P8]),
         config: element(&[LHDCV5_SR_48000, LHDCV5_BITS_24, LHDCV5_CAPS_P8]),
     }
+}
+
+/// The A2DP sink tool's endpoint: every rate, 16 and 24-bit stereo, 5 ms
+/// frames. The source sets the configuration, so `config` is empty.
+pub(crate) fn sink_endpoint() -> LocalEndpoint {
+    LocalEndpoint {
+        kind: CodecKind::LhdcV5,
+        codec_type: CODEC_TYPE_VENDOR,
+        caps: element(&[LHDCV5_SR_MASK, LHDCV5_BITS_16 | LHDCV5_BITS_24, LHDCV5_CAPS_P8]),
+        config: Vec::new(),
+    }
+}
+
+/// The stream a source configured on the sink endpoint: byte 6 one rate
+/// bit, byte 7 the bit depth (16 or 24-bit), byte 8 V5 ver.1 and 5 ms
+/// frames. LHDC V5's A2DP channel mode is always stereo.
+pub(crate) fn sink_format(info: &[u8]) -> Result<SinkFormat, String> {
+    if info.len() < LHDCV5_INFO_LEN {
+        return Err("codec information too short".into());
+    }
+    let rate = match info[6] & LHDCV5_SR_MASK {
+        LHDCV5_SR_44100 => 44100,
+        LHDCV5_SR_48000 => 48000,
+        LHDCV5_SR_96000 => 96000,
+        LHDCV5_SR_192000 => 192000,
+        _ => return Err("no sample rate".into()),
+    };
+    let bits = match info[7] & LHDCV5_BITS_MASK {
+        LHDCV5_BITS_16 => 16,
+        LHDCV5_BITS_24 => 24,
+        _ => return Err("no 16 or 24-bit depth".into()),
+    };
+    if info[8] & LHDCV5_VERSION_MASK & LHDCV5_VERSION_1 == 0 || info[8] & LHDCV5_FRAME_5MS == 0 {
+        return Err("not LHDC V5 with 5 ms frames".into());
+    }
+    Ok(SinkFormat { rate, channels: 2, bits, detail: format!(", {bits}-bit") })
 }
 
 /// V5 ver.1 with 5 ms frames, a rate and a bit depth BlueCaster encodes,

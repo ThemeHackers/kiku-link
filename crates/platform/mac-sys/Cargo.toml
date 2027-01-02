@@ -11,22 +11,37 @@ publish.workspace = true
 libc = "0.2"
 # thread_priority.rs: the Mach calls, which libc hands over to this crate
 mach2 = "0.6"
-# audio.rs: Core Audio's device properties, and the strings that hold a UID
-objc2-core-audio = { version = "0.3.2", default-features = false, features = ["std", "AudioHardware", "block2", "dispatch2", "objc2"] }
-objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFString"] }
-# audio_notify.rs: the block that listens, and the queue it runs on
+# audio.rs, audio_process.rs, audio_tap.rs: Core Audio's device and process
+# properties and its taps, the strings that hold a UID, and what describes a
+# device
+objc2-core-audio = { version = "0.3.2", default-features = false, features = ["std", "AudioHardware", "block2", "dispatch2", "objc2", "objc2-foundation"] }
+objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFArray", "CFDictionary", "CFNumber", "CFString"] }
+# audio_notify.rs: the block that listens, and the queue it runs on;
+# notifications.rs: the blocks that get the answers
 block2 = "0.6.2"
 dispatch2 = { version = "0.3.1", default-features = false, features = ["std"] }
 # power.rs: IOKit's power management, and the run loop and the values it works
 # with, in the versions nusb uses
 io-kit-sys = "0.5"
 core-foundation = "0.10"
-# status_item.rs: the item in the menu bar, its image and its menu
+# wifi.rs: the Wi-Fi interfaces and their channels (CoreWLAN)
+objc2-core-wlan = { version = "0.3.2", default-features = false, features = ["std", "CWChannel", "CWInterface", "CWWiFiClient", "CoreWLANTypes", "bitflags"] }
+# status_item.rs: the item in the menu bar, its image and its menu;
+# accent.rs: the accent colour;
+# process.rs: the activity that keeps the process at full speed
 objc2 = "0.6"
-objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSData", "NSGeometry", "NSString", "objc2-core-foundation"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSBundle", "NSData", "NSDictionary", "NSEnumerator", "NSError", "NSGeometry", "NSProcessInfo", "NSString", "NSUUID", "NSValue", "bitflags", "objc2-core-foundation"] }
 objc2-app-kit = { version = "0.3.2", default-features = false, features = [
-    "std", "objc2-core-foundation", "NSBitmapImageRep", "NSButton", "NSControl", "NSImage", "NSImageRep", "NSMenu",
+    "std", "bitflags", "objc2-core-foundation", "objc2-core-graphics", "NSBitmapImageRep", "NSButton", "NSCell", "NSColor", "NSColorSpace", "NSControl", "NSEvent", "NSGraphicsContext", "NSImage", "NSImageRep", "NSMenu",
     "NSMenuItem", "NSResponder", "NSStatusBar", "NSStatusBarButton", "NSStatusItem", "NSView",
+] }
+# media_key.rs: posting an event, and the permission for it
+objc2-core-graphics = { version = "0.3.2", default-features = false, features = ["std", "CGEvent", "CGEventTypes", "bitflags", "objc2"] }
+# notifications.rs: the notifications of an application, and the permission for
+# them
+objc2-user-notifications = { version = "0.3.2", default-features = false, features = [
+    "std", "UNNotification", "UNNotificationContent", "UNNotificationRequest", "UNNotificationResponse", "UNNotificationSettings",
+    "UNNotificationTrigger", "UNUserNotificationCenter", "bitflags", "block2",
 ] }
 
 [lints]

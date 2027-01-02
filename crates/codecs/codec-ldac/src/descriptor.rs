@@ -5,7 +5,7 @@ use a2dp_caps::caps::{ConfigError, ConfigRequest, LocalEndpoint};
 use a2dp_caps::ui::{HI_RES_DEPTHS, HI_RES_RATES, UiCard, UiQuality};
 #[cfg(feature = "encoder")]
 use codec_api::{Codec, Encoder, EncoderConfig, EncoderError, RateSteps};
-use codec_api::{CodecKind, Listed, Negotiate, Offer, Quality, Setup};
+use codec_api::{CodecKind, Listed, Negotiate, Offer, Quality, Setup, SinkFormat};
 
 use crate::a2dp;
 
@@ -46,6 +46,14 @@ impl Negotiate for LdacCodec {
 
     fn local_endpoint(&self) -> Option<LocalEndpoint> {
         Some(a2dp::local_endpoint())
+    }
+
+    fn sink_endpoint(&self) -> Option<LocalEndpoint> {
+        Some(a2dp::sink_endpoint())
+    }
+
+    fn sink_format(&self, info: &[u8]) -> Result<SinkFormat, String> {
+        a2dp::sink_format(info)
     }
 
     /// The last SEP listed

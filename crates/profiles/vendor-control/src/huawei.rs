@@ -1758,3 +1758,44 @@ mod tests {
         assert_eq!(out.status.multipoint, None);
     }
 }
+
+#[cfg(test)]
+mod fuzz {
+    use super::*;
+    use crate::fuzz;
+    use crate::fuzz::byte;
+
+    const SOURCE: &str = include_str!("huawei.rs");
+
+    fn known() -> Vec<Vec<u8>> {
+        fuzz::byte_strings(SOURCE)
+    }
+
+    fn reply(sent: &[u8], own: Option<(u16, u8)>, payload: &[u8]) -> Vec<u8> {
+        let command = own.map_or_else(|| u16::from_be_bytes([byte(sent, 4), byte(sent, 5)]), |(c, _)| c);
+        // The payload is the list of parameters as it is
+        let length = (3 + payload.len()) as u16;
+        let mut p = vec![0x5A];
+        p.extend(length.to_be_bytes());
+        p.push(0);
+        p.extend(command.to_be_bytes());
+        p.extend(payload);
+        p.extend(crc16(&p).to_be_bytes());
+        p
+    }
+
+    #[test]
+    fn any_answer() {
+        fuzz::earbuds_that_answer_anything(|| (CONTROL.protocol)(&[]), known(), &reply);
+    }
+
+    #[test]
+    fn pieces() {
+        // No frames known: one inside another frame's payload, cut there, is
+        // taken for the frame itself
+        fuzz::pieces_read_as_the_whole("", &reply, |pieces| {
+            let mut r = Packets::default();
+            pieces.iter().flat_map(|p| r.feed(p)).collect()
+        });
+    }
+}

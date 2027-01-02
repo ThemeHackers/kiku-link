@@ -393,7 +393,7 @@ pub(super) fn from_windows_driver(name: &str, windows: &std::path::Path) -> Opti
         &[],
     );
     found.iter().find_map(|path| {
-        let data = std::fs::read(path).ok()?;
+        let data = crate::driver_files::read(path)?;
         patch_body(&data).ok()?;
         tracing::info!(target: LOG_TARGET, "mediatek: {name} from MediaTek's driver, {} bytes", data.len());
         crate::driver_files::note_driver_file(name, path);
@@ -402,7 +402,7 @@ pub(super) fn from_windows_driver(name: &str, windows: &std::path::Path) -> Opti
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::collections::HashMap;
 
     use super::super::{EVENT_WMT, Loader, OP_WMT};
@@ -414,7 +414,7 @@ mod tests {
 
     /// A patch file: the header as MediaTek's files have it, `size` bytes
     /// after it
-    fn patch(size: usize) -> Vec<u8> {
+    pub(crate) fn patch(size: usize) -> Vec<u8> {
         let mut f = b"2304271616b235a\n7663e2ccn10\x8a\xa5\x0f".to_vec();
         assert_eq!(f.len(), HEADER_SIZE);
         f.extend((0..size).map(|n| (n * 7 + n / 251) as u8));
@@ -565,6 +565,12 @@ mod tests {
                 other => panic!("unexpected control transfer {other:?}"),
             }
         }
+    }
+
+    /// A chip that takes the files, and the loader with them (crate::fuzz)
+    pub(crate) fn working() -> (Box<dyn SimController>, Box<dyn crate::bringup::ChipLoader>) {
+        let files = files(600);
+        (Box::new(Chip::new()), Box::new(Loader::new(Box::new(move |name| files.get(name).cloned()))))
     }
 
     fn run(chip: &mut Chip, files: HashMap<String, Vec<u8>>) -> sim::SimRun {

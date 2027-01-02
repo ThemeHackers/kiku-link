@@ -15,6 +15,11 @@ getrandom.workspace = true
 p256.workspace = true
 serde_json.workspace = true
 
+# The way to an adapter through Linux' own driver: system calls, no Bluetooth
+[target.'cfg(target_os = "linux")'.dependencies]
+hci-socket-sys.workspace = true
+rustix = { version = "1", features = ["event", "pipe"] }
+
 [dev-dependencies]
 # The tests put two hosts on its link, without sockets or threads
 bt-virtual-controller.workspace = true

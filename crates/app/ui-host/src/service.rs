@@ -123,6 +123,8 @@ impl Action {
 #[serde(tag = "outcome", rename_all = "snake_case")]
 pub enum Outcome {
     Done,
+    /// The service was removed, but not all of its data
+    DataLeft,
     /// The user answered No on Windows' prompt
     Declined,
     /// The tool's exit code (5: it did not get administrator rights, 2:
@@ -138,7 +140,11 @@ pub enum Outcome {
 
 /// The set-up tool's exit code -> the outcome
 pub fn outcome_of(code: u32) -> Outcome {
-    if code == 0 { Outcome::Done } else { Outcome::Failed { code } }
+    match code {
+        0 => Outcome::Done,
+        c if c == service_trust::EXIT_DATA_LEFT as u32 => Outcome::DataLeft,
+        code => Outcome::Failed { code },
+    }
 }
 
 /// A set-up's outcome and the service's state read again after it
@@ -333,6 +339,7 @@ mod tests {
     fn exit_codes() {
         assert_eq!(outcome_of(0), Outcome::Done);
         assert_eq!(outcome_of(5), Outcome::Failed { code: 5 });
+        assert_eq!(outcome_of(27), Outcome::DataLeft);
     }
 
     #[test]

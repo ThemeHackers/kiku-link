@@ -21,6 +21,31 @@ pub enum TransportKind {
     SharedRadio,
 }
 
+/// What the controller behind a transport is, for the chip setup: the same
+/// for an adapter of the stack's own and for one it shares with Windows
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Controller {
+    /// A real USB adapter the stack opens: its chip is set up by the stack
+    Adapter,
+    /// Set up by someone else, or nothing to set up: the emulator's (also
+    /// behind an emulated shared radio), or one the system's driver runs
+    Ready,
+}
+
+impl Controller {
+    pub fn of(transport: &dyn TransportSource) -> Controller {
+        match transport.kind() {
+            TransportKind::Usb => Controller::Adapter,
+            TransportKind::SharedRadio if transport.shared_adapter().is_some() => Controller::Adapter,
+            TransportKind::SharedRadio | TransportKind::Tcp | TransportKind::SystemDriver => Controller::Ready,
+        }
+    }
+
+    pub fn is_adapter(self) -> bool {
+        self == Controller::Adapter
+    }
+}
+
 /// What the stack tells a USB transport
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct UsbNeeds {
@@ -57,5 +82,36 @@ pub trait TransportSource: std::fmt::Debug + Send {
     /// [`backend`](Self::backend)'s opens it
     fn shared_adapter_backend(&self, _needs: UsbNeeds) -> Option<Box<dyn HciBackend>> {
         None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[derive(Debug)]
+    struct Source(TransportKind, Option<(u16, u16)>);
+
+    impl TransportSource for Source {
+        fn kind(&self) -> TransportKind {
+            self.0
+        }
+        fn backend(&self, _: UsbNeeds) -> Box<dyn HciBackend> {
+            unreachable!("only asked what it is")
+        }
+        fn shared_adapter(&self) -> Option<(u16, u16)> {
+            self.1
+        }
+    }
+
+    #[test]
+    fn a_shared_adapter_is_set_up_as_an_own_one() {
+        let of = |kind, adapter| Controller::of(&Source(kind, adapter));
+        assert_eq!(of(TransportKind::Usb, None), Controller::Adapter);
+        assert_eq!(of(TransportKind::SharedRadio, Some((0x0BDA, 0x8771))), Controller::Adapter);
+        // The emulator, alone and shared, and a controller of the system
+        assert_eq!(of(TransportKind::SharedRadio, None), Controller::Ready);
+        assert_eq!(of(TransportKind::Tcp, None), Controller::Ready);
+        assert_eq!(of(TransportKind::SystemDriver, None), Controller::Ready);
     }
 }

@@ -26,14 +26,26 @@ impl Ticker {
 
     /// Asks for a tick at this time, if it is close and none comes before
     pub fn ask(&mut self, at: Instant) {
-        let now = Instant::now();
-        if at > now + CLOSE || self.next.is_some_and(|next| now <= next && next <= at) {
+        if !needed(self.next, at, Instant::now()) {
             return;
         }
         self.next = Some(at);
         // Without the thread, the emulator still wakes, a little later
         let _ = self.waits.send(at);
     }
+}
+
+/// Whether a tick at `at` is to be asked for, with `next` asked for last
+fn needed(next: Option<Instant>, at: Instant, now: Instant) -> bool {
+    at <= now + CLOSE && !next.is_some_and(|next| now <= next && next <= at)
+}
+
+/// Takes the waits that are over; true if there were any. Several at once
+/// are one tick: the emulator does all that is due when it wakes.
+fn over(waits: &mut Vec<Instant>, now: Instant) -> bool {
+    let before = waits.len();
+    waits.retain(|&at| at > now);
+    waits.len() < before
 }
 
 fn run(asked: &Receiver<Instant>, tick: impl Fn() -> bool) {
@@ -45,9 +57,7 @@ fn run(asked: &Receiver<Instant>, tick: impl Fn() -> bool) {
         }
         waits.extend(asked.try_iter());
         let now = Instant::now();
-        let before = waits.len();
-        waits.retain(|&at| at > now);
-        if waits.len() < before && !tick() {
+        if over(&mut waits, now) && !tick() {
             return;
         }
         if let Some(first) = waits.iter().min() {
@@ -61,18 +71,38 @@ mod tests {
     use super::*;
 
     #[test]
+    fn only_close_ticks_that_none_comes_before_are_asked_for() {
+        let began = Instant::now();
+        let at = |ms| began + Duration::from_millis(ms);
+        assert!(needed(None, at(10), at(0)));
+        assert!(!needed(Some(at(10)), at(15), at(0)), "one comes before");
+        assert!(needed(Some(at(10)), at(5), at(0)), "sooner than the one asked for");
+        assert!(needed(Some(at(10)), at(15), at(11)), "that one was");
+        assert!(!needed(None, at(5000), at(0)), "too far away");
+    }
+
+    #[test]
+    fn waits_that_are_over_together_are_one_tick() {
+        let began = Instant::now();
+        let at = |ms| began + Duration::from_millis(ms);
+        let mut waits = vec![at(10), at(5), at(20)];
+        assert!(!over(&mut waits, at(4)));
+        assert!(over(&mut waits, at(12)));
+        assert_eq!(waits, [at(20)]);
+        assert!(over(&mut waits, at(20)));
+        assert!(waits.is_empty());
+    }
+
+    /// How late a tick comes is up to the machine, never that it is early
+    #[test]
     fn it_ticks_at_the_times_asked_for() {
         let (sender, ticks) = channel();
         let mut ticker = Ticker::start(move || sender.send(Instant::now()).is_ok());
-        let began = Instant::now();
-        let at = |ms| began + Duration::from_millis(ms);
-        // One comes before the second, so it is not asked for; the last is
-        // too far away
-        for ms in [10, 15, 5, 5000] {
-            ticker.ask(at(ms));
+        for ms in [10, 1, 20] {
+            let at = Instant::now() + Duration::from_millis(ms);
+            ticker.ask(at);
+            assert!(ticks.recv_timeout(Duration::from_secs(30)).unwrap() >= at);
         }
-        let ticks: Vec<_> = std::iter::from_fn(|| ticks.recv_timeout(Duration::from_millis(500)).ok()).collect();
-        assert_eq!(ticks.len(), 2);
-        assert!(ticks[0] >= at(5) && ticks[1] >= at(10));
+        assert!(ticks.try_recv().is_err(), "one tick for each");
     }
 }

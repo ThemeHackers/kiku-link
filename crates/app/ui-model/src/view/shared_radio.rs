@@ -167,7 +167,8 @@ pub fn adapter_choices(list: &[AdapterInfo], own_driver: bool) -> Vec<AdapterCho
             _ => false,
         })
         .filter(|a| adapter_supported(a))
-        .map(|a| AdapterChoice { value: format!("{:04X}:{:04X}", a.vid, a.pid), label: adapter_name(a) })
+        // One that is no USB device has no USB ID to be opened by
+        .filter_map(|a| Some(AdapterChoice { value: a.usb_id()?, label: adapter_name(a) }))
         .collect()
 }
 
@@ -540,6 +541,8 @@ mod tests {
             health: None,
             driver_packages: None,
             way: None,
+            way_auto: None,
+            direct_possible: false,
             firmware_source: None,
         }
     }
@@ -702,6 +705,17 @@ mod tests {
             ["0E8D:0616", "0CF3:E300", "8087:0033"]
         );
         assert_eq!(choices[0].label, "MediaTek MT7922");
+    }
+
+    #[test]
+    fn an_adapter_that_is_no_usb_device_is_not_offered() {
+        let list = [adapter(0, 0, DriverKind::Winusb), adapter(0x8087, 0x0033, DriverKind::Winusb)];
+        let choices = adapter_choices(&list, false);
+        assert_eq!(choices.iter().map(|c| c.value.as_str()).collect::<Vec<_>>(), ["8087:0033"]);
+        assert_eq!(
+            selected_adapter(&Settings { shared_radio_adapter: String::new(), ..sharing() }, &choices),
+            "8087:0033"
+        );
     }
 
     #[test]

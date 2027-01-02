@@ -17,6 +17,8 @@ use hci_transport::usb::{OpenFailure, OpenRefusal};
 use hci_transport::usb_link::Unavailable;
 use ipc::{AdapterHealth, AdapterIssue, Msg, RepairAction};
 
+use crate::silent_adapter::Silent;
+
 /// What the system's error code of a failed open tells
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum CodeMeaning {
@@ -103,6 +105,11 @@ pub struct Facts {
     /// On BlueCaster's own driver, older than the package this BlueCaster
     /// ships
     pub own_driver_outdated: bool,
+    /// Bound to BlueCaster, but a network adapter (adapter::not_bluetooth)
+    pub not_bluetooth: bool,
+    /// Its chip did not answer at the last start of the stack
+    /// (crate::silent_adapter)
+    pub silent: Option<Silent>,
 }
 
 impl Facts {
@@ -116,6 +123,7 @@ impl Facts {
             own_driver_off: d.driver_kind == DriverKind::OwnDriver && !own_driver,
             own_driver_outdated: d.driver_kind == DriverKind::OwnDriver
                 && is_update(shipped, DriverVer::of_device(&d.driver)),
+            not_bluetooth: d.driver_kind.is_bluecaster() && crate::adapter::not_bluetooth(d),
             ..Facts::default()
         }
     }
@@ -155,6 +163,10 @@ pub fn assess(f: &Facts) -> Option<AdapterHealth> {
             Some(RepairAction::RemovePackages),
         );
     }
+    // No repair makes it an adapter: the card's Restore original driver
+    if f.not_bluetooth {
+        return health(AdapterIssue::NotBluetooth, msg("error.adapter_not_bluetooth"), None);
+    }
     // The own driver turned off with an adapter still on it: the restore
     // gives it back to Windows (the card's Restore original driver)
     if f.own_driver_off {
@@ -175,6 +187,12 @@ pub fn assess(f: &Facts) -> Option<AdapterHealth> {
         };
     }
     let Some(code) = s.problem else {
+        // Windows sees nothing wrong with a chip that hangs. On the own
+        // driver the core resets the port itself (crate::port_cycle).
+        if let Some(silent) = f.silent.filter(|_| f.driver == Some(DriverKind::WinUsb)) {
+            let fix = (!silent.reset).then_some(RepairAction::Restart);
+            return health(AdapterIssue::NotResponding, msg(silent.message), fix);
+        }
         // Nothing is wrong with it. A newer driver than the shipped one is
         // no issue either: the handshake refuses one that does not work.
         return outdated(f);
@@ -286,14 +304,15 @@ fn with_drivers(failure: Option<&OpenFailure>, adapters: &[Listed]) -> Option<Ms
     let health_of = |id: &str| find(id).and_then(cause);
     match failure {
         OpenFailure::NoneFound => {
-            if let Some(m) = adapters.iter().find_map(cause) {
-                return Some(m);
-            }
-            if adapters.is_empty() {
+            // A network adapter given WinUSB is no adapter to look for
+            let mut adapters = adapters.iter().filter(|a| !a.facts.not_bluetooth).peekable();
+            if adapters.peek().is_none() {
                 return Some(msg("error.adapter_none"));
             }
+            if let Some(m) = adapters.clone().find_map(cause) {
+                return Some(m);
+            }
             adapters
-                .iter()
                 .any(|a| !a.facts.driver.is_some_and(DriverKind::is_bluecaster))
                 .then(|| msg("error.adapter_not_winusb"))
         }
@@ -377,7 +396,7 @@ fn system_controller_key(failure: HciSocketFailure, blocked: bool) -> Option<&'s
 }
 
 /// Every message these rules give
-pub const KEYS: [&str; 25] = [
+pub const KEYS: [&str; 26] = [
     NO_ACCESS,
     "error.adapter_permission",
     "error.adapter_system_busy",
@@ -397,6 +416,7 @@ pub const KEYS: [&str; 25] = [
     "error.adapter_in_use",
     "error.adapter_gone",
     "error.adapter_wrong_interface",
+    "error.adapter_not_bluetooth",
     "error.own_driver_bound_off",
     "error.driver_package_missing",
     "error.own_driver_unknown",
@@ -518,6 +538,22 @@ mod tests {
         assert_eq!((h.message.key.as_str(), h.fix), ("error.adapter_faulty", None));
         // Enabling is always offered: the user disabled it again
         assert_eq!(assess(&failed(with_problem(problem::DISABLED))).unwrap().fix, Some(RepairAction::Enable));
+    }
+
+    #[test]
+    fn a_chip_that_does_not_answer_is_offered_one_restart() {
+        let silent = |reset| Some(Silent { message: "error.btstack_no_answer", reset });
+        let on = |driver, silent| Facts { silent, ..facts(driver, running()) };
+        let told = |fix| Some((AdapterIssue::NotResponding, "error.btstack_no_answer".to_string(), vec![], fix));
+        assert_eq!(key(&on(DriverKind::WinUsb, silent(false))), told(Some(RepairAction::Restart)));
+        // The reset did not help: the user's step
+        assert_eq!(key(&on(DriverKind::WinUsb, silent(true))), told(None));
+        // Given back to Windows meanwhile, or reset by the core itself
+        assert_eq!(key(&on(DriverKind::Bluetooth, silent(false))), None);
+        assert_eq!(key(&on(DriverKind::OwnDriver, silent(false))), None);
+        // What Windows tells comes first
+        let failed = Facts { silent: silent(false), ..facts(DriverKind::WinUsb, with_problem(43)) };
+        assert_eq!(assess(&failed).unwrap().issue, AdapterIssue::StartFailed);
     }
 
     #[test]
@@ -803,6 +839,28 @@ mod tests {
         let open = OpenFailure::Open { instance_id: ID.into(), refusal: OpenRefusal::Other, code: Some(31) };
         assert_eq!(diagnosed(open, &listed(old.clone())), None);
         assert_eq!(diagnosed(OpenFailure::NoneFound, &listed(old)), None);
+    }
+
+    #[test]
+    fn a_network_adapter_on_winusb_says_so_and_is_never_the_cause() {
+        let network = Facts { not_bluetooth: true, ..facts(DriverKind::WinUsb, running()) };
+        let told = Some((AdapterIssue::NotBluetooth, "error.adapter_not_bluetooth".to_string(), vec![], None));
+        assert_eq!(key(&network), told);
+        // No repair helps, whatever Windows tells of it
+        let failed = Facts { status: with_problem(problem::FAILED_START), ..network.clone() };
+        assert_eq!(key(&failed), told);
+        let off = Facts { own_driver_off: true, driver: Some(DriverKind::OwnDriver), ..network.clone() };
+        assert_eq!(key(&off), told);
+        // Alone, there is no adapter; beside one, that one is the cause
+        let none_found = |all: Vec<Facts>| {
+            let adapters: Vec<_> = all.into_iter().flat_map(listed).collect();
+            diagnosed(OpenFailure::NoneFound, &adapters)
+        };
+        assert_eq!(none_found(vec![network.clone()]).as_deref(), Some("error.adapter_none"));
+        let windows = facts(DriverKind::Bluetooth, running());
+        assert_eq!(none_found(vec![network.clone(), windows]).as_deref(), Some("error.adapter_not_winusb"));
+        let disabled = facts(DriverKind::WinUsb, with_problem(problem::DISABLED));
+        assert_eq!(none_found(vec![network, disabled]).as_deref(), Some("error.adapter_disabled"));
     }
 
     #[test]

@@ -101,8 +101,11 @@ pub trait Voice: Send + Sync {
     /// connection. `tx` supplies payload bytes on the stack's thread, `rx`
     /// receives payloads there, from [`VoiceEvent::Established`] until
     /// [`VoiceEvent::Released`] or [`Voice::voice_stop`]. The result of the
-    /// connection comes as an event of the stack.
-    fn voice_start(&self, tx: Box<dyn VoiceTx>, rx: Box<dyn VoiceRx>) -> Result<(), HostError>;
+    /// connection comes as an event of the stack. `as_call` presents a
+    /// virtual active call once the audio connection is up, so the headset
+    /// enters call mode and plays the SCO downlink (the codec tester's voice
+    /// test); normal headset-mic use passes false.
+    fn voice_start(&self, tx: Box<dyn VoiceTx>, rx: Box<dyn VoiceRx>, as_call: bool) -> Result<(), HostError>;
 
     /// The best voice codec the next audio connections may use (HFP codec
     /// id: 1 CVSD, 2 mSBC, 3 LC3-SWB; None: Auto, the best both sides
@@ -158,7 +161,7 @@ mod tests {
     }
 
     impl Voice for Fake {
-        fn voice_start(&self, tx: Box<dyn VoiceTx>, rx: Box<dyn VoiceRx>) -> Result<(), HostError> {
+        fn voice_start(&self, tx: Box<dyn VoiceTx>, rx: Box<dyn VoiceRx>, _as_call: bool) -> Result<(), HostError> {
             self.voice_check()?;
             *self.link.lock().unwrap() = Some((tx, rx));
             Ok(())
@@ -204,8 +207,8 @@ mod tests {
         let host: &dyn Voice = &fake;
         let (tx, heard) = std::sync::mpsc::channel();
         host.voice_codec(Some(2));
-        assert_eq!(host.voice_start(Box::new(Tone), Box::new(Heard(tx.clone()))), Ok(()));
-        assert_eq!(host.voice_start(Box::new(Tone), Box::new(Heard(tx))), Err(HostError::Busy));
+        assert_eq!(host.voice_start(Box::new(Tone), Box::new(Heard(tx.clone())), false), Ok(()));
+        assert_eq!(host.voice_start(Box::new(Tone), Box::new(Heard(tx)), false), Err(HostError::Busy));
         fake.air(4);
         assert_eq!(heard.recv().unwrap(), [7; 4]);
         assert_eq!(host.voice_stop(), Ok(()));

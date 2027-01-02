@@ -48,7 +48,7 @@ nav_order: 2.7
 
 ### Linux와 macOS의 소켓 {#socket}
 
-Linux와 macOS 지원은 실험적이며, Linux에는 아직 창과 트레이 아이콘이 없습니다. 코어는 `bluecaster-core`로 시작하고 `bluecaster-core --quit`으로 종료합니다. 코어는 다음 경로의 Unix 도메인 스트림 소켓에서 연결을 기다립니다.
+Linux와 macOS 지원은 실험적입니다. 코어는 `bluecaster-core`로 시작하고 `bluecaster-core --quit`으로 종료합니다. 코어는 다음 경로의 Unix 도메인 스트림 소켓에서 연결을 기다립니다.
 
 | 시스템 | 경로 |
 |:-------|:-----|
@@ -112,7 +112,7 @@ BlueCaster 서비스는 로그인 화면에서 Bluetooth 키보드와 마우스�
    {"type": "welcome", "protocol": 1, "server": "bluecaster-core/3.1.9", "features": ["rfcomm", "media_button", "tool_controls", ...]}
    {"type": "reject", "reason": "protocol 2 not supported (core speaks 1)"}
    ```
-3. 코어가 전체 상태를 담은 `snapshot`을 보내고, 이후 `event`를 보냅니다.
+3. 코어는 준비가 되면 전체 상태를 담은 `snapshot`을 보내고, 이후 `event`를 보냅니다. 코어가 막 시작된 경우에는 몇 초 정도 걸릴 수 있습니다. 요청은 `snapshot`을 받은 뒤에 보내세요.
 
 프로토콜 버전은 정확히 일치해야 합니다. 하위 호환되는 추가 기능은 버전 대신 `features`로 알립니다([호환성](#compatibility) 참고).
 
@@ -155,7 +155,7 @@ sequenceDiagram
 | `update` | `update` |
 | `capture` | `capture` |
 | `hid_check` | `hid_checks`와 `hid_rolled_back` |
-| `v1_running`, `verbose`, `crashes`, `hotkeys_failed`, `audio_endpoints`, `outputs`, `outputs_channel`, `sink`, `pc_link`, `gaia`, `rate_test`, `hid_devices`, `hid_candidates`, `hid_passkey`, `hid_health` | 같은 이름의 필드 |
+| `v1_running`, `verbose`, `crashes`, `works_report`, `hotkeys_failed`, `tray`, `tray_menu`, `audio_endpoints`, `outputs`, `outputs_channel`, `sink`, `le_sink`, `pc_link`, `gaia`, `rate_test`, `hid_devices`, `hid_candidates`, `hid_passkey`, `hid_health` | 같은 이름의 필드 |
 
 - `stream.state`는 `idle`, `connecting`, `streaming`, `reconnecting`, `error` 중 하나입니다.
 - 그 이유는 `stream.message`에 [메시지 키](#errors-and-messages)로 들어 있습니다.
@@ -193,11 +193,13 @@ sequenceDiagram
 - 상태 이벤트에는 항상 다음 리비전(`rev` + 1)이 붙습니다.
 - 번호가 건너뛰었다면 이벤트를 놓친 것입니다. `state.snapshot`을 보내 새 스냅샷을 받으세요.
 - 클라이언트가 너무 느리게 읽으면 코어가 요청 없이도 새 `snapshot`을 보냅니다.
-- 상태 이벤트가 아닌 이벤트(`link`, `log`, `receiver`, `rfcomm_data`, `rfcomm_closed`, `gatt_notification`, `gatt_closed`, `media_button`, `ui_close`)에는 현재 리비전이 붙으며, 리비전을 올리지 않습니다.
+- 상태 이벤트가 아닌 이벤트(`link`, `log`, `receiver`, `rfcomm_data`, `rfcomm_closed`, `gatt_notification`, `gatt_closed`, `media_button`, `notification`, `ui_close`)에는 현재 리비전이 붙으며, 리비전을 올리지 않습니다.
 
 코어는 종료할 때 `bye` 이벤트를 보내고 파이프를 닫습니다.
 
 `ui_close`는 코어가 서비스로 계속 실행되는 동안 BlueCaster 창만 닫도록 요청하는 이벤트입니다. 도구는 이 이벤트를 무시해도 됩니다.
+
+`notification`은 BlueCaster 창이 macOS 알림으로 표시할 메시지를 담은 이벤트입니다. 도구는 이 이벤트를 무시해도 됩니다.
 
 ## 요청 {#requests}
 
@@ -397,7 +399,7 @@ RFCOMM과 마찬가지로 LE 링크로도 오디오가 전송됩니다. 많은 �
 | `le_audio` | LE Audio 헤드폰에서 온 이벤트이면 `true` |
 
 - 헤드폰은 지금 재생 중인지 스스로 판단해 `play` 또는 `pause`를 보냅니다. 이 판단은 최신이 아닐 수 있습니다. 재생과 일시 정지를 전환하려면 둘을 똑같이 처리하세요.
-- BlueCaster는 재생/일시 정지, 다음, 이전, 정지를 계속 미디어 키로 Windows에 전달합니다. 도구가 버튼을 직접 처리한다면 사용자에게 **오디오 장치 > 오디오 장치 버튼으로 재생 제어**를 끄도록 안내하세요. 이 설정을 꺼도 이벤트는 계속 전달됩니다.
+- BlueCaster는 재생/일시 정지, 다음, 이전, 정지를 계속 미디어 키로 Windows에 전달합니다. Linux에서는 이 버튼으로 미디어 플레이어를 직접 제어합니다. macOS에서는 아직 버튼 입력을 전달하지 않습니다. 도구가 버튼을 직접 처리한다면 사용자에게 **오디오 장치 > 오디오 장치 버튼으로 재생 제어**를 끄도록 안내하세요. 이 설정을 꺼도 이벤트는 계속 전달됩니다.
 
 ## 빠른 제어 {#quick-controls}
 
@@ -436,6 +438,7 @@ RFCOMM과 마찬가지로 LE 링크로도 오디오가 전송됩니다. 많은 �
 - **알 수 없는 요청.** 코어가 해석할 수 없는 요청(알 수 없는 메서드, 잘못된 매개변수)에는 `ipc.bad_request` 오류로 응답하고, 연결은 유지합니다.
   - 2.0.2-beta.10 이전의 코어는 이 경우 연결을 닫습니다.
   - 그 밖에 해석할 수 없는 프레임을 받으면 연결을 닫습니다.
+- **시작 중의 요청.** `snapshot`을 받기 전에는 클라이언트마다 요청을 최대 16개, 합계 256 KiB까지 대기시킬 수 있습니다. 이를 넘는 요청에는 코어가 `ipc.busy` 오류로 응답합니다. 요청 하나가 256 KiB를 넘으면 이 오류 없이 코어 시작이 끝난 뒤에 응답합니다.
 - **새 필드.** 코어는 앞으로도 상태와 이벤트에 필드를 추가합니다.
   - 모르는 필드는 무시하고, 그 때문에 메시지를 거부하지 마세요.
   - 이벤트 종류도 같은 방식으로 추가됩니다. 모르는 `kind`의 이벤트는 건너뛰세요.

@@ -28,6 +28,10 @@ pub const SERVICE_PIPE_ARG: &str = "--service-pipe";
 /// in), read once a second (session_host::SessionSource::TestFile)
 pub const TEST_SESSIONS_VAR: &str = "BLUECASTER_TEST_SESSIONS";
 
+/// Tests (debug builds only): how many milliseconds a headless core waits
+/// before it reads the adapters, as on a PC that is slow to answer
+pub const TEST_START_DELAY_VAR: &str = "BLUECASTER_TEST_START_DELAY_MS";
+
 /// What the agent of a service gets beside the clean environment of the
 /// user's token: the test instance and folders (debug builds only; the
 /// installed service has neither)

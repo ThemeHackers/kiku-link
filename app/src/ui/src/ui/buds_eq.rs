@@ -1,7 +1,8 @@
 //! The headphones' own settings beyond noise control, outside Home: their
 //! equalizer as a section of the Equalizer dialog ([`HeadphoneEq`]), and
 //! connecting to two devices at once in the device's other settings
-//! ([`multipoint_toggle`]). Both show only while the device streams and its
+//! ([`multipoint_toggle`]) or what their LE Audio link favours
+//! ([`le_quality_field`]). They show only while the device streams and its
 //! headphones offer them. Every value shows as the headphones report it: a
 //! change shows once they confirm it. While another app controls the
 //! headphones every control shows, disabled.
@@ -18,7 +19,7 @@ use gpui_kit::{
     AnyElement, App, AppContext as _, AsyncApp, Context, Entity, FontWeight, IntoElement, ParentElement as _, Render,
     Styled as _, Subscription, WeakEntity, Window, div, px,
 };
-use ipc::{EqBand, Method, StreamStatus};
+use ipc::{EqBand, LeQuality, Method, StreamStatus};
 use ui_model::i18n::t;
 use ui_model::view::buds::{
     self as model, EqChoice, EqDialog, clamp_gain, eq_band_label, eq_gain_text, gains_with, reset_gains,
@@ -55,6 +56,19 @@ pub fn multipoint_toggle(address: &str, cx: &App) -> Option<AnyElement> {
         )
         .into_any_element(),
     )
+}
+
+/// What the earbuds' LE Audio link favours, as they report it
+pub fn le_quality_field(address: &str, cx: &App) -> Option<AnyElement> {
+    let s = stream_of(address, cx)?;
+    let q = model::le_quality(&s)?;
+    let label = t("ui.home.le_quality");
+    let choices = q.modes.iter().map(|&m| ui::Choice::new(m, model::le_quality_label(m))).collect();
+    let list = ui::select_labelled("le-quality", label.clone(), &q.mode, choices, false, |m: &LeQuality, _, cx| {
+        app::send(Method::StreamSetLeQuality { mode: *m }, cx)
+    });
+    let hint = Some(t("ui.home.le_quality_hint").into());
+    Some(ui::field(label, hint, None, div().w(px(230.)).child(list), cx).into_any_element())
 }
 
 /// The headphones' own equalizer in the Equalizer dialog: their presets

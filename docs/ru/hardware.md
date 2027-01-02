@@ -13,7 +13,7 @@ nav_order: 2.5
 ✅ Работает · ⚠️ Работает с ограничениями или частично · ❌ Не работает · ❓ Не подтверждено
 
 {: .note }
-Пробовали другое оборудование? Расскажите об этом в [issue](https://github.com/SeiyaFunaokaJP/BlueCaster/issues) (или в [#11](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/11), если речь о кодеках) и приложите текст из **Диагностика > Копировать диагностику**.
+Пробовали другое оборудование? Заполните [отчёт об устройстве](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/new?template=device_report.yml). Чтобы указать чип, драйвер и прошивку, вставьте в поле Notes текст из **Диагностика > Копировать диагностику**.
 
 ## Содержание
 {: .no_toc .text-delta }
@@ -30,7 +30,7 @@ nav_order: 2.5
 | Realtek RTL8852BE (ноутбук) | Realtek RTL8852BU | 0BDA:4853 | Встроенный | ✅ | Прошивка `rtl8852bu` | [#81](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/81) |
 | Realtek RTL8922A (ноутбук) | Realtek RTL8922A | 0BDA:D922 | Встроенный | ✅ | LE Audio, включая микрофон | [#662](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/662), [#686](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/686) |
 | ASUS BT400 | Broadcom BCM20702 | 0B05:17CB | USB-адаптер | ✅ | Файлы прошивки не нужны | [#18](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/18), [#27](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/27), [#30](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/30) |
-| ASUS USB-BT600 | Realtek RTL8761C | 0B05:1D70 | USB-адаптер | ✅ | LE Audio и Auracast (до двух трансляций одновременно) | [#498](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/498) |
+| ASUS USB-BT600 | Realtek RTL8761C | 0B05:1D70 | USB-адаптер | ✅ | LE Audio и Auracast (до двух трансляций одновременно) | [#498](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/498), [#1212](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/1212) |
 | ASUS USB-BT540 | Realtek RTL8761C | 0B05:1BEF | USB-адаптер | ✅ | LE Audio, включая микрофон | [#498](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/498) |
 | Адаптер «Realtek Bluetooth 6.0» | Realtek RTL8761B | 0BDA:A760 | USB-адаптер | ✅ | Нет LE Audio | [#208](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/208) |
 | Edimax Bluetooth 5.4 Nano USB Adapter | Realtek RTL8761C | 7392:F611 | USB-адаптер | ✅ | Файлы прошивки не нужны. LE Audio и Auracast (проверены только открытые трансляции) | [#936](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/936) |
@@ -78,10 +78,11 @@ nav_order: 2.5
 | Creative Aurvana Ace 2 | Edimax Bluetooth 5.4 Nano | ✅ aptX Adaptive · ✅ LE Audio · ✅ Игровой режим (48 kHz, 6,25 ms, 138 kbps на канал) | Управление шумом работает. Проверялось недолго | 3.1.7-beta.2 | [#936](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/936) |
 | Creative Aurvana Ace Mimi | Edimax Bluetooth 5.4 Nano | ✅ LE Audio · ❌ Игровой режим | При выборе игрового режима наушники подключаются с обычными кадрами 10 мс. Проверялось недолго | 3.1.7-beta.2 | [#936](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/936) |
 | Moondrop Pills (ZZZ edition) | Edimax Bluetooth 5.4 Nano | ⚠️ LE Audio | Включите LE Audio на наушниках. Звук ненадолго прерывается. LE Audio у этих наушников в целом работает нестабильно | 3.1.7-beta.2 | [#936](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/936#issuecomment-7739332558) |
+| OnePlus Bullets Wireless Z3 | ASUS USB-BT600 | ✅ AAC 250 kbps | Микрофон работает в режиме «Авто» (291 включение за шесть дней). Windows 10 | 3.1.9 | [#1212](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/1212) |
 
 ## Ещё не проверено {#not-verified-yet}
 
 - **Кодеки на реальных наушниках**: Opus, Opus 05, FastStream
-- **Windows на ARM64** и **Windows 10 с v2 и новее**
+- **Windows на ARM64**
 
 См. также [Как тестируется BlueCaster](advanced#test-equipment).

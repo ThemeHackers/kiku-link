@@ -176,14 +176,22 @@ fn devices_without_interface(listed: &[UsbDevice]) -> windows::core::Result<Vec<
         }
         if let Some(d) = set.usb_device(&data, instance_id, String::new(), false) {
             tracing::debug!(
-                "usb_adapters: {} has no USB device interface (problem code {:?})",
-                d.instance_id,
+                "usb_adapters: {:04X}:{:04X} has no USB device interface (problem code {:?})",
+                d.vid,
+                d.pid,
                 d.problem_code
             );
             result.push(d);
         }
     }
     Ok(result)
+}
+
+/// The part of a device instance ID a log line may name: which model it is
+/// (`USB\VID_0BDA&PID_8771`), without the last part, which is the serial
+/// number of that one device
+pub(crate) fn model_of(instance_id: &str) -> &str {
+    instance_id.rsplit_once('\\').map_or("a device", |(model, _)| model)
 }
 
 /// A device node of the USB enumerator worth adding to the interface list:
@@ -201,7 +209,7 @@ fn is_unlisted_usb_device(instance_id: &str, listed: &[&str]) -> bool {
 /// Interface 0 of a WinUSB device: its class and whether it has the HCI
 /// endpoints (v1 is_bluetooth_class / has_hci_endpoints)
 fn probe_interface(path: &str) -> Result<InterfaceProbe, String> {
-    tracing::debug!("usb_adapters: probing {path}");
+    tracing::debug!("usb_adapters: probing a WinUSB device");
     // SAFETY: NUL-terminated path; the handle is closed below.
     let file = unsafe {
         CreateFileW(
@@ -493,7 +501,7 @@ impl DevInfoSet {
     ) -> Option<UsbDevice> {
         let (vid, pid) = parse_vid_pid(&instance_id).or_else(|| parse_vid_pid(&path))?;
         if vid == 0x0E0F {
-            tracing::debug!("usb_adapters: {instance_id}: VMware virtual device, skipped");
+            tracing::debug!("usb_adapters: {vid:04X}:{pid:04X}: VMware virtual device, skipped");
             return None;
         }
         let driver = self.driver_info(data);
@@ -529,9 +537,8 @@ impl DevInfoSet {
             functions,
         };
         tracing::debug!(
-            "usb_adapters: {} {:04X}:{:04X} {:?}: service {:?} ({:?}, {} {}), class {:?}, problem {:?}, \
+            "usb_adapters: {:04X}:{:04X} {:?}: service {:?} ({:?}, {} {}), class {:?}, problem {:?}, \
              compatible Bluetooth ID {}, probe {:?} -> {}",
-            device.instance_id,
             device.vid,
             device.pid,
             device.display_name(),
@@ -733,6 +740,13 @@ fn class_filters(class_guid: &str, value: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_log_names_the_model_and_no_serial_number() {
+        assert_eq!(model_of(r"USB\VID_0BDA&PID_8771\00E04C239987"), r"USB\VID_0BDA&PID_8771");
+        assert_eq!(model_of(r"USB\VID_0489&PID_E0D8&MI_00\6&1A2B3C4D&0&0000"), r"USB\VID_0489&PID_E0D8&MI_00");
+        assert_eq!(model_of("00E04C239987"), "a device");
+    }
 
     /// Run by hand: asks every device on WinUSB (opens the free ones for a
     /// moment). cargo test -p win-sys asks_winusb_devices -- --ignored --nocapture

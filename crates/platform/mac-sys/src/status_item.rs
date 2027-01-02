@@ -5,12 +5,14 @@
 //! keyboard and VoiceOver open it as a click does. All of it belongs to the
 //! main thread, whose run loop the application runs.
 
+use std::cell::RefCell;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use objc2::rc::Retained;
 use objc2::{AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSBitmapImageRep, NSImage, NSMenu, NSMenuItem, NSStatusBar, NSStatusItem, NSVariableStatusItemLength,
+    NSBitmapImageRep, NSControlStateValueOff, NSControlStateValueOn, NSImage, NSMenu, NSMenuItem, NSStatusBar,
+    NSStatusItem, NSVariableStatusItemLength,
 };
 use objc2_foundation::{NSData, NSObject, NSSize, NSString};
 
@@ -18,11 +20,16 @@ use crate::Error;
 
 /// A line of the menu
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Row {
-    /// Does something when chosen
-    Action,
+pub enum Row<'a> {
+    /// Does something when chosen, unless it is not `enabled`
+    Action {
+        text: &'a str,
+        /// With a check mark, which VoiceOver says too
+        checked: bool,
+        enabled: bool,
+    },
     /// Only says something
-    Text,
+    Text(&'a str),
     Separator,
 }
 
@@ -41,56 +48,74 @@ pub struct Image<'a> {
 /// (not `Send`).
 pub struct StatusItem {
     item: Retained<NSStatusItem>,
-    rows: Vec<Retained<NSMenuItem>>,
+    menu: Retained<NSMenu>,
+    rows: RefCell<Vec<Retained<NSMenuItem>>>,
     /// The rows only point to it
-    _target: Retained<Target>,
+    target: Retained<Target>,
 }
 
 impl StatusItem {
-    /// `chosen` gets the place in `rows` of the action chosen, on the main
-    /// thread. The rows have no text until [`StatusItem::set_text`].
-    pub fn new(image: &Image, rows: &[Row], chosen: impl Fn(usize) + 'static) -> Result<StatusItem, Error> {
+    /// `chosen` gets the place of the row chosen, among the rows of the last
+    /// [`StatusItem::set_rows`], on the main thread. The menu is empty until
+    /// then.
+    pub fn new(image: &Image, chosen: impl Fn(usize) + 'static) -> Result<StatusItem, Error> {
         let mtm = MainThreadMarker::new().ok_or(Error { call: "MainThreadMarker::new", code: 0 })?;
         let image = template(image)?;
         let target = Target::new(mtm, Box::new(chosen));
         let menu = NSMenu::new(mtm);
-        let rows: Vec<_> = rows
-            .iter()
-            .enumerate()
-            .map(|(i, row)| {
-                let item = match row {
-                    Row::Separator => NSMenuItem::separatorItem(mtm),
-                    // Without an action the menu shows it as not available
-                    Row::Text | Row::Action => NSMenuItem::new(mtm),
-                };
-                if *row == Row::Action {
-                    item.setTag(i as isize);
-                    // SAFETY: `target` has the method `chosen:`, which takes
-                    // the menu item that sends it. The item does not keep its
-                    // target alive: the StatusItem does, and its drop takes
-                    // the menu away first.
-                    unsafe {
-                        item.setTarget(Some(&target));
-                        item.setAction(Some(sel!(chosen:)));
-                    }
-                }
-                menu.addItem(&item);
-                item
-            })
-            .collect();
+        // The rows say themselves whether they can be chosen
+        menu.setAutoenablesItems(false);
         let item = NSStatusBar::systemStatusBar().statusItemWithLength(NSVariableStatusItemLength);
-        let item = StatusItem { item, rows, _target: target };
+        let item = StatusItem { item, menu, rows: RefCell::default(), target };
         // On an error the drop takes the item away
         let button = item.item.button(mtm).ok_or(Error { call: "NSStatusItem.button", code: 0 })?;
         button.setImage(Some(&image));
-        item.item.setMenu(Some(&menu));
+        item.item.setMenu(Some(&item.menu));
         Ok(item)
     }
 
-    /// The text of the row at `row`, also while the menu is open
-    pub fn set_text(&self, row: usize, text: &str) {
-        if let Some(item) = self.rows.get(row) {
-            item.setTitle(&NSString::from_str(text));
+    /// The menu's rows from now on, also while the menu is open. Rows of the
+    /// same kinds as before keep their items, so that an open menu keeps the
+    /// row the user is on.
+    ///
+    /// Not run on a Mac yet.
+    pub fn set_rows(&self, rows: &[Row]) {
+        let mut items = self.rows.borrow_mut();
+        let same = items.len() == rows.len()
+            && items.iter().zip(rows).all(|(item, row)| item.isSeparatorItem() == (*row == Row::Separator));
+        if !same {
+            self.menu.removeAllItems();
+            for item in items.drain(..) {
+                // SAFETY: no target is a valid one
+                unsafe { item.setTarget(None) };
+            }
+            let mtm = self.menu.mtm();
+            for (i, row) in rows.iter().enumerate() {
+                let item = if *row == Row::Separator { NSMenuItem::separatorItem(mtm) } else { NSMenuItem::new(mtm) };
+                item.setTag(i as isize);
+                self.menu.addItem(&item);
+                items.push(item);
+            }
+        }
+        for (item, row) in items.iter().zip(rows) {
+            match *row {
+                Row::Action { text, checked, enabled } => self.fill(item, text, checked, enabled),
+                Row::Text(text) => self.fill(item, text, false, false),
+                Row::Separator => {}
+            }
+        }
+    }
+
+    fn fill(&self, item: &NSMenuItem, text: &str, checked: bool, enabled: bool) {
+        item.setTitle(&NSString::from_str(text));
+        item.setState(if checked { NSControlStateValueOn } else { NSControlStateValueOff });
+        item.setEnabled(enabled);
+        // SAFETY: `target` has the method `chosen:`, which takes the menu
+        // item that sends it. The item does not keep its target alive: the
+        // StatusItem does, and takes it from the item before it goes.
+        unsafe {
+            item.setTarget(enabled.then_some(&*self.target));
+            item.setAction(enabled.then_some(sel!(chosen:)));
         }
     }
 }
@@ -99,7 +124,7 @@ impl Drop for StatusItem {
     fn drop(&mut self) {
         self.item.setMenu(None);
         NSStatusBar::systemStatusBar().removeStatusItem(&self.item);
-        for row in &self.rows {
+        for row in self.rows.get_mut() {
             // SAFETY: no target is a valid one. Something else may still
             // keep a row, and its target goes now.
             unsafe { row.setTarget(None) };
@@ -148,16 +173,15 @@ impl Target {
     }
 }
 
-// The item itself needs the main thread of an application: ui_smoke.py
+// The item itself needs the main thread of an application, so the suite
+// "window" of bluecaster-emu-test tests it
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn another_thread_gets_an_error() {
-        let made = std::thread::spawn(|| {
-            StatusItem::new(&Image { pngs: &[], size: 18., name: "" }, &[Row::Action], |_| {}).err()
-        });
+        let made = std::thread::spawn(|| StatusItem::new(&Image { pngs: &[], size: 18., name: "" }, |_| {}).err());
         assert_eq!(made.join().unwrap(), Some(Error { call: "MainThreadMarker::new", code: 0 }));
     }
 

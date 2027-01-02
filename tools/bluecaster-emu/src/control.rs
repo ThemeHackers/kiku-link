@@ -1,5 +1,5 @@
 //! The control channel: one JSON object per line over TCP, as the debug
-//! peer's (tools/emu/peer/control.py).
+//! peer's.
 //!
 //! -> {"id": 1, "cmd": "controllers"}
 //! <- {"id": 1, "ok": true, "result": [...]}

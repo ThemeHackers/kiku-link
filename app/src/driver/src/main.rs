@@ -8,12 +8,16 @@
 //! bluecaster-driver restore <instance-id> [--previous <json> | --previous @<file>] [--keys <file>] [--remove-package <inf>]... [--out <file>]
 //! bluecaster-driver restore --records <dir> [--unrecorded] [--out <file>]
 //! bluecaster-driver unrecorded --records <dir> [--out <file>]
-//! bluecaster-driver repair <instance-id> --action enable|restart [--out <file>]
+//! bluecaster-driver repair <instance-id> --action enable|restart|reset_port [--out <file>]
 //! bluecaster-driver update <instance-id> [--out <file>]
 //! bluecaster-driver move <instance-id> --function <instance-id> [--method winusb|driver] [--remove-package <inf>]... [--out <file>]
 //! bluecaster-driver remove-packages <instance-id> --remove-package <inf>... [--out <file>]
 //! bluecaster-driver windows-keys <radio-address> [--out <file>]
 //! bluecaster-driver remove-cable <setup> [--hifi] [--out <file>]
+//! bluecaster-driver audio-cable list|remove-all [--out <file>]
+//! bluecaster-driver audio-cable add [<name>] [--out <file>]
+//! bluecaster-driver audio-cable remove <number> [--out <file>]
+//! bluecaster-driver audio-cable rename <number> <name> [--out <file>]
 //! ```
 //!
 //! The result is one JSON object on stdout (and in `--out`), logs go to
@@ -42,8 +46,9 @@
 //! `list` and `state` run without a UAC prompt. The caller starts `assign`
 //! and `restore` with win-sys::elevation::run_elevated (ShellExecuteEx
 //! "runas"). An elevated process started that way has no stdout the caller
-//! can read, hence `--out <file>`: the caller names a file and reads the
-//! JSON from it after the exit code. Run unelevated, `assign` and `restore`
+//! can read, hence `--out <file>`: the caller makes a file and reads the
+//! JSON from it after the exit code. The file has to be there, and its path
+//! must not lead through a link. Run unelevated, `assign` and `restore`
 //! stop at once with exit code 3.
 //!
 //! `assign` prints the driver the adapter had before as `previous`; the
@@ -114,6 +119,19 @@
 //! Windows' installed apps: taken out here once the driver has gone (issue
 //! #86).
 //!
+//! `audio-cable` manages the cables of BlueCaster's own virtual audio driver
+//! (drivers/bluecaster-audio, experimental), not VB-Audio's. Every command
+//! fails with error kind "driver_not_installed" (exit code 1) while the
+//! driver package is not in Windows' driver store. `list` needs no
+//! administrator rights and gives "cables", each with "number", "name",
+//! "state" ("working", "problem" with its "problem_code", "not_started")
+//! and "sample_rate" (null: all of them). `add` takes the lowest free
+//! number and, without a name, is called after it. `add`, `remove` and
+//! `rename` give the "cable". Exit code 4 when there is no cable with that
+//! number, 5 with "reboot_required" when a program still uses the cable, so
+//! that the change waits for a restart of Windows. The log gets the number
+//! of cables only, never a name.
+//!
 //! A GUI-subsystem program, so that no console window flashes up when the
 //! core or the uninstaller starts it (issue #86: SW_HIDE alone does not
 //! hide it where Windows Terminal is the default console). Started from a
@@ -122,6 +140,8 @@
 
 #![cfg_attr(not(test), windows_subsystem = "windows")]
 #![forbid(unsafe_code)]
+
+mod audio_cable;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -162,6 +182,10 @@ const USAGE: &str = "usage:
   bluecaster-driver remove-packages <instance-id> --remove-package <inf>... [--out <file>]
   bluecaster-driver windows-keys <radio-address> [--out <file>]
   bluecaster-driver remove-cable <setup> [--hifi] [--out <file>]
+  bluecaster-driver audio-cable list|remove-all [--out <file>]
+  bluecaster-driver audio-cable add [<name>] [--out <file>]
+  bluecaster-driver audio-cable remove <number> [--out <file>]
+  bluecaster-driver audio-cable rename <number> <name> [--out <file>]
 every command: [--log <file>] [--verbose]";
 
 #[derive(Debug, PartialEq)]
@@ -178,6 +202,7 @@ enum Command {
     RemovePackages { instance_id: String, packages: Vec<String> },
     WindowsKeys { radio: [u8; 6] },
     RemoveCable { setup: PathBuf, hifi: bool },
+    AudioCable(audio_cable::Command),
 }
 
 #[derive(Debug, PartialEq)]
@@ -248,8 +273,18 @@ fn main() -> ExitCode {
 
     let (code, result, out) = match parse_args(&argv) {
         Ok(args) => {
+            // Before anything is changed, and kept open until the result is
+            // written: nobody can put something else in its place meanwhile
+            let out = match args.out.as_deref().map(win_sys::handle_path::open_in_place).transpose() {
+                Ok(out) => out,
+                Err(e) => {
+                    eprintln!("the --out file cannot be used: {e}");
+                    tracing::error!("the --out file cannot be used ({})", e.kind());
+                    return ExitCode::from(exit::FAILED);
+                }
+            };
             let (code, result) = run(&args.command);
-            (code, result, args.out)
+            (code, result, out)
         }
         Err(message) => {
             eprintln!("{message}\n{USAGE}");
@@ -262,13 +297,19 @@ fn main() -> ExitCode {
     // Link keys are secrets: the log gets their number only
     tracing::info!("exit {code}: {}", without_keys(&result));
     println!("{text}");
-    if let Some(path) = out
-        && let Err(e) = std::fs::write(&path, &text)
+    if let Some(mut file) = out
+        && let Err(e) = write_result(&mut file, &text)
     {
-        eprintln!("could not write {}: {e}", path.display());
+        eprintln!("could not write the --out file: {e}");
         return ExitCode::from(exit::FAILED);
     }
     ExitCode::from(code)
+}
+
+fn write_result(file: &mut std::fs::File, text: &str) -> std::io::Result<()> {
+    use std::io::Write as _;
+    file.set_len(0)?;
+    file.write_all(text.as_bytes())
 }
 
 fn parse_args(argv: &[String]) -> Result<Args, String> {
@@ -325,7 +366,7 @@ fn parse_args(argv: &[String]) -> Result<Args, String> {
         },
         "repair" => {
             let instance_id = instance_id()?;
-            let a = action.take().ok_or("repair needs --action enable|restart")?;
+            let a = action.take().ok_or("repair needs --action enable|restart|reset_port")?;
             Command::Repair { instance_id, goal: RepairGoal::parse(&a).ok_or(format!("unknown action {a}"))? }
         }
         "update" => Command::Update { instance_id: instance_id()? },
@@ -353,6 +394,7 @@ fn parse_args(argv: &[String]) -> Result<Args, String> {
             let setup = positional.next().ok_or("remove-cable needs VB-Audio's setup")?;
             Command::RemoveCable { setup: PathBuf::from(setup), hifi: std::mem::take(&mut hifi) }
         }
+        "audio-cable" => Command::AudioCable(audio_cable::parse(&mut positional)?),
         other => return Err(format!("unknown command {other}")),
     };
     if let Some(extra) = positional.next() {
@@ -409,6 +451,7 @@ fn run(command: &Command) -> (u8, Value) {
         Command::RemovePackages { instance_id, packages } => remove_packages(instance_id, packages),
         Command::WindowsKeys { radio } => windows_keys(radio),
         Command::RemoveCable { setup, hifi } => remove_cable(setup, *hifi),
+        Command::AudioCable(command) => audio_cable::run(command),
     }
 }
 
@@ -662,11 +705,12 @@ fn assign_result(instance_id: &str, outcome: &driver::AssignOutcome) -> (u8, Val
     )
 }
 
-/// `repair`: exit code 0 when the adapter runs afterwards, 5 when not
+/// `repair`: exit code 0 when the adapter runs afterwards (and its port was
+/// reset, for reset_port), 5 when not
 fn repair(instance_id: &str, goal: RepairGoal) -> (u8, Value) {
     match driver::repair(instance_id, goal) {
         Ok(outcome) => {
-            let works = outcome.state.status.working();
+            let works = goal.reached(&outcome.ladder, &outcome.state.status);
             (
                 if works { exit::OK } else { exit::UNVERIFIED },
                 json!({
@@ -983,16 +1027,27 @@ fn add_written_keys(result: &mut Value, written: Option<Result<Option<win_sys::b
     }
 }
 
-/// The result as the log may show it: lists of keys and of devices by
-/// their number only (no address or key in a log)
+/// The result as the log may show it: lists of keys, devices and cables by
+/// their number only (no address, key or name the user chose in a log)
 fn without_keys(result: &Value) -> Value {
     let mut shown = result.clone();
-    for field in
-        ["keys", "le_keys", "replaced_keys", "replaced_le_keys", "keys_written", "keys_same", "le_written", "le_same"]
-    {
+    for field in [
+        "keys",
+        "le_keys",
+        "replaced_keys",
+        "replaced_le_keys",
+        "keys_written",
+        "keys_same",
+        "le_written",
+        "le_same",
+        "cables",
+    ] {
         if let Some(list) = result.get(field).and_then(Value::as_array) {
             shown[field] = json!(list.len());
         }
+    }
+    if let Some(name) = shown.pointer_mut("/cable/name") {
+        *name = Value::from("<name>");
     }
     // The adapter's instance ID ends in its USB serial number, often its
     // Bluetooth address: every one, at any depth (a move's assign result,
@@ -1552,6 +1607,33 @@ mod tests {
     }
 
     #[test]
+    fn audio_cable_command_line() {
+        // BlueCaster's own cables; `remove-cable` stays VB-Audio's
+        assert_eq!(
+            args(&["audio-cable", "add", "My music", "--out", "o.json"]).unwrap(),
+            Args {
+                command: Command::AudioCable(audio_cable::Command::Add { name: Some("My music".into()) }),
+                out: Some(PathBuf::from("o.json")),
+            }
+        );
+        assert_eq!(
+            args(&["audio-cable", "remove", "2"]).unwrap().command,
+            Command::AudioCable(audio_cable::Command::Remove { number: 2 })
+        );
+        assert!(args(&["audio-cable"]).is_err());
+        assert!(args(&["audio-cable", "remove", "2", "--hifi"]).is_err());
+        assert!(args(&["audio-cable", "list", "--all-of-them"]).is_err());
+    }
+
+    #[test]
+    fn no_cable_name_reaches_the_log() {
+        let list = without_keys(&json!({ "cables": [{ "number": 1, "name": "Secret" }] }));
+        assert_eq!(list, json!({ "cables": 1 }));
+        let added = without_keys(&json!({ "ok": true, "cable": { "number": 1, "name": "Secret" } }));
+        assert_eq!(added, json!({ "ok": true, "cable": { "number": 1, "name": "<name>" } }));
+    }
+
+    #[test]
     fn command_line() {
         assert_eq!(args(&["list"]).unwrap(), Args { command: Command::List { all: false }, out: None });
         assert_eq!(
@@ -1768,6 +1850,10 @@ mod tests {
         assert_eq!(
             args(&["repair", "X", "--action", "enable", "--out", "o.json"]).unwrap().command,
             Command::Repair { instance_id: "X".into(), goal: RepairGoal::Enable }
+        );
+        assert_eq!(
+            args(&["repair", "X", "--action", "reset_port"]).unwrap().command,
+            Command::Repair { instance_id: "X".into(), goal: RepairGoal::ResetPort }
         );
         assert!(args(&["repair", "X"]).is_err());
         assert!(args(&["repair", "X", "--action", "format"]).is_err());

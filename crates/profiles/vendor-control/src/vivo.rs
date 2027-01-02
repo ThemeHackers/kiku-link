@@ -1373,3 +1373,36 @@ mod tests {
         assert!(!is_theirs(&other, addr));
     }
 }
+
+#[cfg(test)]
+mod fuzz {
+    use super::*;
+    use crate::fuzz;
+    use crate::fuzz::byte;
+
+    const SOURCE: &str = include_str!("vivo.rs");
+
+    fn known() -> Vec<Vec<u8>> {
+        let models = NOISE_MODELS.iter().map(|m| [&[0, m.len() as u8], m.as_bytes()].concat());
+        fuzz::byte_strings(SOURCE).into_iter().chain(models).collect()
+    }
+
+    fn reply(sent: &[u8], own: Option<(u16, u8)>, payload: &[u8]) -> Vec<u8> {
+        let asked = u16::from_be_bytes([byte(sent, 6), byte(sent, 7)]);
+        let vendor = if sent.is_empty() { VIVO } else { u16::from_be_bytes([byte(sent, 4), byte(sent, 5)]) };
+        packet(3, vendor, own.map_or(asked | ANSWER, |(c, _)| c), payload)
+    }
+
+    #[test]
+    fn any_answer() {
+        fuzz::earbuds_that_answer_anything(|| (CONTROL.protocol)(&[]), known(), &reply);
+    }
+
+    #[test]
+    fn pieces() {
+        fuzz::pieces_read_as_the_whole(SOURCE, &reply, |pieces| {
+            let mut r = Packets::default();
+            pieces.iter().flat_map(|p| r.feed(p)).collect()
+        });
+    }
+}

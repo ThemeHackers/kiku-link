@@ -1,0 +1,3 @@
+"NSAudioCaptureUsageDescription" = "BlueCaster 會將 Mac 的聲音傳送到你的藍牙耳機。";
+"NSLocalNetworkUsageDescription" = "BlueCaster 會與網路上的其他電腦共享聲音。";
+"NSMicrophoneUsageDescription" = "BlueCaster 會將麥克風或其他音訊輸入的聲音傳送到你的藍牙耳機。";

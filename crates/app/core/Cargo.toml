@@ -13,6 +13,8 @@ name = "bluecaster_core"
 default = ["le-game-codec"]
 # Game Mode (vendor codec, experimental): see bluecaster-core-exe
 le-game-codec = ["pipeline/le-game-codec"]
+# For the tests of other crates: a stream that no session runs
+test-support = []
 
 [dependencies]
 # The stack's API (roles, data types), and what a stack is started with
@@ -53,6 +55,8 @@ os-api.workspace = true
 driver-info.workspace = true
 input-helper.workspace = true
 hid-input.workspace = true
+# Game controllers and touch devices as USB devices (hid.rs)
+hid-bridge.workspace = true
 # compat.rs: the 2.0.x pipe and mutex names (defined next to the new ones)
 ipc.workspace = true
 serde.workspace = true
@@ -80,6 +84,8 @@ zeroize = "1"
 bt-host.workspace = true
 
 [dev-dependencies]
+# Any message, file and text
+proptest = "1"
 # The tests run on the stand-in
 os-api = { workspace = true, features = ["fake"] }
 # The real one, for the tests run by hand that read this PC (ignored)
@@ -90,6 +96,11 @@ driver-proto.workspace = true
 rtrb.workspace = true
 # receiver.rs tests: a port that refuses, held for the whole test
 socket2.workspace = true
+
+# service.rs tests: a media player on a D-Bus of the test's own
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+linux-sys = { workspace = true, features = ["test-bus"] }
+zbus = { version = "6.9", default-features = false, features = ["default-rt"] }
 
 [lints]
 workspace = true

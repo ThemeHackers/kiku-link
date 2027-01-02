@@ -1,0 +1,24 @@
+{
+  "description": "Share with Windows: a phone nobody knows connects and opens a voice link to the stand-in",
+  "peers": ["windows", "device"],
+  "steps": [
+    {"peer": "device", "do": "state", "save": "device"},
+    {"peer": "windows", "do": "set_scan", "connectable": true, "discoverable": true},
+    {"comment": "The stand-in takes no voice yet", "peer": "device", "do": "voice_open", "address": "00:A2:D0:00:00:01", "expect_error": "LIMITED_RESOURCES"},
+    {"peer": "windows", "do": "voice_take", "tone": 1000},
+    {"peer": "device", "do": "voice_open", "address": "00:A2:D0:00:00:01", "tone": 1250},
+    {"peer": "windows", "wait": "voice_asked", "match": {"taken": true}},
+    {"peer": "windows", "wait": "voice_up", "match": {"address": "${device.address}"}},
+    {"comment": "Both ways at once: each sends its tone all the time", "peer": "windows", "do": "voice_listen", "tone": 1250, "seconds": 4, "expect": {"tone_ok": true}},
+    {"peer": "device", "do": "voice_listen", "tone": 1000, "seconds": 2, "expect": {"tone_ok": true}},
+    {"peer": "device", "do": "voice_close"},
+    {"peer": "windows", "wait": "voice_down"},
+    {"peer": "device", "do": "voice_open", "address": "00:A2:D0:00:00:01", "tone": 1250},
+    {"peer": "windows", "wait": "voice_up", "match": {"address": "${device.address}"}},
+    {"peer": "windows", "do": "voice_listen", "tone": 1250, "seconds": 2, "expect": {"tone_ok": true}},
+    {"comment": "The stand-in ends this one", "peer": "windows", "do": "voice_close"},
+    {"peer": "device", "wait": "voice_down", "match": {"reason": "0x13"}},
+    {"peer": "device", "do": "disconnect", "address": "00:A2:D0:00:00:01"},
+    {"peer": "windows", "do": "broker", "count_only": true, "expect": {"events": {"0x2c": {"bluecaster": 0}}, "unanswered_count": 0}}
+  ]
+}

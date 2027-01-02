@@ -270,7 +270,7 @@ Les fichiers issus de linux-firmware ou indiqués dans le journal vont dans le d
 
 ### Choisir parmi plusieurs adaptateurs {#choosing-between-several-adapters}
 
-BlueCaster utilise le premier adaptateur avec WinUSB qu'il trouve. Pour en utiliser un autre, cliquez sur **Utiliser cet adaptateur** sur sa carte, sur l'écran **Adaptateur**.
+Si vous avez choisi un adaptateur parmi plusieurs dans l'**Assistant de configuration**, BlueCaster l'utilise. Sinon, il utilise le premier adaptateur avec WinUSB qu'il trouve. Pour en utiliser un autre, cliquez sur **Utiliser cet adaptateur** sur sa carte, sur l'écran **Adaptateur**.
 
 ### Détails Broadcom {#broadcom-details}
 
@@ -288,7 +288,7 @@ BlueCaster utilise le premier adaptateur avec WinUSB qu'il trouve. Pour en utili
 
 ## Linux (expérimental) {#linux}
 
-Il n'existe pas encore de version pour Linux. Vous pouvez compiler `bluecaster-core`, le programme en ligne de commande de BlueCaster, [à partir des sources](building#linux). BlueCaster n'a pas encore été testé sous Linux avec de vrais adaptateurs USB.
+Il n'existe pas encore de version pour Linux, mais vous pouvez compiler BlueCaster [à partir des sources](building#linux). BlueCaster n'a pas encore été testé sous Linux avec de vrais adaptateurs USB, et sa fenêtre n'a pas été testée sur un vrai bureau Linux. Ce guide utilise `bluecaster-core`, le programme en ligne de commande de BlueCaster.
 
 Sous Linux, vous n'avez aucun pilote à installer. BlueCaster peut utiliser un adaptateur de deux façons et en choisit une automatiquement :
 
@@ -302,12 +302,75 @@ Sous Linux, vous n'avez aucun pilote à installer. BlueCaster peut utiliser un a
 Commencez par le pilote du système, qui fonctionne avec le plus grand nombre d'adaptateurs. Si vous préparez les deux façons, BlueCaster choisit en fonction de la puce de l'adaptateur :
 
 - **La puce n'a pas besoin de firmware :** BlueCaster utilise l'adaptateur directement.
-- **La puce a besoin d'un firmware :** BlueCaster passe par le pilote du système, qui a déjà chargé le firmware. Pour utiliser le micro du casque avec un tel adaptateur, ajoutez `--adapter-way direct`.
+- **La puce a besoin d'un firmware :** BlueCaster passe par le pilote du système, qui a déjà chargé le firmware. Pour utiliser le micro du casque avec un tel adaptateur, réglez **Adaptateur > Accès à l'adaptateur** sur **Direct** ou ajoutez `--adapter-way direct`.
 
 Aucune des deux façons n'a encore été testée avec LE Audio sur de vrais adaptateurs.
 
 {: .warning }
 Tant que BlueCaster utilise un adaptateur, le Bluetooth du système ne peut pas utiliser cet adaptateur. Les claviers, souris et autres appareils connectés via cet adaptateur sont déconnectés.
+
+### Installer les paquets Debian {#linux-package}
+
+Sous Debian et Ubuntu, deux paquets installent BlueCaster et préparent les deux façons en une seule fois. Vous pouvez alors ignorer les étapes manuelles ci-dessous.
+
+- **`bluecaster` :** La fenêtre de BlueCaster.
+- **`bluecaster-core` :** Le programme qui lit le son, ainsi que la configuration de l'adaptateur. La fenêtre a besoin de ce paquet.
+
+Il n'y a pas encore de paquets à télécharger, mais vous pouvez les créer :
+
+1. Installez les [prérequis de compilation](building#linux) et cargo-about :
+
+   ```bash
+   cargo install cargo-about --locked
+   ```
+
+2. Compilez BlueCaster, puis créez les paquets :
+
+   ```bash
+   cargo build --release --locked -p bluecaster-core-exe -p bluecaster-hci-open
+   cargo build --release --locked -p bluecaster-ui
+   sh packaging/linux/build-deb.sh
+   ```
+
+3. Installez les paquets :
+
+   ```bash
+   sudo apt install ./target/dist/bluecaster_*.deb ./target/dist/bluecaster-core_*.deb
+   ```
+
+4. Si votre adaptateur était déjà branché, débranchez-le, puis rebranchez-le.
+
+Vous pouvez maintenant ouvrir BlueCaster depuis le menu des applications. Pour utiliser la ligne de commande, lancez `bluecaster-core` depuis n'importe quel dossier.
+
+- **Sans bureau :** Installez uniquement le paquet `bluecaster-core`. BlueCaster s'exécute alors en arrière-plan ou en ligne de commande.
+- **Mises à jour :** Créez et installez les nouveaux paquets. Vous n'avez aucun script à exécuter ensuite.
+- **Désinstallation :** Exécutez `sudo apt remove bluecaster bluecaster-core`. Vos paramètres et vos associations sont conservés.
+- **Installation manuelle antérieure :** Supprimez les anciens fichiers avec `sudo rm -rf /usr/local/libexec/bluecaster /etc/udev/rules.d/60-bluecaster.rules`.
+
+### Démarrer BlueCaster à l'ouverture de session {#linux-autostart}
+
+Si vous avez installé les paquets, BlueCaster peut s'exécuter en arrière-plan dès l'ouverture de votre session. Choisissez l'une de ces méthodes :
+
+- **Depuis la fenêtre de BlueCaster :** Activez **Paramètres > Général > Lancer à l'ouverture de session**. Si **Démarrer dans la zone de notification** est aussi activé, seule l'icône de la zone de notification apparaît. Sur un bureau sans zone de notification, la fenêtre s'ouvre à la place.
+
+- **Avec systemd :** BlueCaster redémarre aussi automatiquement après un plantage.
+
+  ```bash
+  systemctl --user enable --now bluecaster.service
+  ```
+
+  Pour désactiver ce démarrage, exécutez `systemctl --user disable --now bluecaster.service`.
+
+- **Avec le démarrage automatique de votre bureau :** Utilisez cette méthode si vous n'avez pas installé la fenêtre et que votre système n'a pas systemd.
+
+  ```bash
+  mkdir -p ~/.config/autostart
+  cp /usr/share/doc/bluecaster-core/examples/BlueCaster.desktop ~/.config/autostart/
+  ```
+
+  Pour désactiver ce démarrage, supprimez `BlueCaster.desktop` de ce dossier.
+
+Quand BlueCaster s'exécute en arrière-plan, d'autres programmes peuvent le contrôler via son [socket](integration#socket). Pour quitter BlueCaster, exécutez `bluecaster-core --quit`.
 
 ### Utiliser le pilote du système {#linux-system-driver}
 
@@ -331,9 +394,12 @@ Tant que BlueCaster utilise un adaptateur, le Bluetooth du système ne peut pas 
 
    Si vous avez aussi installé la règle udev et que la puce de votre adaptateur n'a pas besoin de firmware, ajoutez `--adapter-way system`.
 
+   Si votre casque est déjà associé dans les paramètres Bluetooth du système, vous pouvez omettre `-d` : BlueCaster se connecte au premier appareil audio associé. `target/release/bluecaster-core -l` affiche les appareils associés avec leurs adresses. Vous devez tout de même associer le casque à BlueCaster : mettez-le en mode d'association la première fois.
+
 - **Autorisations :** Le programme d'aide ouvre l'adaptateur pour BlueCaster. Vous pouvez donc exécuter BlueCaster sans `sudo`. Tous les utilisateurs de cet ordinateur peuvent utiliser le programme d'aide.
 - **Mises à jour :** Relancez le script d'installation après chaque mise à jour de BlueCaster.
 - **Adaptateur en cours d'utilisation :** Si BlueCaster indique que l'adaptateur est en cours d'utilisation, désactivez le Bluetooth dans les paramètres du système, puis réessayez.
+- **Bluetooth désactivé :** Si BlueCaster indique que le Bluetooth est désactivé, désactivez le mode avion ou activez le Bluetooth dans les paramètres du système, puis réessayez.
 - **Rendre l'adaptateur au système :** Quittez BlueCaster. Si le Bluetooth reste désactivé, activez-le dans les paramètres du système.
 
 ### Utiliser l'adaptateur directement {#linux-direct}
@@ -348,12 +414,12 @@ Tant que BlueCaster utilise un adaptateur, le Bluetooth du système ne peut pas 
 2. Débranchez l'adaptateur, puis rebranchez-le.
 
 - **Rendre l'adaptateur au système :** Quittez BlueCaster. Si le Bluetooth du système ne peut toujours pas utiliser l'adaptateur, débranchez l'adaptateur, puis rebranchez-le.
-- **Firmware :** BlueCaster cherche d'abord dans son propre dossier du firmware, puis dans `/lib/firmware`. BlueCaster ne peut pas lire les fichiers compressés (`.zst`, `.xz`). Décompressez ces fichiers dans le dossier du firmware de BlueCaster.
+- **Firmware :** BlueCaster cherche d'abord dans son propre dossier du firmware, puis dans `/lib/firmware`. Les fichiers compressés (`.zst`, `.xz`) de `/lib/firmware` fonctionnent aussi.
 - **Adaptateurs Realtek :** Le chargeur de firmware pour des adaptateurs comme le TP-Link UB500 est nouveau et n'a pas encore été testé sur du vrai matériel. Voir [Puces Realtek sous Linux](chip-support#realtek-chips-on-linux).
 
 ### Choisir l'adaptateur {#linux-choose-adapter}
 
-Si votre ordinateur a plusieurs adaptateurs, choisissez-en un avec `-u`. Pour choisir comment BlueCaster utilise l'adaptateur, ajoutez `--adapter-way`. Les deux options fonctionnent avec `--cli` et quand BlueCaster [s'exécute en arrière-plan](integration#socket).
+Si votre ordinateur a plusieurs adaptateurs, choisissez-en un avec `-u`. Pour choisir comment BlueCaster utilise l'adaptateur, ajoutez `--adapter-way` ou, dans la fenêtre, modifiez **Adaptateur > Accès à l'adaptateur**. Les deux options de ligne de commande fonctionnent avec `--cli` et quand BlueCaster [s'exécute en arrière-plan](integration#socket).
 
 | Option | Effet |
 |:--|:--|
@@ -374,12 +440,54 @@ Pour capturer le son, BlueCaster a besoin de [PipeWire](https://pipewire.org) av
 | Aucune | Le son du périphérique de sortie par défaut | Restent actifs |
 | `-m virtual` | Tout ce que les applications lisent sur le périphérique de sortie **BlueCaster** | Muets |
 | `-m virtual --audio-device <name>` | Le son du périphérique de sortie dont le nœud PipeWire porte ce nom | Muets, sauf si vous choisissez le périphérique des haut-parleurs eux-mêmes |
+| `-m app --app <name>` | Le son d'une seule application, par exemple `firefox` | Restent actifs |
 
 - **Pour n'entendre le son que dans votre casque**, utilisez `-m virtual`. BlueCaster ajoute un périphérique de sortie nommé **BlueCaster** et le définit comme périphérique par défaut pendant la diffusion. À la fin de la diffusion, BlueCaster rétablit votre périphérique de sortie par défaut précédent.
 - **Sans option**, vos haut-parleurs restent actifs eux aussi. Si vous coupez le son des haut-parleurs, le son continue dans le casque.
 - Si vous changez de périphérique de sortie par défaut pendant la diffusion, BlueCaster passe au nouveau périphérique.
-- Sous Linux, BlueCaster ne peut pas encore capturer une seule application.
+- **Volume :** Quand BlueCaster [s'exécute en arrière-plan](integration#socket), le curseur de volume de vos haut-parleurs règle aussi le volume du casque, et les boutons de volume du casque déplacent ce curseur. À la fin de la diffusion, vos haut-parleurs retrouvent leur volume précédent. Avec `--cli`, les deux volumes sont indépendants.
+- **Volume avec `-m virtual` :** Le curseur de volume du périphérique de sortie **BlueCaster** modifie le niveau du son envoyé au casque. Le volume propre au casque ne change pas.
+- **Une seule application :** `<name>` est le nom du fichier du programme, par exemple `firefox`. Si l'application n'est pas encore lancée, BlueCaster attend son démarrage.
 - **Si le son se coupe lorsque votre ordinateur est très sollicité**, recherchez `normal priority` dans le journal de BlueCaster. Si vous y trouvez ce texte, installez le paquet `rtkit` et redémarrez BlueCaster.
+
+### Utiliser le micro du casque {#linux-microphone}
+
+Pour utiliser le micro du casque, BlueCaster a besoin d'un [accès direct à l'adaptateur](#linux-direct).
+
+Tant que votre casque est connecté, votre système dispose d'un périphérique d'entrée nommé **BlueCaster Microphone**. Choisissez ce périphérique comme micro dans votre application ou dans les paramètres de son du système. Le micro du casque s'active dès qu'une application enregistre, puis se désactive à la fin de l'enregistrement. Vous n'avez pas besoin de câble virtuel.
+
+Dans la fenêtre de BlueCaster, ce réglage est déjà choisi pour tout nouveau casque. En ligne de commande, ajoutez `--headset-mic auto` :
+
+```bash
+target/release/bluecaster-core --cli -d XX:XX:XX:XX:XX:XX --headset-mic auto
+```
+
+| Option | Destination du son du micro |
+|:-------|:------|
+| Aucune | Le périphérique d'entrée **BlueCaster Microphone** |
+| `--mic-output <name>` | Le périphérique de sortie portant ce nom |
+| `--mic-output <file>.wav` | Un fichier WAV |
+
+- Pour garder le micro activé tant que le casque est connecté, utilisez `--headset-mic` sans `auto`.
+- L'utilisation du micro avec BlueCaster sous Linux n'a pas encore été testée avec un vrai casque.
+
+### Déverrouiller le trousseau de clés {#linux-keyring}
+
+BlueCaster utilise une clé pour chiffrer vos associations enregistrées. Cette clé est conservée dans le trousseau de votre bureau, comme GNOME Keyring ou KWallet.
+
+- **Si votre bureau vous demande de déverrouiller le trousseau**, saisissez son mot de passe. C'est souvent celui de votre session.
+- **Si vous ne déverrouillez pas le trousseau dans la minute**, BlueCaster ne peut ni lire vos associations enregistrées ni en enregistrer de nouvelles. Pour que la demande s'affiche à nouveau, redémarrez BlueCaster.
+- **Si votre système n'a pas de trousseau**, BlueCaster enregistre les associations sans chiffrement dans `~/.config/bluecaster/pairing`. Seul votre compte utilisateur peut lire ces fichiers.
+
+### Boutons multimédias, notifications et mise en veille {#linux-desktop}
+
+- **Boutons multimédias :** Les boutons de lecture, de pause, d'arrêt et de changement de piste du casque contrôlent le lecteur multimédia en cours de lecture, ou le dernier utilisé. Le lecteur doit prendre en charge les commandes multimédias de votre bureau.
+- **Informations sur la piste :** Les casques LE Audio peuvent aussi récupérer le titre, la durée et la position de la piste en cours.
+- **Notifications :** Quand BlueCaster [s'exécute en arrière-plan](integration#socket), votre bureau affiche une notification lorsque le casque se connecte ou que sa batterie est faible.
+- **Mise en veille :** BlueCaster se reconnecte au casque quand votre ordinateur sort de veille. Cette fonction nécessite systemd ou elogind.
+- **Zone de notification :** Si votre bureau possède une zone de notification, BlueCaster y affiche une icône. Le menu de l'icône permet de connecter ou de déconnecter un appareil et de quitter BlueCaster. Sous GNOME, ces icônes nécessitent une extension.
+
+Ces fonctions n'ont pas encore été testées avec un vrai casque ni sur un vrai bureau.
 
 ## macOS (expérimental) {#macos}
 
@@ -412,9 +520,25 @@ macOS peut vous demander les autorisations suivantes :
 | Micro | Envoyer le son d'un micro ou d'une autre entrée audio |
 | Réseau local | Partager le son avec d'autres ordinateurs de votre réseau |
 | Trousseau | Protéger vos associations enregistrées |
+| Notifications | Vous avertir lorsqu'un appareil se connecte ou que sa batterie est faible |
 
 - **Si vous n'entendez rien dans le casque**, vérifiez dans **Réglages Système > Confidentialité et sécurité** que BlueCaster est autorisé à enregistrer l'audio du système.
 - **Après une mise à jour**, macOS redemande l'accès au trousseau. Cliquez sur **Toujours autoriser**. macOS peut aussi redemander l'autorisation pour l'audio du système et le micro.
+
+### Utiliser le micro du casque {#macos-microphone}
+
+BlueCaster ne peut pas ajouter son propre micro à macOS. Pour utiliser le micro du casque dans vos applications, il vous faut un périphérique audio virtuel doté à la fois d'une sortie et d'une entrée, comme VB-CABLE.
+
+1. Installez le périphérique audio virtuel.
+2. Dans BlueCaster, ouvrez **Périphériques audio** et sélectionnez votre casque.
+3. Sous **Source d'entrée**, choisissez **Auto**, puis le périphérique audio virtuel dans la liste.
+4. Dans votre application, choisissez ce même périphérique audio virtuel comme micro.
+
+- Le micro du casque s'active dès qu'une application enregistre, puis se désactive à la fin de l'enregistrement.
+- Tant que votre casque est connecté, le périphérique audio virtuel est l'entrée par défaut de votre Mac. Quand le casque se déconnecte, BlueCaster rétablit l'entrée par défaut précédente.
+- Ne choisissez pas ce même périphérique audio virtuel comme sortie audio de votre Mac ni comme **Source de sortie** dans BlueCaster. Sinon, les applications risquent d'enregistrer aussi le son en cours de lecture.
+- Pour écouter le son de votre Mac dans le casque, vous n'avez pas besoin de périphérique audio virtuel.
+- L'utilisation du micro du casque n'a pas encore été testée sur un Mac.
 
 ### Si l'adaptateur est déjà utilisé {#macos-adapter}
 
@@ -425,7 +549,7 @@ Désactiver le Bluetooth déconnecte tous les appareils Bluetooth de votre Mac, 
 
 ### Différences avec Windows {#macos-differences}
 
-- **Barre des menus :** BlueCaster a une icône dans la barre des menus au lieu de l'icône de zone de notification. Le menu affiche l'état de la connexion, **Ouvrir BlueCaster** et **Quitter BlueCaster**.
+- **Barre des menus :** BlueCaster a une icône dans la barre des menus au lieu de l'icône de zone de notification. Le menu affiche l'état de la connexion et le niveau de batterie. Il permet aussi de connecter ou déconnecter un appareil, de changer de mode de contrôle du bruit, d'ouvrir BlueCaster et de le quitter.
 - **Fermeture de la fenêtre :** Le son continue et BlueCaster reste dans le Dock. Pour arrêter BlueCaster, choisissez **Quitter BlueCaster** ou appuyez sur Cmd+Q.
-- **Mises à jour :** BlueCaster ne peut pas se mettre à jour lui-même sous macOS. Remplacez l'application par la nouvelle version.
-- **Pas encore disponible :** L'envoi du son d'une seule application, le démarrage automatique à l'ouverture de session, les raccourcis clavier, ainsi que les boutons lecture/pause et de changement de piste du casque.
+- **Mises à jour :** BlueCaster vous signale les nouvelles versions, mais ne peut pas les installer. Téléchargez la nouvelle version sur la page des versions ou, s'il n'y en a pas pour macOS, [compilez-la](building#macos). Ensuite, remplacez l'ancienne application.
+- **Boutons du casque :** Pour contrôler la lecture avec les boutons de lecture/pause et de changement de piste du casque, activez **Développeur > Fonctionnalités > Contrôler la lecture avec les boutons de l'appareil audio** en mode développeur. Cette fonctionnalité n'a pas encore été testée sur un Mac.

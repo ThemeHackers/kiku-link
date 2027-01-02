@@ -523,7 +523,7 @@ fn capture_loop(
     options: &CaptureOptions,
     shared: &Shared,
 ) -> Option<EndReason> {
-    let _mmcss = crate::register_mmcss();
+    let mut priority = crate::thread_priority::CapturePriority::new();
     let fmt = stream.format;
     let frame_bytes = fmt.bytes_per_frame();
     let start = Instant::now();
@@ -558,6 +558,7 @@ fn capture_loop(
             return None;
         }
         let now = start.elapsed();
+        priority.update(shared, now);
         if now.saturating_sub(stats.since) >= STATS_INTERVAL {
             stats.report(now, fmt.sample_rate, clock, shared);
         }

@@ -5,9 +5,9 @@
 use std::sync::{Arc, Mutex};
 
 use bluecaster_core::Service;
-use win_sys::bt_paired::{self, PairedDevice};
+use win_sys::bt_paired;
 
-use super::Args;
+use super::{Args, print_paired};
 
 /// The transport's names in the output
 pub const USB_TRANSPORT: &str = "USB (WinUSB)";
@@ -66,19 +66,6 @@ pub fn first_paired() -> Option<([u8; 6], String)> {
             None
         }
     }
-}
-
-/// v1's listing of the Windows-paired devices (BtDeviceDiscovery::
-/// print_devices)
-fn print_paired(devices: &[PairedDevice]) {
-    if devices.is_empty() {
-        outln!("No paired Bluetooth devices found");
-        return;
-    }
-    for d in devices {
-        outln!("  [{}] {} ({})", if d.is_a2dp_sink() { "A2DP" } else { "----" }, d.name, d.address_string());
-    }
-    outln!("Found {} devices ({} with A2DP Sink)", devices.len(), devices.iter().filter(|d| d.is_a2dp_sink()).count());
 }
 
 /// --session-agent: the session's work runs in the session agent

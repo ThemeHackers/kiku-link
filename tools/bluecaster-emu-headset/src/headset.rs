@@ -4,28 +4,42 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::mpsc::Sender;
+use std::time::Duration;
 
 use bluecaster_emu_host::runtime::Application;
+use bluecaster_emu_host::sdp::Element;
 use bluecaster_emu_host::{
-    Address, Advertising, ChannelId, Config, Event, Host, Identity, IoCapability, LeKeys, Link, PairingRules, StreamId,
+    Address, Advertising, ChannelAnswer, ChannelId, ChannelRequest, Config, Event, Host, Identity, IoCapability,
+    LeKeys, Link, PairingRules, StreamId, Voice,
 };
 
-use crate::avdtp::{Endpoint, Session, State, Step};
+use crate::avdtp::{self, Answer, Endpoint, Session, State, Step, signal};
 use crate::codecs::{self, Codec};
-use crate::description::{Description, LeKeyAnswer, LowEnergy};
+use crate::description::{Description, EndsLink, LeKeyAnswer, LowEnergy, VoiceCodec};
 use crate::earbuds::{self, Act, Earbuds, Out, Place};
+use crate::hands_free::{self, HandsFree};
 use crate::jobs::Job;
+use crate::links::{self, OwnJob};
 use crate::media::Counts;
-use crate::{low_energy, records};
+use crate::tozo::{self, Tozo};
+use crate::voice::{Heard, Microphone};
+use crate::{buttons, low_energy, records};
 
-const AVDTP: u16 = 0x0019;
+pub const AVDTP: u16 = 0x0019;
+const SDP: u16 = 0x0001;
+const RFCOMM: u16 = 0x0003;
 /// Audio, wearable headset
 const HEADSET: u32 = 0x24_0404;
 /// The RFCOMM channel of a maker's service
 const CONTROL_CHANNEL: u8 = 1;
+const HANDS_FREE_CHANNEL: u8 = 2;
+const ECHO_CHANNEL: u8 = 3;
 const AUDIO_SINK_RECORD: u32 = 0x0001_0001;
+const BUTTONS_RECORD: u32 = 0x0001_0004;
+const COMMANDED_RECORD: u32 = 0x0001_0005;
+const ECHO_RECORD: u32 = 0x0001_0006;
+const HANDS_FREE_RECORD: u32 = 0x0001_000C;
 const DEVICE_ID_RECORD: u32 = 0x0001_0010;
-const USER_ENDED: u8 = 0x13;
 /// The reasons of a link whose two sides have different keys
 const WRONG_KEY: [u8; 2] = [0x05, 0x06];
 /// The signal of a pairing request
@@ -34,6 +48,14 @@ const PAIRING_REQUEST: u8 = 0x01;
 /// A line for the log. All of the program's output is in lines, flushed
 pub fn say(line: &str) {
     println!("{line}");
+}
+
+/// What became of a turn of the microphone
+pub struct Spoken {
+    /// The controller had no room
+    pub waits: bool,
+    /// The time to the next turn
+    pub after: Duration,
 }
 
 /// The maker's control channel
@@ -52,6 +74,12 @@ struct ControlChannel {
 struct Signalling {
     channel: ChannelId,
     session: Session,
+    /// They opened it, not the PC
+    own: bool,
+    /// The PC's DISCOVER waits until they have set up the stream
+    holds_discover: bool,
+    /// Of the PC, to their commands
+    answers: BTreeMap<u8, Answer>,
 }
 
 struct Media {
@@ -73,6 +101,20 @@ pub struct Headset {
     early: Vec<(ChannelId, Vec<u8>)>,
     advertising: Option<Advertising>,
     le_links_to_drop: Option<u8>,
+    /// What they did with links by themselves
+    pub(crate) own: links::State,
+    /// AVRCP's channel, and the answers to their buttons
+    remote_control: Option<ChannelId>,
+    pub(crate) button_answers: BTreeMap<u8, buttons::Answer>,
+    hands_free: Option<(StreamId, HandsFree)>,
+    /// The voice link and what goes over it
+    speaking: Option<(u16, Microphone)>,
+    heard: Heard,
+    reports_voice: bool,
+    echo: Option<StreamId>,
+    tozo: Tozo,
+    /// Of TOZO's service: the commands' handle, and the answers'
+    tozo_handles: Option<(u16, u16)>,
     /// The link key the pairing under way made over LE
     made_link_key: Option<[u8; 16]>,
     /// Classic links whose key comes from a pairing on them
@@ -112,9 +154,23 @@ impl Headset {
             control: None,
             early: Vec::new(),
             advertising: None,
+            own: links::State::default(),
+            remote_control: None,
+            button_answers: BTreeMap::new(),
+            hands_free: None,
+            speaking: None,
+            heard: Heard::default(),
+            reports_voice: false,
+            echo: None,
+            tozo: Tozo::default(),
+            tozo_handles: None,
             made_link_key: None,
             paired: BTreeSet::new(),
         }
+    }
+
+    pub fn description(&self) -> &Description {
+        &self.description
     }
 
     /// Offers the services, and lets others find and connect to them
@@ -139,24 +195,66 @@ impl Headset {
         if let Some(pairing) = &self.description.le_pairing {
             host.set_link_keys_over_le(pairing.link_key, pairing.h7);
         }
-        if let Some(kind) = self.description.low_energy {
-            for service in low_energy::services(kind) {
-                host.add_service(service);
+        self.offer_more(host);
+        if self.description.hides_name {
+            host.set_inquiry_data(&[]);
+        }
+        if links::asks_about_channels(&self.description.links) {
+            host.ask_about_channels();
+        }
+        self.offer_low_energy(host);
+        host.set_visible(true);
+        if self.description.links.pages_first.is_some() {
+            self.job(Job::Own(OwnJob::PageFirst));
+        }
+    }
+
+    /// Buttons, hands-free and the echo
+    fn offer_more(&self, host: &mut Host) {
+        /// Of these tests only
+        const ECHO: u128 = 0x5D6A7B8C_0E1F_4A2B_9C3D_4E5F60718293;
+        if self.description.buttons.is_some() {
+            host.listen(buttons::PSM);
+            host.add_record(BUTTONS_RECORD, records::buttons());
+            host.add_record(COMMANDED_RECORD, records::commanded());
+        }
+        if let Some(rules) = self.description.hands_free {
+            host.listen_rfcomm(HANDS_FREE_CHANNEL);
+            host.add_record(HANDS_FREE_RECORD, records::hands_free(HANDS_FREE_CHANNEL, rules.codec));
+            host.take_voice();
+            if rules.early {
+                host.send_early(HANDS_FREE_CHANNEL, hands_free::first(rules.codec).as_bytes());
             }
-            match kind {
-                LowEnergy::LeAudio => say("LE GATT: PACS, ASCS and CAS"),
-                LowEnergy::Battery => say("LE GATT: Battery Service only"),
-                LowEnergy::Announced => {}
+        }
+        if self.description.echo {
+            host.listen_rfcomm(ECHO_CHANNEL);
+            host.add_record(ECHO_RECORD, records::serial(Element::LongUuid(ECHO.to_be_bytes()), ECHO_CHANNEL));
+        }
+    }
+
+    fn offer_low_energy(&mut self, host: &mut Host) {
+        match self.description.low_energy {
+            Some(LowEnergy::Tozo) => {
+                let handles = host.add_service(tozo::service());
+                self.tozo_handles = Some((handles[0], handles[1]));
+                self.advertise(host, tozo::advertising(host.address()));
+                say("TOZO LE: advertising");
             }
-            if kind == LowEnergy::Announced {
-                self.advertise(host, low_energy::le_audio(&self.description.name));
-                say("advertising LE Audio (CAS)");
-            } else {
+            Some(kind) => {
+                for service in low_energy::services(kind) {
+                    host.add_service(service);
+                }
+                let what = if kind == LowEnergy::Battery { "Battery Service only" } else { "PACS, ASCS and CAS" };
+                say(&format!("LE GATT: {what}"));
                 self.advertise(host, low_energy::plain(&self.description.name));
                 say("LE GATT: advertising without LE Audio");
             }
+            None => {}
         }
-        host.set_visible(true);
+        if self.description.advertises_le_audio {
+            self.advertise(host, low_energy::le_audio(&self.description.name));
+            say("advertising LE Audio (CAS)");
+        }
     }
 
     fn advertise(&mut self, host: &mut Host, advertising: Advertising) {
@@ -203,10 +301,7 @@ impl Headset {
                 self.act(host, Act::Send(bytes));
                 say(line);
             }
-            Act::Disconnect => {
-                let ticket = host.disconnect(link, USER_ENDED);
-                host.forget(ticket);
-            }
+            Act::Disconnect => links::end_link(host, link),
             Act::Close => {
                 let ticket = match channel {
                     Channel::Stream(stream) => host.close_stream(stream),
@@ -239,10 +334,8 @@ impl Headset {
     /// The channel that they opened themselves
     pub fn own_channel_opened(&mut self, host: &mut Host, link: u16, channel: ChannelId) {
         self.control_opened(host, link, Channel::L2cap(channel));
-        for (from, data) in std::mem::take(&mut self.early) {
-            if from == channel {
-                self.tell_earbuds(host, |e, out| e.data(&data, out));
-            }
+        for data in self.take_early(channel) {
+            self.tell_earbuds(host, |e, out| e.data(&data, out));
         }
     }
 
@@ -272,26 +365,105 @@ impl Headset {
 
     /// The first channel of a link is for signalling, the next one for media
     fn avdtp_opened(&mut self, host: &mut Host, link: u16, channel: ChannelId) {
-        let Some(signalling) = self.signalling.get(&link) else {
-            say("AVDTP connection");
-            let session = Session::new(self.endpoints(), host.channel_mtu(channel));
-            self.signalling.insert(link, Signalling { channel, session });
-            return;
+        if self.signalling.contains_key(&link) {
+            return self.media_opened(link, channel);
+        }
+        let why = match self.description.links.ends_link {
+            Some(EndsLink::Replaced) if self.own.replaced.contains(&link) => "the PC replaced our A2DP connection",
+            Some(EndsLink::Reopened) if self.own.released.contains(&link) => {
+                "the PC's A2DP channel opened again on the link it released"
+            }
+            _ => {
+                let holds_discover = std::mem::take(&mut self.own.resumes_stream);
+                return self.signalling_opened(host, link, channel, false, holds_discover);
+            }
         };
+        say(&format!("ending the link: {why}"));
+        links::end_link(host, link);
+    }
+
+    fn signalling_opened(&mut self, host: &Host, link: u16, channel: ChannelId, own: bool, holds_discover: bool) {
+        say("AVDTP connection");
+        let mut session = Session::new(self.endpoints(), host.channel_mtu(channel));
+        session.stray_reject = self.description.links.stray_reject;
+        self.signalling.insert(link, Signalling { channel, session, own, holds_discover, answers: BTreeMap::new() });
+    }
+
+    /// They opened the A2DP connection themselves
+    pub fn own_a2dp_opened(&mut self, host: &mut Host, link: u16, channel: ChannelId) {
+        self.signalling_opened(host, link, channel, true, false);
+        for data in self.take_early(channel) {
+            self.on_signal(host, link, &data);
+        }
+    }
+
+    /// Data of a channel from before they knew what it is for
+    fn take_early(&mut self, channel: ChannelId) -> Vec<Vec<u8>> {
+        let (ours, others) = std::mem::take(&mut self.early).into_iter().partition(|(from, _)| *from == channel);
+        self.early = others;
+        let ours: Vec<(ChannelId, Vec<u8>)> = ours;
+        ours.into_iter().map(|(_, data)| data).collect()
+    }
+
+    /// Sends the PC a command; returns its label
+    pub fn ask_pc(&mut self, host: &mut Host, link: u16, signal: u8, parameters: &[u8]) -> Option<u8> {
+        let Signalling { channel, session, .. } = self.signalling.get_mut(&link)?;
+        let (label, steps) = session.ask(signal, parameters);
+        for step in steps {
+            if let Step::Send(packet) = step {
+                host.send(*channel, &packet);
+            }
+        }
+        Some(label)
+    }
+
+    pub fn answer_of_pc(&mut self, link: u16, label: u8) -> Option<Answer> {
+        self.signalling.get_mut(&link)?.answers.remove(&label)
+    }
+
+    /// The endpoint they list for a codec
+    pub fn endpoint_of(&self, link: u16, codec: Codec) -> Option<usize> {
+        self.signalling.get(&link)?.session.endpoints.iter().position(|e| e.codec == Some(codec))
+    }
+
+    /// The PC took their configuration
+    pub fn stream_configured(&mut self, link: u16, index: usize, source: u8, configuration: &[u8]) {
+        if let Some(signalling) = self.signalling.get_mut(&link) {
+            signalling.session.configured(index, source, configuration);
+        }
+    }
+
+    pub fn stream_opened(&mut self, link: u16, index: usize) {
+        if let Some(signalling) = self.signalling.get_mut(&link) {
+            signalling.session.opened(index);
+        }
+    }
+
+    pub fn media_opened(&mut self, link: u16, channel: ChannelId) {
+        let Some(signalling) = self.signalling.get(&link) else { return };
         let session = &signalling.session;
         let Some(endpoint) = session.active().map(|i| &session.endpoints[i]) else {
             return say("media channel without an open stream");
         };
         let codec = endpoint.configured_codec().and_then(Codec::of);
         say(&format!("stream: media channel open ({})", codec.map_or("unknown codec", Codec::name)));
-        let counts = Counts::new(codec.is_none_or(Codec::has_rtp));
+        let mut counts = Counts::new(codec.is_none_or(Codec::has_rtp));
+        for data in self.take_early(channel) {
+            counts.add(&data);
+        }
         self.media.insert(channel, Media { link, counts });
     }
 
-    fn on_signal(&mut self, host: &mut Host, link: u16, data: &[u8]) {
-        let Some(Signalling { channel, session }) = self.signalling.get_mut(&link) else { return };
+    pub fn on_signal(&mut self, host: &mut Host, link: u16, data: &[u8]) {
+        let Some(signalling) = self.signalling.get_mut(&link) else { return };
+        if signalling.holds_discover && avdtp::is_discover(data) {
+            signalling.holds_discover = false;
+            return self.job(Job::Own(OwnJob::OpenStreamThenAnswer { link, discover: data.to_vec() }));
+        }
+        let Signalling { channel, session, own, answers, .. } = signalling;
+        let (own, channel) = (*own, *channel);
         let mut steps = session.on_packet(data);
-        let mut reports = Vec::new();
+        let (mut reports, mut taken) = (Vec::new(), None);
         for step in &steps {
             match step {
                 Step::Changed(index, State::Open) if session.endpoints[*index].state == State::Open => {
@@ -308,27 +480,254 @@ impl Headset {
                     let name = session.endpoints[*index].codec.map_or("unknown codec", Codec::name);
                     say(&format!("stream: another codec than listed by the {name} endpoint"));
                 }
-                Step::DelayReported(taken) => {
-                    say(if *taken { "delay report: taken" } else { "delay report: refused" });
+                Step::Changed(index, State::Configured) => {
+                    let endpoint = &session.endpoints[*index];
+                    let codec = endpoint.codec.or(endpoint.configured_codec().and_then(Codec::of));
+                    self.own.last_stream = codec.map(|codec| (codec, endpoint.configuration().to_vec()));
                 }
+                Step::DelayReported(true) => {
+                    let delay = self.description.delay_report.unwrap_or_default();
+                    say(&format!("delay report sent ({delay:.1} ms)"));
+                }
+                Step::DelayReported(false) => say("delay report: refused"),
                 Step::DualChannelRefused => say("refusing a dual channel SBC configuration"),
+                Step::Answered(label, answer) => _ = answers.insert(*label, answer.clone()),
+                Step::Taken(signal) => taken = Some(*signal),
+                Step::StrayReject => say("stray reject: REJECT DISCOVER before the OPEN accept"),
                 Step::Send(_) | Step::Changed(..) => {}
             }
         }
         steps.extend(reports);
         for step in steps {
             if let Step::Send(packet) = step {
-                host.send(*channel, &packet);
+                host.send(channel, &packet);
             }
         }
+        if let Some(signal) = taken {
+            self.command_taken(host, link, own, signal);
+        }
+    }
+
+    /// They did what the PC asked for
+    fn command_taken(&mut self, host: &mut Host, link: u16, own: bool, signal: u8) {
+        let rules = &self.description.links;
+        match signal {
+            signal::GET_CAPABILITIES | signal::GET_ALL_CAPABILITIES => {
+                let first = own && rules.opens_a2dp_during_sdp.is_some();
+                if first && !std::mem::replace(&mut self.own.told_capabilities, true) {
+                    self.job(Job::Own(OwnJob::ConfirmClose));
+                }
+            }
+            signal::SUSPEND => {
+                if let Some(time) = rules.hangs_after_suspend
+                    && !std::mem::replace(&mut self.own.hung, true)
+                {
+                    say(&format!("SUSPEND accepted: hanging for {time} s"));
+                    // The adapter hangs a little later, and the PC may be quicker
+                    host.ignore_data(link);
+                    self.job(Job::Own(OwnJob::Hang { link }));
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Whether and how the PC gets a channel
+    fn channel_requested(&mut self, host: &mut Host, request: ChannelRequest) {
+        const NO_RESOURCES: u16 = 4;
+        let ChannelRequest { link, psm, .. } = request;
+        let rules = &self.description.links;
+        let encrypted = host.link(link).is_some_and(|l| l.encrypted);
+        if rules.ignores_channels_until_encrypted && !encrypted {
+            return say(&format!("L2CAP request for PSM 0x{psm:04X} ignored: link not encrypted"));
+        }
+        if psm == AVDTP && rules.ends_link == Some(EndsLink::Reopening) && self.own.released.contains(&link) {
+            say("ending the link: the PC opened A2DP again on the link it released");
+            return links::end_link(host, link);
+        }
+        if let Some(after) = rules.refuses_a2dp_then_opens
+            && psm == AVDTP
+            && !self.own.refuses_no_more
+        {
+            say("the PC's A2DP connection refused");
+            host.answer_channel(request, ChannelAnswer::Refuse(NO_RESOURCES));
+            if !std::mem::replace(&mut self.own.opens_after_refusal, true) {
+                self.job(Job::Own(OwnJob::OpenA2dp { link, after: links::seconds(after) }));
+            }
+            return;
+        }
+        if rules.leaves_first_channel_unconfigured && !std::mem::replace(&mut self.own.left_unconfigured, true) {
+            say(&format!("L2CAP channel for PSM 0x{psm:04X} accepted and left unconfigured"));
+            return host.answer_channel(request, ChannelAnswer::LeaveUnconfigured);
+        }
+        host.answer_channel(request, ChannelAnswer::Accept);
+    }
+
+    /// The PC's first SDP request was answered: they open A2DP at once
+    fn searched(&mut self, host: &mut Host, link: Link) {
+        if self.description.links.opens_a2dp_during_sdp.is_some() && !std::mem::replace(&mut self.own.searched, true) {
+            host.hold_next_close(SDP);
+            self.job(Job::Own(OwnJob::OpenA2dp { link: link.handle, after: Duration::ZERO }));
+        }
+    }
+
+    fn encryption_changed(&mut self, host: &mut Host, link: Link) {
+        if !link.encrypted || link.le {
+            return;
+        }
+        if std::mem::take(&mut self.own.encryption_collided) {
+            say("the sink encrypted the link itself");
+            self.own.encrypted_itself = true;
+        }
+        if self.description.links.opens_rfcomm_on_encryption && self.own.rfcomm_opened.insert(link.handle) {
+            let ticket = host.open_channel(link.handle, RFCOMM);
+            self.job(Job::Own(OwnJob::AwaitRfcomm(ticket)));
+        }
+    }
+
+    // --- Buttons, hands-free, echo and TOZO
+
+    fn on_remote_control(&mut self, host: &mut Host, channel: ChannelId, data: &[u8]) {
+        match buttons::read(data) {
+            buttons::Message::Answer(label, answer) => _ = self.button_answers.insert(label, answer),
+            buttons::Message::Command(answer) => host.send(channel, &answer),
+            buttons::Message::Told(..) | buttons::Message::Other => {}
+        }
+    }
+
+    fn stream_opened_by_pc(&mut self, host: &mut Host, link: u16, stream: StreamId, channel: u8) {
+        match (channel, self.description.hands_free) {
+            (HANDS_FREE_CHANNEL, Some(rules)) => {
+                say("HFP: service level connection starting");
+                if !rules.early {
+                    host.write(stream, hands_free::first(rules.codec).as_bytes());
+                }
+                self.hands_free = Some((stream, HandsFree::new(rules.codec)));
+            }
+            (ECHO_CHANNEL, _) if self.description.echo => {
+                say("echo: channel open");
+                self.echo = Some(stream);
+            }
+            _ => self.control_opened(host, link, Channel::Stream(stream)),
+        }
+    }
+
+    fn on_stream_data(&mut self, host: &mut Host, stream: StreamId, data: &[u8]) {
+        if self.echo == Some(stream) {
+            say(&format!("echo: {} bytes", data.len()));
+            host.write(stream, data);
+        } else if let Some((_, hands_free)) = self.hands_free.as_mut().filter(|(s, _)| *s == stream) {
+            let out = hands_free.data(data);
+            out.lines.iter().for_each(|line| say(line));
+            if let Some(command) = out.send {
+                host.write(stream, command.as_bytes());
+            }
+            self.heard.codec = out.codec.unwrap_or(self.heard.codec);
+        } else if self.control.as_ref().is_some_and(|c| c.channel == Channel::Stream(stream)) {
+            self.tell_earbuds(host, |e, out| e.data(data, out));
+        }
+    }
+
+    // --- Voice
+
+    fn voice_asked(&mut self, host: &mut Host, link: Link, extended: bool) {
+        say(&format!("HFP: audio connection request (link type {})", if extended { 2 } else { 0 }));
+        let cvsd = self.heard.codec == VoiceCodec::Cvsd;
+        host.accept_voice(link.address, if cvsd { Voice::Cvsd } else { Voice::Transparent });
+    }
+
+    fn voice_up(&mut self, voice: u16, air_mode: u8) {
+        let codec = self.heard.codec;
+        say(&format!("HFP: audio connection up, SCO 0x{voice:04X}, codec {}, air mode {air_mode}", codec.name()));
+        self.heard.link_up();
+        let speaks = self.description.hands_free.is_some_and(|rules| rules.speech);
+        let microphone = if speaks { Microphone::speaking(codec) } else { Microphone::new(codec) };
+        self.speaking = Some((voice, microphone));
+        self.job(Job::Speak { voice });
+        if !std::mem::replace(&mut self.reports_voice, true) {
+            self.job(Job::ReportVoice);
+        }
+    }
+
+    fn voice_down(&mut self, voice: u16) {
+        self.speaking.take_if(|(v, _)| *v == voice);
+        say("HFP: audio connection down");
+        self.report_voice();
+    }
+
+    pub fn report_voice(&self) {
+        say(&self.heard.to_string());
+    }
+
+    /// Sends the next packet of the microphone. None: the link is down
+    pub fn speak(&mut self, host: &mut Host, voice: u16) -> Option<Spoken> {
+        let (_, microphone) = self.speaking.as_mut().filter(|(v, _)| *v == voice)?;
+        let waits = !host.takes_more_voice();
+        if waits {
+            self.heard.waits += 1;
+        } else {
+            host.send_voice(voice, &microphone.packet());
+            self.heard.sent += 1;
+        }
+        Some(Spoken { waits, after: microphone.period() })
+    }
+
+    fn stream_closed(&mut self, host: &mut Host, stream: StreamId) {
+        if self.echo.take_if(|s| *s == stream).is_some() {
+            say("echo: channel closed");
+        } else if self.hands_free.take_if(|(s, _)| *s == stream).is_none() {
+            self.control_closed(host, Channel::Stream(stream));
+        }
+    }
+
+    fn on_written(&mut self, host: &mut Host, link: Link, handle: u16, value: &[u8]) {
+        let Some((commands, answers)) = self.tozo_handles.filter(|(commands, _)| *commands == handle) else { return };
+        debug_assert_eq!(commands, handle);
+        let out = self.tozo.written(value);
+        out.lines.iter().for_each(|line| say(line));
+        if let Some(answer) = out.answer {
+            host.notify(link.handle, answers, &answer);
+        }
+        if let Some(mode) = out.mode {
+            self.job(Job::Own(OwnJob::TozoMode(mode)));
+        }
+        if out.drops_link {
+            links::end_link(host, link.handle);
+        }
+    }
+
+    fn on_subscribed(&mut self, host: &mut Host, link: Link, handle: u16) {
+        if self.tozo_handles.is_some_and(|(_, answers)| answers == handle) {
+            say("TOZO LE: answers subscribed");
+            for told in self.tozo.burst() {
+                host.notify(link.handle, handle, &told);
+            }
+        }
+    }
+
+    pub fn set_tozo_mode(&mut self, mode: u8) {
+        say(&self.tozo.set_mode(mode));
     }
 
     fn channel_closed(&mut self, host: &mut Host, channel: ChannelId) {
         if let Some(media) = self.media.remove(&channel) {
             say(&format!("stream: ended, {}", media.counts));
-        } else if !self.control_closed(host, Channel::L2cap(channel)) {
-            self.signalling.retain(|_, s| s.channel != channel);
+        } else if self.remote_control.take_if(|c| *c == channel).is_none()
+            && !self.control_closed(host, Channel::L2cap(channel))
+            && let Some(link) = self.link_of_signalling(channel)
+            && let Some(signalling) = self.signalling.remove(&link)
+        {
+            if signalling.own {
+                say("A2DP closed");
+                self.own.replaced.insert(link);
+            } else {
+                self.own.released.insert(link);
+            }
         }
+    }
+
+    fn link_of_signalling(&self, channel: ChannelId) -> Option<u16> {
+        self.signalling.iter().find(|(_, s)| s.channel == channel).map(|(link, _)| *link)
     }
 
     // --- Links
@@ -339,10 +738,15 @@ impl Headset {
         self.set_le_keys(host);
         if link.le {
             // The controller stopped advertising
-            if self.description.low_energy.is_some() {
-                say("LE GATT: LE connection");
+            match self.description.low_energy {
+                Some(LowEnergy::Tozo) => say("TOZO LE: connected"),
+                Some(_) => say("LE GATT: LE connection"),
+                None => {}
             }
             return;
+        }
+        if self.description.links.turns_off_after.is_some() && !std::mem::replace(&mut self.own.turned_off, true) {
+            self.job(Job::Own(OwnJob::TurnOffAndOn { link: link.handle }));
         }
         self.tell_earbuds(host, |e, _| e.linked());
         if let Some(Place::OwnChannel(psm)) = self.earbuds.as_ref().map(|e| e.place()) {
@@ -373,15 +777,27 @@ impl Headset {
             say("link key: authentication failed");
         }
         self.signalling.remove(&link.handle);
+        self.own.forget(link.handle);
         // The host closes the channels first; this is for what it did not know
         self.media.retain(|_, m| m.link != link.handle);
         self.control.take_if(|c| c.link == link.handle);
         if link.le {
+            if self.tozo_handles.is_some() {
+                say(&format!("TOZO LE: disconnected (0x{reason:02X})"));
+            }
             if let Some(advertising) = &self.advertising {
                 host.start_advertising(advertising);
             }
         } else {
+            if self.description.links.forgets_the_pc {
+                host.set_link_key(link.address, None);
+            }
             self.tell_earbuds(host, |e, out| e.unlinked(out));
+            if self.description.links.pages_after_disconnect.is_some()
+                && !std::mem::replace(&mut self.own.paged_back, true)
+            {
+                self.job(Job::Own(OwnJob::PageBack));
+            }
         }
     }
 
@@ -430,8 +846,15 @@ impl Headset {
     }
 
     /// A fault of the virtual adapters took effect
-    pub fn on_fault(&mut self, kind: &str) {
+    pub fn on_fault(&mut self, kind: &str, rule: u64) {
         match kind {
+            "refused" if self.own.crossing == Some(rule) => self.job(Job::Own(OwnJob::PageCrossing)),
+            "no_outcome" => say("role switch: accepted, never answered"),
+            "authentication_collision" => say("authentication on the link the sink opened: collision (0x2A)"),
+            "encryption_collision" => {
+                say("encryption of the link the sink opened: collision (0x2A)");
+                self.own.encryption_collided = true;
+            }
             "pages_unanswered" => {
                 self.pages_refused += 1;
                 say(&format!("restarting: page {} not answered (Page Timeout)", self.pages_refused));
@@ -451,14 +874,21 @@ impl Application for Headset {
             Event::Connected(link) => self.connected(host, link),
             Event::Disconnected { link, reason } => self.disconnected(host, link, reason),
             Event::ChannelOpened { link, channel, psm: AVDTP } => self.avdtp_opened(host, link.handle, channel),
+            Event::ChannelOpened { channel, psm: buttons::PSM, .. } => {
+                say("AVRCP opened");
+                self.remote_control = Some(channel);
+                self.job(Job::Own(OwnJob::PressButtons { channel }));
+            }
             Event::ChannelOpened { link, channel, .. } => {
                 self.control_opened(host, link.handle, Channel::L2cap(channel));
             }
             Event::ChannelData { channel, data } => {
                 if let Some(media) = self.media.get_mut(&channel) {
                     media.counts.add(&data);
-                } else if let Some(link) = self.signalling.iter().find(|(_, s)| s.channel == channel).map(|(l, _)| *l) {
+                } else if let Some(link) = self.link_of_signalling(channel) {
                     self.on_signal(host, link, &data);
+                } else if self.remote_control == Some(channel) {
+                    self.on_remote_control(host, channel, &data);
                 } else if self.control.as_ref().is_some_and(|c| c.channel == Channel::L2cap(channel)) {
                     self.tell_earbuds(host, |e, out| e.data(&data, out));
                 } else {
@@ -466,18 +896,31 @@ impl Application for Headset {
                 }
             }
             Event::ChannelClosed { channel } => self.channel_closed(host, channel),
-            Event::StreamOpened { link, stream, .. } => {
-                self.control_opened(host, link.handle, Channel::Stream(stream));
+            Event::ChannelRequested(request) => self.channel_requested(host, request),
+            Event::CloseHeld(request) => self.own.held_close = Some(request),
+            Event::Searched(link) => self.searched(host, link),
+            Event::EncryptionChanged(link) => {
+                self.encrypted(link);
+                self.encryption_changed(host, link);
             }
-            Event::StreamData { stream, data } => {
-                if self.control.as_ref().is_some_and(|c| c.channel == Channel::Stream(stream)) {
-                    self.tell_earbuds(host, |e, out| e.data(&data, out));
-                }
+            Event::StreamOpened { link, stream, channel } => {
+                self.stream_opened_by_pc(host, link.handle, stream, channel);
             }
-            Event::StreamClosed { stream } => _ = self.control_closed(host, Channel::Stream(stream)),
+            Event::EarlySent { credits, had, .. } => {
+                let command = hands_free::first(self.description.hands_free.unwrap_or_default().codec);
+                say(&format!("HFP: {} sent with {credits} credits, {had} credits from the AG", command.trim()));
+            }
+            Event::StreamData { stream, data } => self.on_stream_data(host, stream, &data),
+            Event::StreamClosed { stream } => self.stream_closed(host, stream),
+            Event::VoiceAsked { link, extended } => self.voice_asked(host, link, extended),
+            Event::VoiceUp { voice, air_mode, .. } => self.voice_up(voice, air_mode),
+            Event::VoiceFailed { reason, .. } => say(&format!("HFP: audio connection failed (0x{reason:02X})")),
+            Event::VoiceDown { voice, .. } => self.voice_down(voice),
+            Event::VoiceData { status, data, .. } => self.heard.add(status, &data),
+            Event::Written { link, handle, value } => self.on_written(host, link, handle, &value),
+            Event::Subscribed { link, handle, on: true } => self.on_subscribed(host, link, handle),
             Event::LinkKeyMade { key, .. } => self.made_link_key = Some(key),
             Event::Paired(link) => self.paired(host, link),
-            Event::EncryptionChanged(link) => self.encrypted(link),
             Event::LeKeysAsked(_) => self.le_keys_asked(),
             Event::LeKeysMade { device, .. } => Headset::le_keys_made(host, device),
             Event::LeKeysFailed { reason, .. } => say(&format!("CTKD: pairing failed 0x{reason:02X}")),

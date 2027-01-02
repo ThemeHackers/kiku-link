@@ -147,7 +147,7 @@ pub enum SinkOutput {
 }
 
 impl SinkOutput {
-    fn target(&self) -> RenderTarget {
+    pub(crate) fn target(&self) -> RenderTarget {
         match self {
             SinkOutput::Device(id) => RenderTarget::Endpoint { device_id: id.clone(), prefill_ms: PREFILL_MS },
             // BLUECASTER_SINK_PACED_WAV (the emulator tests): the file is

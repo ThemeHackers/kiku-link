@@ -5,6 +5,7 @@
 use std::path::PathBuf;
 
 use bt_chips::driver_files::{self, file_name};
+use bt_chips::realtek_common::table as common;
 use bt_host::chips::{self, *};
 use bt_host::{broadcom, driver_package, firmware_pick, realtek_btnic};
 
@@ -68,6 +69,64 @@ fn oem_table_entries() {
     assert_eq!(chip_of(0x7392, 0xC611), Some("RTL8761BU"));
     assert_eq!(chip_of(0x2357, 0x013C), Some("RTL8821CU"));
     assert_eq!(chip_of(0x3625, 0x010B), Some("RTL8851BU"));
+}
+
+/// The two host stacks know the same adapters: what BlueCaster's own table
+/// has, BTstack's has with the same chip, and each PID of BTstack's is in
+/// one of BlueCaster's tables or listed here
+#[test]
+fn both_stacks_know_the_same_adapters() {
+    let btstack = bt_host::realtek_usb_firmware();
+    // BTstack names four variants of the RTL8761A's file
+    let family = |fw: &str| if fw.starts_with("rtl8761a") { "rtl8761a_fw".to_owned() } else { fw.to_owned() };
+    let firmware_of = |table: &[(u16, u16, &str)], pid: u16| {
+        table.iter().find(|&&(v, p, _)| (v, p) == (REALTEK_VID, pid)).map(|&(_, _, fw)| family(fw))
+    };
+    for &(vid, pid, fw) in common::USB_FIRMWARE {
+        assert_eq!(firmware_of(btstack, pid).as_deref(), Some(fw), "{vid:04X}:{pid:04X}");
+    }
+    // An adapter under another maker's VID is the same chip on both
+    for m in OEM_TABLE {
+        let id = format!("{:04X}:{:04X}", m.vid, m.pid);
+        assert_eq!(resolve_realtek_pid(m.vid, m.pid, btstack), Some(m.realtek_pid), "{id}");
+        assert_eq!(resolve_realtek_pid(m.vid, m.pid, common::USB_FIRMWARE), Some(m.realtek_pid), "{id}");
+        let fw = firmware_of(btstack, m.realtek_pid);
+        assert!(fw.is_some() && fw == firmware_of(common::USB_FIRMWARE, m.realtek_pid), "{id}: {fw:?}");
+    }
+    // BTstack's table has PIDs only, with Realtek's VID put before each:
+    // these belong to other makers, and nothing here says to which
+    const MAKER_UNKNOWN: &[u16] = &[0x3053, 0x3527, 0x3540];
+    let mut unknown: Vec<u16> = Vec::new();
+    for &(_, pid, fw) in btstack {
+        let own = common::USB_FIRMWARE.iter().any(|c| c.1 == pid);
+        let oem = OEM_TABLE.iter().any(|m| m.pid == pid && firmware_of(btstack, m.realtek_pid) == Some(family(fw)));
+        // Recognised, and refused before the start: AzureWave's under its VID
+        let refused = [REALTEK_VID, 0x13D3].iter().any(|&vid| common::not_served(vid, pid).is_some());
+        if !(own || oem || refused) {
+            unknown.push(pid);
+        }
+    }
+    unknown.sort_unstable();
+    assert_eq!(unknown, MAKER_UNKNOWN, "{unknown:04X?}");
+}
+
+/// Older chips under a maker's VID, which only BlueCaster's own stack knew:
+/// BTstack loads the same firmware for them
+#[test]
+fn older_oem_adapters_get_btstacks_download() {
+    let table = bt_host::realtek_usb_firmware();
+    for (vid, pid, fw) in [
+        (0x7392, 0xA611, "rtl8723b_fw"),
+        (0x0489, 0xE085, "rtl8723b_fw"),
+        (0x0489, 0xE09E, "rtl8723b_fw"),
+        (0x0B05, 0x17DC, "rtl8821a_fw"),
+        (0x13D3, 0x3581, "rtl8821cu_fw"),
+    ] {
+        let resolved = resolve_realtek_pid(vid, pid, table);
+        let got = table.iter().find(|t| Some(t.1) == resolved).map(|t| t.2);
+        assert_eq!(got, Some(fw), "{vid:04X}:{pid:04X}");
+        assert_eq!(vendor_for_usb(vid, pid, resolved), ChipVendor::Realtek);
+    }
 }
 
 /// The Realtek chips nothing of BlueCaster loads: each ID once, in no other

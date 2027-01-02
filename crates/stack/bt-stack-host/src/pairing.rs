@@ -25,6 +25,7 @@ impl Pairing for StackHost {
         // With LE devices on, its LE side may be one the user added
         if !self.le_audio {
             self.bonds.forget_of_classic(&addr);
+            self.bonds.wait_saved();
         }
         true
     }
@@ -37,6 +38,7 @@ impl Pairing for StackHost {
             }
             key
         });
+        self.keys.wait_saved();
         let le_bonds = if le { self.bonds.delete(&addr) } else { Vec::new() };
         if le {
             self.forget_set(addr);
@@ -65,6 +67,7 @@ impl Pairing for StackHost {
                     back += 1;
                 }
             });
+            self.keys.wait_saved();
         }
         let bonds = match &backup.le_bonds[..] {
             [] => Some(0),
@@ -87,6 +90,7 @@ impl Pairing for StackHost {
 
     fn store_link_key(&self, addr: [u8; 6], key: [u8; 16], key_type: i32) -> bool {
         self.keys.with(|k| k.put(&addr, &key, key_type));
+        self.keys.wait_saved();
         true
     }
 
@@ -95,6 +99,8 @@ impl Pairing for StackHost {
     }
 
     fn add_le_bond(&self, classic: [u8; 6], bond: ImportedLeBond) -> Option<LeBondAdded> {
-        Some(self.bonds.add_from_windows(&classic, &bond))
+        let added = self.bonds.add_from_windows(&classic, &bond);
+        self.bonds.wait_saved();
+        Some(added)
     }
 }

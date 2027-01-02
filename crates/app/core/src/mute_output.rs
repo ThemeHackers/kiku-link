@@ -14,6 +14,10 @@
 //! one of them, so the output is muted again and the headphones play.
 //! A watcher thread looks every [`KEY_WATCH`] so the speakers hardly sound.
 //!
+//! On Linux a desktop's volume key may unmute first and set the volume a
+//! moment later. If the watcher looks in between, it takes that for the mute
+//! key. This has not been tried on a Linux desktop.
+//!
 //! [`OutputMute`] lives on the session thread, like the
 //! [`VolumeSyncer`](crate::volume_sync::VolumeSyncer), and uses the same
 //! [`EndpointProvider`], so the logic is tested with fakes.

@@ -1,5 +1,5 @@
 //! `bluecaster-core.exe --service-setup install|update|remove
-//! [--remove-data]`: the service add-on's set-up tool. The app starts it
+//! [--restore-adapters] [--remove-data]`: the service add-on's set-up tool. The app starts it
 //! elevated (one administrator prompt) from the per-user installation
 //! folder. It replaces stage 4's `--install-service` / `--uninstall-service`,
 //! which now run `install` and `remove` the same way.
@@ -16,7 +16,10 @@
 //!   it), replaces the files the same way, starts it again.
 //! - **remove**: stops and deletes the service and deletes the folder;
 //!   `--remove-data` also `%ProgramData%\BlueCaster`. Links inside are
-//!   removed, never followed.
+//!   removed, never followed. `--restore-adapters` (the uninstaller, when
+//!   the user asked for it) first gives the adapters assigned while the
+//!   service ran back to Windows: their driver records are in the service's
+//!   data folder, which the uninstaller cannot read.
 //!
 //! Each copy goes to a temporary name in the target folder, is read back
 //! and compared (size and SHA-256) with the source as read once, and only
@@ -54,10 +57,14 @@ use std::time::{Duration, Instant};
 
 use sha2::{Digest, Sha256};
 use win_sys::authenticode::{Policy, Signature};
+use win_sys::handle_path::final_path;
 use win_sys::service::InstallConfig;
 
 /// The argument that runs the tool
 pub const SETUP_ARG: &str = "--service-setup";
+/// `remove`: first give the adapters recorded in the service's data folder
+/// back to Windows
+pub const RESTORE_ADAPTERS_ARG: &str = "--restore-adapters";
 /// `remove`: also delete the service's data folder
 pub const REMOVE_DATA_ARG: &str = "--remove-data";
 
@@ -76,7 +83,8 @@ pub const EXIT_FILES_MISSING: i32 = 20;
 /// A program to copy is not signed by this program's publisher (or this
 /// program's own signature is broken)
 pub const EXIT_SOURCE_UNTRUSTED: i32 = 21;
-/// The service folder, or something in it, is a link or not a folder
+/// The service folder, or something in it, is a link or not a folder; or
+/// the service's data folder is, or cannot be secured
 pub const EXIT_TARGET_UNSAFE: i32 = 22;
 /// Writing or checking a copy failed
 pub const EXIT_COPY_FAILED: i32 = 23;
@@ -84,6 +92,12 @@ pub const EXIT_COPY_FAILED: i32 = 23;
 pub const EXIT_SERVICE_FAILED: i32 = 24;
 /// The tool runs from the service folder itself
 pub const EXIT_WRONG_FOLDER: i32 = 25;
+/// `remove --restore-adapters`: everything was removed, but not every
+/// recorded adapter went back to Windows. Their records stay, also with
+/// `--remove-data`.
+pub const EXIT_ADAPTERS_LEFT: i32 = 26;
+/// `remove --remove-data`: the service was removed, but not all of its data
+pub const EXIT_DATA_LEFT: i32 = service_trust::EXIT_DATA_LEFT;
 
 /// The programs the service side runs from its own folder: the core (the
 /// service, the agent, the input helper, the elevated helper) and the
@@ -102,31 +116,34 @@ pub const SERVICE_DIRS: &[&str] = &["licenses", "driver"];
 const STOP_WAIT: Duration = Duration::from_secs(30);
 /// How long a file still in use (the agent or the helper ending) is tried
 const IN_USE_WAIT: Duration = Duration::from_secs(10);
+const IN_USE_AGAIN: Duration = Duration::from_millis(250);
 
 /// What to do
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Action {
     Install,
     Update,
-    Remove { data: bool },
+    Remove { adapters: bool, data: bool },
 }
 
 /// The arguments after `--service-setup`
 pub fn parse(args: &[String]) -> Result<Action, String> {
     let mut it = args.iter().map(String::as_str);
-    let action = match it.next() {
+    let mut action = match it.next() {
         Some("install") => Action::Install,
         Some("update") => Action::Update,
-        Some("remove") => Action::Remove { data: false },
+        Some("remove") => Action::Remove { adapters: false, data: false },
         Some(other) => return Err(format!("unknown action {other}")),
         None => return Err("an action is needed".into()),
     };
-    match (action, it.next(), it.next()) {
-        (a, None, None) => Ok(a),
-        (Action::Remove { .. }, Some(REMOVE_DATA_ARG), None) => Ok(Action::Remove { data: true }),
-        (_, Some(other), _) => Err(format!("unexpected argument {other}")),
-        (_, None, Some(_)) => Err("unexpected argument".into()),
+    for arg in it {
+        match (&mut action, arg) {
+            (Action::Remove { adapters, .. }, RESTORE_ADAPTERS_ARG) if !*adapters => *adapters = true,
+            (Action::Remove { data, .. }, REMOVE_DATA_ARG) if !*data => *data = true,
+            _ => return Err(format!("unexpected argument {arg}")),
+        }
     }
+    Ok(action)
 }
 
 /// Why a run failed, and its exit code
@@ -322,7 +339,7 @@ fn retry_in_use<T>(wait: Duration, mut f: impl FnMut() -> io::Result<T>) -> io::
     loop {
         match f() {
             Err(e) if matches!(e.raw_os_error(), Some(5 | 32)) && Instant::now() < until => {
-                std::thread::sleep(Duration::from_millis(250))
+                std::thread::sleep(IN_USE_AGAIN)
             }
             r => return r,
         }
@@ -496,14 +513,93 @@ fn undo_commit(
 /// symbolic links or junctions). A `dir` that is itself a link is
 /// refused. Ok(false): there was nothing.
 pub fn delete_tree(dir: &Path) -> Result<bool, Failure> {
+    delete_tree_within(dir, IN_USE_WAIT)
+}
+
+/// [`delete_tree`], trying for up to `wait` while something in it is in use
+fn delete_tree_within(dir: &Path, wait: Duration) -> Result<bool, Failure> {
     match std::fs::symlink_metadata(dir) {
         Ok(m) if is_reparse(&m) || !m.is_dir() => Err(fail(EXIT_TARGET_UNSAFE, "the folder is a link")),
-        Ok(_) => retry_in_use(IN_USE_WAIT, || std::fs::remove_dir_all(dir))
+        Ok(_) => retry_in_use(wait, || std::fs::remove_dir_all(dir))
             .map(|()| true)
             .map_err(|e| fail(EXIT_FAILED, io_kind(&e))),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
         Err(e) => Err(fail(EXIT_FAILED, io_kind(&e))),
     }
+}
+
+/// Opens the folder `dir` so that nobody can move, delete or replace it, or
+/// a folder above it, while the handle is open. A link is an error. An empty
+/// folder can still be made a link in its place.
+fn hold_folder(dir: &Path) -> io::Result<File> {
+    use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
+    const FILE_LIST_DIRECTORY: u32 = 0x1;
+    const FILE_READ_ATTRIBUTES: u32 = 0x80;
+    const FILE_SHARE_READ_WRITE: u32 = 0x1 | 0x2;
+    const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
+    const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+    const FILE_ATTRIBUTE_DIRECTORY: u32 = 0x10;
+    let folder = std::fs::OpenOptions::new()
+        .access_mode(FILE_LIST_DIRECTORY | FILE_READ_ATTRIBUTES)
+        .share_mode(FILE_SHARE_READ_WRITE)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(dir)?;
+    // Of the handle, not of whatever has the name by now
+    let meta = folder.metadata()?;
+    if is_reparse(&meta) || meta.file_attributes() & FILE_ATTRIBUTE_DIRECTORY == 0 {
+        return Err(io::Error::new(io::ErrorKind::NotADirectory, "the folder is a link"));
+    }
+    Ok(folder)
+}
+
+/// Empties `dir` but for the folder `keep` inside it, which stays with its
+/// protected access rules. Links are removed, never followed.
+///
+/// An open handle keeps a folder in its place, but an empty folder can still
+/// become a link there. One with something in it cannot, and `keep`, held
+/// open, cannot leave: so every folder from `dir` down to it stays what it
+/// is. All other folders are removed by std's remove_dir_all, which goes by
+/// handles.
+fn delete_all_but(dir: &Path, keep: &Path) -> io::Result<()> {
+    let held = hold_folder(dir)?;
+    let kept = match hold_folder(keep) {
+        Ok(kept) => kept,
+        // Nothing to keep: not there, or a link
+        Err(e) if matches!(e.kind(), io::ErrorKind::NotFound | io::ErrorKind::NotADirectory) => {
+            drop(held);
+            return std::fs::remove_dir_all(dir);
+        }
+        Err(e) => return Err(e),
+    };
+    let inside = keep.strip_prefix(dir).map_err(io::Error::other)?;
+    // Not one that a link led to
+    let (is, wanted) = (final_path(&kept)?, final_path(&held)?.join(inside));
+    if !is.as_os_str().eq_ignore_ascii_case(wanted.as_os_str()) {
+        return Err(io::Error::from(io::ErrorKind::NotADirectory));
+    }
+    delete_beside(dir, keep)
+}
+
+/// Deletes all of `dir` that is not on the way to `keep`, which is held
+fn delete_beside(dir: &Path, keep: &Path) -> io::Result<()> {
+    for entry in std::fs::read_dir(dir)? {
+        let path = entry?.path();
+        let meta = std::fs::symlink_metadata(&path)?;
+        // A link to a folder is_dir() on neither, but goes as a folder
+        let folder = {
+            use std::os::windows::fs::MetadataExt;
+            const FILE_ATTRIBUTE_DIRECTORY: u32 = 0x10;
+            meta.file_attributes() & FILE_ATTRIBUTE_DIRECTORY != 0
+        };
+        match (folder, is_reparse(&meta)) {
+            (true, false) if path == keep => {}
+            (true, false) if keep.starts_with(&path) => delete_beside(&path, keep)?,
+            (true, false) => std::fs::remove_dir_all(&path)?,
+            (true, true) => std::fs::remove_dir(&path)?,
+            (false, _) => std::fs::remove_file(&path)?,
+        }
+    }
+    Ok(())
 }
 
 // ---- The service control manager -----------------------------------------------
@@ -556,6 +652,10 @@ impl Scm for RealScm {
 pub trait Folder {
     /// Creates `dir` with the service folder's DACL, or sets it again
     fn protect(&self, dir: &Path) -> io::Result<()>;
+
+    /// The service's existing data folder with what others could have put
+    /// there moved aside (win_sys::acl::secure_service_dir)
+    fn secure_data(&self, dir: &Path) -> io::Result<win_sys::acl::MovedAside>;
 }
 
 pub struct ProtectedFolder;
@@ -563,6 +663,39 @@ pub struct ProtectedFolder;
 impl Folder for ProtectedFolder {
     fn protect(&self, dir: &Path) -> io::Result<()> {
         win_sys::service_files::protect_service_folder(dir)
+    }
+
+    fn secure_data(&self, dir: &Path) -> io::Result<win_sys::acl::MovedAside> {
+        let moved = win_sys::acl::secure_service_dir(dir)?;
+        crate::headless::tell_moved_aside(dir, &moved);
+        Ok(moved)
+    }
+}
+
+/// Gives recorded adapters back to Windows (the real one changes drivers;
+/// tests use a fake)
+pub trait Adapters {
+    /// Runs `helper restore --records <records>`: its exit code
+    fn restore(&self, helper: &Path, records: &Path) -> io::Result<i32>;
+}
+
+/// The driver helper. This program runs elevated, and so does the helper.
+pub struct DriverHelper;
+
+impl Adapters for DriverHelper {
+    fn restore(&self, helper: &Path, records: &Path) -> io::Result<i32> {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        // Its output names adapters and paths: this tool's has neither
+        let status = std::process::Command::new(helper)
+            .args(["restore", "--records"])
+            .arg(records)
+            .creation_flags(CREATE_NO_WINDOW)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()?;
+        Ok(status.code().unwrap_or(EXIT_FAILED))
     }
 }
 
@@ -580,6 +713,7 @@ pub struct Setup<'a> {
     pub verifier: &'a dyn Verifier,
     pub scm: &'a dyn Scm,
     pub folder: &'a dyn Folder,
+    pub adapters: &'a dyn Adapters,
     pub in_use: Duration,
     /// Output lines (counts and states only)
     pub say: &'a dyn Fn(&str),
@@ -647,6 +781,34 @@ impl Setup<'_> {
         (self.say)("the files were put back");
     }
 
+    /// The data folder made one that only administrators can have written
+    /// to: before anything in it is used here. The service must not run.
+    /// Without a folder, one is made if `create` says so, before anybody
+    /// else can. True: something was moved aside.
+    fn secure_data(&self, create: bool) -> Result<bool, Failure> {
+        let wanted = |d: &&PathBuf| create || std::fs::symlink_metadata(d).is_ok();
+        let Some(d) = self.data.as_ref().filter(wanted) else { return Ok(false) };
+        let moved = self.folder.secure_data(d).map_err(|e| {
+            let what = if e.kind() == io::ErrorKind::InvalidInput {
+                "the service's data folder is a link: delete the link and try again".into()
+            } else {
+                format!(
+                    "the service's data folder cannot be secured ({}): rename or delete the folder and try again",
+                    io_kind(&e)
+                )
+            };
+            fail(EXIT_TARGET_UNSAFE, what)
+        })?;
+        if moved.any() {
+            let to: Vec<String> = moved.to.iter().map(|p| p.display().to_string()).collect();
+            (self.say)(&format!(
+                "other accounts could change some of the service's data, so that data was moved to {}",
+                to.join(" and ")
+            ));
+        }
+        Ok(moved.any())
+    }
+
     pub fn install(&self) -> Result<(), Failure> {
         let sources = self.sources()?;
         let existing = self.scm.command_line().map_err(|e| fail(EXIT_SERVICE_FAILED, io_kind(&e)))?;
@@ -654,7 +816,28 @@ impl Setup<'_> {
             self.scm.stop().map_err(|e| fail(EXIT_SERVICE_FAILED, io_kind(&e)))?;
             (self.say)("the service was stopped");
         }
-        let (committed, made) = self.copy(&sources)?;
+        let had_data = self.data.as_ref().is_some_and(|d| std::fs::symlink_metadata(d).is_ok());
+        if let Err(f) = self.secure_data(true) {
+            if existing.is_some() {
+                let _ = self.scm.start();
+            }
+            return Err(f);
+        }
+        let installed = self.install_files(&sources, existing);
+        if installed.is_err()
+            && !had_data
+            && let Some(d) = &self.data
+        {
+            // Only while it is empty
+            let _ = std::fs::remove_dir(d);
+        }
+        installed
+    }
+
+    /// [`Setup::install`] with the data folder made: the files, then the
+    /// service
+    fn install_files(&self, sources: &[Source], existing: Option<String>) -> Result<(), Failure> {
+        let (committed, made) = self.copy(sources)?;
         // Added again over an earlier service's data: the user's files
         // since then replace it (before the service starts and reads it)
         if existing.is_none()
@@ -738,10 +921,116 @@ impl Setup<'_> {
         Ok(())
     }
 
-    pub fn remove(&self, data: bool) -> Result<(), Failure> {
+    /// Gives the adapters recorded in the service's data folder back to
+    /// Windows. False: not all of them.
+    fn restore_adapters(&self) -> bool {
+        let Some(records) = self.data.as_deref().map(bluecaster_core::paths::driver_records_dir) else { return true };
+        let recorded = std::fs::read_dir(&records)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter(|e| e.path().extension().is_some_and(|x| x.eq_ignore_ascii_case("json")))
+            .count();
+        if recorded == 0 {
+            (self.say)("no adapters are recorded");
+            return true;
+        }
+        // The service folder's helper only: users can replace the one beside
+        // this program
+        let helper = self.target.join(win_sys::service_files::DRIVER_EXE);
+        let restored = check_target(&self.target).map_err(|f| f.what).and_then(|()| {
+            if !helper.is_file() {
+                return Err("the driver helper is missing".into());
+            }
+            self.adapters.restore(&helper, &records).map_err(|e| io_kind(&e))
+        });
+        match restored {
+            Ok(0) => {
+                (self.say)(&format!("{recorded} recorded adapters handled"));
+                true
+            }
+            Ok(code) => {
+                (self.say)(&format!("not every recorded adapter was given back (exit code {code})"));
+                false
+            }
+            Err(e) => {
+                (self.say)(&format!("the recorded adapters were not given back: {e}"));
+                false
+            }
+        }
+    }
+
+    /// Deletes the folders that data was moved aside to: pairing keys can be
+    /// in them. Any user can make something with such a name: a link or a
+    /// file stays, and is not followed. False: some folder is left, also one
+    /// that could not be opened.
+    fn delete_set_aside(&self, data: &Path) -> bool {
+        let mut left = match win_sys::acl::aside_of(data) {
+            Ok(all) => all,
+            Err(e) => {
+                (self.say)(&format!("the data that was moved aside was not found: {}", io_kind(&e)));
+                return false;
+            }
+        };
+        // One deadline for all of them, however many a user made. The
+        // administrators' own come first, and each has its try before any is
+        // tried again. The deletion of one folder is not cut short: std's
+        // remove_dir_all, which follows no link, cannot be interrupted.
+        let until = Instant::now() + self.in_use;
+        let mut deleted = 0;
+        loop {
+            left.retain(|p| {
+                if Instant::now() >= until {
+                    return true;
+                }
+                match delete_tree_within(p, Duration::ZERO) {
+                    Ok(there) => {
+                        deleted += usize::from(there);
+                        false
+                    }
+                    // Only what is known to be a link or a file is left out
+                    Err(f) => f.code != EXIT_TARGET_UNSAFE,
+                }
+            });
+            if left.is_empty() || Instant::now() >= until {
+                break;
+            }
+            std::thread::sleep(IN_USE_AGAIN);
+        }
+        let found = deleted + left.len();
+        if found > 0 {
+            (self.say)(&format!("{deleted} of {found} folders with data that was moved aside were deleted"));
+        }
+        left.is_empty()
+    }
+
+    pub fn remove(&self, adapters: bool, data: bool) -> Result<(), Failure> {
         let stopped = self.scm.stop().map_err(|e| fail(EXIT_SERVICE_FAILED, io_kind(&e)))?;
         if stopped {
             (self.say)("the service was stopped");
+        }
+        // After the service let go of the adapters, before its helper and
+        // the records go, and while it is still registered: without it, a
+        // window that is still open starts the user's own core, which would
+        // take the adapters again
+        //
+        // Nothing in the data folder is used, or deleted, before it is one
+        // that only administrators can have written to
+        let secured = if adapters || data { self.secure_data(false) } else { Ok(false) };
+        if let Err(f) = &secured {
+            (self.say)(&f.what);
+        }
+        // The helper does what the records say, as an administrator. They
+        // may be among what was moved aside.
+        let restored = !adapters || (matches!(secured, Ok(false)) && self.restore_adapters());
+        if adapters && !matches!(secured, Ok(false)) {
+            (self.say)(
+                "the records of the adapters' drivers could not be trusted, so no driver was changed. To return an \
+                 adapter to Windows, uninstall it in Device Manager. If Windows offers to remove the driver, select \
+                 that too. Then choose Scan for hardware changes.",
+            );
+        }
+        if stopped {
             self.scm.delete().map_err(|e| fail(EXIT_SERVICE_FAILED, io_kind(&e)))?;
             (self.say)("the service was deleted");
         } else {
@@ -750,11 +1039,36 @@ impl Setup<'_> {
         if delete_tree(&self.target)? {
             (self.say)("the service folder was deleted");
         }
+        let mut data_gone = !data || secured.is_ok();
         if data
             && let Some(d) = &self.data
-            && delete_tree(d)?
+            && secured.is_ok()
         {
-            (self.say)("the service's data was deleted");
+            if restored {
+                match delete_tree(d) {
+                    Ok(true) => (self.say)("the service's data was deleted"),
+                    Ok(false) => {}
+                    Err(f) => {
+                        (self.say)(&format!("the service's data was not deleted: {}", f.what));
+                        data_gone = false;
+                    }
+                }
+            } else if d.is_dir() {
+                // What the adapters' drivers were is needed to restore them
+                // later
+                let records = bluecaster_core::paths::driver_records_dir(d);
+                match retry_in_use(IN_USE_WAIT, || delete_all_but(d, &records)) {
+                    Ok(()) => (self.say)("the service's data was deleted, except the adapters' driver records"),
+                    Err(e) => (self.say)(&format!("the service's data was not deleted: {}", io_kind(&e))),
+                }
+            }
+            data_gone &= self.delete_set_aside(d);
+        }
+        if !restored {
+            return Err(fail(EXIT_ADAPTERS_LEFT, "the service was removed, but not every adapter was given back"));
+        }
+        if !data_gone {
+            return Err(fail(EXIT_DATA_LEFT, "the service was removed, but some of its data is left"));
         }
         Ok(())
     }
@@ -763,7 +1077,7 @@ impl Setup<'_> {
         match action {
             Action::Install => self.install(),
             Action::Update => self.update(),
-            Action::Remove { data } => self.remove(data),
+            Action::Remove { adapters, data } => self.remove(adapters, data),
         }
     }
 }
@@ -775,7 +1089,7 @@ pub fn run(args: &[String]) -> i32 {
     let action = match parse(args) {
         Ok(a) => a,
         Err(e) => {
-            eprintln!("{e}\nusage: {SETUP_ARG} install|update|remove [{REMOVE_DATA_ARG}]");
+            eprintln!("{e}\nusage: {SETUP_ARG} install|update|remove [{RESTORE_ADAPTERS_ARG}] [{REMOVE_DATA_ARG}]");
             return EXIT_ARGS;
         }
     };
@@ -820,6 +1134,7 @@ pub fn run(args: &[String]) -> i32 {
         verifier: &Authenticode,
         scm: &RealScm,
         folder: &ProtectedFolder,
+        adapters: &DriverHelper,
         in_use: IN_USE_WAIT,
         say: &say,
     };
@@ -836,6 +1151,7 @@ pub fn run(args: &[String]) -> i32 {
 mod tests {
     use super::*;
     use std::cell::RefCell;
+    use std::os::windows::process::CommandExt;
 
     fn a(s: &[&str]) -> Vec<String> {
         s.iter().map(|x| x.to_string()).collect()
@@ -845,8 +1161,14 @@ mod tests {
     fn arguments() {
         assert_eq!(parse(&a(&["install"])), Ok(Action::Install));
         assert_eq!(parse(&a(&["update"])), Ok(Action::Update));
-        assert_eq!(parse(&a(&["remove"])), Ok(Action::Remove { data: false }));
-        assert_eq!(parse(&a(&["remove", "--remove-data"])), Ok(Action::Remove { data: true }));
+        let remove = |adapters, data| Ok(Action::Remove { adapters, data });
+        assert_eq!(parse(&a(&["remove"])), remove(false, false));
+        assert_eq!(parse(&a(&["remove", "--remove-data"])), remove(false, true));
+        assert_eq!(parse(&a(&["remove", "--restore-adapters"])), remove(true, false));
+        assert_eq!(parse(&a(&["remove", "--restore-adapters", "--remove-data"])), remove(true, true));
+        assert_eq!(parse(&a(&["remove", "--remove-data", "--restore-adapters"])), remove(true, true));
+        assert!(parse(&a(&["remove", "--remove-data", "--remove-data"])).is_err());
+        assert!(parse(&a(&["update", "--restore-adapters"])).is_err());
         assert!(parse(&a(&["install", "--remove-data"])).is_err());
         assert!(parse(&a(&["remove", "--remove-data", "x"])).is_err());
         assert!(parse(&a(&[])).is_err());
@@ -1002,6 +1324,271 @@ mod tests {
         fn protect(&self, dir: &Path) -> io::Result<()> {
             std::fs::create_dir_all(dir)
         }
+        fn secure_data(&self, dir: &Path) -> io::Result<win_sys::acl::MovedAside> {
+            std::fs::create_dir_all(dir).map(|()| win_sys::acl::MovedAside::default())
+        }
+    }
+
+    /// As [`PlainFolder`], with a data folder others could change (`Some`:
+    /// how much of it), or that is a link
+    struct UntrustedData(Option<win_sys::acl::MovedAside>);
+    impl Folder for UntrustedData {
+        fn protect(&self, dir: &Path) -> io::Result<()> {
+            std::fs::create_dir_all(dir)
+        }
+        fn secure_data(&self, _: &Path) -> io::Result<win_sys::acl::MovedAside> {
+            self.0.clone().ok_or_else(|| io::ErrorKind::InvalidInput.into())
+        }
+    }
+
+    /// Records that others could have written never reach the elevated
+    /// helper, and the data stays for a look at it
+    #[test]
+    fn untrusted_data_is_not_used() {
+        let to = vec![PathBuf::from("set-aside-here")];
+        let moved = win_sys::acl::MovedAside { folder: false, items: 1, to };
+        for untrusted in [UntrustedData(Some(moved)), UntrustedData(None)] {
+            let d = Dirs::new("untrusted-data");
+            let records = bluecaster_core::paths::driver_records_dir(&d.data());
+            std::fs::create_dir_all(&records).unwrap();
+            std::fs::write(records.join("a.json"), "{}").unwrap();
+            std::fs::write(d.data().join("settings.json"), "{}").unwrap();
+            let (scm, v) = (FakeScm::default(), FakeVerifier(Signature::Unsigned));
+            let mut s = setup(&d, &scm, &v, Policy::Unchecked);
+            s.folder = &untrusted;
+            let said = RefCell::new(String::new());
+            let say = |t: &str| said.borrow_mut().push_str(t);
+            s.say = &say;
+            // NoAdapters panics when the helper runs
+            assert_eq!(s.remove(true, true).unwrap_err().code, EXIT_ADAPTERS_LEFT);
+            assert!(records.join("a.json").is_file());
+            // Where the data is, and what to do about the adapters
+            assert_eq!(said.borrow().contains("set-aside-here"), untrusted.0.is_some());
+            assert!(said.borrow().contains("Device Manager"));
+            // Nothing is deleted in a folder that others may still change
+            if untrusted.0.is_none() {
+                assert_eq!(read(d.data().join("settings.json")), "{}");
+                assert_eq!(s.remove(false, true).unwrap_err().code, EXIT_DATA_LEFT);
+                assert_eq!(read(d.data().join("settings.json")), "{}");
+            }
+            let installed = s.install();
+            match untrusted.0 {
+                Some(_) => installed.unwrap(),
+                None => assert_eq!(installed.unwrap_err().code, EXIT_TARGET_UNSAFE),
+            }
+        }
+    }
+
+    /// `--remove-data` takes what was moved aside earlier too, and nothing
+    /// that a link with such a name leads to
+    #[test]
+    fn data_moved_aside_is_deleted_with_the_data() {
+        let d = Dirs::new("set-aside");
+        let beside = |tail: &str| d.root.join(format!("ProgramData-BlueCaster.untrusted-{tail}"));
+        for tail in ["1", "27", "mine"] {
+            std::fs::create_dir_all(beside(tail).join("pairing")).unwrap();
+            std::fs::write(beside(tail).join("pairing").join("link_keys.txt"), "x").unwrap();
+        }
+        let elsewhere = d.root.join("elsewhere");
+        std::fs::create_dir_all(&elsewhere).unwrap();
+        std::fs::write(elsewhere.join("theirs"), "x").unwrap();
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        for link in [beside("3"), beside("1").join("logs")] {
+            let made = std::process::Command::new("cmd")
+                .args(["/c", "mklink", "/J"])
+                .args([&link, &elsewhere])
+                .creation_flags(CREATE_NO_WINDOW)
+                .output()
+                .unwrap();
+            assert!(made.status.success());
+        }
+        std::fs::write(beside("4"), "a file").unwrap();
+        let (scm, v) = (FakeScm::default(), FakeVerifier(Signature::Unsigned));
+        // Only when the data is to go
+        setup(&d, &scm, &v, Policy::Unchecked).remove(false, false).unwrap();
+        assert!(beside("1").is_dir());
+        let mut s = setup(&d, &scm, &v, Policy::Unchecked);
+        s.in_use = Duration::from_secs(10);
+        s.remove(false, true).unwrap();
+        assert!(!beside("1").exists() && !beside("27").exists());
+        assert!(beside("mine").is_dir() && beside("4").is_file());
+        assert_eq!(read(elsewhere.join("theirs")), "x");
+        let _ = std::fs::remove_dir(beside("3"));
+    }
+
+    /// Many folders with something open in them do not add up their waits,
+    /// and the others go meanwhile
+    #[test]
+    fn folders_moved_aside_share_one_deadline() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let d = Dirs::new("set-aside-in-use");
+        let beside = |n: usize| d.root.join(format!("ProgramData-BlueCaster.untrusted-{n}"));
+        let mut open = Vec::new();
+        for n in 1..=6 {
+            std::fs::create_dir_all(beside(n)).unwrap();
+            let file = beside(n).join("link_keys.txt");
+            std::fs::write(&file, "x").unwrap();
+            if n < 6 {
+                // Nobody can delete it meanwhile
+                open.push(std::fs::OpenOptions::new().read(true).share_mode(1).open(file).unwrap());
+            }
+        }
+        let (scm, v) = (FakeScm::default(), FakeVerifier(Signature::Unsigned));
+        let mut s = setup(&d, &scm, &v, Policy::Unchecked);
+        s.in_use = Duration::from_secs(1);
+        let started = Instant::now();
+        assert_eq!(s.remove(false, true).unwrap_err().code, EXIT_DATA_LEFT);
+        assert!(started.elapsed() < Duration::from_secs(4), "{:?}", started.elapsed());
+        assert!(beside(1).is_dir() && !beside(6).exists());
+        drop(open);
+        s.remove(false, true).unwrap();
+        assert!((1..=6).all(|n| !beside(n).exists()));
+    }
+
+    /// Once the time is over, no other folder is begun
+    #[test]
+    fn no_folder_is_begun_after_the_deadline() {
+        let d = Dirs::new("set-aside-late");
+        let folder = d.root.join("ProgramData-BlueCaster.untrusted-1");
+        std::fs::create_dir_all(&folder).unwrap();
+        let (scm, v) = (FakeScm::default(), FakeVerifier(Signature::Unsigned));
+        let mut s = setup(&d, &scm, &v, Policy::Unchecked);
+        s.in_use = Duration::ZERO;
+        assert_eq!(s.remove(false, true).unwrap_err().code, EXIT_DATA_LEFT);
+        assert!(folder.is_dir());
+    }
+
+    /// A folder that cannot be opened may have pairing keys in it: it counts
+    /// as left, and the exit code says so
+    #[test]
+    fn a_folder_moved_aside_that_cannot_be_opened_is_left() {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
+        let d = Dirs::new("set-aside-closed");
+        let folder = d.root.join("ProgramData-BlueCaster.untrusted-1");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("link_keys.txt"), "x").unwrap();
+        // Shared with nobody
+        let open = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
+            .open(&folder)
+            .unwrap();
+        assert!(hold_folder(&folder).is_err());
+        let said = RefCell::new(Vec::new());
+        let say = |s: &str| said.borrow_mut().push(s.to_string());
+        let (scm, v) = (FakeScm::default(), FakeVerifier(Signature::Unsigned));
+        let mut s = setup(&d, &scm, &v, Policy::Unchecked);
+        s.in_use = Duration::from_millis(500);
+        s.say = &say;
+        assert_eq!(s.remove(false, true).unwrap_err().code, EXIT_DATA_LEFT);
+        assert!(said.borrow().iter().any(|l| l.starts_with("0 of 1 folders")), "{:?}", said.borrow());
+        drop(open);
+        s.remove(false, true).unwrap();
+        assert!(!folder.exists());
+    }
+
+    /// The data folder is there, with its access rules, before the files are
+    /// copied: nobody else can make it meanwhile. A failed installation takes
+    /// it back, and removing never makes one.
+    #[test]
+    fn the_data_folder_is_made_before_the_files_are_copied() {
+        struct Watched(PathBuf);
+        impl Folder for Watched {
+            fn protect(&self, dir: &Path) -> io::Result<()> {
+                assert!(self.0.is_dir(), "the data folder comes first");
+                std::fs::create_dir_all(dir)
+            }
+            fn secure_data(&self, dir: &Path) -> io::Result<win_sys::acl::MovedAside> {
+                PlainFolder.secure_data(dir)
+            }
+        }
+        for fail_create in [false, true] {
+            let d = Dirs::new("data-first");
+            let folder = Watched(d.data());
+            let (scm, v) = (FakeScm { fail_create, ..FakeScm::default() }, FakeVerifier(Signature::Unsigned));
+            let mut s = setup(&d, &scm, &v, Policy::Unchecked);
+            s.folder = &folder;
+            assert_eq!(s.install().is_err(), fail_create);
+            assert_eq!(d.data().is_dir(), !fail_create);
+            if fail_create {
+                s.remove(false, true).unwrap();
+                assert!(!d.data().exists());
+            }
+        }
+    }
+
+    /// While a folder's entries are deleted, nobody can put a link in its
+    /// place or above it
+    #[test]
+    fn a_held_folder_stays_in_its_place() {
+        let d = Dirs::new("held");
+        let inner = d.data().join("a").join("b");
+        std::fs::create_dir_all(&inner).unwrap();
+        std::fs::write(inner.join("file"), "x").unwrap();
+        let held = hold_folder(&inner).unwrap();
+        assert!(std::fs::rename(&inner, d.data().join("c")).is_err());
+        assert!(std::fs::rename(d.data().join("a"), d.data().join("c")).is_err());
+        // Its entries can go
+        std::fs::remove_file(inner.join("file")).unwrap();
+        drop(held);
+        std::fs::rename(&inner, d.data().join("c")).unwrap();
+        // Neither a file nor what is not there
+        std::fs::write(d.data().join("file"), "x").unwrap();
+        assert!(hold_folder(&d.data().join("file")).is_err());
+        assert!(hold_folder(&inner).is_err());
+    }
+
+    /// The kept folder and what is in it stay, everything else goes, and no
+    /// link is followed
+    #[test]
+    fn all_but_the_kept_folder_is_deleted() {
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        let d = Dirs::new("all-but");
+        let (dir, elsewhere) = (d.data(), d.root.join("elsewhere"));
+        let link = |at: &Path, to: &Path| {
+            let made = std::process::Command::new("cmd")
+                .args(["/c", "mklink", "/J"])
+                .args([at, to])
+                .creation_flags(CREATE_NO_WINDOW)
+                .output()
+                .unwrap();
+            assert!(made.status.success());
+        };
+        let keep = dir.join("adapters").join("driver");
+        for folder in [&keep, &dir.join("logs").join("old"), &elsewhere.join("driver")] {
+            std::fs::create_dir_all(folder).unwrap();
+            std::fs::write(folder.join("record.json"), "x").unwrap();
+        }
+        std::fs::write(dir.join("settings.json"), "x").unwrap();
+        std::fs::write(dir.join("adapters").join("other"), "x").unwrap();
+        link(&dir.join("adapters").join("link"), &elsewhere);
+        delete_all_but(&dir, &keep).unwrap();
+        assert_eq!(read(keep.join("record.json")), "x");
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        assert_eq!(std::fs::read_dir(dir.join("adapters")).unwrap().count(), 1);
+        assert_eq!(read(elsewhere.join("driver").join("record.json")), "x");
+        // A link on the way to it: nothing is deleted
+        std::fs::remove_dir_all(dir.join("adapters")).unwrap();
+        link(&dir.join("adapters"), &elsewhere);
+        std::fs::write(dir.join("settings.json"), "x").unwrap();
+        assert!(delete_all_but(&dir, &keep).is_err());
+        assert!(dir.join("settings.json").is_file());
+        assert_eq!(read(elsewhere.join("driver").join("record.json")), "x");
+        // Nothing to keep: all of it goes
+        std::fs::remove_dir(dir.join("adapters")).unwrap();
+        delete_all_but(&dir, &keep).unwrap();
+        assert!(!dir.exists());
+        assert!(elsewhere.join("driver").is_dir());
+    }
+
+    /// No test here changes a driver
+    struct NoAdapters;
+    impl Adapters for NoAdapters {
+        fn restore(&self, _: &Path, _: &Path) -> io::Result<i32> {
+            panic!("the driver helper was run")
+        }
     }
 
     fn setup<'a>(d: &Dirs, scm: &'a FakeScm, v: &'a dyn Verifier, policy: Policy) -> Setup<'a> {
@@ -1013,6 +1600,7 @@ mod tests {
             verifier: v,
             scm,
             folder: &PlainFolder,
+            adapters: &NoAdapters,
             in_use: Duration::ZERO,
             say: &|_| {},
         }
@@ -1103,7 +1691,7 @@ mod tests {
         let inf = win_sys::driver::BindingMethod::own_driver_inf_beside(&helper).unwrap();
         assert_eq!(read(inf), "bluecasterusb.inf v2");
         // Removing the service removes the package with it
-        setup(&d, &scm, &v, Policy::Unchecked).remove(false).unwrap();
+        setup(&d, &scm, &v, Policy::Unchecked).remove(false, false).unwrap();
         assert!(!d.dst().exists());
     }
 
@@ -1301,12 +1889,12 @@ mod tests {
         assert_eq!(setup(&d, &scm, &v, Policy::Unchecked).install().unwrap_err().code, EXIT_TARGET_UNSAFE);
         // Removing deletes the junction, not what it points to
         let removing = setup(&d, &scm, &v, Policy::Unchecked);
-        removing.remove(false).unwrap();
+        removing.remove(false, false).unwrap();
         assert!(!d.dst().exists());
         assert_eq!(read(elsewhere.join("keep.txt")), "keep");
         // A data folder that is a junction is refused as a whole
         assert!(junction(&d.data(), &elsewhere));
-        assert_eq!(setup(&d, &scm, &v, Policy::Unchecked).remove(true).unwrap_err().code, EXIT_TARGET_UNSAFE);
+        assert_eq!(setup(&d, &scm, &v, Policy::Unchecked).remove(false, true).unwrap_err().code, EXIT_DATA_LEFT);
         assert_eq!(read(elsewhere.join("keep.txt")), "keep");
         std::fs::remove_dir(d.data()).unwrap();
         // A source program that is a junction (folder) is refused
@@ -1324,14 +1912,140 @@ mod tests {
         std::fs::create_dir_all(d.data().join("logs")).unwrap();
         std::fs::write(d.data().join("logs/x.log"), "x").unwrap();
         let s = setup(&d, &scm, &v, Policy::Unchecked);
-        s.remove(false).unwrap();
+        s.remove(false, false).unwrap();
         assert!(!d.dst().exists());
         assert!(d.data().join("logs/x.log").exists());
         assert!(scm.command_line.borrow().is_none());
         assert_eq!(scm.calls.borrow()[2..], ["stop", "delete"]);
         // Again, with the data: nothing installed is fine
-        s.remove(true).unwrap();
+        s.remove(false, true).unwrap();
         assert!(!d.data().exists());
+    }
+
+    /// The driver helper as `remove --restore-adapters` runs it: what was
+    /// still there at that moment, and the exit code to answer with
+    struct FakeHelper<'a> {
+        scm: &'a FakeScm,
+        code: i32,
+        ran: RefCell<Vec<(PathBuf, PathBuf)>>,
+    }
+    impl Adapters for FakeHelper<'_> {
+        fn restore(&self, helper: &Path, records: &Path) -> io::Result<i32> {
+            assert!(helper.is_file() && records.join("a.json").is_file());
+            assert_eq!(self.scm.calls.borrow().last().unwrap(), "stop");
+            assert!(self.scm.command_line.borrow().is_some(), "the service is still registered");
+            self.ran.borrow_mut().push((helper.into(), records.into()));
+            Ok(self.code)
+        }
+    }
+
+    #[test]
+    fn remove_gives_the_recorded_adapters_back_first() {
+        for (code, expected) in [(0, None), (4, Some(EXIT_ADAPTERS_LEFT))] {
+            let d = Dirs::new(&format!("restore-{code}"));
+            let scm = FakeScm::default();
+            let v = FakeVerifier(Signature::Unsigned);
+            setup(&d, &scm, &v, Policy::Unchecked).install().unwrap();
+            let records = d.data().join(r"adapters\driver");
+            std::fs::create_dir_all(&records).unwrap();
+            std::fs::write(records.join("a.json"), "{}").unwrap();
+            std::fs::write(d.data().join("settings.json"), "{}").unwrap();
+            std::fs::write(d.data().join(r"adapters\other.json"), "{}").unwrap();
+            std::fs::create_dir_all(d.data().join(r"devices\x")).unwrap();
+            let helper = FakeHelper { scm: &scm, code, ran: RefCell::default() };
+            let mut s = setup(&d, &scm, &v, Policy::Unchecked);
+            s.adapters = &helper;
+            assert_eq!(s.remove(true, true).err().map(|f| f.code), expected);
+            // The helper only administrators can replace
+            assert_eq!(*helper.ran.borrow(), [(d.dst().join("bluecaster-driver.exe"), records.clone())]);
+            // Adapters left behind do not keep the service
+            assert!(scm.command_line.borrow().is_none());
+            assert!(!d.dst().exists());
+            // Their records stay: they are what restores them later
+            let left = |dir: &Path| -> Vec<PathBuf> {
+                std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).collect()
+            };
+            if code == 0 {
+                assert!(!d.data().exists());
+            } else {
+                assert_eq!(left(&d.data()), [d.data().join("adapters")]);
+                assert_eq!(left(&d.data().join("adapters")), [records.as_path()]);
+                assert_eq!(left(&records), [records.join("a.json")]);
+            }
+        }
+    }
+
+    #[test]
+    fn without_records_or_the_argument_no_driver_changes() {
+        let d = Dirs::new("no-restore");
+        let scm = FakeScm::default();
+        let v = FakeVerifier(Signature::Unsigned);
+        let s = setup(&d, &scm, &v, Policy::Unchecked);
+        // No records (NoAdapters panics when it is asked)
+        s.install().unwrap();
+        s.remove(true, false).unwrap();
+        let records = d.data().join(r"adapters\driver");
+        std::fs::create_dir_all(&records).unwrap();
+        std::fs::write(records.join("a.json"), "{}").unwrap();
+        // Not asked for: the records stay with the data
+        s.install().unwrap();
+        s.remove(false, false).unwrap();
+        assert!(records.join("a.json").is_file());
+        // Without the service folder's helper nothing is run in its place
+        assert_eq!(s.remove(true, false).unwrap_err().code, EXIT_ADAPTERS_LEFT);
+        assert!(records.join("a.json").is_file());
+    }
+
+    /// The move into the service (service_data) and the rule for
+    /// settings.set agree: a settings file with everything on brings nothing
+    /// that an ordinary client may not set, but for the exceptions named
+    /// here
+    #[test]
+    fn the_move_brings_nothing_that_needs_an_administrator() {
+        use bluecaster_core::settings::Settings;
+        crate::os::install();
+        fn all_on(v: &mut serde_json::Value) {
+            match v {
+                serde_json::Value::Bool(b) => *b = true,
+                serde_json::Value::Object(o) => o.values_mut().for_each(all_on),
+                _ => {}
+            }
+        }
+        let mut s = Settings { remote_sink: "10.0.0.1".into(), ..Settings::default() };
+        s.pc_link.role = "receive".into();
+        s.pc_link.host = "10.0.0.1".into();
+        s.pc_link.mic_output = "x".into();
+        s.dev_log.keep_days = 300;
+        s.dev_debug.mtk_command = "01 02".into();
+        s.dev_vendors.insert("oppo".into(), serde_json::from_str(r#"{"mode":"always"}"#).unwrap());
+        s.shared_radio_adapter = "0A12:0001".into();
+        s.bt_chip_pid = 0x8771;
+        s.bt_chip_fw_stem = "rtl8761bu".into();
+        s.afh = "6,11".into();
+        let mut file = serde_json::to_value(&s).unwrap();
+        all_on(&mut file);
+        let moved =
+            bluecaster_core::service_data::check(session_host::migration::Item::Settings, file.to_string().as_bytes())
+                .unwrap();
+        let mut moved: Settings = serde_json::from_slice(&moved).unwrap();
+        let fresh = Settings::default();
+        let needs_admin =
+            |s: &Settings| crate::state::admin_settings_change(&fresh, &crate::state::test_ipc_settings(s));
+        assert!(needs_admin(&moved));
+        assert!(!moved.debug_mode);
+        // The two agree on every override: with all of them on in the
+        // service, only the ones the move resets need an administrator
+        let mut all = fresh.clone();
+        all.dev_overrides = moved.dev_overrides;
+        assert!(!needs_admin(&all));
+        all.dev_overrides.packet_dump = true;
+        assert!(needs_admin(&all));
+        // Only shows a page, and only once an administrator turned developer
+        // mode on
+        assert!(moved.dev_features.peripherals);
+        moved.dev_features.peripherals = false;
+        assert!(!needs_admin(&moved));
+        assert!(!moved.hid_host && !moved.own_driver && !moved.dev_overrides.packet_dump);
     }
 
     #[test]
@@ -1348,7 +2062,7 @@ mod tests {
         assert!(marker.exists());
         // Removed without its data, then added again: copied again
         let s = setup(&d, &scm, &v, Policy::Unchecked);
-        s.remove(false).unwrap();
+        s.remove(false, false).unwrap();
         s.install().unwrap();
         assert!(!marker.exists());
         assert!(d.data().join(bluecaster_core::service_data::PENDING).exists());

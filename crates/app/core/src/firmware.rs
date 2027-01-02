@@ -100,6 +100,12 @@ const SOURCES: &[ChipSource] = &[
     },
 ];
 
+/// Whether `data` is one of the files of the download, by its SHA-256
+pub fn is_download(data: &[u8]) -> bool {
+    let hash: String = Sha256::digest(data).iter().map(|b| format!("{b:02x}")).collect();
+    SOURCES.iter().flat_map(|s| [Some(s.firmware), s.config]).flatten().any(|s| s.sha256 == hash)
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum DownloadError {
     #[error("no download for {0}")]
@@ -151,15 +157,24 @@ fn sha256_hex(data: &[u8]) -> String {
 /// Downloaded files are kept here and used again (checked by their SHA-256)
 /// for a later download, also after a reinstall: kernel.org is asked once
 /// per file and machine. Never removed by BlueCaster; Windows' temp clean-up
-/// may.
+/// may. In service mode the folder is in the service's protected data: other
+/// accounts can make files in the temp folder a service gets.
 pub fn cache_dir() -> PathBuf {
-    std::env::temp_dir().join("bluecaster-cache")
+    cache_dir_of(crate::paths::service_data_dir())
+}
+
+fn cache_dir_of(service: Option<&Path>) -> PathBuf {
+    match service {
+        Some(data) => data.join("cache"),
+        None => std::env::temp_dir().join("bluecaster-cache"),
+    }
 }
 
 /// The cache of 2.0.x (A2DPWB): read when a file is not in [`cache_dir`]
-/// (a hit is copied there), never written or removed
-pub fn old_cache_dir() -> PathBuf {
-    std::env::temp_dir().join(crate::compat::OLD_FIRMWARE_CACHE)
+/// (a hit is copied there), never written or removed. None in service mode,
+/// which 2.0.x did not have.
+pub fn old_cache_dir() -> Option<PathBuf> {
+    (!crate::paths::service_mode()).then(|| std::env::temp_dir().join(crate::compat::OLD_FIRMWARE_CACHE))
 }
 
 /// The file from the cache when its SHA-256 is the one expected
@@ -168,7 +183,7 @@ fn cached(cache: &Path, source: &Source) -> Option<Vec<u8>> {
     let data = match std::fs::read(&path) {
         Ok(d) => d,
         Err(e) => {
-            tracing::debug!("firmware cache: {} not used: {e}", path.display());
+            tracing::debug!("firmware cache: {} not used: {e}", source.name);
             return None;
         }
     };
@@ -176,7 +191,7 @@ fn cached(cache: &Path, source: &Source) -> Option<Vec<u8>> {
     if hash != source.sha256 {
         tracing::debug!(
             "firmware cache: {} ({} bytes) has SHA-256 {hash}, expected {}, not used",
-            path.display(),
+            source.name,
             data.len(),
             source.sha256
         );
@@ -194,19 +209,24 @@ fn store(cache: &Path, source: &Source, data: &[u8]) {
 
 /// The file from `cache`, else from the old cache `old` (then also stored
 /// in `cache`)
-fn cached_or_old(cache: &Path, old: &Path, source: &Source) -> Option<Vec<u8>> {
+fn cached_or_old(cache: &Path, old: Option<&Path>, source: &Source) -> Option<Vec<u8>> {
     if let Some(data) = cached(cache, source) {
-        tracing::info!("firmware: {} from the cache {}", source.name, cache.display());
+        tracing::info!("firmware: {} from the cache", source.name);
         return Some(data);
     }
-    let data = cached(old, source)?;
-    tracing::info!("firmware: {} from the old cache {}", source.name, old.display());
+    let data = cached(old?, source)?;
+    tracing::info!("firmware: {} from the old cache", source.name);
     store(cache, source, &data);
     Some(data)
 }
 
 /// From the cache (or the old one), else downloaded (and then cached)
-fn fetch_cached(agent: &ureq::Agent, cache: &Path, old: &Path, source: &Source) -> Result<Vec<u8>, DownloadError> {
+fn fetch_cached(
+    agent: &ureq::Agent,
+    cache: &Path,
+    old: Option<&Path>,
+    source: &Source,
+) -> Result<Vec<u8>, DownloadError> {
     if let Some(data) = cached_or_old(cache, old, source) {
         return Ok(data);
     }
@@ -283,10 +303,10 @@ pub fn download(dir: &Path, firmware_file: &str) -> Result<Vec<String>, Download
         .build()
         .into();
     let (cache, old) = (cache_dir(), old_cache_dir());
-    let fw = if need_fw { Some(fetch_cached(&agent, &cache, &old, &source.firmware)?) } else { None };
+    let fw = if need_fw { Some(fetch_cached(&agent, &cache, old.as_deref(), &source.firmware)?) } else { None };
     let cfg = match (need_cfg, &config) {
         (false, _) => None,
-        (true, Some(c)) => Some(fetch_cached(&agent, &cache, &old, c)?),
+        (true, Some(c)) => Some(fetch_cached(&agent, &cache, old.as_deref(), c)?),
         (true, None) => Some(Vec::new()),
     };
 
@@ -310,6 +330,16 @@ mod tests {
     use super::*;
 
     #[test]
+    fn only_a_downloads_content_counts_as_one() {
+        assert!(!is_download(b""));
+        assert!(!is_download(b"Realtech"));
+        // Compared as lower-case hex
+        for s in SOURCES.iter().flat_map(|s| [Some(s.firmware), s.config]).flatten() {
+            assert!(s.sha256.len() == 64 && !s.sha256.contains(|c: char| c.is_ascii_uppercase()), "{}", s.name);
+        }
+    }
+
+    #[test]
     fn the_cache_gives_back_only_files_with_the_expected_hash() {
         let cache = std::env::temp_dir().join(format!("bluecaster-fwcache-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&cache);
@@ -330,25 +360,30 @@ mod tests {
         let _ = std::fs::remove_dir_all(&base);
         let (cache, old) = (base.join("new"), base.join("old"));
         let abc = src("abc.bin", "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
-        assert_eq!(cached_or_old(&cache, &old, &abc), None);
+        assert_eq!(cached_or_old(&cache, Some(&old), &abc), None);
         // A damaged file in the old cache is not used
         store(&old, &abc, b"abd");
-        assert_eq!(cached_or_old(&cache, &old, &abc), None);
+        assert_eq!(cached_or_old(&cache, Some(&old), &abc), None);
         // A good one is, and copied to the new cache; the old file stays
         store(&old, &abc, b"abc");
-        assert_eq!(cached_or_old(&cache, &old, &abc).as_deref(), Some(&b"abc"[..]));
+        assert_eq!(cached_or_old(&cache, Some(&old), &abc).as_deref(), Some(&b"abc"[..]));
         assert_eq!(std::fs::read(cache.join("abc.bin")).unwrap(), b"abc");
         assert_eq!(std::fs::read(old.join("abc.bin")).unwrap(), b"abc");
         // The new cache comes first
         std::fs::write(old.join("abc.bin"), b"abd").unwrap();
-        assert_eq!(cached_or_old(&cache, &old, &abc).as_deref(), Some(&b"abc"[..]));
+        assert_eq!(cached_or_old(&cache, Some(&old), &abc).as_deref(), Some(&b"abc"[..]));
         let _ = std::fs::remove_dir_all(&base);
     }
 
     #[test]
     fn cache_folders() {
         assert!(cache_dir().ends_with("bluecaster-cache"));
-        assert!(old_cache_dir().ends_with("A2DPWB_cache"));
+        assert!(old_cache_dir().unwrap().ends_with("A2DPWB_cache"));
+        // The service's: in its protected folder, in no place of its own
+        // that the move or a bundle does not know
+        let data = Path::new("data");
+        assert_eq!(cache_dir_of(Some(data)), data.join("cache"));
+        assert!(crate::service_data::classify("cache/rtl8761bu_fw.bin").is_some());
     }
 
     #[test]

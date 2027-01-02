@@ -62,6 +62,16 @@ pub fn acl_types(features: Option<&RemoteFeatures>) -> &'static [AclType] {
     &table[..n]
 }
 
+/// The most bytes a 2-DH5 takes when that is the largest packet the remote
+/// allows, else 0: AAC then keeps each frame within one radio packet. A 3-DH5
+/// has room for any AAC frame; slower links would cost too much bit rate
+pub fn frame_radio_packet(features: Option<&RemoteFeatures>) -> u16 {
+    match acl_types(features).last() {
+        Some(t) if t.name == "2-DH5" => u16::try_from(t.max_bytes).unwrap_or(0),
+        _ => 0,
+    }
+}
+
 fn rate_kbps(t: AclType) -> f64 {
     t.max_bytes as f64 * 8.0 / ((t.slots + 1) as f64 * SLOT_SECONDS) / 1000.0
 }
@@ -249,6 +259,12 @@ mod tests {
     #[test]
     fn packet_types_from_the_remote_features() {
         let f = |b0: u8, b3: u8, b4: u8, b5: u8| RemoteFeatures([b0, 0, 0, b3, b4, b5, 0, 0]);
+        // Only a link that ends at 2-DH5 limits AAC's frames
+        assert_eq!(frame_radio_packet(Some(&f(0x03, 0x02, 0x80, 0x01))), 679);
+        assert_eq!(frame_radio_packet(Some(&f(0x03, 0x06, 0x80, 0x01))), 0);
+        assert_eq!(frame_radio_packet(Some(&f(0x03, 0x02, 0x80, 0x00))), 0);
+        assert_eq!(frame_radio_packet(Some(&f(0x03, 0, 0, 0))), 0);
+        assert_eq!(frame_radio_packet(None), 0);
         // EDR 2 Mbps only, 5-slot: an LDAC 990 packet takes two 2-DH5
         let edr2 = f(0x03, 0x02, 0x80, 0x01);
         let a = airtime_on(123.0, 123.0 * 1005.0, Some(&edr2)).unwrap();

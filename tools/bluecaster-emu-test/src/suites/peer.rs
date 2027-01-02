@@ -2,21 +2,18 @@
 //! (docs/debug-peer.md). Most cases need a debug build of `bluecaster-core`.
 
 use super::{Needs, Suite, needs_windows};
-use crate::args::Options;
 use crate::case::{Case, Steps};
 use crate::peer::cases::Listed::{All, Another, PrivateAddress};
-use crate::peer::cases::PeerCase::{self, DryRun, Gamepad, Input, Push, Share, Unit};
+use crate::peer::cases::PeerCase::{self, AsUsb, DryRun, Gamepad, Input, Push, Share};
 use crate::peer::cases::ShareCase;
 use crate::peer::cases::Shared::{Files, FilesToWindows, Keyboard, Nothing};
 
-/// Behind the ports of the other suites
-const FIRST_PORT: u16 = 800;
-
 #[rustfmt::skip]
 const CASES: &[(&str, PeerCase)] = &[
-    ("peer-unit", Unit),
     ("peer-push", Push),
     ("peer-gamepad", Gamepad),
+    ("peer-gamepad-usb", AsUsb { scenario: "gamepad-usb", device: "--hid-device" }),
+    ("peer-gamepad-usb-le", AsUsb { scenario: "gamepad-usb-le", device: "--hid-le-device" }),
     ("peer-typing", Input { scenario: "typing", seconds: 14, device: "--hid-device", recorded: true }),
     ("peer-typing-le", Input { scenario: "typing-le", seconds: 16, device: "--hid-le-device", recorded: true }),
     ("peer-lights", Input { scenario: "lights", seconds: 12, device: "--hid-device", recorded: false }),
@@ -35,35 +32,35 @@ const CASES: &[(&str, PeerCase)] = &[
     ("share-unlisted", Share(ShareCase::new("share-unlisted", Nothing).listed(Another))),
     ("share-discover", Share(ShareCase::new("share-discover", Keyboard).listed(All))),
     ("share-discover-audio", Share(ShareCase::new("share-discover-audio", Keyboard).listed(All).beside_audio())),
+    ("share-voice", Share(ShareCase::new("share-voice", Nothing).voice())),
+    ("share-voice-incoming", Share(ShareCase::new("share-voice-incoming", Nothing).listed(Another).pairs().voice())),
+    ("share-voice-audio", Share(ShareCase::new("share-voice-audio", Nothing).voice().beside_audio())),
+    ("share-voice-conflict", Share(ShareCase::new("share-voice-conflict", Nothing).both_want_voice())),
+    ("share-voice-usb", Share(ShareCase::new("share-voice", Nothing).voice_over_usb())),
+    ("share-voice-usb-incoming", Share(ShareCase::new("share-voice-incoming", Nothing).listed(Another).pairs().voice_over_usb())),
+    ("share-voice-usb-audio", Share(ShareCase::new("share-voice-audio", Nothing).voice_over_usb().beside_audio())),
+    ("share-voice-usb-conflict", Share(ShareCase::new("share-voice-conflict", Nothing).both_want_voice().voice_over_usb())),
     ("share-gaps", Share(ShareCase::new("share-gaps", Nothing))),
+    ("share-attached-again", Share(ShareCase::new("share-typing", Keyboard).then_attached_again("share-attached-again").beside_audio())),
+    ("share-windows-reset", Share(ShareCase::new("share-windows-reset", Keyboard))),
+    ("share-reset-repeated", Share(ShareCase::new("share-typing", Keyboard).unanswered(0x0C03))),
+    // The broker reads the RSSI of Windows' link itself
+    ("share-command-unanswered", Share(ShareCase::new("share-reconnect", Keyboard).unanswered(0x1405))),
 ];
 
-pub fn suite(options: &Options) -> Suite {
-    let python = options.python_peer;
-    let case = |(&(name, case), index): (&(&'static str, PeerCase), u16)| {
+pub fn suite() -> Suite {
+    let case = |&(name, case): &(&'static str, PeerCase)| {
         let recorded = matches!(case, Input { recorded: true, .. });
-        let windows = needs_windows(recorded.then_some("--hid-helper-record").into_iter());
-        let skip = match case {
-            Unit if !python => Some("tests of the Python peer; those of bluecaster-emu-peer run with cargo test"),
-            Gamepad if python => Some("the Python peer is no gamepad"),
-            Input { .. } | DryRun => windows.or(super::hid::needs_btstack()),
-            _ => None,
-        };
-        Case { name, folder: name.to_string(), port: FIRST_PORT + 2 * index, skip, steps: Steps::Peer(case) }
+        let skip = needs_windows(recorded.then_some("--hid-helper-record").into_iter());
+        Case { name, folder: name.to_string(), skip, steps: Steps::Peer(case) }
     };
     Suite {
         name: "peer",
         title: "debug peer cases",
         // Their input has the timing of a person
         one_at_a_time: true,
-        needs: Needs {
-            python,
-            controllers: !python,
-            peer: !python,
-            headset: !python && !options.python_headset,
-            ..Needs::default()
-        },
-        cases: CASES.iter().zip(0..).map(case).collect(),
+        needs: Needs { controllers: true, peer: true, headset: true, ..Needs::default() },
+        cases: CASES.iter().map(case).collect(),
     }
 }
 
@@ -74,17 +71,18 @@ mod tests {
     /// A new scenario is run here
     #[test]
     fn every_scenario_has_a_case() {
-        let folder = Options::default().python_folder.join("peer").join("scenarios");
+        let folder = crate::args::Options::default().scenarios;
         let files = std::fs::read_dir(folder).expect("the folder of the scenarios");
         for file in files {
             let path = file.expect("a file").path();
             let name = path.file_stem().expect("a name").to_string_lossy().into_owned();
             let has_it = |(_, what): &(&str, PeerCase)| match what {
                 Input { scenario, .. } => *scenario == name,
-                Share(case) => case.scenario == name,
+                Share(case) => case.plays(&name),
                 Push => name == "push",
                 Gamepad => name == "gamepad",
-                Unit | DryRun => false,
+                AsUsb { scenario, .. } => *scenario == name,
+                DryRun => false,
             };
             assert!(CASES.iter().any(has_it), "{name}");
         }

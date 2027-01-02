@@ -417,3 +417,55 @@ impl Render for StreamPanel {
             .child(groups(cards))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use gpui_kit::test::TestWindowExt as _;
+    use gpui_kit::{AppContext as _, TestAppContext};
+    use serde_json::{Value, json};
+
+    use super::super::Diagnostics;
+    use crate::testing::Harness;
+
+    /// The adapter holds `packets`; the other values are as long
+    fn sample(time_ms: u64, packets: u32) -> Value {
+        let n = f64::from(packets);
+        json!({"kind": "link", "value": {
+            "time_ms": time_ms, "rssi": -50, "afh_in_use": 79, "afh_usable": null, "afh_avoided": "",
+            "bytes_per_second": n * 9000.0, "packets_per_second": n * 9.0, "queue_depth": packets, "dropped": 0,
+            "capture_dropped": 0, "airtime": 0.45, "queue_ms": packets * 9, "controller_backlog": packets,
+            "controller_backlog_ms": n * 9.0, "encode": {"load": n / 100.0, "avg_us": 30.0, "max_us": 40.0}
+        }})
+    }
+
+    /// The values change, the page stays where it is, also in a maximized
+    /// window on a 2560 x 1440 screen: a value that went to its own line and
+    /// back moved everything below (issue #1297). Each language has widths at
+    /// which its texts just fit beside the value or just do not.
+    #[gpui_kit::test]
+    fn the_values_do_not_move_the_page(cx: &mut TestAppContext) {
+        let mut state: Value = serde_json::from_str(include_str!("../../../demo/streaming.json")).unwrap();
+        state["settings"]["developer_mode"] = json!(true);
+        let mut moved = Vec::new();
+        for language in ["en", "ru", "uk"] {
+            ui_model::i18n::for_tests::show(language, 1);
+            for width in [780, 1080, 1180, 1340, 2460, 2560] {
+                let mut h = Harness::start(cx, state.clone());
+                let size = (width as f32, 1392.);
+                let (w, _) = h.open_sized(cx, size, |window, cx| cx.new(|cx| Diagnostics::new(window, cx)));
+                let mut tops = Vec::new();
+                // The longest values come first, then short ones and long again
+                for (i, packets) in [12, 1, 12].into_iter().enumerate() {
+                    h.event(cx, sample(1000 + 250 * i as u64, packets));
+                    // Where the card below the charts is
+                    tops.push(h.on(cx, w, |window, _| window.find("lq-loss-reset").bounds().top()));
+                }
+                if tops[0] != tops[1] || tops[1] != tops[2] {
+                    moved.push(format!("{language} {width}: {tops:?}"));
+                }
+                h.on(cx, w, |window, _| window.remove_window());
+            }
+        }
+        assert!(moved.is_empty(), "the page moved {} times:\n{}", moved.len(), moved.join("\n"));
+    }
+}

@@ -230,10 +230,11 @@ pub fn of_file(name: &str) -> Option<&'static Chip> {
     CHIPS.iter().find(|c| c.firmware.contains(&name))
 }
 
-/// The Realtek USB IDs beside `chips::OEM_TABLE`: VID, PID, firmware file
-/// stem as `chips::REALTEK_CHIPS` names it. For recognising and naming an
-/// adapter only: some IDs are used for two chips, so the loader goes by what
-/// the ROM code says.
+/// The IDs under Realtek's own VID that BTstack's table has, too: VID, PID,
+/// firmware file stem as `chips::REALTEK_CHIPS` names it. An adapter under
+/// another maker's VID goes in `chips::OEM_TABLE`, which both host stacks
+/// read. For recognising and naming an adapter only: some IDs are used for
+/// two chips, so the loader goes by what the ROM code says.
 pub static USB_FIRMWARE: &[(u16, u16, &str)] = &[
     (0x0BDA, 0x8771, "rtl8761bu_fw"),
     (0x0BDA, 0xA761, "rtl8761a_fw"),
@@ -253,14 +254,6 @@ pub static USB_FIRMWARE: &[(u16, u16, &str)] = &[
     (0x0BDA, 0xB003, "rtl8723b_fw"),
     (0x0BDA, 0xB004, "rtl8723b_fw"),
     (0x0BDA, 0xB005, "rtl8723b_fw"),
-    (0x0489, 0xE085, "rtl8723b_fw"),
-    (0x0489, 0xE08B, "rtl8723b_fw"),
-    (0x04F2, 0xB49F, "rtl8723b_fw"),
-    (0x13D3, 0x3410, "rtl8723b_fw"),
-    (0x13D3, 0x3416, "rtl8723b_fw"),
-    (0x13D3, 0x3459, "rtl8723b_fw"),
-    (0x13D3, 0x3494, "rtl8723b_fw"),
-    (0x7392, 0xA611, "rtl8723b_fw"),
     (0x0BDA, 0xD720, "rtl8723du_fw"),
     (0x0BDA, 0xD723, "rtl8723du_fw"),
     (0x0BDA, 0xD739, "rtl8723du_fw"),
@@ -269,11 +262,6 @@ pub static USB_FIRMWARE: &[(u16, u16, &str)] = &[
     (0x0BDA, 0x8821, "rtl8821a_fw"),
     (0x0BDA, 0x0821, "rtl8821a_fw"),
     (0x0BDA, 0x0823, "rtl8821a_fw"),
-    (0x0B05, 0x17DC, "rtl8821a_fw"),
-    (0x13D3, 0x3414, "rtl8821a_fw"),
-    (0x13D3, 0x3458, "rtl8821a_fw"),
-    (0x13D3, 0x3461, "rtl8821a_fw"),
-    (0x13D3, 0x3462, "rtl8821a_fw"),
     (0x0BDA, 0xB820, "rtl8821cu_fw"),
     (0x0BDA, 0xC820, "rtl8821cu_fw"),
     (0x0BDA, 0xC821, "rtl8821cu_fw"),
@@ -403,6 +391,7 @@ mod tests {
     fn usb_ids_are_realteks_alone() {
         for (i, &(vid, pid, fw)) in USB_FIRMWARE.iter().enumerate() {
             let id = format!("{vid:04X}:{pid:04X}");
+            assert_eq!(vid, chips::REALTEK_VID, "{id} belongs in the OEM table");
             assert!(USB_FIRMWARE[i + 1..].iter().all(|o| (o.0, o.1) != (vid, pid)), "{id} twice");
             assert!(chips::OEM_TABLE.iter().all(|o| (o.vid, o.pid) != (vid, pid)), "{id} is in the OEM table");
             assert_eq!(not_served(vid, pid), None, "{id}");

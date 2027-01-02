@@ -1,13 +1,17 @@
 //! The role `A2dpSource`: the stream to the headphones
 
 use std::sync::atomic::Ordering;
+use std::time::{Duration, Instant};
 
-use bt_api::{A2dpSource, ConfigureError, ConnectFailure, ReconnectError, Reconnected, RemoteSeps, SetConfiguration};
+use bt_api::{
+    A2dpSource, BusyStart, ConfigureError, ConnectFailure, ReconnectError, Reconnected, RemoteSeps, SetConfiguration,
+};
 use bt_stack::{BdAddr, Error, StreamConfig};
 use media_queue::MediaSink;
 use media_queue::media::clamp_media_payload_limit;
 
 use crate::StackHost;
+use crate::afh::REALTEK;
 use crate::state::{Addr, LastStream, lock};
 
 impl StackHost {
@@ -31,6 +35,79 @@ impl StackHost {
             delay_reporting,
         })
     }
+
+    /// Waits until the link hops over the channels as asked for, `timeout`
+    /// at most: a busy stream leaves a Realtek controller no air time to
+    /// assess the channels, and AFH may then never come on. The stream starts
+    /// either way; false only when the connection ended or the wait was
+    /// cancelled. Not waited for: other makers' controllers, which were not
+    /// tried, and a link whose central is the device, which decides on the
+    /// channels then.
+    fn wait_for_afh(&self, addr: Addr, timeout: Duration) -> bool {
+        let controller = self.stack.controller();
+        if self.afh.is_none() || controller.manufacturer != REALTEK || !controller.commands.read_afh_channel_map() {
+            return true;
+        }
+        let central = self.shared.update(|s| {
+            s.afh_in_force = false;
+            s.link(addr).is_none_or(|l| l.central)
+        });
+        if !central {
+            tracing::info!("start stream: the device is the central of the link, not waiting for AFH");
+            return true;
+        }
+        let started = Instant::now();
+        loop {
+            let left = timeout.saturating_sub(started.elapsed());
+            let ms = started.elapsed().as_millis();
+            if left.is_zero() {
+                tracing::warn!("start stream: AFH not on after {ms} ms, starting without");
+                return true;
+            }
+            self.stack.read_channels(BdAddr(addr));
+            let over = self.shared.wait_for(left.min(AFH_ASKED_EVERY), |s| {
+                if !s.connected {
+                    Some(AfhWait::Ended)
+                } else if s.streaming {
+                    Some(AfhWait::Streaming)
+                } else {
+                    s.afh_in_force.then_some(AfhWait::InForce)
+                }
+            });
+            let ms = started.elapsed().as_millis();
+            match over {
+                _ if self.canceller.is_cancelled() => return false,
+                Some(AfhWait::Ended) => return false,
+                Some(AfhWait::Streaming) => {
+                    tracing::info!("start stream: the device started it after {ms} ms");
+                    return true;
+                }
+                Some(AfhWait::InForce) => {
+                    tracing::info!("start stream: AFH on after {ms} ms");
+                    return true;
+                }
+                None => {}
+            }
+        }
+    }
+}
+
+/// An environment variable set to 0 turns a tuning off
+pub(crate) fn not_turned_off(variable: &str) -> bool {
+    std::env::var(variable).map_or(true, |v| v.trim() != "0")
+}
+
+/// While a start waits for AFH
+const AFH_ASKED_EVERY: Duration = Duration::from_millis(250);
+
+/// Why the wait for AFH before a stream's first start is over
+enum AfhWait {
+    /// The connection is gone
+    Ended,
+    /// The device started the stream itself
+    Streaming,
+    /// The link hops over the channels as asked for
+    InForce,
 }
 
 impl A2dpSource for StackHost {
@@ -83,6 +160,7 @@ impl A2dpSource for StackHost {
                 let limit = self.shared.payload_limit.load(Ordering::Acquire);
                 let used = u16::try_from(payload).unwrap_or(u16::MAX).min(limit);
                 tracing::debug!("configure: stream established, media payload {used}");
+                self.first_start.store(true, Ordering::Release);
                 *lock(&self.last) = Some(LastStream { addr, config: config.clone() });
                 Ok(used)
             }
@@ -97,11 +175,34 @@ impl A2dpSource for StackHost {
         }
     }
 
+    fn set_busy_start(&self, busy: Option<BusyStart>) {
+        *lock(&self.busy_start) = busy;
+    }
+
+    /// The first one of a busy stream waits for AFH before
     fn start_stream(&self) -> bool {
         let Some(addr) = self.connected_to() else {
             tracing::debug!("start stream: not connected");
             return false;
         };
+        if self.first_start.swap(false, Ordering::AcqRel) {
+            let busy = *lock(&self.busy_start);
+            // Measured on Realtek's; not tried on other makers' controllers
+            let quiet = busy.is_some() && self.stack.controller().manufacturer == REALTEK;
+            self.stack.set_quiet_scan(quiet && not_turned_off("BLUECASTER_QUIET_SCAN"));
+            // Developer mode's, until it has been tried on an adapter
+            let leaves = self.rtl8761bu
+                && bt_api::media_tuning::leave_bad_channels()
+                && busy.is_some_and(|b| b.leave_bad_channels);
+            self.stack.leave_bad_channels(leaves && not_turned_off("BLUECASTER_AFH_LEARN"));
+            if busy.is_some_and(|b| !self.wait_for_afh(addr, b.afh_wait)) {
+                tracing::debug!("start stream: connection lost or cancelled while waiting for AFH");
+                return false;
+            }
+            if self.is_streaming() {
+                return true;
+            }
+        }
         match self.stack.start_stream(BdAddr(addr)) {
             Ok(()) => true,
             Err(Error::Cancelled | Error::Timeout | Error::Stream(bt_stack::Failure::NoAnswer)) => {
@@ -152,6 +253,8 @@ impl A2dpSource for StackHost {
         }) else {
             return;
         };
+        self.stack.set_quiet_scan(false);
+        self.stack.leave_bad_channels(false);
         self.stop_stream();
         tracing::info!("disconnecting A2DP");
         if let Err(e) = self.stack.release(BdAddr(addr)) {

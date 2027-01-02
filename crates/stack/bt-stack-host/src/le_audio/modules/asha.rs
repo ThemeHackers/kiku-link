@@ -17,7 +17,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use bt_api::asha::{
-    AshaOut, INTERVAL_20_MS, LATENCY, SDU_BYTES, SUPERVISION_TIMEOUT, level_of_volume, volume_of_level,
+    AshaOut, CE_LENGTH, INTERVAL_20_MS, LATENCY, SDU_BYTES, SUPERVISION_TIMEOUT, level_of_volume, volume_of_level,
 };
 use bt_api::{Asha, AshaLink, HearingAidAdvert, LeAddr, LeLinkParams};
 use bt_stack::{ConnectionParams, LeChannelEvent, Operation};
@@ -31,9 +31,6 @@ use crate::state::lock;
 
 /// SDUs waiting for one hearing aid (80 ms); the oldest goes when full
 const MAX_QUEUED: usize = 4;
-/// The connection event length asked for: 7.5 ms (0.625 ms units; the
-/// specification wants it non-zero)
-const EVENT_LENGTH: u16 = 12;
 /// Link layer PDUs that hold a whole audio SDU: 160 bytes of G.722, the
 /// sequence counter, the SDU length (2) and the L2CAP header (4)
 const DATA_LENGTH: u16 = 167;
@@ -296,24 +293,29 @@ impl Asha for StackHost {
         &self,
         addr: LeAddr,
         name: &str,
+        within: Duration,
         timeout: Duration,
         link: LeLinkParams,
     ) -> Result<LeDeviceId, (String, u8)> {
-        self.connect_hearing_aid(addr, name, timeout, link)
+        self.connect_hearing_aid(addr, name, within, timeout, link)
     }
 
     fn asha_prepare_link(&self, device: LeDeviceId) -> bool {
         let Some(handle) = self.devices.handle(device) else { return false };
+        // Set in Developer > Debug, for the next connection
+        let event_length = bt_api::tuning::asha_ce().unwrap_or(CE_LENGTH);
+        let latency = bt_api::tuning::asha_latency().unwrap_or(LATENCY);
         let params = ConnectionParams {
             interval_min: INTERVAL_20_MS,
             interval_max: INTERVAL_20_MS,
-            latency: LATENCY,
+            latency,
             timeout: SUPERVISION_TIMEOUT,
         };
         // A controller without the 2M PHY refuses it: the stream then runs
         // on 1M, which carries it too
-        self.stack.le_prepare_stream(handle, params, EVENT_LENGTH, DATA_LENGTH);
-        debug!("ASHA: device {device}: 20 ms connection interval, 2M PHY and data length {DATA_LENGTH} asked for");
+        self.stack.le_prepare_stream(handle, params, event_length, DATA_LENGTH);
+        info!("ASHA: device {device}: asked interval 20 ms, latency {latency}, CE {event_length} (×0.625 ms)");
+        debug!("ASHA: device {device}: 2M PHY and data length {DATA_LENGTH} asked for");
         true
     }
 

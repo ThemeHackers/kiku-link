@@ -124,6 +124,8 @@ core log:
     };
     assert_eq!(s["language"], "de", "{}", told());
     assert_eq!(s["hid_host"], false, "{}", told());
+    // In the service an administrator turns developer mode on
+    assert_eq!(s["debug_mode"], false, "{}", told());
     assert_eq!(std::fs::read_to_string(service.join("devices").join("devices.txt")).unwrap().lines().count(), 1);
     // The keyboard list never moves by itself
     assert!(!service.join("devices").join("hid_devices.txt").exists());

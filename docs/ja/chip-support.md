@@ -7,7 +7,7 @@ nav_order: 3.5
 
 # チップ対応の追加
 
-BlueCaster は Bluetooth アダプターを（WinUSB を通して）直接動かします。そのため、アダプターを使えるようにするためにメーカーの Windows ドライバーが行っている処理を、BlueCaster 自身が行う必要があります。多くのチップでは、起動のたびにファームウェアを読み込ませる処理です。
+BlueCaster は Bluetooth アダプターを（Windows では WinUSB を通して）直接動かします。そのため、アダプターを使えるようにするためにメーカーの Windows ドライバーが行っている処理を、BlueCaster 自身が行う必要があります。多くのチップでは、起動のたびにファームウェアを読み込ませる処理です。
 
 | メーカー | 対応済み | 実機では未検証 | ローダーがまだないもの |
 |:--|:--|:--|:--|
@@ -33,7 +33,7 @@ Linux では、BlueCaster は別のローダー（`bt-chips` の `realtek_common
 
 ほとんどのディストリビューションでは、ファームウェアのファイルが `/lib/firmware/rtl_bt` に入っています。入っていない場合は、linux-firmware の `rtl_bt/` フォルダーにあるファイルを `~/.config/bluecaster/firmware` にコピーしてください。TP-Link UB500 には `rtl8761bu_fw.bin` と `rtl8761bu_config.bin` が必要です。
 
-ファイル名が `.zst` または `.xz` で終わるファイルは、`~/.config/bluecaster/firmware` に展開してください。
+`/lib/firmware` にある圧縮ファイル（`.zst`、`.xz`）は、BlueCaster がそのまま読み込めます。圧縮ファイルを `~/.config/bluecaster/firmware` にコピーする場合は、先に展開してください。
 
 ### ローダーを追加する {#adding-a-loader}
 
@@ -56,6 +56,32 @@ Linux では、BlueCaster は別のローダー（`bt-chips` の `realtek_common
 - そのアダプターと、それを挿した Windows 10 / 11 の PC
 - BlueCaster 2.0.2 以降（以下の手順はアプリだけで行えます）
 - ローダーを書く場合: [ビルド](building)で説明しているビルド環境と、Windows 自身のドライバーの動作を記録するための [USBPcap](https://desowin.org/usbpcap/) と [Wireshark](https://www.wireshark.org/)
+
+### Linux と macOS {#linux-macos}
+
+以下の手順 1～3 は Windows 向けです。Linux と macOS でも、チップ情報の読み取りと[チップスクリプト](#chip-scripts)の実行ができます。どちらの OS でも、実機のアダプターでの動作はまだ確認していません。
+
+1. [Linux](building#linux) または [macOS](building#macos) で、BlueCaster をソースからビルドします。
+2. BlueCaster がアダプターを開けるようにします。ドライバーのインストールは不要です。
+   - **Linux:** [udev ルール](setup#linux-direct)をインストールしてから、アダプターを挿し直します。Debian パッケージ `bluecaster-core` には、このルールが含まれています。チップツールは常に USB アダプターを直接開くため、システムのドライバー用のヘルパーだけでは使えません。
+   - **macOS:** システムの Bluetooth がアダプターを使っている場合は、[Bluetooth をオフにします](setup#macos-adapter)。
+3. BlueCaster のウィンドウで、手順 1 と同じように **開発者モード** と **チップツールと非対応アダプター** をオンにします。続けて[手順 2](#step-2-read-what-the-chip-says-chip-probe) に進みます。
+
+コマンドラインを使う場合は、先に BlueCaster を終了してから、ソースフォルダーでプローブを実行します。
+
+```bash
+target/release/bluecaster-core --quit
+target/release/bluecaster-core --cli -u 0e8d:7961 --probe
+```
+
+レポートとファームウェアの保存先は次のとおりです。
+
+| | Linux | macOS |
+|:--|:--|:--|
+| レポート | `~/.config/bluecaster/logs/probe` | `~/Library/Application Support/BlueCaster/logs/probe` |
+| ファームウェア | `~/.config/bluecaster/firmware` | `~/Library/Application Support/BlueCaster/firmware` |
+
+レポートに `could not open the Bluetooth adapter` とある場合は、アダプターを開けていません。アダプターを使っているほかのプログラムを閉じて、上の 2 の内容をもう一度確認してください。
 
 ## 手順 1: アダプターを BlueCaster に渡す {#step-1-give-the-adapter-to-bluecaster}
 
@@ -272,7 +298,7 @@ sequenceDiagram
 
 **ファームウェアのファイル**: ローダーは `FileReader` を受け取り、**フォルダーを含まないファイル名**（`"BT_RAM_CODE_MT7961_1_2_hdr.bin"`）でファイルを要求します。`bt-chips` の `firmware_pick` が、次の順に探します。
 
-1. ファームウェアフォルダー（`%APPDATA%\BlueCaster\firmware`）、続いてその中のベンダーのサブフォルダー（`firmware\mediatek\`）
+1. ファームウェアフォルダー（`%APPDATA%\BlueCaster\firmware`。[Linux と macOS](#linux-macos) では別の場所）、続いてその中のベンダーのサブフォルダー（`firmware\mediatek\`）
 2. メーカーの Windows ドライバー（インストールされている場合）
 3. Linux では `/lib/firmware`
 

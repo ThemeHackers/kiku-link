@@ -154,6 +154,8 @@ pub struct SinkFormat {
     pub rate: u32,
     /// Channels the source sends; 0: none BlueCaster knows
     pub channels: u8,
+    /// Sample bit depth the source sends (16 when the codec does not say)
+    pub bits: u8,
     /// What the tool shows after the codec and rate (", stereo", ", 24-bit")
     pub detail: String,
 }
@@ -161,7 +163,7 @@ pub struct SinkFormat {
 impl SinkFormat {
     /// A stream described by its channels
     pub fn of_channels(rate: u32, channels: u8) -> SinkFormat {
-        SinkFormat { rate, channels, detail: if channels == 1 { ", mono" } else { ", stereo" }.into() }
+        SinkFormat { rate, channels, bits: 16, detail: if channels == 1 { ", mono" } else { ", stereo" }.into() }
     }
 }
 

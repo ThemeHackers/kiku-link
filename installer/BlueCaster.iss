@@ -75,7 +75,10 @@
 ; page offers to remove it, on by default (RemoveService): first of all, as
 ; the service holds the adapter and the cables' capture,
 ; `bluecaster-core.exe --service-setup remove` runs elevated (one UAC
-; prompt), with --remove-data when the user data goes too. A declined prompt
+; prompt), with --remove-data when the user data goes too, and with
+; --restore-adapters when the adapters go back to Windows: the driver records
+; of those assigned while the service ran are in its own data folder, which
+; only an administrator can read. A declined prompt
 ; or a failure stops the uninstall before anything is removed: a service
 ; without its app would keep the adapter and keep running as SYSTEM. A
 ; silent uninstall removes it only when it runs elevated already, and
@@ -325,6 +328,21 @@ uk.RestoreChoiceUnrecordedText=Початковий драйвер не збер
 ru.RestoreChoiceUnrecordedText=Исходный драйвер не сохранён. Удаляет WinUSB или драйвер BlueCaster с адаптеров Bluetooth, которые используют один из них, и позволяет Windows выбрать драйвер (требуются права администратора).
 tr.RestoreChoiceUnrecordedText=Orijinal sürücü kaydedilmemiş. WinUSB veya BlueCaster sürücüsünü kullanan Bluetooth bağdaştırıcılarından bu sürücüyü kaldırır ve sürücüyü Windows'un seçmesini sağlar (yönetici erişimi gerekir).
 ptbr.RestoreChoiceUnrecordedText=O driver original não foi registrado. Remove o WinUSB ou o driver do BlueCaster dos adaptadores Bluetooth que usam um deles e deixa o Windows escolher o driver. O Windows pedirá permissão de administrador.
+
+; With the service installed: whether it recorded the drivers shows only once
+; it is removed
+en.RestoreChoiceServiceText=Removes the WinUSB or BlueCaster driver from every Bluetooth adapter that uses one. The original driver is restored if it was recorded. Otherwise, Windows chooses a driver. Administrator access is required.
+ja.RestoreChoiceServiceText=WinUSB または BlueCaster ドライバーを使っている Bluetooth アダプターからそのドライバーを外します。元のドライバーの記録があれば元のドライバーに戻し、記録がなければ Windows が選ぶドライバーに切り替えます。Windows が管理者の許可を求めます。
+de.RestoreChoiceServiceText=Entfernt WinUSB oder den BlueCaster-Treiber von allen Bluetooth-Adaptern, die einen davon nutzen. Der Originaltreiber wird wiederhergestellt, wenn er gespeichert ist. Andernfalls wählt Windows einen Treiber. Windows fragt nach Administratorrechten.
+fr.RestoreChoiceServiceText=Retire WinUSB ou le pilote BlueCaster des adaptateurs Bluetooth qui utilisent l'un des deux. Rétablit le pilote d'origine s'il a été enregistré ; sinon, Windows choisit le pilote. Windows demande les droits d'administrateur.
+es.RestoreChoiceServiceText=Quita WinUSB o el controlador de BlueCaster de los adaptadores Bluetooth que usen alguno de ellos. Restaura el controlador original si está registrado; si no, Windows elige el controlador. Windows pedirá permisos de administrador.
+ko.RestoreChoiceServiceText=WinUSB 또는 BlueCaster 드라이버를 쓰는 블루투스 어댑터에서 해당 드라이버를 제거합니다. 원래 드라이버 기록이 있으면 그 드라이버를 복원하고, 없으면 Windows가 드라이버를 선택합니다. Windows가 관리자 권한을 요청합니다.
+zhcn.RestoreChoiceServiceText=从使用 WinUSB 或 BlueCaster 驱动程序的蓝牙适配器上移除该驱动程序。如果有原始驱动程序的记录，则恢复原始驱动程序；否则由 Windows 选择驱动程序。Windows 会请求管理员权限。
+zhtw.RestoreChoiceServiceText=從使用 WinUSB 或 BlueCaster 驅動程式的藍牙介面卡移除該驅動程式。如果有原始驅動程式的記錄，就還原原始驅動程式；否則由 Windows 選擇驅動程式。Windows 會要求系統管理員權限。
+uk.RestoreChoiceServiceText=Видаляє WinUSB або драйвер BlueCaster з адаптерів Bluetooth, які використовують один із них. Відновлює початковий драйвер, якщо його збережено; інакше драйвер вибирає Windows. Потрібні права адміністратора.
+ru.RestoreChoiceServiceText=Удаляет WinUSB или драйвер BlueCaster с адаптеров Bluetooth, которые используют один из них. Восстанавливает исходный драйвер, если он сохранён; иначе драйвер выбирает Windows. Требуются права администратора.
+tr.RestoreChoiceServiceText=WinUSB veya BlueCaster sürücüsünü kullanan Bluetooth bağdaştırıcılarından bu sürücüyü kaldırır. Orijinal sürücü kaydedilmişse onu geri yükler, kaydedilmemişse sürücüyü Windows seçer. Yönetici erişimi gerekir.
+ptbr.RestoreChoiceServiceText=Remove o WinUSB ou o driver do BlueCaster dos adaptadores Bluetooth que usam um deles. Restaura o driver original se ele tiver sido registrado; caso contrário, o Windows escolhe o driver. O Windows pedirá permissão de administrador.
 
 en.DeleteChoice=Delete user data
 ja.DeleteChoice=ユーザーデータを削除する
@@ -810,6 +828,9 @@ var
   { The service add-on goes with the app (the uninstall page's choice;
     in silent mode whenever it is installed) }
   RemoveServiceChosen, ServiceFound: Boolean;
+  { The service's removal was asked to give the adapters it recorded back
+    to Windows; not every one went back }
+  ServiceRestoreRan, ServiceRestoreFailed: Boolean;
   { Setup replaces an installation: this one, 2.0.x (Inno Setup or NSIS) or v1 }
   IsUpgrade: Boolean;
   { An earlier version is uninstalled first: v1, the NSIS one of 2.0.x,
@@ -1660,7 +1681,10 @@ end;
   first is on when BlueCaster put an adapter on WinUSB (it has the record),
   off when only adapters without a record are on WinUSB (Windows then
   chooses their driver; one may be on WinUSB for something else), and not
-  shown with neither. The user data is on by default. VB-CABLE and the
+  shown with neither. With the service installed, its records cannot be read
+  here: its adapters count as having none, so the choice is off for them, but
+  the service's removal restores them by their records when it is chosen.
+  The user data is on by default. VB-CABLE and the
   Hi-Fi Cable are offered when installed, off by default: other apps may
   use them (issue #86). No word of v1: Setup
   uninstalled it, and the running v2 core holds v1's mutex too (issue #86:
@@ -1674,7 +1698,7 @@ var
   Page, ProgressPage: TNewNotebookPage;
   RestoreBox, DeleteBox, VbCableBox, HiFiBox, ServiceBox: TNewCheckBox;
   UninstallButton: TNewButton;
-  VbCable, HiFi, DataDirs, Sep: String;
+  VbCable, HiFi, DataDirs, Sep, RestoreText: String;
   PageName, PageDescription: String;
   Left, Width, Top: Integer;
   HasService: Boolean;
@@ -1714,7 +1738,11 @@ begin
     RestoreBox := AddChoice(Page, CustomMessage('RestoreChoice'), CustomMessage('RestoreChoiceText'), True, Left, Width, Top)
   else if HasUnrecordedAdapters then begin
     RestoreUnrecorded := True;
-    RestoreBox := AddChoice(Page, CustomMessage('RestoreChoice'), CustomMessage('RestoreChoiceUnrecordedText'), False, Left, Width, Top);
+    if HasService then
+      RestoreText := CustomMessage('RestoreChoiceServiceText')
+    else
+      RestoreText := CustomMessage('RestoreChoiceUnrecordedText');
+    RestoreBox := AddChoice(Page, CustomMessage('RestoreChoice'), RestoreText, False, Left, Width, Top);
   end;
   { Only the settings folder itself, not one BLUECASTER_CONFIG_DIR names;
     with the service, also the service's data folder, which the set-up
@@ -1785,12 +1813,14 @@ end;
 { Gives the adapters BlueCaster put on WinUSB back to Windows:
   `bluecaster-driver restore --records` restores every recorded adapter with one
   UAC prompt and deletes the records of those given back. The core must be
-  closed already. }
-procedure RestoreDrivers;
+  closed already. False: not all went back (a declined prompt is not a
+  failure). }
+function RestoreDrivers: Boolean;
 var
   Records, Params: String;
   Code: Integer;
 begin
+  Result := True;
   Records := DriverRecords;
   Params := 'restore --records "' + Records + '"';
   { Without a record: the Bluetooth adapters on WinUSB, Windows choosing
@@ -1806,8 +1836,31 @@ begin
     Log('The adapters are back on their own drivers')
   else begin
     Log(Format('%s restore --records: exit code %d', ['{#DriverExe}', Code]));
-    MsgBox(CustomMessage('RestoreFailed'), mbError, MB_OK);
+    Result := False;
   end;
+end;
+
+{ The choice "Restore the original Bluetooth driver", after the service's
+  removal: that gave back the adapters the service recorded, so the driver
+  helper asks for administrator rights again only when others are left }
+procedure RestoreChosenAdapters;
+var
+  Left, Failed: Boolean;
+begin
+  Left := CanRestoreDrivers;
+  if not Left and RestoreUnrecorded then
+    Left := not ServiceRestoreRan or HasUnrecordedAdapters;
+  Failed := False;
+  if Left then
+    Failed := not RestoreDrivers
+  else
+    Log('No adapter is left to give back');
+  { What the service's records did not give back, the helper just tried
+    without them, unless only the user's own records were asked for }
+  if ServiceRestoreFailed and not (Left and RestoreUnrecorded) then
+    Failed := True;
+  if Failed then
+    MsgBox(CustomMessage('RestoreFailed'), mbError, MB_OK);
 end;
 
 { Removes the service add-on before anything else (it holds the adapter and
@@ -1815,17 +1868,20 @@ end;
   elevated (one UAC prompt), from this installation or, if that copy is
   gone, from the service's folder (that copy removes the service but cannot
   delete its own folder); --remove-data deletes the service's data when the
-  user data goes too. True when the tool reports success (exit code 0) or
-  the service is gone. A silent uninstall cannot ask: it removes the service only when
-  it runs elevated already. }
+  user data goes too; --restore-adapters first gives the adapters the service
+  recorded back to Windows, when the user chose that. True when the tool
+  reports success (exit code 0) or the service is gone. A silent uninstall
+  cannot ask: it removes the service only when it runs elevated already. }
 function RemoveService: Boolean;
 var
   Exe, Params: String;
   Code: Integer;
+  Own: Boolean;
 begin
   Result := False;
   Exe := ExpandConstant('{app}\{#CoreExe}');
-  if not FileExists(Exe) then
+  Own := FileExists(Exe);
+  if not Own then
     Exe := ExpandConstant('{commonpf64}') + '\' + ServiceFolderName + '\{#CoreExe}';
   if not FileExists(Exe) then begin
     Log('No copy of the core to remove the service with');
@@ -1836,6 +1892,10 @@ begin
     Exit;
   end;
   Params := '--service-setup remove';
+  { The service's copy may be of an older version, which does not know it }
+  ServiceRestoreRan := RestoreChosen and Own;
+  if ServiceRestoreRan then
+    Params := Params + ' --restore-adapters';
   if DeleteData then
     Params := Params + ' --remove-data';
   Log('Removing the service: ' + Params);
@@ -1845,11 +1905,13 @@ begin
     Exit;
   end;
   Log(Format('--service-setup remove: exit code %d', [Code]));
+  { EXIT_ADAPTERS_LEFT (service_setup.rs) }
+  ServiceRestoreFailed := Code = 26;
   { The service gone is what counts: the service folder's copy cannot
     delete its own folder (it stays, without a service), and a folder or
     data the tool could not delete keeps nothing running }
   Result := (Code = 0) or not ServiceInstalled;
-  if Result and (Code <> 0) then
+  if Result and (Code <> 0) and not ServiceRestoreFailed then
     Log('The service is gone; its folder or data may remain');
 end;
 
@@ -1999,7 +2061,7 @@ begin
         CloseCore(ExpandConstant('{app}'));
         WaitForAppExit;
         if RestoreChosen then
-          RestoreDrivers
+          RestoreChosenAdapters
         else if CanRestoreDrivers or RestoreUnrecorded then
           Log('The adapters stay on WinUSB');
         RemoveCables;

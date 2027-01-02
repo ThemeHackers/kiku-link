@@ -43,7 +43,7 @@ mod timer_resolution;
 mod transport;
 
 pub use att::AttWriteRequest;
-pub use ctkd::{CtkdOutcome, ImportedLeBond, LeBondAdded, LeKeys, ctkd_enabled, set_ctkd};
+pub use ctkd::{CtkdOutcome, ImportedLeBond, LeBondAdded, LeKeys, ctkd_enabled, set_ctkd, set_ctkd_from_le};
 pub use le::{BROADCAST_SLOTS, BigParams, CigParams, CisParams, ConnectionType, LeDbEntry, LeEncryption};
 pub use le_bonds::{EvictedLeBond, ccc_device_index, ccc_slots, ccc_tag, service_changed_tag};
 pub use stack::{AclState, AvdtpState, HciState, Stack};
@@ -349,6 +349,13 @@ pub fn on_check_failed(f: fn(&str)) {
     let _ = callbacks::ON_CHECK_FAILED.set(f);
 }
 
+/// Ends the process as a failed btstack_assert at `file:line` does: for tests
+/// of what a host does then
+#[doc(hidden)]
+pub fn fail_a_check(file: &std::ffi::CStr, line: u16) -> ! {
+    callbacks::bluecaster_rs_assert_failed(file.as_ptr(), line)
+}
+
 /// Whether a callback panicked during the last run (the run loop was stopped)
 pub fn poisoned() -> bool {
     POISONED.load(Ordering::Acquire)
@@ -446,6 +453,43 @@ mod realtek_download_tests {
         assert_eq!(without, 600);
         assert_eq!(with, 606);
         assert_eq!(missing_fw, 0);
+    }
+
+    /// An "RTBTCore" patch with one section of two pieces for ROM version 0
+    fn patch_in_pieces(piece: usize) -> Vec<u8> {
+        let mut f = b"RTBTCore".to_vec();
+        f.extend_from_slice(&[0; 8]); // version
+        f.extend_from_slice(&1u32.to_le_bytes()); // sections
+        f.extend_from_slice(&1u32.to_le_bytes()); // plain pieces
+        f.extend_from_slice(&(4 + 2 * (8 + piece as u32)).to_le_bytes());
+        f.extend_from_slice(&2u32.to_le_bytes()); // pieces
+        for _ in 0..2 {
+            f.extend_from_slice(&[1, 0, 0, 0]); // chip ID: ROM version + 1
+            f.extend_from_slice(&(piece as u32).to_le_bytes());
+            f.extend(std::iter::repeat_n(0xA5, piece));
+        }
+        f.extend_from_slice(&[0xFF, 14, 0x01, 0x00, 0x51, 0x04, 0xFD, 0x77]);
+        f
+    }
+
+    /// The driver lists the pieces of a patch before it checks their size, and
+    /// left that list behind when it refused them
+    #[test]
+    fn refused_firmware_leaves_no_memory_behind() {
+        let dir = std::env::temp_dir().join(format!("bc-rtk-refused-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let fw = dir.join("fw.bin");
+        let load = |piece| {
+            std::fs::write(&fw, patch_in_pieces(piece)).unwrap();
+            let length = patch_length(&fw, &dir.join("none_config.bin"), 0);
+            let _one = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+            // SAFETY: reads a counter that only changes under the lock
+            (length, unsafe { ffi::bluecaster_realtek_blocks() })
+        };
+        // The RTL8761B takes 40 KiB
+        let loads = [600, 30_000, 0, 600].map(load);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(loads, [(1200, 0), (0, 0), (0, 0), (1200, 0)]);
     }
 
     /// The files the Realtek init names for the RTL8761BU in `folder`, with

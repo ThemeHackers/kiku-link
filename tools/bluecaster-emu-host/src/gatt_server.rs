@@ -1,9 +1,9 @@
 //! ATT, and a GATT server's attributes (Core Vol 3 Part F and G).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::wire::Reader;
-use crate::{Event, Failure, Host, Reply, Ticket, Uuid};
+use crate::{Event, Failure, Host, Reply, Ticket, Uuid, crypto};
 
 pub(crate) mod code {
     pub const ERROR: u8 = 0x01;
@@ -37,9 +37,16 @@ pub(crate) mod error {
 pub(crate) const PRIMARY_SERVICE: u16 = 0x2800;
 pub(crate) const CHARACTERISTIC: u16 = 0x2803;
 pub(crate) const CLIENT_CONFIGURATION: u16 = 0x2902;
+pub(crate) const DATABASE_HASH: u16 = 0x2B2A;
+const GENERIC_ATTRIBUTE: u16 = 0x1801;
+const SERVICE_CHANGED: u16 = 0x2A05;
+const CLIENT_FEATURES: u16 = 0x2B29;
 
-/// The longest PDU this host takes
-pub(crate) const OWN_MTU: u16 = 247;
+/// The longest PDU this host takes, unless it is told otherwise
+const OWN_MTU: u16 = 247;
+/// Bits of a client configuration (3.3.3.3)
+const NOTIFICATIONS: u16 = 1;
+const INDICATIONS: u16 = 2;
 
 /// What can be done with a characteristic (Vol 3 Part G, 3.3.1.1)
 pub mod property {
@@ -47,6 +54,7 @@ pub mod property {
     pub const WRITE_WITHOUT_RESPONSE: u8 = 0x04;
     pub const WRITE: u8 = 0x08;
     pub const NOTIFY: u8 = 0x10;
+    pub const INDICATE: u8 = 0x20;
 }
 
 /// A service to be offered. `U`: what its UUIDs are written as. One with long
@@ -85,11 +93,48 @@ struct Attribute {
 }
 
 /// The attributes, their handles counted from 1
-#[derive(Default)]
 pub(crate) struct Database {
     attributes: Vec<Attribute>,
     /// Link and handle of the configurations that are not 0
     subscriptions: BTreeMap<(u16, u16), u16>,
+    /// The value that is the hash of all this
+    hash: Option<u16>,
+    /// Writes to these wait for [`Host::answer_write`]
+    asks: BTreeSet<u16>,
+    pub mtu: u16,
+    /// Only the MTU is answered
+    silent: bool,
+}
+
+impl Default for Database {
+    fn default() -> Database {
+        Database {
+            attributes: Vec::new(),
+            subscriptions: BTreeMap::new(),
+            hash: None,
+            asks: BTreeSet::new(),
+            mtu: OWN_MTU,
+            silent: false,
+        }
+    }
+}
+
+/// What the Database Hash is made of (Vol 3 Part G, 7.3.1): the attributes
+/// with a UUID of 16 bits, by handle, UUID and value
+pub(crate) fn hash<'a>(attributes: impl IntoIterator<Item = (u16, u16, &'a [u8])>) -> [u8; 16] {
+    let mut message = Vec::new();
+    for (handle, kind, value) in attributes {
+        // Services, includes, characteristics and their extended properties
+        // count with their values, other descriptors without
+        let value = match kind {
+            0x2800..=0x2803 | 0x2900 => value,
+            0x2901..=0x2905 => &[],
+            _ => continue,
+        };
+        message.extend([&handle.to_le_bytes()[..], &kind.to_le_bytes(), value].concat());
+    }
+    // The least significant byte is sent first
+    crate::wire::reversed(crypto::cmac(&[0; 16], &[&message]))
 }
 
 impl Database {
@@ -112,7 +157,7 @@ impl Database {
             for (kind, value) in c.descriptors {
                 self.attributes.push(Attribute { protected, ..plain(kind.into(), value) });
             }
-            if c.properties & property::NOTIFY != 0 {
+            if c.properties & (property::NOTIFY | property::INDICATE) != 0 {
                 let access = Access::ClientConfiguration;
                 self.attributes.push(Attribute { access, protected, ..plain(CLIENT_CONFIGURATION.into(), Vec::new()) });
             }
@@ -123,12 +168,16 @@ impl Database {
 
     /// Changes a characteristic's value. Returns the links that want to know.
     fn set(&mut self, handle: u16, value: &[u8]) -> Vec<u16> {
-        let Some(attribute) = usize::from(handle).checked_sub(1).and_then(|i| self.attributes.get_mut(i)) else {
-            return Vec::new();
-        };
-        attribute.value = value.to_vec();
+        self.store(handle, value);
         let told = |(link, at): &(u16, u16)| (self.value_of_configuration(*at) == Some(handle)).then_some(*link);
-        self.subscriptions.iter().filter(|(_, bits)| **bits & 1 != 0).filter_map(|(key, _)| told(key)).collect()
+        let wants = self.subscriptions.iter().filter(|(_, bits)| **bits & NOTIFICATIONS != 0);
+        wants.filter_map(|(key, _)| told(key)).collect()
+    }
+
+    fn store(&mut self, handle: u16, value: &[u8]) {
+        if let Some(attribute) = usize::from(handle).checked_sub(1).and_then(|i| self.attributes.get_mut(i)) {
+            attribute.value = value.to_vec();
+        }
     }
 
     /// The handle of the value that a client configuration belongs to
@@ -158,6 +207,10 @@ impl Database {
             return Err(error::NOT_ENCRYPTED);
         }
         Ok(match attribute.access {
+            _ if self.hash == Some(handle) => {
+                let all = self.within(1, u16::MAX);
+                hash(all.filter_map(|(handle, a)| Some((handle, a.kind.short()?, a.value.as_slice())))).to_vec()
+            }
             Access::ClientConfiguration => {
                 self.subscriptions.get(&(link, handle)).copied().unwrap_or(0).to_le_bytes().into()
             }
@@ -176,6 +229,63 @@ impl Host {
     /// The same for a service with UUIDs of 128 bits
     pub fn add_long_service(&mut self, service: Service<Uuid>) -> Vec<u16> {
         self.database.add(service)
+    }
+
+    /// Offers the Generic Attribute service, which lets clients keep what they
+    /// know of the services. Without a hash, its value is empty. Returns the
+    /// handle of Service Changed ([`Host::indicate`]).
+    pub fn add_generic_attribute_service(&mut self, hashed: bool) -> u16 {
+        let value = |uuid, properties, value| Characteristic {
+            uuid,
+            properties,
+            protected: false,
+            value,
+            descriptors: Vec::new(),
+        };
+        let characteristics = vec![
+            value(SERVICE_CHANGED, property::INDICATE, Vec::new()),
+            value(CLIENT_FEATURES, property::READ | property::WRITE, vec![0]),
+            value(DATABASE_HASH, property::READ, Vec::new()),
+        ];
+        let handles = self.add_service(Service { uuid: GENERIC_ATTRIBUTE, characteristics });
+        self.database.hash = hashed.then_some(handles[2]);
+        handles[0]
+    }
+
+    /// The longest ATT PDU this host takes from now on
+    pub fn set_own_mtu(&mut self, mtu: u16) {
+        self.database.mtu = mtu.max(23);
+    }
+
+    /// Answers no request of a GATT client any more, except for the MTU
+    pub fn ignore_att_requests(&mut self) {
+        self.database.silent = true;
+    }
+
+    /// Writes with a response to this value come as [`Event::WriteAsked`]
+    pub fn ask_before_writing(&mut self, handle: u16) {
+        self.database.asks.insert(handle);
+    }
+
+    /// Answers such a write; an error is one of ATT or of the service. The
+    /// value stays what it is.
+    pub fn answer_write(&mut self, link: u16, handle: u16, result: Result<(), u8>) {
+        let [low, high] = handle.to_le_bytes();
+        match result {
+            Ok(()) => self.send_att(link, &[code::WRITE + 1]),
+            Err(error) => self.send_att(link, &[code::ERROR, code::WRITE, low, high, error]),
+        }
+    }
+
+    /// Changes the value of a characteristic without telling anybody
+    pub fn store_value(&mut self, handle: u16, value: &[u8]) {
+        self.database.store(handle, value);
+    }
+
+    /// Sends a value that the client confirms
+    pub fn indicate(&mut self, link: u16, handle: u16, value: &[u8]) {
+        let [low, high] = handle.to_le_bytes();
+        self.send_att(link, &[&[code::INDICATION, low, high], value].concat());
     }
 
     /// Changes the value of a characteristic, and tells the clients that
@@ -204,6 +314,12 @@ impl Host {
             }
         }
         ticket
+    }
+
+    /// Writes to the GATT server on the other side without an answer
+    pub fn att_command(&mut self, link: u16, attribute: u16, value: &[u8]) {
+        let [low, high] = attribute.to_le_bytes();
+        self.send_att(link, &[&[code::WRITE_COMMAND, low, high], value].concat());
     }
 
     fn next_att_request(&mut self, link: u16) {
@@ -236,12 +352,17 @@ impl Host {
             _ if code & 1 != 0 => {
                 let Some(state) = self.links.get_mut(&handle) else { return };
                 if let (code::MTU_RESPONSE, [_, low, high]) = (code, pdu) {
-                    state.att.mtu = u16::from_le_bytes([*low, *high]).clamp(23, OWN_MTU).into();
+                    state.att.mtu = u16::from_le_bytes([*low, *high]).clamp(23, self.database.mtu).into();
                 }
                 if let Some(ticket) = state.att.open.take() {
                     self.tickets.finish(ticket, Ok(Reply::Bytes(pdu.to_vec())));
                 }
                 self.next_att_request(handle);
+            }
+            _ if self.database.silent && code != code::MTU_REQUEST => {}
+            code::WRITE if pdu.len() >= 3 && self.asks_first(link, u16::from_le_bytes([pdu[1], pdu[2]])) => {
+                let written = u16::from_le_bytes([pdu[1], pdu[2]]);
+                self.tell(Event::WriteAsked { link, handle: written, value: pdu[3..].to_vec() });
             }
             _ => {
                 let answer = self.att_answer(link, code, &pdu[1..]);
@@ -257,6 +378,10 @@ impl Host {
         }
     }
 
+    fn asks_first(&self, link: crate::Link, handle: u16) -> bool {
+        self.database.asks.contains(&handle) && self.may_write(link, handle, true).is_ok()
+    }
+
     /// The answer to a request, or the handle and the reason of an error
     fn att_answer(&mut self, link: crate::Link, code: u8, data: &[u8]) -> Result<Vec<u8>, (u16, u8)> {
         const CUT_SHORT: (u16, u8) = (0, error::INVALID_PDU);
@@ -267,15 +392,19 @@ impl Host {
         match code {
             code::MTU_REQUEST => {
                 let state = self.links.get_mut(&link.handle).ok_or(CUT_SHORT)?;
-                state.att.mtu = first.clamp(23, OWN_MTU).into();
-                let [low, high] = OWN_MTU.to_le_bytes();
+                state.att.mtu = first.clamp(23, self.database.mtu).into();
+                let [low, high] = self.database.mtu.to_le_bytes();
                 Ok(vec![code::MTU_RESPONSE, low, high])
             }
             code::READ | code::READ_BLOB => {
                 let offset = if code == code::READ { 0 } else { r.u16().ok_or(CUT_SHORT)? };
                 let value = read(first).map_err(|e| (first, e))?;
                 let part = value.get(offset.into()..).ok_or((first, error::INVALID_OFFSET))?;
-                Ok([&[code + 1], &part[..part.len().min(mtu - 1)]].concat())
+                let answer = [&[code + 1], &part[..part.len().min(mtu - 1)]].concat();
+                if code == code::READ {
+                    self.tell(Event::Read { link, handle: first });
+                }
+                Ok(answer)
             }
             code::WRITE | code::WRITE_COMMAND => {
                 self.write_attribute(link, first, code == code::WRITE, r.rest()).map_err(|e| (first, e))?;
@@ -352,7 +481,7 @@ impl Host {
         }
     }
 
-    fn write_attribute(&mut self, link: crate::Link, handle: u16, answered: bool, value: &[u8]) -> Result<(), u8> {
+    fn may_write(&self, link: crate::Link, handle: u16, answered: bool) -> Result<Access, u8> {
         let attribute = self.database.at(handle).ok_or(error::INVALID_HANDLE)?;
         let allowed = match attribute.access {
             Access::ReadOnly => false,
@@ -366,16 +495,40 @@ impl Host {
         if attribute.protected && !link.encrypted {
             return Err(error::NOT_ENCRYPTED);
         }
-        if attribute.access == Access::ClientConfiguration {
+        Ok(attribute.access)
+    }
+
+    fn write_attribute(&mut self, link: crate::Link, handle: u16, answered: bool, value: &[u8]) -> Result<(), u8> {
+        if self.may_write(link, handle, answered)? == Access::ClientConfiguration {
             let bits = value.try_into().map(u16::from_le_bytes).map_err(|_| error::INVALID_PDU)?;
             self.database.subscriptions.insert((link.handle, handle), bits);
             // Told with the handle of the value it belongs to
             if let Some(handle) = self.database.value_of_configuration(handle) {
-                self.tell(Event::Subscribed { link, handle, on: bits & 1 != 0 });
+                self.tell(Event::Subscribed { link, handle, on: bits & (NOTIFICATIONS | INDICATIONS) != 0 });
             }
         } else {
             self.tell(Event::Written { link, handle, value: value.to_vec() });
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What another implementation made of the same attributes, with the
+    /// lowest byte first
+    #[test]
+    fn hashes_count_some_values() {
+        let characteristic = [0x20, 3, 0, 0x05, 0x2A];
+        let mut attributes: Vec<(u16, u16, &[u8])> =
+            vec![(1, 0x2800, &[0x01, 0x18]), (2, 0x2803, &characteristic), (3, 0x2A05, &[1]), (4, 0x2902, &[2, 0])];
+        let expected = 0xE000_37A3_792C_6A53_FF72_54D5_8AB2_E785_u128.to_be_bytes();
+        assert_eq!(hash(attributes.iter().copied()), expected);
+        attributes[2].2 = &[9];
+        assert_eq!(hash(attributes.iter().copied()), expected, "a value");
+        attributes[0].2 = &[0x02, 0x18];
+        assert_ne!(hash(attributes), expected, "a service");
     }
 }

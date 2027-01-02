@@ -12,9 +12,12 @@
 //! encrypted for the Windows user ([`crate::secret_files`]).
 
 use std::path::Path;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use bt_api::pairing::ImportedLeBond;
 use bt_api::{addr_str, parse_addr};
+
+use crate::saver::{self, Saver};
 
 /// The target of this module's log lines: its path from when it was in
 /// bt-host, which the diagnostics match on
@@ -87,12 +90,28 @@ pub fn load(file: &Path) -> Vec<PendingLeBond> {
 /// Keeps `bond` for the next stack with LE (one per classic device: a
 /// newer import replaces it)
 pub fn add(file: &Path, bond: PendingLeBond) {
+    /// One at a time: each begins with a read
+    static ONE: Mutex<()> = Mutex::new(());
+    let _one = ONE.lock().unwrap_or_else(PoisonError::into_inner);
     let mut all = load(file);
     all.retain(|p| p.classic != bond.classic);
     all.push(bond);
     let text: String = all.iter().map(format_line).collect();
     if let Err(e) = crate::secret_files::write(file, text.as_bytes()) {
         tracing::error!(target: LOG_TARGET, "Windows' LE keys: cannot write the file: {e}");
+    }
+}
+
+/// The bonds are taken. With a `saver` the file goes after what was handed
+/// over to that before, the bonds' new file: until then it is their only copy.
+pub fn remove(file: &Path, saver: Option<&Arc<Saver>>) {
+    match saver {
+        Some(saver) => saver::delete_later(saver, file),
+        None => {
+            if let Err(e) = saver::delete(file) {
+                tracing::warn!(target: LOG_TARGET, "Windows' LE keys: cannot remove the file: {e}");
+            }
+        }
     }
 }
 
@@ -141,5 +160,27 @@ mod tests {
         let _ = std::fs::remove_file(&file);
         assert!(encrypted);
         assert_eq!(all, vec![p]);
+    }
+
+    mod fuzz {
+        use proptest::prelude::*;
+
+        use super::*;
+
+        proptest! {
+            #![proptest_config(ProptestConfig { failure_persistence: None, ..ProptestConfig::default() })]
+
+            /// Any line; what is taken is written so that it is read the same
+            #[test]
+            fn any_line(line in prop_oneof![
+                "([0-9A-Fa-f]{2}[:-]?){5}[0-9A-Fa-f]{2} [0-2] ([0-9A-F]{2}[:-]){5}[0-9A-F]{2} [0-9a-f]{32} [0-9a-fé]{31,33} [0-9]{1,2} [0-9]{1,6} [0-9a-f]{16} [01] [01]",
+                "[ -~é]{0,120}",
+            ]) {
+                if let Some(p) = parse_line(&line) {
+                    let again = parse_line(&format_line(&p));
+                    prop_assert_eq!(again.map(|a| (a.classic, a.bond)), Some((p.classic, p.bond)));
+                }
+            }
+        }
     }
 }

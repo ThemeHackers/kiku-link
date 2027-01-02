@@ -158,6 +158,9 @@ pub enum RepairGoal {
     Enable,
     /// The device does not run, or its new driver is not in effect yet
     Restart,
+    /// The device runs as far as Windows can tell, but its chip does not
+    /// answer: only a reset of its USB port may help (issue #1162)
+    ResetPort,
 }
 
 impl RepairGoal {
@@ -168,6 +171,7 @@ impl RepairGoal {
                 &[RepairStep::Enable, RepairStep::Restart, RepairStep::Reenumerate, RepairStep::CyclePort]
             }
             RepairGoal::Restart => &[RepairStep::Restart, RepairStep::Reenumerate, RepairStep::CyclePort],
+            RepairGoal::ResetPort => &[RepairStep::CyclePort],
         }
     }
 
@@ -175,6 +179,7 @@ impl RepairGoal {
         match s {
             "enable" => Some(RepairGoal::Enable),
             "restart" => Some(RepairGoal::Restart),
+            "reset_port" => Some(RepairGoal::ResetPort),
             _ => None,
         }
     }
@@ -188,6 +193,20 @@ pub struct LadderOutcome {
     pub tried: Vec<(RepairStep, bool)>,
     /// The step after which the device worked
     pub fixed_by: Option<RepairStep>,
+}
+
+impl RepairGoal {
+    /// Whether the steps run at all on a device in this state: one that
+    /// works by Windows' account needs none, except for a silent chip
+    pub fn needed(self, status: &DevNodeStatus) -> bool {
+        self == RepairGoal::ResetPort || !status.working()
+    }
+
+    /// Whether the repair did its work. A silent chip's device works by
+    /// Windows' account all along, so there the reset must have happened.
+    pub fn reached(self, ladder: &LadderOutcome, after: &DevNodeStatus) -> bool {
+        after.working() && (self != RepairGoal::ResetPort || ladder.fixed_by.is_some())
+    }
 }
 
 /// Runs `steps` in order until `fixed` says the device works: `run` does a
@@ -213,6 +232,20 @@ pub fn run_ladder(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_silent_chip_gets_its_port_reset_although_the_device_works() {
+        let works = DevNodeStatus { present: true, started: true, driver_loaded: true, ..Default::default() };
+        assert!(works.working());
+        assert!(RepairGoal::ResetPort.needed(&works) && !RepairGoal::Restart.needed(&works));
+        let refused = run_ladder(RepairGoal::ResetPort.steps(), |_| false, || true);
+        assert!(!RepairGoal::ResetPort.reached(&refused, &works));
+        let reset = run_ladder(RepairGoal::ResetPort.steps(), |_| true, || true);
+        assert!(RepairGoal::ResetPort.reached(&reset, &works));
+        assert!(!RepairGoal::ResetPort.reached(&reset, &DevNodeStatus::default()));
+        // The others: a device that works is enough
+        assert!(RepairGoal::Restart.reached(&LadderOutcome::default(), &works));
+    }
 
     #[test]
     fn the_ladder_stops_at_the_first_step_that_helps_and_never_repeats() {
@@ -257,6 +290,8 @@ mod tests {
     fn goals_parse() {
         assert_eq!(RepairGoal::parse("enable"), Some(RepairGoal::Enable));
         assert_eq!(RepairGoal::parse("restart"), Some(RepairGoal::Restart));
+        assert_eq!(RepairGoal::parse("reset_port"), Some(RepairGoal::ResetPort));
+        assert_eq!(RepairGoal::ResetPort.steps(), [RepairStep::CyclePort]);
         assert_eq!(RepairGoal::parse("cycle"), None);
         assert_eq!(RepairStep::CyclePort.as_str(), "cycle_port");
     }

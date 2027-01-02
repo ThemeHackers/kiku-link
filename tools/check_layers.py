@@ -70,6 +70,8 @@ OS_CRATES = {
     "input-helper",
     # The helper that opens a controller of the system's driver (Linux)
     "bluecaster-hci-open",
+    # The emulated devices' Bluetooth host: it can take an adapter from Linux
+    "bluecaster-emu-host",
     # The programs; ui-host is the window's process without its window
     "bluecaster-core-exe",
     "bluecaster-driver",
@@ -87,6 +89,9 @@ EXCEPTIONS = {
     ("auracast", "bt-api"): "reaches the stack only through its neutral API",
     # --- The emulator is independent of what it tests
     ("bluecaster-emu", "bt-hci"): "writes its captures in the core's format, with the same code",
+    ("bluecaster-emu-test", "ipc"): "asks where a core has its socket; it writes the messages itself",
+    ("bluecaster-emu-usb", "bt-chips"): "loads a real adapter's firmware before the emulated device starts",
+    ("bluecaster-lea-probe", "lc3-sys"): "plays what it receives; it does not check BlueCaster's sound",
     # --- The platform layer uses plain data of other layers
     ("win-sys", "driver-info"): "fills in what is known of a USB device and its driver",
     ("os-api", "driver-info"): "its USB devices and their drivers are that data",

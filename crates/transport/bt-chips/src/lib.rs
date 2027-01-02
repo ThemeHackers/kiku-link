@@ -6,7 +6,8 @@
 //!   host stack carries out on the raw transport. [`bringup::sim`] is a
 //!   simulated controller for the tests.
 //! - The loaders: [`intel`], [`mediatek`], [`qualcomm`], [`atheros`],
-//!   [`broadcom`], [`realtek_common`] (most Realtek chips),
+//!   [`broadcom`], [`broadcom_hcd`] (a user's own patch),
+//!   [`realtek_common`] (most Realtek chips),
 //!   [`realtek_btnic`] (Realtek chips in their Windows driver's own
 //!   sequence), and [`mtk_debug_steps`] (Adapters > Developer
 //!   steps around the MediaTek loader).
@@ -15,7 +16,7 @@
 //! - [`broadcom_voice`]: the command a Broadcom controller needs after HCI
 //!   init to carry voice over USB.
 //! - [`probe`] and [`script`]: loaders that read what a chip is, or run a
-//!   tester's steps on it.
+//!   tester's steps on it. [`tool`]: how a host stack runs the two.
 //! - [`chips`]: the chip tables (vendor of a USB ID, chip names, firmware
 //!   file names and checks).
 //! - [`quirks`]: controllers that list commands they cannot do.
@@ -43,12 +44,16 @@
 pub mod atheros;
 pub mod bringup;
 pub mod broadcom;
+pub mod broadcom_hcd;
 pub mod broadcom_voice;
 pub mod chips;
+mod compressed;
 pub mod driver_facts;
 pub mod driver_files;
 pub mod driver_package;
 pub mod firmware_pick;
+#[cfg(test)]
+mod fuzz;
 pub mod intel;
 pub mod mediatek;
 pub mod mtk_command;
@@ -59,5 +64,6 @@ pub mod quirks;
 pub mod realtek_btnic;
 pub mod realtek_common;
 pub mod script;
+pub mod tool;
 
 use driver_info::inf;

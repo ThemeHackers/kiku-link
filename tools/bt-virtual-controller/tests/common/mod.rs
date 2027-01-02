@@ -154,6 +154,11 @@ impl Net {
         self.heard[i].pop_front().unwrap_or_else(|| panic!("no packet for host {i}"))
     }
 
+    /// All packets heard by now
+    pub fn packets(&mut self, i: usize) -> impl Iterator<Item = Vec<u8>> {
+        self.heard[i].drain(..)
+    }
+
     #[track_caller]
     pub fn silent(&self, i: usize) {
         assert!(self.heard[i].is_empty(), "host {i} heard {:02X?}", self.heard[i]);

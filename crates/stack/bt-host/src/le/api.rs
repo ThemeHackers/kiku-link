@@ -349,17 +349,19 @@ impl BtHost {
     /// `link`, the parameters a hearing aid streams with (one may drop a
     /// link that does not), and a link that fails to be established is not
     /// connected again here: the hearing aid may advertise with a new
-    /// address after it. Err: why, and the HCI status or reason that ended
-    /// the attempt (0: none).
+    /// address after it. For the same reason it gives up ([`LE_NO_LINK`])
+    /// when the link is not up after `within`. Err: why, and the HCI status
+    /// or reason that ended the attempt (0: none).
     pub fn le_connect_hearing_aid(
         &self,
         addr: LeAddr,
         name: &str,
+        within: Duration,
         timeout: Duration,
         link: LeLinkParams,
     ) -> Result<LeDeviceId, (String, u8)> {
         let options = ConnectOptions { bare: true, link: Some(link), no_retry: true, ..Default::default() };
-        self.le_connect_with_reason(addr, name, timeout, timeout, options)
+        self.le_connect_with_reason(addr, name, within, timeout, options)
     }
 
     fn le_connect_as(
@@ -424,11 +426,15 @@ impl BtHost {
                 tracing::warn!("LE Audio: connecting to {addr} failed: {error}");
                 // Abandon the attempt: cancel the connect or drop the link
                 // (the id is read there: a merge may have moved it). The
-                // step it stopped at goes to the log first (issue #811).
+                // step it stopped at goes to the log (issue #811): the one
+                // it failed at, else the one it is at now.
                 let r = result.clone();
                 let stage = self.le_run(RUN_TIMEOUT, move |ctx| {
-                    let id = r.lock().unwrap_or_else(|e| e.into_inner()).id;
-                    let stage = id.is_some().then(|| ctx.connect_stage(id));
+                    let (id, failed_at) = {
+                        let mut r = r.lock().unwrap_or_else(|e| e.into_inner());
+                        (r.id, r.stage.take())
+                    };
+                    let stage = failed_at.or_else(|| id.is_some().then(|| ctx.connect_stage(id)));
                     ctx.abandon_connect(id);
                     stage
                 });
@@ -488,6 +494,7 @@ impl BtHost {
         }
         self.le.stream_lost.store(false, Ordering::Release);
         self.le.duplex_failed.store(false, Ordering::Release);
+        self.le.vendor_duplex_failed.store(false, Ordering::Release);
         self.le.split_failed.store(false, Ordering::Release);
         self.le.short_frames_failed.store(false, Ordering::Release);
         self.le.set_members_missing.store(0, Ordering::Release);
@@ -524,7 +531,12 @@ impl BtHost {
             }
         };
 
+        // A duplex to retry without if it fails: the LC3 duplex sinks, or the
+        // vendor Game Mode duplex the planner streams on its own (game_48 with
+        // game_mic, no duplex sinks). Told apart here: the modules add the
+        // duplex sinks to this copy of the request, the caller never sees them.
         let duplex = request.planned_duplex(&plan);
+        let vendor_duplex = !duplex && plan.is_vendor_duplex();
         let short_frames = request.short_frames_first && plan.preset.frame_us == 7500;
         // Two CIS to one device: would one do? (asked now, as a failed
         // start may take the link with it)
@@ -608,6 +620,7 @@ impl BtHost {
             };
             tracing::error!("LE Audio: stream setup failed: {reason}");
             self.le.duplex_failed.store(duplex, Ordering::Release);
+            self.le.vendor_duplex_failed.store(vendor_duplex, Ordering::Release);
             self.le.split_failed.store(split, Ordering::Release);
             self.le.short_frames_failed.store(short_frames, Ordering::Release);
             self.le_stop_stream();
@@ -795,6 +808,13 @@ impl BtHost {
     /// is worth another try
     pub fn le_duplex_failed(&self) -> bool {
         self.le.duplex_failed.load(Ordering::Acquire)
+    }
+
+    /// The last le_start_stream failed while setting up the vendor Game Mode
+    /// duplex (game_48 next to game_mic): the same request with
+    /// `vendor_duplex_refused` is worth another try
+    pub fn le_vendor_duplex_failed(&self) -> bool {
+        self.le.vendor_duplex_failed.load(Ordering::Acquire)
     }
 
     /// The last le_start_stream failed with a device's two channels over
@@ -1094,6 +1114,30 @@ impl BtHost {
 
     pub fn le_low_latency(&self) -> bool {
         self.le.low_latency.load(Ordering::Acquire)
+    }
+
+    /// Turns the LE Audio unicast sink tool on (developer mode). None when
+    /// LE Audio is not running or the adapter has no ISO buffers.
+    pub fn le_sink_enable(&self, setup: bt_api::LeSinkSetup) -> Option<Arc<bt_api::LeSinkShared>> {
+        if !self.le_ready() || self.le.iso_buffers().1 == 0 {
+            return None;
+        }
+        self.call(Duration::from_secs(3), move |app, stack| {
+            let shared = app.le.as_mut().filter(|le| le.initialized())?.sink_enable(stack, setup);
+            app.update_page_scan(stack);
+            shared
+        })
+        .flatten()
+    }
+
+    /// Turns the LE Audio unicast sink tool off
+    pub fn le_sink_disable(&self) {
+        let _ = self.call(Duration::from_secs(3), |app, stack| {
+            if let Some(le) = app.le.as_mut().filter(|le| le.initialized()) {
+                le.sink_disable(stack);
+            }
+            app.update_page_scan(stack);
+        });
     }
 
     // ---- for the modules' worker hooks (v1 Core::run / call / post) ----

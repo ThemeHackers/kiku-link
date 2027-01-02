@@ -29,16 +29,27 @@ fn check(level: Level) {
             return;
         }
     };
+    has_what_it_says(level, guard, before);
+}
+
+fn has_what_it_says(level: Level, guard: PriorityGuard, before: (u32, u32, i32)) {
+    // RealtimeKit may only be starting
+    let asked = Instant::now();
+    while guard.granted() == Granted::Later {
+        assert!(asked.elapsed() < Duration::from_secs(20), "neither an answer nor the end of the wait for it");
+        std::thread::sleep(Duration::from_millis(10));
+    }
     println!("{level:?}: {}", guard.granted());
     let (policy, priority, nice) = scheduling();
     match guard.granted() {
         Granted::RealTime { priority: p, .. } => assert_eq!((policy, priority), (2, p)),
         Granted::Nice { level, .. } => assert_eq!((policy, nice), (before.0, level)),
-        Granted::Already => assert_eq!(scheduling(), before),
+        Granted::Already | Granted::Nothing => assert_eq!(scheduling(), before),
+        Granted::Later => unreachable!(),
     }
     // The threads it starts are normal ones
     let child = std::thread::spawn(scheduling).join().unwrap();
-    if guard.granted() != Granted::Already {
+    if !matches!(guard.granted(), Granted::Already | Granted::Nothing) {
         assert_eq!((child.0, child.1), (0, 0));
         assert!(child.2 >= 0);
     }
@@ -77,5 +88,42 @@ fn a_thread_that_never_pauses_loses_its_priority() {
         })
         .join()
         .unwrap();
+    }
+}
+
+/// A system bus that takes connections and never answers, as when it hangs or
+/// RealtimeKit is slow to start. In a process of its own, for the address
+#[test]
+fn a_bus_that_hangs_does_not_hold_a_thread_up() {
+    const INNER: &str = "BLUECASTER_TEST_HUNG_BUS";
+    if std::env::var_os(INNER).is_some() {
+        let before = scheduling();
+        let guard = PriorityGuard::raise(Level::Audio).expect("nothing is known yet");
+        // It did not wait for the answer, which has a second to come
+        assert_eq!(guard.granted(), Granted::Later);
+        return has_what_it_says(Level::Audio, guard, before);
+    }
+    let socket = std::env::temp_dir().join(format!("bluecaster-hung-bus-{}", std::process::id()));
+    let _ = std::fs::remove_file(&socket);
+    let _listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+    let inner = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "a_bus_that_hangs_does_not_hold_a_thread_up", "--nocapture"])
+        .env(INNER, "1")
+        .env("DBUS_SYSTEM_BUS_ADDRESS", format!("unix:path={}", socket.display()))
+        .output();
+    let _ = std::fs::remove_file(&socket);
+    let inner = inner.unwrap();
+    let said = [inner.stdout, inner.stderr].map(|s| String::from_utf8_lossy(&s).into_owned()).concat();
+    assert!(inner.status.success(), "{said}");
+}
+
+/// No sleep is caused: only that a watch starts, or says why not, and ends
+#[test]
+fn a_sleep_watch_starts_and_stops() {
+    for _ in 0..5 {
+        match linux_sys::sleep::SleepWatch::new(|_| {}) {
+            Ok(watch) => std::thread::spawn(move || drop(watch)).join().unwrap(),
+            Err(e) => println!("no sleep watch here: {e}"),
+        }
     }
 }

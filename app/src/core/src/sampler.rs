@@ -14,6 +14,8 @@ use crate::state::{CoreState, link_details, remote_chip};
 
 /// The sampler's tick: link samples 4 times a second while a UI subscribes
 const SAMPLE: Duration = Duration::from_millis(250);
+/// A pause of the sampler this long was the PC asleep
+const SLEPT: Duration = Duration::from_secs(5);
 /// The rear core's link samples kept for classic.link (as many as the
 /// link quality looks back)
 const RECENT_LINK: usize = 40;
@@ -262,7 +264,11 @@ pub(crate) async fn sampler(state: Arc<CoreState>) {
                 let s = h.le_stream_stats();
                 total.packets = s.sdus_sent;
                 total.bytes = s.bytes_sent;
+                total.dropped = s.overflows + s.send_errors;
             }
+            // Far more than the second between two of these: the PC slept
+            let slept = last_rates.is_some_and(|(t, _)| now.duration_since(t) > SLEPT);
+            state.record_playing(total.packets, total.dropped, slept);
             if let Some((t, prev)) = last_rates {
                 let d = total.since(&prev);
                 let secs = now.duration_since(t).as_secs_f64();

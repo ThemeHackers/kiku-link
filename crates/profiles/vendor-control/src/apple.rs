@@ -356,8 +356,11 @@ impl Buds {
                     model.as_deref().unwrap_or("not given"),
                     if known.is_some() { "known" } else { "not known, its modes as they answer" }
                 );
-                // A mode already reported outweighs a table that says none
+                // A mode already reported outweighs a table without it
                 match known {
+                    Some(Modes::Basic) if self.status.noise == Some(NoiseMode::Adaptive) => {
+                        self.modes = Modes::WithAdaptive;
+                    }
                     Some(m) if !(m == Modes::None && self.status.noise.is_some()) => self.modes = m,
                     Some(_) => {}
                     None if self.modes == Modes::Waiting => self.modes = Modes::Probe,
@@ -813,6 +816,17 @@ mod tests {
         assert_eq!(model_number(&hex("01 02")), None);
     }
 
+    /// The mode in force was missing from the modes
+    /// offered
+    #[test]
+    fn adaptive_reported_before_a_model_without_it() {
+        let mut buds = Buds::new();
+        buds.on_packet(&noise_setting(NoiseMode::Adaptive));
+        buds.on_packet(&info("A2084"));
+        assert_eq!(buds.status.noise, Some(NoiseMode::Adaptive));
+        assert!(buds.status.noise_modes.contains(&NoiseMode::Adaptive));
+    }
+
     #[test]
     fn a_model_not_known_is_probed() {
         // Every mode offered until the earbuds answer
@@ -1008,5 +1022,60 @@ mod tests {
             }
         }
         assert_eq!(CONNECT[0], KIND_CONNECT);
+    }
+}
+
+#[cfg(test)]
+mod fuzz {
+    use super::*;
+    use crate::fuzz;
+    use proptest::prelude::*;
+
+    const SOURCE: &str = include_str!("apple.rs");
+
+    fn packet() -> impl Strategy<Value = Vec<u8>> {
+        let known = [
+            fuzz::byte_strings(SOURCE),
+            vec![
+                command(OP_BATTERY, &[2, PART_LEFT, 1, 90, POWER_CHARGING, 1, PART_SINGLE, 1, 80, 2, 1]),
+                command(OP_EAR, &[0, 1]),
+                command(OP_DEVICE_INFO, b"\0\0\0\0\0name\0A2084\0maker\0"),
+                command(OP_DEVICE_INFO, b"\0\0\0\0\0name\0A2031\0maker\0"),
+                noise_setting(NoiseMode::Adaptive),
+                noise_setting(NoiseMode::Off),
+            ],
+        ]
+        .concat();
+        fuzz::payload(known)
+    }
+
+    proptest! {
+        #![proptest_config(fuzz::config())]
+
+        #[test]
+        fn any_packets(
+            product in prop::option::of(prop_oneof![Just(0x2012u16), any::<u16>()]),
+            steps in prop::collection::vec((packet(), any::<bool>(), any::<bool>()), 1..30),
+        ) {
+            let mut buds = Buds::for_product(product);
+            let start = Instant::now();
+            buds.info_until = Some(start + INFO_WAIT);
+            for (data, ask, late) in steps {
+                if ask && let Some(&mode) = buds.status.noise_modes.last() {
+                    buds.asked = Some((mode, start + ECHO_TIMEOUT));
+                }
+                if late {
+                    buds.check_deadlines(start + INFO_WAIT + ECHO_TIMEOUT);
+                }
+                buds.on_packet(&data);
+                let s = &buds.status;
+                for b in [s.left, s.right, s.case].into_iter().flatten() {
+                    prop_assert!(b.percent <= 100);
+                }
+                prop_assert!(s.ear.len() <= 2);
+                prop_assert!(s.noise.is_none_or(|m| s.noise_modes.contains(&m)), "{s:?}");
+                prop_assert!(buds.refused.len() <= 4, "{:?}", buds.refused);
+            }
+        }
     }
 }

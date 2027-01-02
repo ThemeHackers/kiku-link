@@ -43,8 +43,8 @@ Linux veya Mac mi kullanıyorsunuz? İkisinin de desteği deneyseldir ve henüz 
 | FastStream | 198/216 kbps | 44,1/48 kHz | 16 bit | -- |
 | Opus 05 | 256 kbps | 48 kHz | 16 bit | -- |
 | SSC | 192 kbps (96 kHz: 584), ABR ile 88'e kadar (96 kHz: 152) | 44,1/48/96 kHz | 16/24 bit | -- |
-| LC3 (LE Audio) 🧪 | Kanal başına 32--124 kbps | 16/24/32/48 kHz | 16 bit | ~140 ms |
-| LC3 LL (LE Audio GMAP) 🧪 | Kanal başına 64--124 kbps | 32/48 kHz | 16 bit | ~30 ms |
+| LC3 (LE Audio) | Kanal başına 32--124 kbps | 16/24/32/48 kHz | 16 bit | ~140 ms |
+| LC3 LL (LE Audio GMAP) | Kanal başına 64--124 kbps | 32/48 kHz | 16 bit | ~30 ms |
 
 Gecikme değerleri tipik değerlerdir, BlueCaster ile ölçülmemiştir.
 
@@ -65,7 +65,7 @@ Gecikme değerleri tipik değerlerdir, BlueCaster ile ölçülmemiştir.
 | FastStream | ❌ | ❌ | ✅ | ✅ (yalnızca müzik, siz seçtiğinizde) |
 | Opus 05 (PipeWire'ın kendi Opus'u) | ❌ | ❌ | ✅ (yalnızca PipeWire cihazlarına) | ✅ (geliştirici modu, [ayrıntılar](advanced#opus-05)) |
 | SSC (Samsung'un Galaxy Buds codec'i) | ❌ | ❌ | ❌ | 🧪 (siz seçtiğinizde, [ayrıntılar](advanced#ssc)) |
-| LC3 (LE Audio) | ❌ | ✅ LE Audio donanımıyla | ✅ | 🧪 ([ayrıntılar](usage#le-audio)) |
+| LC3 (LE Audio) | ❌ | ✅ LE Audio donanımıyla | ✅ | ✅ ([ayrıntılar](usage#le-audio)) |
 
 ✅ desteklenir · 🧪 deneysel · ❌ desteklenmez. "Yerleşik", BlueCaster olmadan işletim sisteminin kendi Bluetooth ses desteği anlamına gelir. Ubuntu sütunu Ubuntu 26.04'ü gösterir.
 
@@ -82,6 +82,8 @@ Gecikme değerleri tipik değerlerdir, BlueCaster ile ölçülmemiştir.
 | SBC XQ | Sony WH-1000XM4 ile doğrulandı (552 kbps). Kulaklık reddederse SBC'ye geri döner |
 | FastStream | Yalnızca müzik. Otomatik bu codec'i hiçbir zaman seçmez |
 | SSC | Galaxy Buds için. Galaxy Buds 2 ile doğrulandı (48 kHz, 24 bit, 192 kbps). Otomatik bu codec'i hiçbir zaman seçmez |
+| LC3 | LE Audio kulaklıklar için. Sony WH-1000XM6 ve WF-1000XM5 ile doğrulandı (48 kHz, stereo 248 kbps) |
+| LC3 LL | Oyunlar için daha düşük gecikmeli LC3. EarFun Air Pro 4 ile doğrulandı (48 kHz) |
 
 {: .warning }
 **Opus, Opus 05 ve FastStream** henüz gerçek kulaklıklarla test edilmedi.
@@ -109,7 +111,7 @@ Bkz. [Yakalama modları](usage#capture-modes).
 - Ses cihazının bağlantısı kesildiğinde yüklenen **uygulama içi güncelleştirmeler** ([Güncelleştirmeler](usage#updates))
 - Hata raporları için **Tanılama**
 - **12 dil**: İngilizce, Japonca, Basitleştirilmiş / Geleneksel Çince, Korece, Almanca, Fransızca, İspanyolca, Ukraynaca, Rusça, Türkçe ve Brezilya Portekizcesi
-- **LE Audio** (deneysel) ([LE Audio](usage#le-audio))
+- **LE Audio** ([LE Audio](usage#le-audio))
 
 ## Nasıl çalışır?
 

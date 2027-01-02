@@ -79,6 +79,17 @@ pub fn run(args: &[String]) -> i32 {
     if let Some(note) = bluecaster_core::paths::take_folder_note() {
         tracing::info!("{note}");
     }
+    #[cfg(all(feature = "blood-pcm", target_arch = "x86_64"))]
+    if !args.iter().any(|a| a == headless::HEADLESS_ARG) {
+        use win_sys::blood_pcm;
+        match blood_pcm::install() {
+            Ok(()) => {
+                pipeline::convert::set_float_converter(blood_pcm::bytes, blood_pcm::samples);
+                tracing::info!("PCM: Blood SIMD enabled for float to i32");
+            }
+            Err(e) => tracing::warn!("PCM: using Rust conversion ({e})"),
+        }
+    }
     // The driver packages tell unlisted adapters' chips and every adapter's
     // driver facts: read from the start, on their own thread (the first
     // read after Windows started takes a while; the kept list of the

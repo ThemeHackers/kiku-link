@@ -280,7 +280,7 @@ pub fn group(cx: &App) -> Div {
 
 /// A card's heading (`.lq-group h2`)
 pub fn heading(text: impl Into<SharedString>) -> Div {
-    div().text_size(theme::FS_BODY).font_weight(FontWeight::SEMIBOLD).child(text.into())
+    div().min_w_0().text_size(theme::FS_BODY).font_weight(FontWeight::SEMIBOLD).child(text.into())
 }
 
 /// The cards of a tab side by side, wrapping (`.lq-groups`: at least 22rem each)

@@ -1,7 +1,7 @@
 //! Peer receiver test: statistics from a measuring receiver on another PC —
 //! v1's remote_sink_client.cpp.
 //!
-//! tools/linux_sink/bluecaster_sink.py runs on a Linux PC as an ordinary A2DP
+//! bluecaster-sink runs on a Linux PC as an ordinary A2DP
 //! sink and measures what arrives: lost / late packets, jitter, gaps,
 //! dropouts of a modelled playout buffer, frame and decode errors, RSSI. It
 //! serves one JSON object per line over TCP (a "hello" line, then "stats"
@@ -25,7 +25,7 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 use serde_json::Value;
 
-/// TCP (statistics) and UDP (discovery) port of bluecaster_sink.py
+/// TCP (statistics) and UDP (discovery) port of bluecaster-sink
 pub const DEFAULT_PORT: u16 = 51201;
 /// Target meaning: find the receiver on the local network
 pub const AUTO: &str = "auto";
@@ -256,7 +256,7 @@ pub fn parse_info(text: &str) -> Option<ReceiverInfo> {
     })
 }
 
-/// One "stats" line of bluecaster_sink.py; None if it is no stats message
+/// One "stats" line of bluecaster-sink; None if it is no stats message
 pub fn parse_stats(line: &str) -> Option<ReceiverStats> {
     let j: Value = serde_json::from_str(line.trim()).ok()?;
     if j.get("type")?.as_str()? != "stats" {

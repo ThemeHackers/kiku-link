@@ -101,7 +101,11 @@ impl Broker {
     /// An unlisted device Windows no longer wants anything of
     fn idle(&self, i: usize) -> bool {
         let p = &self.peers[i];
-        !p.listed && p.handle.is_none() && !self.connecting_to(i) && !self.accept_list.iter().any(|a| p.has(a))
+        !p.listed
+            && p.handle.is_none()
+            && !self.peer_leaves(i)
+            && !self.connecting_to(i)
+            && !self.accept_list.iter().any(|a| p.has(a))
     }
 }
 

@@ -44,6 +44,11 @@ BlueCasterUsb package that Microsoft already signed for this architecture
 bluecaster-driver.exe, in the installer and the portable zip. Without it the
 release has no driver folder.
 
+Virtual audio cable (-AudioDriverPackageDir, off by default): the folder of a
+signed BlueCasterAudio package. The Package step only checks the package: the
+cable is a feature of developer mode, no installer can install its driver yet,
+and the release stays without it.
+
 Steps (-Step, default All): the release workflow on GitHub Actions
 (.github/workflows/release.yml) runs them apart, so that a signing service
 can sign the programs between the build and the installer, and the updater's
@@ -78,7 +83,9 @@ param(
     [ValidateSet('All', 'Programs', 'Package', 'Updater')]
     [string]$Step = 'All',
     # A BlueCasterUsb package signed by Microsoft, for -Arch
-    [string]$DriverPackageDir
+    [string]$DriverPackageDir,
+    # A BlueCasterAudio package signed by Microsoft, for -Arch: checked only
+    [string]$AudioDriverPackageDir
 )
 
 $ErrorActionPreference = 'Stop'
@@ -120,6 +127,11 @@ if ($DriverPackageDir) {
     if (-not $doPackage) { throw "-DriverPackageDir belongs to the Package step, not to $Step" }
     $driverPackage = Get-CheckedDriverPackage -Dir ([IO.Path]::GetFullPath($DriverPackageDir, $PWD.Path)) -Arch $Arch
     Write-Host "BlueCaster driver $($driverPackage.Version) of $($driverPackage.Date), signed by Microsoft"
+}
+if ($AudioDriverPackageDir) {
+    if (-not $doPackage) { throw "-AudioDriverPackageDir belongs to the Package step, not to $Step" }
+    $audioPackage = Get-CheckedAudioDriverPackage -Dir ([IO.Path]::GetFullPath($AudioDriverPackageDir, $PWD.Path)) -Arch $Arch
+    Write-Host "Audio cable driver $($audioPackage.Version) of $($audioPackage.Date), signed by Microsoft: checked, not part of the release"
 }
 
 # --- Updater keys (from the environment, never from the repository) ---
@@ -257,8 +269,10 @@ if ($doPrograms) {
         'third-party/BTstack-LICENSE.txt'         = Join-Path $ext 'btstack/LICENSE'
         'third-party/libldac-LICENSE.txt'         = Join-Path $ext 'libldac/LICENSE'
         'third-party/libldac-NOTICE.txt'          = Join-Path $ext 'libldac/NOTICE'
-        # The Bluedroid SBC encoder in BTstack (ported to Rust) is Apache-2.0
-        # without a licence file of its own; libldac's LICENSE is the full text
+        'third-party/libldacdec-LICENSE.txt'      = Join-Path $ext 'libldacdec/LICENSE'
+        # The Bluedroid SBC encoder in BTstack (ported to Rust) and the LHDC V5
+        # decoder are Apache-2.0 without a licence file of their own; libldac's
+        # LICENSE is the full text
         'third-party/Apache-2.0.txt'              = Join-Path $ext 'libldac/LICENSE'
         'third-party/fdk-aac-NOTICE.txt'          = Join-Path $ext 'fdk-aac/NOTICE'
         'third-party/libopenaptx-LGPL-2.1.txt'    = Join-Path $ext 'libopenaptx/COPYING'

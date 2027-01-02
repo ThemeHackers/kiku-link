@@ -101,6 +101,12 @@ fn not_in_service() -> ErrorInfo {
     err(NOT_IN_SERVICE, "error.not_in_service")
 }
 
+/// A microphone output ending in .wav makes the core write that file
+/// (bluecaster_core::voice::resolve_mic_output)
+fn names_a_wav_file(output: &str) -> bool {
+    output.trim().to_ascii_lowercase().ends_with(".wav")
+}
+
 /// Whether `call` needs an elevated client in service mode, given the
 /// state now (Err: never allowed in service mode)
 pub(crate) fn wants_admin(call: &Method, state: &dyn RuleState) -> Result<bool, ErrorInfo> {
@@ -113,9 +119,7 @@ pub(crate) fn wants_admin(call: &Method, state: &dyn RuleState) -> Result<bool, 
                 Ok(crate::state::admin_settings_change(&state.current_settings(), settings))
             }
             Method::ProfileSave { profile, .. } => {
-                // A microphone output ending in .wav makes the core write
-                // that file (bluecaster_core::voice::resolve_mic_output)
-                if profile.mic_device_id.trim().to_ascii_lowercase().ends_with(".wav") {
+                if names_a_wav_file(&profile.mic_device_id) {
                     return Err(not_in_service());
                 }
                 // The device's name goes into the device list, one
@@ -133,6 +137,16 @@ pub(crate) fn wants_admin(call: &Method, state: &dyn RuleState) -> Result<bool, 
                 }
                 Ok(false)
             }
+            // The codec tester's microphone output, which any client may set
+            Method::CodecTestMicOutput { device } if device.as_deref().is_some_and(names_a_wav_file) => {
+                Err(not_in_service())
+            }
+            Method::CodecTestMicOutput { .. } => Ok(false),
+            // Asking the local networks is open, a host of the client's
+            // choice is not (as receiver.connect)
+            Method::PcLinkScan { host } => Ok(host.as_deref().is_some_and(|h| !h.trim().is_empty())),
+            // Turning it off, or to a level that is there anyway, is open
+            Method::DiagSetVerbose { level } => Ok(level.is_some_and(|l| l > ipc::LogLevel::Info)),
             Method::HidConnect { address } => Ok(!state.hid_listed(address)),
             Method::DiagInfo(params) => Ok(params.as_ref().and_then(|p| p.mask) == Some(false)),
             // Classed Depends without a rule here: needs an administrator
@@ -301,6 +315,7 @@ mod tests {
             Method::AdapterProbe { instance_id: "x".into() },
             Method::AdapterRunScript { instance_id: "x".into(), script: String::new(), allow_writes: false },
             Method::AudioInstallVbCable,
+            Method::AdapterInstallUsbip,
             Method::AudioUninstallCable { hifi: false },
             Method::DiagCaptureStart,
             Method::DiagBundle(None),
@@ -311,6 +326,9 @@ mod tests {
             // Not on the list: a new device
             Method::HidConnect { address: addr() },
             Method::DiagInfo(Some(ipc::DiagInfoParams { mask: Some(false) })),
+            Method::PcLinkScan { host: Some("192.0.2.7".into()) },
+            Method::DiagSetVerbose { level: Some(ipc::LogLevel::Debug) },
+            Method::DiagSetVerbose { level: Some(ipc::LogLevel::Trace) },
         ];
         for call in &admin_calls {
             assert_eq!(code(check(&PLAIN, call, &s)).as_deref(), Some(NEEDS_ADMIN), "{call:?}");
@@ -327,6 +345,10 @@ mod tests {
             Method::DiagInfo(None),
             Method::DiagCaptureStop,
             Method::ReceiverDisconnect,
+            Method::PcLinkScan { host: None },
+            Method::DiagSetVerbose { level: None },
+            Method::DiagSetVerbose { level: Some(ipc::LogLevel::Info) },
+            Method::PcLinkScan { host: Some(" ".into()) },
             // The code turns nothing on: hid.enable asks the administrator
             Method::HidCode,
             // The user's Exit: the service runs on
@@ -374,6 +396,9 @@ mod tests {
             ("peripherals", settings_call(|x| x.dev_features.peripherals = true)),
             ("pairing keys", settings_call(|x| x.dev_features.pairing_keys = true)),
             ("chip tools", settings_call(|x| x.dev_features.chip_tools = true)),
+            // Has the service read a device only administrators may open
+            ("own cable", settings_call(|x| x.dev_features.own_cable = true)),
+            ("packet dump", settings_call(|x| x.dev_overrides.packet_dump = true)),
             ("dev_log", settings_call(|x| x.dev_log.keep_days += 1)),
             ("custom firmware", settings_call(|x| x.realtek_custom_firmware = !x.realtek_custom_firmware)),
             ("chip", settings_call(|x| x.bt_chip_pid = 0x1234)),
@@ -383,6 +408,7 @@ mod tests {
             ("shared radio", settings_call(|x| x.shared_radio_enabled = true)),
             ("shared radio adapter", settings_call(|x| x.shared_radio_adapter = "8087:0033".into())),
             ("shared radio for all devices", settings_call(|x| x.shared_radio_all = true)),
+            ("shared radio with voice", settings_call(|x| x.shared_radio_voice = true)),
             (
                 "shared radio peers",
                 settings_call(|x| {
@@ -424,6 +450,13 @@ mod tests {
                 settings_call(|x| {
                     x.dev_debug.le_buffer_trim = true;
                     x.dev_debug.le_send_lead = 1;
+                }),
+            ),
+            (
+                "ASHA knobs",
+                settings_call(|x| {
+                    x.dev_debug.asha_ce_length = Some(24);
+                    x.dev_debug.asha_latency = Some(0);
                 }),
             ),
             (
@@ -473,7 +506,24 @@ mod tests {
         assert_eq!(check(&PLAIN, &profile("{0.0.0.00000000}.{1234}", "Buds"), &s), Ok(()));
         for mic in [r"C:\Windows\x.wav", "out.WAV ", "mic.wav"] {
             assert_eq!(code(check(&ADMIN, &profile(mic, "Buds"), &s)).as_deref(), Some(NOT_IN_SERVICE), "{mic}");
+            let tester = Method::CodecTestMicOutput { device: Some(mic.into()) };
+            for caller in [&PLAIN, &ADMIN] {
+                assert_eq!(code(check(caller, &tester, &s)).as_deref(), Some(NOT_IN_SERVICE), "{mic}");
+            }
         }
+        for device in [None, Some(String::new()), Some("{0.0.0.00000000}.{1234}".into())] {
+            assert_eq!(check(&PLAIN, &Method::CodecTestMicOutput { device }, &s), Ok(()));
+        }
+        // The other two settings that a file could be named in: a firmware
+        // name (one with a folder is no firmware either way, see
+        // chips::firmware_files) and the PC link's microphone output, which
+        // pc_link never takes for a file
+        for stem in [r"..\..\x", r"C:\Users\x"] {
+            let call = settings_call(|x| x.bt_chip_fw_stem = stem.into());
+            assert_eq!(code(check(&PLAIN, &call, &s)).as_deref(), Some(NEEDS_ADMIN), "{stem}");
+        }
+        let call = settings_call(|x| x.pc_link.mic_output = r"C:\Windows\x.wav".into());
+        assert_eq!(code(check(&PLAIN, &call, &s)).as_deref(), Some(NEEDS_ADMIN));
         for name in ["a\nAA:BB:CC:DD:EE:04|x", "a\r", "Buds|le"] {
             assert_eq!(code(check(&PLAIN, &profile("", name), &s)).as_deref(), Some("profile.invalid"), "{name:?}");
         }

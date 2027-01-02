@@ -143,6 +143,26 @@ impl Host {
         self.rfcomm_channels.remove(&channel);
     }
 
+    /// Data that goes out on every stream to this channel as soon as the
+    /// other side opens it, in one frame with credits and whether the other
+    /// side gave any or not: some headsets do that
+    pub fn send_early(&mut self, channel: u8, data: &[u8]) {
+        self.early_data.insert(channel, data.to_vec());
+    }
+
+    fn send_early_data(&mut self, mux: ChannelId, dlci: u8) {
+        let Some(data) = self.early_data.get(&(dlci >> 1)).cloned() else { return };
+        let Some(multiplexer) = self.multiplexers.get_mut(&mux) else { return };
+        let initiator = multiplexer.initiator;
+        let Some(stream) = multiplexer.streams.get_mut(&dlci) else { return };
+        let credits = (WINDOW - stream.granted) as u8;
+        stream.granted = WINDOW;
+        let (id, had) = (stream.id, stream.credits);
+        stream.credits = had.saturating_sub(1);
+        self.send(mux, &write_frame(initiator, true, dlci, control::UIH | control::POLL, Some(credits), &data));
+        self.tell(Event::EarlySent { stream: id, credits, had });
+    }
+
     /// Opens a stream; the result is a [`Reply::Stream`]
     pub fn open_stream(&mut self, link: u16, channel: u8) -> Ticket {
         let ticket = self.tickets.new_ticket();
@@ -406,6 +426,7 @@ impl Host {
         stream.state = State::Starting;
         self.send_control(mux, false, dlci, control::UA);
         self.send_modem_status(mux, dlci);
+        self.send_early_data(mux, dlci);
     }
 
     /// Whether a DLCI stands for a service of this side that is offered

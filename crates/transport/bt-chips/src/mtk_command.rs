@@ -48,6 +48,12 @@ pub fn set(packet: Option<Vec<u8>>) {
     *COMMAND.lock().unwrap_or_else(|e| e.into_inner()) = packet;
 }
 
+/// The log line for the command typed in under Adapters > Developer: how
+/// long it is, not what it says
+pub fn sent(packet: &[u8]) -> String {
+    format!("debug command of {} bytes sent (MediaTek controller)", packet.len())
+}
+
 /// Whether the command goes before HCI init instead of after it
 pub fn set_before_reset(on: bool) {
     BEFORE_RESET.store(on, Ordering::Relaxed);
@@ -83,12 +89,12 @@ pub fn parse_register(text: &str) -> Result<Option<ControlRequest>, String> {
         return Err("four values: request type, request, register, value".into());
     };
     let byte = |t: &str| match t.len() {
-        2 => u8::from_str_radix(t, 16).map_err(|_| format!("\"{t}\" is not hex")),
-        _ => Err(format!("\"{t}\": two hex digits")),
+        2 => u8::from_str_radix(t, 16).map_err(|_| "request type or request: not hex".to_string()),
+        _ => Err("request type and request: two hex digits each".into()),
     };
     let word = |t: &str| match t.len() {
-        8 => u32::from_str_radix(t, 16).map_err(|_| format!("\"{t}\" is not hex")),
-        _ => Err(format!("\"{t}\": eight hex digits")),
+        8 => u32::from_str_radix(t, 16).map_err(|_| "register or value: not hex".to_string()),
+        _ => Err("register and value: eight hex digits each".into()),
     };
     let (request_type, request, register, value) = (byte(request_type)?, byte(request)?, word(register)?, word(value)?);
     if request_type & 0x80 != 0 {
@@ -130,13 +136,14 @@ pub fn parse(text: &str) -> Result<Option<Vec<u8>>, String> {
     let mut tokens = text.split_whitespace();
     let Some(op) = tokens.next() else { return Ok(None) };
     if op.len() != 4 {
-        return Err(format!("opcode \"{op}\": four hex digits"));
+        return Err("opcode: four hex digits".into());
     }
-    let opcode = u16::from_str_radix(op, 16).map_err(|_| format!("opcode \"{op}\" is not hex"))?;
+    let opcode = u16::from_str_radix(op, 16).map_err(|_| "opcode: not hex".to_string())?;
     let params = tokens
-        .map(|t| match t.len() {
-            2 => u8::from_str_radix(t, 16).map_err(|_| format!("\"{t}\" is not hex")),
-            _ => Err(format!("parameter \"{t}\": two hex digits")),
+        .enumerate()
+        .map(|(i, t)| match t.len() {
+            2 => u8::from_str_radix(t, 16).map_err(|_| format!("parameter {}: not hex", i + 1)),
+            _ => Err(format!("parameter {}: two hex digits", i + 1)),
         })
         .collect::<Result<Vec<u8>, String>>()?;
     let len = u8::try_from(params.len()).map_err(|_| "more than 255 parameter bytes".to_string())?;
@@ -149,6 +156,27 @@ pub fn parse(text: &str) -> Result<Option<Vec<u8>>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_error_does_not_repeat_what_was_typed() {
+        for text in ["BEEFY", "BEEZ", "FC12 BEEF", "FC12 01 ZQ", "BEEF7 \u{e9}"] {
+            let e = parse(text).unwrap_err();
+            assert!(text.split_whitespace().all(|t| !e.contains(t) || t == "01"), "{e}");
+        }
+        assert_eq!(parse("FC12 01 ZQ").unwrap_err(), "parameter 2: not hex");
+        for text in ["4Z 07 12345678 0A0B0C0D", "40 077 12345678 0A0B0C0D", "40 07 1234567Z 0", "40 07 12345678 QQ"] {
+            let e = parse_register(text).unwrap_err();
+            assert!(text.split_whitespace().all(|t| t == "0" || !e.contains(t)), "{e}");
+        }
+    }
+
+    #[test]
+    fn the_log_has_the_length_of_a_typed_command_only() {
+        let packet = parse("FD98 08 01").unwrap().unwrap();
+        assert_eq!(sent(&packet), format!("debug command of {} bytes sent (MediaTek controller)", packet.len()));
+        let secret = parse("FC12 DE AD BE EF").unwrap().unwrap();
+        assert_eq!(sent(&secret), sent(&vec![0; secret.len()]));
+    }
 
     #[test]
     fn parses_opcode_and_parameters() {

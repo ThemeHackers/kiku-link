@@ -9,9 +9,10 @@ use windows::Win32::Media::Audio::Endpoints::{IAudioEndpointVolume, IAudioMeterI
 use windows::Win32::Media::Audio::{
     AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY, AUDCLNT_BUFFERFLAGS_SILENT, AUDCLNT_E_BUFFER_SIZE_NOT_ALIGNED,
     AUDCLNT_SHAREMODE, AUDCLNT_SHAREMODE_EXCLUSIVE, AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_EVENTCALLBACK,
-    DEVICE_STATE_ACTIVE, EDataFlow, IAudioCaptureClient, IAudioClient, IAudioClient3, IAudioClock, IAudioRenderClient,
-    IDeviceTopology, IMMDevice, IMMDeviceEnumerator, ISimpleAudioVolume, MMDeviceEnumerator, WAVEFORMATEX,
-    WAVEFORMATEXTENSIBLE, WAVEFORMATEXTENSIBLE_0, eCapture, eRender,
+    DEVICE_STATE_ACTIVE, EDataFlow, ENDPOINT_HARDWARE_SUPPORT_MUTE, ENDPOINT_HARDWARE_SUPPORT_VOLUME,
+    IAudioCaptureClient, IAudioClient, IAudioClient3, IAudioClock, IAudioRenderClient, IDeviceTopology, IMMDevice,
+    IMMDeviceEnumerator, ISimpleAudioVolume, MMDeviceEnumerator, WAVEFORMATEX, WAVEFORMATEXTENSIBLE,
+    WAVEFORMATEXTENSIBLE_0, eCapture, eRender,
 };
 use windows::Win32::Media::KernelStreaming::{
     KSDATAFORMAT_SUBTYPE_PCM, SPEAKER_FRONT_LEFT, SPEAKER_FRONT_RIGHT, WAVE_FORMAT_EXTENSIBLE,
@@ -207,6 +208,54 @@ pub fn full_volume(device: &IMMDevice) -> Result<()> {
         let volume: IAudioEndpointVolume = device.Activate(CLSCTX_ALL, None)?;
         volume.SetMute(false, std::ptr::null())?;
         volume.SetMasterVolumeLevelScalar(1.0, std::ptr::null())
+    }
+}
+
+/// The volume of an endpoint, and what it was before
+pub struct Volume {
+    volume: IAudioEndpointVolume,
+    levels: [f32; 2],
+    muted: bool,
+}
+
+impl Volume {
+    pub fn of(device: &IMMDevice) -> Result<Self> {
+        // SAFETY: plain COM calls on a live interface.
+        unsafe {
+            let volume: IAudioEndpointVolume = device.Activate(CLSCTX_ALL, None)?;
+            let levels = [volume.GetChannelVolumeLevel(0)?, volume.GetChannelVolumeLevel(1)?];
+            let muted = volume.GetMute()?.as_bool();
+            Ok(Self { volume, levels, muted })
+        }
+    }
+
+    /// The lowest and the highest level and the step, in dB; and whether the
+    /// driver does both the volume and the mute
+    pub fn range(&self) -> Result<([f32; 3], bool)> {
+        let mut range = [0.0; 3];
+        let [min, max, step] = &mut range;
+        // SAFETY: as above.
+        let hardware = unsafe {
+            self.volume.GetVolumeRange(min, max, step)?;
+            self.volume.QueryHardwareSupport()?
+        };
+        let both = ENDPOINT_HARDWARE_SUPPORT_VOLUME | ENDPOINT_HARDWARE_SUPPORT_MUTE;
+        Ok((range, hardware & both == both))
+    }
+
+    /// `levels`: left and right, in dB
+    pub fn set(&self, levels: [f32; 2], muted: bool) -> Result<()> {
+        // SAFETY: as above.
+        unsafe {
+            for (channel, level) in (0..).zip(levels) {
+                self.volume.SetChannelVolumeLevel(channel, level, std::ptr::null())?;
+            }
+            self.volume.SetMute(muted, std::ptr::null())
+        }
+    }
+
+    pub fn restore(&self) -> Result<()> {
+        self.set(self.levels, self.muted)
     }
 }
 

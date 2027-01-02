@@ -7,7 +7,7 @@ nav_order: 3.5
 
 # Додавання підтримки мікросхем
 
-BlueCaster керує Bluetooth-адаптером напряму (WinUSB). Тому BlueCaster має робити те саме, що й драйвер виробника для Windows, щоб адаптер запрацював. Для багатьох мікросхем це означає завантажувати мікропрограму під час кожного запуску.
+BlueCaster керує Bluetooth-адаптером напряму (у Windows — через WinUSB). Тому BlueCaster має робити те саме, що й драйвер виробника для Windows, щоб адаптер запрацював. Для багатьох мікросхем це означає завантажувати мікропрограму під час кожного запуску.
 
 | Виробник | Підтримуються | Ще не перевірено на обладнанні | Ще без завантажувача |
 |:--|:--|:--|:--|
@@ -33,7 +33,7 @@ BlueCaster керує Bluetooth-адаптером напряму (WinUSB). То
 
 Більшість дистрибутивів містить файли мікропрограми в `/lib/firmware/rtl_bt`. Якщо у вашому дистрибутиві їх немає, скопіюйте файли з папки `rtl_bt/` пакета linux-firmware до `~/.config/bluecaster/firmware`. Адаптеру TP-Link UB500 потрібні `rtl8761bu_fw.bin` і `rtl8761bu_config.bin`.
 
-Якщо назва файлу закінчується на `.zst` або `.xz`, розпакуйте файл у `~/.config/bluecaster/firmware`.
+У `/lib/firmware` BlueCaster може читати й стиснуті файли (`.zst`, `.xz`). Якщо ви копіюєте такий файл у `~/.config/bluecaster/firmware`, спершу розпакуйте його.
 
 ### Додавання завантажувача {#adding-a-loader}
 
@@ -56,6 +56,32 @@ BlueCaster керує Bluetooth-адаптером напряму (WinUSB). То
 - Адаптер, під'єднаний до ПК з Windows 10 / 11
 - BlueCaster 2.0.2 або новіший (для кроків нижче достатньо самої програми)
 - Щоб написати завантажувач: середовище збирання, як описано в розділі [Збирання](building), а також [USBPcap](https://desowin.org/usbpcap/) з [Wireshark](https://www.wireshark.org/), щоб записати, що робить власний драйвер Windows
+
+### Linux і macOS {#linux-macos}
+
+Кроки 1–3 нижче стосуються Windows. У Linux і macOS також можна зчитати дані мікросхеми й запускати [скрипти мікросхеми](#chip-scripts). Зі справжніми адаптерами в цих системах інструменти ще не перевіряли.
+
+1. Зберіть BlueCaster із вихідного коду в [Linux](building#linux) або [macOS](building#macos).
+2. Переконайтеся, що BlueCaster може відкрити адаптер. Установлювати драйвер не потрібно.
+   - **Linux:** Установіть [правило udev](setup#linux-direct), потім від'єднайте адаптер і під'єднайте його знову. Пакет Debian `bluecaster-core` уже містить це правило. Інструменти завжди відкривають USB-адаптер напряму, тому самої лише допоміжної програми для драйвера системи недостатньо.
+   - **macOS:** Якщо адаптер використовує Bluetooth самої системи, [вимкніть Bluetooth](setup#macos-adapter).
+3. У вікні BlueCaster увімкніть **Режим розробника** та **Інструменти для мікросхеми й непідтримувані адаптери**, як у кроці 1. Потім переходьте до [кроку 2](#step-2-read-what-the-chip-says-chip-probe).
+
+Якщо вам зручніший командний рядок, спершу завершіть роботу BlueCaster. Потім запустіть опитування з папки з вихідним кодом:
+
+```bash
+target/release/bluecaster-core --quit
+target/release/bluecaster-core --cli -u 0e8d:7961 --probe
+```
+
+Звіти й мікропрограма зберігаються в цих папках:
+
+| | Linux | macOS |
+|:--|:--|:--|
+| Звіти | `~/.config/bluecaster/logs/probe` | `~/Library/Application Support/BlueCaster/logs/probe` |
+| Мікропрограма | `~/.config/bluecaster/firmware` | `~/Library/Application Support/BlueCaster/firmware` |
+
+Якщо у звіті написано `could not open the Bluetooth adapter`, BlueCaster не зміг відкрити адаптер. Закрийте інші програми, які використовують адаптер, і перевірте пункт 2 списку вище.
 
 ## Крок 1: Передайте адаптер BlueCaster {#step-1-give-the-adapter-to-bluecaster}
 
@@ -272,7 +298,7 @@ sequenceDiagram
 
 **Файли мікропрограми**: завантажувач отримує `FileReader` і запитує в нього файл за **назвою без папки** (`"BT_RAM_CODE_MT7961_1_2_hdr.bin"`). `firmware_pick` у `bt-chips` шукає файл у таких місцях і в такому порядку:
 
-1. у папці мікропрограм (`%APPDATA%\BlueCaster\firmware`), потім у підпапці виробника в ній (`firmware\mediatek\`)
+1. у папці мікропрограм (`%APPDATA%\BlueCaster\firmware`, у [Linux і macOS](#linux-macos) шлях інший), потім у підпапці виробника в ній (`firmware\mediatek\`)
 2. у драйвері виробника для Windows, якщо його встановлено
 3. у Linux — у `/lib/firmware`
 

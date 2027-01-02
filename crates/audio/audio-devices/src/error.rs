@@ -51,6 +51,7 @@ pub enum CaptureError {
 }
 
 const AUDCLNT_E_DEVICE_IN_USE: u32 = 0x8889_000A;
+const E_ACCESSDENIED: u32 = 0x8007_0005;
 
 impl CaptureError {
     /// The Windows error code behind this error, if there is one
@@ -67,6 +68,11 @@ impl CaptureError {
     /// loopback capture can record it.
     pub fn in_exclusive_use(&self) -> bool {
         self.hresult() == Some(AUDCLNT_E_DEVICE_IN_USE)
+    }
+
+    /// This process may not open the device (E_ACCESSDENIED)
+    pub fn access_denied(&self) -> bool {
+        self.hresult() == Some(E_ACCESSDENIED)
     }
 
     #[doc(hidden)]

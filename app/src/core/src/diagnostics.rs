@@ -108,7 +108,7 @@ fn core_codec_details(d: ipc::CodecDetails) -> bluecaster_core::CodecDetails {
 pub(crate) fn environment(state: &state::CoreState) -> bluecaster_core::environment::Report {
     let (_, s) = state.snapshot();
     let settings = state.service.settings();
-    let winusb: Vec<&ipc::AdapterInfo> = s.adapter.adapters.iter().filter(|a| a.driver.usable()).collect();
+    let winusb: Vec<&ipc::AdapterInfo> = s.adapter.adapters.iter().filter(|a| a.usable()).collect();
     // The adapter the stack has open, else the one it would open
     let chosen = settings.adapter_id.trim();
     let in_use = s
@@ -189,6 +189,7 @@ pub(crate) fn diag_text(state: &state::CoreState, mask: bool, env: &bluecaster_c
     let capture_path = capture.path();
     let adapter_addresses = adapter_addresses(&s.adapter.adapters);
     let environment = env.section();
+    let own_cables = settings.own_cable().then(audio_capture::own_cable_lines);
     diag::diag_text(&diag::DiagInput {
         env: diag::Environment::current(),
         settings: &settings,
@@ -209,6 +210,7 @@ pub(crate) fn diag_text(state: &state::CoreState, mask: bool, env: &bluecaster_c
         logging: Some(&logging_line(&state.config_dir())),
         clients: &server::clients(),
         environment: Some(&environment),
+        own_cables: own_cables.as_deref(),
     })
 }
 
@@ -245,17 +247,15 @@ fn logging_line(config: &std::path::Path) -> String {
 
 /// The protocol's source back to the core's (for diag_text)
 fn core_source(s: Option<&ipc::SourceInfo>) -> bluecaster_core::SourceInfo {
-    let kind = match s.map(|s| s.kind.as_str()) {
-        Some("virtual") => "virtual",
-        Some("output") => "output",
-        Some("app") => "app",
-        Some("tone") => "tone",
-        _ => "loopback",
-    };
+    // Each of bluecaster_core::SourceRequest::info
+    const KINDS: [&str; 9] = ["loopback", "virtual", "output", "input", "app", "tone", "bluetooth", "pc_link", "cable"];
+    let kind = s.and_then(|s| KINDS.into_iter().find(|k| *k == s.kind)).unwrap_or("loopback");
     bluecaster_core::SourceInfo {
         kind,
         name: s.map(|s| s.name.clone()).unwrap_or_default(),
         waiting: s.is_some_and(|s| s.waiting),
+        unavailable: s.is_some_and(|s| s.unavailable),
+        pro_audio: s.is_some_and(|s| s.pro_audio),
     }
 }
 
@@ -340,6 +340,8 @@ mod tests {
             health: None,
             driver_packages: None,
             way: None,
+            way_auto: None,
+            direct_possible: false,
             firmware_source: None,
         };
         let csr = ipc::AdapterInfo { display_name: "CSR8510".into(), firmware_present: None, ..a.clone() };
@@ -378,9 +380,38 @@ mod tests {
 
     #[test]
     fn sources_go_back_to_the_core() {
-        let s = ipc::SourceInfo { kind: "app".into(), name: "x.exe".into(), waiting: true };
+        let s = ipc::SourceInfo {
+            kind: "app".into(),
+            name: "x.exe".into(),
+            waiting: true,
+            unavailable: true,
+            pro_audio: false,
+        };
         let c = core_source(Some(&s));
-        assert_eq!((c.kind, c.name.as_str(), c.waiting), ("app", "x.exe", true));
+        assert_eq!((c.kind, c.name.as_str(), c.waiting, c.unavailable), ("app", "x.exe", true, true));
+        use bluecaster_core::SourceRequest as S;
+        let (id, name) = (String::new(), "Line In".to_owned());
+        for source in [
+            S::SystemLoopback,
+            S::VirtualDevice { id: id.clone(), name: name.clone(), auto_switch: false },
+            S::OutputDevice { id: id.clone(), name: name.clone(), auto_switch: false },
+            S::InputDevice { id, name },
+            S::Application { exe: "x.exe".into() },
+            S::TestTone,
+            S::Received,
+            S::PcLink,
+            S::Cable { number: None },
+        ] {
+            let info = source.info();
+            let sent = ipc::SourceInfo {
+                kind: info.kind.into(),
+                name: info.name.clone(),
+                waiting: false,
+                unavailable: false,
+                pro_audio: false,
+            };
+            assert_eq!(core_source(Some(&sent)), info);
+        }
         assert_eq!(core_source(None).kind, "loopback");
     }
 }

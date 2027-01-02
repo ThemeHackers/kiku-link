@@ -169,7 +169,7 @@ impl Output {
         }
         self.line.feed(&self.bytes, &mut self.due);
         if !self.due.is_empty() {
-            self.input.push(&self.due);
+            self.input.push_held(&self.due, self.map.delay_us);
         }
     }
 }
@@ -273,7 +273,7 @@ impl FanOut {
             p.line.feed(data, &mut p.due);
         }
         if !p.due.is_empty() {
-            input.push(&p.due);
+            input.push_held(&p.due, p.map.delay_us);
         }
         true
     }

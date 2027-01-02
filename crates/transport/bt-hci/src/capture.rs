@@ -28,15 +28,17 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
 use crate::consts::{
     HCI_ACL_DATA_PACKET, HCI_COMMAND_DATA_PACKET, HCI_EVENT_PACKET, HCI_ISO_DATA_PACKET, HCI_SCO_DATA_PACKET,
 };
 
+mod clock;
 mod mask;
 mod writer;
 
+use clock::{Clock, Stamp};
 use writer::Writer;
 
 /// The target of this module's log lines: its path from when it was in
@@ -133,19 +135,17 @@ fn packetlogger_type(packet_type: u8, incoming: bool) -> Option<u8> {
 
 /// PacketLogger record header: length (4, BE) = 9 + payload, seconds (4,
 /// BE), microseconds (4, BE), type (1); the payload follows
-fn record_header(pl_type: u8, payload_len: usize) -> [u8; 13] {
-    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
+fn record_header(time: Stamp, pl_type: u8, payload_len: usize) -> [u8; 13] {
     let mut h = [0u8; 13];
     h[..4].copy_from_slice(&(9 + payload_len as u32).to_be_bytes());
-    h[4..8].copy_from_slice(&(now.as_secs() as u32).to_be_bytes());
-    h[8..12].copy_from_slice(&now.subsec_micros().to_be_bytes());
+    h[4..12].copy_from_slice(&time);
     h[12] = pl_type;
     h
 }
 
-fn record(pl_type: u8, payload: &[u8]) -> Vec<u8> {
+fn record(time: Stamp, pl_type: u8, payload: &[u8]) -> Vec<u8> {
     let mut r = Vec::with_capacity(13 + payload.len());
-    r.extend_from_slice(&record_header(pl_type, payload.len()));
+    r.extend_from_slice(&record_header(time, pl_type, payload.len()));
     r.extend_from_slice(payload);
     r
 }
@@ -159,13 +159,13 @@ struct Recorder {
 }
 
 impl Recorder {
-    fn push(&mut self, seq: u64, pl_type: u8, payload: &[u8]) {
+    fn push(&mut self, seq: u64, time: Stamp, pl_type: u8, payload: &[u8]) {
         if self.buf.capacity() == 0 {
             // Room for the budget and one more large packet
             self.buf.reserve_exact(RECENT_BYTES + 0x10000);
         }
         self.buf.extend(seq.to_le_bytes());
-        self.buf.extend(record_header(pl_type, payload.len()));
+        self.buf.extend(record_header(time, pl_type, payload.len()));
         self.buf.extend(payload.iter().copied());
         while self.buf.len() > RECENT_BYTES {
             let n = self.front_len();
@@ -247,6 +247,7 @@ struct AvdtpChannel {
 
 #[derive(Default)]
 struct State {
+    clock: Clock,
     file: Option<Writer>,
     path: PathBuf,
     /// What the capture started by hand next keeps
@@ -427,6 +428,8 @@ impl HciCapture {
         let mut s = self.lock();
         s.seq += 1;
         let seq = s.seq;
+        // One time for all copies of the packet
+        let time = s.clock.now();
         let setup = s.track(packet_type, incoming, packet);
         let bulky = matches!(packet_type, HCI_SCO_DATA_PACKET | HCI_ISO_DATA_PACKET)
             || s.is_media(packet_type, incoming, packet);
@@ -434,9 +437,9 @@ impl HciCapture {
         let masked =
             if bulky { std::borrow::Cow::Borrowed(packet) } else { s.mask.mask(packet_type, incoming, packet) };
         if bulky {
-            s.recent.push(seq, pl_type, &packet[..audio_headers(packet_type, packet)]);
+            s.recent.push(seq, time, pl_type, &packet[..audio_headers(packet_type, packet)]);
         } else {
-            s.recent.push(seq, pl_type, &masked);
+            s.recent.push(seq, time, pl_type, &masked);
         }
         if setup.is_none() && s.file.is_none() {
             return;
@@ -444,11 +447,11 @@ impl HciCapture {
         let keep = s.file_keep;
         let rec = if bulky && !keep.audio {
             // The length stays: sizes and timing can be analysed
-            let mut rec = record(pl_type, packet);
+            let mut rec = record(time, pl_type, packet);
             rec[13 + audio_headers(packet_type, packet)..].fill(0);
             rec
         } else {
-            record(pl_type, if keep.private || bulky { packet } else { &masked })
+            record(time, pl_type, if keep.private || bulky { packet } else { &masked })
         };
         // Never a media packet
         let Some(handle) = setup.filter(|_| s.setup.len() < MAX_SETUP_RECORDS) else {
@@ -460,7 +463,6 @@ impl HciCapture {
         if let Some(f) = &s.file {
             f.push(rec.clone());
         }
-        // The same time stamp in both
         let mut other = rec[..13].to_vec();
         other.extend_from_slice(if keep.private { &masked } else { packet });
         let (as_it_was, hidden) = if keep.private { (rec, other) } else { (other, rec) };
@@ -504,11 +506,12 @@ impl HciCapture {
         // buffer is filled once before, so its pages are there by then.
         let mut recent = vec![0xFF; RECENT_BYTES];
         recent.clear();
-        let setup: Vec<Vec<u8>> = {
+        let (setup, clock): (Vec<Vec<u8>>, Clock) = {
             let s = self.lock();
             s.recent.copy_to(&mut recent);
             let first = s.recent.first().unwrap_or(u64::MAX);
-            s.setup.iter().filter(|r| r.1 < first).map(|r| r.3.clone()).collect()
+            let setup = s.setup.iter().filter(|r| r.1 < first).map(|r| r.3.clone()).collect();
+            (setup, s.clock)
         };
         let mut out = std::io::BufWriter::new(File::create(path)?);
         let mut written = 0u64;
@@ -517,19 +520,20 @@ impl HciCapture {
             written += r.len() as u64;
             Ok(())
         };
-        put(&mut out, &record(0xFC, MASKED_NOTE.as_bytes()))?;
+        put(&mut out, &record(clock.now(), 0xFC, MASKED_NOTE.as_bytes()))?;
         let head = format!(
             "BlueCaster flight recorder ({why}): the last {} packets; media, SCO and ISO packets cut to their headers",
             entries(&recent).count()
         );
-        put(&mut out, &record(0xFC, head.as_bytes()))?;
+        put(&mut out, &record(clock.now(), 0xFC, head.as_bytes()))?;
+        put(&mut out, &record(clock.now(), 0xFC, clock.note().as_bytes()))?;
         if !setup.is_empty() {
             let note = format!("BlueCaster: {} connection setup packets recorded earlier follow", setup.len());
-            put(&mut out, &record(0xFC, note.as_bytes()))?;
+            put(&mut out, &record(clock.now(), 0xFC, note.as_bytes()))?;
             for r in &setup {
                 put(&mut out, r)?;
             }
-            put(&mut out, &record(0xFC, b"BlueCaster: the recorded packets follow"))?;
+            put(&mut out, &record(clock.now(), 0xFC, b"BlueCaster: the recorded packets follow"))?;
         }
         for (_, r) in entries(&recent) {
             put(&mut out, r)?;
@@ -542,7 +546,7 @@ impl HciCapture {
     pub fn note(&self, text: &str) {
         let s = self.lock();
         if let Some(f) = &s.file {
-            f.push(record(0xFC, text.as_bytes()));
+            f.push(record(s.clock.now(), 0xFC, text.as_bytes()));
         }
     }
 
@@ -555,9 +559,12 @@ impl HciCapture {
         }
     }
 
-    /// Forgets the setup records (a new run of the stack)
+    /// Forgets the setup records (a new run of the stack). The time is taken
+    /// from the wall clock anew: it may have been set since, and on Linux and
+    /// macOS the monotonic clock stops while the computer sleeps.
     pub fn reset_tracking(&self) {
         let mut s = self.lock();
+        s.clock = Clock::default();
         s.setup.clear();
         s.avdtp.clear();
         s.pending.clear();
@@ -606,12 +613,12 @@ impl HciCapture {
 
     pub fn start(&self, path: &Path) -> std::io::Result<()> {
         let _changing = self.changing.lock().unwrap_or_else(|e| e.into_inner());
-        let keep = {
+        let (keep, clock) = {
             let s = self.lock();
             if s.file.is_some() {
                 return Err(std::io::Error::new(std::io::ErrorKind::AlreadyExists, "a capture is running"));
             }
-            s.keep
+            (s.keep, s.clock)
         };
         let note = match (keep.audio, keep.private) {
             (false, false) => MASKED_NOTE,
@@ -623,22 +630,23 @@ impl HciCapture {
         };
         // Written here: a file that cannot be written is an error now
         let mut file = File::create(path)?;
-        let rec = record(0xFC, note.as_bytes());
+        let rec = record(clock.now(), 0xFC, note.as_bytes());
         file.write_all(&rec)?;
         self.bytes.store(rec.len() as u64, Ordering::Relaxed);
         let f = Writer::start(file, self.bytes.clone())?;
+        f.push(record(clock.now(), 0xFC, clock.note().as_bytes()));
         let mut s = self.lock();
         if !s.setup.is_empty() {
             let note = format!(
                 "BlueCaster: capture started during a connection; {} connection setup packets recorded earlier follow",
                 s.setup.len()
             );
-            f.push(record(0xFC, note.as_bytes()));
+            f.push(record(s.clock.now(), 0xFC, note.as_bytes()));
             for (_, _, as_it_was, masked) in &s.setup {
                 f.push(if keep.private { as_it_was } else { masked }.clone());
             }
         }
-        f.push(record(0xFC, b"BlueCaster: live capture starts"));
+        f.push(record(s.clock.now(), 0xFC, b"BlueCaster: live capture starts"));
         s.file = Some(f);
         s.file_keep = keep;
         s.path = path.to_path_buf();
@@ -661,7 +669,7 @@ impl HciCapture {
         let (f, path) = {
             let mut s = self.lock();
             let Some(f) = s.file.take() else { return };
-            f.push_last(record(0xFC, b"BlueCaster: capture stopped"));
+            f.push_last(record(s.clock.now(), 0xFC, b"BlueCaster: capture stopped"));
             (f, s.path.clone())
         };
         // Waits for the disk
@@ -715,6 +723,48 @@ mod tests {
     }
 
     #[test]
+    fn times_go_on_from_the_start_of_the_run_whatever_the_wall_clock_says() {
+        let cap = HciCapture::new();
+        // The wall clock is years ahead of what it was when this run began
+        cap.lock().clock = Clock::at(Duration::from_secs(1_000), Instant::now());
+        let path = std::env::temp_dir().join(format!("bluecaster-clock-{}.pklg", std::process::id()));
+        // A setup record, then the capture, a packet and the end
+        cap.log_packet(HCI_EVENT_PACKET, true, &[0x03, 11, 0, 0x0B, 0x00, 1, 2, 3, 4, 5, 6, 1, 0]);
+        cap.start(&path).unwrap();
+        std::thread::sleep(Duration::from_millis(20));
+        cap.log_packet(HCI_COMMAND_DATA_PACKET, false, &[0x03, 0x0C, 0x00]);
+        cap.stop();
+        let times = |data: &[u8]| {
+            let (mut found, mut rest) = (Vec::new(), data);
+            while let Some((length, more)) = rest.split_first_chunk::<4>() {
+                let part = |at: usize| u32::from_be_bytes(more[at..at + 4].try_into().unwrap());
+                assert!(part(4) < 1_000_000);
+                found.push(Duration::new(part(0).into(), part(4) * 1_000));
+                rest = &more[u32::from_be_bytes(*length) as usize..];
+            }
+            found
+        };
+        let file = std::fs::read(&path).unwrap();
+        let by_hand = times(&file);
+        // What to add for the wall clock's time
+        assert!(String::from_utf8_lossy(&file).contains("BlueCaster: add "));
+        cap.write_recent(&path, "test").unwrap();
+        let recorder = times(&std::fs::read(&path).unwrap());
+        let _ = std::fs::remove_file(&path);
+        // Notes and packets, by the same clock
+        assert_eq!((by_hand.len(), recorder.len()), (7, 5));
+        let of_run = Duration::from_secs(1_000)..Duration::from_secs(1_060);
+        assert!(by_hand.iter().chain(&recorder).all(|t| of_run.contains(t)), "{by_hand:?} {recorder:?}");
+        // The command and the last note: after the pause
+        assert!(by_hand[5] - by_hand[4] >= Duration::from_millis(20) && by_hand[6] >= by_hand[5], "{by_hand:?}");
+        assert_eq!((recorder[3], recorder[4]), (by_hand[3], by_hand[5]));
+        // The next run reads the wall clock again
+        cap.reset_tracking();
+        let seconds = |time: Stamp| u32::from_be_bytes([time[0], time[1], time[2], time[3]]);
+        assert!(seconds(cap.lock().clock.now()) > 1_000_000_000);
+    }
+
+    #[test]
     fn setup_records_come_first() {
         let cap = HciCapture::new();
         // Connection Complete for handle 0x000B, before the capture starts
@@ -729,7 +779,7 @@ mod tests {
         let masked_file = HciCapture::is_masked_file(&path);
         std::fs::remove_file(&path).unwrap();
         assert!(masked_file);
-        // masked note, note, Connection Complete, note, command, note
+        // masked note, the clock, note, Connection Complete, note, command, note
         let mut types = Vec::new();
         let mut off = 0;
         while off + 13 <= data.len() {
@@ -737,7 +787,7 @@ mod tests {
             types.push(data[off + 12]);
             off += 4 + len;
         }
-        assert_eq!(types, vec![0xFC, 0xFC, 0x01, 0xFC, 0x00, 0xFC]);
+        assert_eq!(types, vec![0xFC, 0xFC, 0xFC, 0x01, 0xFC, 0x00, 0xFC]);
         assert_eq!(off, data.len());
     }
 
@@ -784,11 +834,11 @@ mod tests {
         let data = std::fs::read(&path).unwrap();
         let _ = std::fs::remove_dir_all(&dir);
         let recs = records(&data);
-        // 2 notes, Connection Complete, 4 L2CAP signaling, media (cut), event
-        assert_eq!(recs.len(), 9, "{recs:?}");
+        // 3 notes, Connection Complete, 4 L2CAP signaling, media (cut), event
+        assert_eq!(recs.len(), 10, "{recs:?}");
         assert_eq!((recs[0].0, recs[1].0), (0xFC, 0xFC));
-        assert_eq!(recs[7], (0x02, RECORDER_PAYLOAD));
-        assert_eq!(recs[8], (0x01, 6));
+        assert_eq!(recs[8], (0x02, RECORDER_PAYLOAD));
+        assert_eq!(recs[9], (0x01, 6));
     }
 
     #[test]
@@ -812,7 +862,7 @@ mod tests {
         let _ = std::fs::remove_file(&path);
         let recs = records(&data);
         // 3 notes, the Connection Complete again, note, ...
-        assert_eq!((recs[2].0, recs[3], recs[4].0), (0xFC, (0x01, 13), 0xFC));
+        assert_eq!((recs[3].0, recs[4], recs[5].0), (0xFC, (0x01, 13), 0xFC));
     }
 
     /// The file against the ring read byte by byte, once it has wrapped
@@ -847,7 +897,7 @@ mod tests {
         let _ = std::fs::remove_file(&path);
         assert_eq!(written, data.len() as u64);
         assert!(data.ends_with(&expected));
-        assert_eq!(records(&data).len(), 2 + packets);
+        assert_eq!(records(&data).len(), 3 + packets);
         let head = format!("(test): the last {packets} packets;");
         assert!(data.windows(head.len()).any(|w| w == head.as_bytes()));
     }
@@ -859,8 +909,8 @@ mod tests {
         assert!(r.records().is_empty());
         // A copy cut inside a record ends before it
         let mut r = Recorder::default();
-        r.push(7, 0x01, &[0x0E, 1, 2]);
-        r.push(8, 0x01, &[0x0E, 1, 3]);
+        r.push(7, [0; 8], 0x01, &[0x0E, 1, 2]);
+        r.push(8, [0; 8], 0x01, &[0x0E, 1, 3]);
         let mut all = Vec::new();
         r.copy_to(&mut all);
         assert_eq!(entries(&all).map(|e| e.0).collect::<Vec<_>>(), [7, 8]);

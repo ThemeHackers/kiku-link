@@ -1,5 +1,5 @@
 #!/bin/sh
-# After the package's files are in place (.deb: postinst, .rpm: %post):
+# After the package's files are in place (.deb: deb/postinst, .rpm: %post):
 # gives the helper the one privilege it needs, to open a Bluetooth adapter
 # through the system's driver.
 #

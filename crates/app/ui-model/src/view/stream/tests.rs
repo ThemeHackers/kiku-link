@@ -214,7 +214,13 @@ fn a_makers_app_that_may_hide_the_codec_is_named_in_the_tooltip() {
 #[test]
 fn source_text_names_what_a_stream_captures() {
     let p = Profile { app_exe: "Spotify.exe".into(), app_name: "Spotify".into(), ..sample_profile() };
-    let src = |kind: &str, name: &str, waiting: bool| SourceInfo { kind: kind.into(), name: name.into(), waiting };
+    let src = |kind: &str, name: &str, waiting: bool| SourceInfo {
+        kind: kind.into(),
+        name: name.into(),
+        waiting,
+        unavailable: false,
+        pro_audio: false,
+    };
     assert_eq!(source_text(&src("tone", "", false), None).text, "Test tone");
     assert_eq!(source_text(&src("loopback", "", false), None).text, "Default device");
     assert_eq!(source_text(&src("virtual", "CABLE Input", false), None).text, "CABLE Input");
@@ -230,6 +236,18 @@ fn source_text_names_what_a_stream_captures() {
     assert!(held.waiting);
     assert_eq!(held.text, "Another app has exclusive control of the default device");
     assert!(!source_text(&src("tone", "", true), None).waiting);
+    // One that cannot be opened for another reason
+    let gone = |kind, name| source_text(&SourceInfo { unavailable: true, ..src(kind, name, true) }, None);
+    for (kind, name, text) in [
+        ("virtual", "CABLE Input", "Could not open CABLE Input"),
+        ("output", "Speakers", "Could not open Speakers"),
+        ("input", "Line In", "Could not open Line In"),
+        ("cable", "", "Could not open BlueCaster cable"),
+        ("loopback", "", "Could not open the default device"),
+    ] {
+        let shown = gone(kind, name);
+        assert_eq!((shown.waiting, shown.text.as_str()), (true, text));
+    }
 }
 
 fn msg(key: &str, args: &[&str]) -> Msg {
@@ -370,6 +388,8 @@ fn snapshot() -> Snapshot {
         v1_running: false,
         verbose: None,
         crashes: Vec::new(),
+        data_set_aside: Vec::new(),
+        works_report: None,
         audio_endpoints: 0,
         vendors: Vec::new(),
         hid_devices: Vec::new(),
@@ -379,6 +399,7 @@ fn snapshot() -> Snapshot {
         hid_rolled_back: None,
         hid_health: None,
         sink: None,
+        le_sink: None,
         outputs: Vec::new(),
         outputs_channel: String::new(),
         pc_link: None,
@@ -386,6 +407,9 @@ fn snapshot() -> Snapshot {
         rate_test: None,
         service_mode: false,
         hotkeys_failed: Vec::new(),
+        desktop_keys: None,
+        tray_menu: None,
+        tray: false,
         codec_catalogue: Vec::new(),
     }
 }
@@ -512,6 +536,57 @@ fn adapter_info(id: &str, driver: &str, health: serde_json::Value) -> ipc::Adapt
 }
 
 #[test]
+fn an_adapter_that_does_not_answer_is_restarted_once() {
+    let mut snap = snapshot();
+    let silent = |fix: Option<&str>| {
+        serde_json::json!({
+            "issue": "not_responding", "message": { "key": "error.btstack_no_answer", "args": [] }, "fix": fix
+        })
+    };
+    let restart = FixAction::RepairAdapter { instance_id: "A".into(), action: RepairAction::Restart };
+    snap.adapter.adapters = vec![adapter_info("A", "winusb", silent(Some("restart")))];
+    assert_eq!(fix_for(&snap, None, "error.btstack_no_answer"), restart);
+    // Another error's fix stays
+    assert_eq!(fix_for(&snap, None, "error.firmware_load_failed"), FixAction::RestartAdapter);
+    // The reset did not help: Bluetooth again, after the user's replug
+    snap.adapter.adapters = vec![adapter_info("A", "winusb", silent(None))];
+    assert_eq!(fix_for(&snap, None, "error.btstack_no_answer"), FixAction::RestartAdapter);
+}
+
+/// The advice to unplug the adapter comes after its restart, not beside it
+/// (issue #1162)
+#[test]
+fn a_silent_adapters_error_is_short_while_its_restart_is_offered() {
+    for key in ["error.btstack_no_answer", "error.firmware_load_failed"] {
+        let mut snap = snapshot();
+        let message = msg(key, &[]);
+        let advice = tm(Some(&message));
+        assert!(advice.contains("Unplug"), "{advice}");
+        let silent = |id: &str, fix: Option<&str>| {
+            let health =
+                serde_json::json!({ "issue": "not_responding", "message": { "key": key, "args": [] }, "fix": fix });
+            adapter_info(id, "winusb", health)
+        };
+        snap.adapter.adapters = vec![silent("A", Some("restart"))];
+        assert_eq!(error_text(&snap, &message), "The Bluetooth adapter is not responding.");
+        // What the user copies or reports keeps the whole message
+        assert_eq!(error_copy_text(&message, None), advice);
+        // Another error at the same time is told as it is
+        let other = msg("error.adapter_in_use", &[]);
+        assert_eq!(error_text(&snap, &other), tm(Some(&other)));
+        // The restart did not help
+        snap.adapter.adapters = vec![silent("A", None)];
+        assert_eq!(error_text(&snap, &message), advice);
+        // No restart to offer: Windows or the own driver tells nothing of it,
+        // or no adapter is listed
+        snap.adapter.adapters = vec![adapter_info("A", "winusb", serde_json::Value::Null)];
+        assert_eq!(error_text(&snap, &message), advice);
+        snap.adapter.adapters.clear();
+        assert_eq!(error_text(&snap, &message), advice);
+    }
+}
+
+#[test]
 fn an_adapters_state_leads_to_its_repair() {
     let mut snap = snapshot();
     let health = |key: &str, fix: &str| serde_json::json!({ "issue": "start_failed", "message": { "key": key, "args": ["43"] }, "fix": fix });
@@ -618,6 +693,7 @@ fn earbuds_show_each_bud_and_their_noise_control() {
         eq: None,
         ear: Vec::new(),
         low_latency: None,
+        le_quality: None,
     });
     let parts = bud_parts(&s);
     assert_eq!(parts.iter().map(|p| p.label.as_str()).collect::<Vec<_>>(), ["Left", "Right"]);

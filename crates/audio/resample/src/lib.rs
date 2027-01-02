@@ -9,6 +9,9 @@
 //! [`Resampler::process`] runs in an audio callback: it takes no lock, its
 //! work grows with the packet only, and it does not allocate as long as a
 //! packet fits the size given to [`Resampler::new`].
+//!
+//! [`Varispeed`] is the same filter with a speed that can change from packet
+//! to packet, for audio that comes by another clock than it plays by.
 
 #![forbid(unsafe_code)]
 
@@ -39,6 +42,34 @@ fn bessel_i0(x: f64) -> f64 {
     sum
 }
 
+/// The low-pass of a conversion from `from` Hz to `to` Hz: half the filter's
+/// length in input frames, and a row of coefficients for each of `rows`
+/// offsets, `1 / phases` of an input frame apart
+fn filters(from: u32, to: u32, phases: usize, rows: usize) -> (usize, Vec<f32>) {
+    // In cycles per input frame
+    let cutoff = 0.5 * (f64::from(to) / f64::from(from)).min(1.0) * ROLLOFF;
+    let half = (ZERO_CROSSINGS / (2.0 * cutoff)).ceil() as usize;
+    let taps = 2 * half;
+    let mut table = Vec::with_capacity(rows * taps);
+    for p in 0..rows {
+        let offset = p as f64 / phases as f64;
+        let row: Vec<f64> = (0..taps)
+            .map(|k| {
+                // From input frame k of the window to the output's position
+                let u = offset + (half - 1) as f64 - k as f64;
+                let x = 2.0 * PI * cutoff * u;
+                let sinc = if x.abs() < 1e-12 { 1.0 } else { x.sin() / x };
+                let r = u / half as f64;
+                sinc * bessel_i0(KAISER_BETA * (1.0 - r * r).max(0.0).sqrt())
+            })
+            .collect();
+        // Unity gain at DC for every phase
+        let sum: f64 = row.iter().sum();
+        table.extend(row.iter().map(|c| (c / sum) as f32));
+    }
+    (half, table)
+}
+
 #[derive(Debug)]
 /// A streaming converter between two fixed rates
 pub struct Resampler {
@@ -66,27 +97,8 @@ impl Resampler {
         let g = gcd(from, to).max(1);
         let (num, den) = ((from / g) as usize, (to / g).max(1) as usize);
         let phases = den.min(MAX_PHASES);
-        // In cycles per input frame
-        let cutoff = 0.5 * (f64::from(to) / f64::from(from)).min(1.0) * ROLLOFF;
-        let half = (ZERO_CROSSINGS / (2.0 * cutoff)).ceil() as usize;
+        let (half, table) = filters(from, to, phases, phases);
         let taps = 2 * half;
-        let mut table = Vec::with_capacity(phases * taps);
-        for p in 0..phases {
-            let offset = p as f64 / phases as f64;
-            let row: Vec<f64> = (0..taps)
-                .map(|k| {
-                    // From input frame k of the window to the output's position
-                    let u = offset + (half - 1) as f64 - k as f64;
-                    let x = 2.0 * PI * cutoff * u;
-                    let sinc = if x.abs() < 1e-12 { 1.0 } else { x.sin() / x };
-                    let r = u / half as f64;
-                    sinc * bessel_i0(KAISER_BETA * (1.0 - r * r).max(0.0).sqrt())
-                })
-                .collect();
-            // Unity gain at DC for every phase
-            let sum: f64 = row.iter().sum();
-            table.extend(row.iter().map(|c| (c / sum) as f32));
-        }
         let mut r = Resampler {
             channels,
             step: num / den,
@@ -156,6 +168,85 @@ impl Resampler {
         // `pos` can lie past the input when the step is long
         let done = (self.pos + 1 - self.half).min(frames);
         self.buf.drain(..done * ch);
+        self.pos -= done;
+    }
+}
+
+/// Offsets between two input samples that [`Varispeed`] has a filter for; what
+/// lies between two of them is interpolated
+const SPEED_PHASES: usize = 512;
+
+/// A streaming converter of one channel whose speed can change: a little
+/// faster or slower takes up the difference between two clocks without
+/// dropping or repeating a sample, which would click
+#[derive(Debug)]
+pub struct Varispeed {
+    /// Input samples to an output sample at speed 1
+    ratio: f64,
+    half: usize,
+    /// A row of `2 * half` coefficients for each offset, both ends included
+    table: Vec<f32>,
+    /// Input samples still needed
+    buf: Vec<f32>,
+    /// The next output's position in `buf`: `pos + frac`, `frac` below 1
+    pos: usize,
+    frac: f64,
+}
+
+impl Varispeed {
+    /// From `from` Hz to `to` Hz (neither 0), for packets of up to
+    /// `max_samples` samples
+    pub fn new(from: u32, to: u32, max_samples: usize) -> Varispeed {
+        let (half, table) = filters(from, to, SPEED_PHASES, SPEED_PHASES + 1);
+        let mut v = Varispeed {
+            ratio: f64::from(from) / f64::from(to),
+            half,
+            table,
+            buf: Vec::with_capacity(max_samples + 4 * half),
+            pos: 0,
+            frac: 0.0,
+        };
+        v.reset();
+        v
+    }
+
+    /// The delay in input samples, as [`Resampler::latency`]
+    pub fn latency(&self) -> usize {
+        self.half
+    }
+
+    /// Forgets the audio so far: what follows does not continue it
+    pub fn reset(&mut self) {
+        self.buf.clear();
+        self.buf.resize(self.half - 1, 0.0);
+        self.pos = self.half - 1;
+        self.frac = 0.0;
+    }
+
+    /// Converts `input`, played at `speed` (1: as it is, above 1: faster),
+    /// and appends the samples that are complete to `out`. The last samples
+    /// of `input` come out with the next packet.
+    pub fn process(&mut self, input: &[f32], speed: f64, out: &mut Vec<f32>) {
+        self.buf.extend_from_slice(input);
+        let (taps, step) = (2 * self.half, self.ratio * speed);
+        while self.pos + self.half < self.buf.len() {
+            let phase = self.frac * SPEED_PHASES as f64;
+            let row = (phase as usize).min(SPEED_PHASES - 1);
+            let between = (phase - row as f64) as f32;
+            let (a, b) = self.table[row * taps..(row + 2) * taps].split_at(taps);
+            let start = self.pos + 1 - self.half;
+            let mut sums = [-0.0f32; 2];
+            for ((a, b), s) in a.iter().zip(b).zip(&self.buf[start..start + taps]) {
+                sums[0] += a * s;
+                sums[1] += b * s;
+            }
+            out.push(sums[0] + between * (sums[1] - sums[0]));
+            let next = self.frac + step;
+            self.pos += next as usize;
+            self.frac = next.fract();
+        }
+        let done = (self.pos + 1 - self.half).min(self.buf.len());
+        self.buf.drain(..done);
         self.pos -= done;
     }
 }
@@ -362,6 +453,54 @@ mod tests {
             for packet in [1, 7, 128, 512] {
                 assert_eq!(convert(from, to, &input, packet), whole, "{from} -> {to}, packets of {packet}");
             }
+        }
+    }
+
+    /// Mono: a quarter of a second of the tone converted with `speed` for each packet of 5 ms
+    fn at_speed(from: u32, to: u32, hz: f64, speed: impl Fn(usize) -> f64) -> Vec<f32> {
+        let packet = from as usize / 200;
+        let mono: Vec<f32> = tone(from, hz, from as usize / 4).into_iter().step_by(2).collect();
+        let (mut v, mut out) = (Varispeed::new(from, to, packet), Vec::with_capacity(to as usize * 2));
+        let capacity = v.buf.capacity();
+        for (n, p) in mono.chunks(packet).enumerate() {
+            v.process(p, speed(n), &mut out);
+        }
+        assert_eq!(v.buf.capacity(), capacity, "no allocation");
+        out
+    }
+
+    #[test]
+    fn at_its_own_speed_a_tone_stays_as_it_is() {
+        for (from, to) in [(8_000, 48_000), (16_000, 48_000), (32_000, 48_000), (48_000, 48_000), (48_000, 44_100)] {
+            let out = at_speed(from, to, 1000.0, |_| 1.0);
+            assert!(out.len() + to as usize / 100 > to as usize / 4, "{from} -> {to}: {}", out.len());
+            for (n, v) in out.iter().enumerate().skip(400) {
+                let want = (2.0 * PI * 1000.0 * n as f64 / f64::from(to)).sin() as f32;
+                assert!((v - want).abs() < 1e-3, "{from} -> {to}, sample {n}: {v} for {want}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_speed_is_a_pitch_and_a_length() {
+        // The input lasts 0.5 % less, and the tone is 0.5 % higher
+        let out = at_speed(16_000, 48_000, 1000.0, |_| 1.005);
+        assert!((out.len() as i64 - (12_000.0 / 1.005) as i64).abs() < 150, "{}", out.len());
+        for (n, v) in out.iter().enumerate().skip(400) {
+            let want = (2.0 * PI * 1005.0 * n as f64 / 48_000.0).sin() as f32;
+            assert!((v - want).abs() < 1e-3, "sample {n}: {v} for {want}");
+        }
+    }
+
+    #[test]
+    fn a_change_of_speed_does_not_click() {
+        // A sample dropped or repeated at 16 kHz would jump by up to 0.38
+        let out = at_speed(16_000, 48_000, 1000.0, |n| if n % 2 == 0 { 0.995 } else { 1.005 });
+        // The second difference of a sine is its own times (2 pi f / rate)^2
+        let most = (2.0 * PI * 1005.0 / 48_000.0f64).powi(2) as f32;
+        for (n, w) in out.windows(3).enumerate().skip(400) {
+            let bend = (w[0] - 2.0 * w[1] + w[2]).abs();
+            assert!(bend < most * 1.1, "sample {n}: {bend}, at most {most}");
         }
     }
 

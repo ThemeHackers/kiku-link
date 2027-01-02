@@ -76,7 +76,7 @@ fn the_rears_capture_starts_within_the_budget() {
 #[test]
 fn the_sink_tools_decoders_start_within_the_budget() {
     for kind in codec::caps::SINK_CODECS {
-        let format = StreamFormat { kind, rate: 48_000, channels: 2, description: String::new() };
+        let format = StreamFormat { kind, rate: 48_000, channels: 2, bits: 16, description: String::new() };
         within_budget(|| {
             let mut decoder = Decoder::new(&format).unwrap_or_else(|e| panic!("{kind}: {e}"));
             // Not a packet of any codec: the way into each decoder

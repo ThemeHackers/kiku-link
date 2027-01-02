@@ -5,4 +5,10 @@ import type { AuracastReceiverStatus } from "./AuracastReceiverStatus";
 /**
  * auracast.receivers
  */
-export type AuracastReceivers = { candidates: Array<AuracastReceiverCandidate>, live: Array<AuracastReceiverStatus>, };
+export type AuracastReceivers = { candidates: Array<AuracastReceiverCandidate>, live: Array<AuracastReceiverStatus>, 
+/**
+ * 5.1 on two adapters: rear channels ("SUB", ...) with no assistant still
+ * to be confirmed (auracast.confirm_receiver) before the front starts;
+ * empty when nothing is being waited for
+ */
+waiting: Array<string>, };

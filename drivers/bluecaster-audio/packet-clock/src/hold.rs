@@ -17,8 +17,18 @@
 //!
 //! Both ends count the same time, so their distance does not change, and the
 //! cable's delay does not grow.
+//!
+//! A program that writes to the recording end ([`crate::cable::Cable::write`])
+//! has a clock that cannot wait, so the cable does not wait for the playing
+//! program meanwhile: nobody hears it anyway. When the PC was held up, the
+//! time stands still as above, and then runs a little faster ([`HURRY`]) until
+//! it has caught up. The delay would grow with every wait otherwise.
+//!
+//! The reading program can make the time run faster or slower ([`crate::pace`]).
+//! Everything here then counts ticks of that rate.
 
 use crate::PacketClock;
+use crate::pace::Pace;
 
 /// How long the cable waits for a program, in ms. Times in which the whole
 /// PC stood still do not count.
@@ -31,6 +41,9 @@ const TRUST: u32 = 100;
 /// a millisecond late on a PC without trouble. Never more than a third of a
 /// packet, so that the programs keep another third.
 const SLACK: u64 = 10_000;
+
+/// How much faster the time runs while it catches up: one part in this many
+const HURRY: u64 = 16;
 
 fn slack(clock: &PacketClock) -> u64 {
     clock.ticks(SLACK.min(clock.third()))
@@ -54,9 +67,20 @@ impl Playing {
     }
 }
 
+/// The program that writes to the recording end
+#[derive(Debug)]
+struct Writing {
+    /// What [`Hold::held`] was when it began. The time catches up to this.
+    floor: u64,
+    /// How much the time catches up with at most, in ticks. What stood still
+    /// before that is given up: no audio waits for so long.
+    most: u64,
+}
+
 /// The time of one cable
 #[derive(Debug, Default)]
 pub struct Hold {
+    pace: Pace,
     /// How long the time has stood still, in counter ticks
     held: u64,
     /// Since when the cable has been waiting for a program
@@ -65,6 +89,8 @@ pub struct Hold {
     seen: u64,
     last: u64,
     playing: Option<Playing>,
+    /// A program writes to the recording end.
+    writing: Option<Writing>,
     recording: Option<PacketClock>,
     /// How many packets the recording program was told of
     reported: u64,
@@ -74,11 +100,14 @@ impl Hold {
     /// The cable's time at the counter value `counter`. It never goes back
     /// if `counter` does not.
     pub fn time(&mut self, counter: u64) -> u64 {
+        let counter = self.pace.time(counter);
         let clocks = [self.playing.as_ref().map(|p| p.clock), self.recording];
         // The longest step of the time between two looks
         let step = clocks.iter().flatten().map(|c| c.ticks(c.look_every()) + slack(c)).min();
         let quiet = counter.saturating_sub(self.seen);
         self.seen = counter;
+        // Nobody has to catch up with a time in which nobody looked
+        self.held -= self.behind().min(quiet.min(step.unwrap_or(quiet)) / HURRY);
         if let Some(step) = step
             && counter.saturating_sub(self.held) > self.last + step
         {
@@ -88,20 +117,30 @@ impl Hold {
             self.waiting = self.waiting.map(|since| since + quiet.saturating_sub(step));
         }
         let unreported = self.recording.as_ref().and_then(|c| Some(c.packet_start(self.reported + 1)? + slack(c)));
+        // With several recordings, it may be past the last one's packet already
+        let unreported = unreported.map(|limit| limit.max(self.last));
         if let Some(limit) = unreported.filter(|limit| counter.saturating_sub(self.held) > *limit) {
             self.held = counter.saturating_sub(limit);
         }
         self.last = self.stop_for_the_player(counter);
+        if let Some(writing) = &mut self.writing {
+            writing.floor = writing.floor.max(self.held.saturating_sub(writing.most));
+        }
         self.last
     }
 
     fn stop_for_the_player(&mut self, counter: u64) -> u64 {
         let time = counter.saturating_sub(self.held);
-        let Some((playing, limit)) = self.playing.as_mut().and_then(|p| p.limit().map(|limit| (p, limit))) else {
+        let heard = self.playing.as_mut().filter(|_| self.writing.is_none());
+        let Some((playing, limit)) = heard.and_then(|p| p.limit().map(|limit| (p, limit))) else {
             self.waiting = None;
             return time;
         };
-        if time <= limit {
+        // The time may be past the player's audio already: nobody waited for
+        // it while a program wrote. It stops where it is then.
+        let limit = limit.max(self.last);
+        // Two looks at the same moment must not end a wait and begin another
+        if time < limit || (time == limit && self.waiting.is_none()) {
             self.waiting = None;
             return time;
         }
@@ -115,10 +154,37 @@ impl Hold {
         limit
     }
 
+    /// The performance counter at a time of the cable that is not long ago
+    pub fn counter(&self, time: u64) -> u64 {
+        self.pace.counter(time.saturating_add(self.held))
+    }
+
+    /// The time runs this much faster than the performance counter from the
+    /// counter value `counter` on, in parts per billion.
+    pub fn set_rate(&mut self, counter: u64, ppb: i32) {
+        self.pace.set(counter, ppb);
+    }
+
+    pub fn pace(&self) -> &Pace {
+        &self.pace
+    }
+
     /// Whether the cable waited for a program when the time was last asked
     /// for
     pub fn waits(&self) -> bool {
         self.waiting.is_some()
+    }
+
+    /// How much of the time in which the cable stood still it still has to
+    /// catch up with
+    pub(crate) fn behind(&self) -> u64 {
+        self.writing.as_ref().map_or(0, |w| self.held.saturating_sub(w.floor))
+    }
+
+    /// How long a span of the time takes on the PC's clock now
+    pub fn real(&self, span: u64) -> u64 {
+        let real = self.pace.real(span);
+        if self.behind() > 0 { real - real / (HURRY + 1) } else { real }
     }
 
     /// How long the time has stood still, in counter ticks
@@ -134,6 +200,16 @@ impl Hold {
 
     pub(crate) fn player_stops(&mut self) {
         self.playing = None;
+    }
+
+    /// A program that writes to the recording end begins now, or begins anew.
+    /// The time catches up with `most` ticks at most.
+    pub(crate) fn writer_starts(&mut self, most: u64) {
+        self.writing = Some(Writing { floor: self.held, most });
+    }
+
+    pub(crate) fn writer_stops(&mut self) {
+        self.writing = None;
     }
 
     /// The program has written up to byte `written`; `ended`: that was all
@@ -153,7 +229,8 @@ impl Hold {
     /// The stream with this clock has reported this many packets.
     pub(crate) fn reported(&mut self, clock: &PacketClock, packets: u64) {
         if self.recording.as_ref() == Some(clock) {
-            self.reported = packets;
+            // Another stream with an equal clock may be further
+            self.reported = self.reported.max(packets);
         }
     }
 
@@ -252,6 +329,42 @@ mod tests {
         assert!(hold.waits());
     }
 
+    /// The timers of the two ends can look at the same moment, and one timer
+    /// looks several times in a row
+    #[test]
+    fn looks_at_the_same_moment_do_not_prolong_the_wait() {
+        for looks in 1..4 {
+            let mut hold = Hold::default();
+            hold.player_starts(running());
+            hold.wrote(PACKET, false);
+            for ms in 1..=1000 {
+                let time = hold.time(ms * MS);
+                assert!((1..looks).all(|_| hold.time(ms * MS) == time));
+            }
+            assert_eq!(hold.last, 900 * MS - 1, "{looks}");
+        }
+    }
+
+    /// Two recordings that started at the same time of the cable: the stream
+    /// that is behind looked at the time before the other one reported
+    #[test]
+    fn a_stale_report_does_not_turn_the_time_back() {
+        let mut hold = Hold::default();
+        hold.recorder_starts(running(), 0);
+        ask(&mut hold, 1, 10);
+        hold.reported(&running(), 1);
+        ask(&mut hold, 11, 20);
+        hold.reported(&running(), 2);
+        assert_eq!(ask(&mut hold, 21, 29), 29 * MS);
+        hold.reported(&running(), 1);
+        assert_eq!(ask(&mut hold, 29, 30), 30 * MS);
+        // Or it starts only now, and has reported nothing yet
+        hold.recorder_starts(running(), 0);
+        assert_eq!(ask(&mut hold, 30, 40), 30 * MS);
+        hold.reported(&running(), 3);
+        assert_eq!(ask(&mut hold, 41, 45), 35 * MS);
+    }
+
     #[test]
     fn a_stall_does_not_use_up_the_patience() {
         let mut hold = Hold::default();
@@ -274,6 +387,67 @@ mod tests {
         hold.wrote(144 * 8, false);
         let last = (1..=100).map(|n| hold.time(n * 21_000)).last().unwrap();
         assert!(last > 3 * MS && !hold.waits(), "{last}");
+    }
+
+    #[test]
+    fn the_time_catches_up_while_a_program_writes() {
+        let mut hold = Hold::default();
+        // 7 ms from an earlier wait stay
+        hold.time(7 * MS);
+        hold.held = 7 * MS;
+        hold.writer_starts(u64::MAX);
+        hold.recorder_starts(running(), 0);
+        let mut last = hold.time(8 * MS) + 43_000;
+        // 40 ms in which nothing ran
+        assert_eq!(hold.time(48 * MS), last);
+        assert_eq!(hold.real(17 * MS), 16 * MS);
+        let behind = hold.held() - 7 * MS;
+        for ms in 49..=1000 {
+            hold.reported(&running(), ms / 10);
+            let time = hold.time(ms * MS);
+            assert!((MS..=MS + MS / 16).contains(&(time - last)), "{ms}: {}", time - last);
+            last = time;
+        }
+        assert!(behind > 35 * MS && hold.held() == 7 * MS);
+        assert_eq!(hold.real(17 * MS), 17 * MS);
+        // Without the program there is no hurry
+        hold.time(1500 * MS);
+        hold.writer_stops();
+        let held = hold.held();
+        hold.reported(&running(), 1000);
+        assert_eq!((hold.time(1501 * MS), hold.held()), (1501 * MS - held, held));
+    }
+
+    #[test]
+    fn the_time_does_not_catch_up_with_a_night() {
+        let mut hold = Hold::default();
+        hold.writer_starts(200 * MS);
+        hold.recorder_starts(running(), 0);
+        let night = 8 * 3600 * 1000;
+        let morning = hold.time(night * MS);
+        assert_eq!(hold.behind(), 200 * MS);
+        for ms in 1..=10_000 {
+            hold.reported(&running(), u64::MAX / PACKET / FREQ);
+            hold.time((night + ms) * MS);
+        }
+        assert_eq!((hold.last - morning, hold.behind()), (10_200 * MS, 0));
+    }
+
+    /// Nobody waited for the player while a program wrote, so the time is far
+    /// past the player's audio when that program leaves
+    #[test]
+    fn the_time_stops_where_it_is_when_the_writer_leaves() {
+        let mut hold = Hold::default();
+        hold.player_starts(running());
+        hold.writer_starts(u64::MAX);
+        hold.wrote(PACKET, false);
+        assert_eq!(ask(&mut hold, 1, 60_000), 60_000 * MS);
+        hold.writer_stops();
+        // The usual patience, no more
+        assert_eq!(ask(&mut hold, 60_001, 60_050), 60_000 * MS);
+        assert!(hold.waits());
+        assert_eq!(ask(&mut hold, 60_051, 60_200), 60_100 * MS - MS);
+        assert!(!hold.waits());
     }
 
     #[test]

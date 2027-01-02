@@ -55,6 +55,8 @@ nav_order: 2.3
 
 이 탭에는 **크로스피드**([크로스피드](#crossfeed) 참조)와 **트레이 아이콘에 배터리 잔량 표시**([트레이와 플라이아웃](usage#tray) 참조)도 있습니다.
 
+Mac에서는 이 탭에 **오디오 장치 버튼으로 재생 제어**도 있습니다. 이 옵션을 켜면 macOS가 손쉬운 사용 권한을 요청합니다. 권한은 **시스템 설정 > 개인정보 보호 및 보안 > 손쉬운 사용**에서 바꿀 수 있습니다. 헤드폰 버튼은 키보드의 미디어 키처럼 작동하므로, 재생 중인 앱이 없으면 macOS가 음악 앱을 열 수 있습니다. 정지 버튼은 작동하지 않습니다. 이 기능은 아직 Mac에서 테스트하지 않았습니다.
+
 ### 코덱 설정 {#developer-codec-settings}
 
 **스트림** 탭의 **코덱 설정**에는 다음이 있습니다.
@@ -120,6 +122,7 @@ nav_order: 2.3
 - FiiO: FiiO Control은 앱에서 선택하지 않은 코덱을 모두 끕니다. BlueCaster는 코덱을 끄지 않습니다. 추가한 뒤에도 코덱이 나타나지 않으면 BlueCaster가 이전 코덱 목록으로 되돌립니다. BlueCaster가 아는 모델의 설정만 변경합니다.
 - SoundPEATS, QCY, Moondrop: BlueCaster는 이 이어폰들을 제조사로 식별할 수 없어 **자동**에서는 사용하지 않습니다. 대신 해당 제조사에서 **항상**을 선택하세요. 이때 BlueCaster는 그 제조사 이어폰처럼 응답하는 이어폰만 변경하고 다른 장치는 그대로 둡니다. SoundPEATS 이어폰은 멀티포인트가 켜져 있는 동안 변경하지 않습니다. QCY를 쓰려면 LE Audio나 보청기 기능을 켜 두어야 합니다. BlueCaster가 QCY 이어폰을 Bluetooth LE로 찾기 때문입니다.
 - SoundPEATS, EarFun, UGREEN, 1MORE, Moondrop, Technics, Shokz, Baseus, Haylou: **자동**에서도 BlueCaster가 응답 방식으로 이 이어폰들을 인식해 소음 제어를 사용할 수 있습니다. 소음 제어가 나타나지 않으면 해당 제조사에서 **항상**을 선택한 다음 이어폰을 다시 연결하세요.
+- LE Audio로 연결한 Sony 이어폰: 재생 중에는 **오디오 장치** 화면의 **기타 설정**에 **LE Audio 연결 품질**이 표시됩니다. Sony 앱에 있는 것과 같은 설정입니다. 마이크를 사용할 때 소리가 끊기거나 답답하게 들리면 **저지연**을 선택하세요. 설정은 이어폰에 저장되며, 변경하면 이어폰이 다시 연결됩니다. 이어폰이 지원하는 경우에만 이 설정이 표시됩니다.
 - 여러 제조사에서 **항상**을 선택하면 BlueCaster는 소음 제어에 쓸 제조사를 하나씩 차례로 시도합니다. 이어폰이 직접 알려 주는 제조사를 가장 먼저 시도합니다.
 - 변경 사항은 다음 스트림을 시작할 때 적용됩니다.
 - 개발자 모드가 꺼져 있으면 이 설정은 사용되지 않습니다.
@@ -153,6 +156,10 @@ nav_order: 2.3
 
 휴대폰이나 다른 PC의 소리를 Bluetooth 스피커처럼 이 PC에서 재생합니다([A2DP 싱크](#a2dp-sink) 참조).
 
+### LE Audio 싱크 {#developer-le-sink}
+
+LE Audio를 지원하는 휴대폰이나 PC의 소리를 이 PC에서 재생합니다([LE Audio 싱크](#le-audio-sink) 참조).
+
 ### 추가 헤드폰 {#developer-more-headphones}
 
 스트림을 다른 헤드폰에서도 동시에 재생합니다([추가 헤드폰](#more-headphones) 참조).
@@ -167,16 +174,19 @@ nav_order: 2.3
 
 ### TWS {#developer-tws}
 
-이 도구에는 **TWS 매트릭스 믹서**와 **좌우 이어버드 시차**가 있습니다.
+이 도구에는 **TWS 매트릭스 믹서**, **좌우 이어버드 시차**, **좌우 이어버드 음량 균형**이 있습니다.
 
 **좌우 이어버드 시차**는 LE Audio에서 좌우 재생 시점이 어긋나는 완전 무선 이어폰의 소리를 다시 가운데로 맞춥니다.
 
 - LE Audio 재생 중에 사용할 수 있습니다(Auracast 제외).
-- 소리를 옮기고 싶은 쪽으로 슬라이더를 끕니다. 버튼으로는 0.1 ms 또는 코덱 1프레임씩 바꿀 수 있습니다. 이어폰의 시차는 프레임의 정수배인 경우가 많습니다.
+- 클래식 Bluetooth에서는 먼저 **매트릭스 사용**을 켜고 다시 연결하세요.
+- 소리를 옮기고 싶은 쪽으로 슬라이더를 드래그합니다. 버튼으로는 0.1 ms 또는 코덱 1프레임씩(클래식 Bluetooth에서는 1 ms씩) 바꿀 수 있습니다. 이어폰의 시차는 프레임의 정수배인 경우가 많습니다.
 - **모노**를 켜면 양쪽에서 같은 소리가 나서 가운데를 찾기 쉽습니다.
-- 보정은 현재 스트림에만 적용됩니다. 시차는 대개 매번 달라지므로 스트림을 다시 설정하면 0으로 돌아갑니다. **모노**는 다음 연결까지 켜져 있습니다.
+- 시차 보정, 음량 균형, **모노**는 저장되지 않습니다. 코덱을 바꿔도 유지되며, 다른 이어폰을 연결하거나 LE Audio와 클래식 Bluetooth를 전환하면 초기화됩니다. LE Audio 연결이 끊어지면 시차가 대개 달라지므로 시차 보정만 0으로 돌아갑니다.
 - 보정값을 바꿀 때 딸깍 소리가 날 수 있습니다.
-- **TWS**나 개발자 모드를 끄면 보정값이 0으로 돌아가고 **모노**도 꺼집니다.
+- **TWS**나 개발자 모드를 끄면 시차 보정과 음량 균형이 0으로 돌아가고 **모노**도 꺼집니다.
+
+**좌우 이어버드 음량 균형**은 한쪽을 다른 쪽보다 최대 12 dB 크게 합니다. 한쪽 이어폰의 소리가 더 작은지 확인할 때 사용하세요. 반대쪽 음량을 낮추는 방식이므로 소리가 찌그러지지 않습니다.
 
 보정으로 소리가 가운데로 맞춰졌다면 이어폰, 어댑터, 코덱, 프레임 수를 GitHub에 알려 주세요. 자동 보정 기능을 만드는 데 도움이 됩니다.
 
@@ -187,6 +197,7 @@ nav_order: 2.3
 - 이 도구는 칩 지원을 추가하려는 사람을 위한 기능입니다([칩 지원 추가](chip-support#chip-scripts) 참조).
 - 칩을 변경할 수 있는 줄은 **실행 허용**을 클릭한 뒤에만 실행됩니다.
 - 그동안 Bluetooth가 멈추고, 다음에 필요할 때 다시 시작됩니다.
+- 칩 도구는 Linux와 macOS에서도 작동하며, WinUSB는 필요 없습니다. [Linux와 macOS](chip-support#linux-macos)를 참고하세요.
 
 같은 스위치를 켜면 **어댑터**에 다음도 추가됩니다.
 
@@ -270,6 +281,14 @@ PipeWire는 A2DP 싱크로서 0.3.57부터 Opus 05를, 1.2.0부터 Android의 Op
 - 96 kHz 모드는 이 모드를 알리는 이어폰에서만 쓸 수 있습니다.
 - Galaxy Buds 2는 16비트 44.1 kHz와 48 kHz, 24비트 48 kHz를 알리지만 96 kHz 모드는 알리지 않습니다. 그래서 Galaxy Buds 2에서는 SSC가 48 kHz, 24비트, 192 kbps로 동작합니다.
 - BlueCaster는 Samsung과 제휴 관계가 없으며, BlueCaster의 SSC 지원은 Samsung의 인증을 받지 않았습니다.
+
+### 게임 모드 (LE Audio) {#game-mode}
+
+- **게임 모드**는 일부 LE Audio 헤드셋과 이어폰이 LC3 외에 추가로 지원하는 저지연 게임용 코덱입니다.
+- **게임 모드** 카드를 표시하려면 개발자 모드를 켜고 **코덱** 화면에서 **LC3 설정**(**LC3** 카드의 톱니바퀴)을 여세요. 그런 다음 **개발자** 탭에서 게임 모드 스위치를 켜세요.
+- 게임 모드는 직접 골랐을 때만 사용됩니다. 헤드폰이 이 코덱을 지원하지 않으면 대신 LC3로 재생합니다.
+- 게임 모드는 48 kHz로 동작합니다. 비트레이트는 스테레오 헤드셋에서 328 kbps, 좌우 분리형 이어폰에서 한쪽당 138 kbps입니다.
+- 소리에 잡음이 있을 수 있습니다. 게임 모드는 Creative Aurvana Ace 2에서 재생됩니다([검증된 하드웨어](hardware#headphones) 참고).
 
 ### OPPO Hi-Res {#oppo-hi-res-again}
 
@@ -418,8 +437,8 @@ bluecaster_decode "%APPDATA%\BlueCaster\hci_20260925_120000.pklg" -o C:\temp\che
 | 코덱 | 검사 내용 | 출력 |
 |:-----|:----------|:-----|
 | SBC, SBC XQ, FastStream, AAC, aptX, aptX HD, aptX LL, Opus, Opus 05, SSC | 참조 디코더로 전체 디코딩, 프레임 파라미터와 구성 비교, 미디어 페이로드 헤더의 프레임 수 | 들어 볼 수 있는 `<prefix>.<n>.<codec>.wav` |
-| LDAC | 프레임 헤더만(동기 워드, 샘플링 속도, 채널 모드, 프레임 길이), 프레임 수, 비트레이트. 오픈 소스 LDAC 디코더는 존재하지 않음 | 보고서만 |
-| LHDC V5 | 프레임 헤더만(미디어 페이로드 헤더의 프레임 수, 시퀀스 번호), 비트레이트. 오픈 소스 디코더는 존재하지 않음 | 보고서만 |
+| LDAC | 프레임 헤더만(동기 워드, 샘플링 속도, 채널 모드, 프레임 길이), 프레임 수, 비트레이트. `bluecaster_decode`에는 LDAC 디코더가 없음 | 보고서만 |
+| LHDC V5 | 프레임 헤더만(미디어 페이로드 헤더의 프레임 수, 시퀀스 번호), 비트레이트. `bluecaster_decode`에는 LHDC V5 디코더가 없음 | 보고서만 |
 | aptX Adaptive | 자체 RTP 헤더(샘플 수 타임스탬프, 지연 모드)와 코덱 패킷 헤더만. 오픈 소스 디코더는 존재하지 않음 | 보고서만 |
 
 - `bluecaster_decode --le-audio`는 LE Audio 캡처(CIS를 통한 LC3)에 대해 같은 검사를 합니다.
@@ -435,9 +454,9 @@ bluecaster_decode "%APPDATA%\BlueCaster\hci_20260925_120000.pklg" -o C:\temp\che
 
 **진단 > 무선**은 어댑터가 링크에 대해 보고하는 채널 맵(Read AFH Channel Map)을 그립니다. 따라서 Wi-Fi가 없는 PC에서도 링크가 어디서 간섭을 받는지 볼 수 있습니다.
 
-- 빨간 채널은 어댑터 자체의 AFH가 뺀 채널입니다.
+- 빨간 채널은 어댑터 자체의 AFH가 뺀 채널입니다. RTL8761BU 어댑터에서 LHDC V5를 900 또는 1000 kbps로 고정하면, 패킷 전송이 계속 실패하는 채널도 BlueCaster가 제외합니다.
 - Wi-Fi 채널 폭의 대부분이 빨가면 탭에 그 채널 이름이 표시됩니다.
-- BlueCaster가 어댑터에 피하도록 요청한 채널(자동 또는 수동, [Wi-Fi 채널 피하기](usage#avoid-wifi) 참조)에는 테두리가 그려집니다.
+- 테두리가 있는 회색 채널은 BlueCaster가 어댑터에 피하도록 요청한 채널입니다(자동 또는 수동, [Wi-Fi 채널 피하기](usage#avoid-wifi) 참조). 해당 Wi-Fi 채널 번호도 강조 표시됩니다. Wi-Fi 채널 하나의 폭은 약 22 MHz이지만 번호 간격은 5 MHz에 불과합니다. 그래서 4~9를 피하면 대략 2~11까지 회색으로 표시됩니다.
 
 개발자 모드의 **스캔**은 Windows에 새 Wi-Fi 스캔을 요청하고, 2.4 GHz 네트워크를 대역 위에 그립니다. 신호가 강할수록 높게 그립니다.
 
@@ -468,25 +487,26 @@ bluecaster_decode "%APPDATA%\BlueCaster\hci_20260925_120000.pklg" -o C:\temp\che
 {: .warning }
 혼합은 아직 실제 어댑터로 측정하지 않았으며, 자동보다 링크가 나빠질 수 있습니다. 계속 쓰기 전에 [피어 수신기 테스트](#receiver)로 비교하세요.
 
-## 피어 수신기 테스트 (tools/linux_sink) {#receiver}
+## 피어 수신기 테스트 (bluecaster-sink) {#receiver}
 
-연결 품질 화면은 BlueCaster가 보내는 내용을 보여 줍니다. 실제로 도착하는 내용을 보려면 Linux가 설치된 두 번째 PC에서 `tools/linux_sink/bluecaster_sink.py`를 실행하세요.
+연결 품질 화면은 BlueCaster가 보내는 내용을 보여 줍니다. 실제로 도착하는 내용을 보려면 Linux가 설치된 두 번째 PC에서 `bluecaster-sink`를 실행하세요.
 
-- 이 수신기는 그 PC의 일반 Bluetooth 어댑터를 직접 구동합니다(내장 어댑터도 가능. HCI user channel을 통한 Bumble).
+- 이 수신기는 그 PC의 일반 Bluetooth 어댑터를 직접 제어합니다. 내장 어댑터도 사용할 수 있습니다.
 - LDAC을 포함한 모든 코덱의 A2DP 싱크로 동작합니다.
 - 도착하는 모든 미디어 패킷을 측정하고, 통계를 네트워크로 제공합니다.
 
 ### 명령줄에서 {#receiver-cli}
 
-1. `tools/linux_sink` 폴더를 Linux PC에 복사합니다. 폴더만 있으면 됩니다.
-2. Linux PC에서 다음 명령을 실행합니다.
+1. Linux PC에서 다음 명령을 실행합니다.
 
    ```bash
-   sh setup.sh      # once: decoder libraries, Python environment (Ubuntu / Debian, Python 3.11+)
-   sudo sh run.sh   # start the receiver (root: it takes the Bluetooth adapter)
+   git clone --depth 1 https://github.com/SeiyaFunaokaJP/BlueCaster
+   cd BlueCaster/tools/bluecaster-sink
+   sh setup.sh             # 처음 한 번: 필요한 항목을 설치하고 수신기를 빌드(Ubuntu / Debian)
+   sudo ./bluecaster-sink  # 수신기 시작(Bluetooth 어댑터를 사용하므로 root 필요)
    ```
 
-3. Windows PC에서 BlueCaster를 종료하고(트레이 > **종료**) 다음 명령을 실행합니다.
+2. Windows PC에서 BlueCaster를 종료하고(트레이 > **종료**) 다음 명령을 실행합니다.
 
    ```bash
    bluecaster-core.exe --cli --remote-sink auto -c ldac --test-tone
@@ -524,17 +544,17 @@ bluecaster_decode "%APPDATA%\BlueCaster\hci_20260925_120000.pklg" -o C:\temp\che
 
 - 도구가 실행되는 동안 수신기의 어댑터는 그 PC의 Bluetooth 스택에서 쓸 수 없습니다.
 - 수신기 검색에는 포트 51201의 UDP 브로드캐스트를 사용하므로, 두 PC가 같은 네트워크 세그먼트에 있어야 합니다. 그렇지 않으면 주소를 입력하세요.
-- 모든 옵션과 통계 프로토콜은 `tools/linux_sink/README.md`를 참조하세요.
+- 모든 옵션과 통계 프로토콜은 `tools/bluecaster-sink/README.md`를 참조하세요.
 
 ## A2DP 싱크 {#a2dp-sink}
 
-휴대폰이나 다른 PC가 BlueCaster로 보낸 오디오를 Windows 출력 장치에서 재생합니다.
+휴대폰이나 다른 PC가 BlueCaster로 보낸 오디오를 선택한 출력 장치에서 재생합니다.
 
 - **도구 > 도구 선택**에서 **A2DP 싱크**를 켭니다. 그런 다음 **도구 > A2DP 싱크**에서 **오디오 받기**를 켭니다.
 - 켠 뒤 3분 동안 다른 장치에서 이 PC가 오디오 수신기로 검색됩니다. 휴대폰에서 페어링하고 연결하세요. 이미 페어링한 장치는 도구가 켜져 있는 동안 나중에도 연결할 수 있습니다.
 - 출력은 도구에서 고릅니다. 고르지 않으면 기본 출력 장치를 사용합니다.
 - 재생 볼륨은 휴대폰의 볼륨을 따릅니다(AVRCP 절대 볼륨).
-- 지원하는 코덱은 SBC(SBC XQ 포함), AAC, aptX, aptX HD, aptX LL, FastStream, Opus, Opus 05, SSC입니다. LDAC, LHDC V5, aptX Adaptive는 디코더가 없어 제공하지 않습니다.
+- 지원하는 코덱은 SBC(SBC XQ 포함), AAC, aptX, aptX HD, aptX LL, FastStream, Opus, Opus 05, SSC, LDAC, LHDC V5입니다. aptX Adaptive는 디코더가 없어 제공하지 않습니다.
 - **허용할 코덱**에서 휴대폰이 고를 수 있는 코덱을 정합니다. **오디오 받기**가 꺼져 있을 때만 바꿀 수 있습니다. SBC는 항상 허용됩니다. Google의 Opus는 기본적으로 꺼져 있습니다. Pixel에서 재생을 시작할 때마다 Opus와 aptX HD 사이를 오가며 소리가 나지 않았기 때문입니다.
 - 수신하는 동안에도 헤드폰으로 보내는 스트림은 계속됩니다. 둘이 한 어댑터의 전송 시간을 나눠 쓰므로, 양쪽 모두 비트레이트가 높은 코덱이면 어느 한쪽이 끊길 수 있습니다. 이때는 헤드폰의 음질을 낮추거나 [두 번째 어댑터](#a2dp-sink-second-adapter)를 사용하세요.
 - 도구를 끄면 장치 연결이 끊기고 이 PC는 더 이상 검색되지 않습니다. BlueCaster나 Bluetooth를 다시 시작해도 도구가 꺼집니다.
@@ -587,6 +607,23 @@ flowchart LR
 - 실제 어댑터 두 개로는 아직 시험하지 않았습니다.
 
 명령줄에서는 `--a2dp-sink`에 `--sink-adapter <인스턴스 ID>`를 붙입니다. `-u`에 쓰는 것과 같은 인스턴스 ID입니다.
+
+## LE Audio 싱크 {#le-audio-sink}
+
+휴대폰이나 다른 PC가 LE Audio로 BlueCaster에 보낸 오디오를 선택한 출력 장치에서 재생합니다.
+
+- LE Audio를 지원하는 어댑터가 필요합니다([LE Audio](usage#le-audio) 참조). **도구 > 주변 장치**에서 Windows와의 공유가 설정된 동안에는 이 도구를 사용할 수 없습니다.
+- **도구 > 도구 선택**에서 **LE Audio 싱크**를 켭니다. 그런 다음 **도구 > LE Audio 싱크**에서 **오디오 받기**를 켭니다.
+- 휴대폰에서 **BlueCaster**와 페어링하세요. 도구가 켜져 있는 동안 이 PC가 계속 검색됩니다.
+- 코덱은 LC3이며 최대 48 kHz 스테레오입니다. 휴대폰에서 PC의 마이크를 쓸 수는 없습니다.
+- 한 어댑터에서는 이 도구와 [A2DP 싱크](#a2dp-sink) 중 하나만 켤 수 있습니다. 하나를 켜면 다른 하나가 꺼집니다. [두 번째 어댑터](#a2dp-sink-second-adapter)의 A2DP 싱크는 계속 켜져 있습니다.
+- 도구가 켜져 있는 동안 다른 장치는 클래식 Bluetooth로 이 PC에 연결할 수 없습니다. 헤드폰은 BlueCaster에서 연결하세요.
+- 도구를 끄면 휴대폰의 연결이 끊어집니다.
+
+명령줄에서는 `bluecaster-core.exe --cli --le-audio-sink`를 사용합니다. `--sink-output <파일>.wav`를 붙일 수도 있습니다.
+
+{: .warning }
+도구가 켜져 있는 동안에는 근처의 모든 장치가 확인 없이 이 PC와 페어링할 수 있습니다. 다 쓴 뒤에는 꺼 두세요.
 
 ## 추가 헤드폰 {#more-headphones}
 
@@ -740,7 +777,7 @@ LE 키를 얻는 방법:
 
 - 인코더는 [AKS-Logic/aptx-adaptive-linux](https://github.com/AKS-Logic/aptx-adaptive-linux)의 순수 Rust aptX Adaptive 인코더(MIT)입니다.
 - 업스트림은 이 인코더를 클린룸 재구현이라고 설명하며, 숫자 테이블은 합법적으로 입수한 출시 제품의 Qualcomm 바이너리와 무선 캡처에서 재구성했습니다. Qualcomm의 코드, SDK, 바이너리는 포함되어 있지 않습니다([라이선스](licenses) 참조).
-- aptX Adaptive는 단위 테스트, 업스트림의 비트 단위 일치 테스트 모음, 가상 Bluetooth 싱크(`tools/emu`)를 상대로 한 엔드투엔드 테스트를 통과했습니다.
+- aptX Adaptive는 단위 테스트, 업스트림의 비트 단위 일치 테스트 모음, 가상 Bluetooth 싱크(`tools/bluecaster-emu-test`)를 상대로 한 엔드투엔드 테스트를 통과했습니다.
 - 엔드투엔드 테스트는 RTP 헤더, 패킷 크기, 프레임 종류를 확인합니다. 공개된 디코더가 없어 오디오는 디코딩하지 않습니다.
 - 업스트림은 Linux / PipeWire에서 Bose QuietComfort Ultra(1세대)와 B&W Px7 S2e로 48 kHz 높음과 저지연이 동작한다고 보고합니다.
 
@@ -757,16 +794,15 @@ LE 키를 얻는 방법:
 
 | 구성 요소 | Windows 10 (x64 / ARM64) | Windows 11 (x64 / ARM64) | Linux (Ubuntu) |
 |:----------|:----------------:|:----------------:|:--------------:|
-| **BlueCaster** (창, 트레이) | ✅ (실제 하드웨어에서는 아직 미확인) | ✅ | ❌ |
+| **BlueCaster** (창, 트레이) | ✅ (실제 하드웨어에서는 아직 미확인) | ✅ | 실험적, 아직 릴리스 없음([Linux](usage#linux) 참조) |
 | `bluecaster-core --cli` (명령줄) | ✅ (실제 하드웨어에서는 아직 미확인) | ✅ | 실험적, 아직 릴리스 없음([Linux](setup#linux) 참조) |
-| [소스에서 빌드](building) | ✅ (Rust, Visual Studio 2022 이상) | ✅ (Rust, Visual Studio 2022 이상) | 명령줄 프로그램만([Linux에서 빌드하기](building#linux) 참조) |
+| [소스에서 빌드](building) | ✅ (Rust, Visual Studio 2022 이상) | ✅ (Rust, Visual Studio 2022 이상) | ✅ ([Linux에서 빌드하기](building#linux) 참조) |
 | `bluecaster_decode` (스트림 검사 도구) | ✅ | ✅ | ✅ |
-| 엔드투엔드 테스트 `tools/emu/run_test.py` | ✅ | ✅ | ✅ (일부 테스트에는 Windows 필요) |
-| 가상 어댑터 `tools/emu/emu_vhci.py` | ❌ | ❌ | ✅ |
-| [측정용 수신기](#receiver) `tools/linux_sink` | ❌ | ❌ | ✅ |
+| 엔드투엔드 테스트 `tools/bluecaster-emu-test` | ✅ | ✅ | ✅ (일부 테스트에는 Windows 필요) |
+| 가상 어댑터 `bluecaster-emu --controller vhci` | ❌ | ❌ | ✅ |
+| [측정용 수신기](#receiver) `tools/bluecaster-sink` | ❌ | ❌ | ✅ |
 
-- Linux 도구에는 Python 3.11 이상이 필요합니다(Ubuntu 26.04에서 확인).
-- `setup.sh`는 Ubuntu / Debian용입니다. 다른 배포판에서는 패키지를 직접 설치해야 합니다.
+- `setup.sh`는 측정용 수신기에 필요한 Rust와 디코더 라이브러리를 설치합니다. Ubuntu와 Debian을 지원합니다. 다른 배포판에서는 패키지를 직접 설치해야 합니다.
 - macOS용 릴리스는 아직 없습니다. 앱을 소스에서 직접 빌드할 수 있습니다([빌드](building#macos) 참조).
 
 ## 어댑터 세부 정보 {#adapter-details}
@@ -777,14 +813,14 @@ LE 키를 얻는 방법:
 - **Actions ATS2851**: 실제로는 지원하지 않는 명령을 지원 목록에 올리므로 BlueCaster가 숨깁니다.
 - **"Realtek Bluetooth 6.0" 동글 (0BDA:A760)**: LMP 서브버전 0x8761을 보고합니다.
 - **Realtek 펌웨어**: linux-firmware에 config 파일이 없는 칩이면 **펌웨어 다운로드**가 빈 `_config.bin`을 저장하고, 칩은 자체 설정을 사용합니다. BlueCaster는 각 파일을 예상 SHA-256 해시와 대조합니다.
-- **MediaTek MT7925의 LE Audio**(실험적)는 일부 테스트에서만 재생되었습니다.
+- **MediaTek MT7925의 LE Audio**는 일부 테스트에서만 재생되었습니다.
 
 ## 테스트 장비 {#test-equipment}
 
 | 장비 | 구성 | 코덱 | 결과 |
 |:--|:--|:--|:--|
-| 측정용 수신기 [`tools/linux_sink`](#receiver) | TP-Link UB500 → Ubuntu 26.04 (Intel AX201), 실제 무선 | SBC, AAC, aptX, aptX HD, aptX LL, LDAC | ✅ 손실 없이 수신 |
-| 가상 링크 `tools/emu` (Bumble) | 무선 없음 | 모든 코덱과 LE Audio | ✅ 엔드투엔드 테스트 통과 |
+| 측정용 수신기 [`tools/bluecaster-sink`](#receiver) (Python으로 작성된 이전 버전) | TP-Link UB500 → Ubuntu 26.04 (Intel AX201), 실제 무선 | SBC, AAC, aptX, aptX HD, aptX LL, LDAC | ✅ 손실 없이 수신 |
+| 가상 링크 `tools/bluecaster-emu` | 무선 없음 | 모든 코덱과 LE Audio | ✅ 엔드투엔드 테스트 통과 |
 
 ## 전체 옵션 {#all-options}
 
@@ -792,10 +828,10 @@ LE 키를 얻는 방법:
 
 | 옵션 | 설명 |
 |:-----|:-----|
-| `-d <addr>` | 헤드폰 / 수신기의 Bluetooth 주소 (`AA:BB:CC:DD:EE:FF`. 기본값: Windows와 페어링된 첫 번째 오디오 장치) |
+| `-d <addr>` | 헤드폰 / 수신기의 Bluetooth 주소 (`AA:BB:CC:DD:EE:FF`. 기본값: Windows 또는 Linux와 페어링된 첫 번째 오디오 장치) |
 | `--device-name <name>` | `-d`와 함께 쓰는 장치 이름. 저장된 장치의 이름과 같은 역할 |
 | `--noise-control <mode>` | 소음 제어를 지원하는 이어폰: 이어폰이 지원하면 이 소음 제어 모드(`off`, `anc`, `transparency`, `adaptive`)로 전환 |
-| `-l` | Windows와 페어링된 Bluetooth 장치 목록을 표시하고 종료 |
+| `-l` | Windows 또는 Linux와 페어링된 Bluetooth 장치 목록을 표시하고 종료 |
 | `-u <adapter>` | 여러 어댑터에 WinUSB가 있을 때 사용할 USB 어댑터: 인스턴스 ID, 장치 경로 또는 `VID:PID` (예: `0bda:8771`). Linux에서는 `hci0` 같은 시스템의 어댑터 이름도 쓸 수 있습니다 |
 | `-c <codec>` | `ldac`, `aptxhd`, `aptxll`, `aptx`, `aptxad`, `aac`, `sbcxq`, `sbc`, `lhdcv5`, `opus`, `opus05`, `ssc`, `faststream`, `auto` (기본값: `auto`) |
 | `-q <mode>` | 음질: `hq` (높음, 기본값). LDAC와 LHDC V5는 `sq` (중간)와 `mq` (낮음)도, LHDC V5는 `mhq` (중상)도, aptX Adaptive는 `ll` (저지연)도 가능. 다른 코덱은 모든 단계를 `hq`로 처리 |
@@ -803,9 +839,9 @@ LE 키를 얻는 방법:
 | `--fallback` | 헤드폰이 `-c` 코덱을 제공하지 않으면 오류로 중지하는 대신, 앱처럼 헤드폰이 제공하는 가장 좋은 코덱으로 대체 |
 | `-m <mode>` | 캡처 모드: `loopback` (기본값), `virtual`, `app`, `bluetooth` (`--a2dp-sink`와 함께), `pc_link` ([PC 오디오 연결](#pc-audio-link) 참조) |
 | `--audio-device <id>` | `-m virtual`에 사용할 렌더링 장치 |
-| `--app <exe>` | `-m app`에 사용할 실행 파일 (예: `spotify.exe`) |
+| `--app <exe>` | `-m app`으로 소리를 보낼 앱의 프로그램 파일 (예: Windows에서는 `spotify.exe`, Linux에서는 `firefox`, macOS에서는 `Music`) |
 | `--headset-mic` | 헤드셋 마이크([입력 소스](usage#input-source) 참조): 헤드폰의 마이크를 `--mic-output`으로 재생합니다. 그동안 클래식 장치는 통화 음질로 재생합니다. `--le-audio`와 함께 쓰면 마이크도 전달하는 LE Audio 구성을 사용합니다 |
-| `--mic-output <name>` | 마이크를 재생할 출력 장치. 이름의 일부로 지정 (예: `"CABLE Input"`. 기본값: Windows 기본 출력), 또는 기록할 `.wav` 파일 |
+| `--mic-output <name>` | 마이크를 재생할 출력 장치. 이름의 일부로 지정 (예: `"CABLE Input"`. 기본값: Windows 기본 출력), 또는 기록할 `.wav` 파일. Linux에서 기본값은 [BlueCaster Microphone](setup#linux-microphone)이라는 입력 장치 |
 | `--voice-codec <cvsd\|msbc\|lc3_swb>` | `--headset-mic`와 함께, 클래식 장치: 사용할 가장 좋은 통화 코덱 (헤드폰이 지원하지 않으면 한 단계 낮은 코덱. 기본값: 양쪽이 지원하는 가장 좋은 코덱) |
 | `--mic-rate <Hz>` | `--headset-mic --le-audio`와 함께: 마이크의 샘플링 속도 (예: `16000`. 헤드폰이 지원하지 않으면 지원하는 첫 번째 속도를 사용) |
 | `--mic-gain <dB>` | `--headset-mic`와 함께: 마이크 게인 (-12~24, 기본값 0) |
@@ -858,6 +894,7 @@ LE 키를 얻는 방법:
 
 - `--cli` 없이 실행하면 `bluecaster-core.exe`는 상주 프로그램으로 동작하며 창도 함께 시작합니다.
 - `--background`를 지정하면 트레이 아이콘만 표시됩니다. **트레이에서 시작**이 켜져 있으면 **Windows 시작 시 실행**이 이 옵션을 사용합니다.
+- `--tray`(Linux)를 지정하면 트레이 아이콘만 표시됩니다. 20초 안에 트레이 아이콘이 나타나지 않으면 창이 열립니다. Linux에서는 **트레이에서 시작**이 `--background` 대신 `--tray`를 사용합니다.
 - `bluecaster-core.exe --quit`는 실행 중인 BlueCaster에 스트리밍을 중지하고 종료하도록 요청합니다. 설치 프로그램이 이 옵션을 사용합니다.
 - `bluecaster-core.exe --resync`는 실행 중인 BlueCaster의 스트림을 다시 시작합니다. **오디오 지연 초기화**와 같은 동작입니다.
 

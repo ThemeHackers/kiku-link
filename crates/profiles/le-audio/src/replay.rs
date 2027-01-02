@@ -1,7 +1,7 @@
 //! Developer replay of captured vendor-codec frames (Game Mode's
 //! vendor codec) in place of the encoder (le-game-codec's encoder
 //! otherwise): a stream planned with a vendor preset sends the frames a real
-//! source sent, as tools/emu/lea_probe.py saved them (`sdus-*-rx.bin`, one file per
+//! source sent, as bluecaster-lea-probe saved them (`sdus-*-rx.bin`, one file per
 //! CIS: u16 length, u32 timestamp in us, the SDU; all little endian). This
 //! checks the transport (Config Codec, QoS, CIS timing) on real headphones
 //! before an encoder exists.
@@ -53,7 +53,7 @@ pub fn feed_for(plan: &crate::plan::StreamPlan) -> Option<Vec<crate::sdu_queue::
 /// One SDU of a capture file: its timestamp (us) and bytes
 type Sdu = (u32, Vec<u8>);
 
-/// Parses a lea_probe SDU file
+/// Parses an SDU file of bluecaster-lea-probe
 pub fn parse_sdus(data: &[u8]) -> Result<Vec<Sdu>, String> {
     let mut out = Vec::new();
     let mut pos = 0usize;
@@ -71,6 +71,11 @@ pub fn parse_sdus(data: &[u8]) -> Result<Vec<Sdu>, String> {
     }
     Ok(out)
 }
+
+/// Steps of the grid per SDU of the channel with the fewest. With more, the
+/// replay would be repeated frames only, and a damaged timestamp could ask
+/// for gigabytes of them.
+const MOST_STEPS_PER_SDU: usize = 10;
 
 /// The channels' SDUs on one grid of `interval_us`, from the latest first
 /// frame to the earliest last one; `frame_len` bytes each (other lengths
@@ -94,6 +99,10 @@ pub fn align(files: &[Vec<Sdu>], interval_us: u32, frame_len: usize) -> Result<V
     }
     // No step is later than `end`
     let steps = ((end - start) / interval_us) as usize + 1;
+    let fewest = frames.iter().map(Vec::len).min().unwrap_or(0);
+    if steps / MOST_STEPS_PER_SDU > fewest {
+        return Err(format!("{fewest} SDUs for {steps} intervals: most are missing or a timestamp is wrong"));
+    }
     let half = interval_us / 2;
     let mut channels = Vec::with_capacity(frames.len());
     for f in &frames {
@@ -187,6 +196,15 @@ mod tests {
         let rep = align(&[l], 6250, 4).unwrap();
         let firsts: Vec<u8> = rep.channels[0].iter().map(|f| f[0]).collect();
         assert_eq!(firsts, [1, 2, 3, 2, 5]);
+    }
+
+    /// Two SDUs over an hour apart became millions of repeated frames
+    #[test]
+    fn a_damaged_timestamp_is_refused() {
+        let l = parse_sdus(&file(&[(0, 1, 4), (u32::MAX, 2, 4)])).unwrap();
+        for interval in [1, 6250] {
+            assert!(align(std::slice::from_ref(&l), interval, 4).is_err());
+        }
     }
 
     #[test]

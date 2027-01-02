@@ -399,3 +399,33 @@ impl Want {
         self.0.update(cx, |core, cx| core.remove_want(self.1, cx));
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use gpui_kit::TestAppContext;
+    use serde_json::json;
+
+    use super::*;
+    use crate::testing::{Harness, snapshot};
+
+    /// A restarted core welcomes the window seconds before its state: the
+    /// state of the one before must not count as its own meanwhile (a
+    /// switch would save the old settings over a reset)
+    #[gpui_kit::test]
+    fn a_restarted_core_is_ready_with_its_own_state(cx: &mut TestAppContext) {
+        let _h = Harness::start(cx, snapshot());
+        let core = cx.read(crate::app::core);
+        assert!(core.read_with(cx, |c, _| c.ready()));
+        let server = || ConnStatus::Connected { server: "next".into() };
+        let message = |v: Value| serde_json::from_value::<ServerMessage>(v).unwrap();
+        core.update(cx, |c, cx| {
+            c.on_status(ConnStatus::Connecting, cx);
+            c.on_message(message(json!({"type": "welcome", "protocol": 1, "server": "next"})), cx);
+            assert!(c.snap().is_none());
+            c.on_status(server(), cx);
+            assert!(!c.ready());
+            c.on_message(message(json!({"type": "snapshot", "rev": 0, "state": snapshot()})), cx);
+            assert!(c.ready());
+        });
+    }
+}

@@ -1,7 +1,7 @@
 //! The services of the makers' apps, with which a setting of the earbuds can
 //! be read and written. No Bluetooth here: bytes in, lines and [`Act`]s out.
 //!
-//! They answer as `tools/emu/emu_sink.py` does, and nothing more.
+//! They answer what BlueCaster's tests need, and nothing more.
 
 mod airpods;
 mod earfun;

@@ -45,7 +45,7 @@ pub struct VendorCodec {
 
 /// Game Mode (vendor codec, experimental): the game codec of
 /// LE Audio gaming dongles, as the reference dongle configures it
-/// (captured with tools/emu/lea_probe.py): company 0x000A codec 0x0002,
+/// (captured with bluecaster-lea-probe): company 0x000A codec 0x0002,
 /// vendor LTVs 0x81 (sampling frequency, BAP codes) and 0x83 (channel
 /// allocation)
 pub const GAME_CODEC: VendorCodec = VendorCodec {

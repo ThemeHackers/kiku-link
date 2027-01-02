@@ -15,7 +15,7 @@ const LE_KEYBOARD: LeAddr = LeAddr { addr: EARBUD, addr_type: 1 };
 const WAIT: Duration = Duration::from_secs(10);
 /// Long enough for anything that must not happen
 const A_WHILE: Duration = Duration::from_millis(300);
-const KEYS: InputKind = InputKind { keyboard: true, pointer: false };
+const KEYS: InputKind = InputKind { keyboard: true, pointer: false, game_controller: false, touch: false };
 
 /// Whose input came, and whether each key went up; no key goes anywhere
 #[derive(Debug, Default)]
@@ -262,6 +262,25 @@ fn an_le_keyboard_is_connected_when_it_advertises() {
     let earbud = |of: fn(&Earbud) -> u32| of(&d.fake.world().earbud);
     assert_eq!((earbud(|e| e.links), earbud(|e| e.pairings)), (2, 0));
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The stack's thread learns a keyboard's descriptor, and waits for the lock
+/// while the other threads do
+#[test]
+fn keeping_a_keyboard_does_not_wait_for_the_disk() {
+    use_plain_files();
+    let folder = Folder::new("keyboard-busy-disk");
+    let files = || std::fs::read_dir(&folder.0).unwrap().count();
+    let d = Desk::new(paired(), HidConfig { descriptor_dir: Some(folder.0.clone()), ..classic() });
+    let busy = BusyDisk::new(&folder);
+    assert_eq!(d.host.hid_connect(HEADPHONES), Ok(()));
+    assert_eq!((d.next(), d.next()), (HidEvent::Connected(HEADPHONES), HidEvent::Ready(HEADPHONES, KEYS)));
+    let file = bt_store::hid_files::descriptor_file(&folder.0, &HEADPHONES, 0);
+    assert!(bt_store::hid_files::read_descriptor(&file).is_some());
+    assert_eq!(files(), 0);
+    drop(busy);
+    drop(d);
+    assert!(file.exists());
 }
 
 #[test]

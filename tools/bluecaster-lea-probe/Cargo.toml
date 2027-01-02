@@ -1,0 +1,27 @@
+[package]
+name = "bluecaster-lea-probe"
+description = "Poses as LE Audio headphones and records what a phone, a PC or a USB dongle sets up and sends"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# None of BlueCaster's code sees what is recorded: a mistake it shared with the
+# sender would never show. liblc3 only plays the audio
+[dependencies]
+bluecaster-emu-host.workspace = true
+bluecaster-emu-usb.workspace = true
+ctrlc = { version = "3", features = ["termination"] }
+jiff = "1"
+lc3-sys.workspace = true
+serde_json.workspace = true
+
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+cpal.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# The system's ALSA library, if it has one
+libloading = "0.8"
+
+[lints]
+workspace = true

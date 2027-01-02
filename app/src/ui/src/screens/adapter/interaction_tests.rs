@@ -184,3 +184,55 @@ fn a_system_without_drivers_says_why_an_adapter_is_refused(cx: &mut TestAppConte
         }
     }
 }
+
+/// How BlueCaster reaches the adapters: a choice on Linux only, Automatic
+/// with the way it picks; none while the command line set the way
+#[gpui_kit::test]
+fn the_way_to_the_adapters_is_chosen_where_there_are_two(cx: &mut TestAppContext) {
+    use crate::offers::Offers;
+    const LINUX: Offers = Offers { system_adapters: true, ..Offers::PORTABLE };
+    const MACOS: Offers = Offers { system_adapters: false, ..Offers::PORTABLE };
+    let adapter = json!({
+        "instance_id": "usb-1", "vid": 0x0BDA, "pid": 0x8771, "display_name": "Adapter", "device_name": "",
+        "vendor": "Realtek", "driver": "winusb", "driver_service": "", "realtek_chip": null,
+        "firmware_present": null, "firmware_files": [],
+        "way": "system", "way_auto": "system", "direct_possible": true,
+    });
+    let start = |cx: &mut TestAppContext, offers, adapters, forced| {
+        let mut s = snapshot();
+        s["adapter"]["adapters"] = adapters;
+        s["adapter"]["way_forced"] = forced;
+        let mut h = Harness::start(cx, s);
+        let (w, a) = h.open_sized(cx, (1000., 1400.), |window, cx| cx.new(|cx| Adapter::new(window, cx)));
+        cx.update(|cx| {
+            crate::host::set_offers(offers, cx);
+            a.update(cx, |_, cx| cx.notify());
+        });
+        h.settle(cx);
+        (h, w)
+    };
+    let label = |h: &mut Harness, cx: &mut TestAppContext, w| {
+        h.on(cx, w, |window, _| window.try_find("adapter-way").map(|e| e.label().unwrap_or_default().to_owned()))
+    };
+    for offers in [Offers::WINDOWS, MACOS] {
+        let (mut h, w) = start(cx, offers, json!([adapter]), json!(null));
+        assert_eq!(label(&mut h, cx, w), None);
+    }
+    let (mut h, w) = start(cx, LINUX, json!([adapter]), json!(null));
+    assert_eq!(label(&mut h, cx, w).as_deref(), Some("Adapter access: Auto (System driver)"));
+    h.on(cx, w, |window, cx| window.click("adapter-way", cx));
+    let direct = h.on(cx, w, |window, _| window.find_all("choice")[1].bounds().center());
+    h.on(cx, w, |window, cx| crate::testing::click_at(window, direct, cx));
+    h.settle(cx);
+    let saved: Vec<_> = h.calls("settings.set").iter().map(|p| p["settings"]["adapter_way"].clone()).collect();
+    assert_eq!(saved, ["direct"]);
+    // Also without an adapter: the way chosen may be why there is none
+    let (mut h, w) = start(cx, LINUX, json!([]), json!(null));
+    assert_eq!(label(&mut h, cx, w).as_deref(), Some("Adapter access: Auto"));
+    // Set by the command line: shown, and nothing opens
+    let (mut h, w) = start(cx, LINUX, json!([adapter]), json!("direct"));
+    assert_eq!(label(&mut h, cx, w).as_deref(), Some("Adapter access: Direct"));
+    h.on(cx, w, |window, cx| window.click("adapter-way", cx));
+    assert!(h.on(cx, w, |window, _| window.find_all("choice").is_empty()));
+    assert!(h.calls("settings.set").is_empty());
+}

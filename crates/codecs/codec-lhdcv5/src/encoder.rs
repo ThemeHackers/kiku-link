@@ -70,8 +70,18 @@ const GUARD_DOWN_AVG: u64 = 12;
 const GUARD_DOWN_HOLD: Duration = Duration::from_secs(2);
 /// Average depth at or below this counts as calm
 const GUARD_CALM_AVG: u64 = 1;
-/// Calm this long steps back up (doubled after a step up that did not hold)
-const GUARD_UP_FIRST: Duration = Duration::from_secs(60);
+/// A stream starts at the lowest rate and goes up after this long a calm.
+/// Started at 900 kbps, an RTL8761BU had no air time left to assess the
+/// channels: adaptive frequency hopping was still off after 14 s to over a
+/// minute on 9 of 12 links, against 9 s at most on 6 of 6 at 500 kbps. The
+/// first second also often backed the queue up, which costs a minute.
+const GUARD_UP_START: Duration = Duration::from_secs(10);
+/// Calm this long steps back up: doubled after a step up that did not hold,
+/// back to this after one that did. (It started at 60 s and only ever grew:
+/// on a link that carried 900 kbps for minutes at a time, a few short steps
+/// up early on left waits of 8 to 10 minutes at 500 kbps for the rest of the
+/// session.)
+const GUARD_UP_FIRST: Duration = Duration::from_secs(20);
 const GUARD_UP_MAX: Duration = Duration::from_secs(600);
 /// A step down this soon after a step up: the step up did not hold
 const GUARD_UP_FAILED: Duration = Duration::from_secs(30);
@@ -91,6 +101,8 @@ struct Guard {
     last_down: Option<Instant>,
     last_up: Option<Instant>,
     up_wait: Duration,
+    /// No step down yet since the start: steps up take [`GUARD_UP_START`]
+    starting: bool,
 }
 
 impl Guard {
@@ -104,7 +116,8 @@ impl Guard {
             calm_since: None,
             last_down: None,
             last_up: None,
-            up_wait: GUARD_UP_FIRST,
+            up_wait: GUARD_UP_START,
+            starting: true,
         }
     }
 
@@ -125,9 +138,10 @@ impl Guard {
             self.calm_since = None;
             let held = self.last_down.is_none_or(|t| now.saturating_duration_since(t) >= GUARD_DOWN_HOLD);
             if current > self.floor && held {
-                if self.last_up.is_some_and(|t| now.saturating_duration_since(t) < GUARD_UP_FAILED) {
-                    self.up_wait = (self.up_wait * 2).min(GUARD_UP_MAX);
-                }
+                let failed = self.last_up.is_some_and(|t| now.saturating_duration_since(t) < GUARD_UP_FAILED);
+                self.up_wait =
+                    if failed && !self.starting { (self.up_wait * 2).min(GUARD_UP_MAX) } else { GUARD_UP_FIRST };
+                self.starting = false;
                 self.last_down = Some(now);
                 return Some(current - 1);
             }
@@ -573,10 +587,11 @@ impl LhdcV5Encoder {
             && set_kbps == 0
             && let Some(target) = encoder.current_index()
         {
-            encoder.guard = Some(Guard::new(target, Instant::now()));
+            encoder.guard_start(target);
             tracing::info!(
-                "LHDC V5: queue guard on (low latency): down to {} kbps while the send queue stays backed up",
-                bitrate_table(config.sample_rate)[target.min(ffi::LHDC_QUALITY_MID) as usize]
+                "LHDC V5: queue guard on (low latency): starts at {} kbps, up to {} kbps while the send queue stays short",
+                encoder.bitrate_kbps(),
+                bitrate_table(config.sample_rate)[target as usize]
             );
         }
         tracing::info!(
@@ -603,6 +618,18 @@ impl LhdcV5Encoder {
     /// Index in the encoder's bit rate table of its current target
     fn current_index(&self) -> Option<u32> {
         self.enc.bitrate_index(self.enc.last_bitrate()).ok()
+    }
+
+    /// The queue guard from its start: at the lowest bit rate it goes to
+    fn guard_start(&mut self, target: u32) {
+        let guard = Guard::new(target, Instant::now());
+        let floor = guard.floor;
+        self.guard = Some(guard);
+        if self.current_index() != Some(floor)
+            && let Err(e) = self.enc.set_bitrate_index(floor, false)
+        {
+            tracing::warn!("LHDC V5: queue guard start at index {floor} failed: {e}");
+        }
     }
 
     /// One packet of the queue guard ([`Guard`]): a step down or up when
@@ -735,16 +762,10 @@ impl Encoder for LhdcV5Encoder {
     }
 
     /// Back to where ABR starts (400 kbps), counters cleared; the
-    /// queue guard back to the quality mode's bit rate
+    /// queue guard back to its start
     fn abr_reset(&mut self) {
-        if let Some(guard) = self.guard.as_mut() {
-            let target = guard.target;
-            *guard = Guard::new(target, Instant::now());
-            if self.current_index() != Some(target)
-                && let Err(e) = self.enc.set_bitrate_index(target, false)
-            {
-                tracing::warn!("LHDC V5: queue guard reset to index {target} failed: {e}");
-            }
+        if let Some(target) = self.guard.as_ref().map(|g| g.target) {
+            self.guard_start(target);
             return;
         }
         let Some(abr) = self.abr.as_mut() else { return };
@@ -1079,6 +1100,36 @@ mod guard_tests {
     }
 
     #[test]
+    fn a_stream_starts_low_and_goes_up_after_ten_calm_seconds() {
+        let t = Instant::now();
+        let mut g = Guard::new(ffi::LHDC_QUALITY_HIGH1, t);
+        assert_eq!(g.floor, ffi::LHDC_QUALITY_MID);
+        let mut cur = g.floor;
+        let (t, sw) = feed(&mut g, t, 9, 0, &mut cur);
+        assert!(sw.is_empty(), "not before ten calm seconds: {sw:?}");
+        let (t, sw) = feed(&mut g, t, 3, 0, &mut cur);
+        assert_eq!(sw, vec![ffi::LHDC_QUALITY_HIGH]);
+        let (_, sw) = feed(&mut g, t, 60, 0, &mut cur);
+        assert_eq!(sw, vec![ffi::LHDC_QUALITY_HIGH1], "back to the target, never above it");
+    }
+
+    #[test]
+    fn the_first_step_down_ends_the_quick_start() {
+        let t = Instant::now();
+        let mut g = Guard::new(ffi::LHDC_QUALITY_HIGH, t);
+        let mut cur = g.floor;
+        let (t, _) = feed(&mut g, t, 12, 0, &mut cur);
+        assert_eq!(cur, ffi::LHDC_QUALITY_HIGH);
+        let (t, _) = feed(&mut g, t, 3, 20, &mut cur); // did not hold
+        assert_eq!(cur, ffi::LHDC_QUALITY_MID);
+        assert_eq!(g.up_wait, GUARD_UP_FIRST);
+        let (t, sw) = feed(&mut g, t, GUARD_UP_FIRST.as_secs() - 2, 0, &mut cur);
+        assert!(sw.is_empty(), "{sw:?}");
+        let (_, sw) = feed(&mut g, t, 5, 0, &mut cur);
+        assert_eq!(sw, vec![ffi::LHDC_QUALITY_HIGH]);
+    }
+
+    #[test]
     fn a_short_queue_changes_nothing() {
         let t = Instant::now();
         let mut g = Guard::new(ffi::LHDC_QUALITY_HIGH1, t);
@@ -1088,14 +1139,14 @@ mod guard_tests {
     }
 
     #[test]
-    fn a_calm_minute_steps_back_up_to_the_target_only() {
+    fn a_calm_time_steps_back_up_to_the_target_only() {
         let t = Instant::now();
         let mut g = Guard::new(ffi::LHDC_QUALITY_HIGH1, t);
         let mut cur = ffi::LHDC_QUALITY_HIGH1;
         let (t, _) = feed(&mut g, t, 4, 20, &mut cur);
         assert_eq!(cur, ffi::LHDC_QUALITY_MID);
-        let (t, sw) = feed(&mut g, t, 59, 0, &mut cur);
-        assert!(sw.is_empty(), "not before a calm minute: {sw:?}");
+        let (t, sw) = feed(&mut g, t, GUARD_UP_FIRST.as_secs() - 1, 0, &mut cur);
+        assert!(sw.is_empty(), "not before that long a calm: {sw:?}");
         let (t, sw) = feed(&mut g, t, 2, 0, &mut cur);
         assert_eq!(sw, vec![ffi::LHDC_QUALITY_HIGH]);
         let (_, sw) = feed(&mut g, t, 200, 0, &mut cur);
@@ -1109,15 +1160,21 @@ mod guard_tests {
         let mut cur = ffi::LHDC_QUALITY_HIGH1;
         let (t, _) = feed(&mut g, t, 2, 20, &mut cur); // down to 900
         assert_eq!(cur, ffi::LHDC_QUALITY_HIGH);
-        let (t, _) = feed(&mut g, t, 62, 0, &mut cur); // up to 1000
+        let (t, _) = feed(&mut g, t, GUARD_UP_FIRST.as_secs() + 2, 0, &mut cur); // up to 1000
         assert_eq!(cur, ffi::LHDC_QUALITY_HIGH1);
         let (t, _) = feed(&mut g, t, 2, 20, &mut cur); // backed up again at once
         assert_eq!(cur, ffi::LHDC_QUALITY_HIGH);
         assert_eq!(g.up_wait, GUARD_UP_FIRST * 2);
-        let (t, sw) = feed(&mut g, t, 100, 0, &mut cur);
-        assert!(sw.is_empty(), "waits two minutes now: {sw:?}");
-        let (_, sw) = feed(&mut g, t, 30, 0, &mut cur);
+        let (t, sw) = feed(&mut g, t, GUARD_UP_FIRST.as_secs() * 2 - 4, 0, &mut cur);
+        assert!(sw.is_empty(), "waits twice as long now: {sw:?}");
+        let (t, sw) = feed(&mut g, t, 8, 0, &mut cur);
         assert_eq!(sw, vec![ffi::LHDC_QUALITY_HIGH1]);
+        // This one holds: the next step down waits as at first
+        let (t, sw) = feed(&mut g, t, GUARD_UP_FAILED.as_secs() + 5, 0, &mut cur);
+        assert!(sw.is_empty(), "{sw:?}");
+        feed(&mut g, t, 2, 20, &mut cur);
+        assert_eq!(cur, ffi::LHDC_QUALITY_HIGH);
+        assert_eq!(g.up_wait, GUARD_UP_FIRST);
     }
 
     #[test]

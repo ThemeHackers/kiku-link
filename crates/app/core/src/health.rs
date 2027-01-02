@@ -23,6 +23,9 @@
 //! The first minute of a stream logs every interval, later ones only every
 //! minute or when an interval looks wrong (drops, filled silence while audio
 //! plays, an air or send gap over [`GAP_WARN`]).
+//!
+//! LE Audio streams have a line of their own, logged by the stack ("LE
+//! stream health"). [`LeDriverHealth`] adds what BlueCaster driver tells.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -232,6 +235,71 @@ impl DriverCounts {
             self.isoch_gaps,
             self.completion_max.as_secs_f64() * 1e6
         )
+    }
+}
+
+/// BlueCaster driver's part of the health log for an LE Audio stream or a
+/// broadcast: the stack logs the rest itself, on a thread that must not ask
+/// the driver. Reading the counters here also refreshes those on the
+/// Diagnostics page (hci_transport's driver_facts).
+pub(crate) struct LeDriverHealth {
+    started: Instant,
+    interval_start: Instant,
+    session: (DriverReads, DriverCounts),
+}
+
+impl LeDriverHealth {
+    /// At the start of the stream: what came before is not counted
+    pub fn start() -> LeDriverHealth {
+        Self::take();
+        let now = Instant::now();
+        LeDriverHealth { started: now, interval_start: now, session: Default::default() }
+    }
+
+    /// Call often (the session loop's tick); logs when an interval is over
+    pub fn tick(&mut self) {
+        if let Some(line) = self.interval(Instant::now(), Self::take) {
+            tracing::info!("LE driver health: {line}");
+        }
+    }
+
+    /// The stream ends: the whole of it
+    pub fn finish(mut self) {
+        if let Some(line) = self.summary(Instant::now(), Self::take()) {
+            tracing::info!("LE driver health summary: {line}");
+        }
+    }
+
+    fn take() -> (DriverReads, DriverCounts) {
+        (DriverReads::take(), DriverCounts::take())
+    }
+
+    /// The line of an interval that is over; `take` is called only then
+    fn interval(&mut self, now: Instant, take: impl FnOnce() -> (DriverReads, DriverCounts)) -> Option<String> {
+        let elapsed = now - self.interval_start;
+        if elapsed < INTERVAL {
+            return None;
+        }
+        self.interval_start = now;
+        let taken = take();
+        self.add(&taken);
+        Self::line(elapsed, &taken)
+    }
+
+    fn summary(&mut self, now: Instant, rest: (DriverReads, DriverCounts)) -> Option<String> {
+        self.add(&rest);
+        Self::line(now - self.started, &self.session)
+    }
+
+    fn add(&mut self, (reads, counts): &(DriverReads, DriverCounts)) {
+        self.session.0.add(reads);
+        self.session.1.add(counts);
+    }
+
+    /// None on WinUSB
+    fn line(elapsed: Duration, (reads, counts): &(DriverReads, DriverCounts)) -> Option<String> {
+        let parts = reads.line() + &counts.line();
+        (!parts.is_empty()).then(|| format!("{:.1} s{parts}", elapsed.as_secs_f64()))
     }
 }
 
@@ -664,6 +732,27 @@ mod tests {
             " | driver counted: 150 transfers (1 failed, 2 timed out, 3 cancelled), isochronous packets failed 6, \
              gaps 1, completions <= 9.0 us"
         );
+    }
+
+    #[test]
+    fn an_le_stream_logs_the_driver_every_interval_and_in_full_at_the_end() {
+        let start = Instant::now();
+        let new = || LeDriverHealth { started: start, interval_start: start, session: Default::default() };
+        let taken = |completed| (DriverReads::default(), DriverCounts { completed, ..Default::default() });
+        let mut h = new();
+        // Nothing is asked of the driver before the interval is over
+        assert_eq!(h.interval(start + INTERVAL / 2, || panic!("too early")), None);
+        let line = h.interval(start + INTERVAL, || taken(100)).expect("a line");
+        assert!(line.starts_with("10.0 s | driver counted: 100 transfers"), "{line}");
+        assert_eq!(h.interval(start + INTERVAL * 3 / 2, || panic!("too early")), None);
+        let line = h.interval(start + INTERVAL * 2, || taken(50)).expect("a line");
+        assert!(line.starts_with("10.0 s | driver counted: 50 transfers"), "{line}");
+        let line = h.summary(start + INTERVAL * 5 / 2, taken(7)).expect("a line");
+        assert!(line.starts_with("25.0 s | driver counted: 157 transfers"), "{line}");
+        // WinUSB and older drivers: no line
+        let mut h = new();
+        assert_eq!(h.interval(start + INTERVAL, Default::default), None);
+        assert_eq!(h.summary(start + INTERVAL, Default::default()), None);
     }
 
     #[test]

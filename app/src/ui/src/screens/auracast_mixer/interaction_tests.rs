@@ -159,6 +159,44 @@ fn the_earbuds_mixer_reads_and_saves_through_tws_and_turns_on_from_its_switch(cx
     assert!(h.calls("auracast.mix_set").is_empty());
 }
 
+/// The switch counts from the next connection on: a stream takes the trim set
+/// by ear when it runs through the mixer, turned off since or not
+#[gpui_kit::test]
+fn the_by_ear_trim_follows_the_stream_not_the_switch(cx: &mut TestAppContext) {
+    let (mut h, w, mixer) = open_tws(cx);
+    for (enabled, live) in [(true, false), (false, true)] {
+        let mut st = mix_state(true, -3.0);
+        (st["enabled"], st["live"]) = (json!(enabled), json!(live));
+        let st: AuracastMixState = serde_json::from_value(st).unwrap();
+        h.on(cx, w, |window, cx| mixer.update(cx, |m, cx| m.take(st, window, cx)));
+        assert_eq!(cx.read(|cx| mixer.read(cx).tws_pair_ready()), live);
+    }
+}
+
+#[gpui_kit::test]
+fn a_preset_keeps_the_trim_set_by_ear(cx: &mut TestAppContext) {
+    let (mut h, w, mixer) = open_tws(cx);
+    for builtin in [true, false] {
+        let mut st = mix_state(true, -3.0);
+        let mut preset = st["mix"].clone();
+        preset["center_db"] = json!(-9.0);
+        st["presets"] = json!([{"name": "Mine", "builtin": builtin, "mix": preset}]);
+        for (k, v) in [("pair_shift_us", json!(5000)), ("pair_balance_mdb", json!(-2000)), ("pair_mono", json!(true))] {
+            st["mix"][k] = v;
+        }
+        let st: AuracastMixState = serde_json::from_value(st).unwrap();
+        h.on(cx, w, |window, cx| {
+            mixer.update(cx, |m, cx| {
+                m.take(st, window, cx);
+                m.choose_preset("Mine", window, cx);
+            })
+        });
+        let mix = cx.read(|cx| mixer.read(cx).mix().cloned()).unwrap();
+        assert_eq!(mix.center_db, -9.0);
+        assert_eq!((mix.pair_shift_us, mix.pair_balance_mdb, mix.pair_mono), (5000, -2000, true));
+    }
+}
+
 /// The mixer on a page, as the Tools screen shows it
 struct PageHost {
     mixer: Entity<AuracastMixer>,

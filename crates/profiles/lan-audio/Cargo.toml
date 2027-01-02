@@ -26,5 +26,9 @@ getrandom = "0.3"
 # Discovery: the broadcast address of each local network
 if-addrs = "0.15"
 
+[dev-dependencies]
+# receive.rs tests: a sender that sends anything
+proptest = "1"
+
 [lints]
 workspace = true

@@ -2,7 +2,8 @@
 //! what is captured for it (one list, as on Home) and whether a virtual
 //! device becomes the Windows default output (kept in its profile: the core
 //! reads them from the profile it streams; a device without one gets it with
-//! the first change). Windows Volume Sync, the buttons and the remembered
+//! the first change), and whether BlueCaster connects it by itself (kept in
+//! the settings, for both of its sides). Windows Volume Sync, the buttons and the remembered
 //! volume are one setting each for every device, above the list
 //! (screens/devices.rs); the max media packet size is on
 //! Developer > Stream > Codec settings.
@@ -66,7 +67,8 @@ pub fn streaming_here(snap: &Snapshot, address: &str) -> bool {
 /// the Default switch): one group that wraps under the list as a whole, so
 /// the output's and the input's lines wrap alike
 pub fn trailing() -> Div {
-    div().flex_none().flex().items_center().gap(theme::S2)
+    // In a place narrower than itself it wraps too
+    div().flex_none().max_w_full().flex().flex_wrap().items_center().gap(theme::S2)
 }
 
 fn switch_tipped(
@@ -127,6 +129,8 @@ pub struct DeviceSettings {
     saving: bool,
     // ---- Audio devices and apps (asked from the core when needed) ----------
     devices: Option<Vec<AudioDevice>>,
+    /// The microphone BlueCaster adds to the system (Linux)
+    own_microphone: Option<AudioDevice>,
     /// Windows' list was read (not only failed to be): the VB-Cable
     /// suggestion relies on it
     listed: bool,
@@ -148,8 +152,9 @@ impl DeviceSettings {
             (device_fields(&newest_base(&profiles)), seen, super::audio_devices_key(snap))
         };
         let busy = cx.new(|_| InputBusy::default());
-        let input = [InputPart::Source, InputPart::Processing]
-            .map(|part| cx.new(|cx| InputSource::new(Self::input_props(&device, &[], &f), part, busy.clone(), cx)));
+        let input = [InputPart::Source, InputPart::Processing].map(|part| {
+            cx.new(|cx| InputSource::new(Self::input_props(&device, &[], None, &f), part, busy.clone(), cx))
+        });
         cx.observe(&core, |this: &mut Self, core, cx| {
             let Some(snap) = core.read(cx).snap() else { return };
             // Also when the core changes the profile itself: the shown
@@ -182,6 +187,7 @@ impl DeviceSettings {
             seen,
             saving: false,
             devices: None,
+            own_microphone: None,
             listed: false,
             apps: None,
             audio_key,
@@ -197,10 +203,16 @@ impl DeviceSettings {
         self.device = device;
     }
 
-    fn input_props(device: &Device, devices: &[AudioDevice], f: &DeviceFields) -> InputSourceProps {
+    fn input_props(
+        device: &Device,
+        devices: &[AudioDevice],
+        own_microphone: Option<&AudioDevice>,
+        f: &DeviceFields,
+    ) -> InputSourceProps {
         InputSourceProps {
             device: device.clone(),
             devices: devices.to_vec(),
+            own_microphone: own_microphone.cloned(),
             capture_mode: f.capture_mode.clone(),
             audio_device_id: f.audio_device_id.clone(),
             auto_switch_device: Some(f.auto_switch_device),
@@ -209,16 +221,25 @@ impl DeviceSettings {
 
     fn sync_input(&mut self, cx: &mut Context<Self>) {
         for view in &self.input {
-            let props = Self::input_props(&self.device, self.devices.as_deref().unwrap_or_default(), &self.f);
+            let devices = self.devices.as_deref().unwrap_or_default();
+            let props = Self::input_props(&self.device, devices, self.own_microphone.as_ref(), &self.f);
             view.update(cx, |i, cx| i.set_props(props, cx));
         }
     }
 
     fn load_devices(&mut self, cx: &mut Context<Self>) {
+        let own = crate::host::offers(cx)
+            .own_microphone
+            .then(|| app::request::<Option<AudioDevice>>(Method::AudioOwnMicrophone, cx));
         let task = app::request::<Vec<AudioDevice>>(Method::AudioDevices, cx);
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let own = match own {
+                Some(task) => task.await.ok().flatten(),
+                None => None,
+            };
             let list = task.await;
             let _ = this.update(cx, |this, cx| {
+                this.own_microphone = own;
                 this.listed = list.is_ok();
                 this.devices = Some(list.unwrap_or_default());
                 this.sync_input(cx);
@@ -248,6 +269,7 @@ impl DeviceSettings {
         let mut p = newest_base(&profiles);
         self.f.apply_to(&mut p);
         p.le_audio = le_only(&self.device, &profiles);
+        p.hearing_aid = self.device.hearing_aid;
         p
     }
 
@@ -360,6 +382,7 @@ impl Render for DeviceSettings {
             apps_ok: self.app_support != AppCaptureSupport::No,
             received: ui_model::view::developer::a2dp_sink(&snap.settings),
             pc_link: ui_model::view::pc_link::as_source(&snap.settings),
+            own_cable: ui_model::view::developer::own_cable(&snap.settings),
         };
         let sources: Vec<Choice<String>> =
             device_sources(&shown, lists, app::all_audio_devices(Some(&snap.settings)), &mic_device(entry.as_ref()))
@@ -501,10 +524,19 @@ impl Render for DeviceSettings {
         // right halves
         let input = input_source.read(cx).shown(cx);
         let right = |view: Entity<InputSource>| input.then(|| half(true).child(view));
+        let (auto, auto_disabled) = ui_model::profile::auto_connect(&snap.settings, &self.device.address);
+        let address = self.device.address.to_uppercase();
+        let auto_connect =
+            super::check("auto-connect", t("device.auto_connect"), auto, auto_disabled, move |v: &bool, _, cx| {
+                let (address, off) = (address.clone(), !*v);
+                app::save_settings(move |s| s.device_modes.entry(address).or_default().no_auto_connect = off, cx);
+            });
         let beside = super::hearing_aid::beside(&self.device, cx).map(|h| half(false).child(h));
         div()
             .flex()
             .flex_col()
+            // For the device as a whole: across both halves
+            .child(div().flex().px(theme::S3).py(theme::S2).border_t_1().border_color(p.border).child(auto_connect))
             .children(line(Some(output), right(input_source)))
             .children(line(Some(half(false).child(sound)), right(processing)))
             .children(line(beside, None))

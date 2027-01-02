@@ -752,3 +752,31 @@ mod tests {
         assert!(r.sent().iter().all(|(c, _)| [VERSION_READ, CODECS_READ, CODECS_WRITE].contains(c)));
     }
 }
+
+#[cfg(test)]
+mod fuzz {
+    use super::*;
+    use crate::fuzz;
+    use crate::fuzz::byte;
+
+    const SOURCE: &str = include_str!("fiio.rs");
+
+    fn reply(sent: &[u8], own: Option<(u16, u8)>, payload: &[u8]) -> Vec<u8> {
+        // The command's vendor and word, with the answer bit
+        let vendor = [byte(sent, 4), byte(sent, 5)];
+        let command = own.map_or_else(|| u16::from_be_bytes([byte(sent, 6), byte(sent, 7)]) | ANSWER, |(c, _)| c);
+        let mut p = vec![START, 0x04, 0x00, payload.len() as u8];
+        p.extend(vendor);
+        p.extend(command.to_be_bytes());
+        p.extend(payload);
+        p
+    }
+
+    #[test]
+    fn pieces() {
+        fuzz::pieces_read_as_the_whole(SOURCE, &reply, |pieces| {
+            let mut r = Packets::default();
+            pieces.iter().flat_map(|p| r.feed(p)).collect()
+        });
+    }
+}

@@ -10,8 +10,29 @@ use windows::Win32::Foundation::ERROR_FILE_NOT_FOUND;
 use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoInitializeEx, CoUninitialize};
 use windows::Win32::UI::Shell::Common::ITEMIDLIST;
 use windows::Win32::UI::Shell::{ILCreateFromPathW, ILFree, SHOpenFolderAndSelectItems, ShellExecuteW};
-use windows::Win32::UI::WindowsAndMessaging::{AllowSetForegroundWindow, SHOW_WINDOW_CMD, SW_SHOW, SW_SHOWNORMAL};
+use windows::Win32::UI::WindowsAndMessaging::{
+    AllowSetForegroundWindow, GetShellWindow, GetWindowThreadProcessId, SHOW_WINDOW_CMD, SW_SHOW, SW_SHOWNORMAL,
+};
 use windows::core::{HSTRING, PCWSTR, w};
+
+/// Whether Explorer is this desktop's shell. False with a replacement
+/// shell, which may set no shell window or one of its own, and for the
+/// moment Explorer restarts. True if the shell's program cannot be read.
+pub fn explorer_is_shell() -> bool {
+    // SAFETY: plain call without parameters
+    let window = unsafe { GetShellWindow() };
+    if window.is_invalid() {
+        return false;
+    }
+    let mut pid = 0;
+    // SAFETY: a window handle (one that is gone fails) and a valid pointer
+    unsafe { GetWindowThreadProcessId(window, Some(&mut pid)) };
+    crate::process::image_path(pid).is_none_or(|p| is_explorer(&p))
+}
+
+fn is_explorer(program: &str) -> bool {
+    Path::new(program).file_name().is_some_and(|n| n.eq_ignore_ascii_case("explorer.exe"))
+}
 
 /// Opens `target` (a URL, a folder) with its default program, as a double
 /// click does (ShellExecute "open"). Does not wait for the program.
@@ -132,6 +153,14 @@ mod tests {
         assert_eq!(shell_execute_error(5).raw_os_error(), Some(5));
         assert_eq!(shell_execute_error(0).kind(), std::io::ErrorKind::OutOfMemory);
         assert_eq!(shell_execute_error(31).raw_os_error(), None);
+    }
+
+    #[test]
+    fn only_explorer_counts_as_the_shell() {
+        assert!(is_explorer(r"C:\Windows\explorer.exe"));
+        assert!(is_explorer(r"C:\WINDOWS\Explorer.EXE"));
+        assert!(!is_explorer(r"C:\Tools\WinRust\winrust.exe"));
+        assert!(!is_explorer(r"C:\explorer.exe\other.exe"));
     }
 
     #[test]

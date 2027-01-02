@@ -1792,3 +1792,42 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod fuzz {
+    use super::*;
+    use crate::fuzz;
+    use crate::fuzz::byte;
+
+    const SOURCE: &str = include_str!("jieli.rs");
+
+    fn known() -> Vec<Vec<u8>> {
+        // The settings with noise control: the mode in force, those there are
+        let block = |mode: u8| [mode, 0, 100, 0, 100, 0, 50, 0, 50];
+        let modes = [block(MODE_OFF), block(MODE_CANCELLING), block(MODE_TRANSPARENCY)].concat();
+        let now = [&[1 + NOISE_BLOCK as u8, NOISE], &block(MODE_CANCELLING)[..]].concat();
+        let settings = [&[SHARED], &now[..], &[1 + modes.len() as u8, NOISE_MODES], &modes].concat();
+        [fuzz::byte_strings(SOURCE), vec![settings]].concat()
+    }
+
+    fn reply(sent: &[u8], own: Option<(u16, u8)>, payload: &[u8]) -> Vec<u8> {
+        match own {
+            Some((c, s)) => encode(if s & 1 == 1 { COMMAND } else { 0 }, c as u8, payload),
+            // Status and the request's sequence number before the payload
+            None => encode(0, byte(sent, 4), &[&[0, byte(sent, 7)], payload].concat()),
+        }
+    }
+
+    #[test]
+    fn any_answer() {
+        fuzz::earbuds_that_answer_anything(|| (CONTROL.protocol)(&[]), known(), &reply);
+    }
+
+    #[test]
+    fn pieces() {
+        fuzz::pieces_read_as_the_whole(SOURCE, &reply, |pieces| {
+            let mut r = Frames::default();
+            pieces.iter().flat_map(|p| r.feed(p)).collect()
+        });
+    }
+}

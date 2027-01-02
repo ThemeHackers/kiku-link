@@ -31,6 +31,38 @@ fn f32_to_i32(s: f32) -> i32 {
     (s.clamp(-1.0, 1.0) as f64 * 2147483647.0) as i32
 }
 
+#[cfg(feature = "blood-pcm")]
+struct FloatConverter {
+    bytes: fn(&[u8], &mut [i32]) -> bool,
+    samples: fn(&[f32], &mut [i32]) -> bool,
+}
+
+#[cfg(feature = "blood-pcm")]
+static CONVERTER: std::sync::OnceLock<FloatConverter> = std::sync::OnceLock::new();
+
+/// Installed by the core before starting any audio threads. No DLL loading
+/// or allocation on the capture or encoding path.
+#[cfg(feature = "blood-pcm")]
+pub fn set_float_converter(bytes: fn(&[u8], &mut [i32]) -> bool, samples: fn(&[f32], &mut [i32]) -> bool) {
+    let _ = CONVERTER.set(FloatConverter { bytes, samples });
+}
+
+#[cfg(feature = "blood-pcm")]
+fn try_append(out: &mut Vec<i32>, n: usize, write: impl FnOnce(&FloatConverter, &mut [i32]) -> bool) -> bool {
+    let Some(converter) = CONVERTER.get() else { return false };
+    let start = out.len();
+    if n < 128 || n > out.capacity() - start {
+        return false;
+    }
+    out.resize(start + n, 0);
+    if write(converter, &mut out[start..]) {
+        return true;
+    }
+    // Discard any partial write. Earlier encoder leftovers are still valid.
+    out.truncate(start);
+    false
+}
+
 /// The samples that are sent of `raw` (interleaved, `in_ch` channels of `B`
 /// bytes a sample), whole frames only, each through `convert`: `out_ch`
 /// channels, those beyond the input's from its last one (mono input sent as
@@ -66,6 +98,13 @@ pub fn append_i16(raw: &[u8], t: SampleType, in_ch: usize, out_ch: usize, out: &
 
 /// As [`append_i16`], to 32-bit MSB-aligned
 pub fn append_i32(raw: &[u8], t: SampleType, in_ch: usize, out_ch: usize, out: &mut Vec<i32>) {
+    #[cfg(feature = "blood-pcm")]
+    if t == SampleType::F32 && in_ch == out_ch && in_ch != 0 {
+        let n = raw.len() / 4 / in_ch * in_ch;
+        if try_append(out, n, |c, dst| (c.bytes)(&raw[..n * 4], dst)) {
+            return;
+        }
+    }
     match t {
         SampleType::F32 => append(raw, in_ch, out_ch, out, |s| f32_to_i32(f32::from_le_bytes(s))),
         SampleType::I16 => append(raw, in_ch, out_ch, out, |s| i32::from(i16::from_le_bytes(s)) * 65536),
@@ -118,6 +157,10 @@ pub fn append_f32_as_i16(src: &[f32], out: &mut Vec<i16>) {
 
 /// Float samples appended as 32-bit MSB-aligned, as float input is
 pub fn append_f32_as_i32(src: &[f32], out: &mut Vec<i32>) {
+    #[cfg(feature = "blood-pcm")]
+    if try_append(out, src.len(), |c, dst| (c.samples)(src, dst)) {
+        return;
+    }
     out.extend(src.iter().map(|&s| f32_to_i32(s)));
 }
 

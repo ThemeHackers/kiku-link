@@ -7,7 +7,7 @@ nav_order: 3.5
 
 # Yonga desteği ekleme
 
-BlueCaster, Bluetooth bağdaştırıcısını doğrudan (WinUSB üzerinden) yönetir. Bu nedenle bağdaştırıcının çalışması için üreticinin Windows sürücüsünün yaptığı işleri BlueCaster'ın kendisi yapmalıdır. Birçok yongada bu, her başlangıçta üretici yazılımının yüklenmesi anlamına gelir.
+BlueCaster, Bluetooth bağdaştırıcısını doğrudan (Windows'ta WinUSB üzerinden) yönetir. Bu nedenle bağdaştırıcının çalışması için üreticinin Windows sürücüsünün yaptığı işleri BlueCaster'ın kendisi yapmalıdır. Birçok yongada bu, her başlangıçta üretici yazılımının yüklenmesi anlamına gelir.
 
 | Üretici | Desteklenen | Henüz donanımda test edilmedi | Henüz yükleyici yok |
 |:--|:--|:--|:--|
@@ -33,7 +33,7 @@ Linux'ta BlueCaster, Realtek üretici yazılımını farklı bir yükleyiciyle (
 
 Çoğu dağıtım, üretici yazılımı dosyalarını `/lib/firmware/rtl_bt` klasöründe bulundurur. Dağıtımınızda bu dosyalar yoksa linux-firmware'in `rtl_bt/` klasöründeki dosyaları `~/.config/bluecaster/firmware` klasörüne kopyalayın. TP-Link UB500 için `rtl8761bu_fw.bin` ve `rtl8761bu_config.bin` gerekir.
 
-Bir dosyanın adı `.zst` veya `.xz` ile bitiyorsa dosyanın sıkıştırmasını `~/.config/bluecaster/firmware` klasörüne açın.
+BlueCaster, `/lib/firmware` klasöründeki sıkıştırılmış dosyaları (`.zst`, `.xz`) okuyabilir. Bu dosyalardan birini `~/.config/bluecaster/firmware` klasörüne kopyalayacaksanız önce sıkıştırmasını açın.
 
 ### Yükleyici ekleme {#adding-a-loader}
 
@@ -56,6 +56,32 @@ Bu yapının ardındaki tasarım ve açık konular [geliştirici notunda](../chi
 - Windows 10 / 11 yüklü bir bilgisayara takılı bağdaştırıcı
 - BlueCaster 2.0.2 veya sonrası (aşağıdaki adımlar için yalnızca uygulama yeterlidir)
 - Yükleyiciyi yazmak için: [Derleme](building) sayfasında anlatılan derleme ortamı ve Windows'un kendi sürücüsünün yaptıklarını kaydetmek için [USBPcap](https://desowin.org/usbpcap/) ile [Wireshark](https://www.wireshark.org/)
+
+### Linux ve macOS {#linux-macos}
+
+Aşağıdaki 1-3. adımlar Windows içindir. Linux ve macOS'ta da yonga bilgilerini okuyabilir ve [yonga betikleri](#chip-scripts) çalıştırabilirsiniz. Bu araçlar Linux ve macOS'ta henüz gerçek bağdaştırıcılarla test edilmedi.
+
+1. BlueCaster'ı [Linux](building#linux) veya [macOS](building#macos) üzerinde kaynak koddan derleyin.
+2. BlueCaster'ın bağdaştırıcıyı açabildiğinden emin olun. Sürücü yüklemeniz gerekmez.
+   - **Linux:** [udev kuralını](setup#linux-direct) yükleyin, ardından bağdaştırıcıyı çıkarıp yeniden takın. `bluecaster-core` Debian paketi bu kuralı zaten içerir. Araçlar USB bağdaştırıcısını her zaman doğrudan açar. Bu nedenle sistem sürücüsü için olan yardımcı program yeterli değildir.
+   - **macOS:** Bağdaştırıcıyı sistemin Bluetooth'u kullanıyorsa [Bluetooth'u kapatın](setup#macos-adapter).
+3. BlueCaster penceresinde, 1. adımdaki gibi **Geliştirici modu** ve **Yonga araçları ve desteklenmeyen bağdaştırıcılar** seçeneklerini açın. Ardından [2. adıma](#step-2-read-what-the-chip-says-chip-probe) geçin.
+
+Komut satırını kullanmak isterseniz önce BlueCaster'dan çıkın. Ardından yoklamayı kaynak kod klasöründe çalıştırın:
+
+```bash
+target/release/bluecaster-core --quit
+target/release/bluecaster-core --cli -u 0e8d:7961 --probe
+```
+
+Raporlar ve üretici yazılımı şu klasörlerdedir:
+
+| | Linux | macOS |
+|:--|:--|:--|
+| Raporlar | `~/.config/bluecaster/logs/probe` | `~/Library/Application Support/BlueCaster/logs/probe` |
+| Üretici yazılımı | `~/.config/bluecaster/firmware` | `~/Library/Application Support/BlueCaster/firmware` |
+
+Raporda `could not open the Bluetooth adapter` yazıyorsa BlueCaster bağdaştırıcıyı açamamıştır. Bağdaştırıcıyı kullanan diğer programları kapatın ve yukarıdaki listenin 2. maddesini kontrol edin.
 
 ## Adım 1: Bağdaştırıcıyı BlueCaster'a verin {#step-1-give-the-adapter-to-bluecaster}
 
@@ -272,7 +298,7 @@ Yükleyicinin baytları elle ayrıştırması gerekmesin diye yardımcı işlevl
 
 **Üretici yazılımı dosyaları**: yükleyici bir `FileReader` alır ve ondan dosyayı **klasörsüz adıyla** ister (`"BT_RAM_CODE_MT7961_1_2_hdr.bin"`). `bt-chips` içindeki `firmware_pick`, sırasıyla şu yerlere bakar:
 
-1. üretici yazılımı klasörü (`%APPDATA%\BlueCaster\firmware`), ardından bu klasördeki üretici alt klasörü (`firmware\mediatek\`)
+1. üretici yazılımı klasörü (`%APPDATA%\BlueCaster\firmware`; [Linux ve macOS](#linux-macos) için farklı bir yol), ardından bu klasördeki üretici alt klasörü (`firmware\mediatek\`)
 2. yüklüyse üreticinin Windows sürücüsü
 3. Linux'ta `/lib/firmware`
 

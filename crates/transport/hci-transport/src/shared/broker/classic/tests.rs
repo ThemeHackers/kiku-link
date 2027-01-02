@@ -3,7 +3,10 @@
 
 use super::super::on_air::OP_WRITE_SCAN_ENABLE;
 use super::super::tests::{Rig, Sinks};
-use super::super::{ACL, ASYNC_COMMANDS, HostDevices, LINK_COMMANDS, OP_READ_BUFFER_SIZE, OP_RESET, completed};
+use super::super::{
+    ACL, ANSWER_MAX, ASYNC_COMMANDS, HostDevices, LINK_COMMANDS, OP_READ_BUFFER_SIZE, OP_RESET, UNSPECIFIED, completed,
+    failure,
+};
 use super::*;
 
 const KEYBOARD: Address = [0x20, 0, 0, 0xD0, 0xA2, 0];
@@ -242,9 +245,8 @@ fn commands_only_on_own_links() {
     for op in LINK_COMMANDS {
         r.guest(&cmd(op, &[8, 0, 1]));
         r.primary(&cmd(op, &[7, 0, 1]));
-        let refused = if ASYNC_COMMANDS.contains(&op) { status_event(op, 2) } else { complete(op, 2) };
-        assert_eq!(r.told(), std::slice::from_ref(&refused), "{op:04x}");
-        assert_eq!(std::mem::take(&mut r.io.primary), [refused], "{op:04x}");
+        assert_eq!(r.told(), [failure(op, 2, &[8, 0])], "{op:04x}");
+        assert_eq!(std::mem::take(&mut r.io.primary), [failure(op, 2, &[7, 0])], "{op:04x}");
     }
     for op in ADDRESS_COMMANDS {
         r.guest(&cmd(op, &HEADSET));
@@ -253,6 +255,64 @@ fn commands_only_on_own_links() {
         assert_eq!(std::mem::take(&mut r.io.primary), [address_answer(op, 2, KEYBOARD)], "{op:04x}");
     }
     assert!(r.adapter_got().is_empty());
+}
+
+/// Windows sets it on its classic links without asking whether the
+/// controller has the command (#983). Each link has its own in the adapter:
+/// this host's audio keeps the one it has
+#[test]
+fn windows_sets_the_flush_timeout_of_its_own_links_only() {
+    const READ: u16 = 0x0C27;
+    const WRITE: u16 = 0x0C28;
+    let mut r = rig();
+    r.windows_link(7, KEYBOARD);
+    r.host_link(8, HEADSET);
+    let write = |handle| cmd(WRITE, &[handle, 0, 0xA0, 0]);
+    // This host's link, and none at all
+    for handle in [8, 9] {
+        r.guest(&write(handle));
+        r.guest(&cmd(READ, &[handle, 0]));
+        assert_eq!(r.told(), [complete_with(WRITE, &[2, handle, 0]), complete_with(READ, &[2, handle, 0, 0, 0])]);
+    }
+    assert!(r.adapter_got().is_empty());
+    for (command, answer) in
+        [(write(7), complete_with(WRITE, &[0, 7, 0])), (cmd(READ, &[7, 0]), complete_with(READ, &[0, 7, 0, 0xA0, 0]))]
+    {
+        r.guest(&command);
+        assert_eq!(r.adapter_got(), [command]);
+        r.controller(&answer);
+        assert_eq!(r.told(), [answer]);
+    }
+    // What the adapter then flushes, the owner of the link hears of
+    for handle in [7, 8] {
+        r.controller(&[EVENT, 0x11, 2, handle, 0]);
+    }
+    assert_eq!(r.told(), [[EVENT, 0x11, 2, 7, 0]]);
+    assert_eq!(r.io.primary, [[EVENT, 0x11, 2, 8, 0]]);
+}
+
+/// Windows drops an answer without success that lacks the handle or the
+/// address, and logs an error (BTHUSB event 5)
+#[test]
+fn failures_tell_what_they_are_about() {
+    for op in LINK_COMMANDS.into_iter().filter(|op| !ASYNC_COMMANDS.contains(op)) {
+        let answer = failure(op, 1, &[7, 1, 9]);
+        assert_eq!(answer[6..9], [1, 7, 1], "{op:04x}");
+        assert!(answer[9..].iter().all(|&b| b == 0), "{op:04x}");
+        // The adapter's own, cut short: Windows gets the whole one
+        let mut r = rig();
+        r.windows_link(7, KEYBOARD);
+        r.guest(&cmd(op, &[7, 0, 9]));
+        r.controller(&complete(op, 1));
+        assert_eq!(r.told(), [failure(op, 1, &[7, 0])], "{op:04x}");
+    }
+    // ...and none at all
+    let mut r = rig();
+    r.windows_link(7, KEYBOARD);
+    r.guest(&answer(0x040C, KEYBOARD, 0));
+    r.advance(ANSWER_MAX.as_millis() as u64);
+    r.b.tick(&mut r.io);
+    assert_eq!(r.told(), [address_answer(0x040C, UNSPECIFIED, KEYBOARD)]);
 }
 
 #[test]
@@ -830,7 +890,7 @@ fn a_voice_link_of_windows_device_is_refused() {
     let mut r = rig();
     r.windows_link(7, KEYBOARD);
     r.controller(&[&[EVENT, 0x04, 10], &KEYBOARD[..], &[0, 0, 0, 2]].concat());
-    assert_eq!(r.adapter_got(), [cmd(OP_REJECT_SYNC, &[&KEYBOARD[..], &[LIMITED_RESOURCES]].concat())]);
+    assert_eq!(r.adapter_got(), [cmd(super::super::voice::OP_REJECT, &[&KEYBOARD[..], &[LIMITED_RESOURCES]].concat())]);
     assert!(r.told().is_empty() && r.io.primary.is_empty());
 }
 

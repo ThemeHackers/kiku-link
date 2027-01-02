@@ -10,14 +10,18 @@ use std::time::{Duration, Instant};
 
 use ipc::{ErrorInfo, Msg};
 use session_host::elevation::ElevatedError;
-use sha2::{Digest, Sha256};
 
-const PACK_URL: &str = "https://download.vb-audio.com/Download_CABLE/VBCABLE_Driver_Pack46.zip";
-const PACK_NAME: &str = "VBCABLE_Driver_Pack46.zip";
-const PACK_SHA256: &str = "bc44e8974191a5a2427d6c979e2dab08dbb09925f3f435dfa2f0ba3e45b6eb90";
-/// The pack is 1.3 MB
-const MAX_PACK: u64 = 8 << 20;
-const TIMEOUT: Duration = Duration::from_secs(60);
+use crate::setup_package::{self, Package, Refused};
+
+/// VB-Audio's pack (1.3 MB)
+const PACK: Package = Package {
+    name: "VB-CABLE",
+    url: "https://download.vb-audio.com/Download_CABLE/VBCABLE_Driver_Pack46.zip",
+    file: "VBCABLE_Driver_Pack46.zip",
+    sha256: "bc44e8974191a5a2427d6c979e2dab08dbb09925f3f435dfa2f0ba3e45b6eb90",
+    max_bytes: 8 << 20,
+    timeout: Duration::from_secs(60),
+};
 /// 64-bit Windows: x64, and ARM64 through emulation (the pack has the ARM64
 /// driver)
 const SETUP: &str = "VBCABLE_Setup_x64.exe";
@@ -28,47 +32,12 @@ fn err(code: &str, key: &str) -> ErrorInfo {
     ErrorInfo { code: code.into(), message: Msg::new(key) }
 }
 
-fn sha256_hex(data: &[u8]) -> String {
-    Sha256::digest(data).iter().map(|b| format!("{b:02x}")).collect()
-}
-
-/// The pack: from the download cache when it is the pinned one there (a
-/// second try needs no download), else from VB-Audio
 fn pack() -> Result<Vec<u8>, ErrorInfo> {
-    let cache = bluecaster_core::firmware::cache_dir().join(PACK_NAME);
-    if let Ok(data) = std::fs::read(&cache)
-        && sha256_hex(&data) == PACK_SHA256
-    {
-        tracing::debug!("VB-CABLE: pack from the cache");
-        return Ok(data);
-    }
-    let failed = || err("vb_cable.download_failed", "error.vb_cable_download_failed");
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .timeout_global(Some(TIMEOUT))
-        .user_agent(concat!("BlueCaster/", env!("CARGO_PKG_VERSION")))
-        .build()
-        .into();
-    let started = Instant::now();
-    let mut response = agent.get(PACK_URL).call().map_err(|e| {
-        tracing::warn!("VB-CABLE: download failed: {e}");
-        failed()
-    })?;
-    let data = response.body_mut().with_config().limit(MAX_PACK).read_to_vec().map_err(|e| {
-        tracing::warn!("VB-CABLE: download failed: {e}");
-        failed()
-    })?;
-    let hash = sha256_hex(&data);
-    tracing::info!("VB-CABLE: pack downloaded, {} bytes in {} ms", data.len(), started.elapsed().as_millis());
-    if hash != PACK_SHA256 {
-        // VB-Audio changed the file: not run; the UI offers VB-Audio's page
-        tracing::warn!("VB-CABLE: the pack is not the expected one (SHA-256 {hash})");
-        return Err(err("vb_cable.pack_changed", "error.vb_cable_pack_changed"));
-    }
-    if let Some(dir) = cache.parent() {
-        let _ = std::fs::create_dir_all(dir);
-    }
-    let _ = std::fs::write(&cache, &data);
-    Ok(data)
+    setup_package::fetch(&PACK).map_err(|e| match e {
+        Refused::Download => err("vb_cable.download_failed", "error.vb_cable_download_failed"),
+        // The UI offers VB-Audio's page
+        Refused::Changed => err("vb_cable.pack_changed", "error.vb_cable_pack_changed"),
+    })
 }
 
 /// Unpacks the pack, as it is, into a new folder of its own; the setup's path
@@ -78,29 +47,38 @@ fn unpack(data: &[u8]) -> Result<PathBuf, ErrorInfo> {
         tracing::warn!("VB-CABLE: the pack could not be read");
         failed()
     })?;
-    let dir = std::env::temp_dir().join(format!("bluecaster-vbcable-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).map_err(|e| {
-        tracing::warn!("VB-CABLE: folder not made: {e}");
-        failed()
-    })?;
-    for (name, contents) in &files {
+    let dir =
+        setup_package::new_folder(&std::env::temp_dir(), "bluecaster-vbcable", bluecaster_core::paths::service_mode())
+            .map_err(|e| {
+                tracing::warn!("VB-CABLE: folder not made ({})", e.kind());
+                failed()
+            })?;
+    let setup = write_pack(&dir, &files);
+    if setup.is_none() {
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+    setup.ok_or_else(failed)
+}
+
+/// The pack's files written into `dir`: the setup's path
+fn write_pack(dir: &Path, files: &[(String, Vec<u8>)]) -> Option<PathBuf> {
+    for (name, contents) in files {
         // The pack is flat: a name with a path in it is not VB-Audio's
         if name.is_empty() || name.contains(['/', '\\', ':']) || name.starts_with('.') {
             tracing::warn!("VB-CABLE: unexpected entry in the pack");
-            return Err(failed());
+            return None;
         }
-        std::fs::write(dir.join(name), contents).map_err(|e| {
-            tracing::warn!("VB-CABLE: file not written: {e}");
-            failed()
-        })?;
+        if let Err(e) = std::fs::write(dir.join(name), contents) {
+            tracing::warn!("VB-CABLE: file not written ({})", e.kind());
+            return None;
+        }
     }
     let setup = dir.join(SETUP);
     if !setup.is_file() {
         tracing::warn!("VB-CABLE: no {SETUP} in the pack");
-        return Err(failed());
+        return None;
     }
-    Ok(setup)
+    Some(setup)
 }
 
 fn vb_cable_listed() -> bool {
@@ -278,6 +256,24 @@ fn wait_until_gone(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Each time another new folder, and what the pack may hold in it
+    #[test]
+    fn the_pack_is_written_into_a_new_folder() {
+        let temp = std::env::temp_dir().join(format!("bc-vbcable-{}", std::process::id()));
+        std::fs::create_dir_all(&temp).unwrap();
+        let pack = |name: &str| vec![(name.to_string(), b"x".to_vec())];
+        let mut made = Vec::new();
+        for service in [false, true, true] {
+            let dir = setup_package::new_folder(&temp, "bluecaster-vbcable", service).unwrap();
+            assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
+            assert_eq!(write_pack(&dir, &pack(SETUP)), Some(dir.join(SETUP)));
+            assert!(write_pack(&dir, &pack("..\\up.exe")).is_none());
+            assert!(!made.contains(&dir));
+            made.push(dir);
+        }
+        let _ = std::fs::remove_dir_all(&temp);
+    }
 
     /// Network: VB-Audio still serves the pinned pack, and it unpacks with
     /// its setup (the setup is not run)

@@ -25,7 +25,7 @@ pub mod capture;
 pub mod consts;
 pub mod source;
 
-pub use source::{TransportKind, TransportSource, UsbNeeds};
+pub use source::{Controller, TransportKind, TransportSource, UsbNeeds};
 
 /// An HCI transport, driven by the host stack on its own thread
 pub trait HciBackend: Send {
@@ -235,6 +235,10 @@ pub trait HostSink: Send + Sync {
     fn packet_sent(&self);
     /// The device stopped working for good (unplugged, I/O errors)
     fn fail(&self, why: &str);
+
+    /// A read of the controller's events failed, and reading goes on: one or
+    /// more of them may be lost
+    fn event_read_failed(&self) {}
 }
 
 /// The way back from a backend's I/O threads into the host stack. Belongs
@@ -316,6 +320,15 @@ impl Upstream {
     /// stack's owner is woken up.
     pub fn fail(&self, why: &str) {
         self.host.fail(why);
+    }
+
+    /// A read of the controller's events failed, and reading goes on: one or
+    /// more of them may be lost. Not for a backend inside another one: the
+    /// stack hears from the outer one what the controller has sent.
+    pub fn event_read_failed(&self) {
+        if self.tap.is_none() {
+            self.host.event_read_failed();
+        }
     }
 }
 

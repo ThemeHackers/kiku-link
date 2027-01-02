@@ -13,12 +13,17 @@ bt-proto.workspace = true
 bt-hci.workspace = true
 # The chip loaders, which run before the controller is set up
 bt-chips.workspace = true
+# Which channels lose packets
+bt-config.workspace = true
 # What the encode threads hand over
 media-queue.workspace = true
 # Keys of LE devices
 getrandom.workspace = true
 tracing.workspace = true
 rtrb.workspace = true
+
+[dev-dependencies]
+bt-config = { workspace = true, features = ["simulated-link"] }
 
 [lints]
 workspace = true

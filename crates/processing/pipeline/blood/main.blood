@@ -1,0 +1,36 @@
+namespace pcm
+
+// Interleaved float PCM to full-scale signed PCM. Return 1 only when all
+// samples were written. A refused call or a Blood trap returns 0.
+@export("bluecaster_pcm_i32_v1")
+pub fn convert(src: [f32], mut dst: [i32]) -> i32 {
+    if src.len() != dst.len() { return 0 }
+    let blocks = src.len() / 8
+    let zero = std.simd.f32x8.splat(0.0)
+    let one = std.simd.i32x8.splat(1)
+    let neg = std.simd.i32x8.splat(-1)
+    let none = std.simd.i32x8.splat(0)
+    let scale = std.simd.f32x8.splat(2147483648.0)
+    for i in 0..blocks {
+        let v = std.simd.f32x8.load_slice(src, i * 8)
+        // Rust casts NaN to zero. Sanitize before clamping.
+        let x = std.simd.f32x8.select(v == v, v, zero)
+        let y = std.simd.f32x8.mul(std.simd.f32x8.clamp(x, -1.0, 1.0), scale)
+        // Multiplication by 2^31 is exact. The reference multiplies by
+        // 2^31 - 1, moving the result toward zero by |x|. For a non-integer
+        // y the gap to the next integer toward zero is at least one f32
+        // spacing, much larger than |x|. Only nonzero integer y needs
+        // correction. At +1 the saturating cast already gave INT_MAX.
+        let n = std.simd.f32x8.to_i32(y)
+        let sign = std.simd.i32x8.select(y < zero, neg, one)
+        let adjust = std.simd.i32x8.select(y == std.simd.i32x8.to_f32(n), sign, none)
+        let result = std.simd.i32x8.select(y == zero, none, std.simd.i32x8.wrapping_sub(n, adjust))
+        std.simd.i32x8.store_slice(std.simd.i32x8.select(y == scale, n, result), mut dst, i * 8)
+    }
+    for i in blocks * 8..src.len() {
+        let v = src[i]
+        let x: f32 = if v.is_nan() { 0.0 } else { v.clamp(-1.0, 1.0) }
+        dst[i] = (x.to_f64() * 2147483647.0).to_i32_sat()
+    }
+    1
+}

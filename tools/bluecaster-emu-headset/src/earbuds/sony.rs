@@ -32,7 +32,21 @@ pub struct Sony {
     expected: Option<u8>,
     /// A new mode that waits for a yes
     pending: Option<u8>,
+    noise: [u8; 5],
+    preset: u8,
+    curve: [u8; BANDS],
+    multipoint: bool,
+    /// A new state of multipoint that waits for a yes
+    pending_multipoint: Option<bool>,
 }
+
+/// Of the equalizer; 6 is level
+const BANDS: usize = 10;
+const LEVEL: u8 = 6;
+const CUSTOM: u8 = 0xA0;
+/// The settings' numbers
+const NOISE: u8 = 0x17;
+const MULTIPOINT: u8 = 0xD2;
 
 fn frame(kind: u8, sequence: u8, payload: &[u8]) -> Vec<u8> {
     let mut body = vec![kind, sequence];
@@ -69,7 +83,19 @@ fn read_frame(escaped: &[u8]) -> Option<(u8, u8, Vec<u8>)> {
 impl Sony {
     pub fn new(rules: description::Sony) -> Sony {
         let mode = if rules.quality { QUALITY } else { STABLE };
-        Sony { rules, mode, buffer: Vec::new(), sequence: 0, expected: None, pending: None }
+        Sony {
+            rules,
+            mode,
+            buffer: Vec::new(),
+            sequence: 0,
+            expected: None,
+            pending: None,
+            noise: [1, 0, 0, 0, 0],
+            preset: 0,
+            curve: [LEVEL; BANDS],
+            multipoint: true,
+            pending_multipoint: None,
+        }
     }
 
     fn command(&self, payload: &[u8]) -> Vec<u8> {
@@ -101,7 +127,78 @@ impl Sony {
         }
     }
 
+    fn equalizer(&self, code: u8) -> Vec<u8> {
+        self.command(&[&[code, 0, self.preset, BANDS as u8][..], &self.curve].concat())
+    }
+
+    fn multipoint(&self, code: u8) -> Vec<u8> {
+        self.command(&[code, MULTIPOINT, 0, u8::from(!self.multipoint)])
+    }
+
+    /// Noise control, equalizer and multipoint; whether it was about them
+    fn on_more(&mut self, payload: &[u8], out: &mut Out) -> bool {
+        let (noise, equalizer) = (self.rules.noise_control, self.rules.equalizer);
+        match *payload {
+            // The presets there are
+            [0x50, 0, 1] if equalizer => out.send(self.command(&[
+                0x51, 0, 0x0A, 0x0D, 0x08, 0, 0, 0x30, 0, 0x31, 0, 0x32, 0, 0x33, 0, 0xA0, 0, 0xA1, 0, 0xA2, 0,
+            ])),
+            // The bands: in Hz, or in kHz
+            [0x5A, 0] if equalizer => {
+                const HERTZ: [u16; BANDS] = [31, 63, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
+                let mut answer = vec![0x5B, 0, BANDS as u8];
+                for hertz in HERTZ {
+                    let (unit, number) = if hertz < 1000 { (1, hertz) } else { (2, hertz / 1000) };
+                    answer.push(unit);
+                    answer.extend(number.to_be_bytes());
+                }
+                out.send(self.command(&answer));
+            }
+            [0x56, 0] if equalizer => out.send(self.equalizer(0x57)),
+            [0x58, 0, preset, _, ref curve @ ..] if equalizer => {
+                self.preset = preset;
+                if let (CUSTOM, Ok(curve)) = (preset, curve.try_into()) {
+                    self.curve = curve;
+                }
+                out.say(format!("Sony control: equalizer preset {preset:02X}, curve {}", hex(&self.curve)));
+                out.send(self.equalizer(0x59));
+            }
+            [0xD0, MULTIPOINT, 1] if equalizer => {
+                let mut answer = vec![0xD1, MULTIPOINT, 0, 1];
+                for name in ["MULTIPOINT_SETTING", "MULTIPOINT_SETTING_SUMMARY_LDAC_AVAILABLE"] {
+                    answer.push(name.len() as u8);
+                    answer.extend(name.as_bytes());
+                }
+                out.send(self.command(&answer));
+            }
+            [0xD6, MULTIPOINT] if equalizer => out.send(self.multipoint(0xD7)),
+            [0xD8, MULTIPOINT, 0, off] if equalizer => {
+                self.pending_multipoint = Some(off == 0);
+                out.send(self.command(&[0x99, 0, 7, 1]));
+            }
+            [0x98, _, _, answer, ..] if equalizer && self.pending_multipoint.is_some() => {
+                let wanted = self.pending_multipoint.take();
+                if let (Some(on), 1) = (wanted, answer) {
+                    self.multipoint = on;
+                    out.say(format!("Sony control: multipoint {}", if on { "on" } else { "off" }));
+                    out.send(self.multipoint(0xD9));
+                }
+            }
+            [0x66, NOISE] if noise => out.send(self.command(&[&[0x67, NOISE][..], &self.noise].concat())),
+            [0x68, NOISE, a, b, c, d, e] if noise => {
+                self.noise = [a, b, c, d, e];
+                out.say(format!("Sony control: noise control {}", hex(&self.noise)));
+                out.send(self.command(&[&[0x69, NOISE][..], &self.noise].concat()));
+            }
+            _ => return false,
+        }
+        true
+    }
+
     fn on_command(&mut self, payload: &[u8], out: &mut Out) {
+        if self.on_more(payload, out) {
+            return;
+        }
         let first = self.rules.first_generation;
         // The number of the connection mode setting
         let setting = if first { 0x01 } else { 0x02 };
@@ -115,11 +212,19 @@ impl Sony {
                 out.later(NOTIFICATION, Act::Wake);
             }
             // What they can do
-            [0x06, 0x00, ..] => out.send(self.command(if first {
-                &[7, 0, 5, 0x11, 0x13, 0xE1, 0xE2, 0x61]
-            } else {
-                &[7, 0, 6, 0x20, 0, 0x12, 0, 0xE3, 0, 0xE2, 0, 0x90, 0, 0x61, 0]
-            })),
+            [0x06, 0x00, ..] if first => out.send(self.command(&[7, 0, 5, 0x11, 0x13, 0xE1, 0xE2, 0x61])),
+            [0x06, 0x00, ..] => {
+                let mut functions = vec![0x20, 0x12, 0xE3, 0xE2, 0x90, 0x61];
+                if self.rules.noise_control {
+                    functions.push(0x6B);
+                }
+                if self.rules.equalizer {
+                    functions.extend([0x50, MULTIPOINT]);
+                }
+                let mut answer = vec![7, 0, functions.len() as u8];
+                answer.extend(functions.iter().flat_map(|f| [*f, 0]));
+                out.send(self.command(&answer));
+            }
             [0x94, ..] => out.say("Sony control: alerts on"),
             [0xE2, s, ..] if s == setting => out.send(self.command(&[0xE3, setting, 0, 0])),
             [0xE6, s, ..] if s == setting => out.send(self.command(&mode(0xE7, self.mode))),
@@ -227,6 +332,30 @@ mod tests {
         let mut out = Out::default();
         headphones.woken(&mut out);
         assert_eq!(out.acts, [Act::Send(frame(COMMAND, 1, &[0x15, 2, 1]))]);
+    }
+
+    #[test]
+    fn noise_control_equalizer_and_multipoint() {
+        let rules = description::Sony { noise_control: true, equalizer: true, ..Default::default() };
+        let mut headphones = Sony::new(rules);
+        let mut say = |payload: &[u8]| {
+            let mut out = Out::default();
+            headphones.on_command(payload, &mut out);
+            let [Act::Send(answer)] = &out.acts[..] else { panic!("{:?}", out.acts) };
+            let (_, _, answer) = read_frame(&answer[1..answer.len() - 1]).expect("a whole frame");
+            (out.lines.join(""), answer)
+        };
+        assert_eq!(say(&[6, 0]).1[2], 9, "functions");
+        assert_eq!(say(&[0x66, NOISE]).1, [0x67, NOISE, 1, 0, 0, 0, 0]);
+        let (line, told) = say(&[0x68, NOISE, 1, 1, 0, 0, 0]);
+        assert_eq!((line.as_str(), &told[..3]), ("Sony control: noise control 0101000000", &[0x69, NOISE, 1][..]));
+        assert_eq!(say(&[0x58, 0, 0x30, 0]).0, "Sony control: equalizer preset 30, curve 06060606060606060606");
+        let custom = [&[0x58, 0, 0xA0, 10][..], &[3, 4, 5, 7, 7, 7, 6, 6, 6, 6]].concat();
+        assert_eq!(say(&custom).0, "Sony control: equalizer preset A0, curve 03040507070706060606");
+        assert_eq!(say(&[0xD8, MULTIPOINT, 0, 1]).1, [0x99, 0, 7, 1]);
+        assert_eq!(say(&[0xD6, MULTIPOINT]).1, [0xD7, MULTIPOINT, 0, 0], "not without a yes");
+        let (line, told) = say(&[0x98, 0, 7, 1]);
+        assert_eq!((line.as_str(), &told[..]), ("Sony control: multipoint off", &[0xD9, MULTIPOINT, 0, 1][..]));
     }
 
     #[test]

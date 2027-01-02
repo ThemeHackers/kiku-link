@@ -1,9 +1,10 @@
-//! Overlapped DeviceIoControl on a device of BlueCaster's own USB driver
-//! (the driver link of hci-transport): find its devices by their device
-//! interface, open one, and run IOCTLs that complete on an event.
+//! Overlapped DeviceIoControl on a device of BlueCaster's own drivers (the
+//! driver link of hci-transport, the cable reader of audio-capture): find
+//! their devices by their device interface, open one, and run IOCTLs that
+//! complete on an event.
 //!
-//! The requests and their layouts are the driver-proto crate's; this module
-//! only moves bytes. Each [`DriverIo`] owns its input and data buffers at a
+//! The requests and their layouts are the driver-proto and
+//! audio-driver-proto crates'; this module only moves bytes. Each [`DriverIo`] owns its input and data buffers at a
 //! fixed heap address and its OVERLAPPED until the driver has completed it.
 //! Drop cancels a pending request and waits for it; one that does not come
 //! back leaks its buffers instead of freeing memory the driver may still
@@ -16,7 +17,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use windows::Win32::Devices::DeviceAndDriverInstallation::{
-    DIGCF_DEVICEINTERFACE, DIGCF_PRESENT, SP_DEVICE_INTERFACE_DATA, SPDRP_COMPATIBLEIDS, SPDRP_DEVICEDESC,
+    CM_Get_Device_IDW, CM_Get_Parent, CM_LOCATE_DEVNODE_NORMAL, CM_Locate_DevNodeW, CR_SUCCESS, DIGCF_DEVICEINTERFACE,
+    DIGCF_PRESENT, MAX_DEVICE_ID_LEN, SP_DEVICE_INTERFACE_DATA, SPDRP_COMPATIBLEIDS, SPDRP_DEVICEDESC,
     SPDRP_FRIENDLYNAME, SPDRP_HARDWAREID, SPDRP_SERVICE, SetupDiEnumDeviceInterfaces, SetupDiGetClassDevsW,
 };
 use windows::Win32::Foundation::{
@@ -24,7 +26,8 @@ use windows::Win32::Foundation::{
     WAIT_OBJECT_0,
 };
 use windows::Win32::Storage::FileSystem::{
-    CreateFileW, FILE_ATTRIBUTE_NORMAL, FILE_FLAG_OVERLAPPED, FILE_SHARE_NONE, OPEN_EXISTING,
+    CreateFileW, FILE_ATTRIBUTE_NORMAL, FILE_FLAG_OVERLAPPED, FILE_SHARE_MODE, FILE_SHARE_NONE, FILE_SHARE_READ,
+    FILE_SHARE_WRITE, OPEN_EXISTING,
 };
 use windows::Win32::System::IO::{CancelIoEx, DeviceIoControl, GetOverlappedResult, OVERLAPPED};
 use windows::Win32::System::Threading::WaitForSingleObject;
@@ -86,6 +89,20 @@ pub fn devices(guid: &GUID) -> Result<Vec<DriverDevice>, Win32Error> {
     Ok(result)
 }
 
+/// The instance ID of the parent of the present device `instance_id`
+pub fn parent(instance_id: &str) -> Option<String> {
+    let (mut device, mut parent) = (0, 0);
+    let mut id = [0u16; MAX_DEVICE_ID_LEN as usize + 1];
+    // SAFETY: a NUL-terminated ID, valid out pointers, and a buffer whose
+    // length the binding passes on.
+    let found = unsafe {
+        CM_Locate_DevNodeW(&mut device, &HSTRING::from(instance_id), CM_LOCATE_DEVNODE_NORMAL) == CR_SUCCESS
+            && CM_Get_Parent(&mut parent, device, 0) == CR_SUCCESS
+            && CM_Get_Device_IDW(parent, &mut id, 0) == CR_SUCCESS
+    };
+    found.then(|| String::from_utf16_lossy(id.split(|&c| c == 0).next().unwrap_or_default()))
+}
+
 /// Whether service `name` is installed: None when the service manager
 /// cannot be asked
 pub fn service_installed(name: &str) -> Option<bool> {
@@ -120,19 +137,29 @@ impl Drop for FileHandle {
     }
 }
 
-/// An open device of the driver (exclusive, overlapped)
+/// An open device of the driver (overlapped)
 #[derive(Clone)]
 pub struct DriverFile(Arc<FileHandle>);
 
 impl DriverFile {
     /// Opens the interface path for overlapped I/O, not shared
     pub fn open(path: &str) -> Result<DriverFile, Win32Error> {
+        Self::open_with(path, (GENERIC_READ | GENERIC_WRITE).0, FILE_SHARE_NONE)
+    }
+
+    /// Opens the interface path to ask only, beside other programs: for a
+    /// device that signed-in users may read but not write
+    pub fn open_to_ask(path: &str) -> Result<DriverFile, Win32Error> {
+        Self::open_with(path, GENERIC_READ.0, FILE_SHARE_READ | FILE_SHARE_WRITE)
+    }
+
+    fn open_with(path: &str, access: u32, share: FILE_SHARE_MODE) -> Result<DriverFile, Win32Error> {
         // SAFETY: a NUL-terminated path; no security attributes or template.
         let handle = unsafe {
             CreateFileW(
                 &HSTRING::from(path),
-                (GENERIC_READ | GENERIC_WRITE).0,
-                FILE_SHARE_NONE,
+                access,
+                share,
                 None,
                 OPEN_EXISTING,
                 FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OVERLAPPED,
@@ -141,6 +168,11 @@ impl DriverFile {
         }
         .map_err(|e| code(&e))?;
         Ok(DriverFile(Arc::new(FileHandle(handle))))
+    }
+
+    /// For [`crate::handle_notify`]
+    pub(crate) fn raw(&self) -> HANDLE {
+        self.0.0
     }
 
     /// Starts IOCTL `ioctl` with `input` and the data buffer `buffer` (the
@@ -342,6 +374,16 @@ mod tests {
         // ERROR_FILE_NOT_FOUND or ERROR_PATH_NOT_FOUND
         let e = DriverFile::open(r"\\?\bluecaster-test#no-such-device").err();
         assert!(matches!(e, Some(2 | 3 | 123)), "{e:?}");
+    }
+
+    #[test]
+    fn every_present_usb_device_has_a_parent() {
+        assert_eq!(parent(r"ROOT\BLUECASTER-TEST\0000"), None);
+        // GUID_DEVINTERFACE_USB_DEVICE
+        let usb = GUID::from_u128(0xa5dcbf10_6530_11d2_901f_00c04fb951ed);
+        for d in devices(&usb).unwrap_or_default() {
+            assert!(parent(&d.instance_id).is_some_and(|p| !p.is_empty()), "a USB device without a parent");
+        }
     }
 
     #[test]

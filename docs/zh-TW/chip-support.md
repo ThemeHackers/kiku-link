@@ -7,7 +7,7 @@ nav_order: 3.5
 
 # 加入晶片支援
 
-BlueCaster 直接驅動藍牙介面卡（WinUSB）。因此 BlueCaster 必須完成廠商 Windows 驅動程式所做的工作，介面卡才能運作。對許多晶片來說，這代表每次啟動都要載入韌體。
+BlueCaster 直接驅動藍牙介面卡（在 Windows 上透過 WinUSB）。因此 BlueCaster 必須完成廠商 Windows 驅動程式所做的工作，介面卡才能運作。對許多晶片來說，這代表每次啟動都要載入韌體。
 
 | 廠商 | 已支援 | 尚未在實際硬體上測試 | 尚無載入程式 |
 |:--|:--|:--|:--|
@@ -33,7 +33,7 @@ CSR、Barrot 與 Actions 晶片直接從 ROM 執行，因此不需要載入程�
 
 大多數發行版都在 `/lib/firmware/rtl_bt` 內附韌體檔案。如果您的發行版沒有，請把 linux-firmware 的 `rtl_bt/` 資料夾中的檔案複製到 `~/.config/bluecaster/firmware`。TP-Link UB500 需要 `rtl8761bu_fw.bin` 與 `rtl8761bu_config.bin`。
 
-如果檔名結尾是 `.zst` 或 `.xz`，請把檔案解壓縮到 `~/.config/bluecaster/firmware`。
+BlueCaster 可以讀取 `/lib/firmware` 中的壓縮檔（`.zst`、`.xz`）。如果要把壓縮檔複製到 `~/.config/bluecaster/firmware`，請先解壓縮。
 
 ### 加入載入程式 {#adding-a-loader}
 
@@ -56,6 +56,32 @@ CSR、Barrot 與 Actions 晶片直接從 ROM 執行，因此不需要載入程�
 - 該介面卡，插在 Windows 10 / 11 電腦上
 - BlueCaster 2.0.2 或更新版本（以下步驟只需要應用程式本身）
 - 若要撰寫載入程式：依照 [建置](building) 準備的建置環境，以及用來記錄 Windows 驅動程式動作的 [USBPcap](https://desowin.org/usbpcap/) 與 [Wireshark](https://www.wireshark.org/)
+
+### Linux 與 macOS {#linux-macos}
+
+下方的步驟 1 至 3 適用於 Windows。在 Linux 與 macOS 上，您也可以讀取晶片資訊及執行[晶片指令碼](#chip-scripts)。這些工具尚未在 Linux 或 macOS 上以實際的介面卡測試過。
+
+1. 在 [Linux](building#linux) 或 [macOS](building#macos) 上從原始碼建置 BlueCaster。
+2. 確認 BlueCaster 可以開啟介面卡。不需要安裝驅動程式。
+   - **Linux**：安裝 [udev 規則](setup#linux-direct)，然後拔下介面卡再重新插上。Debian 套件 `bluecaster-core` 已包含這項規則。這些工具一律直接開啟 USB 介面卡，因此只安裝供系統驅動程式使用的輔助程式並不足夠。
+   - **macOS**：如果系統的藍牙正在使用介面卡，請[關閉藍牙](setup#macos-adapter)。
+3. 在 BlueCaster 視窗中，依照步驟 1 開啟 **開發人員模式** 與 **晶片工具與不支援的介面卡**，然後繼續進行[步驟 2](#step-2-read-what-the-chip-says-chip-probe)。
+
+若要使用命令列，請先結束 BlueCaster，然後在原始碼資料夾中執行探測：
+
+```bash
+target/release/bluecaster-core --quit
+target/release/bluecaster-core --cli -u 0e8d:7961 --probe
+```
+
+報告與韌體位於以下資料夾：
+
+| | Linux | macOS |
+|:--|:--|:--|
+| 報告 | `~/.config/bluecaster/logs/probe` | `~/Library/Application Support/BlueCaster/logs/probe` |
+| 韌體 | `~/.config/bluecaster/firmware` | `~/Library/Application Support/BlueCaster/firmware` |
+
+如果報告中出現 `could not open the Bluetooth adapter`，表示 BlueCaster 無法開啟介面卡。請關閉正在使用該介面卡的其他程式，並檢查上方清單的第 2 項。
 
 ## 步驟 1：將介面卡交給 BlueCaster {#step-1-give-the-adapter-to-bluecaster}
 
@@ -272,7 +298,7 @@ sequenceDiagram
 
 **韌體檔案**：載入程式會取得一個 `FileReader`，並以 **不含資料夾的檔名**（`"BT_RAM_CODE_MT7961_1_2_hdr.bin"`）要求檔案。`bt-chips` 中的 `firmware_pick` 會依下列順序尋找：
 
-1. 韌體資料夾（`%APPDATA%\BlueCaster\firmware`），接著是其中的廠商子資料夾（`firmware\mediatek\`）
+1. 韌體資料夾（`%APPDATA%\BlueCaster\firmware`，在 [Linux 與 macOS](#linux-macos) 上路徑不同），接著是其中的廠商子資料夾（`firmware\mediatek\`）
 2. 廠商的 Windows 驅動程式（如果已安裝）
 3. 在 Linux 上為 `/lib/firmware`
 

@@ -22,7 +22,7 @@ nav_order: 3
 - **Visual Studio 2022 或更高版本**（或其生成工具），并安装“使用 C++ 的桌面开发”工作负载，因为 C 库（BTstack、各编解码器）由 MSVC 编译
 - **Git**（用于子模块）
 - 用于 `build.ps1` / `build.bat` 的 **PowerShell 7**（`pwsh`，`winget install Microsoft.PowerShell`）
-- 用于检查（`tools/check_lang.py`）和[模拟器测试](#emu)的 **Python 3.11 或更高版本**
+- 用于检查（`tools/check_lang.py`）的 **Python 3.11 或更高版本**
 - **ARM64 构建还需要**：
   - Visual Studio 组件“MSVC v143 - VS 2022 C++ ARM64 生成工具”
   - 在 x64 电脑上还需要“适用于 Windows 的 C++ Clang 编译器”。rustls 的 `ring` 用 clang 汇编其 ARM64 代码；`installer/build-release.ps1` 会自动找到 Visual Studio 的 clang。
@@ -43,10 +43,12 @@ pwsh ./build.ps1
 |:--------|:-----|
 | `bluecaster-core.exe` | 常驻核心：蓝牙、音频、托盘。`bluecaster-core.exe --cli` 可在不打开窗口的情况下串流 |
 | `bluecaster.exe` | 窗口 |
-| `bluecaster-driver.exe` | 以提升权限运行、负责分配 / 恢复 WinUSB 驱动程序的辅助程序 |
+| `bluecaster-driver.exe` | 以提升权限运行的辅助程序，负责分配适配器的驱动程序并恢复之前的驱动程序：默认使用 WinUSB，加上 `--method driver` 则使用 BlueCaster 自己的驱动程序。它的 [`audio-cable` 命令](../virtual-audio-driver-dev#commands-of-bluecasters-helper)用于管理 BlueCaster 自己的虚拟音频线缆，这些线缆目前仍是实验性的 |
 
 {: .note }
 请将这三个程序放在同一个文件夹中。
+
+`bluecaster-driver.exe assign <instance-id> --method driver` 需要 BlueCaster 自己的驱动程序包，并且该程序包必须放在程序旁边的 `driver` 文件夹中。`build.ps1` 不会构建这个程序包。该驱动程序目前仍是实验性的，详情请参阅[开发者笔记](../driver-method-dev)。
 
 ### 开关 {#switches}
 
@@ -66,20 +68,28 @@ cargo build --release -p bluecaster-core-exe -p bluecaster-driver -p bluecaster-
 
 ## 在 Linux 上构建 {#linux}
 
-在 Linux 上可以构建命令行程序 `bluecaster-core` 及其辅助程序 `bluecaster-hci-open`。Linux 上没有窗口。在 Ubuntu 24.04 或 Debian 上，先安装所需的软件包，再构建：
+在 Linux 上可以构建窗口（`bluecaster`）、命令行程序（`bluecaster-core`）及其辅助程序（`bluecaster-hci-open`）。窗口尚未在真实的 Linux 桌面上测试过。在 Ubuntu 24.04 或 Debian 上，先安装所需的软件包，再构建：
 
 ```bash
-sudo apt install build-essential cmake pkg-config libpipewire-0.3-dev libclang-dev
-cargo build --release -p bluecaster-core-exe -p bluecaster-hci-open
+sudo apt install build-essential cmake pkg-config libpipewire-0.3-dev libclang-dev \
+    libwayland-dev libxkbcommon-x11-dev libfontconfig-dev fonts-dejavu-core
+cargo build --release -p bluecaster-ui -p bluecaster-core-exe -p bluecaster-hci-open
 ```
 
-捕获声音的测试还需要 `pipewire`、`pipewire-bin` 和 `wireplumber` 软件包。这些测试在自己的 PipeWire 会话中运行，与桌面的会话相互独立：
+捕获和播放声音的测试还需要 `pipewire`、`pipewire-bin` 和 `wireplumber` 软件包。这些测试在自己的 PipeWire 会话中运行，与桌面的会话相互独立：
 
 ```bash
-python3 tools/emu/pipewire_session.py cargo test -p audio-capture --test pipewire -- --test-threads 1
+cargo build --release -p bluecaster-emu-test
+target/release/bluecaster-emu-pipewire cargo test -p audio-capture -p audio-render --test pipewire -- --test-threads 1
+target/release/bluecaster-emu-pipewire cargo test -p audio-devices --test pipewire -- --test-threads 1
+target/release/bluecaster-emu-pipewire cargo test -p bluecaster-core --test pipewire_volume -- --test-threads 1
 ```
 
-使用 `target/release/bluecaster-core --cli` 启动程序。如何设置适配器的访问权限、如何选择要发送的声音，请参阅[安装与设置](setup#linux)。
+使用 `target/release/bluecaster` 打开窗口。关闭窗口后，声音不会停止。要退出 BlueCaster，请运行 `target/release/bluecaster-core --quit`。
+
+如果想在命令行中使用，请运行 `target/release/bluecaster-core --cli`。如何设置适配器的访问权限、如何选择要发送的声音，请参阅[安装与设置](setup#linux)。
+
+要让 BlueCaster 出现在应用菜单中，请构建并安装 [Debian 软件包](setup#linux-package)。
 
 ## 在 macOS 上构建 {#macos}
 
@@ -116,7 +126,7 @@ BlueCaster/
 │   ├── src/
 │   │   ├── core/           bluecaster-core.exe: resident core, tray, IPC server, --cli
 │   │   ├── ui/             bluecaster.exe: the window and the tray flyout (GPUI)
-│   │   ├── driver/         bluecaster-driver.exe: WinUSB assign / restore (elevated)
+│   │   ├── driver/         bluecaster-driver.exe: adapter driver assign / restore, virtual audio cables (elevated)
 │   │   └── hci-open/       bluecaster-hci-open: takes over a controller from the kernel (Linux)
 │   ├── lang/               Localization (en.json is the source; tools/check_lang.py checks the others)
 │   └── resources/          Icon and manifest
@@ -125,7 +135,7 @@ BlueCaster/
 │   ├── codecs/             codec, codec-api, codec-sbc … codec-g722, a2dp-caps, a2dp-sink, aptx-adaptive (aptX Adaptive encoder), le-game-codec,
 │   │                       sbc-voice-sys and the encoders' -sys crates
 │   ├── processing/         pipeline, media-queue, le-stream, multi-output, chain-api, spatial-matrix, dsp, speaker-layout
-│   ├── profiles/           le-audio, auracast, voice-link, lan-audio, hid-types, hid-input, input-helper, link-api, vendor-control
+│   ├── profiles/           le-audio, auracast, voice-link, lan-audio, hid-types, hid-input, hid-bridge, input-helper, link-api, vendor-control
 │   ├── stack/              bt-api, bt-config, bt-store, bt-host, btstack-sys, bt-stack-host, bt-stack, bt-engine, bt-proto
 │   ├── transport/          bt-hci, bt-chips, hci-transport, driver-proto, driver-logic, driver-info, hci-open-proto, hci-socket-sys
 │   ├── platform/           win-sys, mac-sys, linux-sys, os-api, os-host, ipc, service-trust, session-host, extern-version
@@ -136,7 +146,7 @@ BlueCaster/
 │   ├── bluecaster-usb/     USB driver for the Bluetooth adapter
 │   └── bluecaster-audio/   Virtual audio cable
 ├── installer/              Release script, Inno Setup script, updater notes (installer/README.md)
-├── packaging/              Linux: udev rule and scripts for adapter access; macOS: app bundle script
+├── packaging/              Linux: Debian package script, desktop and service files, udev rule, scripts for adapter access; macOS: app bundle script
 ├── compat/                 MSVC compatibility headers for the AOSP code
 ├── docs/                   Documentation (this site)
 ├── extern/                 Third-party C libraries (git submodules)
@@ -146,19 +156,24 @@ BlueCaster/
 │   ├── fdk-aac/            Fraunhofer AAC encoder
 │   ├── lhdcv5-enc/         LHDC V5 encoder
 │   ├── opus/               libopus (Opus encoder)
-│   └── ssc-enc/            SSC encoder (Samsung Scalable Codec)
+│   ├── ssc-enc/            SSC encoder (Samsung Scalable Codec)
+│   └── libldacdec/         LDAC decoder
 └── tools/
     ├── a2dp_decode/        bluecaster_decode: checks / decodes the media stream in an HCI capture (.pklg)
     ├── bluecaster-emu/     Virtual Bluetooth adapters for tests without hardware
-    ├── bluecaster-emu-test/ Test runner that replaces emu/run_test.py step by step
+    ├── bluecaster-emu-*/   Emulated Bluetooth devices, and the test runner (bluecaster-emu-test)
+    ├── bluecaster-lea-probe/ 模拟 LE Audio 耳机，记录音频源所做的配置和发送的数据
+    ├── bluecaster-sink/   测量用 A2DP 接收器，在另一台 Linux 电脑上运行
     ├── bt-virtual-controller/ Virtual Bluetooth controllers, the library behind bluecaster-emu
-    ├── emu/                End-to-end test against a virtual Bluetooth sink (Python)
-    ├── linux_sink/         bluecaster_sink: measuring A2DP receiver on Linux (Python, Bumble)
+    ├── emu/                Scenarios and virtual machine scripts for the emulator tests
     ├── nrf5340-hci/        Firmware that turns an nRF5340 DK into an adapter for Auracast
     ├── sign-update/        Signs the installer for in-app updates
     ├── ui-shot/            Takes screenshots of the window's screens
+    ├── check_docs.py       Checks the links and the translations of docs/
     ├── check_lang.py       Checks the language files
-    └── check_layers.py     Checks the dependencies between the crate layers
+    ├── check_layers.py     Checks the dependencies between the crate layers
+    ├── check_lproj.py      Checks the permission texts of the macOS app
+    └── check_macos.sh      Checks the macOS code on Linux
 ```
 
 ## 测试 {#tests}
@@ -167,11 +182,15 @@ BlueCaster/
 cargo fmt --all --check
 cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
+python tools/check_docs.py
 python tools/check_lang.py
 python tools/check_layers.py
+python tools/check_lproj.py
 ```
 
 `cargo test --workspace` 也会测试窗口。各页面的规则、翻译和格式化都在 `ui-model` 中，无需打开窗口即可运行。
+
+在 Linux 或 WSL 中，可以运行 `sh tools/check_macos.sh`，用 Clippy 检查 macOS 代码，无需 Mac。CI 会对每个 pull request 运行此脚本。
 
 ### 在没有核心和适配器的情况下查看页面 {#screens-without-a-core-or-an-adapter}
 
@@ -200,98 +219,75 @@ pwsh installer/build-release.ps1 -Arch x64
 
 应用内更新的签名及其他细节请参阅 `installer/README.md`。
 
-## 无硬件测试（tools/emu） {#emu}
+## 无硬件测试 {#emu}
 
-`tools/emu` 在同一台 PC 上把 BlueCaster 的每种编解码器串流到虚拟蓝牙接收端，无需适配器或耳机。
+`bluecaster-emu-test` 在同一台 PC 上把 BlueCaster 的音频串流到模拟耳机。无需蓝牙适配器，也无需耳机。
 
-- 可在 Windows、Linux 和 macOS 上运行。以下命令适用于 Windows。在 Linux 上，CI 只运行部分 SBC 用例和[调试对端](../debug-peer)用例；在 macOS 上，只运行一个 SBC 用例。
+- 可在 Windows、Linux 和 macOS 上运行。以下命令适用于 Windows。
 - 构建解码工具需要 **CMake**（随 Visual Studio 附带）。
 
 ```bash
-python tools/emu/setup_env.py                       # once: creates tools/emu/.venv with pinned packages
 cmake -S tools/a2dp_decode -B build/a2dp_decode     # once: the decoder tool
 cmake --build build/a2dp_decode --config Release
-cargo build --release -p bluecaster-core-exe
-python tools/emu/run_test.py                        # every codec and negotiation case
-python tools/emu/run_test.py --jobs 8               # same, but 8 cases at a time
+cargo build --release -p bluecaster-core-exe -p bluecaster-emu -p bluecaster-emu-headset -p bluecaster-emu-test
+target/release/bluecaster-emu-test "codecs/*"             # every codec
+target/release/bluecaster-emu-test "codecs/*" --jobs 8    # the same, 8 cases at a time
+target/release/bluecaster-emu-test sbc ldac               # only these cases
 ```
 
 ### 工作原理 {#how-it-works}
 
 ```mermaid
 flowchart LR
-    subgraph emu["emu_sink.py (Bumble)"]
-        c1["虚拟控制器 1"] <-->|"进程内链路"| c2["虚拟控制器 2"]
-        c2 <--> sink["A2DP 接收端"]
+    subgraph emu["bluecaster-emu"]
+        c1["虚拟适配器 1"] <-->|"虚拟链路"| c2["虚拟适配器 2"]
     end
     core["bluecaster-core.exe<br>--cli"] <-->|"H4 over TCP<br>(127.0.0.1)"| c1
+    c2 <--> sink["模拟耳机<br>(bluecaster-emu-headset)"]
     core -->|"bluecaster.pklg"| dec["bluecaster_decode"]
     sink -->|"sink.pklg"| dec
 ```
 
-1. `emu_sink.py` 在进程内链路上运行两个 [Bumble](https://github.com/google/bumble) 虚拟控制器。
-   - 该接收端提供 SBC（支持 SBC XQ）、AAC、aptX、aptX HD、aptX LL、LDAC、LHDC V5、FastStream、Opus、Opus 05、aptX Adaptive 和 SSC。
-2. `run_test.py` 针对每种编解码器，使用开发选项运行 `bluecaster-core.exe --cli`：
-   - `--hci-tcp`：使用虚拟控制器代替 WinUSB
-   - `--test-tone`：以左 1 kHz / 右 1.5 kHz 的测试音代替系统音频
-   - `--duration`
-   - `--hci-capture`
-   - 环境变量 `BLUECASTER_CONFIG_DIR` 让 BlueCaster 使用单独的设置文件夹，因此与虚拟接收端配对不会影响你真实的链接密钥。
-3. 随后用 `bluecaster_decode` 检查两份 HCI 捕获（接收端一侧使用 `--received`）。
+1. `bluecaster-emu` 提供两个虚拟适配器：一个供 BlueCaster 使用，另一个供模拟耳机使用。
+2. `bluecaster-emu-test` 为每个用例启动 `bluecaster-core.exe --cli`。BlueCaster 播放测试音（左声道 1 kHz，右声道 1.5 kHz），而不是系统声音。
+3. `bluecaster_decode` 检查 BlueCaster 发送的数据和耳机收到的数据。
+
+每个用例都有自己的设置文件夹，因此测试不会影响您真实的配对密钥。
 
 ### 通过条件 {#when-a-codec-passes}
 
 满足以下所有条件，该编解码器才算通过测试：
 
-- 协商结果是所请求的编解码器
-- `bluecaster_decode` 在发送端和接收端都没有发现问题
-- 接收端收到了 BlueCaster 发送的每个媒体数据包和帧，并且至少发送了所请求音频时长的 90%
-- 两端解码后的音频完全相同，并且与测试音一致（LDAC、LHDC V5 和 aptX Adaptive 除外，因为它们没有开源解码器）
+- BlueCaster 与耳机协商使用了所请求的编解码器。
+- `bluecaster_decode` 在两端都没有发现问题。
+- 耳机收到了每个数据包，并且至少发送了所请求时长的 90%。
+- 两端解码后的音频完全相同，并且与测试音一致。`bluecaster_decode` 无法解码 LDAC、LHDC V5 和 aptX Adaptive，因此不比较它们的音频。
 
 ### 选项 {#options}
 
 | 选项 | 说明 |
 |:-------|:------------|
-| `--codecs sbc aac ...` | 只测试这些编解码器（`sbc sbcxq aac aptx aptxhd aptxll ldac lhdcv5 faststream opus opus05`）或协商用例（采样率、低 bitpool、SBC 帧配置、aptX Adaptive、SSC 等；`-h` 会列出它们）；默认：全部 |
-| `--le-audio [case ...]` | 改为运行 LE Audio 用例（默认：全部） |
-| `--auracast [case ...]` | 改为运行 Auracast 用例（默认：全部） |
-| `--scan [case ...]` | 改为运行设备扫描用例（`eir`、`name-request`、`le-audio`） |
-| `--sink [case ...]` | 改为运行 A2DP 接收工具用例：模拟手机向 BlueCaster 重放每种编解码器的流；此外还测试音量、同时向耳机串流，以及从 BlueCaster 到 BlueCaster 的串流 |
-| `--link [case ...]` | 改为运行链路用例（断开连接、重新连接、由设备发起的连接；`-h` 会列出它们） |
-| `--voice [case ...]` | 改为运行耳机麦克风用例（HFP） |
-| `--le-pairing [case ...]` | 改为运行同一设备同时通过 LE 和经典蓝牙配对的用例 |
-| `--multi [case ...]` | 改为运行使用多副耳机的用例 |
-| `--asha [case ...]` | 改为运行助听器用例 |
-| `--hid [case ...]` | 改为运行键盘和鼠标用例 |
-| `--peer [case ...]` | 改为运行[调试对端](../debug-peer)用例 |
+| `<case> ...` | 只运行这些用例。`*` 匹配任意文本，`"link/*"` 选择整个测试组 |
+| `--list` | 按测试组列出所有用例 |
 | `--jobs <n>` | 同时运行的用例数（默认 1） |
-| `--duration <s>` | 每种编解码器的串流秒数（默认 5） |
-| `--max-packet <bytes>` | 传递给 BlueCaster（最大媒体数据包大小，请参阅[使用方法](usage)） |
-| `--bluecaster <exe>` | 要测试的核心（默认 `target/release/bluecaster-core.exe`） |
-| `--decoder <exe>` | 解码工具（默认 `<build-dir>/a2dp_decode/<config>/bluecaster_decode.exe`） |
-| `--rust-controller <program>` | 使用指定的 `bluecaster-emu` 的虚拟适配器代替 Bumble 的虚拟适配器运行用例（仅部分用例；`-h` 可列出） |
-| `--build-dir <dir>`、`--config <cfg>` | 解码工具的构建位置（默认 `build`、`Release`） |
-| `--base-port <port>` | 第一个 TCP 端口（默认 9101；LE Audio 用例使用 +100）；同时运行多个测试时请更改此端口 |
-| `--out <dir>` | 输出文件夹（默认 `tools/emu/out`） |
+| `--duration <s>` | 每个用例的串流秒数（默认 5） |
+| `--bluecaster <file>` | 要测试的 `bluecaster-core` |
+| `--decoder <file>` | 解码工具（默认 `build/a2dp_decode/Release/bluecaster_decode.exe`） |
+| `--out <folder>` | 输出文件夹（默认 `tools/emu/out`） |
+
+`--help` 列出所有选项。其他测试组涵盖 LE Audio、Auracast、耳机麦克风、助听器、键盘等。各测试组的说明和所需程序请参阅[测试程序说明](../emu-test-dev)。
 
 ### 结果 {#results}
 
-- 每种编解码器的捕获文件（`bluecaster.pklg`、`sink.pklg`）、日志、`bluecaster_decode` 报告和解码后的 WAV 文件都保存在 `tools/emu/out/<codec>/` 中。
-- 所有编解码器都通过时，退出代码为 0。
+- `tools/emu/out/<case>/` 中保存蓝牙捕获文件、日志、`bluecaster_decode` 报告和解码后的 WAV 文件。
+- 没有用例失败时，退出代码为 0。
 
 {: .note }
-虚拟链路不经过无线电。该测试检查编码、分包、AVDTP / L2CAP 信令以及与独立蓝牙堆栈（Bumble）的互操作性，但不检查无线环境、真实硬件上的时序，以及真实耳机如何播放音频。
+虚拟链路不经过无线传输。这些测试无法反映 BlueCaster 在信号不佳时的表现，也无法反映真实耳机的播放效果。
 
-Bumble 软件包仅为测试工具，不属于 BlueCaster（请参阅 THIRD_PARTY_LICENSES.md）。
+### Linux 接收器 {#linux-receiver}
 
-### Linux 接收器（emu_vhci.py） {#linux-receiver-emu_vhcipy}
-
-`emu_vhci.py` 为 Linux 蓝牙堆栈做同样的事。
-
-- 在 Linux 上，`emu_vhci.py` 通过 `/dev/vhci` 向 BlueZ 挂接一个虚拟适配器。
-- 测量用接收器 `tools/linux_sink` 会像使用真实适配器一样使用该适配器。
-- 这样无需硬件即可测试接收器，还可以选择模拟丢失或滞留的媒体数据包（`--drop`、`--stall`）。
-- 请参阅 `tools/linux_sink/README.md`。
+`bluecaster-emu` 还可以为 Linux 系统本身提供虚拟适配器。测量用接收器 `tools/bluecaster-sink` 会像使用真实适配器一样使用它，因此无需硬件即可测试接收器。请参阅 `tools/bluecaster-sink/README.md`。
 
 ## 依赖项 {#dependencies}
 
@@ -308,6 +304,8 @@ Rust crate 由 Cargo 获取。版本固定在 `Cargo.lock` 中，`cargo deny che
 | libopenaptx | git 子模块 | 0.2.0（请勿更新） | LGPL-2.1+ |
 | fdk-aac | git 子模块 | v3.0.0 | FDK AAC License |
 | LHDC V5 编码器 | git 子模块 | 以子模块固定的版本为准 | Apache-2.0 |
+| LHDC V5 解码器 | `crates/codecs/lhdcv5-dec-sys` 中的副本 | 以副本为准 | Apache-2.0 |
+| LDAC 解码器 (libldacdec) | git 子模块 | 以子模块固定的版本为准 | MIT |
 | libopus | git 子模块 | v1.6.1 | BSD-3-Clause |
 | SSC 编码器 | git 子模块 | 以子模块固定的版本为准 | BSD-3-Clause |
 | GPUI、Rust crate | Cargo | `Cargo.lock` | MIT / Apache-2.0 等（见发布包中的 `licenses/third-party/rust-crates.txt`） |

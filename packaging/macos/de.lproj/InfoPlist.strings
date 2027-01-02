@@ -1,0 +1,3 @@
+"NSAudioCaptureUsageDescription" = "BlueCaster überträgt den Ton dieses Mac an die Bluetooth-Kopfhörer.";
+"NSLocalNetworkUsageDescription" = "BlueCaster überträgt Ton zwischen diesem Mac und anderen Computern im Netzwerk.";
+"NSMicrophoneUsageDescription" = "BlueCaster überträgt den Ton eines Mikrofons oder eines anderen Audioeingangs an die Bluetooth-Kopfhörer.";

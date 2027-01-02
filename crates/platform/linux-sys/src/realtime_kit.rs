@@ -9,9 +9,9 @@
 use std::sync::{Mutex, OnceLock, mpsc};
 use std::time::{Duration, Instant};
 
-use zbus::blocking::Connection;
-use zbus::blocking::connection::Builder;
-use zbus::zvariant::OwnedValue;
+use zbus::DBusError;
+use zbus::connection::{Builder, Connection};
+use zbus::wire::OwnedVariant;
 
 use crate::thread_priority::Refusal;
 
@@ -36,11 +36,11 @@ pub(crate) fn limits() -> Result<Limits, Refusal> {
     if let Some(limits) = LIMITS.get() {
         return Ok(*limits);
     }
-    let limits = ask(|bus| {
-        let max_runtime = i64::try_from(property(bus, "RTTimeUSecMax")?)?;
+    let limits = ask(async |bus: &Connection| {
+        let max_runtime = i64::try_from(property(bus, "RTTimeUSecMax").await?)?;
         Ok(Limits {
-            max_priority: property(bus, "MaxRealtimePriority")?.try_into()?,
-            min_nice: property(bus, "MinNiceLevel")?.try_into()?,
+            max_priority: property(bus, "MaxRealtimePriority").await?.try_into()?,
+            min_nice: property(bus, "MinNiceLevel").await?.try_into()?,
             max_runtime: Duration::from_micros(max_runtime.try_into().unwrap_or(0)),
         })
     })?;
@@ -50,24 +50,28 @@ pub(crate) fn limits() -> Result<Limits, Refusal> {
 /// Gives `thread` of this process a real-time priority
 pub(crate) fn make_realtime(thread: i32, priority: u32) -> Result<(), Refusal> {
     let thread = u64::from(thread.unsigned_abs());
-    ask(move |bus| bus.call_method(Some(NAME), PATH, Some(NAME), "MakeThreadRealtime", &(thread, priority)).map(drop))
+    ask(async move |bus: &Connection| {
+        bus.call_method(Some(NAME), PATH, Some(NAME), "MakeThreadRealtime", &(thread, priority)).await.map(drop)
+    })
 }
 
 /// Gives `thread` of this process a nice level below 0
 pub(crate) fn make_high_priority(thread: i32, nice: i32) -> Result<(), Refusal> {
     let thread = u64::from(thread.unsigned_abs());
-    ask(move |bus| bus.call_method(Some(NAME), PATH, Some(NAME), "MakeThreadHighPriority", &(thread, nice)).map(drop))
+    ask(async move |bus: &Connection| {
+        bus.call_method(Some(NAME), PATH, Some(NAME), "MakeThreadHighPriority", &(thread, nice)).await.map(drop)
+    })
 }
 
 /// One property at a time: the service does not have GetAll, which zbus'
 /// proxies call
-fn property(bus: &Connection, name: &str) -> zbus::Result<OwnedValue> {
+async fn property(bus: &Connection, name: &str) -> zbus::Result<OwnedVariant> {
     let properties = "org.freedesktop.DBus.Properties";
-    bus.call_method(Some(NAME), PATH, Some(properties), "Get", &(NAME, name))?.body().deserialize()
+    bus.call_method(Some(NAME), PATH, Some(properties), "Get", &(NAME, name)).await?.body().deserialize()
 }
 
 fn ask<T: Send + 'static>(
-    question: impl FnOnce(&Connection) -> zbus::Result<T> + Send + 'static,
+    question: impl AsyncFnOnce(&Connection) -> zbus::Result<T> + Send + 'static,
 ) -> Result<T, Refusal> {
     static MISSING: Mutex<Option<(Instant, Refusal)>> = Mutex::new(None);
     if let Some((since, why)) = *MISSING.lock().unwrap_or_else(|e| e.into_inner())
@@ -76,8 +80,10 @@ fn ask<T: Send + 'static>(
         return Err(why);
     }
     let answer = within(ANSWER, move || {
-        let bus = Builder::system().and_then(|b| b.method_timeout(ANSWER).build()).map_err(|_| Refusal::NoBus)?;
-        question(&bus).map_err(|e| refusal(&e))
+        zbus::block_on(async {
+            let bus = Builder::system().method_timeout(ANSWER).build().await.map_err(|_| Refusal::NoBus)?;
+            question(&bus).await.map_err(|e| refusal(&e))
+        })
     });
     if let Err(why @ (Refusal::NoBus | Refusal::NotInstalled | Refusal::NoAnswer)) = answer {
         *MISSING.lock().unwrap_or_else(|e| e.into_inner()) = Some((Instant::now(), why));
@@ -101,8 +107,11 @@ fn within<T: Send + 'static>(
     rx.recv_timeout(limit).unwrap_or(Err(Refusal::NoAnswer))
 }
 
-fn refusal(e: &zbus::Error) -> Refusal {
+/// Of any service on the bus, not only RealtimeKit
+pub(crate) fn refusal(e: &zbus::Error) -> Refusal {
     match e {
+        // The errors that D-Bus itself defines, and those of the service
+        zbus::Error::FDO(e) => named(e.name().as_str()),
         zbus::Error::MethodError(name, ..) => named(name.as_str()),
         zbus::Error::InputOutput(_) => Refusal::NoAnswer,
         _ => Refusal::Refused,
@@ -131,6 +140,21 @@ mod tests {
         assert_eq!(named("org.freedesktop.DBus.Error.NoReply"), Refusal::NoAnswer);
         assert_eq!(named("org.freedesktop.DBus.Error.AccessDenied"), Refusal::Refused);
         assert_eq!(named("org.freedesktop.PolicyKit1.Error.Failed"), Refusal::Refused);
+    }
+
+    /// As zbus reports an error reply with this name
+    fn reply(name: &str) -> zbus::Error {
+        let call = zbus::Message::method_call(PATH, "Get").build(&()).unwrap();
+        zbus::Message::error(&call.header(), name).build(&"why").unwrap().into()
+    }
+
+    #[test]
+    fn an_error_reply_keeps_its_meaning() {
+        assert_eq!(refusal(&reply("org.freedesktop.DBus.Error.ServiceUnknown")), Refusal::NotInstalled);
+        assert_eq!(refusal(&reply("org.freedesktop.DBus.Error.Spawn.ServiceNotFound")), Refusal::NotInstalled);
+        assert_eq!(refusal(&reply("org.freedesktop.DBus.Error.NoReply")), Refusal::NoAnswer);
+        assert_eq!(refusal(&reply("org.freedesktop.DBus.Error.AccessDenied")), Refusal::Refused);
+        assert_eq!(refusal(&reply("org.freedesktop.PolicyKit1.Error.Failed")), Refusal::Refused);
     }
 
     #[test]

@@ -59,6 +59,32 @@ pub struct Peer {
     closed: AtomicBool,
 }
 
+/// A request on its way ([`Peer::ask`]). Dropped, its reply is of no use to
+/// anybody and is dropped too when it comes.
+#[derive(Debug)]
+pub(crate) struct Asked {
+    peer: Arc<Peer>,
+    id: u64,
+    reply: std_mpsc::Receiver<Result<Value, HostError>>,
+}
+
+impl Asked {
+    /// The reply, once; None while there is none. Never waits.
+    pub(crate) fn answer(&self) -> Option<Result<Value, HostError>> {
+        match self.reply.try_recv() {
+            Ok(result) => Some(result),
+            Err(std_mpsc::TryRecvError::Empty) => None,
+            Err(std_mpsc::TryRecvError::Disconnected) => Some(Err(HostError::AgentLost)),
+        }
+    }
+}
+
+impl Drop for Asked {
+    fn drop(&mut self) {
+        lock(&self.peer.pending).remove(&self.id);
+    }
+}
+
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
@@ -91,23 +117,27 @@ impl Peer {
 
     /// Sends a request and waits for its reply. Blocks the calling thread:
     /// never call it on a tokio runtime thread or an audio thread.
-    pub fn request(&self, group: &str, body: Value, timeout: Duration) -> Result<Value, HostError> {
-        let id = self.next_id.fetch_add(1, Ordering::Relaxed);
-        let (tx, rx) = std_mpsc::sync_channel(1);
-        lock(&self.pending).insert(id, tx);
-        // After the insert: a close that ran before it is seen here
-        if self.closed.load(Ordering::SeqCst) || !self.send(Frame::Request { id, group: group.to_string(), body }) {
-            lock(&self.pending).remove(&id);
-            return Err(HostError::AgentLost);
-        }
-        match rx.recv_timeout(timeout) {
+    pub fn request(self: &Arc<Self>, group: &str, body: Value, timeout: Duration) -> Result<Value, HostError> {
+        let asked = self.ask(group, body)?;
+        match asked.reply.recv_timeout(timeout) {
             Ok(result) => result,
-            Err(std_mpsc::RecvTimeoutError::Timeout) => {
-                lock(&self.pending).remove(&id);
-                Err(HostError::Timeout)
-            }
+            Err(std_mpsc::RecvTimeoutError::Timeout) => Err(HostError::Timeout),
             Err(std_mpsc::RecvTimeoutError::Disconnected) => Err(HostError::AgentLost),
         }
+    }
+
+    /// Sends a request without waiting: [`Asked::answer`] has the reply once
+    /// it is there
+    pub(crate) fn ask(self: &Arc<Self>, group: &str, body: Value) -> Result<Asked, HostError> {
+        let id = self.next_id.fetch_add(1, Ordering::Relaxed);
+        let (tx, reply) = std_mpsc::sync_channel(1);
+        lock(&self.pending).insert(id, tx);
+        let asked = Asked { peer: self.clone(), id, reply };
+        // After the insert: a close that ran before it is seen here
+        if self.closed.load(Ordering::SeqCst) || !self.send(Frame::Request { id, group: group.to_string(), body }) {
+            return Err(HostError::AgentLost);
+        }
+        Ok(asked)
     }
 
     /// Sends a request whose reply nobody waits for (it is dropped when it
@@ -317,6 +347,30 @@ mod tests {
         // The late reply comes and goes; the link still works
         std::thread::sleep(Duration::from_millis(400));
         assert_eq!(p.a.request("echo", Value::from(1), T).unwrap(), Value::from(1));
+    }
+
+    #[test]
+    fn a_request_can_be_asked_without_waiting() {
+        let p = pair(echo);
+        assert_eq!(p.a.ask("never", Value::Null).unwrap().answer(), None);
+        let asked = p.a.ask("slow", Value::from(100)).unwrap();
+        let deadline = Instant::now() + T;
+        let answer = loop {
+            if let Some(answer) = asked.answer() {
+                break answer;
+            }
+            assert!(Instant::now() < deadline);
+            std::thread::sleep(Duration::from_millis(5));
+        };
+        assert_eq!(answer, Ok(Value::Bool(true)));
+        // Given up: nothing waits for the reply any more
+        drop(p.a.ask("never", Value::Null).unwrap());
+        assert_eq!(p.a.waiting(), 0);
+        let asked = p.a.ask("never", Value::Null).unwrap();
+        p.a.close();
+        assert_eq!(asked.answer(), Some(Err(HostError::AgentLost)));
+        assert_eq!(p.a.ask("echo", Value::Null).unwrap_err(), HostError::AgentLost);
+        assert_eq!(p.a.waiting(), 0);
     }
 
     #[test]

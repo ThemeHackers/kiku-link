@@ -1,5 +1,4 @@
-//! One stream of the test tone to emulated headphones (`bluecaster-emu-headset`, or
-//! `emu_sink.py` with `--python-headset`): a case
+//! One stream of the test tone to emulated headphones (`bluecaster-emu-headset`): a case
 //! per codec, and the cases of choosing one, of the makers' own protocols, of
 //! LE keys and of the session agent. The cases are in
 //! [`super::codec_table`].
@@ -10,8 +9,11 @@ use super::codec_table::{CONFIGS, ROWS, Row};
 use super::{Needs, Suite, needs_windows};
 use crate::SINK_ADDRESS;
 use crate::args::Options;
-use crate::case::{After, AgentKill, Case, Check, Core, Counterpart, ExitCheck, Plan, Steps, StreamCheck, Until};
+use crate::case::{
+    After, AgentKill, Case, Check, Core, Counterpart, ExitCheck, Headset, Plan, Steps, StreamCheck, Until,
+};
 use crate::headphones::describe;
+use crate::pipewire;
 
 /// Configurations whose audio is not decoded: the codecs have no open-source
 /// decoder. Their frame headers are checked
@@ -26,14 +28,8 @@ pub fn suite(options: &Options) -> Suite {
         name: "codecs",
         title: "codecs",
         one_at_a_time: false,
-        needs: Needs {
-            decoder: true,
-            python: options.python_headset,
-            controllers: !options.python_headset,
-            headset: !options.python_headset,
-            ..Needs::default()
-        },
-        cases: ROWS.iter().zip(0..).map(|(row, port)| case(options, row, port)).collect(),
+        needs: Needs { decoder: true, controllers: true, headset: true, ..Needs::default() },
+        cases: ROWS.iter().map(|row| case(options, row)).collect(),
     }
 }
 
@@ -48,21 +44,23 @@ pub fn strings(lists: &[&[&str]]) -> Vec<String> {
 
 fn skip(row: &Row) -> Option<&'static str> {
     if row.system_sound {
-        return Some("needs a PipeWire session, which so far only run_test.py starts (on Linux)");
+        return pipewire::missing();
     }
     needs_windows(row.core.iter().flat_map(|l| l.iter().copied()))
 }
 
-fn case(options: &Options, row: &Row, port: u16) -> Case {
+fn case(options: &Options, row: &Row) -> Case {
     let own = strings(row.core);
     // --duration of the case: a limit, for the bit rate test
     let longest = value_of(&own, "--duration").unwrap_or_default().max(options.duration);
     let mut args: Vec<_> = ["--cli", "--hci-tcp", "127.0.0.1:{port}", "-d", SINK_ADDRESS, "-c", row.codec]
         .iter()
         .chain(&["--duration", "{duration}", "--hci-capture-keep", "audio", "--hci-capture", "{out}/bluecaster.pklg"])
-        .chain(&["--test-tone"])
         .map(|a| a.to_string())
         .collect();
+    if !row.system_sound {
+        args.push("--test-tone".to_string());
+    }
     args.extend(own.iter().cloned());
     if let Some(size) = options.max_packet {
         args.extend(["--max-packet".to_string(), size.to_string()]);
@@ -73,6 +71,8 @@ fn case(options: &Options, row: &Row, port: u16) -> Case {
         args,
         config: "config",
         own_instance: own.iter().any(|a| a == "--session-agent" || a == "--capture-agent"),
+        debug_log: false,
+        client: None,
         until: Until::Ends(Duration::from_secs(u64::from(longest) + 90)),
         after: After::Stopped,
         exit: if row.error.is_some() { ExitCheck::Failure } else { ExitCheck::Success },
@@ -86,30 +86,29 @@ fn case(options: &Options, row: &Row, port: u16) -> Case {
         ..core.clone()
     };
     let mut files = Vec::new();
-    files.extend(row.settings.map(|json| ("config/settings.json", json)));
-    files.extend(row.device_codecs.map(|json| ("config/devices/device_codecs.json", json)));
+    files.extend(row.settings.map(|json| ("config/settings.json", json.to_string())));
+    files.extend(row.device_codecs.map(|json| ("config/devices/device_codecs.json", json.to_string())));
     let plan = Plan {
-        counterpart: counterpart(options, row),
+        counterpart: counterpart(row.name, strings(row.sink)),
         files,
         cores: if row.agent_first { vec![agent, core] } else { vec![core] },
         agent_kill: row.agent_killed.map(|share| AgentKill {
             after: Duration::from_secs_f64(share * f64::from(options.duration)),
             core: row.agent_first.then_some(AGENT),
         }),
-        checks: checks(options, row, &own),
+        system_sound: row.system_sound,
+        checks: checks(row, &own),
     };
-    Case { name: row.name, folder: row.name.to_string(), port, skip: skip(row), steps: Steps::Plan(Box::new(plan)) }
+    Case { name: row.name, folder: row.name.to_string(), skip: skip(row), steps: Steps::Plan(Box::new(plan)) }
 }
 
-fn counterpart(options: &Options, row: &Row) -> Counterpart {
-    let args = strings(row.sink);
-    if options.python_headset {
-        return Counterpart::PythonSink(args);
-    }
-    Counterpart::Headset(Box::new(describe(&args).unwrap_or_else(|e| panic!("{}: {e}", row.name))))
+/// Headphones with these options
+pub fn counterpart(name: &str, args: Vec<String>) -> Counterpart {
+    let what = describe(&args).unwrap_or_else(|e| panic!("{name}: {e}"));
+    Counterpart::Headset(Box::new(Headset::new(what)))
 }
 
-fn checks(options: &Options, row: &Row, own_args: &[String]) -> Vec<Check> {
+fn checks(row: &Row, own_args: &[String]) -> Vec<Check> {
     if let Some(pattern) = row.error {
         return vec![Check::Refused(pattern)];
     }
@@ -119,17 +118,16 @@ fn checks(options: &Options, row: &Row, own_args: &[String]) -> Vec<Check> {
     }
     checks.extend(row.le_side.map(|(saved, look)| Check::LeSide { saved, look }));
     checks.push(Check::Stream(StreamCheck {
-        config: config(row.expected),
         streams: value_of(own_args, "--sessions").unwrap_or(1) as usize,
         decoded: !NOT_DECODED.contains(&row.expected),
         eq: row.eq,
         may_lose_s: if row.agent_killed.is_some() { AGENT_RESTART_S } else { 0.0 },
-        counted: !options.python_headset,
+        ..StreamCheck::of(config(row.expected))
     }));
     checks
 }
 
-fn config(name: &str) -> &'static str {
+pub fn config(name: &str) -> &'static str {
     let found = CONFIGS.iter().find(|(n, _)| *n == name);
     found.unwrap_or_else(|| panic!("{name}: no such configuration in the table")).1
 }

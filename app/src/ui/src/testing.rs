@@ -67,6 +67,11 @@ fn err(code: &str) -> ErrorInfo {
 }
 
 impl Fake {
+    /// The state it serves
+    pub fn snapshot(&self) -> Value {
+        self.lock().snapshot.clone()
+    }
+
     fn lock(&self) -> MutexGuard<'_, Inner> {
         self.inner.lock().unwrap_or_else(|e| e.into_inner())
     }
@@ -390,6 +395,18 @@ impl Harness {
             };
             self.push(cx, state);
         }
+    }
+
+    /// The connection broke and a core (the same, or one that starts)
+    /// welcomes the window: no state until the next [`Harness::push`]
+    pub fn reconnect(&mut self, cx: &mut TestAppContext) {
+        let welcome = ServerMessage::Welcome { protocol: 1, server: "test".into(), features: Vec::new() };
+        self.core.update(cx, |core, cx| {
+            core.on_status(ConnStatus::Connecting, cx);
+            core.on_message(welcome, cx);
+        });
+        self.settle(cx);
+        assert!(self.core.read_with(cx, |core, _| core.snap().is_none()));
     }
 
     /// The core sends `state` as its snapshot

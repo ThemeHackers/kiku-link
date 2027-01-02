@@ -6,9 +6,9 @@ administrator rights:
     pwsh installer/test-driver-package.ps1
 
 .DESCRIPTION
-No signed BlueCasterUsb package exists yet, so the tests take a driver that is
-in Windows' driver store and was signed by the same Microsoft publisher. They
-copy it to a temporary folder, then break one thing at a time. A PC without
+No signed BlueCasterUsb or BlueCasterAudio package exists yet, so the tests
+take a driver that is in Windows' driver store and was signed by the same
+Microsoft publisher. They copy it to a temporary folder, then break one thing at a time. A PC without
 such a driver runs only the tests that need no signature, and says so
 (-RequireSigned: fails instead).
 #>
@@ -37,12 +37,12 @@ function New-Pe([string]$Path, [uint16]$Machine) {
     [IO.File]::WriteAllBytes($Path, $b)
 }
 
-function New-Unsigned([string]$Tag, [string]$Inf, [uint16]$Machine = 0x8664) {
+function New-Unsigned([string]$Tag, [string]$Inf, [uint16]$Machine = 0x8664, [string]$Name = 'bluecasterusb') {
     $d = Join-Path $root $Tag
     New-Item -ItemType Directory -Force $d | Out-Null
-    New-Pe (Join-Path $d 'bluecasterusb.sys') $Machine
-    Set-Content (Join-Path $d 'bluecasterusb.inf') $Inf
-    Set-Content (Join-Path $d 'bluecasterusb.cat') 'not a catalog'
+    New-Pe (Join-Path $d "$Name.sys") $Machine
+    Set-Content (Join-Path $d "$Name.inf") $Inf
+    Set-Content (Join-Path $d "$Name.cat") 'not a catalog'
     $d
 }
 
@@ -88,6 +88,26 @@ try {
         Test-Case "a package without its .$ext is refused" "no .*\.$ext" { Get-CheckedDriverPackage $d x64 }
     }
 
+    # The virtual audio cable: its real INF, filled in as the driver's build
+    # does. It passes every check up to the signature
+    $inx = Get-Content -Raw (Join-Path $PSScriptRoot '../drivers/bluecaster-audio/bluecasteraudio.inx')
+    $inx = $inx -replace '(?m)^DriverVer[ \t]*=[ \t]*(?=\r?$)', 'DriverVer = 12/24/2026,1.2.3.4'
+    foreach ($arch in @(@('x64', 'amd64', 0x8664), @('arm64', 'arm64', 0xAA64))) {
+        $audio = $inx.Replace('$ARCH$', $arch[1])
+        $d = New-Unsigned "audio-$($arch[0])" $audio $arch[2] 'bluecasteraudio'
+        Test-Case "the audio cable's INF passes for $($arch[0]), its unsigned catalog is refused" 'signature of .* is not valid' {
+            Get-CheckedAudioDriverPackage $d $arch[0]
+        }
+    }
+    Test-Case 'the audio cable''s .sys of another architecture is refused' 'built for arm64, not for x64' { Get-CheckedAudioDriverPackage $d x64 }
+    $audio = $inx.Replace('$ARCH$', 'amd64')
+    foreach ($other in 'ROOT\BlueCasterAudio2', 'ROOT\OtherAudio') {
+        $d = New-Unsigned 'audio-id' ($audio -replace '(?m)ROOT\\BlueCasterAudio(?=\r?$)', $other) 0x8664 'bluecasteraudio'
+        Test-Case "an audio cable INF for $other is refused" 'is not for ROOT\\BlueCasterAudio' { Get-CheckedAudioDriverPackage $d x64 }
+    }
+    $d = New-Unsigned 'usb-as-audio' $good
+    Test-Case 'the USB driver''s package is not taken for the audio cable''s' 'no .*bluecasteraudio\.inf' { Get-CheckedAudioDriverPackage $d x64 }
+
     $signed = Find-SignedPackage
     if (-not $signed) {
         if ($RequireSigned) { $failed++ }
@@ -104,6 +124,7 @@ try {
         }
         $d = Copy-Signed 'signed'
         Test-Case 'a package signed by Microsoft is accepted' '' { Get-CheckedDriverPackage $d $a -Name $n }
+        Test-Case 'but not for another hardware ID' 'is not for ROOT' { Get-CheckedDriverPackage $d $a -Name $n -HardwareId 'ROOT\BlueCasterAudio' }
         $d = Copy-Signed 'inf-changed'
         Add-Content (Join-Path $d "$n.inf") '; changed'
         Test-Case 'an INF changed after signing is refused' '\.inf does not verify' { Get-CheckedDriverPackage $d $a -Name $n }

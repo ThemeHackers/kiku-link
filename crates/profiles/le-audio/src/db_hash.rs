@@ -263,8 +263,7 @@ mod tests {
         assert_eq!(input.len(), 434);
         assert_eq!(hash_input_from_att_db(&db.blob).unwrap(), input);
         // Computed independently with Python (cryptography's AES-CMAC over
-        // the message tools/emu/le_audio/mcp.py check_db_hash builds from
-        // the same attributes)
+        // the message built from the same attributes)
         let hash = database_hash(&input);
         assert_eq!(hash, *b"\x6b\x40\x8a\x84\x7f\xa4\xfc\x0f\x97\x54\x01\x9e\x98\x6b\xc1\xd4");
         // Into the blob; the value is not hashed, so the hash stays

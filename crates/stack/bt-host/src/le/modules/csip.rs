@@ -43,8 +43,16 @@
 //! - The crypto is `le_audio::csip_crypto` (self-check at every stack init:
 //!   if it fails the module does nothing).
 //!
-//! Not implemented: notifications of SIRK / size / rank changes, an
-//! OOB-only SIRK (CSIS error 0x83, logged), more than one CSIS per device.
+//! - Changes: a member that tells (by notification) of another SIRK, size or
+//!   rank has all three read again, also the rank, which most devices cannot
+//!   tell of. What was read is taken over as a whole, for the next stream and
+//!   the kept file. A SIRK that cannot be read, or is not the one told, is
+//!   read `REREADS` more times; if it stays so, or if the value told is
+//!   malformed, nothing changes: the member stays in its set. Each member
+//!   speaks for itself; the others move once they tell the same SIRK.
+//!
+//! Not implemented: an OOB-only SIRK (CSIS error 0x83, logged), more than
+//! one CSIS per device.
 //!
 //! Threads: the BTstack-thread state (`State`) lives in an
 //! `Rc<RefCell<..>>` of the module that GATT / timer callbacks capture; the
@@ -60,7 +68,8 @@ use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use bt_store::le_sets::{FILE_NAME, Stored, read_file, write_file};
+use bt_store::le_sets::{self, FILE_NAME, Stored, read_file};
+use bt_store::saver::Saver;
 use btstack_sys::Stack;
 use le_audio::csip_crypto::{self, Key};
 use le_audio::defs::UUID_SERVICE_CSIS;
@@ -93,6 +102,11 @@ const ATT_ERROR_INVALID_LOCK_VALUE: u8 = 0x82;
 const ATT_ERROR_OOB_SIRK_ONLY: u8 = 0x83;
 const ATT_ERROR_LOCK_ALREADY_GRANTED: u8 = 0x84;
 
+/// A change whose SIRK could not be read, or is not the one told: how often
+/// it is read again ...
+const REREADS: u8 = 3;
+/// ... after this, times the attempt
+const REREAD_PAUSE_MS: u32 = 500;
 /// CSIS reads of a connected device
 const READ_TIMEOUT_MS: u64 = 6000;
 /// Looking for the missing members
@@ -224,13 +238,52 @@ enum Field {
     Lock,
 }
 
+/// What a member told of its set
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Told {
+    Sirk(Key),
+    Size(u8),
+    Rank(u8),
+}
+
+/// What was read again after a member told of a change; None: nothing usable
+#[derive(Clone, Copy, Default)]
+struct Reread {
+    /// ... and whether it was encrypted
+    sirk: Option<(Key, bool)>,
+    size: Option<u8>,
+    rank: Option<u8>,
+}
+
+/// What became of a change
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Followed {
+    Same,
+    Changed,
+    /// No, for this reason, but it is worth another read
+    Again(&'static str),
+    /// Why the member stays as it was
+    Refused(&'static str),
+}
+
 /// CSIS of one connected device (per LeDeviceId)
 struct Member {
     con: u16,
     /// Reads in flight
     pending: usize,
-    /// Reads finished (or no CSIS)
+    /// Reads finished (or no CSIS); false again while they are repeated
     done: bool,
+    /// It told of a change while they ran: they are repeated
+    again: bool,
+    /// The SIRK it told last, until it was read
+    told: Option<Key>,
+    reread: Reread,
+    /// Reads after the first one, for the same change
+    rereads: u8,
+    /// The next of them waits for its timer
+    reread_due: bool,
+    /// Value handles of SIRK, size and rank, 0: none
+    handles: [u16; 3],
     /// SIRK known
     ok: bool,
     encrypted_sirk: bool,
@@ -257,6 +310,12 @@ impl Member {
             con,
             pending: 0,
             done: false,
+            again: false,
+            told: None,
+            reread: Reread::default(),
+            rereads: 0,
+            reread_due: false,
+            handles: [0; 3],
             ok: false,
             encrypted_sirk: false,
             sirk: [0; 16],
@@ -287,10 +346,12 @@ struct State {
     lock_timer: Option<LeTimerId>,
     /// <bond_dir>\le_audio_csip.txt; None: in memory only
     file: Option<PathBuf>,
+    /// Writes it; None: the BTstack thread does
+    saver: Option<Arc<Saver>>,
 }
 
 impl State {
-    fn new(file: Option<PathBuf>) -> State {
+    fn new(file: Option<PathBuf>, saver: Option<Arc<Saver>>) -> State {
         State {
             members: BTreeMap::new(),
             sets: Vec::new(),
@@ -299,6 +360,7 @@ impl State {
             locked: Vec::new(),
             lock_timer: None,
             file,
+            saver,
         }
     }
 
@@ -318,6 +380,40 @@ impl State {
         self.sets.len() - 1
     }
 
+    /// Takes over what was read again of a member: all of it, or nothing
+    fn follow(&mut self, id: LeDeviceId) -> Followed {
+        let Some(m) = self.members.get_mut(&id) else { return Followed::Same };
+        let read = std::mem::take(&mut m.reread);
+        let usable = match read.sirk {
+            None => Err("no usable SIRK was read"),
+            Some((sirk, _)) if m.told.is_some_and(|told| told != sirk) => Err("the SIRK read is not the one told"),
+            Some(sirk) => Ok(sirk),
+        };
+        if let Err(why) = usable
+            && m.rereads < REREADS
+        {
+            m.rereads += 1;
+            return Followed::Again(why);
+        }
+        (m.told, m.rereads) = (None, 0);
+        let (sirk, encrypted) = match usable {
+            Ok(sirk) => sirk,
+            Err(why) => return Followed::Refused(why),
+        };
+        let (size, rank) = (read.size.unwrap_or(m.size), read.rank.unwrap_or(m.rank));
+        if m.ok && (m.sirk, m.size, m.rank) == (sirk, size, rank) {
+            return Followed::Same;
+        }
+        (m.sirk, m.encrypted_sirk, m.size, m.rank, m.ok) = (sirk, encrypted, size, rank, true);
+        let set = self.add_set(&sirk, size);
+        // The latest word counts, also when the set got smaller
+        self.sets[set].size = size;
+        if let Some(m) = self.members.get_mut(&id) {
+            m.set = Some(set);
+        }
+        Followed::Changed
+    }
+
     /// The known set of a bonded member (its SIRK kept), by identity
     fn stored_set(&self, identity: &[u8; 6]) -> Option<usize> {
         let s = self.stored.iter().find(|s| s.addr.addr == *identity)?;
@@ -335,9 +431,8 @@ impl State {
     }
 
     fn save_stored(&self) {
-        let Some(path) = &self.file else { return };
-        if let Err(e) = write_file(path, &self.stored) {
-            tracing::warn!("CSIP: cannot write the SIRK file: {e}");
+        if let Some(path) = &self.file {
+            le_sets::save(path, &self.stored, self.saver.as_ref());
         }
     }
 
@@ -406,8 +501,33 @@ fn state(ctx: &mut LeCtx<'_>) -> Option<Rc<RefCell<State>>> {
     ctx.module_mut::<CsipModule>().map(|m| m.st.clone())
 }
 
+/// The LTK of the link `con`; None: no bond, or the bond has none
+fn link_key(ctx: &LeCtx<'_>, _dev: LeDeviceId, con: u16) -> Option<Key> {
+    let index = ctx.stack().sm_le_device_index(con)?;
+    ctx.stack().le_device_db_encryption(index).map(|e| e.ltk).filter(|k| *k != [0; 16])
+}
+
+/// A SIRK characteristic value: the key, and whether it was encrypted.
+/// `ltk`: that of the link. Err: why there is none.
+fn sirk_of(ltk: Option<Key>, v: &[u8]) -> Result<(Key, bool), &'static str> {
+    if v.len() < 17 {
+        return Err("a SIRK that is too short");
+    }
+    let value = key_from_air(&v[1..17]);
+    match v[0] {
+        SIRK_PLAINTEXT => Ok((value, false)),
+        // sdf(K, EncSIRK) with K = the LTK of the link, most significant
+        // octet first as the spec writes it
+        SIRK_ENCRYPTED => match ltk {
+            Some(k) => Ok((csip_crypto::sdf(&k, &value), true)),
+            None => Err("an encrypted SIRK, but there is no LTK to decrypt it"),
+        },
+        _ => Err("a SIRK of an unknown type"),
+    }
+}
+
 /// The SIRK read finished (v1 on_sirk): m.sirk / m.ok
-fn on_sirk(stack: &Stack, addr: &str, m: &mut Member, status: u8, v: &[u8]) {
+fn on_sirk(ltk: Option<Key>, addr: &str, m: &mut Member, status: u8, v: &[u8]) {
     if status != 0 {
         tracing::warn!(
             "CSIP: {addr}: reading the SIRK failed (0x{status:02x}{})",
@@ -415,50 +535,177 @@ fn on_sirk(stack: &Stack, addr: &str, m: &mut Member, status: u8, v: &[u8]) {
         );
         return;
     }
-    if v.len() < 17 {
-        tracing::warn!("CSIP: {addr}: SIRK value of {} bytes", v.len());
-        return;
+    match sirk_of(ltk, v) {
+        Ok((sirk, encrypted)) => (m.sirk, m.encrypted_sirk, m.ok) = (sirk, encrypted, true),
+        Err(why) => tracing::warn!("CSIP: {addr}: {why}"),
     }
-    tracing::debug!("CSIP: {addr}: SIRK type 0x{:02X} read", v[0]);
-    let value = key_from_air(&v[1..17]);
-    match v[0] {
-        SIRK_PLAINTEXT => m.sirk = value,
-        SIRK_ENCRYPTED => {
-            // sdf(K, EncSIRK) with K = the LTK of the link (BTstack keeps it
-            // most significant octet first, as the spec writes it)
-            let Some(index) = stack.sm_le_device_index(m.con) else {
-                tracing::warn!("CSIP: {addr}: encrypted SIRK, but no bond (LTK) to decrypt it");
-                return;
-            };
-            let k = stack.le_device_db_encryption(index).map(|e| e.ltk).unwrap_or_default();
-            if k == [0u8; 16] {
-                tracing::warn!("CSIP: {addr}: encrypted SIRK, but the LTK of the bond is not available");
+}
+
+/// A SIRK a member told: exactly as CSIS has it, for it may take the member
+/// out of its set
+fn told_sirk(ltk: Option<Key>, v: &[u8]) -> Result<Told, &'static str> {
+    if v.len() != 17 {
+        return Err("a SIRK of a wrong length");
+    }
+    let (sirk, _) = sirk_of(ltk, v)?;
+    // Of a device that lost it: every such device would be in one set
+    if sirk == [0; 16] { Err("an empty SIRK") } else { Ok(Told::Sirk(sirk)) }
+}
+
+/// A set size or a rank: one octet, counted from 1
+fn number_of(v: &[u8]) -> Result<u8, &'static str> {
+    match v {
+        [n] if *n > 0 => Ok(*n),
+        _ => Err("a malformed size or rank"),
+    }
+}
+
+/// A member told of a change
+fn on_told(ctx: &mut LeCtx<'_>, rc: &Rc<RefCell<State>>, dev: LeDeviceId, con: u16, told: Result<Told, &'static str>) {
+    {
+        let mut st = rc.borrow_mut();
+        let Some(m) = st.member(dev, con) else { return };
+        let told = match told {
+            Ok(told) => told,
+            Err(why) => {
+                tracing::warn!("CSIP: device {dev}: told {why}: its set stays as it was");
                 return;
             }
-            m.sirk = csip_crypto::sdf(&k, &value);
-            m.encrypted_sirk = true;
+        };
+        let known = match told {
+            Told::Sirk(sirk) => m.ok && m.sirk == sirk,
+            Told::Size(size) => m.size == size,
+            Told::Rank(rank) => m.rank == rank,
+        };
+        if let Told::Sirk(sirk) = told {
+            m.told = Some(sirk);
         }
-        other => {
-            tracing::warn!("CSIP: {addr}: SIRK type 0x{other:02x} unknown");
+        // A read that is due would say the same, or is for an older change
+        if m.done && known && !m.reread_due {
+            m.told = None;
+            return;
+        }
+        m.rereads = 0;
+        if !m.done {
+            m.again = true;
             return;
         }
     }
-    m.ok = true;
+    read_again(ctx, rc, dev, con);
 }
 
-/// One CSIS read finished; after the last: the set, the log line, the
-/// stored SIRK and the waiting workers
-fn read_done(ctx: &mut LeCtx<'_>, st: &mut State, id: LeDeviceId) {
-    let Some(m) = st.members.get_mut(&id) else { return };
+/// Reads SIRK, size and rank of a member that told of a change
+fn read_again(ctx: &mut LeCtx<'_>, rc: &Rc<RefCell<State>>, dev: LeDeviceId, con: u16) {
+    let [sirk, size, rank] = {
+        let mut st = rc.borrow_mut();
+        let Some(m) = st.member(dev, con) else { return };
+        m.done = false;
+        m.reread_due = false;
+        m.reread = Reread::default();
+        m.pending = m.handles.iter().filter(|h| **h != 0).count();
+        m.handles
+    };
+    tracing::debug!("CSIP: device {dev}: its set is read again after a change");
+    let r = rc.clone();
+    ctx.gatt().read(
+        con,
+        sirk,
+        Box::new(move |ctx, status, v| {
+            let ltk = link_key(ctx, dev, con);
+            if let Some(m) = r.borrow_mut().member(dev, con) {
+                m.reread.sirk = if status == 0 { sirk_of(ltk, v).ok() } else { None };
+            }
+            reread_done(ctx, &r, dev, con);
+        }),
+    );
+    for (handle, is_size) in [(size, true), (rank, false)].into_iter().filter(|(h, _)| *h != 0) {
+        let r = rc.clone();
+        ctx.gatt().read(
+            con,
+            handle,
+            Box::new(move |ctx, status, v| {
+                let read = if status == 0 { number_of(v).ok() } else { None };
+                if let Some(m) = r.borrow_mut().member(dev, con) {
+                    *if is_size { &mut m.reread.size } else { &mut m.reread.rank } = read;
+                }
+                reread_done(ctx, &r, dev, con);
+            }),
+        );
+    }
+}
+
+/// One read of [`read_again`] finished; after the last the change is taken
+/// over, or they are repeated if there was another one meanwhile
+fn reread_done(ctx: &mut LeCtx<'_>, rc: &Rc<RefCell<State>>, dev: LeDeviceId, con: u16) {
+    let mut st = rc.borrow_mut();
+    let Some(m) = st.member(dev, con) else { return };
     m.pending = m.pending.saturating_sub(1);
     if m.pending > 0 {
         return;
     }
     m.done = true;
+    if std::mem::take(&mut m.again) {
+        drop(st);
+        return read_again(ctx, rc, dev, con);
+    }
+    let followed = st.follow(dev);
+    let Some(m) = st.members.get_mut(&dev) else { return };
+    let ok = m.ok;
+    let waiters = std::mem::take(&mut m.waiters);
+    match followed {
+        Followed::Same => {}
+        Followed::Again(why) => {
+            // The device goes on as it was until then
+            m.reread_due = true;
+            let pause = REREAD_PAUSE_MS * u32::from(m.rereads);
+            tracing::debug!("CSIP: device {dev}: {why} after a change: it is read again in {pause} ms");
+            let r = rc.clone();
+            ctx.run_after(
+                pause,
+                Box::new(move |ctx| {
+                    let due = r.borrow_mut().member(dev, con).is_some_and(|m| m.reread_due);
+                    if due {
+                        read_again(ctx, &r, dev, con);
+                    }
+                }),
+            );
+        }
+        Followed::Refused(why) => {
+            tracing::warn!("CSIP: device {dev}: {why} after a change: its set stays as it was");
+        }
+        Followed::Changed => {
+            tracing::info!(
+                "CSIP: device {dev}: its set changed: now rank {} of {} in coordinated set {}",
+                m.rank,
+                m.size,
+                m.set.unwrap_or_default()
+            );
+            if let Some(addr) = ctx.device(dev).map(|d| d.addr) {
+                st.store(ctx.stack(), addr, dev);
+            }
+        }
+    }
+    drop(st);
+    for w in waiters {
+        w(ok);
+    }
+}
+
+/// One CSIS read finished; after the last: the set, the log line, the
+/// stored SIRK and the waiting workers. True: the member told of a change
+/// meanwhile, the workers wait for [`read_again`].
+#[must_use]
+fn read_done(ctx: &mut LeCtx<'_>, st: &mut State, id: LeDeviceId) -> bool {
+    let Some(m) = st.members.get_mut(&id) else { return false };
+    m.pending = m.pending.saturating_sub(1);
+    if m.pending > 0 {
+        return false;
+    }
+    m.done = true;
     if m.ok {
         let (sirk, size) = (m.sirk, m.size);
         let set = st.add_set(&sirk, size);
-        let Some(m) = st.members.get_mut(&id) else { return };
+        let Some(m) = st.members.get_mut(&id) else { return false };
         m.set = Some(set);
         let lock = match m.lock {
             0 => "no lock",
@@ -477,11 +724,15 @@ fn read_done(ctx: &mut LeCtx<'_>, st: &mut State, id: LeDeviceId) {
             st.store(ctx.stack(), addr, id);
         }
     }
-    let Some(m) = st.members.get_mut(&id) else { return };
+    let Some(m) = st.members.get_mut(&id) else { return false };
+    if std::mem::take(&mut m.again) {
+        return true;
+    }
     let ok = m.ok;
     for w in std::mem::take(&mut m.waiters) {
         w(ok);
     }
+    false
 }
 
 // ---- Lock (CSIP 4.6 / 4.7), BTstack thread ----
@@ -694,6 +945,8 @@ impl LeModule for CsipModule {
                 .filter_map(|(uuid, f)| d.find_char(UUID_SERVICE_CSIS, uuid).map(|c| (c.value_handle, f)))
                 .collect();
         let lock = d.find_char(UUID_SERVICE_CSIS, UUID_CHAR_LOCK).cloned();
+        let of_set = [UUID_CHAR_SIRK, UUID_CHAR_SET_SIZE, UUID_CHAR_RANK]
+            .map(|uuid| d.find_char(UUID_SERVICE_CSIS, uuid).cloned());
         tracing::debug!(
             "CSIP: {}: CSIS SIRK {:04X?}, reads {:?}, lock {:04X?}",
             d.addr,
@@ -716,6 +969,7 @@ impl LeModule for CsipModule {
             return;
         };
         m.pending = 1 + reads.len();
+        m.handles = of_set.each_ref().map(|c| c.as_ref().map_or(0, |c| c.value_handle));
         if let Some(lock) = &lock {
             m.lock_handle = lock.value_handle;
         }
@@ -751,16 +1005,39 @@ impl LeModule for CsipModule {
         }
         // A key: not for an HCI capture
         ctx.hide_values(con, [sirk]);
+        // Before they are read: no change is missed
+        for (i, chr) in of_set.into_iter().enumerate() {
+            let Some(chr) = chr.filter(|c| c.properties & PROPERTY_NOTIFY != 0) else { continue };
+            let rc = self.st.clone();
+            ctx.gatt().listen(
+                con,
+                chr.value_handle,
+                Box::new(move |ctx, v| {
+                    let told = match i {
+                        0 => told_sirk(link_key(ctx, dev, con), v),
+                        1 => number_of(v).map(Told::Size),
+                        _ => number_of(v).map(Told::Rank),
+                    };
+                    on_told(ctx, &rc, dev, con, told);
+                }),
+            );
+            ctx.gatt().subscribe(con, &chr, false, None);
+        }
         let rc = self.st.clone();
         ctx.gatt().read(
             con,
             sirk,
             Box::new(move |ctx, status, v| {
                 let addr = addr_of(ctx, dev);
+                let ltk = link_key(ctx, dev, con);
                 let mut st = rc.borrow_mut();
                 let Some(x) = st.member(dev, con) else { return };
-                on_sirk(ctx.stack(), &addr, x, status, v);
-                read_done(ctx, &mut st, dev);
+                on_sirk(ltk, &addr, x, status, v);
+                let again = read_done(ctx, &mut st, dev);
+                drop(st);
+                if again {
+                    read_again(ctx, &rc, dev, con);
+                }
             }),
         );
         for (handle, field) in reads {
@@ -779,7 +1056,11 @@ impl LeModule for CsipModule {
                             Field::Lock => x.lock = b,
                         }
                     }
-                    read_done(ctx, &mut st, dev);
+                    let again = read_done(ctx, &mut st, dev);
+                    drop(st);
+                    if again {
+                        read_again(ctx, &rc, dev, con);
+                    }
                 }),
             );
         }
@@ -1220,7 +1501,10 @@ pub fn create(setup: &mut LeModuleSetup) -> LeModuleEntry {
     });
     let file = setup.bond_dir.as_ref().map(|d| d.join(FILE_NAME));
     LeModuleEntry {
-        module: Box::new(CsipModule { st: Rc::new(RefCell::new(State::new(file))), shared: shared.clone() }),
+        module: Box::new(CsipModule {
+            st: Rc::new(RefCell::new(State::new(file, setup.saver.clone()))),
+            shared: shared.clone(),
+        }),
         hooks: Some(Arc::new(CsipHooks { shared })),
     }
 }
@@ -1255,7 +1539,7 @@ mod tests {
 
     #[test]
     fn a_bonded_member_is_known_by_its_identity_without_an_rsi() {
-        let mut st = State::new(None);
+        let mut st = State::new(None, None);
         let left = LeAddr { addr: [0xC0, 1, 2, 3, 4, 5], addr_type: 1 };
         assert_eq!(st.stored_set(&left.addr), None);
         st.add_set(&[1; 16], 2);
@@ -1270,7 +1554,7 @@ mod tests {
 
     #[test]
     fn rsi_resolves_to_a_known_set() {
-        let mut st = State::new(None);
+        let mut st = State::new(None, None);
         // No set yet: cached as unresolved
         assert_eq!(st.resolve_rsi(&SAMPLE_RSI), None);
         assert_eq!(st.rsi.get(&SAMPLE_RSI), Some(None));
@@ -1288,6 +1572,106 @@ mod tests {
         let mut other = SAMPLE_RSI;
         other[0] ^= 1;
         assert_eq!(st.resolve_rsi(&other), None);
+    }
+
+    const NEW_SIRK: Key = [9; 16];
+
+    /// Two connected members of the sample set, as after their first reads
+    fn pair() -> State {
+        let mut st = State::new(None, None);
+        for rank in [1, 2] {
+            let set = st.add_set(&SAMPLE_SIRK, 2);
+            let m = Member { sirk: SAMPLE_SIRK, size: 2, rank, set: Some(set), ok: true, done: true, ..Member::new(0) };
+            st.members.insert(LeDeviceId(rank.into()), m);
+        }
+        st
+    }
+
+    fn follow(
+        st: &mut State,
+        id: u32,
+        told: Option<Key>,
+        sirk: Option<Key>,
+        size: Option<u8>,
+        rank: Option<u8>,
+    ) -> Followed {
+        let m = st.members.get_mut(&LeDeviceId(id)).unwrap();
+        (m.told, m.reread) = (told, Reread { sirk: sirk.map(|k| (k, false)), size, rank });
+        st.follow(LeDeviceId(id))
+    }
+
+    /// Set, size and rank of each member
+    fn places(st: &State) -> Vec<(Option<usize>, u8, u8)> {
+        st.members.values().map(|m| (m.set, m.size, m.rank)).collect()
+    }
+
+    #[test]
+    fn a_member_with_a_new_sirk_leaves_and_the_other_follows_when_it_says_so() {
+        let mut st = pair();
+        assert_eq!(follow(&mut st, 1, Some(NEW_SIRK), Some(NEW_SIRK), Some(2), Some(2)), Followed::Changed);
+        assert_eq!(places(&st), [(Some(1), 2, 2), (Some(0), 2, 2)]);
+        assert_eq!(follow(&mut st, 2, Some(NEW_SIRK), Some(NEW_SIRK), Some(2), Some(1)), Followed::Changed);
+        assert_eq!(places(&st), [(Some(1), 2, 2), (Some(1), 2, 1)]);
+        assert_eq!(follow(&mut st, 2, Some(NEW_SIRK), Some(NEW_SIRK), Some(2), Some(1)), Followed::Same);
+    }
+
+    #[test]
+    fn a_change_that_cannot_be_confirmed_leaves_the_pair_as_it_was() {
+        let mut st = pair();
+        let before = places(&st);
+        for (told, read) in [(Some(NEW_SIRK), Some(SAMPLE_SIRK)), (Some(NEW_SIRK), Some([8; 16])), (None, None)] {
+            for _ in 0..REREADS {
+                assert!(matches!(follow(&mut st, 1, told, read, Some(3), Some(3)), Followed::Again(_)));
+                assert_eq!((places(&st), st.members[&LeDeviceId(1)].told), (before.clone(), told));
+            }
+            assert!(matches!(follow(&mut st, 1, told, read, Some(3), Some(3)), Followed::Refused(_)));
+            assert_eq!((places(&st), st.sets.len(), st.sets[0].size), (before.clone(), 1, 2));
+            assert!(st.members[&LeDeviceId(1)].told.is_none());
+        }
+        // No size or rank could be read: those from before
+        assert_eq!(follow(&mut st, 1, None, Some(SAMPLE_SIRK), None, None), Followed::Same);
+    }
+
+    #[test]
+    fn a_sirk_that_can_be_read_later_is_followed() {
+        let mut st = pair();
+        for read in [None, Some(SAMPLE_SIRK)] {
+            assert!(matches!(follow(&mut st, 1, Some(NEW_SIRK), read, None, None), Followed::Again(_)));
+        }
+        assert_eq!(follow(&mut st, 1, Some(NEW_SIRK), Some(NEW_SIRK), None, None), Followed::Changed);
+        assert_eq!(places(&st), [(Some(1), 2, 1), (Some(0), 2, 2)]);
+        // The next change has all its reads
+        assert_eq!(st.members[&LeDeviceId(1)].rereads, 0);
+    }
+
+    #[test]
+    fn size_and_rank_are_followed_up_and_down() {
+        let mut st = pair();
+        for size in [3, 1] {
+            assert_eq!(follow(&mut st, 1, None, Some(SAMPLE_SIRK), Some(size), Some(size)), Followed::Changed);
+            assert_eq!((places(&st)[0], st.sets[0].size), ((Some(0), size, size), size));
+        }
+        assert_eq!(places(&st)[1], (Some(0), 2, 2));
+    }
+
+    #[test]
+    fn values_told_are_checked() {
+        let air = |kind: u8, len: usize, fill: u8| [vec![kind], vec![fill; len]].concat();
+        assert!(told_sirk(None, &air(SIRK_PLAINTEXT, 16, 9)) == Ok(Told::Sirk(NEW_SIRK)));
+        let hidden = told_sirk(Some([5; 16]), &air(SIRK_ENCRYPTED, 16, 9));
+        assert!(hidden == Ok(Told::Sirk(csip_crypto::sdf(&[5; 16], &NEW_SIRK))));
+        for wrong in [
+            vec![],
+            air(SIRK_PLAINTEXT, 15, 9),
+            air(SIRK_PLAINTEXT, 17, 9),
+            air(SIRK_PLAINTEXT, 16, 0),
+            air(2, 16, 9),
+            // No key to decrypt it with
+            air(SIRK_ENCRYPTED, 16, 9),
+        ] {
+            assert!(told_sirk(None, &wrong).is_err(), "{} octets", wrong.len());
+        }
+        assert_eq!([&[][..], &[0], &[1, 2], &[255]].map(|v| number_of(v).ok()), [None, None, None, Some(255)]);
     }
 
     #[test]

@@ -210,8 +210,11 @@ fn get_device_info(
     let answer = DeviceInfo {
         speed: info.speed,
         active_configuration: 0,
-        num_configurations: info.device_descriptor[17],
-        reserved: 0,
+        // The configurations GET_CONFIG_DESCRIPTOR has (at most
+        // MAX_CONFIGS), which can be fewer than the device descriptor's
+        // bNumConfigurations
+        num_configurations: info.config_count as u8,
+        interfaces_left_out: ctx.lock().state().table.left_out,
         device_descriptor: info.device_descriptor,
         reserved2: [0; 2],
     };
@@ -307,27 +310,36 @@ fn release_interface(
     let req = read_interface_request(request, input_len)?;
     let index = claimed_index(ctx, fctx, req.interface)?;
     isoch::end_file_streams(ctx, fctx, Some(index));
-    reset_interface(ctx, index);
+    let result = reset_interface(ctx, index);
+    // Released either way: the app cannot do anything more with it
     let mut g = ctx.lock();
     g.with_file(fctx).1.claimed.remove(index);
-    Ok(0)
+    result.map(|()| 0)
 }
 
 /// Ends the transfers of interface table entry `index` and puts it back on
 /// setting 0 (release and cleanup; PASSIVE_LEVEL, ops held, the caller's
-/// streams on it ended). Errors are not reported: the interface is
-/// released either way.
-pub fn reset_interface(ctx: &DeviceContext, index: usize) {
+/// streams on it ended). The first failure: setting 0 was refused, or a
+/// pipe did not start again. The next claim's SET_ALT_SETTING tries both
+/// anew.
+pub fn reset_interface(ctx: &DeviceContext, index: usize) -> Result<(), NtStatus> {
     device::quiesce_interface(ctx, index);
     let (handle, alt) = {
         let mut g = ctx.lock();
         let iface = &g.state().table.interfaces[index];
         (iface.handle, iface.alt)
     };
-    if alt != 0 && !ctx.is_gone() {
-        let _ = select_and_store(ctx, index, handle, 0);
-    }
-    device::resume_interface(ctx, index);
+    let selected = if alt != 0 && !ctx.is_gone() { select_and_store(ctx, index, handle, 0) } else { Ok(()) };
+    // Also after a refused setting: the pipes there are must run again
+    let started = resume(ctx, index);
+    selected.and(started)
+}
+
+/// Restarts the interface's pipes, with the contract's status for a pipe
+/// that did not start
+fn resume(ctx: &DeviceContext, index: usize) -> Result<(), NtStatus> {
+    let st = device::resume_interface(ctx, index);
+    if status::succeeded(st) { Ok(()) } else { Err(status::sync_call(st, ctx.is_gone())) }
 }
 
 /// Selects setting `alt` and puts the interface's new pipes into table
@@ -370,9 +382,13 @@ fn set_alt_setting(
     isoch::end_file_streams(ctx, fctx, Some(index));
     device::quiesce_interface(ctx, index);
     let handle = ctx.lock().state().table.interfaces[index].handle;
-    let result = select_and_store(ctx, index, handle, req.alt);
-    device::resume_interface(ctx, index);
-    result.map(|()| 0)
+    let selected = select_and_store(ctx, index, handle, req.alt);
+    let started = resume(ctx, index);
+    // A pipe that does not start fails the request, but the new setting
+    // stays, as the table and GET_ALT_SETTING say: the old pipe objects are
+    // gone, and going back would need the same start again. Repeating the
+    // request purges, selects and starts anew.
+    selected.and(started).map(|()| 0)
 }
 
 // ---- Pipes ----

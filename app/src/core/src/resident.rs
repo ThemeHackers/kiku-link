@@ -7,17 +7,17 @@ use std::sync::Arc;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
+use session_host::shell::{ToCore, UiPage};
 use tao::event::{Event as TaoEvent, StartCause};
 use tao::event_loop::{ControlFlow, EventLoopBuilder};
-use tray_icon::menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem};
+use tray_icon::menu::MenuEvent;
 use tray_icon::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 use win_sys::notify::{Balloon, BalloonIcon, ClickAction, TrayNotifier};
 
-use crate::running::RESTART_WAIT;
+use crate::agent_shell::{ShownMenu, build_menu};
+use crate::running::{RESTART_WAIT, Starting};
 use crate::state::{BalloonRequest, CoreState, TrayView};
-
-/// Profiles listed in the tray menu (as v1)
-pub(crate) const TRAY_PROFILES: usize = 10;
+use crate::tray_menu::{self as tray, TrayCore};
 
 enum UserEvent {
     Tray(TrayView),
@@ -44,74 +44,24 @@ fn launch_ui(arg: Option<&str>) {
     }
 }
 
-fn tr(lang: &str, key: &str, default: &str) -> String {
-    bluecaster_core::messages::translate(lang, key, default)
-}
+/// The tray's actions in this process
+struct Core(Arc<CoreState>);
 
-/// The tray menu's noise control (AirPods, #595): a heading that cannot be
-/// chosen, then each listening mode
-pub(crate) struct NoiseMenu {
-    pub title: String,
-    pub modes: Vec<NoiseItem>,
-}
-
-/// A listening mode in the tray menu: "noise:<i>" of `TrayView::noise_modes`,
-/// checked when in force
-pub(crate) struct NoiseItem {
-    pub id: String,
-    pub label: String,
-    pub checked: bool,
-}
-
-/// None when the earbuds offer no listening modes
-pub(crate) fn noise_menu(view: &TrayView) -> Option<NoiseMenu> {
-    if view.noise_modes.is_empty() {
-        return None;
+impl TrayCore for Core {
+    fn state(&self) -> Option<Arc<CoreState>> {
+        Some(self.0.clone())
     }
-    let lang = view.language.as_str();
-    let modes = view.noise_modes.iter().enumerate().map(|(i, &m)| {
-        let (key, default) = match m {
-            ipc::NoiseMode::Off => ("ui.home.noise_off", "Off"),
-            ipc::NoiseMode::NoiseCancellation => ("ui.home.noise_cancellation", "Noise cancellation"),
-            ipc::NoiseMode::Transparency => ("ui.home.noise_transparency", "Transparency"),
-            ipc::NoiseMode::Adaptive => ("ui.home.noise_adaptive", "Adaptive"),
-        };
-        NoiseItem { id: format!("noise:{i}"), label: tr(lang, key, default), checked: view.noise == Some(m) }
-    });
-    Some(NoiseMenu { title: tr(lang, "ui.home.noise_control", "Noise control"), modes: modes.collect() })
-}
 
-/// The listening mode a "noise:<i>" menu item stands for
-pub(crate) fn noise_mode_of(view: &TrayView, id: &str) -> Option<ipc::NoiseMode> {
-    let i = id.strip_prefix("noise:")?.parse::<usize>().ok()?;
-    view.noise_modes.get(i).copied()
-}
+    fn quit(&self) {
+        self.0.quit();
+    }
 
-fn build_menu(view: &TrayView) -> Menu {
-    let lang = view.language.as_str();
-    let menu = Menu::new();
-    let _ = menu.append(&MenuItem::with_id("open", tr(lang, "tray.open", "Open BlueCaster"), true, None));
-    let _ = menu.append(&PredefinedMenuItem::separator());
-    // Each by its device (issue #86: profile names are not shown)
-    for (i, (name, label)) in view.profiles.iter().zip(&view.labels).take(TRAY_PROFILES).enumerate() {
-        let active = view.streaming && view.active_profile.as_deref() == Some(name.as_str());
-        let _ = menu.append(&CheckMenuItem::with_id(format!("profile:{i}"), label, true, active, None));
+    fn launch_ui(&self, page: UiPage) {
+        launch_ui(page.arg());
     }
-    if !view.profiles.is_empty() {
-        let _ = menu.append(&PredefinedMenuItem::separator());
-    }
-    if let Some(noise) = noise_menu(view) {
-        let _ = menu.append(&MenuItem::with_id("noise", noise.title, false, None));
-        for m in noise.modes {
-            let _ = menu.append(&CheckMenuItem::with_id(m.id, m.label, true, m.checked, None));
-        }
-        let _ = menu.append(&PredefinedMenuItem::separator());
-    }
-    let _ =
-        menu.append(&MenuItem::with_id("disconnect", tr(lang, "tray.disconnect", "Disconnect"), view.streaming, None));
-    let _ = menu.append(&PredefinedMenuItem::separator());
-    let _ = menu.append(&MenuItem::with_id("exit", tr(lang, "tray.exit", "Exit"), true, None));
-    menu
+
+    /// The agent's only
+    fn agent_ready(&self) {}
 }
 
 /// How often the core looks whether v1 runs
@@ -187,8 +137,9 @@ pub(crate) async fn hold_old_core_mutex() {
 
 /// While v1 still runs (it did not exit when asked): the UI asks the user to
 /// exit it. Once it has exited, v1's mutex is taken and held from then on.
-pub(crate) async fn watch_v1(state: Arc<CoreState>) {
+pub(crate) async fn watch_v1(state: Starting) {
     use win_sys::single_instance::{SingleInstance, V1_MUTEX_NAME};
+    let Some(state) = state.ready().await else { return };
     let mut tick = tokio::time::interval(V1_CHECK);
     loop {
         tick.tick().await;
@@ -248,6 +199,21 @@ fn acquire_instance(restarted: bool) -> Result<Option<win_sys::single_instance::
     }
 }
 
+/// The time to release the adapter while Windows ends the session: it calls
+/// a program that takes over 5 s hung, and may end it
+const SESSION_END_WAIT: Duration = Duration::from_millis(4500);
+
+/// Runs `work`, but goes on after `wait` when it takes longer; whether it was
+/// done by then
+fn done_within(wait: Duration, work: impl FnOnce() + Send + 'static) -> bool {
+    let (done, is_done) = mpsc::channel();
+    let spawned = std::thread::Builder::new().name("session-end".into()).spawn(move || {
+        work();
+        let _ = done.send(());
+    });
+    spawned.is_ok() && is_done.recv_timeout(wait).is_ok()
+}
+
 pub fn run(args: &[String]) -> i32 {
     let background = args.iter().any(|a| a == "--background" || a == "--minimized");
     // The service and a per-user core never share the adapter. The Run
@@ -296,6 +262,30 @@ pub fn run(args: &[String]) -> i32 {
     if holds_old_core_mutex && !watches_v1 {
         bluecaster_core::paths::old_apps_stopped();
     }
+    // Before the adapters are read: a client finds the core at once
+    let (start, starting) = Starting::new();
+    {
+        let quit = proxy.clone();
+        crate::running::spawn_ipc(starting, move |state| async move {
+            if watches_v1 {
+                tokio::spawn(watch_v1(state.clone()));
+            }
+            if !holds_old_core_mutex {
+                tokio::spawn(hold_old_core_mutex());
+            }
+            let (name, old_name) = match win_sys::pipe::current_user_sid() {
+                Ok(sid) => (ipc::pipe_name(&sid), ipc::old_pipe_name(&sid)),
+                Err(e) => {
+                    tracing::error!("cannot read the user SID: {e}");
+                    return;
+                }
+            };
+            if let Err(e) = crate::server::serve(state, name, old_name).await {
+                tracing::error!("IPC server: {e}");
+                let _ = quit.send_event(UserEvent::Quit);
+            }
+        });
+    }
     let config_dir = bluecaster_core::paths::config_dir();
     if let Some(note) = bluecaster_core::paths::take_folder_note() {
         tracing::info!("{note}");
@@ -332,28 +322,7 @@ pub fn run(args: &[String]) -> i32 {
     crate::running::watch(&state, rx);
     // The session that ran when the PC shut down (issue #829)
     state.resume_last_session();
-    {
-        let quit = proxy.clone();
-        crate::running::spawn_ipc(state.clone(), move |state| async move {
-            if watches_v1 {
-                tokio::spawn(watch_v1(state.clone()));
-            }
-            if !holds_old_core_mutex {
-                tokio::spawn(hold_old_core_mutex());
-            }
-            let (name, old_name) = match win_sys::pipe::current_user_sid() {
-                Ok(sid) => (ipc::pipe_name(&sid), ipc::old_pipe_name(&sid)),
-                Err(e) => {
-                    tracing::error!("cannot read the user SID: {e}");
-                    return;
-                }
-            };
-            if let Err(e) = crate::server::serve(state, name, old_name).await {
-                tracing::error!("IPC server: {e}");
-                let _ = quit.send_event(UserEvent::Quit);
-            }
-        });
-    }
+    start.done(&state);
     {
         let p = proxy.clone();
         MenuEvent::set_event_handler(Some(move |e: MenuEvent| {
@@ -375,27 +344,28 @@ pub fn run(args: &[String]) -> i32 {
     // Balloons from the tray icon; on this thread (not Send)
     let mut notifier: Option<TrayNotifier> = None;
     let mut view: Option<TrayView> = None;
+    let mut menu = ShownMenu::default();
     let mut image = crate::tray_image::TrayImage::new();
+    let mut ended = false;
+    // What the user did with the tray, as the agent's tray reports it
+    let act = {
+        let core = Core(state.clone());
+        move |action: ToCore, view: &Option<TrayView>| {
+            tray::tray_action(&core, view.as_ref().unwrap_or(&tray::first_view()), action);
+        }
+    };
     event_loop.run(move |event, _, control_flow| {
         *control_flow = ControlFlow::Wait;
         match event {
             TaoEvent::NewEvents(StartCause::Init) => {
-                let v = view.clone().unwrap_or(TrayView {
-                    streaming: false,
-                    tooltip: "BlueCaster".into(),
-                    profiles: Vec::new(),
-                    labels: Vec::new(),
-                    active_profile: None,
-                    language: "en".into(),
-                    noise_modes: Vec::new(),
-                    noise: None,
-                    battery: None,
-                });
+                let v = view.clone().unwrap_or_else(tray::first_view);
+                let model = tray::tray_model(&v);
+                menu.changed(&model);
                 let size = image.size();
                 let icon = crate::tray_image::app_icon(size);
                 tracing::info!("tray icon: {size} px");
                 let mut b = TrayIconBuilder::new()
-                    .with_menu(Box::new(build_menu(&v)))
+                    .with_menu(Box::new(build_menu(&model)))
                     .with_menu_on_left_click(false)
                     .with_tooltip(&v.tooltip);
                 if let Some(i) = icon {
@@ -422,7 +392,10 @@ pub fn run(args: &[String]) -> i32 {
             }
             TaoEvent::UserEvent(UserEvent::Tray(v)) => {
                 if let Some(t) = &tray {
-                    t.set_menu(Some(Box::new(build_menu(&v))));
+                    let model = tray::tray_model(&v);
+                    if menu.changed(&model) {
+                        t.set_menu(Some(Box::new(build_menu(&model))));
+                    }
                     let _ = t.set_tooltip(Some(&v.tooltip));
                     image.show(t, v.battery);
                 }
@@ -430,42 +403,42 @@ pub fn run(args: &[String]) -> i32 {
             }
             TaoEvent::UserEvent(UserEvent::Click) => {
                 win_sys::notify::allow_foreground_for_click();
-                launch_ui(state.tray_click_opens_flyout().then_some("--flyout"));
+                act(ToCore::Click, &view);
             }
-            TaoEvent::UserEvent(UserEvent::QuickSettingsOpened) => {
-                if state.flyout_with_quick_settings() {
-                    launch_ui(Some("--quick-settings"));
-                }
-            }
+            TaoEvent::UserEvent(UserEvent::QuickSettingsOpened) => act(ToCore::QuickSettingsOpened, &view),
             TaoEvent::UserEvent(UserEvent::Balloon(b)) => match &notifier {
                 Some(n) => show_balloon(n, b),
                 None => tracing::info!("no tray icon for the balloon \"{}\"", b.title),
             },
-            TaoEvent::UserEvent(UserEvent::Menu(id)) => match id.as_str() {
-                "open" => launch_ui(None),
-                "disconnect" => state.stop(),
-                "exit" => state.quit(),
-                other => {
-                    if let Some(mode) = view.as_ref().and_then(|v| noise_mode_of(v, other)) {
-                        if !state.service.set_noise_control(mode) {
-                            tracing::info!("tray: the earbuds take no {mode:?} now");
-                        }
-                    } else if let Some(i) = other.strip_prefix("profile:").and_then(|i| i.parse::<usize>().ok()) {
-                        let name = view.as_ref().and_then(|v| v.profiles.get(i).cloned());
-                        if let Some(name) = name
-                            && let Err(e) = state.start_profile(&name)
-                        {
-                            tracing::warn!("tray: cannot start {name}: {}", e.code);
-                        }
-                    }
-                }
-            },
+            TaoEvent::UserEvent(UserEvent::Menu(id)) => {
+                menu.chosen();
+                act(ToCore::Menu { id }, &view);
+            }
             TaoEvent::UserEvent(UserEvent::Quit) => {
                 notifier = None;
                 tray = None;
                 crate::running::shut_down(&state);
                 crate::running::apply_settings_change();
+                ended = true;
                 *control_flow = ControlFlow::Exit;
+            }
+            // Without a Quit before it: Windows shuts down or the user signs
+            // out (WM_ENDSESSION), and tao ends the process after this. The
+            // adapter must be closed first: with fast startup the PC resumes
+            // with it as it was left (issue #1162).
+            TaoEvent::LoopDestroyed if !ended => {
+                ended = true;
+                tracing::info!("Windows ends the session");
+                let state = state.clone();
+                let done = done_within(SESSION_END_WAIT, move || {
+                    state.end_with_system();
+                    crate::running::shut_down(&state);
+                });
+                if done {
+                    tracing::info!("the adapter was released before the session ended");
+                } else {
+                    tracing::warn!("the adapter was not released in time");
+                }
             }
             _ => {}
         }
@@ -475,6 +448,21 @@ pub fn run(args: &[String]) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_session_end_waits_for_the_adapter_but_not_forever() {
+        let (tx, rx) = mpsc::channel();
+        assert!(done_within(Duration::from_secs(20), move || tx.send(()).unwrap()));
+        assert!(rx.try_recv().is_ok());
+        // Hung: Windows gets its answer all the same
+        let (hold, held) = mpsc::channel::<()>();
+        assert!(!done_within(Duration::from_millis(50), move || {
+            let _ = held.recv();
+        }));
+        drop(hold);
+        // A panic is not a release
+        assert!(!done_within(Duration::from_secs(20), || panic!("expected by the test")));
+    }
 
     #[test]
     fn an_installed_service_keeps_the_per_user_core_from_starting() {

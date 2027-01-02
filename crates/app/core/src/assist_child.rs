@@ -154,6 +154,17 @@ struct WireBroadcast {
     /// Receivers let to control the player move the broadcast's volume
     #[serde(default)]
     sync_volume: bool,
+    /// Rises to ask the rear here to set its BIG up again in place (the
+    /// "restart both": re-align the rear with the front, keeping its links)
+    #[serde(default)]
+    rear_restart: u64,
+    /// 5.1 on two adapters: the hand-tuned rear channels still to be
+    /// confirmed before the front starts. The gate is a static in the core;
+    /// the assistants' process needs it so its front assistants keep waiting
+    /// instead of failing after the broadcast-start timeout (the front is
+    /// held, not gone).
+    #[serde(default)]
+    gate: Vec<String>,
 }
 
 /// [`BroadcastGroup`] on the pipe
@@ -207,6 +218,8 @@ fn broadcast_of(host: Option<&dyn Host>) -> WireBroadcast {
         rear_config: None,
         silenced: Some(bt_api::on_air::silenced_receivers()),
         sync_volume: crate::auracast_assist::sync_master_volume(),
+        rear_restart: crate::surround_rear::rear_restart_gen(),
+        gate: crate::surround_rear::gate_pending(),
     }
 }
 
@@ -603,6 +616,9 @@ impl Fed {
         s.at = now;
         crate::auracast_assist::set_fed_silenced(b.silenced.clone());
         crate::auracast_assist::set_sync_master_volume(b.sync_volume);
+        // The gate is the core's; keep this process's in step so its front
+        // assistants keep waiting while a hand-tuned channel is unconfirmed
+        crate::surround_rear::sync_gate(b.gate.clone());
     }
 }
 
@@ -736,6 +752,7 @@ pub fn run_child(args: &[String]) -> i32 {
         }
     };
     let mut last: Option<Vec<Receiver>> = None;
+    let mut last_restart = broadcast.rear_restart;
     loop {
         match rx.recv_timeout(REPORT_EVERY) {
             Ok(ToChild::Broadcast(b)) => {
@@ -749,10 +766,22 @@ pub fn run_child(args: &[String]) -> i32 {
                     tracing::warn!("Auracast: the rear ended: {why}");
                     core.send(&FromChild::Rear { error: Some(why) });
                 }
+                // "Restart both": the core asked the rear to set its BIG up
+                // again in place, to re-align it with the front
+                if b.rear_restart != last_restart {
+                    last_restart = b.rear_restart;
+                    if let Some(r) = rear_run.as_mut()
+                        && let Err(why) = r.restart(&*host)
+                    {
+                        tracing::warn!("Auracast: the rear ended: {why}");
+                        core.send(&FromChild::Rear { error: Some(why) });
+                    }
+                }
             }
             Ok(ToChild::Ask(a)) => {
                 let _ = match a {
                     Ask::Reconnect(addr) => assist::reconnect(&addr),
+                    Ask::Repair(addr) => assist::repair(&addr),
                     Ask::Mute(addr, muted) => assist::mute(&addr, muted),
                     Ask::Volume(addr, setting) => assist::set_volume(&addr, setting),
                     Ask::Announce { channel, rate, samples } => {
@@ -839,6 +868,8 @@ mod tests {
             rear_config: None,
             silenced: None,
             sync_volume: false,
+            rear_restart: 0,
+            gate: vec!["SUB".into()],
         };
         let msg = ToChild::Broadcast(w.clone());
         let back: ToChild = serde_json::from_slice(&line_of(&msg)).unwrap();
@@ -849,6 +880,10 @@ mod tests {
         assert_eq!(fed.public(), [1, 2, 3, 4, 5, 6]);
         assert!(fed.set_up_within(Duration::from_secs(10)));
         assert!(!fed.set_up_within(Duration::from_secs(1)));
+        // The gate crossed the pipe: this process holds the front too
+        assert_eq!(crate::surround_rear::gate_pending(), vec!["SUB".to_string()]);
+        fed.set(&WireBroadcast { gate: Vec::new(), ..w });
+        assert!(crate::surround_rear::gate_pending().is_empty());
     }
 
     #[test]

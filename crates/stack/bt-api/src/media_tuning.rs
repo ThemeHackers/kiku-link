@@ -22,20 +22,32 @@ pub struct MediaTuning {
     /// The controller keeps audio it could not deliver in time and sends it
     /// late (#897). Applies to the links opened afterwards
     pub media_flush_off: bool,
+    /// BlueCaster's own stack takes busy streams off the channels that lose
+    /// packets ([`crate::BusyStart::leave_bad_channels`]); BTstack always
+    /// does. Read as a stream starts for the first time
+    pub leave_bad_channels: bool,
 }
 
 static KEEP_BITRATE: AtomicBool = AtomicBool::new(false);
 static CONTROLLER_MEDIA_MAX: AtomicU8 = AtomicU8::new(0);
 static PACKET_DUMP: AtomicBool = AtomicBool::new(false);
 static MEDIA_FLUSH_OFF: AtomicBool = AtomicBool::new(false);
+static LEAVE_BAD_CHANNELS: AtomicBool = AtomicBool::new(false);
 
 /// Sets all of them
 pub fn set(t: MediaTuning) {
-    let MediaTuning { keep_bitrate_on_slow_link, controller_media_max, packet_dump, media_flush_off } = t;
+    let MediaTuning {
+        keep_bitrate_on_slow_link,
+        controller_media_max,
+        packet_dump,
+        media_flush_off,
+        leave_bad_channels,
+    } = t;
     KEEP_BITRATE.store(keep_bitrate_on_slow_link, Ordering::Release);
     CONTROLLER_MEDIA_MAX.store(controller_media_max, Ordering::Release);
     PACKET_DUMP.store(packet_dump, Ordering::Release);
     MEDIA_FLUSH_OFF.store(media_flush_off, Ordering::Release);
+    LEAVE_BAD_CHANNELS.store(leave_bad_channels, Ordering::Release);
 }
 
 /// [`MediaTuning::keep_bitrate_on_slow_link`]
@@ -58,6 +70,11 @@ pub fn media_flush_off() -> bool {
     MEDIA_FLUSH_OFF.load(Ordering::Acquire)
 }
 
+/// [`MediaTuning::leave_bad_channels`]
+pub fn leave_bad_channels() -> bool {
+    LEAVE_BAD_CHANNELS.load(Ordering::Acquire)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -69,6 +86,7 @@ mod tests {
             controller_media_max: controller_media_max(),
             packet_dump: packet_dump(),
             media_flush_off: media_flush_off(),
+            leave_bad_channels: leave_bad_channels(),
         };
         assert_eq!(read(), MediaTuning::default());
         for t in [
@@ -76,6 +94,7 @@ mod tests {
             MediaTuning { controller_media_max: 7, ..Default::default() },
             MediaTuning { packet_dump: true, ..Default::default() },
             MediaTuning { media_flush_off: true, ..Default::default() },
+            MediaTuning { leave_bad_channels: true, ..Default::default() },
             MediaTuning::default(),
         ] {
             set(t);

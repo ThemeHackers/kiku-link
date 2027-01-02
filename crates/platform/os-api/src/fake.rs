@@ -37,6 +37,8 @@ pub struct FakeAdapters {
     pub controllers: Vec<SystemController>,
     /// The answer of [`crate::Adapters::may_open`] for each of `usb`
     pub may_open: Option<bool>,
+    /// [`crate::Adapters::usb_serials`]
+    pub serials: Vec<(String, String)>,
 }
 
 type UnlockAnswer = dyn Fn(&Path) -> io::Result<()> + Send + Sync;
@@ -217,6 +219,10 @@ impl crate::Adapters for FakeOs {
     fn may_open(&self, instance_id: &str) -> Option<bool> {
         let plugged = self.plugged();
         plugged.usb.iter().any(|d| d.instance_id == instance_id).then_some(plugged.may_open).flatten()
+    }
+
+    fn usb_serials(&self) -> Vec<(String, String)> {
+        self.plugged().serials
     }
 
     fn read_bd_addr(&self, _device_path: &str, _timeout: Duration) -> Result<[u8; 6], String> {

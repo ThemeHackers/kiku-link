@@ -36,18 +36,12 @@ const CASES: &[(&str, HidCase)] = &[
     ("hid-le-confirm-silent", HidCase { by_bluecaster: true, special: Special::Silent, ..LE }),
 ];
 
-/// Why no case of a keyboard can run on this system, or None
-pub fn needs_btstack() -> Option<&'static str> {
-    (!cfg!(windows)).then_some("needs Windows: BlueCaster's own stack, used elsewhere, has no keyboards and mice yet")
-}
-
 pub fn suite() -> Suite {
     let case = |&(name, case): &(&'static str, HidCase)| Case {
         name,
         folder: name.to_string(),
         // Its programs choose their own
-        port: 0,
-        skip: needs_windows(case.helper.then_some("--hid-helper-record").into_iter()).or(needs_btstack()),
+        skip: needs_windows(case.helper.then_some("--hid-helper-record").into_iter()),
         steps: Steps::Hid(case),
     };
     Suite {

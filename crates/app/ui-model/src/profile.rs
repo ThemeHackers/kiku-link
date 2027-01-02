@@ -550,12 +550,16 @@ pub fn validate_profile<S: AsRef<str>>(p: &Profile, taken: &[S]) -> ProfileProbl
     if p.capture_mode == "app" && p.app_exe.is_empty() {
         out.app = Some(Problem::new("error.no_app_selected"));
     }
-    // LE Audio streams loopback and virtual device capture only (the core
-    // refuses the stream otherwise)
-    if p.le_audio && p.capture_mode == "app" {
+    if !captures_apps(p) && p.capture_mode == "app" {
         out.app = Some(Problem::new("error.le_audio_capture"));
     }
     out
+}
+
+/// One application can be the source: not with LE Audio, where the core
+/// refuses the stream. A hearing aid is an LE device too and takes it.
+pub fn captures_apps(p: &Profile) -> bool {
+    !p.le_audio || p.hearing_aid
 }
 
 /// The profile as it is saved: trimmed name, normalised address
@@ -817,6 +821,14 @@ pub fn side_in_use(snap: &Snapshot) -> Option<(String, bool)> {
     let name = snap.stream.profile.as_deref()?;
     let p = snap.profiles.iter().find(|p| p.name == name)?;
     Some((p.device_address.clone(), p.le_audio))
+}
+
+/// A device's "Connect automatically": (on, disabled). Shown off and
+/// disabled while nothing connects automatically: both settings for every
+/// device are off.
+pub fn auto_connect(s: &Settings, address: &str) -> (bool, bool) {
+    let any = s.auto_reconnect || s.connect_at_startup;
+    (any && !device_modes(s, address).no_auto_connect, !any)
 }
 
 /// Both modes: the device's choices (Settings.device_modes), the defaults

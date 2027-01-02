@@ -1,14 +1,18 @@
 //! Which side of a Core Audio device is recorded to get what plays on it.
 //! Knows no device, so it is tested on every system.
 
-/// The first macOS on which cpal records an output device (its README)
-const TAP_MIN_VERSION: (u32, u32) = (14, 6);
+/// The first macOS on which cpal records an output device (its README), and
+/// BlueCaster an app
+pub(crate) const TAP_MIN_VERSION: (u32, u32) = (14, 6);
 
 /// The side of a device that is recorded
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Side {
-    /// What it plays, through a process tap
+    /// What it plays, through a process tap that cpal makes
     Output,
+    /// What it plays, through a process tap of BlueCaster's own: cpal would
+    /// record its input
+    OwnTap,
     /// Its input
     Input,
 }
@@ -26,14 +30,14 @@ pub(crate) struct Playing {
 
 impl Playing {
     /// The side that holds what is played to the device, or what macOS
-    /// (`version`, None if unknown) or cpal cannot do
+    /// (`version`, None if unknown) cannot do
     pub fn side(self, version: Option<(u32, u32)>) -> Result<Side, &'static str> {
         match self {
             // A loopback driver: its input is what is played to it. That
             // takes no tap, so every macOS can record it.
             Playing { has_input: true, is_virtual: true } => Ok(Side::Input),
             _ if version.is_some_and(|v| v < TAP_MIN_VERSION) => Err("capturing an output device before macOS 14.6"),
-            Playing { has_input: true, is_virtual: false } => Err("capturing an output device that also has an input"),
+            Playing { has_input: true, is_virtual: false } => Ok(Side::OwnTap),
             Playing { has_input: false, .. } => Ok(Side::Output),
         }
     }
@@ -55,10 +59,11 @@ mod tests {
     }
 
     #[test]
-    fn a_headset_is_refused_rather_than_its_microphone_recorded() {
+    fn a_headsets_microphone_is_not_recorded() {
         let headset = Playing { has_input: true, is_virtual: false };
-        for version in [OLD, NEW, None] {
-            assert!(headset.side(version).is_err());
+        assert!(headset.side(OLD).is_err());
+        for version in [NEW, None] {
+            assert_eq!(headset.side(version), Ok(Side::OwnTap));
         }
     }
 

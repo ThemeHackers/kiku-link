@@ -12,12 +12,20 @@
 //! by the endpoint's mute), so mute is never read nor written here
 //! (mute_output.rs mutes it for the session).
 //!
+//! On macOS and Linux the "Windows" side is that system's device volume. On
+//! Linux, BlueCaster's own output device has none to sync: its volume is in
+//! the audio it captures (tests/pipewire_volume.rs has what ran there; it has
+//! not run on a Linux desktop).
+//!
 //! The Windows side is [`OutputVolume`](session_host::volume::OutputVolume)
 //! (in this process `!Send`, or watched by the session agent), bound to one
 //! device: a [`VolumeSyncer`] lives on the session thread and reopens the
 //! endpoint when the default output device changes (device choice
 //! [`EndpointChoice::Default`]). Both sides are traits
 //! ([`Headphones`], [`EndpointProvider`]) so the logic is tested with fakes.
+//!
+//! The volume limit (volume_limit.rs) holds the headphones only: Windows may
+//! stand above it, and is not pulled down with them when it is lowered.
 //!
 //! LE Audio (experimental): the headphone side is the LE core's volume (the
 //! VCP module, [`LeHeadphones`]); `--le-sim-volume` runs the same sync
@@ -49,6 +57,9 @@ static SHOW_INDICATOR: AtomicBool = AtomicBool::new(false);
 pub fn set_show_indicator(on: bool) {
     SHOW_INDICATOR.store(on, Ordering::Release);
 }
+
+/// Headphones with 16 volume steps can end up this far from a volume set
+const ROUNDING: u8 = 8;
 
 /// How far short of the target the volume indicator's key starts (scalar):
 /// more than the key's 2% step, so the key does not pass the target
@@ -123,7 +134,8 @@ impl EndpointChoice {
                 SourceRequest::TestTone
                 | SourceRequest::InputDevice { .. }
                 | SourceRequest::Received
-                | SourceRequest::PcLink,
+                | SourceRequest::PcLink
+                | SourceRequest::Cable { .. },
             ) => None,
             (VolumeSync::Device(id), _) if !id.is_empty() => Some(EndpointChoice::Device(id.clone())),
             (VolumeSync::Auto, SourceRequest::VirtualDevice { id, .. } | SourceRequest::OutputDevice { id, .. })
@@ -190,6 +202,11 @@ pub struct VolumeSyncer<P: EndpointProvider = WindowsEndpoints> {
     /// Whether a headphone change shows Windows' volume indicator (the
     /// setting; a fixed answer in tests)
     indicator_wanted: fn() -> bool,
+    /// The volume limit, a level (a fixed answer in tests)
+    limit: fn() -> u8,
+    /// The limit holds the headphones under Windows' volume: what they make
+    /// of the level asked for is no change of theirs
+    held: bool,
     /// Device that could not be opened (logged once, not every tick)
     failed: Option<String>,
 }
@@ -214,6 +231,8 @@ impl<P: EndpointProvider> VolumeSyncer<P> {
             hold_until: None,
             indicator: None,
             indicator_wanted: show_indicator_wanted,
+            limit: crate::volume_limit::limit_level,
+            held: false,
             failed: None,
         }
     }
@@ -246,7 +265,9 @@ impl<P: EndpointProvider> VolumeSyncer<P> {
             self.indicator = None;
             return;
         };
-        let hp = hp.min(127);
+        // Above the limit they are on their way down to it (the session's guard)
+        let limit = (self.limit)();
+        let hp = hp.min(limit);
         if !self.attach() {
             return;
         }
@@ -284,9 +305,18 @@ impl<P: EndpointProvider> VolumeSyncer<P> {
                 percent(windows)
             );
             // Volume keys, the flyout or the mixer: the headphones follow
-            headphones.request_volume(windows);
+            let level = windows.min(limit);
+            headphones.request_volume(level);
             self.last_windows = Some(windows);
-            self.last_headphones = Some(windows);
+            self.last_headphones = Some(level);
+            self.held = level < windows;
+            self.hold_until = Some(now + HOLD);
+            return;
+        }
+        if last_headphones > limit {
+            tracing::debug!("volume sync: the limit takes the headphones to {limit}, Windows stays at {windows}");
+            self.last_headphones = Some(limit);
+            self.held = true;
             self.hold_until = Some(now + HOLD);
             return;
         }
@@ -294,6 +324,10 @@ impl<P: EndpointProvider> VolumeSyncer<P> {
             if hp != last_headphones {
                 tracing::trace!("volume sync: headphones report {hp} while settling, ignored (echo)");
             }
+            return;
+        }
+        if std::mem::take(&mut self.held) && hp.abs_diff(last_headphones) <= ROUNDING {
+            self.last_headphones = Some(hp);
             return;
         }
         if hp != last_headphones {
@@ -417,6 +451,7 @@ impl<P: EndpointProvider> VolumeSyncer<P> {
         self.last_windows = None;
         self.last_headphones = None;
         self.hold_until = None;
+        self.held = false;
         self.indicator = None;
     }
 
@@ -498,7 +533,7 @@ impl Endpoint for SimulatedEndpoint {
     fn set_volume(&self, scalar: f32) -> bool {
         let level = scalar_to_level(scalar);
         self.level.set(level);
-        // The emulator tests read these lines (tools/emu/le_audio_tests/vcp.py)
+        // The emulator tests read these lines (the cases vcp-* of bluecaster-emu-test)
         tracing::info!("VCP test: simulated Windows volume set to {level}/127 (by VolumeSync)");
         true
     }
@@ -693,6 +728,7 @@ mod tests {
     fn syncer(devices: &Rc<Devices>, choice: EndpointChoice) -> VolumeSyncer<FakeProvider> {
         let mut s = VolumeSyncer::with_provider(FakeProvider(devices.clone()), choice);
         s.indicator_wanted = || false;
+        s.limit = || 127;
         s
     }
 
@@ -707,6 +743,63 @@ mod tests {
         let percent = d.volume.borrow()[id] * 100.0;
         let step = if up { (percent / 2.0 + 1e-3).floor() + 1.0 } else { (percent / 2.0 - 1e-3).ceil() - 1.0 };
         d.volume.borrow_mut().insert(id.into(), (step * 0.02).clamp(0.0, 1.0));
+    }
+
+    fn limited(devices: &Rc<Devices>, limit: fn() -> u8) -> VolumeSyncer<FakeProvider> {
+        let mut s = syncer(devices, EndpointChoice::Default);
+        s.limit = limit;
+        s
+    }
+
+    fn windows(d: &Devices) -> u8 {
+        scalar_to_level(d.volume.borrow()["spk"])
+    }
+
+    #[test]
+    fn windows_above_the_limit_does_not_turn_the_headphones_up() {
+        let d = Devices::with(&[("spk", 1.0)]);
+        let hp = FakeHeadphones::at(127);
+        let mut s = limited(&d, || 25);
+        let t = Instant::now();
+        // Sync starts with both at 100 %: Windows comes down to the limit,
+        // the headphones are not asked for more
+        s.tick_at(true, &hp, t);
+        assert_eq!((windows(&d), hp.requests.borrow().len()), (25, 0));
+        hp.volume.set(Some(25));
+        // The volume keys past the limit: Windows keeps its volume
+        d.volume.borrow_mut().insert("spk".into(), level_to_scalar(64));
+        s.tick_at(true, &hp, t);
+        assert_eq!(*hp.requests.borrow(), [25]);
+        // The headphones round it: no change of theirs for Windows to take
+        hp.volume.set(Some(24));
+        for ms in [200, 1200, 1400] {
+            s.tick_at(true, &hp, t + Duration::from_millis(ms));
+            assert_eq!((windows(&d), hp.requests.borrow().len()), (64, 1));
+        }
+        // Turned down on the headphones: Windows follows
+        hp.volume.set(Some(16));
+        s.tick_at(true, &hp, t + Duration::from_millis(1600));
+        assert_eq!(windows(&d), 16);
+    }
+
+    #[test]
+    fn a_lowered_limit_leaves_windows_where_it_is() {
+        let d = Devices::with(&[("spk", 0.1)]);
+        let hp = FakeHeadphones::at(64);
+        let mut s = limited(&d, || 127);
+        let t = Instant::now();
+        s.tick_at(true, &hp, t);
+        assert_eq!(windows(&d), 64);
+        s.limit = || 25;
+        for (ms, v) in [(200, 64), (400, 25), (1400, 25)] {
+            hp.volume.set(Some(v));
+            s.tick_at(true, &hp, t + Duration::from_millis(ms));
+        }
+        assert_eq!((windows(&d), hp.requests.borrow().len()), (64, 0));
+        // Raised again: nothing goes up
+        s.limit = || 127;
+        s.tick_at(true, &hp, t + Duration::from_millis(1600));
+        assert_eq!((windows(&d), hp.requests.borrow().len()), (64, 0));
     }
 
     #[test]

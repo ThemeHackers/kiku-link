@@ -89,18 +89,32 @@ impl TransportSource for UsbFake {
     fn backend(&self, needs: UsbNeeds) -> Box<dyn HciBackend> {
         let sco = needs.sco;
         *self.needs.lock().unwrap() = Some(needs);
+        Box::new(self.transport(sco))
+    }
+}
+
+impl UsbFake {
+    /// The adapter, to be opened by itself or by a shared radio
+    pub fn transport(&self, sco: bool) -> UsbTransport<FakeLink> {
         let (vid, pid) = if self.mediatek { (0x0E8D, 0x7925) } else { (0x0A12, 0x0001) };
         let mut link = FakeLink::new(vec![FakeSpec::adapter(vid, pid, self.mediatek)]);
         link.state = self.state.clone();
         link.isochronous = self.isochronous;
         let fake = self.fake.clone();
         fake.world().up = Some(ToPc::Usb(self.state.clone()));
-        self.state.set_controller(move |_, what| match what {
-            ToAdapter::Command(p) => fake.world().on_packet(1, p),
-            ToAdapter::Transfer(ISO_OUT, p) => fake.world().on_packet(5, p),
-            ToAdapter::Transfer(_, p) => fake.world().on_packet(2, p),
-            ToAdapter::Isochronous(_, p) => fake.world().on_packet(3, p),
+        self.state.set_controller(move |_, what| {
+            let mut world = fake.world();
+            // Hung: USB takes what is sent, and nothing comes back
+            if world.how.dead {
+                return;
+            }
+            match what {
+                ToAdapter::Command(p) => world.on_packet(1, p),
+                ToAdapter::Transfer(ISO_OUT, p) => world.on_packet(5, p),
+                ToAdapter::Transfer(_, p) => world.on_packet(2, p),
+                ToAdapter::Isochronous(_, p) => world.on_packet(3, p),
+            }
         });
-        Box::new(UsbTransport::with_link(link, UsbSelector::default()).with_sco(sco))
+        UsbTransport::with_link(link, UsbSelector::default()).with_sco(sco)
     }
 }

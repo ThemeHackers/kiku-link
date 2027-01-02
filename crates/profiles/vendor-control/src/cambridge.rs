@@ -831,3 +831,29 @@ mod tests {
         assert!(e.sent().iter().all(|(c, _)| [LIST_READ, HAVE_READ, LIST_WRITE].contains(c)));
     }
 }
+
+#[cfg(test)]
+mod fuzz {
+    use super::*;
+    use crate::fuzz;
+    use crate::fuzz::byte;
+
+    const SOURCE: &str = include_str!("cambridge.rs");
+
+    fn reply(sent: &[u8], own: Option<(u16, u8)>, payload: &[u8]) -> Vec<u8> {
+        let command = own.map_or_else(|| byte(sent, 7), |(c, _)| c as u8) & 0x7F;
+        let mut p = vec![START, VERSION, 0x00, payload.len() as u8];
+        p.extend(VENDOR.to_be_bytes());
+        p.extend(word(CODECS, ANSWER, command).to_be_bytes());
+        p.extend(payload);
+        p
+    }
+
+    #[test]
+    fn pieces() {
+        fuzz::pieces_read_as_the_whole(SOURCE, &reply, |pieces| {
+            let mut r = Packets::default();
+            pieces.iter().flat_map(|p| r.feed(p)).collect()
+        });
+    }
+}

@@ -1,0 +1,15 @@
+{
+  "description": "Share with Windows: the stand-in opens voice links to a hands-free headset, and the sound goes both ways",
+  "peers": ["windows", "device"],
+  "steps": [
+    {"peer": "windows", "do": "voice_open", "address": "00:A2:D0:00:00:03", "tone": 1000},
+    {"comment": "The headset's microphone; the case checks what the headset heard", "peer": "windows", "do": "voice_listen", "tone": 1500, "seconds": 4, "expect": {"tone_ok": true}},
+    {"peer": "windows", "do": "voice_close"},
+    {"comment": "The data link stayed", "peer": "windows", "do": "state", "expect": {"voice": null, "links": [{"address": "00:A2:D0:00:00:03"}]}},
+    {"peer": "windows", "do": "voice_open", "address": "00:A2:D0:00:00:03", "tone": 1000},
+    {"peer": "windows", "do": "voice_listen", "tone": 1500, "seconds": 4, "expect": {"tone_ok": true}},
+    {"comment": "The voice link goes with its data link", "peer": "windows", "do": "disconnect", "address": "00:A2:D0:00:00:03"},
+    {"peer": "windows", "do": "state", "expect": {"voice": null, "links": []}},
+    {"peer": "windows", "do": "broker", "count_only": true, "expect": {"events": {"0x2c": {"bluecaster": 0, "windows": 2}}, "unanswered_count": 0}}
+  ]
+}

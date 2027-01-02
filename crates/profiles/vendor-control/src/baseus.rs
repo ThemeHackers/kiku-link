@@ -1149,3 +1149,40 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod fuzz {
+    use super::*;
+    use crate::fuzz;
+    use crate::fuzz::byte;
+
+    const SOURCE: &str = include_str!("baseus.rs");
+
+    fn known() -> Vec<Vec<u8>> {
+        fuzz::byte_strings(SOURCE)
+    }
+
+    fn reply(sent: &[u8], own: Option<(u16, u8)>, payload: &[u8]) -> Vec<u8> {
+        let wrapped = sent.first() == Some(&WRAPPED_START[0]);
+        let op = match own {
+            Some((c, _)) => c as u8,
+            None if wrapped => byte(sent, 7),
+            None => byte(sent, 1),
+        };
+        if !wrapped {
+            return [&[DEVICE_LEAD, op], payload].concat();
+        }
+        let n = 1 + payload.len();
+        let mut f = WRAPPED_START.to_vec();
+        f.extend(((WRAPPED_OVERHEAD + n) as u16).to_be_bytes());
+        f.extend([WRAPPED_VERSION, KIND_DEVICE, n as u8, op]);
+        f.extend(payload);
+        f.extend(crc16(&f).to_be_bytes());
+        f
+    }
+
+    #[test]
+    fn any_answer() {
+        fuzz::earbuds_that_answer_anything(|| (CONTROL.protocol)(&[]), known(), &reply);
+    }
+}

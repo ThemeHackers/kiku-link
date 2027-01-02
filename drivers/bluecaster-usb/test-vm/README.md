@@ -114,6 +114,7 @@ the default. Add `-Driver audio` to a command to work on the
 | `install`, `remove` | Audio driver only: `deploy`, then add the first cable, or update the existing ones; remove all cables, their records and the package |
 | `run <command>` | Runs a PowerShell command in the guest and returns its exit code |
 | `verifier on\|off\|query` | Driver Verifier (standard checks, I/O verification included) on the driver |
+| `verifier now` | Turns on the same checks without a restart. The driver has to be loaded. Run the command again after every `deploy` or `install`, because Windows drops the checks when the driver is replaced |
 | `dump` | Fetches `MEMORY.DMP` and minidumps into `out\dumps\<time>`, runs `!analyze -v` with kd |
 | `kd` | Live kernel debugging over KDNET |
 
@@ -129,6 +130,12 @@ package into a `driver` folder beside `bluecaster-driver.exe` in
 can test the service set-up with the package in the VM. Copy the programs and
 the `driver` folder to the guest. `..\package-dev.ps1 -Remove` deletes the folder
 again. The package is only for the test VM. A release build refuses it.
+
+`..\package-dev.ps1 -Driver audio` does the same for the audio driver. The
+`driver` folder then lies beside `audio-cable.exe` in
+`drivers\bluecaster-audio\target\release`. No program looks for the package
+there: run `pnputil /add-driver driver\bluecasteraudio.inf` in the guest, then
+`audio-cable.exe add`. `vm.ps1 install -Driver audio` does all of this in one step.
 
 ## Encrypted VM
 

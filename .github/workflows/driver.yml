@@ -129,11 +129,22 @@ jobs:
         # These crates have the app's version, and a version bump does not
         # touch the driver's Cargo.lock. Only their entries may move:
         # everything else is held by --locked below
-        if: matrix.driver == 'usb'
-        run: cargo update driver-proto driver-logic
+        run: cargo update ${{ matrix.driver == 'usb' && 'driver-proto driver-logic' || 'audio-driver-proto' }}
       - name: Build and package
-        # Also stampinf, Inf2Cat and InfVerif /u (universal driver)
-        run: cargo wdk build --profile release --sign-mode off --locked --target-arch ${{ matrix.wdk-arch }}
+        # Also stampinf, Inf2Cat and InfVerif /u (universal driver).
+        # DriverVer gets the driver's crate version, as for a release, instead
+        # of the time of day. Its date stays the day of the build
+        run: |
+          $metadata = cargo metadata --no-deps --locked --format-version 1
+          if ($LASTEXITCODE -ne 0) { throw "cargo metadata failed ($LASTEXITCODE)" }
+          $crate = ($metadata | ConvertFrom-Json).packages | Where-Object name -EQ 'bluecaster${{ matrix.driver }}'
+          $env:STAMPINF_VERSION = "$($crate.version).0"
+          cargo wdk build --profile release --sign-mode off --locked --target-arch ${{ matrix.wdk-arch }}
+          if ($LASTEXITCODE -ne 0) { throw "cargo wdk build failed ($LASTEXITCODE)" }
+          # The value the app compares (crates/transport/driver-info)
+          $inf = 'target\${{ matrix.triple }}\release\bluecaster${{ matrix.driver }}_package\bluecaster${{ matrix.driver }}.inf'
+          $ver = (Select-String -Path $inf -Pattern '^DriverVer\s*=\s*[\d/]+\s*,\s*(\S+)').Matches.Groups[1].Value
+          if ($ver -ne $env:STAMPINF_VERSION) { throw "DriverVer has $ver, not $env:STAMPINF_VERSION" }
       - name: Clippy
         # The release profile: the bindings of the build above are used again
         run: cargo clippy --release --workspace --all-targets --locked --target ${{ matrix.triple }} -- -D warnings

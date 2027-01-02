@@ -50,9 +50,18 @@ windows-version = "0.1"
 [target.'cfg(target_os = "macos")'.dependencies]
 mac-sys.workspace = true
 
+# Wayland is always built in. X11 is for the desktops without it: the window
+# picks one when it starts
+[target.'cfg(target_os = "linux")'.dependencies]
+gpui-kit = { version = "0.11", default-features = false, features = ["x11"] }
+# os/portable/system.rs: the window comes to the front on Wayland
+linux-sys = { workspace = true, features = ["wayland"] }
+
 [dev-dependencies]
 # Headless windows driven by pointer, keyboard and wheel input (src/testing.rs)
 gpui-kit = { version = "0.11", default-features = false, features = ["component", "assets", "test-support"] }
+# Every language in the overflow tests (src/overflow_tests.rs)
+ui-model = { workspace = true, features = ["test-support"] }
 
 [lints]
 workspace = true

@@ -400,21 +400,24 @@ const MIN_OUT_DB: f32 = -40.0;
 
 /// The settings that make the four speakers heard at once and alike from
 /// what was `measured` (per speaker: delay ms, level dB) with `shifts` (us)
-/// in force. A pair's shift moves its right speaker (More headphones'
-/// second: positive, earlier), its clicks too; the mixer delays each
-/// output, not the clicks (added after it): `_delay_ms` is not in them.
-/// The pairs come together within themselves by their shifts, the fronts
-/// and the rear by the delays of the earlier pair; each speaker's level
-/// comes down to the quietest's (the clicks are sent past the levels).
+/// in force. A pair's shift holds back its earlier speaker (positive: the
+/// left one), its clicks too; the mixer delays each output, not the clicks
+/// (added after it): `_delay_ms` is not in them.
+/// The pairs come together within themselves by their shifts, each at its
+/// later speaker, the fronts and the rear by the delays of the earlier
+/// pair; each speaker's level comes down to the quietest's (the clicks are
+/// sent past the levels).
 pub fn calibrate(measured: [(f32, f32); 4], shifts: [i32; 2], _delay_ms: [f32; 4]) -> Calibration {
-    // Each speaker as it would be heard without shift (the clicks pass the
-    // mixer's delays by)
+    // Each speaker as it would be heard without shift: the left one held
+    // back by a positive shift, the right one by a negative one (the clicks
+    // pass the mixer's delays by)
     let base: [f32; 4] = std::array::from_fn(|i| {
-        let pair_shift = if i == 1 || i == 3 { shifts[i / 2] as f32 / 1000.0 } else { 0.0 };
-        measured[i].0 + pair_shift
+        let shift = if i % 2 == 0 { shifts[i / 2] } else { -shifts[i / 2] };
+        measured[i].0 - shift.max(0) as f32 / 1000.0
     });
     let shift = |l: usize| (((base[l + 1] - base[l]) * 1000.0).round() as i32).clamp(-MAX_SHIFT_US, MAX_SHIFT_US);
-    let (front, rear) = (base[0], base[2]);
+    // Where the shift brings each pair together
+    let (front, rear) = (base[0].max(base[1]), base[2].max(base[3]));
     let (df, dr) =
         if rear > front { ((rear - front).min(MAX_DELAY_MS), 0.0) } else { (0.0, (front - rear).min(MAX_DELAY_MS)) };
     let quietest = measured.iter().map(|m| m.1).fold(f32::MAX, f32::min);
@@ -435,13 +438,20 @@ mod tests {
         let measured = [(230.0, -30.0), (236.0, -30.0), (270.0, -27.0), (275.0, -30.0)];
         let c = super::calibrate(measured, [0, 0], [0.0; 4]);
         assert_eq!((c.front_shift_us, c.rear_shift_us), (6_000, 5_000));
-        assert_eq!(c.delay_ms, [40.0, 40.0, 0.0, 0.0]);
+        // The fronts are together at 236 ms, the rear at 275
+        assert_eq!(c.delay_ms, [39.0, 39.0, 0.0, 0.0]);
         assert_eq!(c.out_db, [0.0, 0.0, -3.0, 0.0]);
         // Measured again with those in force (the shifts move the clicks,
         // the mixer's delays do not): the same settings
-        let after = [(230.0, -30.0), (230.0, -30.0), (270.0, -27.0), (270.0, -30.0)];
+        let after = [(236.0, -30.0), (236.0, -30.0), (275.0, -27.0), (275.0, -30.0)];
         let again = super::calibrate(after, [6_000, 5_000], c.delay_ms);
         assert_eq!((again.front_shift_us, again.rear_shift_us, again.delay_ms), (6_000, 5_000, c.delay_ms));
+        // The right one of the fronts earlier: it is the one held back
+        let measured = [(236.0, -30.0), (230.0, -30.0), (270.0, -30.0), (270.0, -30.0)];
+        let c = super::calibrate(measured, [0, 0], [0.0; 4]);
+        assert_eq!((c.front_shift_us, c.rear_shift_us, c.delay_ms), (-6_000, 0, [34.0, 34.0, 0.0, 0.0]));
+        let after = [(236.0, -30.0), (236.0, -30.0), (270.0, -30.0), (270.0, -30.0)];
+        assert_eq!(super::calibrate(after, [-6_000, 0], c.delay_ms), c);
     }
 
     use super::*;

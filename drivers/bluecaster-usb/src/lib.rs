@@ -1,7 +1,9 @@
 //! BlueCasterUsb: a KMDF function driver for one USB Bluetooth adapter, a
 //! checked pass-through to its USB pipes for BlueCaster's driver link.
 //!
-//! Builds with the WDK (see README.md, "Status"); not yet run on hardware.
+//! Builds with the WDK. The driver has run in a test VM with a real
+//! full-speed adapter, but not yet on a physical PC or with a high-speed
+//! adapter (see README.md, "Status").
 //!
 //! The contract with the app is the `driver-proto` crate: device interface,
 //! IOCTL codes, request layouts, statuses, and the `check` functions every

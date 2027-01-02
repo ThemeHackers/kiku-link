@@ -14,9 +14,11 @@
 //! | aptX HD | yes | aptX HD (6 bytes per 4 stereo samples) |
 //! | Opus, Opus 05 | yes | 1-byte header (frame count 1), one Opus packet |
 //! | SSC | yes | one or two frames, each with its own header |
+//! | LDAC | yes | 1-byte header (frame count), LDAC frames |
+//! | LHDC V5 | yes | 2-byte header (frame count, sequence), [u16 LE length][payload] frames |
 //!
-//! LDAC, LHDC V5 and aptX Adaptive are not here: there is no decoder for
-//! them, and the tool offers no endpoint for them.
+//! aptX Adaptive is not here: there is no decoder for it, and the tool offers
+//! no endpoint for it.
 
 use codec::CodecKind;
 
@@ -47,6 +49,8 @@ enum Inner {
     Aptx(openaptx_sys::AptxContext),
     Opus(opus_sys::OpusDec),
     Ssc(ssc_sys::SscDec),
+    Ldac(ldacdec_sys::Decoder),
+    LhdcV5(lhdcv5_dec_sys::Decoder),
 }
 
 /// Decodes one configured stream
@@ -85,6 +89,13 @@ impl Decoder {
             ),
             CodecKind::Ssc => Inner::Ssc(
                 ssc_sys::SscDec::new(format.rate).ok_or_else(|| format!("no SSC decoder for {} Hz", format.rate))?,
+            ),
+            CodecKind::Ldac => {
+                Inner::Ldac(ldacdec_sys::Decoder::new().map_err(|e| format!("the LDAC decoder did not open ({e})"))?)
+            }
+            CodecKind::LhdcV5 => Inner::LhdcV5(
+                lhdcv5_dec_sys::Decoder::new(format.rate, format.bits, format.channels)
+                    .map_err(|e| format!("the LHDC V5 decoder did not open ({e})"))?,
             ),
             other => return Err(format!("{other} has no decoder")),
         };
@@ -139,6 +150,8 @@ impl Decoder {
             CodecKind::Aptx | CodecKind::AptxLl | CodecKind::AptxHd => self.decode_aptx(payload, out),
             CodecKind::Opus | CodecKind::Opus05 => self.decode_opus(payload, out),
             CodecKind::Ssc => self.decode_ssc(payload, out),
+            CodecKind::Ldac => self.decode_ldac(payload, out),
+            CodecKind::LhdcV5 => self.decode_lhdcv5(payload, out),
             _ => {}
         }
     }
@@ -276,6 +289,57 @@ impl Decoder {
             }
             emit(stats, &pcm, 2, out);
             payload = &payload[n..];
+        }
+    }
+
+    /// LDAC: a 1-byte media payload header (frame count in its low 4 bits)
+    /// and one or more frames, each 0xAA, a 3-byte header with its length
+    /// (minus one) in bits 6..14, and the frame body
+    fn decode_ldac(&mut self, payload: &[u8], out: &mut Vec<i16>) {
+        let Decoder { inner: Inner::Ldac(dec), stats, pcm, .. } = self else { return };
+        let Some((_header, mut frames)) = payload.split_first() else {
+            stats.errors += 1;
+            return;
+        };
+        pcm.resize(ldacdec_sys::MAX_PCM, 0);
+        while !frames.is_empty() {
+            match dec.decode(frames, pcm) {
+                Ok(d) if d.bytes_used > 0 && d.bytes_used <= frames.len() => {
+                    emit(stats, &pcm[..d.samples * d.channels], d.channels, out);
+                    frames = &frames[d.bytes_used..];
+                }
+                Ok(_) => {
+                    stats.errors += 1;
+                    break;
+                }
+                Err(_) => {
+                    stats.errors += 1;
+                    break;
+                }
+            }
+        }
+    }
+
+    /// LHDC V5: a 2-byte media payload header (frame count and sequence
+    /// number), then frames, each with its own 2-byte header and payload
+    fn decode_lhdcv5(&mut self, payload: &[u8], out: &mut Vec<i16>) {
+        let Decoder { inner: Inner::LhdcV5(dec), stats, pcm, .. } = self else { return };
+        let Some(mut frames) = payload.get(2..) else {
+            stats.errors += 1;
+            return;
+        };
+        pcm.resize(lhdcv5_dec_sys::MAX_PCM, 0);
+        while !frames.is_empty() {
+            match dec.decode(frames, pcm) {
+                Ok(d) if d.bytes_used > 0 && d.bytes_used <= frames.len() => {
+                    emit(stats, &pcm[..d.samples * d.channels], d.channels, out);
+                    frames = &frames[d.bytes_used..];
+                }
+                Ok(_) | Err(_) => {
+                    stats.errors += 1;
+                    break;
+                }
+            }
         }
     }
 }

@@ -45,6 +45,12 @@ pub trait Adapters: Send + Sync {
         let _ = instance_id;
         None
     }
+    /// The serial number each USB device tells, by its instance ID, on a
+    /// system whose instance IDs name the port alone (Linux, macOS). For
+    /// telling a device that moved: never for the log.
+    fn usb_serials(&self) -> Vec<(String, String)> {
+        Vec::new()
+    }
 }
 
 /// What [`Adapters::watch_adapters`] calls

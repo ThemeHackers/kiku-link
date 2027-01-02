@@ -1,0 +1,12 @@
+{
+  "description": "BlueCaster shows a gamepad to Windows as it is; a recorder in BlueCaster stands in for Windows, reads the feature report, sets it and sends an output report",
+  "steps": [
+    {"do": "start_role", "role": "gamepad"},
+    {"do": "connect", "connect_timeout": 30},
+    {"wait": "feature_report", "match": {"hex": "05 0d 0c 0b 0a"}, "timeout": 10},
+    {"wait": "output_report", "match": {"hex": "06 01 02"}, "timeout": 10},
+    {"do": "gamepad", "buttons": [1, 16], "hat": 2},
+    {"do": "gamepad", "left": [-127, 127], "right": [1, -1], "triggers": [255, 128]},
+    {"do": "gamepad"}
+  ]
+}

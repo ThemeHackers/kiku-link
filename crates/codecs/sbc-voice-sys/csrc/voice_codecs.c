@@ -102,6 +102,47 @@ int bluecaster_codec_btstack_linked(void) {
 /* Decoded PCM waiting to be taken: 16 mSBC frames (120 ms) */
 #define VOICE_MSBC_PCM_CAP (16 * VOICE_MSBC_SAMPLES)
 
+/* ---- A long loss ----
+ *
+ * BTstack's concealment repeats the last piece of sound (up to 32 ms) for as
+ * long as the loss lasts, at full level: a headset out of range in the middle
+ * of a word buzzes until it is back. So concealed sound plays as it is for
+ * VOICE_FADE_HOLD_MS, fades out over VOICE_FADE_OUT_MS and stays silent. The
+ * first good sound after that fades in, which also hides the repeated piece
+ * BTstack blends into it. */
+#define VOICE_FADE_HOLD_MS 30
+#define VOICE_FADE_OUT_MS 30
+#define VOICE_FADE_IN_MS 5
+
+typedef struct {
+    /* Samples concealed in a row; enough for silence is as far as it counts */
+    uint32_t lost;
+    float gain;
+} voice_fade_t;
+
+static void voice_fade(voice_fade_t *f, int concealed, int16_t *pcm, uint32_t n, uint32_t samples_per_ms) {
+    const uint32_t hold = VOICE_FADE_HOLD_MS * samples_per_ms;
+    const uint32_t out = VOICE_FADE_OUT_MS * samples_per_ms;
+    const float in_step = 1.0f / (float)(VOICE_FADE_IN_MS * samples_per_ms);
+    if (!concealed) {
+        f->lost = 0;
+        for (uint32_t i = 0; i < n && f->gain < 1.0f; i++) {
+            pcm[i] = (int16_t)((float)pcm[i] * f->gain);
+            f->gain += in_step;
+            if (f->gain > 1.0f) f->gain = 1.0f;
+        }
+        return;
+    }
+    for (uint32_t i = 0; i < n; i++) {
+        if (f->lost < hold + out) f->lost++;
+        if (f->lost <= hold && f->gain >= 1.0f) continue;
+        float gain = f->lost <= hold ? f->gain : (float)(hold + out - f->lost) / (float)out;
+        /* A loss right after another one: never louder than it was */
+        if (gain < f->gain) f->gain = gain;
+        pcm[i] = (int16_t)((float)pcm[i] * f->gain);
+    }
+}
+
 /* ---- mSBC encoder ---- */
 
 typedef struct {
@@ -148,6 +189,11 @@ typedef struct {
     uint32_t pcm_len;
     /* Samples that did not fit in `pcm` (the caller drains too rarely) */
     uint32_t overflow;
+    /* Frames handed out: decoded and made up. BTstack's own counters count
+     * a lost frame twice when its header arrived. */
+    uint32_t good;
+    uint32_t concealed;
+    voice_fade_t fade;
 } bluecaster_msbc_decoder_t;
 
 static void msbc_pcm_handler(int16_t *data, int num_samples, int num_channels, int sample_rate, void *context) {
@@ -155,6 +201,14 @@ static void msbc_pcm_handler(int16_t *data, int num_samples, int num_channels, i
     bluecaster_msbc_decoder_t *d = (bluecaster_msbc_decoder_t *)context;
     if (num_samples <= 0 || num_channels != 1) return;
     uint32_t n = (uint32_t)num_samples;
+    /* The bad frames in a row, this one included; 0 after a good one */
+    int concealed = d->state.plc_state.nbf > 0;
+    if (concealed) {
+        d->concealed++;
+    } else {
+        d->good++;
+    }
+    voice_fade(&d->fade, concealed, data, n, 16);
     uint32_t room = VOICE_MSBC_PCM_CAP - d->pcm_len;
     if (n > room) {
         d->overflow += n - room;
@@ -167,6 +221,7 @@ static void msbc_pcm_handler(int16_t *data, int num_samples, int num_channels, i
 void *bluecaster_msbc_decoder_new(void) {
     bluecaster_msbc_decoder_t *d = (bluecaster_msbc_decoder_t *)calloc(1, sizeof(bluecaster_msbc_decoder_t));
     if (d == NULL) return NULL;
+    d->fade.gain = 1.0f;
     d->codec = btstack_sbc_decoder_bluedroid_init_instance(&d->state);
     d->codec->configure(&d->state, SBC_MODE_mSBC, msbc_pcm_handler, d);
     return d;
@@ -191,14 +246,11 @@ int bluecaster_msbc_decoder_take(void *decoder, int16_t *out, uint32_t cap) {
     return (int)n;
 }
 
-/* Frame counters: good (decoded), bad (concealed), zero (all-zero frames
- * concealed), and samples lost to a full PCM buffer */
-void bluecaster_msbc_decoder_stats(void *decoder, uint32_t *good, uint32_t *bad, uint32_t *zero,
-                                   uint32_t *overflow) {
+/* Frames decoded and concealed, and samples lost to a full PCM buffer */
+void bluecaster_msbc_decoder_stats(void *decoder, uint32_t *good, uint32_t *concealed, uint32_t *overflow) {
     bluecaster_msbc_decoder_t *d = (bluecaster_msbc_decoder_t *)decoder;
-    *good = (uint32_t)d->state.good_frames_nr;
-    *bad = (uint32_t)d->state.bad_frames_nr;
-    *zero = (uint32_t)d->state.zero_frames_nr;
+    *good = d->good;
+    *concealed = d->concealed;
     *overflow = d->overflow;
 }
 
@@ -208,24 +260,32 @@ void bluecaster_msbc_decoder_free(void *decoder) {
 
 /* ---- CVSD packet loss concealment ---- */
 
+typedef struct {
+    btstack_cvsd_plc_state_t state;
+    voice_fade_t fade;
+} bluecaster_cvsd_plc_t;
+
 void *bluecaster_cvsd_plc_new(void) {
-    btstack_cvsd_plc_state_t *s = (btstack_cvsd_plc_state_t *)calloc(1, sizeof(btstack_cvsd_plc_state_t));
-    if (s == NULL) return NULL;
-    btstack_cvsd_plc_init(s);
-    return s;
+    bluecaster_cvsd_plc_t *p = (bluecaster_cvsd_plc_t *)calloc(1, sizeof(bluecaster_cvsd_plc_t));
+    if (p == NULL) return NULL;
+    btstack_cvsd_plc_init(&p->state);
+    p->fade.gain = 1.0f;
+    return p;
 }
 
 /* `num_samples` (1..=CVSD_FS, 60) samples from `in` to `out`, with
  * concealment of a bad frame (`in` is read in either case). `in` and `out`
  * may not overlap. */
 void bluecaster_cvsd_plc_process(void *plc, int bad_frame, int16_t *in, uint16_t num_samples, int16_t *out) {
-    btstack_cvsd_plc_process_data((btstack_cvsd_plc_state_t *)plc, bad_frame != 0, in, num_samples, out);
+    bluecaster_cvsd_plc_t *p = (bluecaster_cvsd_plc_t *)plc;
+    btstack_cvsd_plc_process_data(&p->state, bad_frame != 0, in, num_samples, out);
+    voice_fade(&p->fade, p->state.nbf > 0, out, num_samples, 8);
 }
 
 void bluecaster_cvsd_plc_stats(void *plc, uint32_t *good, uint32_t *bad) {
-    btstack_cvsd_plc_state_t *s = (btstack_cvsd_plc_state_t *)plc;
-    *good = (uint32_t)s->good_frames_nr;
-    *bad = (uint32_t)s->bad_frames_nr;
+    bluecaster_cvsd_plc_t *p = (bluecaster_cvsd_plc_t *)plc;
+    *good = (uint32_t)p->state.good_frames_nr;
+    *bad = (uint32_t)p->state.bad_frames_nr;
 }
 
 void bluecaster_cvsd_plc_free(void *plc) {

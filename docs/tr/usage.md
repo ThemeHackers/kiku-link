@@ -20,7 +20,7 @@ nav_order: 2
 
 **BlueCaster**'ı Başlat menüsünden başlatın veya `bluecaster.exe` dosyasını çalıştırın.
 
-Mac'te bazı şeyler farklı çalışır. [macOS](#macos) bölümüne bakın.
+Bu sayfa Windows'taki BlueCaster'ı anlatır. [Linux](#linux) ve [macOS](#macos) sistemlerinde bazı şeyler farklı çalışır.
 
 Geliştirici modu başka ekranlar da ekler (bkz. [Gelişmiş özellikler ve geliştirici modu](advanced)).
 
@@ -109,7 +109,7 @@ Karttaki **...** o codec'in ayarlarını açar. Otomatik seçim bu ayarları hi�
 
 AAC ve LHDC V5'in bit hızları, cihazın listelediği en yüksek değeri aşmaz.
 
-LHDC V5'in **Düşük gecikme** ayarı: ABR kapalıyken bağlantı yetişemediği sürece bit hızı kademeli olarak düşer (1000, 900, ardından 500 kbps) ve bir dakika sorunsuz geçtikten sonra yeniden yükselir.
+LHDC V5'in **Düşük gecikme** ayarı: ABR kapalıyken bit hızı 500 kbps ile başlar ve bağlantı yetişebildiği sürece önce 900, ardından 1000 kbps'ye yükselir. Bağlantı yetişemezse bit hızı kademeli olarak düşer ve bir süre sorunsuz geçtikten sonra yeniden yükselir.
 
 Geliştirici modu, SBC çerçeve yapılandırması gibi başka codec seçenekleri de ekler (bkz. [Codec seçenekleri](advanced#developer-codec-options)).
 
@@ -256,6 +256,7 @@ flowchart LR
 Listenin üstündeki **Tüm ses cihazları**, tüm cihazlar için geçerli olan anahtarları içerir:
 
 - **Windows ses düzeyi eşitleme** (bkz. [Ses düzeyi](#volume))
+- **Ses düzeyi sınırı** (bkz. [Ses düzeyi](#volume))
 - **Çalmayı ses cihazının düğmeleriyle denetle** (bkz. [Kulaklık düğmeleri](#headphone-buttons))
 - **Otomatik olarak yeniden bağlan** (bkz. [Bağlantı zaman aşımları](#connection-timeouts))
 - **Başlangıçta son kullanılan cihaza bağlan** (bkz. [Yeniden bağlanma](#reconnecting))
@@ -278,7 +279,7 @@ Geliştirici modunda **Tüm ses cihazları** bölümünde bir de **Geliştirici*
 | **HCI yakalamayı başlat** | Bluetooth trafiğini kaydeder (bkz. [Medya akışını doğrulama](advanced#verify-stream)) |
 | **Tanılamayı kopyala** | Hata raporu için bir özet: sürüm, işletim sistemi, bağdaştırıcı, ses cihazı, akış, uyarılar ve son günlük |
 
-**Bluetooth adreslerini gizle** (varsayılan olarak açık), adresleri ve cihaz adlarını `<addr-1>`, `<device-1>` gibi değerlerle değiştirir. Maskeleme USB seri numaralarını, dosya yollarını ve Windows hesabınızı da gizler. Kilitlenme raporları ve kopyalanan hata metinleri de aynı şekilde maskelenir.
+**Bluetooth adreslerini gizle** (varsayılan olarak açık), adresleri ve cihaz adlarını `<addr-1>`, `<device-1>` gibi değerlerle değiştirir. Maskeleme USB seri numaralarını, dosya yollarını ve kullanıcı adınızı da gizler. Kilitlenme raporları ve kopyalanan hata metinleri de aynı şekilde maskelenir.
 
 #### Sorun bildirme {#report-a-problem}
 
@@ -291,14 +292,14 @@ Geliştirici modunda **Tüm ses cihazları** bölümünde bir de **Geliştirici*
 - Paketler ayarlar klasöründeki `logs\bundles\` klasörüne kaydedilir. En yeni 3 paket saklanır.
 
 {: .note }
-Sizden istenmedikçe HCI yakalamalarını kapalı bırakın. HCI yakalamaları Bluetooth adreslerini ve cihaz adlarını içerir, ancak eşleştirme anahtarlarını içermez.
+Sizden istenmedikçe HCI yakalamalarını kapalı bırakın. Paketteki HCI yakalamaları ses, Bluetooth adresi, cihaz adı veya eşleştirme anahtarı içermez. HCI yakalamalarını eklerseniz ve geliştirici modunda **Yonga bilgilerini oku** seçeneğini kullandıysanız pakette bağdaştırıcının adresini içeren bu rapor da bulunur.
 
 #### Her zaman kaydedilenler {#always-recorded}
 
 BlueCaster, yalnızca bir kez yaşanan bir sorunun da incelenebilmesi için bazı verileri sürekli kaydeder:
 
 - **HCI uçuş kaydedicisi**: Bluetooth trafiğinin son birkaç dakikası, eşleştirme anahtarları olmadan. Bir akış başarısız olduğunda veya bir bağlantı koptuğunda `logs\hci\` klasörüne kaydedilir. En yeni 10 dosya saklanır.
-- **Kilitlenme raporları**: `logs\crash\` klasöründe bir mini döküm ve bir metin dosyası. Her program için en yeni 5 rapor saklanır.
+- **Kilitlenme raporları**: `logs\crash\` klasöründe bir metin dosyası, Windows'ta ayrıca bir mini döküm. Her program için en yeni 5 rapor saklanır.
 - **Günlükler**: Normal bir günün günlüğü 1 MB'ın oldukça altındadır ve son 7 günün günlükleri saklanır. Ayrıntılı günlük kaydında bir günün dosyası en fazla 100 MB debug satırı içerir.
 
 ### Bağdaştırıcılar
@@ -337,13 +338,14 @@ BlueCaster'ın kullanamadığı bir bağdaştırıcı (bazı MediaTek, Qualcomm 
 
 | Sekme | Ayarlar |
 |:------|:--------|
-| Genel | Görünüm: Dil, tema (Sistem / Açık / Koyu), cihaz sırası (Ada göre / Eklenme tarihine göre)<br>Başlangıç: **Windows ile başlat** ve **Bildirim alanında başlat** (bkz. [Windows ile başlatma](#autostart)), **Bildirim alanına küçült** ve **Bildirim alanı penceresini açan yer** (bkz. [Bildirim alanı ve pencere](#tray))<br>Bildirimler: **Bir cihaz bağlandığında bildir** (varsayılan olarak açık); **Pil azaldığında bildir**: **%20 altında** (varsayılan), **%10 altında**, **%5 altında** veya **Hiçbir zaman**, her bağlantıda bir kez |
-| Kısayollar | **Bağlan veya bağlantıyı kes**, **Sonraki cihaza geç**, **Mikrofonu sessize al veya sesini aç** ve **Ses gecikmesini sıfırla** (bkz. [Artan gecikme](#growing-delay)) için kısayollar. |
+| Genel | Görünüm: Dil, tema (Sistem / Açık / Koyu), cihaz sırası (Ada göre / Eklenme tarihine göre)<br>Başlangıç: **Windows ile başlat** ve **Bildirim alanında başlat** (bkz. [Windows ile başlatma](#autostart)), **Bildirim alanına küçült** ve **Bildirim alanı penceresini açan yer** (bkz. [Bildirim alanı ve pencere](#tray))<br>Bildirimler: **Bir cihaz bağlandığında bildir** (varsayılan olarak açık); **Pil azaldığında bildir**: **%20 altında** (varsayılan), **%10 altında**, **%5 altında** veya **Hiçbir zaman**, her bağlantıda bir kez<br>**Bir cihaz iyi çalıştığında rapor iste** (varsayılan olarak açık): En az iki güne yayılan 30 dakikalık sorunsuz oynatmadan sonra **Giriş** sayfasında sorulur. Rapor tarayıcınızda açılır ve siz göndermeden hiçbir şey gönderilmez |
+| Kısayollar | **Bağlan veya bağlantıyı kes**, **Bağlantıyı kes**, **Sonraki cihaza geç**, **Ses düzeyini artır**, **Ses düzeyini azalt**, **Mikrofonu sessize al veya sesini aç**, **Kulaklık seti mikrofonunun modunu değiştir**, **Ekolayzeri aç veya kapat**, **BlueCaster'ı aç**, **Bildirim alanı penceresini aç veya kapat** ve **Ses gecikmesini sıfırla** (bkz. [Artan gecikme](#growing-delay)) için kısayollar. |
 | Güncelleştirmeler | **Güncelleştirmeleri denetle**, **Başlangıçta güncelleştirmeleri denetle**, **Güncelleştirme denetimine ön sürümleri dahil et**, **Şimdi güncelleştir** (bkz. [Güncelleştirmeler](#updates)) |
-| Gelişmiş | **Geliştirici modu** (bkz. [Gelişmiş özellikler ve geliştirici modu](advanced#developer-mode)), **Ayarlar klasörünü aç**, **Kurulumu başlat**, **Yedekle**, **Geri yükle**, **Tüm ayarları sıfırla** |
+| Gelişmiş | **Artırılmış ses önceliği** (Windows, varsayılan olarak kapalı): bilgisayar yoğun yük altındayken ses kesintilerini azaltabilir<br>**Geliştirici modu** (bkz. [Gelişmiş özellikler ve geliştirici modu](advanced#developer-mode)), **Ayarlar klasörünü aç**, **Kurulumu başlat**, **Yedekle**, **Geri yükle**, **Tüm ayarları sıfırla** |
 
 - Kısayollar oyunlar dahil her uygulamada çalışır.
 - Kısayol atamak için kısayolun düğmesini seçip tuşlara basın: Ctrl, Alt, Shift veya Win ile birlikte bir harf, rakam, F1–F24, Boşluk, ok tuşu, Insert, Delete, Home, End, Page Up, Page Down veya sayısal tuş takımında Enter dışındaki bir tuş. Sayısal tuş takımındaki rakamlar ve ondalık tuşu yalnızca Num Lock açıkken çalışır.
+- **Bluetooth bağdaştırıcısı** altında, [bildirim alanı menüsündeki iki bağdaştırıcı seçeneğinin](#tray-adapter) her biri için bir kısayol bulunur.
 - **Gürültü denetimi** altında gürültü denetimi olan kulaklıklarda her mod için bir kısayol, ayrıca **Sonraki mod** ve **Kapalı** bulunur. Bir modun kısayoluna bir kez basınca o mod açılır, yeniden basınca gürültü denetimi kapanır. **Sonraki mod**, kulaklığın desteklediği bir sonraki moda geçer. Bu kısayollar geliştirici modunda veya bağlı kulaklık gürültü denetimi sunduğunda görünür.
 
 **Hakkında** ekranı sürümü, lisansları ve sanal ses kabloları iletişim kutusunu gösterir.
@@ -355,8 +357,18 @@ BlueCaster'ın kullanamadığı bir bağdaştırıcı (bazı MediaTek, Qualcomm 
 ## Bildirim alanı ve pencere {#tray}
 
 - Bildirim alanı penceresini açmak için bildirim alanı simgesine **sol tıklayın**.
-- Menü için **sağ tıklayın**: **BlueCaster'ı aç**, ilk 10 cihaz (bağlamak için bir cihaza tıklayın), gürültü denetimi olan kulaklıklara akış yapılırken **Gürültü denetimi** modları, **Bağlantıyı kes** ve **Çıkış**.
+- Menü için **sağ tıklayın**: **BlueCaster'ı aç**, cihazlarınız (bağlamak için bir cihaza tıklayın; 10'dan fazlaysa kalanlar **Diğer cihazlar** altındadır), gürültü denetimi olan kulaklıklara akış yapılırken **Gürültü denetimi** modları, **Bağlantıyı kes** ve **Çıkış**.
+- Akış sırasında menüde **Ses düzeyi** (kulaklık kendi ses düzeyini bildiriyorsa), modlarıyla birlikte **Kulaklık seti mikrofonu** (**Uygulamalar için mikrofon** ayarlandıysa), **Ekolayzer** (cihaz için bir [ekolayzer](#equalizer) ayarlandıysa) ve **Ses gecikmesini sıfırla** (bkz. [Artan gecikme](#growing-delay)) seçenekleri de görünebilir.
 - Geliştirici modunda **Geliştirici > Özellikler > Bildirim alanı simgesinde pil düzeyini göster** ayarını açarsanız, bildirim alanı simgesi akış yapılan cihazın pil düzeyini sayı olarak gösterir. Pil düzeyini bildirmeyen cihazlarda BlueCaster simgesi değişmez.
+
+### Bağdaştırıcıyı bildirim alanından değiştirme {#tray-adapter}
+
+Bildirim alanı menüsünden Bluetooth bağdaştırıcısını BlueCaster ile Windows arasında değiştirebilirsiniz:
+
+- **Bağdaştırıcıyı Windows'a geri ver** akışı durdurur ve Windows'un bağdaştırıcıyı yeniden kullanmasını sağlar.
+- **Bağdaştırıcıyı BlueCaster'a geçir ve bağlan** bağdaştırıcıyı geri alır ve son kullandığınız cihazı bağlar. Bu seçenek, BlueCaster bağdaştırıcıyı daha önce kullandıysa görünür. Bu bağdaştırıcı üzerinden Windows ile eşleştirilen cihazlar, bağdaştırıcıyı geri verene kadar çalışmaz.
+
+Windows her seferinde yönetici izni ister. Önce karar vermeniz gereken bir şey varsa bunun yerine **Bağdaştırıcılar** ekranı açılır. Örneğin bir sürücü paketinin kaldırılması gerekiyorsa veya Windows'ta bir fare çalışmaz hale gelecekse bu ekran açılır.
 
 ### Pencerenin açıldığı yer {#flyout-position}
 
@@ -378,23 +390,45 @@ BlueCaster'ın kullanamadığı bir bağdaştırıcı (bazı MediaTek, Qualcomm 
 
 **Ayarlar > Genel > Windows ile başlat** açıkken oturum açtığınızda BlueCaster başlar ve ana pencere açılır. **Bildirim alanında başlat** da açıksa yalnızca bildirim alanı simgesi görünür. Her iki seçenek de [ilk kurulum](setup#first-run) onları açana kadar kapalıdır.
 
+## Linux (Deneysel) {#linux}
+
+BlueCaster penceresi henüz gerçek bir Linux masaüstünde veya gerçek kulaklıklarla test edilmedi. BlueCaster'ı yüklemek ve bağdaştırıcınızı hazırlamak için [Kurulum](setup#linux) sayfasına bakın.
+
+Linux'ta Windows'a göre şunlar farklıdır:
+
+- **Pencereyi açma:** BlueCaster'ı uygulama menüsünden açın. [Debian paketlerini](setup#linux-package) yüklemediyseniz kaynak kod klasöründe `target/release/bluecaster` komutunu çalıştırın. Pencere, Wayland ve X11'i destekler.
+- **Bildirim alanı:** Masaüstünüzde bildirim alanı varsa BlueCaster orada bir simge gösterir. GNOME'da bu simgeler için bir uzantı gerekir. Pencereyi açmak için simgeye tıklayın. Linux'ta bildirim alanı penceresi yoktur.
+- **Pencereyi kapatma:** Ses çalmaya devam eder. BlueCaster'ı durdurmak için **Ayarlar > BlueCaster'dan çık**'ı seçin veya `bluecaster-core --quit` komutunu çalıştırın. Masaüstünüzde bildirim alanı varsa **Ayarlar > Genel > Kapatıldığında bildirim alanına küçült** seçeneğini de kapatabilirsiniz. Bu durumda pencereyi kapattığınızda BlueCaster'dan da çıkılır.
+- **Otomatik başlatma:** **Ayarlar > Genel > Oturum açıldığında başlat** seçeneğini açın. Her oturum açtığınızda BlueCaster penceresi açılır. Masaüstünüzde bildirim alanı varsa yalnızca simgenin görünmesi için **Bildirim alanında başlat** seçeneğini de açabilirsiniz.
+- **Çıkış kaynağı:** **Sistem varsayılanı**'nı, bir ses cihazını, bir uygulamayı veya **BlueCaster** sanal cihazını seçin. Sanal cihazı seçerseniz sesi yalnızca kulaklığınızdan duyarsınız. Sanal kablo gerekmez. Ses yakalamak için [PipeWire](setup#linux-sound) gerekir.
+- **Ses düzeyi:** **Windows ses düzeyi eşitleme** seçeneğinin adı **Sistem ses düzeyi eşitleme** olarak görünür.
+- **Kulaklık düğmeleri:** Düğmeler, o anda çalan medya oynatıcıyı veya en son kullandığınız oynatıcıyı denetler. Oynatıcının, masaüstünüzün medya denetimlerini desteklemesi gerekir.
+- **Güncelleştirmeler:** BlueCaster yeni sürümleri bildirir ancak yükleyemez. Yeni paketleri sürüm sayfasından indirin. Sisteminiz için paket yoksa paketleri kendiniz derleyin. Ardından [paketleri yükleyin](setup#linux-package).
+- **Ayarlar klasörü:** BlueCaster ayarlarını `~/.config/bluecaster` klasöründe saklar.
+- **Sürücüler:** Linux'ta sürücü gerekmez. Bu nedenle BlueCaster'da sürücü düğmeleri bulunmaz ve Windows'taki eşleştirmeler içe aktarılamaz.
+- **Bağdaştırıcı erişimi:** **Bağdaştırıcılar** bölümünde, BlueCaster'ın bağdaştırıcıyı doğrudan mı yoksa sistem sürücüsüyle mi kullanacağını seçin. **Otomatik**, seçtiği yolu parantez içinde gösterir. İki yolun karşılaştırması için [Kurulum](setup#linux) sayfasına bakın.
+- **Mikrofon:** Uygulamanızda mikrofon olarak **BlueCaster Microphone** cihazını seçin. Kulaklığın mikrofonu yalnızca bir uygulama kayıt yaparken açılır. BlueCaster'ın [bağdaştırıcıya doğrudan erişmesi](setup#linux-microphone) gerekir.
+- **Kısayol tuşları:** Masaüstünüzün, uygulamaların kısayol kaydetmesine izin vermesi gerekir. GNOME ve KDE Plasma'nın güncel sürümleri buna izin verir. Diğer masaüstlerinde **Ayarlar** bölümünde **Kısayollar** sekmesi bulunmaz. Win yerine Super kullanılır. Masaüstünüz kısayolları onaylamanızı isteyebilir. Kısayolları masaüstünüzün ayarlarından da değiştirebilirsiniz.
+
 ## macOS (Deneysel) {#macos}
 
 macOS için BlueCaster henüz gerçek Bluetooth bağdaştırıcıları veya kulaklıklarla test edilmedi. Başlamak için [Kurulum](setup#macos) sayfasına bakın.
 
-Bu sayfanın geri kalanı Windows'taki BlueCaster'ı anlatır. Mac'te şunlar farklıdır:
+Mac'te Windows'a göre şunlar farklıdır:
 
-- **Menü çubuğu:** BlueCaster'ın bildirim alanı simgesi ve penceresi yerine menü çubuğunda bir simgesi vardır. Menüde bağlantı durumu, **BlueCaster'ı aç** ve **BlueCaster'dan çık** bulunur.
+- **Menü çubuğu:** BlueCaster'ın bildirim alanı simgesi ve penceresi yerine menü çubuğunda bir simgesi vardır. Menüde bağlantı durumu ve pil düzeyi gösterilir. Menüden bir cihazı bağlayabilir veya bağlantısını kesebilir, ses düzeyini değiştirebilir, kulaklık seti mikrofonunun modunu değiştirebilir, ses gecikmesini sıfırlayabilir, ekolayzeri açıp kapatabilir, gürültü denetimini değiştirebilir, BlueCaster'ı açabilir ve uygulamadan çıkabilirsiniz.
 - **Pencereyi kapatma:** Ses çalmaya devam eder ve BlueCaster Dock'ta kalır. Pencereyi yeniden açmak için Dock'taki simgeye tıklayın. BlueCaster'ı durdurmak için **BlueCaster'dan çık**'ı seçin veya Cmd+Q tuşlarına basın.
+- **Otomatik başlatma:** **Ayarlar > Genel > Oturum açıldığında başlat** seçeneğini açın. Mac'inizde her oturum açtığınızda BlueCaster penceresi açılır.
 - **Ayarlar:** Ayarları, menü çubuğundaki **BlueCaster > Ayarlar…** seçeneğiyle veya Cmd+, (virgül) tuşlarına basarak da açabilirsiniz.
-- **Çıkış kaynağı:** **Sistem varsayılanı**'nı, bir ses cihazını veya bir sanal cihazı seçin. BlueCaster tek bir uygulamanın sesini gönderemez. USB kulaklık seti gibi mikrofonu da olan bir çıkış cihazının sesini de gönderemez.
+- **Kısayol tuşları:** Ctrl, Alt ve Win yerine Control, Option ve Command kullanılır.
+- **Bildirimler:** BlueCaster ilk kez bildirim göstereceğinde macOS izninizi ister. Bildirimlere izin vermezseniz **Ayarlar** bölümünde bildirim seçenekleri görünmez. Seçiminizi **Sistem Ayarları > Bildirimler** bölümünde değiştirebilirsiniz.
+- **Çıkış kaynağı:** **Sistem varsayılanı**'nı, bir ses cihazını, bir sanal cihazı veya bir uygulamayı seçin. Bir uygulama, ses çaldıktan sonra listede görünür. Safari için, bir web sayfası ses çalarken **com.apple.WebKit.GPU** öğesini seçin. Bir uygulamanın veya mikrofonu da olan bir çıkış cihazının (ör. USB kulaklık seti) sesini gönderme henüz bir Mac'te test edilmedi.
+- **Mikrofon:** Kulaklığın mikrofonunu uygulamalarınızda kullanmak için bir sanal ses cihazı gerekir. Bkz. [Kulaklığın mikrofonunu kullanma](setup#macos-microphone).
 - **Ses düzeyi:** **Windows ses düzeyi eşitleme** seçeneğinin adı **Sistem ses düzeyi eşitleme** olarak görünür.
-- **Kulaklık seti mikrofonu:** **Otomatik**, klasik Bluetooth kulaklıkların mikrofonunu henüz açmaz.
-- **Wi-Fi kanalları:** **Otomatik**, Mac'inizin Wi-Fi kanalını henüz algılayamaz. Bir kanaldan kaçınmak için **El ile**'yi seçip kanalı girin.
-- **Güncelleştirmeler:** BlueCaster, macOS'ta kendini güncelleştiremez. Uygulamayı yeni sürümle değiştirin.
+- **Güncelleştirmeler:** BlueCaster yeni sürümleri bildirir ancak yükleyemez. Yeni sürümü sürüm sayfasından indirin. macOS için bir sürüm yoksa [uygulamayı kendiniz derleyin](building#macos). Ardından eski uygulamayı yenisiyle değiştirin.
 - **Ayarlar klasörü:** BlueCaster ayarlarını `~/Library/Application Support/BlueCaster` klasöründe saklar.
 - **Sürücüler:** macOS'ta sürücü gerekmez. Bu nedenle BlueCaster'da sürücü düğmeleri bulunmaz ve Windows'taki eşleştirmeler içe aktarılamaz.
-- **Henüz kullanılamayanlar:** Oturum açıldığında otomatik başlatma, kısayol tuşları, bildirimler, kulaklığın oynat/duraklat ve parça düğmeleri.
+- **Kulaklık düğmeleri:** Çalmayı kulaklığın oynat/duraklat ve parça düğmeleriyle denetlemek için geliştirici modunda **Geliştirici > Özellikler > Çalmayı ses cihazının düğmeleriyle denetle** seçeneğini açın. Bu özellik henüz bir Mac'te test edilmedi.
 
 ## Ayarlar klasörü {#settings-folder}
 
@@ -415,7 +449,7 @@ BlueCaster'ı aynı klasörü kullanan iki kurulumda aynı anda çalıştırmay�
 
 **Ayarlar > Gelişmiş > Yedekleme**, ayarlarınızı, profillerinizi, kayıtlı cihazlarınızı ve üretici yazılımı dosyalarını tek bir .zip dosyasına kaydeder.
 
-- **Yedekle**: Kulaklığınızın eşleştirmelerini de saklamak için **Eşleştirmeleri dahil et** seçeneğini açın. Eşleştirme anahtarları şifreli kalır, bu yüzden bunları yalnızca aynı Windows hesabı geri yükleyebilir.
+- **Yedekle**: Kulaklığınızın eşleştirmelerini de saklamak için **Eşleştirmeleri dahil et** seçeneğini açın. Eşleştirme anahtarları şifreli kalır, bu yüzden bunları yalnızca aynı kullanıcı hesabı geri yükleyebilir.
 - **Geri yükle**, mevcut ayarlarınızı ve kayıtlı cihazlarınızı, yedekte varsa eşleştirmeleri de bu yedekle değiştirir. Yedekte olmayan eşleştirmeler korunur. BlueCaster'ın daha yeni bir sürümüyle oluşturulan yedek geri yüklenemez.
 - **Tüm ayarları sıfırla**, ayarlarınızı, profillerinizi, kayıtlı cihazlarınızı ve eşleştirmelerinizi kaldırır. Kulaklığınızı yeniden eşleştirmeniz gerekir. Üretici yazılımı dosyaları, günlükler ve bağdaştırıcının sürücüsü korunur.
 
@@ -532,7 +566,7 @@ Sanal cihaz veya ses cihazı seçildiğinde BlueCaster, akış süresince seçil
 
 - Akış durduğunda BlueCaster önceki varsayılan cihaza geri döner.
 - Kendi varsayılan çıkışınızı korumak için (örneğin Voicemeeter ile), **Çıkış kaynağı** listesinin yanındaki **Varsayılan** kutusunun işaretini kaldırın.
-- BlueCaster varsayılan iletişim cihazını (arama uygulamalarının kullandığı cihaz) değiştirmez.
+- Varsayılan iletişim cihazı (arama uygulamalarının kullandığı cihaz) değişmez. Bu cihazın varsayılan çıkışla birlikte değişmesi için **Ses cihazları > Varsayılan iletişim cihazını varsayılan çıkışla birlikte değiştir** ayarını açın. Akış durduğunda önceki iletişim cihazı da geri gelir. Varsayılan mikrofon değişmez.
 - Bazı uygulamalar yeniden başlatılana kadar önceki cihazda çalmaya devam eder.
 - BlueCaster beklenmedik şekilde kapanırsa varsayılan cihazı Windows ses ayarlarından geri değiştirin.
 
@@ -594,6 +628,7 @@ Akış sırasında Giriş ekranındaki ve bildirim alanı penceresindeki **Ses d
 - Ses düzeyi 0'dayken BlueCaster sessizlik gönderir, çünkü birçok kulaklık en düşük ses düzeyinde bile hafifçe ses çıkarır.
 - Kaydırıcının üzerinde fare tekerleğini çevirerek ses düzeyini %2'lik adımlarla değiştirebilirsiniz.
 - Her cihazın ses düzeyi kaydedilir ve cihaz bağlandığında geri yüklenir.
+- **Ses düzeyi sınırı** (**Ses cihazları** ekranında), kulaklık ve hoparlörlerin çıkabileceği en yüksek ses düzeyini belirler. Varsayılan değer olan %100'de sınır yoktur. Ses düzeyi sınırı aşarsa BlueCaster sesi kısar. Sınırı yükseltmek ses düzeyini değiştirmez.
 
 #### Windows ses düzeyi eşitleme {#windows-volume-sync}
 
@@ -615,7 +650,7 @@ Akış sırasında Giriş ekranındaki ve bildirim alanı penceresindeki **Ses d
 Akış sırasında kulaklığın çal/duraklat, sonraki, önceki ve durdur düğmeleri bilgisayardaki çalmayı denetler. BlueCaster bu düğmeleri Windows'a medya tuşları olarak iletir. Medya tuşları, Windows medya denetimlerinde gösterilen uygulamaya gider.
 
 - Çal ve duraklat düğmelerinin ikisi de Windows Çal/Duraklat tuşu gibi çalışır.
-- İleri sarma / geri sarma için Windows'ta medya tuşu olmadığından bu düğmeler yok sayılır.
+- İleri ve geri sarma için Windows'ta medya tuşu yoktur. Sarma düğmeleri yalnızca LE Audio kulaklıklarla ve sarmayı destekleyen uygulamalarda çalışır.
 - Düğmeleri kapatmak için, örneğin başka bir program da medya tuşlarına tepki veriyorsa, **Ses cihazları > Çalmayı ses cihazının düğmeleriyle denetle** ayarını kullanın.
 - Düğmeler, neredeyse tüm kulaklıklarda bulunan AVRCP'yi gerektirir.
 
@@ -663,6 +698,8 @@ Bluetooth kulaklığı Windows'ta bir çıkış cihazı olarak listelemek için 
 | aptX LL | Oyun, video (düşük gecikme) | Daha düşük ses kalitesi (16 bit) |
 | AAC | Apple cihazları, iyi verimlilik | Orta düzey kalite |
 | SSC | Samsung Galaxy Buds | Otomatik seçim bu codec'i hiçbir zaman seçmez |
+| LC3 | LE Audio kulaklıklar | LE Audio destekleyen bir bağdaştırıcı gerekir |
+| LC3 LL | LE Audio kulaklık setleriyle oyun (düşük gecikme) | Zayıf bağlantıda ses kesintisi olasılığı daha yüksek |
 | SBC XQ | SBC'si izin veren her cihazda SBC'den çok daha iyi | Dual channel ve bitpool ≥ 29 gerekir; ~385-552 kbps |
 | SBC | En yüksek uyumluluk | En düşük ses kalitesi |
 
@@ -784,6 +821,7 @@ Bluetooth yoğun kanallardan otomatik olarak kaçınır (AFH), ancak Wi-Fi'yi ya
 | El ile, örneğin `6,11` | Bu Wi-Fi kanalları (1-14) |
 
 - Bilgisayarın yalnızca duyduğu ağlar için Otomatik mod bağdaştırıcının kendi AFH'sine güvenir. Bir komşunun kanalından kaçınmak atlamalardan 22 MHz çıkarır ve bağlantıyı kötüleştirebilir. Böyle bir kanaldan yine de kaçınmak için El ile modunu kullanın.
+- Linux'ta Otomatik seçeneği için NetworkManager gerekir. Çoğu masaüstü ortamı NetworkManager kullanır.
 - En az 20 Bluetooth kanalı her zaman kullanımda kalır.
 - Kanallardan kaçınmanın yardımcı olup olmayacağı ortamınıza bağlıdır. Etkisini ölçmek için [eş alıcı testini](advanced#receiver) kullanın.
 
@@ -831,12 +869,12 @@ Kurulumun cihaz adımındaki **Eşleştirmeleri Windows'tan içe aktar**, Window
 
 Eşleştirme anahtarları ve cihazın sunduğu hizmetler, cihazın **Hizmetler** etiketinde bulunur (bkz. [Hizmetler ve eşleştirme anahtarları](advanced#shared-pairing)).
 
-## LE Audio (deneysel) {#le-audio}
+## LE Audio {#le-audio}
 
 BlueCaster, LE Audio kulaklıklara ve kulak içi kulaklıklara da (LC3) akış yapabilir: kulaklık seti ses düzeyi, medya düğmeleri, bir çiftin iki kulaklığı ve oyun kulaklık setleri için düşük gecikme modu desteklenir.
 
 {: .warning }
-LE Audio **deneyseldir**. Realtek RTL8761C, Realtek RTL8922A veya MediaTek MT7922 yongalı olanlar gibi bazı bağdaştırıcılarda çalışır, ancak MediaTek MT7925'te henüz güvenilir değildir (bkz. [Doğrulanmış donanım](hardware#bluetooth-adapters)). Günlük dinleme için klasik Bluetooth sesini kullanın.
+LE Audio, Realtek RTL8761C, Realtek RTL8922A veya MediaTek MT7922 yongalı olanlar gibi bazı bağdaştırıcılarda çalışır, ancak MediaTek MT7925'te henüz güvenilir değildir (bkz. [Doğrulanmış donanım](hardware#bluetooth-adapters)). Günlük dinleme için klasik Bluetooth sesini kullanın.
 
 Gerekenler:
 
@@ -867,6 +905,7 @@ BlueCaster, yeni sürümleri en fazla günde bir kez GitHub Releases'ta denetler
 - **Daha sonra**, güncelleştirmeyi bir sonraki sürüm çıkana kadar Ayarlar'da tutar.
 - **Şimdi güncelleştir** imzalı güncelleştirmeyi indirir. Bir ses cihazı bağlıysa BlueCaster cihazın bağlantısı kesilene kadar bekler. BlueCaster ardından yeni sürümü yükler ve otomatik olarak yeniden başlar.
 - Taşınabilir kopyada bunun yerine **İndirme sayfasını aç** bulunur.
+- Linux ve macOS'ta BlueCaster yeni sürümleri bildirir ancak yükleyemez.
 
 ## Sorun giderme
 
@@ -944,3 +983,4 @@ Günlükte `signaling connection failed (0x66)`, kulaklığın önceki bir eşle
 - BlueCaster'ın her açılışta son kullanılan kulaklığa bağlanmasını istiyorsanız **Ses cihazları > Başlangıçta son kullanılan cihaza bağlan** ayarını açın. Bu ayar **Bağlantıyı kes** veya **Çıkış** sonrasında da geçerlidir.
 - Hiçbir şey çalmıyorken açtığınız kayıtlı kulaklıklar otomatik olarak bağlanır. LE Audio kulaklıklar da bilgisayara bağlanmak istedikleri anda bağlanır. Telefonla kullanılmakta olan kulaklıklar telefonda kalır.
 - Kulaklığı kapatıp açarak bilgisayar ile telefon arasında geçiş yapıyorsanız **Ses cihazları > Otomatik olarak yeniden bağlan** ayarını kapatın. BlueCaster bu durumda kopan bir bağlantıdan sonra bağdaştırıcıyı serbest bırakır. Giriş ekranındaki **Bağlan** ile yeniden bağlanın.
+- BlueCaster'ın belirli bir cihaza otomatik olarak bağlanmasını istemiyorsanız **Ses cihazları** ekranında o cihazın **Otomatik olarak bağlan** ayarını kapatın. BlueCaster bu cihaza başlangıçta, uykudan sonra, bağlantı koptuğunda veya cihazı açtığınızda bağlanmaz; yalnızca **Bağlan** düğmesine tıkladığınızda bağlanır. Diğer cihazlarınız otomatik olarak bağlanmaya devam eder.

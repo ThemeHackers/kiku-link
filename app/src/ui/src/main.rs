@@ -23,9 +23,21 @@ mod demo;
 mod flyout_window;
 mod host;
 #[cfg_attr(windows, path = "os/windows/hotkey.rs")]
-#[cfg_attr(not(windows), path = "os/portable/hotkey.rs")]
+#[cfg_attr(target_os = "macos", path = "os/macos/hotkey.rs")]
+#[cfg_attr(not(any(windows, target_os = "macos")), path = "os/portable/hotkey.rs")]
 mod hotkey;
+#[cfg(any(target_os = "macos", test))]
+mod mac_keys;
+#[cfg(any(target_os = "macos", test))]
+mod menu_bar;
+#[cfg(any(target_os = "macos", test))]
+mod notices;
+#[cfg(target_os = "macos")]
+#[path = "os/macos/notifications.rs"]
+mod notifications;
 mod offers;
+#[cfg(test)]
+mod overflow_tests;
 mod screens;
 mod shell;
 #[cfg(feature = "ui-shot")]
@@ -33,6 +45,7 @@ mod shot;
 #[cfg(all(test, not(windows)))]
 #[path = "os/portable/socket_test.rs"]
 mod socket_test;
+mod speech;
 #[cfg(target_os = "macos")]
 #[path = "os/macos/status_item.rs"]
 mod status_item;
@@ -44,6 +57,9 @@ mod testing;
 mod theme;
 mod ui;
 mod ui_state;
+#[cfg(not(windows))]
+#[path = "os/portable/voice.rs"]
+mod voice;
 mod windows;
 
 use std::sync::Arc;
@@ -52,7 +68,7 @@ use gpui_kit::{App, AppContext as _, AsyncApp, KeyBinding, QuitMode, actions};
 use ipc::ServerMessage;
 use os_api::Names as _;
 use ui_host::HostEvent;
-use ui_host::single_instance::{self, Instance, Launch};
+use ui_host::single_instance::{self, Asked, Instance, Launch, Token};
 
 use crate::app::RouteName;
 use crate::core::{Core, Transport};
@@ -60,6 +76,13 @@ use crate::core::{Core, Transport};
 actions!(bluecaster, [OpenDiagnostics]);
 
 fn main() {
+    #[cfg(not(windows))]
+    if !system::has_display() {
+        eprintln!(
+            "BlueCaster's window needs a Wayland or X11 display. To use BlueCaster without a window, run bluecaster-core."
+        );
+        std::process::exit(1);
+    }
     // The settings folder of 2.0.x is moved by whichever process comes
     // first, but not under a 2.0.x core or v1 that still writes to it (the
     // core stops them and moves it then)
@@ -76,7 +99,8 @@ fn main() {
     // arguments to the first and ends before anything else starts
     let mut primary = None;
     if demo.is_none() {
-        match single_instance::acquire_with(&single_instance::identifier(), launch) {
+        let asked = Asked { launch, token: Token::of_this_launch() };
+        match single_instance::acquire_with(&single_instance::identifier(), &asked) {
             Instance::Secondary => return,
             Instance::Primary(p) => primary = Some(p),
         }
@@ -123,8 +147,13 @@ fn main() {
         }
         if let Some(mut launches) = launches {
             cx.spawn(async move |cx: &mut AsyncApp| {
-                while let Some(launch) = launches.recv().await {
-                    cx.update(|cx| on_launch(launch, cx));
+                while let Some(asked) = launches.recv().await {
+                    cx.update(|cx| {
+                        on_launch(asked.launch, cx);
+                        if let Some(token) = asked.token {
+                            windows::activate_main(token.as_str(), cx);
+                        }
+                    });
                 }
             })
             .detach();
@@ -135,7 +164,11 @@ fn main() {
             app_menu::install(cx);
         }
         #[cfg(target_os = "macos")]
-        status_item::install(cx);
+        {
+            status_item::install(cx);
+            notifications::install(cx);
+            hotkey::install(cx);
+        }
 
         // A picture without a route is one of Home
         if let Some(route) = demo::route().or_else(|| demo::hidden().then(String::new)) {
@@ -183,6 +216,12 @@ fn bind_shortcuts(cx: &mut App) {
 fn on_host_event(event: HostEvent, cx: &mut App) {
     match event {
         HostEvent::Message(value) => match serde_json::from_value::<ServerMessage>(value) {
+            #[cfg(target_os = "macos")]
+            Ok(ServerMessage::Event { event, .. }) if matches!(*event, ipc::Event::Notification(_)) => {
+                if let ipc::Event::Notification(n) = *event {
+                    notifications::show(n, cx);
+                }
+            }
             Ok(message) => app::core(cx).update(cx, |core, cx| core.on_message(message, cx)),
             // A message of a newer core: a state event among them leaves a
             // gap in the revisions, and the snapshot asked for then has it
@@ -203,5 +242,6 @@ fn on_launch(launch: Launch, cx: &mut App) {
         Launch::Main => windows::show_main(None, true, cx),
         Launch::Flyout => flyout_window::toggle(cx),
         Launch::QuickSettings => flyout_window::show_with_quick_settings(cx),
+        Launch::Adapter => windows::show_main(Some(app::parse_route("adapter")), true, cx),
     }
 }

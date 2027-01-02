@@ -25,36 +25,7 @@ use crate::{LocalHost, system};
 
 pub const GROUP: &str = "shell";
 
-/// One entry of the tray menu
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-pub enum TrayItem {
-    Item { id: String, label: String, enabled: bool },
-    Check { id: String, label: String, enabled: bool, checked: bool },
-    Separator,
-}
-
-/// What the tray shows. No items: no icon at all (service mode, after the
-/// user's Exit).
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct TrayModel {
-    pub tooltip: String,
-    pub items: Vec<TrayItem>,
-    /// The streaming device's battery level, drawn as the icon (#807);
-    /// None: the app icon
-    #[serde(default)]
-    pub battery: Option<u8>,
-}
-
-impl TrayModel {
-    /// The menu's selectable items, by id
-    pub fn item_ids(&self) -> impl Iterator<Item = &str> {
-        self.items.iter().filter_map(|i| match i {
-            TrayItem::Item { id, .. } | TrayItem::Check { id, .. } => Some(id.as_str()),
-            TrayItem::Separator => None,
-        })
-    }
-}
+pub use ipc::{TrayItem, TrayModel};
 
 /// A balloon from the tray icon
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -73,6 +44,8 @@ pub enum UiPage {
     Main,
     Flyout,
     QuickSettings,
+    /// The main window on its Adapters page
+    Adapter,
 }
 
 impl UiPage {
@@ -81,6 +54,7 @@ impl UiPage {
             UiPage::Main => None,
             UiPage::Flyout => Some("--flyout"),
             UiPage::QuickSettings => Some("--quick-settings"),
+            UiPage::Adapter => Some("--adapter"),
         }
     }
 }
@@ -119,8 +93,23 @@ pub trait ShellHost {
     fn launch_ui(&self, page: UiPage) -> bool;
 }
 
+/// Where a program that is started finds the token, by the xdg-activation
+/// protocol
+const TOKEN_VARIABLE: &str = "XDG_ACTIVATION_TOKEN";
+
+/// The UI's program is there to start
+pub fn has_ui() -> bool {
+    system::ui_program().is_some_and(|ui| ui.exists())
+}
+
 /// Starts the UI (`system::ui_program`) with `page`'s argument
 pub fn start_ui(page: UiPage) -> bool {
+    start_ui_with(page, None)
+}
+
+/// [`start_ui`] with the desktop's token for the click that asked for it, by
+/// which the window may come to the front on Wayland
+pub fn start_ui_with(page: UiPage, token: Option<&str>) -> bool {
     let Some(ui) = system::ui_program() else { return false };
     if !ui.exists() {
         tracing::warn!("shell: the UI's program is not there");
@@ -128,8 +117,18 @@ pub fn start_ui(page: UiPage) -> bool {
     }
     let mut cmd = std::process::Command::new(ui);
     cmd.args(page.arg());
+    match token {
+        Some(token) => cmd.env(TOKEN_VARIABLE, token),
+        // Not one this process was started with: that was for another window
+        None => cmd.env_remove(TOKEN_VARIABLE),
+    };
     match cmd.spawn() {
-        Ok(_) => true,
+        #[cfg_attr(windows, allow(unused_variables))]
+        Ok(ui) => {
+            #[cfg(unix)]
+            wait_for(ui);
+            true
+        }
         Err(e) => {
             tracing::warn!("shell: cannot start the UI ({})", e.kind());
             false
@@ -137,13 +136,32 @@ pub fn start_ui(page: UiPage) -> bool {
     }
 }
 
-/// In this process: the resident mode's own tray (resident.rs) shows the
-/// tray and balloons; only the UI starts from here
+/// Unix keeps the entry of a program that ended until the one that started
+/// it has asked for the result
+#[cfg(unix)]
+fn wait_for(mut ui: std::process::Child) {
+    let wait = move || {
+        let _ = ui.wait();
+    };
+    if let Err(e) = std::thread::Builder::new().name("ui-wait".into()).spawn(wait) {
+        tracing::warn!("shell: cannot start a thread: {e}");
+    }
+}
+
+/// In this process: the core's own tray (resident.rs, on Linux
+/// portable/tray.rs) shows the tray and balloons; only the UI starts from
+/// here. On Linux the desktop shows the balloons.
 impl ShellHost for LocalHost {
     fn show_tray(&self, _model: &TrayModel) -> bool {
         false
     }
 
+    #[cfg(target_os = "linux")]
+    fn show_balloon(&self, balloon: &BalloonModel) -> bool {
+        crate::notifications::show(balloon)
+    }
+
+    #[cfg(not(target_os = "linux"))]
     fn show_balloon(&self, _balloon: &BalloonModel) -> bool {
         false
     }
@@ -213,6 +231,10 @@ pub fn on_agent_event(_f: impl Fn(ToCore) + Send + Sync + 'static) -> bool {
 mod tests {
     use super::*;
 
+    fn json_kind(item: &TrayItem) -> String {
+        serde_json::to_value(item).unwrap()["kind"].as_str().unwrap().to_owned()
+    }
+
     #[test]
     fn events_have_a_stable_shape() {
         let model = TrayModel {
@@ -221,6 +243,10 @@ mod tests {
                 TrayItem::Item { id: "open".into(), label: "Open".into(), enabled: true },
                 TrayItem::Separator,
                 TrayItem::Check { id: "profile:0".into(), label: "X".into(), enabled: true, checked: false },
+                TrayItem::Submenu {
+                    label: "More".into(),
+                    items: vec![TrayItem::Item { id: "profile:1".into(), label: "Y".into(), enabled: true }],
+                },
             ],
             battery: Some(80),
         };
@@ -228,19 +254,23 @@ mod tests {
         assert_eq!(json["op"], "tray");
         assert_eq!(json["model"]["items"][1]["kind"], "separator");
         assert_eq!(serde_json::from_value::<ToAgent>(json).unwrap(), ToAgent::Tray { model: model.clone() });
-        assert_eq!(model.item_ids().collect::<Vec<_>>(), ["open", "profile:0"]);
+        assert_eq!(model.item_ids().collect::<Vec<_>>(), ["open", "profile:0", "profile:1"]);
+        assert_eq!(json_kind(&model.items[3]), "submenu");
         assert_eq!(serde_json::to_value(ToCore::Menu { id: "exit".into() }).unwrap()["op"], "menu");
         assert_eq!(
             serde_json::to_value(ToAgent::LaunchUi { page: UiPage::QuickSettings }).unwrap()["page"],
             "quick_settings"
         );
         assert_eq!(UiPage::Flyout.arg(), Some("--flyout"));
+        assert_eq!(UiPage::Adapter.arg(), Some("--adapter"));
         assert_eq!(UiPage::Main.arg(), None);
     }
 
     #[test]
     fn the_local_host_has_no_tray() {
         assert!(!LocalHost.show_tray(&TrayModel::default()));
+        // Linux' desktop would show it (tests/notifications.rs)
+        #[cfg(not(target_os = "linux"))]
         assert!(!LocalHost.show_balloon(&BalloonModel { title: String::new(), text: "x".into(), url: None }));
     }
 }

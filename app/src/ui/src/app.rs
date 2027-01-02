@@ -122,6 +122,9 @@ pub struct AppState {
     /// and takes this back
     settings_updates: bool,
     notice_timer: Option<Task<()>>,
+    /// How the last set-up of the service failed
+    /// (screens::service_addon::error_notice)
+    pub service_error: Option<SharedString>,
 }
 
 impl AppState {
@@ -133,6 +136,7 @@ impl AppState {
             add_device: false,
             settings_updates: false,
             notice_timer: None,
+            service_error: None,
         }
     }
 
@@ -159,6 +163,11 @@ impl AppState {
             self.setup_active = active;
             cx.notify();
         }
+    }
+
+    pub fn set_service_error(&mut self, error: Option<String>, cx: &mut Context<Self>) {
+        self.service_error = error.map(Into::into);
+        cx.notify();
     }
 
     pub fn notify(&mut self, text: impl Into<SharedString>, kind: NoticeKind, cx: &mut Context<Self>) {
@@ -286,9 +295,10 @@ pub fn send(method: Method, cx: &App) {
 // ---- Settings ------------------------------------------------------------------
 
 /// The Volume Mixer (screen, flyout list, output mute): Developer > Features >
-/// Volume Mixer on, in developer mode (issue #86)
-pub fn mixer_shown(s: Option<&Settings>) -> bool {
-    s.is_some_and(|s| s.developer_mode && s.volume_mixer)
+/// Volume Mixer on, in developer mode (issue #86). Only where `offers` has
+/// it: a settings file copied from Windows can have it on.
+pub fn mixer_shown(s: Option<&Settings>, offers: &crate::offers::Offers) -> bool {
+    offers.windows_tools && s.is_some_and(|s| s.developer_mode && s.volume_mixer)
 }
 
 /// The Output and Input Source lists offer every device (each output, the

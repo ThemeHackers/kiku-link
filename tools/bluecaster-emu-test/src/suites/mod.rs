@@ -1,5 +1,6 @@
 //! The cases, by suite.
 
+pub mod auracast;
 pub mod b2b;
 pub mod codec_table;
 pub mod codecs;
@@ -7,7 +8,19 @@ pub mod hearing_aid;
 pub mod hid;
 pub mod le_audio;
 pub mod le_pairing;
+pub mod le_probe;
+pub mod link;
+pub mod link_table;
+pub mod multi;
+pub mod multi_table;
 pub mod peer;
+pub mod receiver;
+pub mod scan;
+pub mod sink;
+pub mod stack;
+pub mod system;
+pub mod voice;
+pub mod window;
 
 use crate::args::Options;
 use crate::case::Case;
@@ -18,10 +31,14 @@ pub struct Needs {
     pub controllers: bool,
     pub peer: bool,
     pub headset: bool,
+    pub phone: bool,
     pub hearing_aid: bool,
     pub le_headset: bool,
+    pub le_probe: bool,
+    pub broadcast_sink: bool,
+    pub receiver: bool,
+    pub hci_open: bool,
     pub decoder: bool,
-    pub python: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -43,29 +60,43 @@ pub struct Chosen {
 }
 
 pub fn all(options: &Options) -> Vec<Suite> {
-    vec![
+    let mut suites = vec![
         b2b::suite(options),
         codecs::suite(options),
-        peer::suite(options),
+        scan::suite(),
+        link::suite(),
+        multi::suite(),
+        sink::suite(),
+        receiver::suite(),
+        voice::suite(),
+        peer::suite(),
         hid::suite(),
         le_audio::suite(),
+        le_probe::suite(),
+        auracast::suite(),
         le_pairing::suite(),
         hearing_aid::suite(),
-    ]
+        stack::suite(options),
+        window::suite(options),
+    ];
+    suites.extend(system::suites(options));
+    suites
 }
 
-/// The cases with these names; all without a name. Every name must fit a case
-pub fn choose(suites: Vec<Suite>, names: &[String]) -> Result<Vec<Chosen>, String> {
+/// The cases with these names, without those of `except`; all without a name.
+/// Every name must fit a case
+pub fn choose(suites: Vec<Suite>, names: &[String], except: &[String]) -> Result<Vec<Chosen>, String> {
     let fits = |suite: &Suite, case: &Case, name: &str| match name.split_once('/') {
         Some((of, name)) => of == suite.name && matches(name, case.name),
         None => matches(name, case.name),
     };
-    let unknown = names.iter().find(|n| !suites.iter().any(|s| s.cases.iter().any(|c| fits(s, c, n))));
+    let unknown = names.iter().chain(except).find(|n| !suites.iter().any(|s| s.cases.iter().any(|c| fits(s, c, n))));
     if let Some(name) = unknown {
         return Err(format!("{name}: no such case (--list prints them)"));
     }
     let chosen = suites.into_iter().map(|suite| {
-        let wanted = |c: &&Case| names.is_empty() || names.iter().any(|n| fits(&suite, c, n));
+        let among = |c: &Case, names: &[String]| names.iter().any(|n| fits(&suite, c, n));
+        let wanted = |c: &&Case| (names.is_empty() || among(c, names)) && !among(c, except);
         let cases = suite.cases.iter().filter(wanted).cloned().collect();
         Chosen { suite, cases }
     });
@@ -105,14 +136,63 @@ mod tests {
     fn names_choose_cases() {
         let chosen = |names: &[&str]| {
             let names: Vec<_> = names.iter().map(|n| n.to_string()).collect();
-            let chosen = choose(all(&Options::default()), &names)?;
+            let chosen = choose(all(&Options::default()), &names, &[])?;
             Ok(chosen.iter().flat_map(|c| c.cases.iter().map(|c| c.name)).collect::<Vec<_>>())
         };
         assert_eq!(chosen(&["b2b-opus", "sbc"]), Ok(vec!["b2b-opus", "sbc"]));
-        assert_eq!(chosen(&["b2b/*"]).map(|c| c.len()), Ok(3));
+        assert_eq!(chosen(&["b2b/*"]).map(|c| c.len()), Ok(7));
         assert_eq!(chosen(&["huawei-*-drop"]), Ok(vec!["huawei-ldac-drop", "huawei-no-ldac-drop"]));
         assert_eq!(chosen(&["sbc", "nothing"]), Err("nothing: no such case (--list prints them)".to_string()));
         assert!(chosen(&["codecs/b2b-sbc"]).is_err());
+    }
+
+    #[test]
+    fn cases_are_left_out() {
+        let names = |names: &[&str]| names.iter().map(|n| n.to_string()).collect::<Vec<_>>();
+        let chosen = |run: &[&str], except: &[&str]| {
+            let chosen = choose(all(&Options::default()), &names(run), &names(except))?;
+            Ok::<_, String>(chosen.iter().flat_map(|c| c.cases.iter().map(|c| c.name)).collect::<Vec<_>>())
+        };
+        assert_eq!(chosen(&["b2b-opus", "sbc"], &["b2b/*"]), Ok(vec!["sbc"]));
+        let rest = chosen(&["le-audio/*"], &["le-audio/mcp-*"]).unwrap();
+        assert!(rest.contains(&"stereo") && !rest.iter().any(|name| name.starts_with("mcp-")), "{rest:?}");
+        let rest = chosen(&[], &["sbc"]).unwrap();
+        assert!(rest.contains(&"aac") && !rest.contains(&"sbc"), "{rest:?}");
+        // A name that fits nothing is a mistake here too
+        assert_eq!(chosen(&["sbc"], &["nothing"]), Err("nothing: no such case (--list prints them)".to_string()));
+    }
+
+    /// A case that goes missing would go unnoticed. New cases need no change
+    /// here
+    #[test]
+    fn no_suite_loses_cases() {
+        let least = [
+            ("b2b", 7),
+            ("codecs", 199),
+            ("scan", 3),
+            ("link", 40),
+            ("multi", 13),
+            ("sink", 32),
+            ("receiver", 12),
+            ("voice", 13),
+            ("peer", 20),
+            ("hid", 25),
+            ("le-audio", 73),
+            ("le-probe", 5),
+            ("auracast", 16),
+            ("le-pairing", 6),
+            ("asha", 7),
+            ("stack", 13),
+            ("window", 3),
+            ("usb", 9),
+            ("hci-socket", 21),
+            ("share-linux", 10),
+        ];
+        let suites = all(&Options::default());
+        assert_eq!(suites.iter().map(|s| s.name).collect::<Vec<_>>(), least.map(|(name, _)| name));
+        for (suite, (name, least)) in suites.iter().zip(least) {
+            assert!(suite.cases.len() >= least, "{name}: {} cases", suite.cases.len());
+        }
     }
 
     #[test]

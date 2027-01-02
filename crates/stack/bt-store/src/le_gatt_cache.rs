@@ -26,9 +26,11 @@
 //! Numbers in hex. A file that does not parse is taken as empty.
 
 use std::path::Path;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use bt_api::le::{LeGattChar as GattChar, LeGattService as GattService};
+
+use crate::saver::{self, Saver};
 
 /// The target of this module's log lines: its path from when it was in
 /// bt-host, which the diagnostics match on
@@ -162,7 +164,11 @@ pub fn parse(text: &str) -> Option<Vec<CachedDb>> {
 }
 
 fn read_all(file: &Path) -> Vec<CachedDb> {
-    let Ok(text) = std::fs::read_to_string(file) else { return Vec::new() };
+    let read = saver::read(file, |file| {
+        let _one = lock(&DISK_LOCK);
+        std::fs::read(file)
+    });
+    let Some(text) = read.ok().and_then(|bytes| String::from_utf8(bytes).ok()) else { return Vec::new() };
     parse(&text).unwrap_or_else(|| {
         tracing::warn!(target: LOG_TARGET, "LE Audio: {} does not parse, services are discovered again", file.display());
         Vec::new()
@@ -171,31 +177,40 @@ fn read_all(file: &Path) -> Vec<CachedDb> {
 
 /// Temp file + rename: a quit or crash while writing never leaves a cut
 /// file (one that does not parse would lose every device's services)
-fn write_all(file: &Path, dbs: &[CachedDb]) {
+fn write(file: &Path, data: &[u8]) -> Result<(), ()> {
+    let _one = lock(&DISK_LOCK);
     let tmp = file.with_extension("txt.tmp");
-    let written = std::fs::write(&tmp, format(dbs)).and_then(|()| {
+    let written = std::fs::write(&tmp, data).and_then(|()| {
         std::fs::rename(&tmp, file).inspect_err(|_| {
             let _ = std::fs::remove_file(&tmp);
         })
     });
-    if let Err(e) = written {
-        tracing::warn!(target: LOG_TARGET, "LE Audio: cannot keep the services in {}: {e}", file.display());
-    }
+    written.map_err(
+        |e| tracing::warn!(target: LOG_TARGET, "LE Audio: cannot keep the services in {}: {e}", file.display()),
+    )
 }
 
-/// One reader or writer of the file at a time: the stack's thread keeps a
-/// device's services while a request of the core reads them or forgets a
-/// device
-static FILE_LOCK: Mutex<()> = Mutex::new(());
+/// One change of the list at a time: the stack's thread keeps a device's
+/// services while a request of the core forgets a device
+static CHANGE_LOCK: Mutex<()> = Mutex::new(());
+/// One reader or writer of the file at a time. The stack's thread does not
+/// wait here for its own services to be written: until they are, it reads
+/// them from the saver.
+static DISK_LOCK: Mutex<()> = Mutex::new(());
 
-fn lock() -> std::sync::MutexGuard<'static, ()> {
-    FILE_LOCK.lock().unwrap_or_else(|e| e.into_inner())
+fn lock(what: &'static Mutex<()>) -> MutexGuard<'static, ()> {
+    what.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 /// The kept services of the device with this identity address
 pub fn load(file: &Path, address: &str) -> Option<CachedDb> {
-    let _one = lock();
     read_all(file).into_iter().find(|d| d.address.eq_ignore_ascii_case(address))
+}
+
+/// Reads the file before audio plays: [`load`], [`store`] and [`remove`] have
+/// it in memory after this
+pub fn prepare(file: &Path) {
+    let _ = read_all(file);
 }
 
 fn has_primary(db: &CachedDb) -> bool {
@@ -220,27 +235,37 @@ fn merge(dbs: &mut Vec<CachedDb>, db: CachedDb) -> bool {
 }
 
 /// Keeps (or replaces) a device's services (see [`merge`]); false when
-/// nothing changed
-pub fn store(file: &Path, db: CachedDb) -> bool {
-    let _one = lock();
+/// nothing changed. Written on the thread of `saver` (None: here).
+pub fn store(file: &Path, db: CachedDb, saver: Option<&Arc<Saver>>) -> bool {
+    // Dropped after the lock: a running stack never waits there for the disk
+    let running = saver.map_or_else(Saver::running, |_| None);
+    let saver = saver.or(running.as_ref());
+    let _one = lock(&CHANGE_LOCK);
     let mut dbs = read_all(file);
     if !merge(&mut dbs, db) {
         return false;
     }
-    write_all(file, &dbs);
+    saver::save(saver, file, format(&dbs).into_bytes(), write);
     true
 }
 
 /// A forgotten device's services go with it; true if it had any
-pub fn remove(file: &Path, address: &str) -> bool {
-    let _one = lock();
+pub fn remove(file: &Path, address: &str, saver: Option<&Arc<Saver>>) -> bool {
+    // Dropped after the lock: a running stack never waits there for the disk
+    let running = saver.map_or_else(Saver::running, |_| None);
+    if running.is_some() {
+        // Into memory: the lock is not held for that
+        prepare(file);
+    }
+    let saver = saver.or(running.as_ref());
+    let _one = lock(&CHANGE_LOCK);
     let mut dbs = read_all(file);
     let before = dbs.len();
     dbs.retain(|d| !d.address.eq_ignore_ascii_case(address));
     if dbs.len() == before {
         return false;
     }
-    write_all(file, &dbs);
+    saver::save(saver, file, format(&dbs).into_bytes(), write);
     true
 }
 
@@ -265,6 +290,7 @@ pub fn uuid_string(uuid16: u16, uuid128: &[u8; 16]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::saver::busy_disk::BusyDisk;
 
     fn sample() -> CachedDb {
         let mut vendor = [0u8; 16];
@@ -352,23 +378,137 @@ mod tests {
         assert_eq!(dbs, vec![changed]);
     }
 
+    /// One test of the file at a time, also when they run in one process.
+    /// The program has one such file. Here each test has its own, and one
+    /// that holds [`DISK_LOCK`] keeps another one waiting with the
+    /// [`CHANGE_LOCK`], which the first one's change needs.
+    fn turn() -> MutexGuard<'static, ()> {
+        static TURN: Mutex<()> = Mutex::new(());
+        lock(&TURN)
+    }
+
     #[test]
     fn stores_replaces_lists_and_removes() {
+        let _turn = turn();
         let dir = std::env::temp_dir().join(format!("bc-gatt-cache-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join(FILE_NAME);
         let _ = std::fs::remove_file(&file);
-        store(&file, sample());
-        store(&file, CachedDb { hash: None, ..sample() });
+        store(&file, sample(), None);
+        store(&file, CachedDb { hash: None, ..sample() }, None);
         let kept = load(&file, "00:a2:d0:00:00:12").unwrap();
         assert_eq!(kept.hash, None);
         assert_eq!(
             service_uuids(&file, "00:A2:D0:00:00:12").unwrap(),
             vec!["00001801-0000-1000-8000-00805f9b34fb", "df000000-0000-0000-0000-00000000007c"]
         );
-        assert!(remove(&file, "00:A2:D0:00:00:12"));
-        assert!(!remove(&file, "00:A2:D0:00:00:12"));
+        assert!(remove(&file, "00:A2:D0:00:00:12", None));
+        assert!(!remove(&file, "00:A2:D0:00:00:12", None));
         assert_eq!(load(&file, "00:A2:D0:00:00:12"), None);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A device's services are kept when it connects, and again as soon as
+    /// it told their hash
+    #[test]
+    fn a_change_right_after_a_write_waits_for_no_disk() {
+        let _turn = turn();
+        let dir = std::env::temp_dir().join(format!("bc-gatt-cache-twice-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join(FILE_NAME);
+        let saver = Arc::new(Saver::start().unwrap());
+        prepare(&file);
+        assert!(store(&file, CachedDb { hash: None, ..sample() }, Some(&saver)));
+        crate::saver::settle();
+        let (done, is_done) = std::sync::mpsc::channel();
+        // Nobody reads or writes the file meanwhile
+        let disk = lock(&DISK_LOCK);
+        std::thread::scope(|s| {
+            s.spawn(|| done.send(store(&file, sample(), Some(&saver))));
+            let stored = is_done.recv_timeout(std::time::Duration::from_secs(5));
+            drop(disk);
+            assert_eq!(stored, Ok(true));
+        });
+        crate::saver::settle();
+        assert_eq!(load(&file, &sample().address), Some(sample()));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The program forgets a device while the stack keeps another one's
+    /// services: the one waits for a busy disk, the other does not wait for it
+    #[test]
+    fn a_change_does_not_wait_for_a_caller_that_waits_for_the_disk() {
+        let _turn = turn();
+        let dir = std::env::temp_dir().join(format!("bc-gatt-cache-callers-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join(FILE_NAME);
+        let saver = Arc::new(Saver::start().unwrap());
+        assert!(store(&file, sample(), Some(&saver)));
+        crate::saver::settle();
+        prepare(&file);
+        let other = CachedDb { address: "00:A2:D0:00:00:13".into(), ..sample() };
+        let (done, is_done) = std::sync::mpsc::channel();
+        let disk = lock(&DISK_LOCK);
+        std::thread::scope(|s| {
+            let removes = s.spawn(|| remove(&file, &sample().address, None));
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            s.spawn(|| done.send(store(&file, other.clone(), Some(&saver))));
+            let stored = is_done.recv_timeout(std::time::Duration::from_secs(1));
+            let waits = !removes.is_finished();
+            drop(disk);
+            assert_eq!((stored, waits), (Ok(true), true));
+            assert!(removes.join().unwrap());
+        });
+        crate::saver::settle();
+        assert_eq!((load(&file, &sample().address), load(&file, &other.address)), (None, Some(other)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_change_waits_for_no_disk_and_is_read_at_once() {
+        let _turn = turn();
+        let dir = std::env::temp_dir().join(format!("bc-gatt-cache-saver-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join(FILE_NAME);
+        let saver = Arc::new(Saver::start().unwrap());
+        let by = Some(&saver);
+        let other = CachedDb { address: "00:A2:D0:00:00:13".into(), ..sample() };
+        let busy = BusyDisk::new(&saver);
+        // Kept without the hash, then with it, and another device's
+        assert!(store(&file, CachedDb { hash: None, ..sample() }, by));
+        assert!(store(&file, sample(), by) && !store(&file, sample(), by));
+        assert!(store(&file, other.clone(), by));
+        assert_eq!(load(&file, &sample().address), Some(sample()));
+        assert!(remove(&file, &sample().address, by));
+        assert!(!file.exists() && load(&file, &sample().address).is_none());
+        assert_eq!(load(&file, &other.address), Some(other.clone()));
+        drop(busy);
+        drop(saver);
+        assert_eq!(parse(&std::fs::read_to_string(&file).unwrap()), Some(vec![other]));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    mod fuzz {
+        use proptest::prelude::*;
+
+        use super::*;
+
+        proptest! {
+            #![proptest_config(ProptestConfig { failure_persistence: None, ..ProptestConfig::default() })]
+
+            /// Any lines; what is taken is written so that it is read the same
+            #[test]
+            fn any_services(text in prop_oneof![
+                3 => "(D ([0-9A-F]{2}:){5}[0-9A-F]{2} [01] (-|[0-9a-f]{32})\n(S [0-9a-f]{4} [0-9a-f]{32} [0-9a-f]{1,4} [0-9a-f]{4} [ps] 0\n(C [0-9a-f]{4} [0-9a-f]{32} [0-9a-f]{4} 1 2 [0-9a-f]{1,5}\n){0,3}){0,3}){0,3}",
+                1 => "([DSC] ){0,2}[ -~é\n]{0,120}",
+            ]) {
+                if let Some(dbs) = parse(&text) {
+                    prop_assert_eq!(parse(&format(&dbs)), Some(dbs));
+                }
+            }
+        }
     }
 }

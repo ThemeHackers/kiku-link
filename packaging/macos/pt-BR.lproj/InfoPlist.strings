@@ -1,0 +1,3 @@
+"NSAudioCaptureUsageDescription" = "O BlueCaster envia o som do Mac para os seus fones de ouvido Bluetooth.";
+"NSLocalNetworkUsageDescription" = "O BlueCaster compartilha o som com outros computadores na sua rede.";
+"NSMicrophoneUsageDescription" = "O BlueCaster envia o som de um microfone ou de outra entrada de áudio para os seus fones de ouvido Bluetooth.";

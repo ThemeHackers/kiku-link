@@ -1,5 +1,5 @@
 //! The peer receiver test of v1 (Peer Receiver Test, wx_receiver_dialog.cpp on the develop branch):
-//! finds tools/linux_sink on another PC, streams to its Bluetooth adapter
+//! finds tools/bluecaster-sink on another PC, streams to its Bluetooth adapter
 //! without a saved profile (stream.start_custom), checks each step OK / NG
 //! and sets what this PC sent beside what the receiver counted. The logic is
 //! in ui_model::receiver; this is the form, the table and the log.
@@ -731,9 +731,9 @@ impl ReceiverTest {
             .py(theme::S1)
             .font_weight(FontWeight::SEMIBOLD)
             .child(div().w(px(176.)).flex_none())
-            .child(div().flex_1().child(t("receiver.col_sent")))
-            .child(div().flex_1().child(t("receiver.col_received")))
-            .child(div().flex_1().child(t("ui.receiver.col_diff")));
+            .child(div().flex_1().min_w_0().child(t("receiver.col_sent")))
+            .child(div().flex_1().min_w_0().child(t("receiver.col_received")))
+            .child(div().flex_1().min_w_0().child(t("ui.receiver.col_diff")));
         let body = ROW_IDS.iter().map(|id| {
             let row = &rows[*id];
             div()

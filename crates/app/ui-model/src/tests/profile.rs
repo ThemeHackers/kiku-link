@@ -448,6 +448,9 @@ mod le_audio_entries {
             validate_profile(&Profile { le_audio: true, ..p.clone() }, NONE).app,
             Some(Problem { key: "error.le_audio_capture", args: vec![] })
         );
+        // A hearing aid is an LE device that takes it
+        let aid = Profile { le_audio: true, hearing_aid: true, ..p.clone() };
+        assert!(validate_profile(&aid, NONE).app.is_none());
         assert!(validate_profile(&Profile { le_audio: true, capture_mode: "loopback".into(), ..p }, NONE).is_empty());
     }
 }

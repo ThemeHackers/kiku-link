@@ -19,6 +19,7 @@ use crate::broadcast::Auracast;
 use crate::central::LeCentral;
 use crate::discovery::Discovery;
 use crate::hid::Hid;
+use crate::le_sink::LeSinkTool;
 use crate::link::Links;
 use crate::outputs::Outputs;
 use crate::pairing::Pairing;
@@ -42,6 +43,7 @@ pub trait Host:
     + Voice
     + HearingAidHost
     + LeUnicast
+    + LeSinkTool
     + Auracast
     + Hid
     + SinkTool
@@ -60,6 +62,7 @@ impl<T> Host for T where
         + Voice
         + HearingAidHost
         + LeUnicast
+        + LeSinkTool
         + Auracast
         + Hid
         + SinkTool

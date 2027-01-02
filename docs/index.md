@@ -41,8 +41,8 @@ Using Linux or a Mac? Support for both is experimental, and neither has a releas
 | FastStream | 198/216 kbps | 44.1/48 kHz | 16 bit | -- |
 | Opus 05 | 256 kbps | 48 kHz | 16 bit | -- |
 | SSC | 192 kbps (96 kHz: 584), ABR down to 88 (96 kHz: 152) | 44.1/48/96 kHz | 16/24 bit | -- |
-| LC3 (LE Audio) 🧪 | 32--124 kbps per channel | 16/24/32/48 kHz | 16 bit | ~140 ms |
-| LC3 LL (LE Audio GMAP) 🧪 | 64--124 kbps per channel | 32/48 kHz | 16 bit | ~30 ms |
+| LC3 (LE Audio) | 32--124 kbps per channel | 16/24/32/48 kHz | 16 bit | ~140 ms |
+| LC3 LL (LE Audio GMAP) | 64--124 kbps per channel | 32/48 kHz | 16 bit | ~30 ms |
 
 Latency values are typical figures, not measured with BlueCaster.
 
@@ -63,7 +63,7 @@ Latency values are typical figures, not measured with BlueCaster.
 | FastStream | ❌ | ❌ | ✅ | ✅ (music only, when you choose it) |
 | Opus 05 (PipeWire's own Opus) | ❌ | ❌ | ✅ (to PipeWire devices only) | ✅ (developer mode, [details](advanced#opus-05)) |
 | SSC (Samsung's codec for Galaxy Buds) | ❌ | ❌ | ❌ | 🧪 (when you choose it, [details](advanced#ssc)) |
-| LC3 (LE Audio) | ❌ | ✅ with LE Audio hardware | ✅ | 🧪 ([details](usage#le-audio)) |
+| LC3 (LE Audio) | ❌ | ✅ with LE Audio hardware | ✅ | ✅ ([details](usage#le-audio)) |
 
 ✅ supported · 🧪 experimental · ❌ not supported. "Built-in" means the OS's own Bluetooth audio, without BlueCaster. The Ubuntu column shows Ubuntu 26.04.
 
@@ -80,6 +80,8 @@ Latency values are typical figures, not measured with BlueCaster.
 | SBC XQ | Confirmed with a Sony WH-1000XM4 (552 kbps). Falls back to SBC if the headphones refuse it |
 | FastStream | Music only. Auto never picks it |
 | SSC | For Galaxy Buds. Confirmed with Galaxy Buds 2 (48 kHz, 24-bit, 192 kbps). Auto never picks it |
+| LC3 | For LE Audio headphones and earbuds. Confirmed with Sony WH-1000XM6 and WF-1000XM5 (48 kHz, 248 kbps stereo) |
+| LC3 LL | LC3 with lower latency, for gaming. Confirmed with EarFun Air Pro 4 (48 kHz) |
 
 {: .warning }
 **Opus, Opus 05 and FastStream** have not yet been tested with real headphones.
@@ -107,7 +109,7 @@ See [Capture Modes](usage#capture-modes).
 - **In-app updates** that install once the audio device disconnects ([Usage](usage#updates))
 - **Diagnostics** for bug reports
 - **12 languages**: English, Japanese, Simplified / Traditional Chinese, Korean, German, French, Spanish, Ukrainian, Russian, Turkish and Brazilian Portuguese
-- **LE Audio** (experimental) ([Usage](usage#le-audio))
+- **LE Audio** ([Usage](usage#le-audio))
 
 ## How It Works
 

@@ -1,6 +1,4 @@
-//! The cases of [`super::codecs`] as a table, the same as `CODECS` and
-//! `NEGOTIATION` in `tools/emu/run_test.py`. While both exist,
-//! `tests/python_table.rs` compares them.
+//! The cases of [`super::codecs`] as a table.
 
 use crate::case::Count::{self, Absent, Present, Times};
 use crate::case::LogCheck;
@@ -16,7 +14,7 @@ pub struct Row {
     pub name: &'static str,
     /// Asked for with `-c`
     pub codec: &'static str,
-    /// The options of `emu_sink.py`
+    /// Options of the headphones (`headphones.rs`)
     pub sink: Args,
     /// The configuration that must come of it: a name of [`CONFIGS`]
     pub expected: &'static str,
@@ -164,7 +162,7 @@ const EARFUN_SINK: &[&str] = &["--codecs", "sbc", "aac", "--log-level", "INFO", 
 const EARFUN_NAME: &[&str] = &["--device-name", "EarFun Air Pro 4", "--fallback"];
 const OPPO_NAME: &[&str] = &["--device-name", "OPPO Enco Free4"];
 const OPPO_TWICE: &[&str] = &["--device-name", "OPPO Enco Free4", "--sessions", "2"];
-// AirPods' control channel (issue #595; emu_sink.py AirPodsEarbuds): the
+// AirPods' control channel (issue #595): the
 // battery of each bud and the case, noise control, where the buds are
 const AIRPODS_SINK: &[&str] = &["--codecs", "sbc", "aac", "--log-level", "INFO", "--name", "AirPods Pro"];
 const AIRPODS_NAME: &[&str] = &["--device-name", "AirPods Pro"];
@@ -201,7 +199,7 @@ const EARFUN_LDAC: &str = "EarFun control: 000A/032E 08";
 const EARFUN_APTX: &str = "EarFun control: 000A/032E 01";
 const EARFUN_HINT: &str = "To use LDAC, turn it on in the EarFun app.";
 const SONY_HINT: &str = "To use LDAC, turn it on in the Sony app.";
-// Headphones that restart for a setting (emu_sink.py restart_headphones):
+// Headphones that restart for a setting :
 // BlueCaster's pages failed meanwhile, all its own attempts of a connection
 // included, and the codec switch's wait connected later (the case's codec
 // streamed); no error reached the UI meanwhile
@@ -487,10 +485,10 @@ pub const ROWS: &[Row] = &[
     row("ssc-abr", "ssc", &[SSC_SINK], "ssc-hifi", &[&["-a"]]),
     row("auto-not-ssc", "auto", &[SSC_SINK], "aac", &[]),
     // aptX Adaptive (offered by the sink only when named, with SBC, AAC and
-    // aptX as aptX Adaptive headsets list them: emu_sink.py): HQ, low latency
+    // aptX as aptX Adaptive headsets list them): HQ, low latency
     // (SSRC 0xA1, 348-byte packets), an R2 sink in HQ and LL (frame types 3 /
     // 4), ABR, 48 kHz from a 44.1 kHz request; 96 kHz when asked for, in HQ
-    // to an R2 sink that lists it (emu_sink.py's R2 caps do), else 48 kHz (an
+    // to an R2 sink that lists it (this one does), else 48 kHz (an
     // R1 sink, low latency); Auto takes it over aptX and AAC (issue #86)
     row("aptxad", "aptxad", &[APTXAD_SINK], "aptxad", &[]),
     // aptX LL to a sink with the extended capabilities, which also offers
@@ -1480,11 +1478,9 @@ pub const ROWS: &[Row] = &[
             core("noise control Off of Off/NoiseCancellation/Transparency,", Present),
         ],
     ]),
-    // ("(?m)^Buds:" is searched as plain text, here and below, so it never
-    // fails. Kept as in run_test.py)
     row("airpods-other-vendor", "aac", &[AIRPODS_SINK, &["--airpods", "pro2"], OTHER_VENDOR], "aac", &[AIRPODS_NAME])
         .settings(DEVELOPER)
-        .logs(&[&[sink("AirPods:", Absent), core("(?m)^Buds:", Absent)]]),
+        .logs(&[&[sink("AirPods:", Absent), core("\nBuds:", Absent)]]),
     row(
         "airpods-renamed",
         "aac",
@@ -1506,7 +1502,7 @@ pub const ROWS: &[Row] = &[
     .logs(&[AIRPODS_UP, &[core("AirPods: Device ID 1:004C:2014 (theirs)", Times(1))]]),
     // Developer mode only for now: off, the earbuds are left alone
     row("airpods-developer-off", "aac", &[AIRPODS_SINK, &["--airpods", "pro2"]], "aac", &[AIRPODS_NAME])
-        .logs(&[&[sink("AirPods:", Absent), core("(?m)^Buds:", Absent)]]),
+        .logs(&[&[sink("AirPods:", Absent), core("\nBuds:", Absent)]]),
     // Developer mode's vendor settings: OPPO's protocol for
     // earbuds of any name, for none, and Hi-Res asked on every connection
     row("oppo-always", "lhdcv5", &[OPPO_SINK, &["--oppo", "off", "--device-id", "none"], OTHER_NAME], "lhdcv5", &[])

@@ -1,0 +1,72 @@
+# What the headphones said in this case
+BlueCaster LE: client 1: MTU 64
+BlueCaster LE: client 1: found 2bb3 with properties 12
+BlueCaster LE: client 1: found 2bb4 with properties 02
+BlueCaster LE: client 1: found 2bb5 with properties 12
+BlueCaster LE: client 1: found 2bb6 with properties 12
+BlueCaster LE: client 1: found 2bb7 with properties 12
+BlueCaster LE: client 1: found 2bb8 with properties 0e
+BlueCaster LE: client 1: found 2bb9 with properties 12
+BlueCaster LE: client 1: found 2bba with properties 02
+BlueCaster LE: client 1: found 2bbb with properties 12
+BlueCaster LE: client 1: found 2bbc with properties 12
+BlueCaster LE: client 1: found 2bbd with properties 12
+BlueCaster LE: client 1: found 2bbe with properties 1c
+BlueCaster LE: client 1: found 2bbf with properties 02
+BlueCaster LE: client 1: found 2bc0 with properties 10
+BlueCaster LE: client 1: found 2bc1 with properties 12
+BlueCaster LE: client 1: found 2bc2 with properties 12
+BlueCaster LE: client 1: read 2bb3 -> 426c7565436173746572
+BlueCaster LE: client 1: read 2bb4 -> 756e303030
+BlueCaster LE: client 1: read 2bb5 -> 04
+BlueCaster LE: client 1: read 2bb6 -> 74656c2c736970
+BlueCaster LE: client 1: read 2bb7 -> ff
+BlueCaster LE: client 1: read 2bb8 -> 00
+BlueCaster LE: client 1: read 2bb9 ->
+BlueCaster LE: client 1: read 2bba -> 02
+BlueCaster LE: client 1: read 2bbb -> 0000
+BlueCaster LE: client 1: read 2bbc ->
+BlueCaster LE: client 1: read 2bbd ->
+BlueCaster LE: client 1: read 2bbf -> 0100
+BlueCaster LE: client 1: read 2bc1 ->
+BlueCaster LE: client 1: read 2bc2 ->
+BlueCaster LE: ASE 1 metadata 03020400020501
+BlueCaster LE: ASE 1 metadata 03020400020501
+BlueCaster LE: client 1: subscribed
+BlueCaster LE: client 1: told 2bb9 1301000074656c3a2b3135353531323334353637
+BlueCaster LE: client 1: told 2bbd 010000
+BlueCaster LE: client 1: told 2bc1 0174656c3a2b3135353531323334353637
+BlueCaster LE: client 1: awaited 2bc1 -> 0174656c3a2b3135353531323334353637
+BlueCaster LE: client 1: told 2bb9 1301030074656c3a2b3135353531323334353637
+BlueCaster LE: client 1: told 2bbd 010300
+BlueCaster LE: client 1: told 2bbe 000100
+BlueCaster LE: client 1: asked 2bbe 0001 -> 000100
+BlueCaster LE: client 1: told 2bb9 1301030074656c3a2b31353535313233343536373b0200007369703a7365636f6e642e63616c6c65722e776974682e612e6c6f6e672e61646472657373
+BlueCaster LE: client 1: told 2bbd 010300020000
+BlueCaster LE: client 1: told 2bc1 027369703a7365636f6e642e63616c6c65722e776974682e612e6c6f6e672e6164647265737340626c75656361737465722e6578616d706c65
+BlueCaster LE: client 1: awaited 2bc1 -> 027369703a7365636f6e642e63616c6c65722e776974682e612e6c6f6e672e6164647265737340626c75656361737465722e6578616d706c65
+BlueCaster LE: client 1: read 2bbd -> 010300020000
+BlueCaster LE: client 1: read 2bb9 -> 1301030074656c3a2b31353535313233343536373b0200007369703a7365636f6e642e63616c6c65722e776974682e612e6c6f6e672e6164647265737340626c75656361737465722e6578616d706c65
+BlueCaster LE: client 1: read 2bc1 -> 027369703a7365636f6e642e63616c6c65722e776974682e612e6c6f6e672e6164647265737340626c75656361737465722e6578616d706c65
+BlueCaster LE: client 1: read 2bbc ->
+BlueCaster LE: client 1: read 2bc2 ->
+BlueCaster LE: client 1: told 2bb9 1301030074656c3a2b31353535313233343536373b0204007369703a7365636f6e642e63616c6c65722e776974682e612e6c6f6e672e61646472657373
+BlueCaster LE: client 1: told 2bbd 010300020400
+BlueCaster LE: client 1: told 2bbe 020200
+BlueCaster LE: client 1: asked 2bbe 0202 -> 020200
+BlueCaster LE: client 1: read on 2bb9 -> error 80
+BlueCaster LE: client 1: told 2bb9 1301030074656c3a2b3135353531323334353637
+BlueCaster LE: client 1: told 2bbd 010300
+BlueCaster LE: client 1: told 2bc0 0206
+BlueCaster LE: client 1: told 2bbe 010200
+BlueCaster LE: client 1: asked 2bbe 0102 -> 010200
+BlueCaster LE: client 1: awaited 2bc0 -> 0206
+BlueCaster LE: client 1: told 2bb9
+BlueCaster LE: client 1: told 2bbd
+BlueCaster LE: client 1: told 2bc0 0106
+BlueCaster LE: client 1: told 2bbe 010100
+BlueCaster LE: client 1: asked 2bbe 0101 -> 010100
+BlueCaster LE: client 1: awaited 2bc0 -> 0106
+BlueCaster LE: client 1: read 2bbd ->
+BlueCaster LE: client 1: read 2bb9 ->
+BlueCaster LE: client 1: done

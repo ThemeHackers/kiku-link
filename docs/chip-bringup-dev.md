@@ -116,8 +116,12 @@ Support is decided per chip:
 
 `bt-chips/src/probe.rs` is a `ChipLoader` that never writes to the chip.
 
-- It runs in place of HCI init (`BtHost::probe`) on any adapter with WinUSB,
-  including vendors marked unsupported.
+- The probe runs in place of HCI init, on both stacks: BTstack
+  (`BtHost::run_tool`) and BlueCaster's own (`bt_stack::run_tool`). The shared
+  code is in `bt-chips/src/tool.rs`.
+- It runs on any adapter BlueCaster can open, including vendors marked
+  unsupported. On Windows, the adapter needs WinUSB. On Linux, the probe takes
+  the USB device over from the system's driver while it runs.
 - It also runs over TCP on the emulator's controller.
 - It sends no HCI Reset, not even when the adapter is closed afterwards (the
   probe turns on bootloader mode), because a bootloader may not accept a reset.
@@ -132,7 +136,7 @@ Each step is answered, times out (1 s) or fails; then the next step runs.
    bootloader's vendor events) are kept too.
 2. **USB** (standard GET_DESCRIPTOR on the default pipe): the device descriptor,
    then the manufacturer and product strings it references.
-3. **Windows descriptors**: the runner adds the descriptors Windows keeps
+3. **Stored descriptors**: the runner adds the descriptors the system keeps
    (`HciBackend::usb_descriptors`): one line per interface setting and the raw
    configuration descriptors.
 
@@ -158,7 +162,8 @@ The probe sends no vendor commands:
   under **Tools > Choose tools**. Then open Adapters and click **Read chip info**
   on an adapter with WinUSB. The same switch offers WinUSB for an unsupported adapter.
 - **CLI**: `bluecaster-core --cli -u <adapter> --probe`
-- **Emulator**: add `--hci-tcp` (tools/emu).
+- **Emulator**: add `--hci-tcp` ([virtual adapters](virtual-controller-dev.md)).
+  The `chip-probe` and `chip-script` cases of the `stack` suite do this.
 
 ## 3. Tools in developer mode
 
@@ -179,8 +184,8 @@ prefilled `chip_report.yml` issue (`chip_report_url` in `crates/app/ui-model/src
 
 - Requests: `hci`, `bulk`, `usb in/out`, `wait`, `expect`, `bootloader`,
   `upload`, `upload-bulk`.
-- Parsed with line numbers and run by `ScriptLoader`, a `ChipLoader`, through
-  `BtHost::run_script`. The probe and scripts share `BtHost::run_tool`.
+- Parsed with line numbers and run by `ScriptLoader`, a `ChipLoader`, in the same
+  way as the probe (`run_tool` of each stack).
 - The window checks the script as you type (`adapter.check_script`) and runs it
   (`adapter.run_script`).
 - The report, which includes the script, is saved as `script-<time>.json`

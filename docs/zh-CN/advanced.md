@@ -55,6 +55,8 @@ nav_order: 2.3
 
 此选项卡中还有**交叉馈送 (Crossfeed)**（请参阅[交叉馈送 (Crossfeed)](#crossfeed)）和**在托盘图标上显示电池电量**（请参阅[托盘与浮出窗口](usage#tray)）。
 
+在 Mac 上，此选项卡中还有**用音频设备的按钮控制播放**。打开后，macOS 会请求“辅助功能”权限。您可以在**系统设置 > 隐私与安全性 > 辅助功能**中更改。之后，耳机按键的作用与键盘上的媒体键相同，因此没有应用在播放时，macOS 可能会打开“音乐”。停止键不起作用。此功能尚未在 Mac 上测试过。
+
 ### 编解码器设置 {#developer-codec-settings}
 
 **流传输**选项卡的**编解码器设置**下有：
@@ -120,6 +122,7 @@ nav_order: 2.3
 - FiiO：FiiO Control 会关闭应用中所有未勾选的编解码器。BlueCaster 从不关闭编解码器。如果编解码器仍未出现，BlueCaster 会恢复之前的编解码器列表。BlueCaster 只更改已知型号的设置。
 - SoundPEATS、QCY 和 Moondrop：BlueCaster 无法按制造商识别这些耳塞，因此**自动**永远不会使用此功能。请改为对该厂商选择**始终**。这样，BlueCaster 只会更改应答方式与该厂商耳塞一致的耳塞，不会改动其他设备。SoundPEATS 耳塞在开启多点连接时不会被更改。QCY 需要开启 LE Audio 或助听器功能，因为 BlueCaster 通过蓝牙 LE 查找 QCY 耳塞。
 - SoundPEATS、EarFun、UGREEN、1MORE、Moondrop、Technics、Shokz、Baseus 和 Haylou：设为**自动**时，BlueCaster 也能根据应答方式识别这些耳塞并提供噪声控制。如果没有出现噪声控制，请对该厂商选择**始终**，然后重新连接耳塞。
+- 通过 LE Audio 连接的 Sony 耳塞：播放时，**音频设备**页面的**其他设置**中会显示 **LE Audio 连接质量**，与 Sony 应用中的设置相同。如果开启麦克风时声音断续或发闷，请选择**低延迟**。耳塞会保存此设置，并在更改后重新连接。仅当耳塞支持时才会显示此设置。
 - 如果对多个厂商选择了**始终**，BlueCaster 会依次尝试这些厂商来进行噪声控制，并优先尝试耳塞自身报告的厂商。
 - 更改在下一次串流开始时生效。
 - 关闭开发者模式后不会使用这些设置。
@@ -153,6 +156,10 @@ nav_order: 2.3
 
 像蓝牙音箱一样，在这台电脑上播放手机或其他电脑的声音（请参阅[A2DP 接收器](#a2dp-sink)）。
 
+### LE Audio 接收器 {#developer-le-sink}
+
+在这台电脑上播放支持 LE Audio 的手机或电脑的声音（请参阅[LE Audio 接收器](#le-audio-sink)）。
+
 ### 更多耳机 {#developer-more-headphones}
 
 在更多耳机上同时播放音频流（请参阅[更多耳机](#more-headphones)）。
@@ -167,16 +174,19 @@ nav_order: 2.3
 
 ### TWS {#developer-tws}
 
-该工具包含**TWS 矩阵混音器**和**左右耳机时差**。
+该工具包含**TWS 矩阵混音器**、**左右耳机时差**和**左右耳机音量平衡**。
 
 有些真无线耳塞通过 LE Audio 播放时左右不同步，**左右耳机时差**可以让声音重新居中。
 
 - 在 LE Audio 播放期间可用（Auracast 除外）。
-- 将滑块拖向希望声音移动的一侧。按钮每次调整 0.1 ms 或一个编解码器帧。耳塞的时差通常是帧的整数倍。
+- 使用经典蓝牙时，请先开启**使用矩阵**并重新连接。
+- 将滑块拖向希望声音移动的一侧。按钮每次调整 0.1 ms 或一个编解码器帧（经典蓝牙为 1 ms）。耳塞的时差通常是帧的整数倍。
 - 开启**单声道**后，两侧播放相同的声音，更容易找到中心位置。
-- 调整只对当前音频流有效。由于时差通常会变化，重新建立音频流后会恢复为 0。**单声道**会保持开启，直到下次连接。
+- 时差调整、音量平衡和**单声道**都不会保存。更换编解码器时保持不变，连接其他耳机或在 LE Audio 与经典蓝牙之间切换时会重置。LE Audio 连接断开后时差通常会变化，因此只有时差调整会恢复为 0。
 - 更改调整量时可能会听到咔嗒声。
-- 关闭**TWS**或开发者模式后，调整量会归零，**单声道**也会关闭。
+- 关闭**TWS**或开发者模式后，时差调整和音量平衡会归零，**单声道**也会关闭。
+
+**左右耳机音量平衡**可以让一侧的音量比另一侧最多高 12 dB，用于检查是否有一只耳机声音偏小。它的做法是降低另一侧的音量，因此声音不会失真。
 
 如果调整后声音居中，请在 GitHub 上反馈耳塞、适配器、编解码器和帧数。这些反馈有助于我们开发自动校正功能。
 
@@ -187,6 +197,7 @@ nav_order: 2.3
 - 此工具供为芯片添加支持的人使用（请参阅[添加芯片支持](chip-support#chip-scripts)）。
 - 可能更改芯片的行只有在单击**允许运行**后才会运行。
 - 运行期间蓝牙会停止，下次需要时自动重新启动。
+- 芯片工具也可以在 Linux 和 macOS 上使用，且无需 WinUSB。请参阅 [Linux 和 macOS](chip-support#linux-macos)。
 
 开启同一开关后，**适配器**页面上还会有：
 
@@ -270,6 +281,14 @@ Opus 05 是 PipeWire 自己的 A2DP Opus 厂商编解码器（Vendor ID 0x000005
 - 只有列出 96 kHz 模式的耳塞才能使用该模式。
 - Galaxy Buds 2 列出了 16 位的 44.1 kHz 和 48 kHz，以及 24 位的 48 kHz，但没有列出 96 kHz 模式。因此，SSC 在 Galaxy Buds 2 上以 48 kHz、24 位、192 kbps 运行。
 - BlueCaster 与三星没有关联，BlueCaster 的 SSC 支持也未经三星认证。
+
+### 游戏模式（LE Audio） {#game-mode}
+
+- **游戏模式**是一种低延迟的游戏编解码器，部分 LE Audio 耳机除 LC3 外还支持它。
+- 要显示**游戏模式**卡片，请开启开发者模式，并在**编解码器**页面打开 **LC3 设置**（**LC3** 卡片上的齿轮）。然后在**开发者**选项卡中打开游戏模式开关。
+- 游戏模式只在被选择时使用。如果耳机不支持该编解码器，则改用 LC3 播放。
+- 游戏模式以 48 kHz 运行。立体声头戴耳机的比特率为 328 kbps，分体式耳塞为每只 138 kbps。
+- 声音可能有瑕疵。游戏模式可以在 Creative Aurvana Ace 2 上播放（参见[已验证的硬件](hardware#headphones)）。
 
 ### OPPO Hi-Res {#oppo-hi-res-again}
 
@@ -418,8 +437,8 @@ bluecaster_decode "%APPDATA%\BlueCaster\hci_20260925_120000.pklg" -o C:\temp\che
 | 编解码器 | 检查内容 | 输出 |
 |:------|:----------------|:-------|
 | SBC、SBC XQ、FastStream、AAC、aptX、aptX HD、aptX LL、Opus、Opus 05、SSC | 使用参考解码器完整解码；帧参数与配置是否一致；媒体负载标头中的帧数 | 可供试听的 `<prefix>.<n>.<codec>.wav` |
-| LDAC | 仅检查帧头（同步字、采样率、声道模式、帧长度）、帧数和比特率。不存在开源的 LDAC 解码器 | 仅报告 |
-| LHDC V5 | 仅检查帧头（媒体负载标头中的帧数、序列号）和比特率。不存在开源解码器 | 仅报告 |
+| LDAC | 仅检查帧头（同步字、采样率、声道模式、帧长度）、帧数和比特率。`bluecaster_decode` 没有 LDAC 解码器 | 仅报告 |
+| LHDC V5 | 仅检查帧头（媒体负载标头中的帧数、序列号）和比特率。`bluecaster_decode` 没有 LHDC V5 解码器 | 仅报告 |
 | aptX Adaptive | 仅检查其自身的 RTP 标头（采样计数时间戳、延迟模式）和编解码器数据包标头。不存在开源解码器 | 仅报告 |
 
 - `bluecaster_decode --le-audio` 对 LE Audio 捕获（通过 CIS 传输的 LC3）进行同样的检查。
@@ -435,9 +454,9 @@ bluecaster_decode "%APPDATA%\BlueCaster\hci_20260925_120000.pklg" -o C:\temp\che
 
 **诊断 > 无线**会绘制适配器为该链路报告的信道图（Read AFH Channel Map）。即使电脑没有 Wi-Fi，也能看出链路在哪里受到干扰。
 
-- 红色信道是适配器自身的 AFH 排除的信道。
+- 红色信道是适配器自身的 AFH 排除的信道。在 RTL8761BU 适配器上以固定的 900 或 1000 kbps 使用 LHDC V5 时，BlueCaster 还会排除数据包持续传输失败的信道。
 - 某个 Wi-Fi 信道宽度的大部分为红色时，选项卡会指出该信道。
-- BlueCaster 要求适配器避开的信道（“自动”或“手动”，请参阅[避开 Wi-Fi 信道](usage#avoid-wifi)）带有边框。
+- 带边框的灰色信道是 BlueCaster 要求适配器避开的信道（“自动”或“手动”，请参阅[避开 Wi-Fi 信道](usage#avoid-wifi)），对应的 Wi-Fi 信道编号也会突出显示。一个 Wi-Fi 信道宽约 22 MHz，而相邻编号只相差 5 MHz，因此避开 4 到 9 时，大约 2 到 11 都会显示为灰色。
 
 在开发者模式下，**扫描**会请 Windows 重新扫描 Wi-Fi，并把每个 2.4 GHz 网络画在频段上，信号越强位置越高。
 
@@ -468,25 +487,26 @@ bluecaster_decode "%APPDATA%\BlueCaster\hci_20260925_120000.pklg" -o C:\temp\che
 {: .warning }
 “综合”尚未在真实适配器上测量过，可能让链路比“自动”更差。保留此设置之前，请先用[对端接收器测试](#receiver)进行比较。
 
-## 对端接收器测试（tools/linux_sink） {#receiver}
+## 对端接收器测试（bluecaster-sink） {#receiver}
 
-链路质量显示的是 BlueCaster 发送的内容。要查看实际到达的内容，请在另一台运行 Linux 的电脑上运行 `tools/linux_sink/bluecaster_sink.py`。
+链路质量显示的是 BlueCaster 发送的内容。要查看实际到达的内容，请在另一台运行 Linux 的电脑上运行 `bluecaster-sink`。
 
-- 接收器直接驱动该电脑上的普通蓝牙适配器（内置适配器即可；通过 HCI user channel 使用 Bumble）。
+- 接收器直接控制该电脑上的普通蓝牙适配器，使用内置适配器即可。
 - 接收器作为 A2DP 接收端，支持包括 LDAC 在内的所有编解码器。
 - 接收器测量到达的每个媒体数据包，并通过网络提供统计数据。
 
 ### 从命令行运行 {#receiver-cli}
 
-1. 将 `tools/linux_sink` 文件夹复制到 Linux 电脑上。只需这个文件夹。
-2. 在 Linux 电脑上运行：
+1. 在 Linux 电脑上运行：
 
    ```bash
-   sh setup.sh      # once: decoder libraries, Python environment (Ubuntu / Debian, Python 3.11+)
-   sudo sh run.sh   # start the receiver (root: it takes the Bluetooth adapter)
+   git clone --depth 1 https://github.com/SeiyaFunaokaJP/BlueCaster
+   cd BlueCaster/tools/bluecaster-sink
+   sh setup.sh             # 仅首次：安装缺少的组件并构建接收器（Ubuntu / Debian）
+   sudo ./bluecaster-sink  # 启动接收器（需要 root，因为它会接管蓝牙适配器）
    ```
 
-3. 在 Windows 电脑上退出 BlueCaster（托盘 > **退出**），然后运行：
+2. 在 Windows 电脑上退出 BlueCaster（托盘 > **退出**），然后运行：
 
    ```bash
    bluecaster-core.exe --cli --remote-sink auto -c ldac --test-tone
@@ -524,17 +544,17 @@ bluecaster_decode "%APPDATA%\BlueCaster\hci_20260925_120000.pklg" -o C:\temp\che
 
 - 工具运行期间，接收端电脑自身的蓝牙协议栈无法使用该适配器。
 - 接收器发现使用 UDP 端口 51201 上的广播，因此两台电脑必须位于同一网段。否则请输入地址。
-- 所有选项和统计协议请参阅 `tools/linux_sink/README.md`。
+- 所有选项和统计协议请参阅 `tools/bluecaster-sink/README.md`。
 
 ## A2DP 接收器 {#a2dp-sink}
 
-手机或其他电脑向 BlueCaster 串流，音频在 Windows 输出设备上播放。
+手机或其他电脑向 BlueCaster 串流，音频在你选择的输出设备上播放。
 
 - 打开**工具 > 选择工具**，开启**A2DP 接收器**。然后在**工具 > A2DP 接收器**中开启**接收音频**。
 - 开启后的 3 分钟内，其他设备可以发现这台电脑并将其识别为音频接收器。请从手机上配对并连接。已配对的设备在工具开启期间可以随时连接。
 - 在工具中选择输出设备。未选择时使用默认输出设备。
 - 播放音量由手机的音量决定（AVRCP 绝对音量）。
-- 支持的编解码器有 SBC（含 SBC XQ）、AAC、aptX、aptX HD、aptX LL、FastStream、Opus、Opus 05 和 SSC。BlueCaster 没有 LDAC、LHDC V5 和 aptX Adaptive 的解码器，因此不提供它们。
+- 支持的编解码器有 SBC（含 SBC XQ）、AAC、aptX、aptX HD、aptX LL、FastStream、Opus、Opus 05、SSC、LDAC 和 LHDC V5。BlueCaster 没有 aptX Adaptive 的解码器，因此不提供此编解码器。
 - **允许的编解码器**决定手机可以选择哪些编解码器，只能在**接收音频**关闭时更改。SBC 始终允许。Google 的 Opus 默认关闭：一部 Pixel 每次开始播放时都在 Opus 和 aptX HD 之间切换，结果没有声音。
 - 接收期间，发往耳机的音频流会继续。两者共用一个适配器的空口时间，如果都使用高比特率编解码器，任何一方都可能卡顿。降低耳机的音质或使用[第二个适配器](#a2dp-sink-second-adapter)会有帮助。
 - 关闭工具会断开设备，并使这台电脑不再可被发现。重新启动 BlueCaster 或蓝牙也会关闭工具。
@@ -587,6 +607,23 @@ flowchart LR
 - 尚未使用两个真实适配器测试。
 
 在命令行中，为 `--a2dp-sink` 加上 `--sink-adapter <实例 ID>`。该实例 ID 与 `-u` 使用的相同。
+
+## LE Audio 接收器 {#le-audio-sink}
+
+手机或其他电脑通过 LE Audio 向 BlueCaster 串流，音频在你选择的输出设备上播放。
+
+- 适配器必须支持 LE Audio（请参阅[LE Audio](usage#le-audio)）。在**工具 > 外设**中设置了与 Windows 共享时，无法使用此工具。
+- 打开**工具 > 选择工具**，开启**LE Audio 接收器**。然后在**工具 > LE Audio 接收器**中开启**接收音频**。
+- 在手机上与 **BlueCaster** 配对。工具开启期间，手机始终可以发现这台电脑。
+- 编解码器为 LC3，最高 48 kHz 立体声。手机无法使用电脑的麦克风。
+- 在同一个适配器上，此工具与 [A2DP 接收器](#a2dp-sink)只能开启一个：开启其中一个时，另一个会关闭。使用[第二个适配器](#a2dp-sink-second-adapter)的 A2DP 接收器会保持开启。
+- 工具开启期间，其他设备无法通过经典蓝牙连接这台电脑。请从 BlueCaster 连接耳机。
+- 关闭工具会断开手机的连接。
+
+在命令行中使用 `bluecaster-core.exe --cli --le-audio-sink`，可以加上 `--sink-output <文件>.wav`。
+
+{: .warning }
+工具开启期间，附近的任何设备都可以不经确认就与这台电脑配对。用完后请关闭工具。
 
 ## 更多耳机 {#more-headphones}
 
@@ -740,7 +777,7 @@ LE 密钥的来源：
 
 - 编码器是 [AKS-Logic/aptx-adaptive-linux](https://github.com/AKS-Logic/aptx-adaptive-linux) 的纯 Rust aptX Adaptive 编码器（MIT）。
 - 上游称其为净室重新实现，其中的数值表是根据合法获得的 Qualcomm 已出货二进制文件和空中抓包重建的。不包含任何 Qualcomm 代码、SDK 或二进制文件（请参阅[许可证](licenses)）。
-- aptX Adaptive 通过了单元测试、上游的逐位一致性测试套件，以及针对虚拟蓝牙接收端（`tools/emu`）的端到端测试。
+- aptX Adaptive 通过了单元测试、上游的逐位一致性测试套件，以及针对虚拟蓝牙接收端（`tools/bluecaster-emu-test`）的端到端测试。
 - 端到端测试检查 RTP 标头、数据包大小和帧类型。由于没有开源解码器，不对音频进行解码。
 - 上游报告，它在 Linux / PipeWire 上可用于 Bose QuietComfort Ultra（第 1 代）和 B&W Px7 S2e，48 kHz 下高音质和低延迟均可。
 
@@ -757,16 +794,15 @@ LE 密钥的来源：
 
 | 组件 | Windows 10（x64 / ARM64） | Windows 11（x64 / ARM64） | Linux（Ubuntu） |
 |:----------|:----------------:|:----------------:|:--------------:|
-| **BlueCaster**（窗口、托盘） | ✅（尚未在真实硬件上试用） | ✅ | ❌ |
+| **BlueCaster**（窗口、托盘） | ✅（尚未在真实硬件上试用） | ✅ | 实验性，尚未发布（请参阅 [Linux](usage#linux)） |
 | `bluecaster-core --cli`（命令行） | ✅（尚未在真实硬件上试用） | ✅ | 实验性，尚未发布（请参阅 [Linux](setup#linux)） |
-| [从源代码构建](building) | ✅（Rust、Visual Studio 2022+） | ✅（Rust、Visual Studio 2022+） | 仅命令行程序（请参阅[在 Linux 上构建](building#linux)） |
+| [从源代码构建](building) | ✅（Rust、Visual Studio 2022+） | ✅（Rust、Visual Studio 2022+） | ✅（请参阅[在 Linux 上构建](building#linux)） |
 | `bluecaster_decode`（媒体流检查工具） | ✅ | ✅ | ✅ |
-| 端到端测试 `tools/emu/run_test.py` | ✅ | ✅ | ✅（部分测试需要 Windows） |
-| 虚拟适配器 `tools/emu/emu_vhci.py` | ❌ | ❌ | ✅ |
-| [测量用接收器](#receiver) `tools/linux_sink` | ❌ | ❌ | ✅ |
+| 端到端测试 `tools/bluecaster-emu-test` | ✅ | ✅ | ✅（部分测试需要 Windows） |
+| 虚拟适配器 `bluecaster-emu --controller vhci` | ❌ | ❌ | ✅ |
+| [测量用接收器](#receiver) `tools/bluecaster-sink` | ❌ | ❌ | ✅ |
 
-- Linux 工具需要 Python 3.11 或更高版本（已在 Ubuntu 26.04 上验证）。
-- `setup.sh` 面向 Ubuntu / Debian。其他发行版需要手动安装所需的软件包。
+- `setup.sh` 会安装测量用接收器所需的 Rust 和解码库，支持 Ubuntu 和 Debian。其他发行版需要手动安装软件包。
 - macOS 版尚未发布。你可以从源代码构建应用（请参阅[构建](building#macos)）。
 
 ## 适配器详情 {#adapter-details}
@@ -777,14 +813,14 @@ LE 密钥的来源：
 - **Actions ATS2851**：该适配器会列出它并不支持的命令。BlueCaster 会隐藏这些命令。
 - **“Realtek Bluetooth 6.0”适配器（0BDA:A760）**：报告的 LMP 子版本为 0x8761。
 - **Realtek 固件**：如果 linux-firmware 中没有某个芯片的配置文件，**下载固件**会保存一个空的 `_config.bin`，芯片使用自身的设置。BlueCaster 会用预期的 SHA-256 哈希检查每个文件。
-- **MediaTek MT7925 上的 LE Audio**（实验性）只在部分测试中有声音。
+- **MediaTek MT7925 上的 LE Audio**只在部分测试中有声音。
 
 ## 测试设备 {#test-equipment}
 
 | 内容 | 配置 | 编解码器 | 结果 |
 |:--|:--|:--|:--|
-| 测量用接收器 [`tools/linux_sink`](#receiver) | TP-Link UB500 → Ubuntu 26.04（Intel AX201），无线传输 | SBC、AAC、aptX、aptX HD、aptX LL、LDAC | ✅ 接收无丢失 |
-| 虚拟链路 `tools/emu`（Bumble） | 不经过无线传输 | 所有编解码器以及 LE Audio | ✅ 通过端到端测试 |
+| 测量用接收器 [`tools/bluecaster-sink`](#receiver)（用 Python 编写的早期版本） | TP-Link UB500 → Ubuntu 26.04（Intel AX201），无线传输 | SBC、AAC、aptX、aptX HD、aptX LL、LDAC | ✅ 接收无丢失 |
+| 虚拟链路 `tools/bluecaster-emu` | 不经过无线传输 | 所有编解码器以及 LE Audio | ✅ 通过端到端测试 |
 
 ## 全部选项 {#all-options}
 
@@ -792,10 +828,10 @@ LE 密钥的来源：
 
 | 选项 | 说明 |
 |:-------|:------------|
-| `-d <addr>` | 耳机 / 接收器的蓝牙地址（`AA:BB:CC:DD:EE:FF`；默认：与 Windows 配对的第一台音频设备） |
+| `-d <addr>` | 耳机 / 接收器的蓝牙地址（`AA:BB:CC:DD:EE:FF`；默认：与 Windows 或 Linux 配对的第一台音频设备） |
 | `--device-name <name>` | 设备名称，与 `-d` 一起使用，作用与已保存设备的名称相同 |
 | `--noise-control <mode>` | 支持噪声控制的耳塞：耳塞支持此噪声控制模式（`off`、`anc`、`transparency`、`adaptive`）后即切换到该模式 |
-| `-l` | 列出与 Windows 配对的蓝牙设备并退出 |
+| `-l` | 列出与 Windows 或 Linux 配对的蓝牙设备并退出 |
 | `-u <adapter>` | 有多个使用 WinUSB 的适配器时要使用的 USB 适配器：实例 ID、设备路径或 `VID:PID`（例如 `0bda:8771`）。在 Linux 上，也可以使用适配器在系统中的名称，如 `hci0` |
 | `-c <codec>` | `ldac`、`aptxhd`、`aptxll`、`aptx`、`aptxad`、`aac`、`sbcxq`、`sbc`、`lhdcv5`、`opus`、`opus05`、`ssc`、`faststream`、`auto`（默认：`auto`） |
 | `-q <mode>` | 音质：`hq`（高，默认）；LDAC 和 LHDC V5 另有 `sq`（中）和 `mq`（低），LHDC V5 另有 `mhq`（中高）；aptX Adaptive 另有 `ll`（低延迟）。其他编解码器的任何级别都以 `hq` 运行 |
@@ -803,9 +839,9 @@ LE 密钥的来源：
 | `--fallback` | 耳机不提供 `-c` 指定的编解码器时，像应用那样回退到耳机提供的最佳编解码器，而不是报错停止 |
 | `-m <mode>` | 捕获模式：`loopback`（默认）、`virtual`、`app`、`bluetooth`（与 `--a2dp-sink` 一起使用）、`pc_link`（请参阅[电脑音频互联](#pc-audio-link)） |
 | `--audio-device <id>` | 用于 `-m virtual` 的渲染设备 |
-| `--app <exe>` | 用于 `-m app` 的可执行文件（如 `spotify.exe`） |
+| `--app <exe>` | 用于 `-m app` 的应用可执行文件，例如 Windows 上的 `spotify.exe`、Linux 上的 `firefox` 或 macOS 上的 `Music` |
 | `--headset-mic` | 耳机麦克风（请参阅[输入源](usage#input-source)）：把耳机的麦克风播放到 `--mic-output`；在此期间经典设备以通话音质播放。与 `--le-audio` 一起使用时，采用同时传输麦克风的 LE Audio 配置 |
-| `--mic-output <name>` | 播放麦克风的输出设备，按其名称的一部分指定（如 `"CABLE Input"`；默认：Windows 的默认输出），或要写入的 `.wav` 文件 |
+| `--mic-output <name>` | 播放麦克风的输出设备，按其名称的一部分指定（如 `"CABLE Input"`；默认：Windows 的默认输出），或要写入的 `.wav` 文件。在 Linux 上，默认是名为 [BlueCaster Microphone](setup#linux-microphone) 的输入设备 |
 | `--voice-codec <cvsd\|msbc\|lc3_swb>` | 与 `--headset-mic` 一起用于经典设备：要使用的最佳通话编解码器（耳机不支持时使用低一级的编解码器；默认：双方都支持的最佳编解码器） |
 | `--mic-rate <Hz>` | 与 `--headset-mic --le-audio` 一起使用：麦克风的采样率（如 `16000`；耳机不支持时，使用其支持的第一个采样率） |
 | `--mic-gain <dB>` | 与 `--headset-mic` 一起使用：麦克风的增益（-12 至 24；默认 0） |
@@ -858,6 +894,7 @@ LE 密钥的来源：
 
 - 不带 `--cli` 时，`bluecaster-core.exe` 作为常驻程序运行，并会启动窗口。
 - `--background` 只启动托盘图标。开启**在托盘中启动**时，**随 Windows 启动**会使用此选项。
+- `--tray`（Linux）只启动托盘图标。如果 20 秒内没有显示托盘图标，则会打开窗口。在 Linux 上，**在托盘中启动**会使用 `--tray`，而不是 `--background`。
 - `bluecaster-core.exe --quit` 会请求正在运行的 BlueCaster 停止串流并退出。安装程序会使用此选项。
 - `bluecaster-core.exe --resync` 会重启正在运行的 BlueCaster 的音频流，效果与**重置音频延迟**相同。
 

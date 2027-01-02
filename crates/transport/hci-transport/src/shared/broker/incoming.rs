@@ -102,7 +102,7 @@ impl Incoming {
     pub(super) fn answer_refused(&mut self, op: u16, origin: Origin) {
         let owner = match origin {
             Origin::Primary => Owner::BlueCaster,
-            Origin::Guest => Owner::Windows,
+            Origin::Guest | Origin::Gone => Owner::Windows,
             _ => return,
         };
         if op == OP_ACCEPT_CONNECTION || op == OP_REJECT_CONNECTION {

@@ -11,7 +11,7 @@ use crate::codecdetails::live_bitpool;
 use crate::codecs::{bitrate_note_key, codec_label_key};
 use crate::format::{khz, mask_identifiers};
 use crate::i18n::{t, tm};
-use crate::links::{BugReport, bug_report_url};
+use crate::links::{BugReport, DeviceReport, bug_report_url, device_report_url};
 use crate::profile::{AudioEntry, HeadsetMode, audio_entries, device_key, entry_of, headset_mode};
 
 /// The profile the big button connects: the one streaming, else the active one
@@ -59,10 +59,11 @@ fn plain_status(key: &str) -> Option<&'static str> {
 /// What the core says when the headset microphone does not open: the
 /// stream plays on, so the status line stays plain and the microphone's
 /// chip shows it (issue #86: Home was full of text)
-pub const MIC_NOTES: [&str; 4] = [
+pub const MIC_NOTES: [&str; 5] = [
     "error.headset_mic_loop",
     "status.headset_mic_failed",
     "status.headset_mic_adapter_failed",
+    "status.headset_mic_system_driver",
     "status.headset_mic_output_failed",
 ];
 
@@ -380,9 +381,14 @@ pub struct SourceText {
 pub fn source_text(src: &SourceInfo, profile: Option<&Profile>) -> SourceText {
     let or = |name: &str, key: &str| if name.is_empty() { t(key) } else { name.to_owned() };
     let plain = |icon, text| SourceText { icon, text, waiting: false };
-    // A device another app holds exclusively (issue #625)
+    // A device another app holds exclusively (issue #625), or that cannot be
+    // opened for another reason
     let device = |icon, name: String| {
-        let text = if src.waiting { crate::t!("ui.source.exclusive", &name) } else { name };
+        let text = match (src.waiting, src.unavailable) {
+            (false, _) => name,
+            (true, false) => crate::t!("ui.source.exclusive", &name),
+            (true, true) => crate::t!("ui.source.unavailable", &name),
+        };
         SourceText { icon, text, waiting: src.waiting }
     };
     match src.kind.as_str() {
@@ -390,11 +396,12 @@ pub fn source_text(src: &SourceInfo, profile: Option<&Profile>) -> SourceText {
         "virtual" => device(SourceIcon::DesktopSpeaker, or(&src.name, "capture.virtual")),
         "output" => device(SourceIcon::Speaker2, or(&src.name, "capture.output")),
         // A recording device (an Auracast broadcast's source)
-        "input" => plain(SourceIcon::Mic, or(&src.name, "capture.input")),
+        "input" => device(SourceIcon::Mic, or(&src.name, "capture.input")),
         // What the A2DP sink tool receives (developer mode)
         "bluetooth" => plain(SourceIcon::Bluetooth, t("capture.bluetooth")),
         // What other PCs send over the PC audio link (developer mode)
         "pc_link" => plain(SourceIcon::DesktopSpeaker, t("capture.pc_link")),
+        "cable" => device(SourceIcon::DesktopSpeaker, t("capture.cable")),
         "app" => {
             let known = profile
                 .filter(|p| !p.app_exe.is_empty() && p.app_exe.to_lowercase() == src.name.to_lowercase())
@@ -405,7 +412,8 @@ pub fn source_text(src: &SourceInfo, profile: Option<&Profile>) -> SourceText {
             SourceText { icon: SourceIcon::WindowApps, text, waiting: src.waiting }
         }
         _ if src.waiting => {
-            SourceText { icon: SourceIcon::Speaker2, text: t("ui.source.exclusive_default"), waiting: true }
+            let key = if src.unavailable { "ui.source.unavailable_default" } else { "ui.source.exclusive_default" };
+            SourceText { icon: SourceIcon::Speaker2, text: t(key), waiting: true }
         }
         _ => plain(SourceIcon::Speaker2, t("capture.loopback")),
     }
@@ -517,6 +525,13 @@ pub fn quality_label(q: Option<&LinkQuality>) -> String {
 /// Streaming or on its way: the button stops it
 pub fn stream_active(state: StreamState) -> bool {
     matches!(state, StreamState::Streaming | StreamState::Connecting | StreamState::Reconnecting)
+}
+
+/// Choosing a device in the flyout's list connects to it at once: a stream
+/// runs or is on its way, or the last connection failed (issue #1296).
+/// Otherwise it is only the one the big button connects.
+pub fn choosing_connects(state: StreamState) -> bool {
+    stream_active(state) || state == StreamState::Error
 }
 
 /// Disconnect while streaming, Cancel while connecting, else Connect
@@ -768,7 +783,7 @@ pub fn fix_for(snap: &Snapshot, code: Option<&str>, key: &str) -> FixAction {
             None => FixAction::Adapter,
         };
     }
-    if let Some(fix) = adapter_fix(snap, key) {
+    if let Some(fix) = adapter_fix(snap, key).or_else(|| silent_fix(snap, key)) {
         return fix;
     }
     if key == "firmware.rom_running" || FIRMWARE_ERRORS.contains(&key) {
@@ -837,12 +852,32 @@ fn adapter_fix(snap: &Snapshot, key: &str) -> Option<FixAction> {
     // The stack found WinUSB not in effect yet while Device Manager shows
     // nothing (issue #81): the adapter on WinUSB gets the restart
     if key == "error.adapter_restart_pending"
-        && let Some(a) = adapters.iter().find(|a| a.driver.usable())
+        && let Some(a) = adapters.iter().find(|a| a.usable())
     {
         return Some(repair(a, RepairAction::Restart));
     }
     Some(FixAction::Adapter)
 }
+
+/// The adapter whose chip did not answer, as this error says: its restart,
+/// while one is offered
+fn silent_fix(snap: &Snapshot, key: &str) -> Option<FixAction> {
+    snap.adapter.adapters.iter().find_map(|a| {
+        let h = a.health.as_ref().filter(|h| h.issue == ipc::AdapterIssue::NotResponding && h.message.key == key)?;
+        Some(FixAction::RepairAdapter { instance_id: a.instance_id.clone(), action: h.fix? })
+    })
+}
+
+/// An error's text on screen, above its fix. While a restart of the adapter
+/// that does not answer is offered, only that it does not: the advice to
+/// unplug it or shut down is for after that restart (issue #1162). A copy or
+/// a report of the error has the whole message ([`error_copy_text`]).
+pub fn error_text(snap: &Snapshot, message: &Msg) -> String {
+    if silent_fix(snap, &message.key).is_some() { t(NOT_RESPONDING) } else { tm(Some(message)) }
+}
+
+/// What a silent adapter's card and error say while its restart is offered
+pub(crate) const NOT_RESPONDING: &str = "ui.adapter.not_responding";
 
 /// The text "copy the error" puts on the clipboard: the message, and the
 /// code of a failed request (what an issue report needs)
@@ -868,7 +903,7 @@ const FIRMWARE_ERRORS: [&str; 4] = [
 /// Errors with a cause on the user's side (the device off or out of range,
 /// pairing, the adapter's setup, a choice the profile lacks): their fix is
 /// the answer, a bug report would only say "it does not connect"
-const USER_SIDE_ERRORS: [&str; 53] = [
+const USER_SIDE_ERRORS: [&str; 54] = [
     "error.pairings_locked",
     "error.le_audio_pairing_refused",
     "error.firmware_missing",
@@ -915,6 +950,7 @@ const USER_SIDE_ERRORS: [&str; 53] = [
     "error.adapter_in_use",
     "error.adapter_gone",
     "error.adapter_wrong_interface",
+    "error.adapter_not_bluetooth",
     "error.driver_winusb_missing",
     "error.driver_no_winusb_model",
     "error.driver_assign_unverified",
@@ -956,7 +992,7 @@ pub fn is_app_fault(key: &str, code: Option<&str>) -> bool {
 pub fn bug_report_for(snap: &Snapshot, info: &str, extra: BugReport) -> String {
     let profile = current_profile(snap);
     let adapters = &snap.adapter.adapters;
-    let adapter = adapters.iter().find(|a| a.driver.usable()).or(adapters.first());
+    let adapter = adapters.iter().find(|a| a.usable()).or(adapters.first());
     bug_report_url(&BugReport {
         version: snap.update.current_version.clone(),
         info: info.to_owned(),
@@ -971,6 +1007,25 @@ pub fn bug_report_for(snap: &Snapshot, info: &str, extra: BugReport) -> String {
         // core's facts did not
         other_adapter: extra.other_adapter.or_else(|| snap.adapter.other_radio.as_ref().map(|_| true)),
         wifi: extra.wifi,
+    })
+}
+
+/// A device report's URL with what the state tells: the adapter in use, the
+/// codecs that proved themselves, and `windows` (ReportFacts::windows). Not
+/// the headphones' name, as [`bug_report_for`].
+pub fn device_report_for(snap: &Snapshot, windows: Option<String>) -> String {
+    let a = &snap.adapter;
+    let active = a.active_instance.as_deref();
+    let adapter = a
+        .adapters
+        .iter()
+        .find(|x| active.is_some_and(|id| x.instance_id.eq_ignore_ascii_case(id)))
+        .or_else(|| a.adapters.iter().find(|x| x.usable()));
+    device_report_url(&DeviceReport {
+        version: snap.update.current_version.clone(),
+        adapter: adapter.map(crate::links::adapter_field),
+        windows,
+        worked: snap.works_report.as_ref().map(|w| w.codecs.clone()).unwrap_or_default(),
     })
 }
 

@@ -77,7 +77,7 @@ pub struct ChildKind {
 pub enum ChildTransport {
     /// A USB adapter on WinUSB, by its Windows device instance ID
     Usb(String),
-    /// H4 over TCP to a virtual controller (tools/emu)
+    /// H4 over TCP to a virtual controller (bluecaster-emu)
     Tcp(String),
 }
 

@@ -17,6 +17,14 @@ fn quality_bitrate(quality: Quality) -> u32 {
     }
 }
 
+/// L2CAP and RTP headers in front of a frame
+const PACKET_HEADERS: u16 = 4 + 12;
+
+/// The bit rate at which every frame has `bytes` bytes
+fn frame_bitrate(bytes: u16, sample_rate: u32) -> u32 {
+    u32::try_from(u64::from(bytes) * 8 * u64::from(sample_rate) / 1024).unwrap_or(u32::MAX)
+}
+
 /// fdk-aac's variable bit rate mode (3 medium .. 5 very high) per quality
 fn vbr_mode(quality: Quality) -> u32 {
     match quality {
@@ -60,8 +68,7 @@ impl AacEncoder {
         // 683 bytes: more than the 660 bytes a 672-byte L2CAP MTU leaves
         // (BlueZ sinks, some headphones), and every packet was dropped as
         // oversized.
-        let mtu_bitrate =
-            u32::try_from(u64::from(config.mtu) * 8 * u64::from(config.sample_rate) / 1024).unwrap_or(u32::MAX);
+        let mtu_bitrate = frame_bitrate(config.mtu, config.sample_rate);
         // The configuration's bit rate (the sink's largest), or a lower budget
         // (a further headphone, more headphones), caps it too
         let sink_max = config.peer.get::<crate::AacPeer>().max_bitrate;
@@ -70,12 +77,25 @@ impl AacEncoder {
             b => b.min(mtu_bitrate),
         };
         let dev = a2dp_caps::dev::overrides();
+        // A sink whose largest radio packet is a 2-DH5 usually has an L2CAP
+        // MTU of 679, all that packet holds, but the L2CAP header goes in it
+        // too: a frame that fills the MTU leaves 4 bytes for a second radio
+        // packet, a third more air time. A bit rate set by hand stays as it is
+        let one_packet = match config.peer.radio_packet {
+            n if n > PACKET_HEADERS && dev.aac_bitrate_kbps == 0 => {
+                frame_bitrate(n - PACKET_HEADERS, config.sample_rate)
+            }
+            _ => u32::MAX,
+        };
+        let max_bitrate = max_bitrate.min(one_packet);
         let mut bitrate = match dev.aac_bitrate_kbps {
             0 => quality_bitrate(config.quality),
             k => k * 1000,
         };
         if bitrate > max_bitrate {
-            if max_bitrate == mtu_bitrate {
+            if max_bitrate == one_packet {
+                tracing::info!("AAC: bit rate limited to {max_bitrate} bps, one radio packet per frame");
+            } else if max_bitrate == mtu_bitrate {
                 tracing::info!("AAC: bit rate limited to {max_bitrate} bps by the {}-byte media payload", config.mtu);
             } else {
                 tracing::info!("AAC: bit rate limited to {max_bitrate} bps by the sink or the stream's budget");

@@ -11,6 +11,8 @@ pub const COMMAND: u8 = 0x00;
 pub const EVENT: u8 = 0x01;
 pub const ACL_SENT: u8 = 0x02;
 pub const ACL_RECEIVED: u8 = 0x03;
+pub const VOICE_SENT: u8 = 0x08;
+pub const VOICE_RECEIVED: u8 = 0x09;
 
 /// Time and type, before the packet
 const HEADER: usize = 9;

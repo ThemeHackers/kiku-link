@@ -1,0 +1,17 @@
+[package]
+name = "hid-bridge"
+description = "Input devices shown to Windows as USB devices: as they are, or a PlayStation, Switch or Xbox controller as an Xbox 360 controller, with its rumble"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+# What a device's report descriptor carries
+hid-input.workspace = true
+# InputBridge, which the stacks talk to
+hid-types.workspace = true
+tracing.workspace = true
+
+[lints]
+workspace = true

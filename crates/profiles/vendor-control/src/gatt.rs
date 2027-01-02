@@ -263,9 +263,9 @@ struct Found {
     events: Option<u16>,
 }
 
-const WRITE_WITHOUT_RESPONSE: u16 = 0x04;
-const WRITE: u16 = 0x08;
-const NOTIFY: u16 = 0x10;
+pub(super) const WRITE_WITHOUT_RESPONSE: u16 = 0x04;
+pub(super) const WRITE: u16 = 0x08;
+pub(super) const NOTIFY: u16 = 0x10;
 
 /// The command and answer characteristics (and the events one): in the
 /// maker's service, or else (16-bit UUIDs only) in a service that has both
@@ -447,6 +447,13 @@ pub(super) fn send(host: &dyn VendorHost, id: u32, frame: Vec<u8>) -> bool {
     else {
         return false;
     };
+    write(host, device, command, request, frame)
+}
+
+/// Writes a frame to a characteristic, with response or without. False when
+/// the link is gone; a frame the link cannot take is dropped, as in
+/// [`send`].
+pub(super) fn write(host: &dyn VendorHost, device: LeDeviceId, command: u16, request: bool, frame: Vec<u8>) -> bool {
     let len = frame.len();
     if request {
         return match host.le_write(device, command, frame) {

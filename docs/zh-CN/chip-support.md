@@ -7,7 +7,7 @@ nav_order: 3.5
 
 # 添加芯片支持
 
-BlueCaster 直接驱动蓝牙适配器（通过 WinUSB），因此必须自己完成厂商的 Windows 驱动程序为让适配器工作所做的事。对许多芯片来说，这意味着每次启动时都要加载固件。
+BlueCaster 直接驱动蓝牙适配器（在 Windows 上通过 WinUSB），因此必须自己完成厂商的 Windows 驱动程序为让适配器工作所做的事。对许多芯片来说，这意味着每次启动时都要加载固件。
 
 | 厂商 | 已支持 | 尚未在实际硬件上测试 | 尚无加载程序 |
 |:--|:--|:--|:--|
@@ -33,7 +33,7 @@ CSR、Barrot 和 Actions 芯片从 ROM 运行，因此不需要加载程序。Ma
 
 大多数发行版已在 `/lib/firmware/rtl_bt` 中附带固件文件。如果你的发行版没有，请把 linux-firmware 的 `rtl_bt/` 文件夹中的文件复制到 `~/.config/bluecaster/firmware`。TP-Link UB500 需要 `rtl8761bu_fw.bin` 和 `rtl8761bu_config.bin`。
 
-如果文件名以 `.zst` 或 `.xz` 结尾，请把文件解压到 `~/.config/bluecaster/firmware`。
+BlueCaster 可以读取 `/lib/firmware` 中的压缩文件（`.zst`、`.xz`）。如果要把压缩文件复制到 `~/.config/bluecaster/firmware`，请先解压。
 
 ### 添加加载程序 {#adding-a-loader}
 
@@ -56,6 +56,32 @@ CSR、Barrot 和 Actions 芯片从 ROM 运行，因此不需要加载程序。Ma
 - 适配器，插在 Windows 10 / 11 PC 上
 - BlueCaster 2.0.2 或更高版本（下面的步骤只需要应用本身）
 - 编写加载程序时：按[构建](building)准备好构建环境，并安装 [USBPcap](https://desowin.org/usbpcap/) 和 [Wireshark](https://www.wireshark.org/)，用来记录 Windows 自带驱动程序的操作
+
+### Linux 和 macOS {#linux-macos}
+
+下面的第 1 至 3 步适用于 Windows。在 Linux 和 macOS 上，你也可以读取芯片信息和运行[芯片脚本](#chip-scripts)。这些工具尚未在 Linux 或 macOS 上用真实的适配器测试过。
+
+1. 在 [Linux](building#linux) 或 [macOS](building#macos) 上从源代码构建 BlueCaster。
+2. 确保 BlueCaster 可以打开适配器。无需安装驱动程序。
+   - **Linux**：安装 [udev 规则](setup#linux-direct)，然后拔下适配器并重新插入。Debian 软件包 `bluecaster-core` 已包含此规则。这些工具始终直接打开 USB 适配器，因此只安装用于系统驱动程序的辅助程序是不够的。
+   - **macOS**：如果系统的蓝牙正在使用适配器，请[关闭蓝牙](setup#macos-adapter)。
+3. 在 BlueCaster 窗口中，按第 1 步所述开启**开发者模式**和**芯片工具和不支持的适配器**，然后继续[第 2 步](#step-2-read-what-the-chip-says-chip-probe)。
+
+如果要使用命令行，请先退出 BlueCaster，然后在源代码文件夹中运行探测：
+
+```bash
+target/release/bluecaster-core --quit
+target/release/bluecaster-core --cli -u 0e8d:7961 --probe
+```
+
+报告和固件位于以下文件夹：
+
+| | Linux | macOS |
+|:--|:--|:--|
+| 报告 | `~/.config/bluecaster/logs/probe` | `~/Library/Application Support/BlueCaster/logs/probe` |
+| 固件 | `~/.config/bluecaster/firmware` | `~/Library/Application Support/BlueCaster/firmware` |
+
+如果报告中出现 `could not open the Bluetooth adapter`，说明 BlueCaster 无法打开适配器。请关闭正在使用该适配器的其他程序，并检查上面列表中的第 2 项。
 
 ## 第 1 步：把适配器交给 BlueCaster {#step-1-give-the-adapter-to-bluecaster}
 
@@ -272,7 +298,7 @@ sequenceDiagram
 
 **固件文件**：加载程序会得到一个 `FileReader`，并向它请求**不带文件夹的文件名**（`"BT_RAM_CODE_MT7961_1_2_hdr.bin"`）。`bt-chips` 中的 `firmware_pick` 会按以下顺序查找：
 
-1. 固件文件夹（`%APPDATA%\BlueCaster\firmware`），然后是其中的厂商子文件夹（`firmware\mediatek\`）
+1. 固件文件夹（`%APPDATA%\BlueCaster\firmware`，在 [Linux 和 macOS](#linux-macos) 上路径不同），然后是其中的厂商子文件夹（`firmware\mediatek\`）
 2. 厂商的 Windows 驱动程序（如果已安装）
 3. 在 Linux 上为 `/lib/firmware`
 

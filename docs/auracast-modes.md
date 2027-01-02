@@ -229,9 +229,9 @@ The Auracast tab's quality picks the preset:
 | Modes | 48 kHz | 32 kHz | 24 kHz |
 |---|---|---|---|
 | 1 BIG, 1-2 BIS (`mono`, `stereo`, one matrix pair) | clean, 0 dropped | clean | clean |
-| 2 BIGs × 1 BIS (`split`, `matrix_separate_off`) | works (two JBL GO 4, no offset) | not measured | works (two JBL GO 4) |
-| 2 BIGs × 2 BIS (`matrix_stereo_stereo`, ...) | ~27 % of SDU sets dropped | not measured | starts; drops not measured |
-| 1 BIG, 3 BIS (`single_2_1_mono`) | not measured | not measured separately | not measured separately |
+| 2 BIGs × 1 BIS (`split`, `matrix_separate_off`) | works (two JBL GO 4, no offset) | 0 dropped in six runs of 24-100 s; in a 300 s run, the rate fell to a third after 58 s | works (two JBL GO 4) |
+| 2 BIGs × 2 BIS (`matrix_stereo_stereo`, ...) | ~27 % of SDU sets dropped; drops in all six later 42 s runs | drops in three of six 42 s runs | drops in three of six 42 s runs |
+| 1 BIG, 3 BIS (`single_2_1_mono`) | 0 dropped in 300 s | 0 dropped in 300 s | 0 dropped in 300 s |
 | 1 BIG, 4 BIS (other `single…`) | 12-60 % dropped (by run) | 0 dropped; can fall into half rate, now recovered by a BIG recreate | 0 dropped in 22 min (0.3 % in another 12 min run) |
 
 ### Receivers and rates

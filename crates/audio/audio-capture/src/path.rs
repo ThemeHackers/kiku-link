@@ -19,6 +19,11 @@ use crate::{Capture, CaptureOptions, Format, Running, Sink, Source};
 pub trait PathHost {
     /// What a stream of the test tone captures: the tone or a test signal
     fn tone(&self) -> Source;
+    /// The source to open for `source`: another one when it was replaced
+    /// since the session was given it
+    fn current(&self, source: &SourceRequest) -> SourceRequest {
+        source.clone()
+    }
     /// The capture options at `rate` Hz
     fn options(&self, rate: u32, fill_silence: bool) -> CaptureOptions;
 }
@@ -39,6 +44,7 @@ fn capture_source(source: &SourceRequest, host: &dyn PathHost) -> Result<Source,
         SourceRequest::TestTone => Ok(host.tone()),
         SourceRequest::Received => Ok(Source::Received),
         SourceRequest::PcLink => Ok(Source::PcLink),
+        SourceRequest::Cable { number } => Ok(Source::Cable { number: *number }),
         SourceRequest::SystemLoopback => Ok(Source::SystemLoopback),
         SourceRequest::VirtualDevice { id, .. } if !id.is_empty() => Ok(Source::RenderDevice { id: id.clone() }),
         SourceRequest::VirtualDevice { .. } => Err("no virtual device selected".into()),
@@ -69,8 +75,9 @@ impl<P> CapturePath<P> {
         host: &dyn PathHost,
         encode: impl FnOnce(Format, u32) -> Result<Encode<P>, String>,
     ) -> Result<CapturePath<P>, String> {
+        let source = host.current(source);
         let options = host.options(rate, !matches!(source, SourceRequest::TestTone));
-        let capture = Capture::open(&capture_source(source, host)?, &options).map_err(|e| e.to_string())?;
+        let capture = Capture::open(&capture_source(&source, host)?, &options).map_err(|e| e.to_string())?;
         let (format, channel_mask) = (capture.format(), capture.channel_mask());
         let Encode { thread, input, stop } = encode(format, channel_mask)?;
         match capture.start(input) {

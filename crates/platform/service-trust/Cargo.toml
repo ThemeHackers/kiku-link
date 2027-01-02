@@ -14,5 +14,9 @@ ipc.workspace = true
 # The service manager's record, Program Files, file versions, the pipe's server
 win-sys.workspace = true
 
+[dev-dependencies]
+# Any command line and any version text
+proptest = "1"
+
 [lints]
 workspace = true

@@ -3,25 +3,28 @@
 use std::collections::BTreeSet;
 use std::fmt;
 use std::sync::Arc;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 
 use bt_chips::quirks;
 use bt_engine::avdtp::{Failure, SessionEvent, Step};
 use bt_engine::avrcp::AvrcpEvent;
+use bt_engine::details::Detail;
 use bt_engine::hci::{ControllerInfo, Fault};
 use bt_engine::hfp::{HfpEvent, NO_SCO_PATH, ScoPath};
-use bt_engine::{Engine, Event, Time};
+use bt_engine::le::Event as LeEvent;
+use bt_engine::{Engine, Event, Role, Time};
 use bt_hci::capture::{HciCapture, LOG_MESSAGE_PACKET};
 use bt_hci::consts::{
     HCI_ACL_DATA_PACKET, HCI_COMMAND_DATA_PACKET, HCI_EVENT_PACKET, HCI_ISO_DATA_PACKET, HCI_SCO_DATA_PACKET,
 };
-use bt_hci::{ControlRequest, HciBackend, Upstream};
+use bt_hci::{ControlRequest, HciBackend, Upstream, UsbNeeds};
 use bt_proto::BdAddr;
 use media_queue::LinkStats;
 use media_queue::media::RTP_HEADER_SIZE;
 
+use crate::bad_channels::{self, BadChannels, Do};
 use crate::channels::Channels;
 use crate::esco_watch::AfterVoice;
 use crate::iso;
@@ -35,7 +38,7 @@ use crate::{Answer, Error, Inbox, KeyStore, Message, Observer, Reply, Request, S
 
 /// Beyond every limit of the engine's own for the same: only so that no
 /// call can wait for ever
-fn limit(request: &Request) -> Duration {
+pub(crate) fn limit(request: &Request) -> Duration {
     Duration::from_secs(match request {
         // Page, crossed page, pairing and discovery
         Request::Connect => 120,
@@ -125,6 +128,9 @@ impl Outgoing {
 pub struct Runner {
     engine: Engine,
     backend: Box<dyn HciBackend>,
+    /// The shared radio, until the loader is done: it opens the adapter that
+    /// the loader has to itself first ([`Runner::load_alone`])
+    after_loader: Option<Box<dyn HciBackend>>,
     capture: HciCapture,
     keys: Box<dyn KeyStore>,
     media: Media,
@@ -138,6 +144,8 @@ pub struct Runner {
     ready: Option<Ready>,
     waiters: Vec<Waiter>,
     probes: Vec<Sender<()>>,
+    /// The adapter's address
+    local: Option<BdAddr>,
     /// Devices with a link
     links: BTreeSet<[u8; 6]>,
     start: Instant,
@@ -154,6 +162,7 @@ pub struct Runner {
     /// Of [`VOICE_IN_A_TURN`]
     voice_left: usize,
     after_voice: AfterVoice,
+    bad: BadChannels,
     /// Buttons reach the player
     media_keys: bool,
     send_failures: u32,
@@ -166,10 +175,22 @@ pub struct Runner {
 
 impl Runner {
     pub fn new(setup: Setup, media: Media, ready: Ready) -> Runner {
+        // Firmware for a shared radio's adapter goes through the adapter's
+        // own link. A chip tool runs on what the transport opens.
+        let for_loader = setup.loader.as_ref().filter(|l| l.report.is_none()).and_then(|_| {
+            let needs = UsbNeeds { sco: false, ..setup.usb.clone() };
+            setup.transport.shared_adapter_backend(needs)
+        });
+        let own = setup.transport.backend(setup.usb);
+        let (backend, after_loader) = match for_loader {
+            Some(adapter) => (adapter, Some(own)),
+            None => (own, None),
+        };
         Runner {
             media_flush: setup.config.media_flush,
             engine: Engine::new(setup.config),
-            backend: setup.transport.backend(setup.usb),
+            backend,
+            after_loader,
             capture: setup.capture,
             keys: setup.keys,
             media,
@@ -179,6 +200,7 @@ impl Runner {
             ready: Some(ready),
             waiters: Vec::new(),
             probes: Vec::new(),
+            local: None,
             links: BTreeSet::new(),
             start: Instant::now(),
             loader: setup.loader,
@@ -192,6 +214,7 @@ impl Runner {
             sco: Sco::default(),
             voice_left: 0,
             after_voice: AfterVoice::default(),
+            bad: BadChannels::default(),
             media_keys: true,
             send_failures: 0,
             unclaimed: 0,
@@ -232,15 +255,9 @@ impl Runner {
 
     pub fn run(mut self, host: &Arc<Inbox>, inbox: &Receiver<Message>) {
         self.capture.reset_tracking();
-        match self.backend.open(Upstream::new(host.clone())) {
-            Ok(()) => {
-                match self.loader.take() {
-                    Some(setup) => self.loading = Some(Loading::start(self.now(), setup)),
-                    None => self.start_engine(),
-                }
-                self.serve(inbox);
-            }
-            Err(e) => self.ended = Some(End::Open(e)),
+        self.load_alone(host, inbox);
+        if self.ended.is_none() {
+            self.open_and_serve(host, inbox);
         }
         host.running.store(false, Ordering::Release);
         self.all_media().for_each(Media::end);
@@ -270,6 +287,65 @@ impl Runner {
         }
     }
 
+    fn open_and_serve(&mut self, host: &Arc<Inbox>, inbox: &Receiver<Message>) {
+        match self.backend.open(Upstream::new(host.clone())) {
+            Ok(()) => {
+                match self.loader.take() {
+                    Some(setup) => self.loading = Some(Loading::start(self.now(), setup)),
+                    None => self.start_engine(),
+                }
+                self.serve(inbox);
+                // The adapter went away under a chip tool
+                if let Some(End::Transport(why)) = &self.ended {
+                    self.report(Some(why.clone()));
+                }
+            }
+            Err(e) => self.ended = Some(End::Open(e)),
+        }
+    }
+
+    /// The adapter behind a shared radio by itself: its loader runs, then the
+    /// adapter is closed for the shared radio to open. With a loader that
+    /// failed, nothing is shared.
+    fn load_alone(&mut self, host: &Inbox, inbox: &Receiver<Message>) {
+        if self.after_loader.is_none() {
+            return;
+        }
+        let alone = Arc::new(Inbox { messages: host.messages.clone(), running: AtomicBool::new(true) });
+        match self.backend.open(Upstream::new(alone.clone())) {
+            Ok(()) => {
+                self.loading = self.loader.take().map(|setup| Loading::start(self.now(), setup));
+                self.serve(inbox);
+            }
+            Err(e) => self.fail(End::Open(e)),
+        }
+        // Stopped meanwhile
+        if self.loading.is_some() {
+            self.fail(End::Asked);
+        }
+        if self.ended.is_some() {
+            // Closed as after any other start that failed
+            return alone.running.store(false, Ordering::Release);
+        }
+        self.backend.close();
+        alone.running.store(false, Ordering::Release);
+        // The last it said is not the shared radio's: an adapter that
+        // restarts with its firmware leaves USB for a moment
+        for m in inbox.try_iter() {
+            if !matches!(m, Message::Packet(..) | Message::Sent | Message::TransportFailed(_)) {
+                self.on_message(m);
+            }
+        }
+        self.outgoing = Outgoing::default();
+        self.send_failures = 0;
+        if self.stopping.is_some() {
+            self.fail(End::Asked);
+        }
+        if let Some(shared) = self.after_loader.take() {
+            self.backend = shared;
+        }
+    }
+
     fn start_engine(&mut self) {
         // The device descriptor: idVendor and idProduct at 8 and 10
         let device = self.backend.usb_descriptors().map(|d| d.device).unwrap_or_default();
@@ -289,7 +365,7 @@ impl Runner {
     fn serve(&mut self, inbox: &Receiver<Message>) {
         loop {
             self.advance();
-            if self.ended.is_some() {
+            if self.ended.is_some() || (self.after_loader.is_some() && self.loading.is_none()) {
                 return;
             }
             let now = self.now();
@@ -307,6 +383,7 @@ impl Runner {
                 self.loading.as_ref().map(Loading::next_timeout),
                 self.playback.next_tick(),
                 self.after_voice.next_tick(),
+                self.bad.next_timeout(Instant::now()).map(|t| t.saturating_duration_since(self.start)),
             ];
             let next = waiters.chain(others.into_iter().flatten()).min();
             let wait = next.map_or(IDLE_WAIT, |t| t.saturating_sub(now));
@@ -332,6 +409,7 @@ impl Runner {
             self.log_unclaimed();
             self.expire_waiters(now);
             self.watch_stream(now);
+            self.watch_channels();
         }
     }
 
@@ -376,6 +454,7 @@ impl Runner {
                         self.engine.handle_event(now, &packet);
                         self.media.on_flushed(self.engine.flushed());
                         self.look_at_controller();
+                        self.count_tries();
                     }
                     HCI_ACL_DATA_PACKET => self.engine.handle_acl(now, &packet),
                     HCI_SCO_DATA_PACKET => self.voice.on_received(&mut self.engine, &packet),
@@ -389,7 +468,10 @@ impl Runner {
                 }
             }
             Message::TransportFailed(why) => self.fail(End::Transport(why)),
-            Message::Media => self.all_media().for_each(Media::on_queued),
+            Message::Media => {
+                self.spare_media();
+                self.all_media().for_each(Media::on_queued);
+            }
             Message::AddOutput(addr, control, mut media) => {
                 media.set_acl_len(self.media.acl_len());
                 self.remove_output(addr);
@@ -397,8 +479,8 @@ impl Runner {
                 self.outputs.push((addr, *media));
             }
             Message::RemoveOutput(addr) => self.remove_output(addr),
-            Message::Request(addr, request, reply) => {
-                self.waiters.push(Waiter { addr, request: request.clone(), reply, deadline: now + limit(&request) });
+            Message::Request(addr, request, within, reply) => {
+                self.waiters.push(Waiter { addr, request: request.clone(), reply, deadline: now + within });
                 self.on_request(now, addr, request);
             }
             Message::Cancel => self.cancel(now),
@@ -407,7 +489,22 @@ impl Runner {
                 self.engine.probe();
             }
             Message::Command(opcode, params) => self.engine.send_command(opcode, params),
-            Message::AfhChannels(map) => self.engine.set_afh_channels(map),
+            Message::AfhChannels(policy) => {
+                let link = self.stream_link();
+                self.bad.set_policy(Instant::now(), policy, link);
+                self.tell_channels();
+            }
+            Message::LeaveBadChannels(on) => self.bad.set_leaves(Instant::now(), on),
+            Message::ShortPoll(on) => self.engine.set_short_poll(on),
+            Message::QuietScan(on) => self.engine.set_quiet_scan(on),
+            Message::ReadChannels(addr) => {
+                let link = self.stream_link();
+                if self.bad.start_off(Instant::now(), addr, link) {
+                    self.tell_channels();
+                } else {
+                    self.engine.read_channels(now, addr);
+                }
+            }
             Message::FollowClock(addr) => {
                 if self.engine.follow_clock(now, addr) {
                     tracing::info!("role switch: asking to be the central of the A2DP link");
@@ -599,6 +696,8 @@ impl Runner {
                 Next::Done(result) => {
                     self.loading = None;
                     match result {
+                        // The engine starts on the shared radio
+                        Ok(()) if self.after_loader.is_some() => return,
                         Ok(()) => self.start_engine(),
                         // Its bootloader still runs, if it has one: the
                         // transport closes without a reset
@@ -606,10 +705,22 @@ impl Runner {
                     }
                     true
                 }
+                Next::Report(error) => {
+                    self.report(error.map(|e| e.to_string()));
+                    self.fail(End::Asked);
+                    true
+                }
             };
             if let Some(l) = self.loading.as_mut().filter(|_| !taken) {
                 l.give_up("the adapter does not take commands");
             }
+        }
+    }
+
+    /// What a chip tool read so far goes to who asked for it
+    fn report(&mut self, error: Option<String>) {
+        if let Some(l) = self.loading.take() {
+            l.report(error, self.backend.usb_descriptors());
         }
     }
 
@@ -630,7 +741,7 @@ impl Runner {
     /// Everything that can be done now: events, audio, packets
     fn advance(&mut self) {
         self.load();
-        if self.loading.is_some() {
+        if self.loading.is_some() || self.after_loader.is_some() {
             return;
         }
         self.voice_left = VOICE_IN_A_TURN;
@@ -656,6 +767,12 @@ impl Runner {
     }
 
     fn feed(&mut self, addr: BdAddr) {
+        if self.media.playing() == Some(addr) {
+            if self.bad.rests(Instant::now()) {
+                return;
+            }
+            self.spare_media();
+        }
         let tuning = (self.tuning)();
         let max = u16::from(tuning.controller_media_max);
         let room = self.engine.media_ready(addr)
@@ -676,6 +793,53 @@ impl Runner {
             let (waiting, completed) = self.engine.controller_packets(addr);
             self.media_to(addr).on_controller(waiting, completed);
         }
+    }
+
+    /// The stream's link, for [`BadChannels`]
+    fn stream_link(&self) -> bad_channels::Link {
+        let device = self.bad.device();
+        bad_channels::Link {
+            held: device.map_or(0, |a| self.engine.controller_packets(a).0.into()),
+            central: device.is_some_and(|a| self.engine.role(a) == Some(Role::Central)),
+            plays: self.media.playing().is_some(),
+        }
+    }
+
+    /// Does what the search for bad channels asks for
+    fn tell_channels(&mut self) {
+        let now = self.now();
+        while let Some(next) = self.bad.next_step() {
+            match (next, self.bad.device()) {
+                (Do::Tell(map), _) => self.engine.set_afh_channels(map),
+                (Do::ReadChannels, Some(addr)) => self.engine.read_channels(now, addr),
+                (Do::ReadClock, Some(addr)) => self.engine.read_clock(now, addr),
+                (Do::ReadChannels | Do::ReadClock, None) => {}
+            }
+        }
+    }
+
+    /// The controller may have reported packets of the stream sent
+    fn count_tries(&mut self) {
+        if let Some(addr) = self.media.playing().filter(|a| self.bad.device() == Some(*a)) {
+            let (held, completed) = self.engine.controller_packets(addr);
+            self.bad.on_controller(Instant::now(), completed, held.into());
+            self.tell_channels();
+        }
+    }
+
+    fn watch_channels(&mut self) {
+        let now = Instant::now();
+        if self.bad.next_timeout(now).is_some_and(|t| t <= now) {
+            let link = self.stream_link();
+            self.bad.on_timeout(now, link);
+            self.tell_channels();
+        }
+    }
+
+    /// What waits while the media rests is not too old yet
+    fn spare_media(&mut self) {
+        let held = self.stream_link().held;
+        self.media.spare(self.bad.spared_wait(held));
     }
 
     /// A link that takes no packets any more is dropped. Nothing else could
@@ -788,6 +952,8 @@ impl Runner {
             && let Some(p) = self.engine.next_acl()
         {
             self.send(HCI_ACL_DATA_PACKET, &p);
+            let held = self.stream_link().held;
+            self.bad.handed(Instant::now(), held);
             return true;
         }
         false
@@ -866,16 +1032,23 @@ impl Runner {
         match event {
             Event::KeyNeeded { addr } => {
                 let key = self.keys.link_key(*addr);
-                tracing::debug!("link key asked for: {}", if key.is_some() { "known" } else { "none" });
+                tracing::info!("link key requested: {}", if key.is_some() { "known" } else { "none" });
                 return self.engine.link_key_reply(now, *addr, key);
             }
             Event::KeyCreated { addr, key, key_type } => {
                 tracing::debug!("new link key (type {key_type})");
                 return self.keys.store(*addr, *key, *key_type);
             }
+            Event::Le(LeEvent::KeyAsked { handle, peer, ediv, rand }) => {
+                let key = self.keys.le_key(*peer, *ediv, *rand);
+                tracing::debug!("LE key asked for: {}", if key.is_some() { "known" } else { "none" });
+                return self.engine.le_key_reply(now, *handle, key);
+            }
             // Their owners' alone
             Event::Channel(event) => return self.channels.on_event(now, &mut self.engine, event),
             Event::Records { id, result } => return self.channels.on_records(*id, result),
+            Event::ChannelsAnswered { .. } => self.bad.answered(Instant::now()),
+            Event::Detail { addr, detail } if self.bad.device() == Some(*addr) => self.on_detail(detail),
             Event::Hfp { addr, event: HfpEvent::SpeakerGain(gain) } => {
                 let Some(volume) = self.voice.on_gain(*gain) else { return };
                 self.engine.set_volume(now, *addr, volume);
@@ -889,6 +1062,7 @@ impl Runner {
         self.observer.event(event);
         match event {
             Event::Ready(info) => {
+                self.local = info.addr;
                 self.media.set_acl_len(info.acl_len);
                 if let Some(ready) = self.ready.take() {
                     let _ = ready.send(Ok(info.clone()));
@@ -907,6 +1081,7 @@ impl Runner {
                 self.links.remove(&addr.0);
                 self.media_to(*addr).closed(*addr);
                 self.after_voice.link_down(*addr, &self.stats);
+                self.bad.link_down(*addr);
                 self.channels.on_disconnected(&mut self.engine, *addr);
             }
             Event::Connected { addr, endpoints, .. } => {
@@ -935,6 +1110,18 @@ impl Runner {
         }
     }
 
+    /// What the search for bad channels learns of the stream's link
+    fn on_detail(&mut self, detail: &Detail) {
+        match *detail {
+            Detail::Clock(Some(clock)) => self.bad.clock_read(Instant::now(), clock),
+            Detail::Channels { adaptive, map: Some(map) } => {
+                self.bad.map_reported(Instant::now(), if adaptive { map } else { bad_channels::ALL_CHANNELS });
+                self.observer.channels_known(self.bad.told(), self.bad.map());
+            }
+            _ => {}
+        }
+    }
+
     fn on_stream(&mut self, addr: BdAddr, event: &SessionEvent) {
         let done = || Ok(Answer::default());
         if matches!(event, SessionEvent::Suspended { .. } | SessionEvent::Closed { .. }) && !self.is_output(addr) {
@@ -953,9 +1140,11 @@ impl Runner {
                 let stale = self.media_to(addr).start(addr, now, completed);
                 if !self.is_output(addr) {
                     self.after_voice.started(now, completed);
+                    let central = (self.engine.role(addr) == Some(Role::Central)).then_some(self.local).flatten();
+                    self.bad.started(Instant::now(), addr, central, completed);
                 }
                 if stale > 0 {
-                    tracing::debug!("dropped {stale} media packet(s) queued before the stream started");
+                    tracing::info!("dropped {stale} media packet(s) queued before the stream started");
                 }
                 self.answer(addr, |r| *r == Request::Start, done);
             }

@@ -1,11 +1,12 @@
-//! The headphones' side of the AVDTP signalling channel (AVDTP 1.3): they
-//! list their endpoints, take a configuration, and open, start and end the
-//! stream. No Bluetooth here: messages in, [`Step`]s out.
+//! One side of the AVDTP signalling channel (AVDTP 1.3): it lists its
+//! endpoints, takes a configuration, and opens, starts and ends the stream as
+//! the other side asks. It can ask the other side, too ([`Session::ask`]). No
+//! Bluetooth here: messages in, [`Step`]s out.
 
 use crate::codecs::{Codec, SBC_DUAL_CHANNEL};
 
 /// The signal identifiers (8.5)
-mod signal {
+pub mod signal {
     pub const DISCOVER: u8 = 0x01;
     pub const GET_CAPABILITIES: u8 = 0x02;
     pub const SET_CONFIGURATION: u8 = 0x03;
@@ -101,6 +102,11 @@ impl Endpoint {
         }
     }
 
+    /// All services of the configuration in force
+    pub fn configuration(&self) -> &[u8] {
+        &self.configuration
+    }
+
     /// The media codec in the configuration in force
     pub fn configured_codec(&self) -> Option<&[u8]> {
         find(&self.configuration, category::MEDIA_CODEC)
@@ -120,7 +126,16 @@ pub enum Step {
     DualChannelRefused,
     /// The other side answered a delay report: whether it took it
     DelayReported(bool),
+    /// The answer to the command of [`Session::ask`] with this label
+    Answered(u8, Answer),
+    /// A command to take was answered: its signal
+    Taken(u8),
+    /// A DISCOVER nobody sent was rejected
+    StrayReject,
 }
+
+/// What the other side says to a command: what it tells, or its error
+pub type Answer = Result<Vec<u8>, Vec<u8>>;
 
 pub struct Session {
     pub endpoints: Vec<Endpoint>,
@@ -130,6 +145,8 @@ pub struct Session {
     /// A message of which more packets are to come: its header, the signal,
     /// and the parameters so far
     partial: Option<(u8, u8, Vec<u8>)>,
+    /// Before OPEN is accepted, a DISCOVER is rejected under its label
+    pub stray_reject: bool,
 }
 
 /// The services in a list: category and value. None: a length is wrong
@@ -151,9 +168,30 @@ fn service(category: u8, value: &[u8]) -> Vec<u8> {
     [&[category, value.len() as u8], value].concat()
 }
 
+/// Whether this packet is the other side's DISCOVER
+pub fn is_discover(packet: &[u8]) -> bool {
+    matches!(packet, [header, signal, ..] if header & 0x0F == 0 && signal & 0x3F == signal::DISCOVER)
+}
+
+/// The number of an endpoint, and whether it is a sink, for each that DISCOVER
+/// told of
+pub fn endpoints(told: &[u8]) -> Vec<(u8, bool)> {
+    told.as_chunks().0.iter().map(|[first, second]| (first >> 2, second & 1 << 3 != 0)).collect()
+}
+
+/// The media codec in what an endpoint can do
+pub fn codec_of(capabilities: &[u8]) -> Option<&[u8]> {
+    find(capabilities, category::MEDIA_CODEC)
+}
+
+/// The services of a plain stream with this media codec configuration
+pub fn plain_configuration(codec: &[u8]) -> Vec<u8> {
+    [service(category::MEDIA_TRANSPORT, &[]), service(category::MEDIA_CODEC, codec)].concat()
+}
+
 impl Session {
     pub fn new(endpoints: Vec<Endpoint>, mtu: usize) -> Session {
-        Session { endpoints, mtu, label: 0, partial: None }
+        Session { endpoints, mtu, label: 0, partial: None, stray_reject: false }
     }
 
     /// The endpoint whose stream waits for its media channel, or has it
@@ -188,12 +226,29 @@ impl Session {
         steps
     }
 
+    /// A command to the other side: its label and its packets
+    pub fn ask(&mut self, signal: u8, parameters: &[u8]) -> (u8, Vec<Step>) {
+        self.label = (self.label + 1) & 0x0F;
+        (self.label, self.packets(self.label, message::COMMAND, signal, parameters))
+    }
+
     /// Reports the delay of an endpoint's stream, in 1/10 ms (8.19)
     pub fn report_delay(&mut self, index: usize, delay: u16) -> Vec<Step> {
-        self.label = (self.label + 1) & 0x0F;
         let [high, low] = delay.to_be_bytes();
         let source = self.endpoints[index].source << 2;
-        self.packets(self.label, message::COMMAND, signal::DELAY_REPORT, &[source, high, low])
+        self.ask(signal::DELAY_REPORT, &[source, high, low]).1
+    }
+
+    /// The other side took this configuration for its endpoint `source`
+    pub fn configured(&mut self, index: usize, source: u8, configuration: &[u8]) {
+        let endpoint = &mut self.endpoints[index];
+        (endpoint.source, endpoint.configuration) = (source, configuration.to_vec());
+        endpoint.state = State::Configured;
+    }
+
+    /// The other side accepted OPEN for this endpoint
+    pub fn opened(&mut self, index: usize) {
+        self.endpoints[index].state = State::Open;
     }
 
     /// Takes a packet of the signalling channel
@@ -225,7 +280,8 @@ impl Session {
         match header & 3 {
             message::COMMAND => self.on_command(label, signal, &parameters),
             answer if signal == signal::DELAY_REPORT => vec![Step::DelayReported(answer == message::ACCEPT)],
-            _ => Vec::new(),
+            message::ACCEPT => vec![Step::Answered(label, Ok(parameters))],
+            _ => vec![Step::Answered(label, Err(parameters))],
         }
     }
 
@@ -261,10 +317,18 @@ impl Session {
             signal::DELAY_REPORT => Err(vec![error::NOT_SUPPORTED]),
             _ => return self.packets(label, message::GENERAL_REJECT, signal, &[]),
         };
-        let mut steps = match answer {
-            Ok(parameters) => self.packets(label, message::ACCEPT, signal, &parameters),
-            Err(parameters) => self.packets(label, message::REJECT, signal, &parameters),
-        };
+        let mut steps = Vec::new();
+        match answer {
+            Ok(parameters) => {
+                if self.stray_reject && signal == signal::OPEN {
+                    steps.extend(self.packets(label, message::REJECT, signal::DISCOVER, &[error::BAD_STATE]));
+                    steps.push(Step::StrayReject);
+                }
+                steps.extend(self.packets(label, message::ACCEPT, signal, &parameters));
+                changes.push(Step::Taken(signal));
+            }
+            Err(parameters) => steps.extend(self.packets(label, message::REJECT, signal, &parameters)),
+        }
         steps.extend(changes);
         steps
     }
@@ -431,6 +495,7 @@ mod tests {
     fn say(session: &mut Session, signal: u8, parameters: &[u8]) -> (Vec<u8>, Vec<Step>) {
         let mut steps = session.on_packet(&[&[0x50, signal], parameters].concat());
         let Step::Send(answer) = steps.remove(0) else { panic!("{steps:?}") };
+        steps.retain(|s| *s != Step::Taken(signal));
         assert_eq!((answer[0] & 0xFC, answer[1]), (0x50, signal), "{answer:?}");
         ([&[answer[0] & 3], &answer[2..]].concat(), steps)
     }
@@ -492,6 +557,46 @@ mod tests {
     }
 
     #[test]
+    fn it_can_ask_the_other_side() {
+        let (mut s, mut other) = (session(100), session(100));
+        let mut ask = |signal, parameters: &[u8]| {
+            let (label, steps) = s.ask(signal, parameters);
+            let [Step::Send(command)] = &steps[..] else { panic!("{steps:?}") };
+            let Step::Send(answer) = other.on_packet(command).remove(0) else { panic!("no answer") };
+            let answered = s.on_packet(&answer);
+            let [Step::Answered(of, answer)] = &answered[..] else { panic!("{answered:?}") };
+            assert_eq!(*of, label);
+            answer.clone()
+        };
+        let told = ask(signal::DISCOVER, &[]).unwrap();
+        assert_eq!(endpoints(&told), [(1, true), (2, true), (3, true)]);
+        let told = ask(signal::GET_ALL_CAPABILITIES, &[2 << 2]).unwrap();
+        assert_eq!(codec_of(&told).and_then(Codec::of), Some(Codec::Sbc));
+        assert_eq!(ask(signal::OPEN, &[2 << 2]), Err(vec![error::BAD_STATE]));
+        let configuration = plain_configuration(&SBC);
+        assert_eq!(ask(signal::SET_CONFIGURATION, &[&[2 << 2, 2 << 2][..], &configuration].concat()), Ok(vec![]));
+        s.configured(1, 2, &configuration);
+        s.opened(1);
+        assert_eq!((s.active(), s.endpoints[1].configured_codec()), (Some(1), Some(&SBC[..])));
+    }
+
+    #[test]
+    fn a_stray_reject_comes_before_the_open() {
+        let mut s = session(100);
+        s.stray_reject = true;
+        say(&mut s, 3, &configuration(&SBC));
+        let steps = s.on_packet(&[0x70, 6, 8]);
+        let sent = [Step::Send(vec![0x73, 1, 0x31]), Step::StrayReject, Step::Send(vec![0x72, 6])];
+        assert_eq!(steps[..3], sent);
+    }
+
+    #[test]
+    fn a_discover_is_known() {
+        assert!(is_discover(&[0x50, 1]));
+        assert!(!is_discover(&[0x52, 1]) && !is_discover(&[0x50, 2]) && !is_discover(&[]));
+    }
+
+    #[test]
     fn another_codec_than_listed_is_told() {
         let mut s = session(100);
         let ldac = capability(Codec::Ldac, &Description::default(), false);
@@ -503,13 +608,14 @@ mod tests {
     fn long_messages_are_cut() {
         let mut s = session(8);
         let steps = s.on_packet(&[0x50, 2, 8]);
-        let sent: Vec<&Vec<u8>> = steps.iter().map(|s| if let Step::Send(p) = s { p } else { panic!() }).collect();
+        let sent: Vec<&Vec<u8>> =
+            steps.iter().filter_map(|s| if let Step::Send(p) = s { Some(p) } else { None }).collect();
         assert_eq!(sent, [&vec![0x56, 2, 2, 1, 0, 7, 6, 0], &vec![0x5E, 0, 0x3F, 0xFF, 2, 53]]);
         let message = configuration(&SBC);
         assert_eq!(s.on_packet(&[&[0x54, 3, 3], &message[..4]].concat()), []);
         assert_eq!(s.on_packet(&[&[0x58], &message[4..6]].concat()), []);
         let done = s.on_packet(&[&[0x5C], &message[6..]].concat());
-        assert_eq!(done, [Step::Send(vec![0x52, 3]), Step::Changed(1, State::Configured)]);
+        assert_eq!(done, [Step::Send(vec![0x52, 3]), Step::Changed(1, State::Configured), Step::Taken(3)]);
         assert_eq!(s.on_packet(&[0x5C, 1]), [], "the end of nothing");
     }
 }

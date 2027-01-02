@@ -226,3 +226,42 @@ fn homes_add_device_opens_the_dialog_on_devices(cx: &mut TestAppContext) {
     h.settle(cx);
     assert!(!h.on(cx, w, |window, cx| window.has_active_dialog(cx)));
 }
+
+/// Removing the service takes the window's core away: what is left to do is
+/// told on the connection screen and after it, until the user closes it
+#[gpui_kit::test]
+fn a_failed_removal_is_told_after_the_window_connected_again(cx: &mut TestAppContext) {
+    use crate::host::{ServiceOutcome, ServiceSetupResult, ServiceState, TestSetup};
+    use crate::screens::service_addon;
+    use ui_model::i18n::t;
+    let shown = |h: &mut Harness, cx: &mut TestAppContext, w| {
+        h.on(cx, w, |window, _| {
+            window.elements().iter().any(|e| format!("{:?}", e.path().last()).contains("service-error-dismiss"))
+        })
+    };
+    let (mut h, w) = open(cx, RouteName::Home);
+    let state = h.fake.snapshot();
+    for (outcome, text) in [
+        (ServiceOutcome::DataLeft, t("ui.service.data_left")),
+        (ServiceOutcome::Failed { code: 5 }, ui_model::t!("ui.service.failed", 5)),
+    ] {
+        let (end, ended) = tokio::sync::oneshot::channel();
+        cx.update(|cx| {
+            cx.set_global(TestSetup(std::sync::Mutex::new(Some(ended))));
+            service_addon::offer_removal(w, cx);
+        });
+        h.settle(cx);
+        h.on(cx, w, |window, cx| window.click("dialog-confirm", cx));
+        h.reconnect(cx);
+        assert!(!shown(&mut h, cx, w));
+        assert!(end.send(ServiceSetupResult { outcome, service: ServiceState::NotAdded }).is_ok());
+        h.settle(cx);
+        assert!(!h.on(cx, w, |window, cx| window.has_active_dialog(cx)));
+        assert_eq!(cx.read(|cx| app::state(cx).read(cx).service_error.clone()), Some(text.into()));
+        assert!(shown(&mut h, cx, w), "not on the connection screen");
+        h.push(cx, state.clone());
+        assert!(shown(&mut h, cx, w), "not on the page");
+        h.on(cx, w, |window, cx| window.click("service-error-dismiss", cx));
+        assert!(!shown(&mut h, cx, w));
+    }
+}

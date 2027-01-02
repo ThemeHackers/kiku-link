@@ -1,4 +1,4 @@
-//! The calling thread's scheduling, and the guard against a real-time thread
+//! A thread's scheduling, and the guard against a real-time thread
 //! that never pauses.
 //!
 //! A real-time thread runs ahead of every normal one, so one that spins would
@@ -14,7 +14,7 @@ use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
 use rustix::io::Errno;
-use rustix::process::{Resource, Rlimit, getpriority_process, getrlimit, setpriority_process, setrlimit};
+use rustix::process::{Pid, Resource, Rlimit, getpriority_process, getrlimit, setpriority_process, setrlimit};
 
 /// The CPU time a real-time thread may use without a pause before it becomes
 /// a normal one. A round of audio takes a few ms at most.
@@ -32,10 +32,11 @@ pub(crate) fn thread_id() -> i32 {
     rustix::thread::gettid().as_raw_nonzero().get()
 }
 
-/// The calling thread's scheduling policy, without its flags
-pub(crate) fn policy() -> c_int {
-    // SAFETY: takes a number and touches no memory; 0 is the calling thread.
-    let policy = unsafe { libc::sched_getscheduler(0) };
+/// The thread's scheduling policy, without its flags
+pub(crate) fn policy(thread: i32) -> c_int {
+    // SAFETY: takes a number and touches no memory. A thread ID that does not
+    // exist (any more) is an error.
+    let policy = unsafe { libc::sched_getscheduler(thread) };
     policy & !libc::SCHED_RESET_ON_FORK
 }
 
@@ -58,23 +59,24 @@ fn last_error() -> Errno {
     std::io::Error::last_os_error().raw_os_error().map_or(Errno::INVAL, Errno::from_raw_os_error)
 }
 
-/// Gives the calling thread a real-time priority. It shares the CPU in turns
-/// with others of that priority.
-pub(crate) fn set_realtime(priority: u32) -> Result<(), Errno> {
-    set_policy(0, libc::SCHED_RR, priority.try_into().map_err(|_| Errno::INVAL)?)
+/// Gives the thread a real-time priority. It shares the CPU in turns with
+/// others of that priority.
+pub(crate) fn set_realtime(thread: i32, priority: u32) -> Result<(), Errno> {
+    set_policy(thread, libc::SCHED_RR, priority.try_into().map_err(|_| Errno::INVAL)?)
 }
 
-/// Gives the calling thread one of the policies that are not real-time
-pub(crate) fn set_normal(policy: c_int) -> Result<(), Errno> {
-    set_policy(0, policy, 0)
+/// Gives the thread one of the policies that are not real-time
+pub(crate) fn set_normal(thread: i32, policy: c_int) -> Result<(), Errno> {
+    set_policy(thread, policy, 0)
 }
 
-pub(crate) fn nice() -> i32 {
-    getpriority_process(None).unwrap_or(0)
+/// On Linux a nice level is a thread's, not the process's
+pub(crate) fn nice(thread: i32) -> i32 {
+    getpriority_process(Pid::from_raw(thread)).unwrap_or(0)
 }
 
-pub(crate) fn set_nice(nice: i32) -> Result<(), Errno> {
-    setpriority_process(None, nice)
+pub(crate) fn set_nice(thread: i32, nice: i32) -> Result<(), Errno> {
+    setpriority_process(Pid::from_raw(thread), nice)
 }
 
 /// The highest real-time priority the user may set without a privilege

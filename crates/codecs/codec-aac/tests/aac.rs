@@ -288,3 +288,35 @@ fn vbr_frames_fit_the_media_payload() {
         assert!(biggest <= 660, "{quality:?}: a frame of {biggest} bytes");
     }
 }
+
+/// A sink that takes 2-DH5 at most (679 bytes, its L2CAP MTU too): frame, RTP
+/// and L2CAP headers stay within one radio packet
+#[test]
+fn frames_fit_one_radio_packet() {
+    let mut peer = PeerParams::default();
+    peer.radio_packet = 679;
+    for (rate, abr) in [(48000, false), (44100, false), (48000, true), (44100, true)] {
+        let cfg = EncoderConfig { abr, peer: peer.clone(), ..config(rate, 2, Quality::High, 667) };
+        let mut e = AacEncoder::new(&cfg).unwrap();
+        let n = e.pcm_frames_per_encode() * 2;
+        let mut out = vec![0u8; e.max_output_bytes()];
+        let mut seed = 7u32;
+        let mut biggest = 0;
+        for _ in 0..200 {
+            let pcm: Vec<i16> = (0..n)
+                .map(|_| {
+                    seed ^= seed << 13;
+                    seed ^= seed >> 17;
+                    seed ^= seed << 5;
+                    (seed >> 16) as i16
+                })
+                .collect();
+            biggest = biggest.max(e.encode(Pcm::I16(&pcm), &mut out).unwrap().bytes);
+        }
+        assert!(biggest + 16 <= 679, "{rate} Hz, vbr {abr}: a frame of {biggest} bytes");
+        assert!(abr || biggest >= 655, "{rate} Hz: only {biggest} bytes used");
+    }
+    // Lower qualities already fit
+    let cfg = EncoderConfig { peer, ..config(48000, 2, Quality::Standard, 667) };
+    assert_eq!(AacEncoder::new(&cfg).unwrap().bitrate_kbps(), 192);
+}

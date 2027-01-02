@@ -72,7 +72,8 @@ pub static REALTEK_CHIPS: &[RealtekChip] = &[
 pub struct OemChipMapping {
     pub vid: u16,
     pub pid: u16,
-    /// Key into REALTEK_CHIPS
+    /// Key into REALTEK_CHIPS. For a chip not in there, a PID under Realtek's
+    /// VID that the firmware tables of both host stacks have for it.
     pub realtek_pid: u16,
 }
 
@@ -228,6 +229,24 @@ pub static OEM_TABLE: &[OemChipMapping] = &[
     OemChipMapping { vid: 0x2001, pid: 0x332A, realtek_pid: 0xB851 }, // RTL8851BU
     OemChipMapping { vid: 0x2FF8, pid: 0xB011, realtek_pid: 0xD723 }, // RTL8723DU
     OemChipMapping { vid: 0x7392, pid: 0xE611, realtek_pid: 0xB851 }, // RTL8851BU
+    // Older chips under a module or dongle maker's VID. BTstack's table has
+    // most of these PIDs, but no VIDs. 0489:E09E and 13D3:3581 are inferred:
+    // that table says only who makes them (Foxconn, AzureWave).
+    OemChipMapping { vid: 0x0489, pid: 0xE085, realtek_pid: 0xB720 }, // RTL8723B
+    OemChipMapping { vid: 0x0489, pid: 0xE08B, realtek_pid: 0xB720 }, // RTL8723B
+    OemChipMapping { vid: 0x0489, pid: 0xE09E, realtek_pid: 0xB720 }, // RTL8723B
+    OemChipMapping { vid: 0x04F2, pid: 0xB49F, realtek_pid: 0xB720 }, // RTL8723B
+    OemChipMapping { vid: 0x13D3, pid: 0x3410, realtek_pid: 0xB720 }, // RTL8723B
+    OemChipMapping { vid: 0x13D3, pid: 0x3416, realtek_pid: 0xB720 }, // RTL8723B
+    OemChipMapping { vid: 0x13D3, pid: 0x3459, realtek_pid: 0xB720 }, // RTL8723B
+    OemChipMapping { vid: 0x13D3, pid: 0x3494, realtek_pid: 0xB720 }, // RTL8723B
+    OemChipMapping { vid: 0x7392, pid: 0xA611, realtek_pid: 0xB720 }, // RTL8723B
+    OemChipMapping { vid: 0x0B05, pid: 0x17DC, realtek_pid: 0x8821 }, // RTL8821A
+    OemChipMapping { vid: 0x13D3, pid: 0x3414, realtek_pid: 0x8821 }, // RTL8821A
+    OemChipMapping { vid: 0x13D3, pid: 0x3458, realtek_pid: 0x8821 }, // RTL8821A
+    OemChipMapping { vid: 0x13D3, pid: 0x3461, realtek_pid: 0x8821 }, // RTL8821A
+    OemChipMapping { vid: 0x13D3, pid: 0x3462, realtek_pid: 0x8821 }, // RTL8821A
+    OemChipMapping { vid: 0x13D3, pid: 0x3581, realtek_pid: 0xC821 }, // RTL8821CU
 ];
 
 /// A Realtek chip that neither BTstack's download nor crate::realtek_btnic
@@ -883,6 +902,36 @@ pub fn mediatek_usb_ids() -> impl Iterator<Item = (u16, u16)> {
         .map(|&(_, vid, pid)| (vid, pid))
 }
 
+/// USB IDs of the Realtek tables that network adapters have, too: Ethernet
+/// (RTL8150, RTL8151, RTL8152) and Wi-Fi (RTL8192EU)
+const ALSO_NETWORK: &[(u16, u16)] = &[(0x0BDA, 0x8150), (0x0BDA, 0x8151), (0x0BDA, 0x8152), (0x0BDA, 0x818B)];
+
+/// The USB ID names a Realtek Bluetooth chip, but network adapters have it,
+/// too: a device with it is an adapter only if its class says Bluetooth.
+/// Opening a network adapter would take the PC's network away.
+pub fn also_network(vid: u16, pid: u16) -> bool {
+    ALSO_NETWORK.contains(&(vid, pid))
+}
+
+/// Every USB ID (VID, PID) that makes a device an adapter for BlueCaster on
+/// Linux and macOS whatever its class says, in order and once each: the
+/// Realtek chips of its own stack, the adapters of Broadcom's Windows driver
+/// and the chips with a loader, without the IDs of [`also_network`].
+/// packaging/linux/60-bluecaster.rules is written from it
+/// (tests/udev_rule.rs).
+///
+/// Keep it to what the core takes by the ID alone (`known_adapter_id` and
+/// the Realtek look-up of its adapter list): the rule lets the user open
+/// each of these devices. The core's few IDs of its own have the vendor class
+/// FF/01/01, which the rule matches anyway.
+pub fn known_usb_ids() -> std::collections::BTreeSet<(u16, u16)> {
+    let realtek = OEM_TABLE.iter().map(|m| (m.vid, m.pid));
+    let realtek = realtek.chain(crate::realtek_common::table::USB_FIRMWARE.iter().map(|c| (c.0, c.1)));
+    let broadcom = crate::broadcom::ADAPTERS.iter().map(|a| (a.0, a.1));
+    let loaders = LOADER_CHIPS.iter().map(|c| (c.1, c.2)).chain(QUALCOMM_AR30XX.iter().copied());
+    realtek.chain(broadcom).chain(loaders).filter(|&(vid, pid)| !also_network(vid, pid)).collect()
+}
+
 /// The vendor of a USB VID:PID (`realtek_pid` from resolve_realtek_pid:
 /// Some means Realtek whatever the VID)
 pub fn vendor_for_usb(vid: u16, pid: u16, realtek_pid: Option<u16>) -> ChipVendor {
@@ -1076,6 +1125,10 @@ pub fn display_name(vid: u16, pid: u16, realtek_pid: Option<u16>, vendor: ChipVe
     if let Some(chip) = realtek_pid.and_then(realtek_chip_name) {
         return chip_display_name(chip, vid, pid);
     }
+    // No USB device: there is no ID to name it by
+    if (vid, pid) == (0, 0) {
+        return "Bluetooth adapter".to_owned();
+    }
     if vendor == ChipVendor::Realtek
         && let Some((chip, _)) = crate::realtek_btnic::chip(vid, pid)
     {
@@ -1122,11 +1175,24 @@ pub fn resolve_chip_pid(setting_pid: u16, fw_stem: &str, detected: impl IntoIter
 /// firmware stem of a chip known only by its files ("rtl8723bu" ->
 /// rtl8723bu_fw.bin / rtl8723bu_config.bin). None if there is no Realtek
 /// chip to load (another vendor, or Not Realtek).
+///
+/// The stem comes from the settings: one that could name a file outside the
+/// firmware folder ([`stem_stays_in_its_folder`]) is no choice.
 pub fn firmware_files(chip_pid: u16, fw_stem: &str) -> Option<(String, String)> {
     if let Some(c) = realtek_chip(chip_pid) {
         return Some((format!("{}.bin", c.fw_name), format!("{}.bin", c.cfg_name)));
     }
-    (!fw_stem.is_empty()).then(|| (format!("{fw_stem}_fw.bin"), format!("{fw_stem}_config.bin")))
+    (!fw_stem.is_empty() && stem_stays_in_its_folder(fw_stem))
+        .then(|| (format!("{fw_stem}_fw.bin"), format!("{fw_stem}_config.bin")))
+}
+
+/// Whether a firmware stem is a plain part of a file name: no folder, drive
+/// or stream. Firmware is code the adapter runs, and the Windows service
+/// reads it as SYSTEM.
+pub fn stem_stays_in_its_folder(fw_stem: &str) -> bool {
+    fw_stem.len() <= 64
+        && fw_stem != ".."
+        && fw_stem.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.'))
 }
 
 /// Signatures BTstack's Realtek loader checks (btstack_chipset_realtek.c):

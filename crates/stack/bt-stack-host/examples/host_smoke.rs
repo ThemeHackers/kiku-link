@@ -1,11 +1,13 @@
-//! Plays a test tone as SBC to the virtual headphones of tools/emu, through
+//! Plays a test tone as SBC to emulated headphones (bluecaster-emu-headset), through
 //! `Arc<dyn Host>` alone and in the order the core makes its calls
 //! (stream.rs), and writes the HCI capture bluecaster_decode checks:
 //!
 //! `cargo run -p bt-stack-host --example host_smoke -- 127.0.0.1:PORT
-//! 00:A2:D0:00:00:02 OUT.pklg [SECONDS] [ROUNDS]`
+//! 00:A2:D0:00:00:02 OUT.pklg [SECONDS] [ROUNDS] [busy]`
 //!
-//! tools/emu/stack_smoke.py runs it against every kind of sink. Exits with
+//! With `busy`, the streams start as those that take most of the radio time.
+//!
+//! `bluecaster-emu-test "stack/*"` runs it against many headphones. Exits with
 //! an error when a step fails, a packet was dropped or the connection was
 //! lost.
 
@@ -16,7 +18,7 @@ use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use a2dp_caps::sbc::{Allocation, ChannelMode, SbcConfig};
-use bt_api::{A2dpSetup, EndpointDef, Host, NoObserver, RemoteSeps, SetConfiguration, parse_addr};
+use bt_api::{A2dpSetup, BusyStart, EndpointDef, Host, NoObserver, RemoteSeps, SetConfiguration, parse_addr};
 use bt_hci::capture::{HciCapture, Keep};
 use bt_stack_host::{HostConfig, StackHost};
 use codec_sbc::SbcFrameEncoder;
@@ -37,11 +39,16 @@ fn main() -> Result<(), Box<dyn Error>> {
     tracing_subscriber::fmt().init();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let [port, sink, capture_path, rest @ ..] = &args[..] else {
-        return Err("usage: host_smoke HOST:PORT ADDRESS OUT.pklg [SECONDS] [ROUNDS]".into());
+        return Err("usage: host_smoke HOST:PORT ADDRESS OUT.pklg [SECONDS] [ROUNDS] [busy]".into());
     };
     let addr = parse_addr(sink).ok_or("not a Bluetooth address")?;
     let seconds: f64 = rest.first().map_or(Ok(5.0), |s| s.parse())?;
     let rounds: u32 = rest.get(1).map_or(Ok(1), |s| s.parse())?;
+    let busy = match rest.get(2).map(String::as_str) {
+        None => None,
+        Some("busy") => Some(BusyStart { afh_wait: Duration::from_secs(1), leave_bad_channels: false }),
+        Some(other) => return Err(format!("{other}: not an option").into()),
+    };
 
     let capture = HciCapture::new();
     capture.set_keep(Keep { audio: true, private: false });
@@ -57,6 +64,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     );
     let events = host.take_events().ok_or("no events")?;
     host.set_afh_policy("auto");
+    host.set_busy_start(busy);
 
     for _ in 0..rounds {
         host.set_media_payload_limit(1005);

@@ -1,7 +1,9 @@
 <#
 .SYNOPSIS
-Checks a signed BlueCasterUsb package before a release takes it
-(build-release.ps1 -DriverPackageDir). Dot-source it.
+Checks a signed driver package: BlueCasterUsb's before a release takes it
+(build-release.ps1 -DriverPackageDir), and that of the virtual audio cable,
+BlueCasterAudio, which no release takes yet (-AudioDriverPackageDir).
+Dot-source it.
 
 .DESCRIPTION
 Windows loads a kernel driver only when Microsoft signed its catalog
@@ -12,6 +14,9 @@ is checked on this machine, without installing or loading anything:
 - the .sys is built for the installer's architecture
 - the INF names this catalog, has a DriverVer and a model section for the
   architecture
+- the audio cable's INF is for the cables' hardware ID, so that Windows can
+  update the cables that exist in place. Removing and adding them instead
+  would give them new stable IDs, and profiles would lose their devices
 - the catalog's signature is valid, time-stamped and made by Microsoft's
   hardware program (attestation signing or WHQL), not by a test certificate or
   by the certificate that signed the submission
@@ -54,13 +59,15 @@ function Get-PeArch([string]$Path) {
 
 <#
 Throws at the first check that fails. Returns the three files and the
-driver's date and version. -Name is for the tests, which check other drivers.
+driver's date and version. -Name is the package's file name (the tests also
+check other drivers); -HardwareId, if given, must be one of the INF's models.
 #>
 function Get-CheckedDriverPackage {
     param(
         [Parameter(Mandatory)][string]$Dir,
         [Parameter(Mandatory)][ValidateSet('x64', 'arm64')][string]$Arch,
-        [string]$Name = 'bluecasterusb'
+        [string]$Name = 'bluecasterusb',
+        [string]$HardwareId
     )
     $inf, $sys, $cat = 'inf', 'sys', 'cat' | ForEach-Object { Join-Path $Dir "$Name.$_" }
     foreach ($f in $inf, $sys, $cat) {
@@ -84,6 +91,9 @@ function Get-CheckedDriverPackage {
     if ($text -notmatch "(?im)^\[[^\]]+\.$decoration(\.[^\]]*)?\]") {
         throw "driver package: $inf has no models for $Arch ($decoration)"
     }
+    if ($HardwareId -and $text -notmatch "(?im)^[^\[=\n]+=[^,\n]+,(.*,)?\s*$([regex]::Escape($HardwareId))\s*(,.*)?$") {
+        throw "driver package: $inf is not for $HardwareId"
+    }
 
     $sig = Get-AuthenticodeSignature -LiteralPath $cat
     if ($sig.Status -ne 'Valid') { throw "driver package: the signature of $cat is not valid ($($sig.Status))" }
@@ -101,4 +111,14 @@ function Get-CheckedDriverPackage {
     }
 
     [pscustomobject]@{ Files = @($inf, $sys, $cat); Date = $date; Version = $version }
+}
+
+# The virtual audio cable's package. The hardware ID is audio_driver_proto's
+# HARDWARE_ID, which every cable on a PC has
+function Get-CheckedAudioDriverPackage {
+    param(
+        [Parameter(Mandatory)][string]$Dir,
+        [Parameter(Mandatory)][ValidateSet('x64', 'arm64')][string]$Arch
+    )
+    Get-CheckedDriverPackage -Dir $Dir -Arch $Arch -Name 'bluecasteraudio' -HardwareId 'ROOT\BlueCasterAudio'
 }

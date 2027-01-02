@@ -205,8 +205,7 @@ impl TrayNotifier {
             }
         }
         tracing::debug!(
-            "notify: balloon {:?} shown (uID {:?}, GUID {}, click action {})",
-            balloon.title,
+            "notify: balloon shown (uID {:?}, GUID {}, click action {})",
             self.uid.get(),
             self.guid.is_some(),
             balloon.on_click.is_some()
@@ -310,7 +309,7 @@ pub fn open_url(url: &str) {
     let r = unsafe { ShellExecuteW(None, w!("open"), &HSTRING::from(url), None, None, SW_SHOWNORMAL) };
     // ShellExecute reports success with a value above 32
     if r.0 as usize <= 32 {
-        tracing::warn!("cannot open {url} (ShellExecute {})", r.0 as usize);
+        tracing::warn!("cannot open a link (ShellExecute {})", r.0 as usize);
     }
 }
 

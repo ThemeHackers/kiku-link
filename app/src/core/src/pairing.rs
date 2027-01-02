@@ -88,7 +88,7 @@ fn stored_le_keys(state: &CoreState, addr: &[u8; 6]) -> Option<bt_api::LeKeys> {
         .adapter
         .adapters
         .iter()
-        .filter(|a| a.driver.usable())
+        .filter(|a| a.usable())
         .filter_map(|a| a.address.as_deref().and_then(bt_api::parse_addr));
     let adapter = ours.next().filter(|_| ours.next().is_none());
     let shared = paths::le_bonds_file(&state.config_dir());
@@ -154,7 +154,7 @@ fn keep_services(config: &Path, addr: &[u8; 6], services: &[DeviceService]) {
 /// GATT services too)
 pub fn forget_services(config: &Path, address: &str, le_audio: bool) {
     if le_audio {
-        bt_store::le_gatt_cache::remove(&le_cache_file(config), address);
+        bt_store::le_gatt_cache::remove(&le_cache_file(config), address, None);
         return;
     }
     bluecaster_core::devices::forget_services(config, address);

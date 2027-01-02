@@ -91,6 +91,10 @@ pub const INPUT_NAMES: [&str; INPUTS] = ["FL", "FR", "FC", "LFE", "BL", "BR", "S
 pub const OUTPUT_NAMES: [&str; LANES] = ["FL", "FR", "RL", "RR", "C", "SUB"];
 /// Longest delay of an output
 pub const MAX_DELAY_MS: f32 = 500.0;
+/// Largest shift between the earbuds set by ear, either way (us)
+pub const PAIR_SHIFT_MAX_US: i32 = 100_000;
+/// Largest balance between the earbuds set by ear, either way (mdB)
+pub const PAIR_BALANCE_MAX_MDB: i32 = 12_000;
 /// Highest gain of a cell, either sign (+12 dB)
 pub const MAX_GAIN: f32 = 4.0;
 /// The crossover of a 2.1 broadcast (Hz): its range and default
@@ -335,6 +339,14 @@ pub struct MixSettings {
     pub mono_front: bool,
     pub mono_rear: bool,
     pub mono_all: bool,
+    /// Tools > TWS, set by ear and applied on top of the matrix (not saved):
+    /// the front pair's loudness balance (mdB, positive: lane 1 louder) and
+    /// time shift (us, positive: lane 0 later), kept apart from the matrix's
+    /// own levels and delays, and a Mono fold while setting them. Folded into
+    /// the pair by [`MixSettings::with_pair_trim`] for a classic TWS stream.
+    pub pair_balance_mdb: i32,
+    pub pair_shift_us: i32,
+    pub pair_mono: bool,
 }
 
 impl Default for MixSettings {
@@ -369,6 +381,9 @@ impl Default for MixSettings {
             mono_front: false,
             mono_rear: false,
             mono_all: false,
+            pair_balance_mdb: 0,
+            pair_shift_us: 0,
+            pair_mono: false,
         };
         s.matrix = auto_matrix(&[true; INPUTS], false, Outputs::Rear, &s);
         s
@@ -377,7 +392,8 @@ impl Default for MixSettings {
 
 impl MixSettings {
     /// Held to the ranges: gains within ±[`MAX_GAIN`], delays within 0 to
-    /// [`MAX_DELAY_MS`], levels within -60 to +12 dB, NaN as 0
+    /// [`MAX_DELAY_MS`], levels within -60 to +12 dB, the by-ear trim within
+    /// [`PAIR_SHIFT_MAX_US`] and [`PAIR_BALANCE_MAX_MDB`], NaN as 0
     pub fn held(mut self) -> MixSettings {
         let fin = |x: f32, lo: f32, hi: f32, nan: f32| if x.is_finite() { x.clamp(lo, hi) } else { nan };
         self.center_db = fin(self.center_db, -60.0, 12.0, CENTER_DEFAULT_DB);
@@ -404,6 +420,8 @@ impl MixSettings {
         self.width_split_hz = fin(self.width_split_hz, WIDTH_SPLIT_MIN_HZ, WIDTH_SPLIT_MAX_HZ, WIDTH_SPLIT_DEFAULT_HZ);
         self.width_rear_split_hz =
             self.width_rear_split_hz.map(|f| fin(f, WIDTH_SPLIT_MIN_HZ, WIDTH_SPLIT_MAX_HZ, self.width_split_hz));
+        self.pair_shift_us = self.pair_shift_us.clamp(-PAIR_SHIFT_MAX_US, PAIR_SHIFT_MAX_US);
+        self.pair_balance_mdb = self.pair_balance_mdb.clamp(-PAIR_BALANCE_MAX_MDB, PAIR_BALANCE_MAX_MDB);
         self
     }
 
@@ -447,6 +465,32 @@ impl MixSettings {
             mute_out: [false; LANES],
             ..self
         }
+    }
+
+    /// The matrix with the earbud by-ear trim folded into the front pair and
+    /// the trim cleared: lane 0 and lane 1 take the shift (us) as a delay and
+    /// the balance (mdB) as a lower level of the quieter one (raising the
+    /// louder one could clip), on top of the matrix's own, and Mono folds the
+    /// pair. For a classic TWS stream, so the matrix's own delays and
+    /// levels stay untouched (the trim is set by ear, not part of the matrix).
+    pub fn with_pair_trim(mut self) -> MixSettings {
+        let shift_ms = self.pair_shift_us as f32 / 1000.0;
+        let (l, r) = if shift_ms >= 0.0 { (shift_ms, 0.0) } else { (0.0, -shift_ms) };
+        self.delay_ms[0] = (self.delay_ms[0] + l).clamp(0.0, MAX_DELAY_MS);
+        self.delay_ms[1] = (self.delay_ms[1] + r).clamp(0.0, MAX_DELAY_MS);
+        let db = self.pair_balance_mdb as f32 / 1000.0;
+        self.out_db[0] -= db.max(0.0);
+        self.out_db[1] += db.min(0.0);
+        self.mono_front |= self.pair_mono;
+        self.without_pair_trim()
+    }
+
+    /// Without the earbud by-ear trim (as saved: it is set by ear, not kept)
+    pub fn without_pair_trim(mut self) -> MixSettings {
+        self.pair_balance_mdb = 0;
+        self.pair_shift_us = 0;
+        self.pair_mono = false;
+        self
     }
 
     /// Input column `c` is heard (not muted, soloed if any is)
@@ -846,6 +890,9 @@ pub struct Mixer {
     bypassed: bool,
     /// See [`Mixer::delay_us`]
     delay_us: u32,
+    /// Fold the earbud by-ear trim into the front pair ([`MixSettings::with_pair_trim`]):
+    /// on for a classic TWS stream, off for LE (its own atomics) and broadcasts
+    pair_trim: bool,
 }
 
 /// The samples a lane's equalizer takes at a time
@@ -1011,14 +1058,27 @@ impl Mixer {
             plain: false,
             bypassed: false,
             delay_us: 0,
+            pair_trim: false,
         });
         m.refresh();
         m
     }
 
+    /// Fold the earbud by-ear trim ([`MixSettings::with_pair_trim`]) into the
+    /// front pair from now on: a classic TWS stream sets its earbud shift and
+    /// balance this way, kept apart from the matrix. Off by default.
+    pub fn enable_pair_trim(&mut self) {
+        self.pair_trim = true;
+        self.seen = UNSEEN;
+        self.refresh();
+    }
+
     /// Takes changed settings (unless the control side holds them now)
     pub fn refresh(&mut self) {
         let Some(s) = self.handle.changed(&mut self.seen) else { return };
+        // A classic TWS stream folds the earbud by-ear trim into the pair here,
+        // so the matrix's own delays and levels stay as the user set them
+        let s = if self.pair_trim { s.with_pair_trim() } else { s };
         let m = source_matrix(self.channels, self.mask, self.outputs, &s);
         self.matrix.set(&m);
         self.map = LaneMap::of(&output_map(self.outputs, &s));
@@ -1140,10 +1200,13 @@ impl Mixer {
         s
     }
 
-    /// Stereo width, delay, crossover and polarity of one frame of lanes, in
-    /// place
+    /// Stereo width, delay, crossover and (when `polarity`) the outputs'
+    /// polarity of one frame of lanes, in place. A device stream (earbuds)
+    /// applies the polarity last of all, in its service tail after the shift,
+    /// Mono and balance, so it passes `false` here; a broadcast has no such
+    /// tail and keeps the polarity here.
     #[inline]
-    pub fn post(&mut self, s: &mut [f32; LANES]) {
+    pub fn post(&mut self, s: &mut [f32; LANES], polarity: bool) {
         self.width.apply(s);
         self.delays.apply(s);
         for (x, sections) in s.iter_mut().zip(&mut self.crossover) {
@@ -1151,7 +1214,15 @@ impl Mixer {
                 *x = b.process(a.process(f64::from(*x))) as f32;
             }
         }
-        self.map.polarity(s);
+        if polarity {
+            self.map.polarity(s);
+        }
+    }
+
+    /// The two earbuds' polarity (lanes 0 and 1) as a sign per side, for the
+    /// service tail of a device stream to apply last (−1.0: inverted)
+    pub fn pair_sign(&self) -> [f32; 2] {
+        [self.map.sign_of(0), self.map.sign_of(1)]
     }
 
     /// The subwoofer's limiter over a block of outputs, after the
@@ -1261,6 +1332,33 @@ mod tests {
         assert_eq!(rear.get(), h.get());
     }
 
+    #[test]
+    fn the_pair_trim_folds_into_the_front_pair_and_clears() {
+        let s = MixSettings {
+            delay_ms: [2.0, 2.0, 5.0, 0.0, 0.0, 0.0],
+            out_db: [1.0, 1.0, -3.0, 0.0, 0.0, 0.0],
+            pair_shift_us: 5_000,    // positive: lane 0 later
+            pair_balance_mdb: 6_000, // positive: lane 1 louder
+            pair_mono: true,
+            ..MixSettings::default()
+        };
+        let t = s.with_pair_trim();
+        // The shift adds to lane 0's delay; the balance lowers lane 0 alone
+        assert!(close(t.delay_ms[0], 7.0) && close(t.delay_ms[1], 2.0));
+        assert!(close(t.out_db[0], -5.0) && close(t.out_db[1], 1.0));
+        // The other way: lane 1 alone
+        let t = MixSettings { pair_balance_mdb: -6_000, ..s }.with_pair_trim();
+        assert!(close(t.out_db[0], 1.0) && close(t.out_db[1], -5.0));
+        assert!(t.mono_front);
+        // The matrix's own other lanes, and the trim itself, are left out
+        assert!(close(t.delay_ms[2], 5.0) && close(t.out_db[2], -3.0));
+        assert_eq!((t.pair_shift_us, t.pair_balance_mdb, t.pair_mono), (0, 0, false));
+        // without_pair_trim clears the trim without folding anything
+        let w = s.without_pair_trim();
+        assert_eq!((w.delay_ms, w.out_db), (s.delay_ms, s.out_db));
+        assert_eq!((w.pair_shift_us, w.pair_balance_mdb, w.pair_mono), (0, 0, false));
+    }
+
     fn close(a: f32, b: f32) -> bool {
         (a - b).abs() < 2e-3
     }
@@ -1275,7 +1373,7 @@ mod tests {
             .iter()
             .map(|&(l, r)| {
                 let mut s = m.apply(&[l, r]);
-                m.post(&mut s);
+                m.post(&mut s, true);
                 s
             })
             .collect()
@@ -1336,7 +1434,7 @@ mod tests {
         assert!(!m.transparent());
         for _ in 0..4800 {
             let mut s = m.apply(&[0.5, 0.5]);
-            m.post(&mut s);
+            m.post(&mut s, true);
         }
         h.set(MixSettings::default());
         m.refresh();
@@ -1345,7 +1443,7 @@ mod tests {
         m.refresh();
         assert!(!m.transparent());
         let mut s = m.apply(&[0.0, 0.0]);
-        m.post(&mut s);
+        m.post(&mut s, true);
         assert_eq!(s[0], 0.0);
     }
 
@@ -1365,7 +1463,7 @@ mod tests {
         for i in 0..4800 {
             let x = (i as f32 * 0.37).sin() * 0.5;
             let mut out = m.apply(&[x, 0.1, x, 0.1]);
-            m.post(&mut out);
+            m.post(&mut out, true);
             assert_eq!((out[0], out[1]), (x, 0.1));
             assert!(close(out[2], (x + 0.1) / 2.0) && close(out[3], out[2]), "{out:?}");
         }
@@ -1429,7 +1527,7 @@ mod tests {
             for i in 0..48_000 {
                 let x = (2.0 * std::f32::consts::PI * hz * i as f32 / 48_000.0).sin() * 0.5;
                 let mut out = m.apply(&[x, x]);
-                m.post(&mut out);
+                m.post(&mut out, true);
                 if i > 24_000 {
                     for (p, o) in peak.iter_mut().zip(out) {
                         *p = p.max(o.abs());
@@ -1592,7 +1690,9 @@ mod tests {
         s.matrix[0][0] = 100.0;
         s.matrix[1][1] = f32::NAN;
         s.delay_ms = [-1.0, 1e6, f32::INFINITY, 2.5, 0.0, 0.0];
+        (s.pair_shift_us, s.pair_balance_mdb) = (i32::MAX, i32::MIN);
         let h = s.held();
+        assert_eq!((h.pair_shift_us, h.pair_balance_mdb), (PAIR_SHIFT_MAX_US, -PAIR_BALANCE_MAX_MDB));
         assert_eq!((h.matrix[0][0], h.matrix[1][1]), (MAX_GAIN, 0.0));
         assert_eq!(h.delay_ms, [0.0, MAX_DELAY_MS, 0.0, 2.5, 0.0, 0.0]);
     }
@@ -1619,7 +1719,7 @@ mod tests {
         for n in 0..6 {
             let x = if n == 0 { 1.0 } else { 0.0 };
             let mut lanes = [x; LANES];
-            mx.post(&mut lanes);
+            mx.post(&mut lanes, true);
             out.push(lanes);
         }
         assert_eq!(out[0][..3], [1.0, -1.0, 1.0]);
@@ -1628,8 +1728,16 @@ mod tests {
         assert_eq!(rr, [0.0, 0.0, 0.5, 0.5, 0.0, 0.0]);
         mx.reset();
         let mut lanes = [0.0; LANES];
-        mx.post(&mut lanes);
+        mx.post(&mut lanes, true);
         assert_eq!(lanes, [0.0; LANES]);
+        // The earbuds' polarity as a sign, for a device stream to apply last
+        // in its service tail; with the polarity off, post leaves it alone
+        // (the invert is deferred to the end).
+        assert_eq!(mx.pair_sign(), [1.0, -1.0]);
+        mx.reset();
+        let mut lanes = [1.0; LANES];
+        mx.post(&mut lanes, false);
+        assert_eq!(lanes[1], 1.0);
     }
 
     /// The peak of a tone of `hz` through the mixer's post stage (after a
@@ -1639,7 +1747,7 @@ mod tests {
         for n in 0..rate * 2 {
             let x = (2.0 * std::f32::consts::PI * hz * n as f32 / rate as f32).sin();
             let mut lanes = [x; LANES];
-            mx.post(&mut lanes);
+            mx.post(&mut lanes, true);
             if n >= rate {
                 for (p, v) in peak.iter_mut().zip(lanes) {
                     *p = p.max(v.abs());
@@ -1754,7 +1862,7 @@ mod tests {
                 // 50 Hz at full scale on the LFE and the front left
                 let x = (2.0 * std::f32::consts::PI * 50.0 * i as f32 / rate as f32).sin();
                 let mut out = m.apply(&[x, 0.0, 0.0, x, 0.0, 0.0]);
-                m.post(&mut out);
+                m.post(&mut out, true);
                 m.limit(&mut out);
                 if i > rate as usize / 2 {
                     sub = sub.max(out[SUB_LANE].abs());
@@ -1785,7 +1893,7 @@ mod tests {
             for i in 0..rate as usize {
                 let x = (2.0 * std::f32::consts::PI * 60.0 * i as f32 / rate as f32).sin();
                 let mut out = m.apply(&[0.0, 0.0, 0.0, 0.0, x, x]);
-                m.post(&mut out);
+                m.post(&mut out, true);
                 if i > rate as usize / 2 {
                     peak = peak.max(out[2].abs());
                 }

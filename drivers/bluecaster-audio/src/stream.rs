@@ -28,7 +28,7 @@ use crate::acx::{
 };
 use crate::cable::Cable;
 use crate::device;
-use crate::packets::{self, MAX_PACKET_BYTES, WAITING_EVERY, now};
+use crate::packets::{self, MAX_PACKET_BYTES, now};
 use crate::reader::{Read, Reader};
 use crate::wdf::{self, attributes_with, context, locked, status};
 
@@ -115,12 +115,9 @@ impl StreamContext {
     /// that a pause either comes first or stops this timer.
     fn arm(&self, state: &State, now: u64) {
         let next = |clock: PacketClock| Some(clock.until_packet_end(now)?.min(clock.look_every()));
-        let Some(mut wait) = state.clock.and_then(next) else { return };
-        if self.cable().waits() {
-            wait = WAITING_EVERY;
-        }
+        let Some(wait) = state.clock.and_then(next) else { return };
         // SAFETY: the timer lives as long as the stream; at DISPATCH_LEVEL.
-        unsafe { packets::set_timer(self.timer, wait) };
+        unsafe { packets::set_timer(self.timer, self.cable().wait_for(wait)) };
     }
 
     fn cable(&self) -> &Cable {
@@ -154,7 +151,9 @@ impl StreamContext {
         // SAFETY: the device's context outlives its streams.
         let reader = unsafe { &*self.reader };
         while from < to {
-            let Some(read) = reader.take() else { return };
+            let Some(read) = reader.take() else {
+                return reader.drop_frames((to - from) / self.format.block() as u64);
+            };
             // One read's worth per turn, so that the lock is held briefly
             let header = self.with(|state| {
                 let bytes = self.copy(state, &read, from, to - from);
@@ -204,6 +203,7 @@ impl StreamContext {
             flags: if state.protection.part(from, u64::from(bytes)).0 { FLAG_PROTECTED } else { 0 },
             format: self.format,
             bytes,
+            levels: self.cable().levels(),
         }
     }
 

@@ -5,8 +5,9 @@
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpStream;
 use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Arc, Mutex};
 use std::thread::sleep;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use bluecaster_emu_host::runtime::Runtime;
 use bluecaster_emu_host::{Address, Reply};
@@ -14,6 +15,7 @@ use serde_json::{Value, json};
 
 use crate::earbuds::Act;
 use crate::headset::{Headset, say};
+use crate::links::{self, OwnJob};
 
 /// How long headphones take to restart. BlueCaster's first tries to connect
 /// again (three, a page timeout each) all fail in that time
@@ -40,16 +42,19 @@ pub enum Job {
         link: u16,
         who: &'static str,
     },
-    /// They connect to the PC, again and again until it answers
-    PagePc {
-        pc: Address,
-        after: Duration,
-    },
     /// The next LE link to this device ends while it is being encrypted
     DropLeLink {
         of: Address,
         reason: u8,
     },
+    /// They speak for as long as this voice link is up
+    Speak {
+        voice: u16,
+    },
+    /// What came over voice links, once a second
+    ReportVoice,
+    /// What they do with links by themselves
+    Own(OwnJob),
 }
 
 /// The control channel of the virtual adapters
@@ -59,8 +64,8 @@ pub struct Control {
 }
 
 impl Control {
-    /// `faults`: gets the name of each fault that took effect
-    pub fn connect(address: &str, faults: impl Fn(&str) + Send + 'static) -> Result<Control, String> {
+    /// `faults`: gets the name and the rule of each fault that took effect
+    pub fn connect(address: &str, faults: impl Fn(&str, u64) + Send + 'static) -> Result<Control, String> {
         let failed = |e| format!("control channel {address}: {e}");
         let stream = TcpStream::connect(address).map_err(failed)?;
         let reader = BufReader::new(stream.try_clone().map_err(failed)?);
@@ -71,19 +76,50 @@ impl Control {
         Ok(control)
     }
 
-    fn ask(&mut self, command: &Value) -> Result<(), String> {
+    fn ask(&mut self, command: &Value) -> Result<Value, String> {
         self.stream.write_all(format!("{command}\n").as_bytes()).map_err(|e| format!("control channel: {e}"))?;
         let answer = self.answers.recv_timeout(ANSWER).map_err(|_| "control channel: no answer".to_string())?;
-        if answer["ok"] == true { Ok(()) } else { Err(format!("control channel: {}", answer["error"])) }
+        if answer["ok"] == true {
+            Ok(answer["result"].clone())
+        } else {
+            Err(format!("control channel: {}", answer["error"]))
+        }
     }
 }
 
-fn read(reader: BufReader<TcpStream>, answers: &Sender<Value>, faults: impl Fn(&str)) {
+/// The virtual adapters, which can be told to do something wrong; clones are
+/// the same ones
+#[derive(Clone)]
+pub struct Adapters(Arc<Mutex<Option<Control>>>);
+
+impl Adapters {
+    pub fn new(control: Option<Control>) -> Adapters {
+        Adapters(Arc::new(Mutex::new(control)))
+    }
+
+    fn ask(&self, command: &Value) -> Result<Value, String> {
+        let mut control = self.0.lock().expect("no thread panicked with the control channel");
+        control.as_mut().ok_or("no --control given: the adapters cannot be told")?.ask(command)
+    }
+
+    /// Installs a rule at the adapter with this address; returns its number
+    pub fn install(&self, controller: &str, mut rule: Value) -> Result<u64, String> {
+        rule["cmd"] = "install".into();
+        rule["controller"] = controller.into();
+        self.ask(&rule)?["fault"].as_u64().ok_or_else(|| "control channel: a rule without a number".into())
+    }
+
+    pub fn remove(&self, rule: u64) -> Result<(), String> {
+        self.ask(&json!({"cmd": "remove", "fault": rule})).map(|_| ())
+    }
+}
+
+fn read(reader: BufReader<TcpStream>, answers: &Sender<Value>, faults: impl Fn(&str, u64)) {
     for line in reader.lines() {
         let Ok(line) = line else { return };
         let Ok(message) = serde_json::from_str::<Value>(&line) else { continue };
         if message["event"] == "fault" {
-            faults(message["kind"].as_str().unwrap_or_default());
+            faults(message["kind"].as_str().unwrap_or_default(), message["fault"].as_u64().unwrap_or_default());
         } else if message.get("ok").is_some() && answers.send(message).is_err() {
             return;
         }
@@ -91,41 +127,31 @@ fn read(reader: BufReader<TcpStream>, answers: &Sender<Value>, faults: impl Fn(&
 }
 
 /// Does the jobs until the headset is gone
-pub fn run(jobs: Receiver<Job>, runtime: &Runtime<Headset>, control: Option<Control>) {
-    let control = std::sync::Arc::new(std::sync::Mutex::new(control));
+pub fn run(jobs: Receiver<Job>, runtime: &Runtime<Headset>, adapters: &Adapters) {
     for job in jobs {
-        let (runtime, control) = (runtime.clone(), control.clone());
+        let (runtime, adapters) = (runtime.clone(), adapters.clone());
         std::thread::spawn(move || {
-            let install = |rule: Value| {
-                let mut control = control.lock().expect("no thread panicked with the control channel");
-                let control = control.as_mut().ok_or("no --control given: the adapters cannot be told")?;
-                control.ask(&rule)
-            };
-            if let Err(e) = work(job, &runtime, install) {
+            if let Err(e) = work(job, &runtime, &adapters) {
                 say(&e);
             }
         });
     }
 }
 
-fn work(job: Job, runtime: &Runtime<Headset>, install: impl FnOnce(Value) -> Result<(), String>) -> Result<(), String> {
+fn work(job: Job, runtime: &Runtime<Headset>, adapters: &Adapters) -> Result<(), String> {
     match job {
         Job::Later(after, act) => {
             sleep(after);
             runtime.with(|headset, host| headset.act(host, act));
         }
         Job::OpenChannel { link, psm } => open_channel(runtime, link, psm),
-        Job::PagePc { pc, after } => {
-            sleep(after);
-            page_pc(runtime, pc);
-        }
         Job::Restart { after, link, who } => {
             sleep(after);
             let own = runtime.with(|_, host| host.address());
-            install(json!({
-                "cmd": "install", "controller": own.to_string(), "kind": "pages_unanswered",
-                "reported_after": PAGE_TIMEOUT_SECONDS, "lasts": RESTART.as_secs(),
-            }))?;
+            let rule = json!({
+                "kind": "pages_unanswered", "reported_after": PAGE_TIMEOUT_SECONDS, "lasts": RESTART.as_secs(),
+            });
+            adapters.install(&own.to_string(), rule)?;
             runtime.with(|_, host| {
                 let ticket = host.disconnect(link, USER_ENDED);
                 host.forget(ticket);
@@ -134,23 +160,34 @@ fn work(job: Job, runtime: &Runtime<Headset>, install: impl FnOnce(Value) -> Res
             let refused = runtime.with(|headset, _| headset.pages_refused);
             say(&format!("{who} control: accepting connections again ({refused} pages refused)"));
         }
-        Job::DropLeLink { of, reason } => install(json!({
-            "cmd": "install", "controller": of.to_string(), "kind": "le_encryption_fails",
-            "reason": reason, "ends_link": true, "times": 1,
-        }))?,
+        Job::DropLeLink { of, reason } => {
+            let rule = json!({"kind": "le_encryption_fails", "reason": reason, "ends_link": true, "times": 1});
+            adapters.install(&of.to_string(), rule)?;
+        }
+        Job::Speak { voice } => speak(runtime, voice),
+        Job::ReportVoice => {
+            const EVERY: Duration = Duration::from_secs(1);
+            while runtime.lost().is_none() {
+                sleep(EVERY);
+                runtime.with(|headset, _| headset.report_voice());
+            }
+        }
+        Job::Own(job) => links::work(job, runtime, adapters)?,
     }
     Ok(())
 }
 
-fn page_pc(runtime: &Runtime<Headset>, pc: Address) {
-    const AGAIN: Duration = Duration::from_secs(1);
-    while runtime.lost().is_none() {
-        match runtime.ask(ANSWER, |host| host.connect(pc)) {
-            Ok(_) => return say("paged the PC by itself"),
-            // The PC's Bluetooth is not up yet
-            Err(_) => runtime.with(|_, host| host.cancel_connect(pc)),
+/// The microphone keeps the pace of the link by a clock of its own. A thread
+/// that woke up late catches up, and waits while the controller has no room:
+/// the headphones' controller would drop a packet, and the tone would jump.
+fn speak(runtime: &Runtime<Headset>, voice: u16) {
+    let mut due = Instant::now();
+    while let Some(next) = runtime.with(|headset, host| headset.speak(host, voice)) {
+        if next.waits {
+            due = Instant::now();
         }
-        sleep(AGAIN);
+        due += next.after;
+        sleep(due.saturating_duration_since(Instant::now()));
     }
 }
 

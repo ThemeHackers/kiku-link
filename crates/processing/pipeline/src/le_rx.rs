@@ -211,6 +211,11 @@ impl JitterBuffer {
     /// The next sequence number's SDU, once `prefill` newer ones were seen;
     /// None: wait
     pub fn pop(&mut self) -> Option<Released<'_>> {
+        self.pop_seq().map(|(_, r)| r)
+    }
+
+    /// Like [`JitterBuffer::pop`], with the sequence number it released
+    pub fn pop_seq(&mut self) -> Option<(u16, Released<'_>)> {
         let next = self.next?;
         if self.newest.wrapping_sub(next) < self.prefill || (self.newest.wrapping_sub(next) as i16) < 0 {
             return None;
@@ -220,10 +225,10 @@ impl JitterBuffer {
         if s.filled && s.seq == next {
             s.filled = false;
             if s.valid {
-                return Some(Released::Sdu(&s.data[..usize::from(s.len)]));
+                return Some((next, Released::Sdu(&s.data[..usize::from(s.len)])));
             }
         }
-        Some(Released::Lost)
+        Some((next, Released::Lost))
     }
 }
 
@@ -263,7 +268,7 @@ static GAME_MIC_DUMP: Mutex<Option<PathBuf>> = Mutex::new(None);
 /// Records the SDUs of the next vendor-codec microphones (Game Mode's)
 /// raw into `dir`, one file per source stream:
 /// game-mic-<unix time>-<stream>.bin, records of u16 length, u32
-/// (sequence number, packet status << 24), the SDU (lea_probe's sdus-*.bin
+/// (sequence number, packet status << 24), the SDU (bluecaster-lea-probe's sdus-*.bin
 /// layout, the sequence number in place of the timestamp)
 pub fn set_game_mic_dump(dir: Option<PathBuf>) {
     *GAME_MIC_DUMP.lock().unwrap_or_else(|e| e.into_inner()) = dir;
@@ -496,7 +501,7 @@ impl MicDecoder {
                 *o = (a / count).clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16;
             }
             // Tools > Measurements: the pre-gain, the spectrum, the
-            // monitor and the recording
+            // monitor, the recording and the level meter
             crate::mic_monitor::tap(self.rate, &mut self.out);
             out.push(&self.out);
             self.stats.frames_out.fetch_add(1, Ordering::Relaxed);

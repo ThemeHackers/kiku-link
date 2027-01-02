@@ -5,15 +5,17 @@
 //! without the host prefix its Display form adds. One device can play and
 //! record; it is then in both lists, under the same ID.
 //!
-//! Telling who records returns [`CaptureError::Unsupported`]. Nothing here
-//! opens a stream.
+//! Nothing here opens a stream.
 
 use std::fmt::Display;
 
 use cpal::traits::{DeviceTrait, HostTrait};
 use cpal::{Device, Host};
 use mac_sys::audio::{self, Side, Transport};
+use mac_sys::audio_process::{self, AudioProcess};
+use mac_sys::audio_tap::DEVICE_UID;
 
+use crate::recorders::{self, Client};
 pub use crate::volume::EndpointVolume;
 use crate::{CaptureError, DeviceInfo, EndpointRole, MixFormat};
 
@@ -103,16 +105,68 @@ fn make_default(id: &str, side: Side, context: &'static str) -> Result<(), Captu
 }
 
 /// Whether an application records from the input side of the output device
-/// `id`. `Ok(None)`: the device has no input side
+/// `id` ([`RecordingDevice`]). `Ok(None)`: the device has no input side
 pub fn mic_capture_active(id: &str) -> Result<Option<bool>, CaptureError> {
-    if !find_cpal(&cpal::default_host(), id)?.supports_input() {
-        return Ok(None);
-    }
-    Err(CaptureError::Unsupported("telling who records"))
+    RecordingDevice::open(id)?.map(|d| d.active()).transpose()
 }
 
-/// Who records from the input side of `id`, for the log. Always empty: cpal
-/// cannot tell
+/// The input side of an output device, for asking often whether an
+/// application records from it: the device is looked up once.
+///
+/// An application that records through an aggregate device with this one in
+/// it is not seen: Core Audio names the aggregate device then.
+///
+/// Not run on a Mac yet.
+#[derive(Debug)]
+pub struct RecordingDevice(audio::Device);
+
+impl RecordingDevice {
+    /// Of the output device `id`. `Ok(None)`: it has no input side. An error
+    /// too if macOS does not tell who records, before 14.2.
+    pub fn open(id: &str) -> Result<Option<RecordingDevice>, CaptureError> {
+        if !find_cpal(&cpal::default_host(), id)?.supports_input() {
+            return Ok(None);
+        }
+        processes()?;
+        find(id).map(|d| Some(RecordingDevice(d)))
+    }
+
+    /// Whether an application other than BlueCaster records from it now
+    pub fn active(&self) -> Result<bool, CaptureError> {
+        // One question instead of some for each process, most of the time
+        if !self.0.in_use().map_err(|e| core_audio("reading whether the device is in use", &e))? {
+            return Ok(false);
+        }
+        Ok(recorders::records(processes()?, &self.0))
+    }
+}
+
+fn processes() -> Result<Vec<AudioProcess>, CaptureError> {
+    audio_process::processes().map_err(|e| core_audio("listing the processes that use audio", &e))
+}
+
+impl Client for AudioProcess {
+    type Device = audio::Device;
+
+    fn runs_input(&self) -> Option<bool> {
+        (*self).runs_input().ok()
+    }
+
+    fn input_devices(&self) -> Option<Vec<audio::Device>> {
+        (*self).input_devices().ok()
+    }
+
+    fn is_this_process(&self) -> bool {
+        self.pid().is_ok_and(|pid| pid == std::process::id())
+    }
+
+    fn program(&self) -> Option<String> {
+        mac_sys::process::program_of(self.pid().ok()?)
+    }
+}
+
+/// Who records from the input side of `id`, for the log. Always empty: the
+/// log names no programs here
 pub fn mic_recorders(_id: &str) -> Vec<String> {
     Vec::new()
 }
@@ -161,10 +215,15 @@ fn find_cpal(host: &Host, id: &str) -> Result<Device, CaptureError> {
         .ok_or_else(|| CaptureError::DeviceNotFound(id.to_owned()))
 }
 
+/// Whether the device `uid` exists only for a recording of this process
+fn is_for_recording(uid: &str) -> bool {
+    uid.starts_with(CPAL_LOOPBACK_UID) || uid.starts_with(DEVICE_UID)
+}
+
 /// The list entry of a device, without its recording side, and how the device
-/// is connected. None for a device that is gone and for cpal's own
+/// is connected. None for a device that is gone and for a recording's own
 fn listed(device: &Device, default_id: Option<&str>) -> Option<(DeviceInfo, Transport)> {
-    let id = device_id(device).filter(|id| !id.is_empty() && !id.starts_with(CPAL_LOOPBACK_UID))?;
+    let id = device_id(device).filter(|id| !id.is_empty() && !is_for_recording(id))?;
     let transport = find(&id).ok().and_then(|d| d.transport().ok()).unwrap_or(Transport::Other);
     let info = DeviceInfo {
         is_default: default_id == Some(id.as_str()),
@@ -236,7 +295,8 @@ mod tests {
         }
         for d in &devices {
             assert_eq!(paired_capture_device(&d.id).as_ref(), Some(&d.id));
-            assert!(matches!(mic_capture_active(&d.id), Err(CaptureError::Unsupported(_))));
+            // Who records is up to the machine
+            assert!(matches!(mic_capture_active(&d.id), Ok(Some(_))));
         }
     }
 

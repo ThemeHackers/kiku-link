@@ -7,6 +7,7 @@
 
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use bt_api::outputs::MAX_OUTPUTS;
 use bt_api::{ConfigureError, ConnectFailure, OutputLink, OutputStream, Outputs, SetConfiguration};
@@ -16,6 +17,11 @@ use media_queue::LinkStats;
 use crate::StackHost;
 use crate::policy::connect_error;
 use crate::state::{Addr, Shared, lock, remote_seps};
+
+/// From the request to the list of what the headphones play, as with
+/// BTstack. Shorter than the engine's own limit: the core tries again, and
+/// the other headphones share the adapter with every try.
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(25);
 
 #[derive(Default)]
 struct Slot {
@@ -161,6 +167,9 @@ impl Shared {
                 self.outputs.update(i, |l| l.avrcp = true);
             }
             AvrcpEvent::Disconnected { .. } => self.outputs.update(i, |l| l.avrcp = false),
+            AvrcpEvent::Failed(why) => {
+                tracing::warn!("more headphones: output {n} AVRCP connection failed ({why:?})");
+            }
             AvrcpEvent::VolumeSent { volume: v, .. } => {
                 tracing::debug!("more headphones: output {n} absolute volume {v} sent");
                 volume(Some(v));
@@ -189,10 +198,14 @@ impl StackHost {
             l.used = false;
         });
     }
-}
 
-impl Outputs for StackHost {
-    fn output_connect(&self, addr: [u8; 6], control: bool) -> Result<OutputStream, ConnectFailure> {
+    /// [`Outputs::output_connect`], given up after `within`
+    pub(crate) fn output_connect_within(
+        &self,
+        addr: Addr,
+        control: bool,
+        within: Duration,
+    ) -> Result<OutputStream, ConnectFailure> {
         if self.shared.update(|s| s.stalled || s.is_target(addr) && s.link(addr).is_some()) {
             return Err(ConnectFailure::Other);
         }
@@ -200,7 +213,7 @@ impl Outputs for StackHost {
         tracing::info!("more headphones: output {} connecting", slot + 1);
         let stats = Arc::new(LinkStats::default());
         let media = self.stack.add_output(BdAddr(addr), control, stats.clone());
-        match self.stack.connect(BdAddr(addr)) {
+        match self.stack.connect_within(BdAddr(addr), within) {
             Ok(endpoints) => {
                 let caps = remote_seps(&endpoints);
                 tracing::info!(
@@ -211,11 +224,21 @@ impl Outputs for StackHost {
                 Ok(OutputStream { slot, caps, media, stats })
             }
             Err(e) => {
-                let failure = self.shared.update(|s| connect_error(e, s.stalled));
+                let failure = match e {
+                    Error::Timeout => ConnectFailure::NoAnswer,
+                    e => self.shared.update(|s| connect_error(e, s.stalled)),
+                };
+                tracing::warn!("more headphones: output {} not connected ({failure:?})", slot + 1);
                 self.free_output(slot, addr);
                 Err(failure)
             }
         }
+    }
+}
+
+impl Outputs for StackHost {
+    fn output_connect(&self, addr: [u8; 6], control: bool) -> Result<OutputStream, ConnectFailure> {
+        self.output_connect_within(addr, control, CONNECT_TIMEOUT)
     }
 
     fn output_configure(&self, slot: usize, config: &SetConfiguration) -> Result<u16, ConfigureError> {

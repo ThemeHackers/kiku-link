@@ -2,13 +2,12 @@
 //! Windows. There is no service mode: the socket lets only the user's own
 //! programs in, and they may ask everything.
 
-use std::sync::Arc;
 use std::time::Duration;
 
 use tokio::net::UnixListener;
 
 use super::session;
-use crate::state::CoreState;
+use crate::running::Starting;
 
 /// How long the server waits after it could not take a client (too many open
 /// files)
@@ -16,7 +15,8 @@ const ACCEPT_RETRY: Duration = Duration::from_millis(500);
 
 /// Serves the clients of the user `owner` on `listener` until the process
 /// ends
-pub async fn serve(state: Arc<CoreState>, listener: UnixListener, owner: u32) {
+pub async fn serve(state: impl Into<Starting>, listener: UnixListener, owner: u32) {
+    let state = state.into();
     // Without the path: it can hold the user's name
     tracing::info!("IPC: listening on the user's socket");
     loop {
@@ -40,6 +40,7 @@ pub async fn serve(state: Arc<CoreState>, listener: UnixListener, owner: u32) {
 #[cfg(test)]
 mod tests {
     use std::path::{Path, PathBuf};
+    use std::sync::Arc;
 
     use ipc::socket::SocketFile;
     use ipc::{ClientMessage, Method, PROTOCOL_VERSION, read_frame, write_frame};
@@ -47,6 +48,7 @@ mod tests {
     use tokio::net::UnixStream;
 
     use super::*;
+    use crate::state::CoreState;
 
     fn state(config_dir: PathBuf) -> Arc<CoreState> {
         crate::os::install();

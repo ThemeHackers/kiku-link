@@ -10,17 +10,25 @@
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 #[cfg(debug_assertions)]
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicU16, Ordering};
 use std::sync::mpsc::Sender;
 use std::thread::JoinHandle;
+#[cfg(debug_assertions)]
+use std::time::Duration;
 
 use super::StatusCell;
 #[cfg(debug_assertions)]
 use super::usbip;
 use super::usbip::ToRadio;
+#[cfg(debug_assertions)]
+use crate::source::StandIn;
 
+#[cfg(any(windows, debug_assertions))]
+mod keep;
 #[cfg(target_os = "linux")]
 mod linux;
+#[cfg(debug_assertions)]
+mod packets;
 #[cfg(windows)]
 pub(super) mod windows;
 
@@ -79,27 +87,81 @@ impl Presenter for Nobody {
     }
 }
 
-/// The emulator's: any program on this computer may import the controller
-/// from this loopback port, and the system itself never gets it
+/// The emulator's: any program on this computer may take the controller from
+/// this loopback port, and the system itself never gets it
 #[cfg(debug_assertions)]
 pub(super) struct Emulator {
-    pub port: u16,
+    stand_in: StandIn,
+    /// The port that is open: any free one if the stand-in's is 0
+    pub port: Arc<AtomicU16>,
+}
+
+#[cfg(debug_assertions)]
+impl Emulator {
+    pub fn new(stand_in: StandIn) -> Self {
+        Self { stand_in, port: Arc::default() }
+    }
 }
 
 #[cfg(debug_assertions)]
 impl Presenter for Emulator {
     fn prepare(&self) -> Result<Start, String> {
-        let (listener, _) = usbip::listen(self.port)?;
+        let (StandIn::UsbIp(port) | StandIn::Packets(port)) = self.stand_in;
+        let (listener, port) = usbip::listen(port)?;
+        self.port.store(port, Ordering::Release);
+        // bluecaster-emu-test asks for any port and reads this line
+        tracing::info!(target: "shared_radio", "the stand-in's port: {port}");
+        let whole = matches!(self.stand_in, StandIn::Packets(_));
         Ok(Box::new(move |s| {
             vec![std::thread::spawn(move || {
                 // As the attach waits for the address: Windows reads it at once
                 while !s.addressed.load(Ordering::Acquire) && !s.stop.load(Ordering::Acquire) {
-                    std::thread::sleep(std::time::Duration::from_millis(50));
+                    std::thread::sleep(Duration::from_millis(50));
                 }
-                // The stand-in for Windows is an ordinary program, and no HCI
-                // traffic of the system's is there to protect
-                usbip::serve(listener, s.radio, s.stop, |_| true);
+                if whole {
+                    return packets::serve(&listener, &s.radio, &s.stop);
+                }
+                offer(listener, s);
             })]
         }))
     }
+}
+
+/// How long the stand-in may take to come, as usbip.exe to attach
+#[cfg(debug_assertions)]
+const STAND_IN_TIMEOUT: Duration = Duration::from_secs(15);
+
+/// The controller for the stand-in for Windows, over USB/IP. As Windows, it
+/// gets the controller only when it is offered ([`keep::keep_attached`]), and
+/// once each time. It is an ordinary program, and no HCI traffic of the
+/// system's is there to protect.
+#[cfg(debug_assertions)]
+fn offer(listener: std::net::TcpListener, session: Session) {
+    let Session { radio, stop, .. } = session;
+    let (attached, offered) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(true)));
+    let (imported, open) = (attached.clone(), offered.clone());
+    std::thread::scope(|threads| {
+        threads.spawn(|| {
+            let mut first = true;
+            let attach = || {
+                offered.store(true, Ordering::Release);
+                // A test, or a person, may take longer to start the first one
+                let until = std::time::Instant::now() + STAND_IN_TIMEOUT;
+                while !attached.load(Ordering::Acquire) {
+                    if stop.load(Ordering::Acquire) {
+                        return Ok(());
+                    }
+                    if !first && std::time::Instant::now() >= until {
+                        return Err("the stand-in did not attach the controller".into());
+                    }
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                first = false;
+                Ok(())
+            };
+            // The first one waits for as long as it takes
+            let _ = keep::keep_attached(attach, &attached, &stop, keep::PAUSES);
+        });
+        usbip::serve(listener, radio, stop.clone(), imported, move |_| open.swap(false, Ordering::AcqRel));
+    });
 }

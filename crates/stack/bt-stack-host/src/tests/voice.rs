@@ -9,6 +9,7 @@ use bt_hci::UsbNeeds;
 
 use super::fake::World;
 use super::headset::{AHEAD, SCO};
+use super::shared_radio::SharedUsb;
 use super::usb::UsbFake;
 use super::*;
 
@@ -40,7 +41,7 @@ fn every_call_says_why_there_is_no_voice_link() {
         let (_fake, host) = start_voice(voice, sco);
         host.voice_codec(Some(2));
         assert_eq!((host.voice_enabled(), host.voice_check()), (voice, Err(why)));
-        assert_eq!(host.voice_start(Box::new(Silence), Box::new(Silence)), Err(why));
+        assert_eq!(host.voice_start(Box::new(Silence), Box::new(Silence), false), Err(why));
         let none_open = if voice { HostError::NotConnected } else { why };
         assert_eq!(host.voice_attach(Box::new(Silence), Box::new(Silence)), Err(none_open));
         assert_eq!(host.voice_stop(), if voice { Ok(()) } else { Err(why) });
@@ -96,7 +97,7 @@ impl Session {
     /// The headphones need a moment before
     fn asks(&self) {
         until("ready for a voice link", || self.host.voice_check().is_ok());
-        assert_eq!(self.host.voice_start(Box::new(self.call.clone()), Box::new(self.call.clone())), Ok(()));
+        assert_eq!(self.host.voice_start(Box::new(self.call.clone()), Box::new(self.call.clone()), false), Ok(()));
     }
 
     fn next(&self) -> VoiceEvent {
@@ -204,7 +205,7 @@ fn a_voice_packet_waits_for_no_other() {
     let mut media = s.host.take_media_sink().unwrap();
     // This one takes the slot, or what goes to the headphones just then
     assert!(media.send(&packet(true)));
-    std::thread::sleep(Duration::from_millis(50));
+    until("the slot taken", || fake.world().lost == 1);
     let before = fake.world().media;
     for n in 1..=50 {
         fake.world().frame(&received(24, 0));
@@ -339,6 +340,37 @@ fn calls_over_usb() {
             calls.push("alt 1=0".into());
             until("the pipes stopped", || sco_log(&usb) == calls);
         }
+        s.host.shutdown();
+    }
+}
+
+/// The same with a shared radio in between: the stack goes by its count of
+/// the packets that are out
+#[test]
+fn calls_over_a_shared_adapter() {
+    for (codecs, codec, len, packet_len) in [("1", 1, 48, 17), ("1,2", 2, 24, 9)] {
+        let shared = SharedUsb::new(Behaviour { le: true, ..headset(codecs) });
+        let usb = &shared.usb;
+        let s = Session::new(Box::new(shared.clone()));
+        s.comes_up(codec);
+        until("the pipes", || sco_log(usb).last().is_some_and(|l| l.starts_with("isoch_out")));
+        let sent = || (usb.fake.world().headset.heard.len(), usb.state.isoch_writes());
+        for n in 1..=60 {
+            until("a packet on its way", || sent().1 > 0);
+            let (heard, waiting) = sent();
+            usb.frame(&received(len, n), packet_len);
+            until("it is out", || sent().0 > heard || sent().1 < waiting);
+        }
+        until("the received audio", || s.call.heard.lock().unwrap().len() == 60);
+        // The stack fills the controller's packets, and the broker cuts them
+        // to what USB carries at a time: nothing is lost in between
+        let heard = usb.fake.world().headset.heard.clone();
+        assert!(heard.len() > 40 && heard.iter().all(|p| p.len() == usize::from(len)), "{}", heard.len());
+        assert!(heard.concat().iter().enumerate().all(|(at, b)| usize::from(*b) == at / 60 + 1));
+        assert_eq!(s.call.heard.lock().unwrap()[41], (vec![42; len.into()], 0));
+        assert_eq!(s.host.voice_stop(), Ok(()));
+        assert!(matches!(s.next(), VoiceEvent::Released));
+        until("the pipes stopped", || sco_log(usb).last().is_some_and(|l| l == "alt 1=0"));
         s.host.shutdown();
     }
 }

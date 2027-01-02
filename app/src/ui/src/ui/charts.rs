@@ -366,8 +366,28 @@ impl TimeChart {
     }
 }
 
+/// The width to give a live value: the widest it had so far, with every digit
+/// as wide as the widest one. The value changes several times a second, and
+/// what is beside it must not wrap and unwrap with it: the page below would
+/// jump up and down (issue #1297).
+fn value_width(id: impl Into<ElementId>, text: &str, size: Pixels, window: &mut Window, cx: &mut App) -> Pixels {
+    let widest = window.use_keyed_state(id, cx, |_, _| Rc::new(Cell::new(px(0.)))).read(cx).clone();
+    let mut style = window.text_style();
+    style.font_weight = FontWeight::SEMIBOLD;
+    let scale = window.scale_factor();
+    for digit in '0'..='9' {
+        let text: String = text.chars().map(|c| if c.is_ascii_digit() { digit } else { c }).collect();
+        let run = style.to_run(text.len());
+        let width = window.text_system().layout_line(text, size, &[run], None).width;
+        // Whole pixels of the screen: a box is laid out in those, and must not
+        // come out narrower than its text
+        widest.set(widest.get().max((width * scale).ceil() / scale));
+    }
+    widest.get()
+}
+
 impl RenderOnce for TimeChart {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = *cx.palette();
         let (start, end) = self.range();
         let span = if end - start != 0.0 { end - start } else { 1.0 };
@@ -439,20 +459,23 @@ impl RenderOnce for TimeChart {
             .text_size(theme::FS_SMALL)
             .text_color(p.text_2)
             .font_weight(FontWeight::SEMIBOLD)
-            .flex_none()
+            .min_w_0()
             .child(self.title.clone());
         let head = div().flex().flex_wrap().items_baseline().gap_x(theme::S2).child(title).when(!multi, |d| {
+            let value = self.text(self.series.first(), at);
             d.child(
                 div()
                     // A value too long to sit beside the title moves to its
                     // own line, whole, instead of breaking beside it
                     .ml_auto()
+                    .w(value_width((self.id.clone(), "value"), &value, theme::FS_LARGE, window, cx))
+                    .max_w_full()
                     .min_w_0()
                     .text_right()
                     .text_size(theme::FS_LARGE)
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(value_color)
-                    .child(self.text(self.series.first(), at)),
+                    .child(value),
             )
         });
         let legend = multi.then(|| {
@@ -464,18 +487,27 @@ impl RenderOnce for TimeChart {
                 .text_size(theme::FS_SMALL)
                 .text_color(p.text_2)
                 .children(self.series.iter().enumerate().map(|(i, s)| {
+                    let value = self.text(Some(s), at);
+                    let id = (self.id.clone(), format!("value-{i}"));
                     div()
                         .flex()
+                        .max_w_full()
                         .items_center()
                         .gap(theme::S2)
-                        .child(div().w(px(12.)).h(px(3.)).rounded_full().bg(if i == 0 { p.chart_1 } else { p.chart_2 }))
-                        .child(s.label.clone().unwrap_or_default())
+                        .child(div().w(px(12.)).h(px(3.)).flex_none().rounded_full().bg(if i == 0 {
+                            p.chart_1
+                        } else {
+                            p.chart_2
+                        }))
+                        .child(div().min_w_0().child(s.label.clone().unwrap_or_default()))
                         .child(
                             div()
+                                .w(value_width(id, &value, theme::FS_BODY, window, cx))
+                                .min_w_0()
                                 .text_size(theme::FS_BODY)
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(p.text)
-                                .child(self.text(Some(s), at)),
+                                .child(value),
                         )
                 }))
         });

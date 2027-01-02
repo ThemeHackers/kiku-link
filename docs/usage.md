@@ -19,7 +19,7 @@ nav_order: 3
 
 Start **BlueCaster** from the Start menu, or run `bluecaster.exe`.
 
-On a Mac, some things work differently. See [macOS](#macos).
+This page describes BlueCaster on Windows. Some things work differently on [Linux](#linux) and [macOS](#macos).
 
 Developer mode adds more screens (see [Advanced and Developer Mode](advanced)).
 
@@ -108,7 +108,7 @@ With Auto-select off, click a card to choose that device's codec.
 
 AAC's and LHDC V5's bit rates stay within the maximum the device lists.
 
-LHDC V5's **Low latency**: with ABR off, the bit rate steps down while the connection can't keep up (1000, 900, then 500 kbps), and back up after a minute without trouble.
+LHDC V5's **Low latency**: with ABR off, the bit rate starts at 500 kbps and steps up to 900, then 1000 kbps while the connection keeps up. When the connection can't keep up, the bit rate steps down, then back up after a while without trouble.
 
 Developer mode adds more codec options, such as the SBC frame setup (see [Codec Options](advanced#developer-codec-options)).
 
@@ -255,6 +255,7 @@ Warnings under **Input Source**:
 **All audio devices**, above the list, holds the switches that apply to every device:
 
 - **Windows Volume Sync** (see [Volume](#volume))
+- **Volume limit** (see [Volume](#volume))
 - **Control playback with the audio device's buttons** (see [Headphone buttons](#headphone-buttons))
 - **Reconnect automatically** (see [Connection Timeouts](#connection-timeouts))
 - **Connect to the last used device at startup** (see [Reconnecting](#reconnecting))
@@ -277,7 +278,7 @@ In developer mode, **All audio devices** also has a **Developer** tab, where you
 | **Start HCI Capture** | Records the Bluetooth traffic (see [Verifying the Media Stream](advanced#verify-stream)) |
 | **Copy Diagnostics** | A summary for a bug report: version, OS, adapter, audio device, flow, warnings and the recent log |
 
-**Mask Bluetooth addresses** (on by default) replaces addresses and device names with `<addr-1>`, `<device-1>` and so on. Masking also hides USB serial numbers, file paths and your Windows account. Crash reports and copied error texts are masked the same way.
+**Mask Bluetooth addresses** (on by default) replaces addresses and device names with `<addr-1>`, `<device-1>` and so on. Masking also hides USB serial numbers, file paths and your user name. Crash reports and copied error texts are masked the same way.
 
 #### Report a problem {#report-a-problem}
 
@@ -290,14 +291,14 @@ In developer mode, **All audio devices** also has a **Developer** tab, where you
 - Bundles are saved in `logs\bundles\` of the settings folder. The newest 3 are kept.
 
 {: .note }
-Leave HCI captures off unless you were asked for them. HCI captures keep Bluetooth addresses and device names, but not the pairing keys.
+Leave HCI captures off unless you were asked for them. HCI captures in the bundle contain no audio, Bluetooth addresses, device names or pairing keys. If you include HCI captures and have used **Read chip info** in developer mode, the bundle also contains that report, with the adapter's address.
 
 #### Always recorded {#always-recorded}
 
 BlueCaster also records some data all the time, so that a problem that happened only once can still be investigated:
 
 - **HCI flight recorder**: the last few minutes of Bluetooth traffic, without pairing keys, saved to `logs\hci\` when a stream fails or a connection is lost. The newest 10 files are kept.
-- **Crash reports**: a minidump and a text file in `logs\crash\`. The newest 5 per program are kept.
+- **Crash reports**: a text file in `logs\crash\`, plus a minidump on Windows. The newest 5 per program are kept.
 - **Logs**: a normal day's log is well under 1 MB, and 7 days are kept. With verbose logging, a day's file holds at most 100 MB of debug lines.
 
 ### Adapters
@@ -336,13 +337,14 @@ An adapter BlueCaster cannot use (some MediaTek, Qualcomm and Realtek models) ke
 
 | Tab | Settings |
 |:--------|:---------|
-| General | Appearance: Language, theme (System / Light / Dark), device order (By name / By date added)<br>Startup: **Start with Windows** and **Start in the tray** (see [Start with Windows](#autostart)), **Minimize to System Tray** and **Open the tray window from** (see [Tray and Flyout](#tray))<br>Notifications: **Notify when a device connects** (on by default); **Notify when the battery is low**: **Below 20%** (the default), **Below 10%**, **Below 5%** or **Never**, once per connection |
-| Shortcuts | Shortcuts for **Connect or disconnect**, **Switch to the next device**, **Mute or unmute the microphone** and **Reset audio delay** (see [Delay that grows](#growing-delay)). |
+| General | Appearance: Language, theme (System / Light / Dark), device order (By name / By date added)<br>Startup: **Start with Windows** and **Start in the tray** (see [Start with Windows](#autostart)), **Minimize to System Tray** and **Open the tray window from** (see [Tray and Flyout](#tray))<br>Notifications: **Notify when a device connects** (on by default); **Notify when the battery is low**: **Below 20%** (the default), **Below 10%**, **Below 5%** or **Never**, once per connection<br>**Ask me to report when a device works well** (on by default): Home asks after 30 minutes of trouble-free playback over at least two days. The report opens in your browser, and nothing is sent until you submit it |
+| Shortcuts | Shortcuts for **Connect or disconnect**, **Disconnect**, **Switch to the next device**, **Volume up**, **Volume down**, **Mute or unmute the microphone**, **Switch the headset microphone mode**, **Turn the equalizer on or off**, **Open BlueCaster**, **Open or close the tray window** and **Reset audio delay** (see [Delay that grows](#growing-delay)). |
 | Updates | **Check for Updates**, **Check for Updates on Startup**, **Include Pre-releases in Update Checks**, **Update now** (see [Updates](#updates)) |
-| Advanced | **Developer mode** (see [Advanced and Developer Mode](advanced#developer-mode)), **Open Settings Folder**, **Run setup**, **Back up**, **Restore**, **Reset all settings** |
+| Advanced | **Enhanced audio priority** (Windows, off by default): may reduce audio dropouts when the PC is under heavy load<br>**Developer mode** (see [Advanced and Developer Mode](advanced#developer-mode)), **Open Settings Folder**, **Run setup**, **Back up**, **Restore**, **Reset all settings** |
 
 - The shortcuts work in every app, including games.
 - To set a shortcut, select its button and press the keys: Ctrl, Alt, Shift or Win together with a letter, a digit, F1 to F24, Space, an arrow key, Insert, Delete, Home, End, Page Up, Page Down, or a numpad key other than Enter. Numpad digits and the decimal key work only while Num Lock is on.
+- **Bluetooth adapter** has a shortcut for each of the two [adapter options in the tray menu](#tray-adapter).
 - **Noise control** has a shortcut for each mode, plus **Next mode** and **Off**. Press a mode's shortcut once to turn that mode on, and again to turn noise control off. **Next mode** switches to the next mode the earbuds support. These shortcuts appear while the connected earbuds offer noise control, and always in developer mode.
 
 **About** shows the version, the licenses and the virtual audio cables' dialog.
@@ -354,8 +356,18 @@ The **Setup Wizard** opens on the first start, until you finish or skip it once.
 ## Tray and Flyout {#tray}
 
 - **Left-click** the tray icon to open the flyout.
-- **Right-click** for the menu: **Open BlueCaster**, the first 10 devices (click one to connect it), the **Noise control** modes while streaming to earbuds with noise control, **Disconnect** and **Exit**.
+- **Right-click** for the menu: **Open BlueCaster**, your devices (click one to connect it; if you have more than 10, the rest are under **More devices**), the **Noise control** modes while streaming to earbuds with noise control, **Disconnect** and **Exit**.
+- While you're streaming, the menu can also show **Volume** (if the headphones report their volume), **Headset microphone** with its modes (if **Microphone for apps** is set up), **Equalizer** (if the device has an [equalizer](#equalizer) set up) and **Reset audio delay** (see [Delay that grows](#growing-delay)).
 - To see the battery level of the device you're streaming to as a number on the tray icon, turn on **Developer > Features > Show battery level on the tray icon** in developer mode. If the device doesn't report a battery level, the tray icon keeps the BlueCaster logo.
+
+### Switching the adapter from the tray {#tray-adapter}
+
+From the tray menu, you can switch the Bluetooth adapter between BlueCaster and Windows:
+
+- **Return the adapter to Windows** stops streaming, then lets Windows use the adapter again.
+- **Switch the adapter to BlueCaster and connect** takes the adapter back and connects the device you used last. This option appears only if BlueCaster has used the adapter before. Devices paired with Windows through the adapter stop working until you return the adapter to Windows.
+
+Windows asks for administrator permission each time. If you need to decide something first, the **Adapters** screen opens instead. This happens, for example, when a driver package must be removed or a mouse would stop working in Windows.
 
 ### Where the flyout opens {#flyout-position}
 
@@ -377,23 +389,45 @@ The **Setup Wizard** opens on the first start, until you finish or skip it once.
 
 With **Settings > General > Start with Windows** on, BlueCaster starts when you sign in and opens the main window. If **Start in the tray** is also on, only the tray icon appears. Both options are off until the [first setup](setup#first-run) turns them on.
 
+## Linux (Experimental) {#linux}
+
+BlueCaster's window has not been tested on a real Linux desktop or with real headphones yet. To install BlueCaster and set up your adapter, see [Setup](setup#linux).
+
+On Linux, the following is different from Windows:
+
+- **Opening the window:** Open BlueCaster from the app menu. If you did not install the [Debian packages](setup#linux-package), run `target/release/bluecaster` in the source folder. The window supports Wayland and X11.
+- **System tray:** If your desktop has a system tray, BlueCaster shows an icon there. On GNOME, tray icons need an extension. Click the icon to open the window. Linux has no tray flyout.
+- **Closing the window:** The audio continues. To stop BlueCaster, choose **Settings > Quit BlueCaster** or run `bluecaster-core --quit`. If your desktop has a system tray, you can also turn off **Settings > General > Close to System Tray**. Closing the window then quits BlueCaster.
+- **Starting automatically:** Turn on **Settings > General > Start at sign-in**. The BlueCaster window opens each time you sign in. If your desktop has a system tray, you can also turn on **Start in the tray** to show only the icon.
+- **Output Source:** Choose **System default**, a sound device, an app or the virtual device **BlueCaster**. With the virtual device, you hear the sound only in your headphones. You do not need a virtual cable. Capturing sound requires [PipeWire](setup#linux-sound).
+- **Volume:** **Windows Volume Sync** is called **System Volume Sync**.
+- **Headphone buttons:** The buttons control the media player that is playing, or the one you used last. The player must support your desktop's media controls.
+- **Updates:** BlueCaster tells you about new versions but cannot install them. Download the new packages from the release page, or build them if there are none for your system. Then [install the packages](setup#linux-package).
+- **Settings folder:** BlueCaster keeps its settings in `~/.config/bluecaster`.
+- **Drivers:** Linux needs no driver, so BlueCaster has no driver buttons and cannot import pairings from Windows.
+- **Adapter access:** On the **Adapters** page, choose whether BlueCaster uses the adapter directly or through the system's driver. **Auto** shows its choice in parentheses. [Setup](setup#linux) compares the two ways.
+- **Microphone:** Choose **BlueCaster Microphone** as the microphone in your app. The headphones' microphone turns on only while an app is recording. BlueCaster needs [direct access to the adapter](setup#linux-microphone).
+- **Shortcut keys:** Your desktop must let apps register shortcuts, as current versions of GNOME and KDE Plasma do. On other desktops, **Settings** has no **Shortcuts** tab. Use Super instead of Win. Your desktop may ask you to confirm the shortcuts. You can also change them in your desktop's settings.
+
 ## macOS (Experimental) {#macos}
 
 BlueCaster for macOS has not been tested with real Bluetooth adapters or headphones yet. To get started, see [Setup](setup#macos).
 
-The rest of this page describes BlueCaster on Windows. On a Mac, the following is different:
+On a Mac, the following is different from Windows:
 
-- **Menu bar:** BlueCaster has a menu bar item instead of a tray icon and flyout. The menu shows the connection status, **Open BlueCaster** and **Quit BlueCaster**.
+- **Menu bar:** BlueCaster has a menu bar item instead of a tray icon and flyout. The menu shows the connection status and the battery level. From the menu you can also connect or disconnect a device, change the volume, switch the headset microphone mode, reset the audio delay, turn the equalizer on or off, change noise control, open BlueCaster and quit.
 - **Closing the window:** The audio continues and BlueCaster stays in the Dock. Click the Dock icon to open the window again. To stop BlueCaster, choose **Quit BlueCaster** or press Cmd+Q.
+- **Starting automatically:** Turn on **Settings > General > Start at sign-in**. The BlueCaster window opens each time you sign in to your Mac.
 - **Settings:** You can also choose **BlueCaster > Settings…** in the menu bar or press Cmd+, (comma).
-- **Output Source:** Choose **System default**, a sound device or a virtual device. BlueCaster cannot send the sound of a single app, or of an output device that also has a microphone, such as a USB headset.
+- **Shortcut keys:** Use Control, Option and Command instead of Ctrl, Alt and Win.
+- **Notifications:** macOS asks for your permission the first time BlueCaster needs to show a notification. If you do not allow notifications, the notification options do not appear in **Settings**. You can change your choice in **System Settings > Notifications**.
+- **Output Source:** Choose **System default**, a sound device, a virtual device or an app. An app appears in the list once it has played sound. For Safari, choose **com.apple.WebKit.GPU** while a web page is playing sound. Sending the sound of an app, or of an output device that also has a microphone (such as a USB headset), has not been tested on a Mac yet.
+- **Microphone:** To use the headphones' microphone in your apps, you need a virtual audio device. See [Using the headphones' microphone](setup#macos-microphone).
 - **Volume:** **Windows Volume Sync** is called **System Volume Sync**.
-- **Headset microphone:** **Auto** does not turn on the microphone of classic Bluetooth headphones yet.
-- **Wi-Fi channels:** **Auto** cannot detect your Mac's Wi-Fi channel yet. To avoid a channel, choose **Manual** and enter the channel.
-- **Updates:** BlueCaster cannot update itself on macOS. Replace the app with the new version.
+- **Updates:** BlueCaster tells you about new versions but cannot install them. Download the new version from the release page, or [build it](building#macos) if there is none for macOS. Then replace the app.
 - **Settings folder:** BlueCaster keeps its settings in `~/Library/Application Support/BlueCaster`.
 - **Drivers:** macOS needs no driver, so BlueCaster has no driver buttons and cannot import pairings from Windows.
-- **Not available yet:** Starting automatically when you sign in, shortcut keys, notifications, and the headphones' play/pause and track buttons.
+- **Headphone buttons:** To control playback with the headphones' play/pause and track buttons, turn on **Developer > Features > Control playback with the audio device's buttons** in developer mode. This has not been tested on a Mac yet.
 
 ## Settings Folder {#settings-folder}
 
@@ -414,7 +448,7 @@ Don't run BlueCaster on two installations with the same folder at the same time.
 
 **Settings > Advanced > Backup** saves your settings, profiles, saved devices and firmware files to one .zip file.
 
-- **Back up**: turn on **Include pairings** to keep your headphones' pairings too. The pairing keys stay encrypted, so only the same Windows account can restore them.
+- **Back up**: turn on **Include pairings** to keep your headphones' pairings too. The pairing keys stay encrypted, so only the same user account can restore them.
 - **Restore** replaces your current settings and saved devices, and the pairings if the backup has them. Pairings that are not in the backup are kept. A backup from a newer version of BlueCaster can't be restored.
 - **Reset all settings** removes your settings, profiles, saved devices and pairings. You'll need to pair your headphones again. Firmware files, logs and the adapter's driver are kept.
 
@@ -531,7 +565,7 @@ With a virtual device or a sound device, BlueCaster makes the selected device th
 
 - When streaming stops, BlueCaster switches back to the previous default device.
 - To keep your own default output (with Voicemeeter, for example), clear **Default** beside the **Output Source** list.
-- BlueCaster does not change the default communication device (used by calling apps).
+- The default communications device (used by calling apps) does not change. To switch it together with the default output, turn on **Audio Devices > Switch the default communications device together with the default output**. When streaming stops, BlueCaster switches back to the previous communications device too. The default microphone does not change.
 - Some apps keep playing on the previous device until they are restarted.
 - If BlueCaster exits unexpectedly, change the default device back in Windows Sound settings.
 
@@ -593,6 +627,7 @@ While streaming, the **Volume** slider on Home and in the tray flyout sets the v
 - At volume 0, BlueCaster sends silence, because many headphones still play faintly at their lowest volume.
 - Turn the mouse wheel over the slider to change the volume in 2% steps.
 - Each device's volume is saved and restored when the device connects.
+- **Volume limit** (on **Audio Devices**) sets the highest volume that headphones and speakers can play at. At 100%, the default, there is no limit. If a device plays louder than the limit, BlueCaster turns it down. Raising the limit does not change the volume.
 
 #### Windows Volume Sync {#windows-volume-sync}
 
@@ -614,7 +649,7 @@ While streaming, the **Volume** slider on Home and in the tray flyout sets the v
 The headphones' play/pause, next, previous and stop buttons control playback on the PC while streaming. BlueCaster passes them to Windows as media keys, which go to the app shown in the Windows media controls.
 
 - Play and pause both act as the Windows Play/Pause key.
-- Fast forward / rewind have no Windows media key and are ignored.
+- Fast forward and rewind have no Windows media key. They work only with LE Audio headphones, in apps that support them.
 - To turn the buttons off, for example if another program also reacts to the media keys, use **Audio Devices > Control playback with the audio device's buttons**.
 - The buttons need AVRCP, which nearly all headphones have.
 
@@ -662,6 +697,8 @@ Listing Bluetooth headphones as a Windows output device would need a kernel-mode
 | aptX LL | Gaming, video (low latency) | Lower audio quality (16-bit) |
 | AAC | Apple devices, good efficiency | Moderate quality |
 | SSC | Samsung Galaxy Buds | Auto never picks it |
+| LC3 | LE Audio headphones and earbuds | Needs an adapter that supports LE Audio |
+| LC3 LL | Gaming with LE Audio headsets (low latency) | Dropouts are more likely on a weak connection |
 | SBC XQ | Much better than SBC on any device whose SBC allows it | Needs dual channel and bitpool ≥ 29; ~385-552 kbps |
 | SBC | Maximum compatibility | Lowest audio quality |
 
@@ -783,6 +820,7 @@ Bluetooth avoids busy channels automatically (AFH), but it learns about Wi-Fi on
 | Manual, e.g. `6,11` | These Wi-Fi channels (1 to 14) |
 
 - For networks the PC only hears, Auto relies on the adapter's own AFH. Avoiding a neighbour's channel removes 22 MHz from the hopping, and can make the link worse. To avoid such a channel anyway, use Manual.
+- On Linux, Auto needs NetworkManager, which most desktops use.
 - At least 20 Bluetooth channels always stay in use.
 - Whether avoiding channels helps depends on your environment. To measure it, use the [peer receiver test](advanced#receiver).
 
@@ -830,12 +868,12 @@ Developer mode can change how long a packet may wait before it is dropped (see [
 
 The pairing keys and the services a device offers are under its **Services** tag (see [Services and Pairing Keys](advanced#shared-pairing)).
 
-## LE Audio (experimental) {#le-audio}
+## LE Audio {#le-audio}
 
 BlueCaster can also stream to LE Audio headphones and earbuds (LC3), with headset volume, media buttons, both earbuds of a pair and a low-latency mode for gaming headsets.
 
 {: .warning }
-LE Audio is **experimental**. It works on some adapters, such as those with a Realtek RTL8761C, Realtek RTL8922A or MediaTek MT7922 chip, but is not reliable on the MediaTek MT7925 yet (see [Verified Hardware](hardware#bluetooth-adapters)). Use classic Bluetooth audio for everyday listening.
+LE Audio works on some adapters, such as those with a Realtek RTL8761C, Realtek RTL8922A or MediaTek MT7922 chip, but is not reliable on the MediaTek MT7925 yet (see [Verified Hardware](hardware#bluetooth-adapters)). Use classic Bluetooth audio for everyday listening.
 
 What it needs:
 
@@ -866,6 +904,7 @@ BlueCaster checks GitHub Releases for new versions, at most once a day (**Settin
 - **Later** keeps the update in Settings until the next version comes out.
 - **Update now** downloads the signed update. If an audio device is connected, BlueCaster waits until the device disconnects. BlueCaster then installs the new version and restarts automatically.
 - A portable copy has **Open download page** instead.
+- On Linux and macOS, BlueCaster tells you about new versions but cannot install them.
 
 ## Troubleshooting
 
@@ -943,3 +982,4 @@ In the log, `signaling connection failed (0x66)` means the headphones kept the k
 - To connect the last used headphones every time BlueCaster starts, also after **Disconnect** or **Exit**, turn on **Audio Devices > Connect to the last used device at startup**.
 - Saved headphones that you turn on while nothing is playing connect automatically. LE Audio headphones connect too, as soon as they ask the PC to connect. Headphones that are in use with a phone stay with the phone.
 - Turn off **Audio Devices > Reconnect automatically** if you switch the headphones between the PC and a phone by turning them off and on. BlueCaster then releases the adapter after a lost connection. Reconnect with **Connect** on Home.
+- To stop BlueCaster from connecting a device automatically, turn off **Connect automatically** for that device on **Audio Devices**. BlueCaster then connects the device only when you click **Connect**, not at startup, after sleep, after a lost connection or when you turn the device on. Your other devices still connect automatically.

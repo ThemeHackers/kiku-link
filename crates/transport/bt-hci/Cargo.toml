@@ -14,5 +14,9 @@ test-util = []
 # capture.rs: a capture started, stopped or saved
 tracing.workspace = true
 
+[dev-dependencies]
+# Any bytes: tests named fuzz
+proptest = "1"
+
 [lints]
 workspace = true

@@ -13,7 +13,7 @@ Adaptateurs et casques utilisés avec BlueCaster, d'après les tests du maintene
 ✅ Fonctionne · ⚠️ Fonctionne avec des limites, ou en partie · ❌ Ne fonctionne pas · ❓ Non confirmé
 
 {: .note }
-Vous avez essayé un autre matériel ? Dites-le-nous dans une [issue](https://github.com/SeiyaFunaokaJP/BlueCaster/issues) (ou dans [#11](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/11) pour les codecs), avec le texte de **Diagnostic > Copier le diagnostic**.
+Vous avez essayé un autre matériel ? Envoyez-nous un [rapport de compatibilité](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/new?template=device_report.yml). Pour indiquer la puce, le pilote et le firmware, collez dans « Notes » le texte de **Diagnostic > Copier le diagnostic**.
 
 ## Table des matières
 {: .no_toc .text-delta }
@@ -30,7 +30,7 @@ Vous avez essayé un autre matériel ? Dites-le-nous dans une [issue](https://gi
 | Realtek RTL8852BE (portable) | Realtek RTL8852BU | 0BDA:4853 | Intégré | ✅ | Firmware `rtl8852bu` | [#81](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/81) |
 | Realtek RTL8922A (portable) | Realtek RTL8922A | 0BDA:D922 | Intégré | ✅ | LE Audio, micro compris | [#662](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/662), [#686](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/686) |
 | ASUS BT400 | Broadcom BCM20702 | 0B05:17CB | Dongle USB | ✅ | Aucun fichier de firmware nécessaire | [#18](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/18), [#27](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/27), [#30](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/30) |
-| ASUS USB-BT600 | Realtek RTL8761C | 0B05:1D70 | Dongle USB | ✅ | LE Audio et Auracast (jusqu'à deux diffusions simultanées) | [#498](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/498) |
+| ASUS USB-BT600 | Realtek RTL8761C | 0B05:1D70 | Dongle USB | ✅ | LE Audio et Auracast (jusqu'à deux diffusions simultanées) | [#498](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/498), [#1212](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/1212) |
 | ASUS USB-BT540 | Realtek RTL8761C | 0B05:1BEF | Dongle USB | ✅ | LE Audio, micro compris | [#498](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/498) |
 | Dongle « Realtek Bluetooth 6.0 » | Realtek RTL8761B | 0BDA:A760 | Dongle USB | ✅ | Pas de LE Audio | [#208](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/208) |
 | Edimax Bluetooth 5.4 Nano USB Adapter | Realtek RTL8761C | 7392:F611 | Dongle USB | ✅ | Aucun fichier de firmware nécessaire. LE Audio et Auracast (testé uniquement avec des diffusions publiques) | [#936](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/936) |
@@ -78,10 +78,11 @@ Voir aussi [Adaptateurs recommandés](setup#adapters).
 | Creative Aurvana Ace 2 | Edimax Bluetooth 5.4 Nano | ✅ aptX Adaptive · ✅ LE Audio · ✅ Mode jeu (48 kHz, 6,25 ms, 138 kbps par canal) | Le contrôle du bruit fonctionne. Testé brièvement seulement | 3.1.7-beta.2 | [#936](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/936) |
 | Creative Aurvana Ace Mimi | Edimax Bluetooth 5.4 Nano | ✅ LE Audio · ❌ Mode jeu | Avec le Mode jeu choisi, les écouteurs se connectent en trames normales de 10 ms. Testé brièvement seulement | 3.1.7-beta.2 | [#936](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/936) |
 | Moondrop Pills (ZZZ edition) | Edimax Bluetooth 5.4 Nano | ⚠️ LE Audio | Activez LE Audio sur les écouteurs. Brèves coupures. Le LE Audio de ces écouteurs est instable en général | 3.1.7-beta.2 | [#936](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/936#issuecomment-7739332558) |
+| OnePlus Bullets Wireless Z3 | ASUS USB-BT600 | ✅ AAC 250 kbps | Le micro fonctionne en mode Auto (utilisé 291 fois en six jours). Windows 10 | 3.1.9 | [#1212](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/1212) |
 
 ## Pas encore vérifié {#not-verified-yet}
 
 - **Codecs sur de vrais casques** : Opus, Opus 05, FastStream
-- **Windows sur ARM64**, et **Windows 10 avec la v2 ou ultérieure**
+- **Windows sur ARM64**
 
 Voir aussi [Comment BlueCaster est testé](advanced#test-equipment).

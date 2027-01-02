@@ -2,12 +2,14 @@
 //!
 //! The output list also has BlueCaster's own device ([`OWN_DEVICE`]). It only
 //! exists while a capture of it runs (audio-capture creates it), but it can be
-//! chosen, and made the default device, at any time.
-//!
-//! The device volume and telling who records are not there yet.
+//! chosen, and made the default device, at any time. The same goes for its
+//! own microphone ([`OWN_MICROPHONE`], [`crate::OwnMicrophone`]), but no
+//! list has it: the input devices are what BlueCaster can send, and sending
+//! the headphones their own microphone is no use.
 
 use std::sync::{Mutex, PoisonError};
 
+use crate::microphone::OwnMicrophone;
 pub use crate::volume::EndpointVolume;
 use crate::watch::{self, Devices, Entry, Side};
 use crate::{CaptureError, DeviceInfo, EndpointRole, MixFormat};
@@ -18,7 +20,14 @@ pub const OWN_DEVICE: &str = "bluecaster";
 /// The name the system shows for it
 pub const OWN_DEVICE_NAME: &str = "BlueCaster";
 
-/// What BlueCaster replaced when it made [`OWN_DEVICE`] the default device
+/// The ID of BlueCaster's own input device, on which applications record the
+/// headphones' microphone
+pub const OWN_MICROPHONE: &str = "bluecaster-microphone";
+/// The name the system shows for it
+pub const OWN_MICROPHONE_NAME: &str = "BlueCaster Microphone";
+
+/// What BlueCaster replaced when it made [`OWN_DEVICE`] or [`OWN_MICROPHONE`]
+/// the default device
 struct Replaced {
     /// The default device before
     was: Option<String>,
@@ -27,6 +36,7 @@ struct Replaced {
 }
 
 static REPLACED: Mutex<Option<Replaced>> = Mutex::new(None);
+static REPLACED_INPUT: Mutex<Option<Replaced>> = Mutex::new(None);
 
 /// What a capture needs to know of the device it records
 #[doc(hidden)]
@@ -118,35 +128,57 @@ pub fn set_default_render_device(id: &str) -> Result<(), CaptureError> {
 }
 
 /// ID of the default input device, if there is one. PipeWire keeps one for
-/// every role.
+/// every role. BlueCaster's own microphone counts from the moment it was
+/// chosen, although the system uses another one while it does not exist.
 pub fn default_capture_device(_role: EndpointRole) -> Option<String> {
-    watch::devices().ok()?.default_of(Side::Input).map(str::to_owned)
+    let devices = watch::devices().ok()?;
+    let configured = devices.configured(Side::Input).filter(|&n| n == OWN_MICROPHONE);
+    configured.or_else(|| devices.default_of(Side::Input)).map(str::to_owned)
 }
 
-/// The input side of the output device `id`: none that is listed. A capture
-/// records an output device without one.
-pub fn paired_capture_device(_id: &str) -> Option<String> {
-    None
+/// The input side of the output device `id`. Only BlueCaster's own microphone
+/// has one, itself: what is played to it is what applications record. A
+/// capture records any other output device without one.
+pub fn paired_capture_device(id: &str) -> Option<String> {
+    (id == OWN_MICROPHONE).then(|| OWN_MICROPHONE.to_owned())
 }
 
-/// Make `id` the default input device
+/// Make `id` the default input device. BlueCaster's own microphone takes over
+/// once it exists.
 pub fn set_default_capture_device(id: &str, _role: EndpointRole) -> Result<(), CaptureError> {
-    if watch::devices()?.find(Side::Input, id).is_none() {
+    let devices = watch::devices()?;
+    let mut replaced = REPLACED_INPUT.lock().unwrap_or_else(PoisonError::into_inner);
+    let configured = devices.configured(Side::Input);
+    if id == OWN_MICROPHONE {
+        // Called once per role: what the first call replaced stays
+        if configured != Some(id) {
+            let was = devices.default_of(Side::Input).filter(|&n| n != id);
+            *replaced = Some(Replaced { was: was.map(str::to_owned), configured: configured.map(str::to_owned) });
+        }
+        return watch::set_configured(Side::Input, Some(id));
+    }
+    // Back to the device before, also once per role: a system that chose it
+    // by itself goes on choosing
+    let back = replaced.as_ref().filter(|r| r.was.as_deref() == Some(id));
+    if back.is_none() && devices.find(Side::Input, id).is_none() {
         return Err(CaptureError::DeviceNotFound(id.to_owned()));
     }
-    watch::set_configured(Side::Input, Some(id))
+    let choice = back.map_or(Some(id), |r| r.configured.as_deref());
+    watch::set_configured(Side::Input, choice)
 }
 
 /// Whether an application records from the input side of the output device
-/// `id`. An error rather than "nobody does", which is not known
-pub fn mic_capture_active(_id: &str) -> Result<Option<bool>, CaptureError> {
-    Err(CaptureError::Unsupported("telling who records"))
+/// `id`; None if it has none. From BlueCaster's own microphone nobody does
+/// while it does not exist.
+pub fn mic_capture_active(id: &str) -> Result<Option<bool>, CaptureError> {
+    let recorded = || OwnMicrophone::shown().is_some_and(|m| m.recorded());
+    Ok(paired_capture_device(id).map(|_| recorded()))
 }
 
-/// Who records from the input side of `id`, for the log; empty when that
-/// cannot be read
-pub fn mic_recorders(_id: &str) -> Vec<String> {
-    Vec::new()
+/// Who records from the input side of `id`, for the log
+pub fn mic_recorders(id: &str) -> Vec<String> {
+    let own = paired_capture_device(id).and_then(|_| OwnMicrophone::shown());
+    own.map(|m| m.recorders()).unwrap_or_default()
 }
 
 /// Sample rate of an output device (None = the default one); None if it
@@ -166,7 +198,7 @@ pub fn mix_format(device_id: Option<&str>) -> Option<MixFormat> {
 }
 
 fn listed(devices: &Devices, side: Side) -> Vec<DeviceInfo> {
-    let of_side = devices.list.iter().filter(|e| e.side == side && e.name != OWN_DEVICE);
+    let of_side = devices.list.iter().filter(|e| e.side == side && e.name != OWN_DEVICE && e.name != OWN_MICROPHONE);
     of_side
         .map(|e| DeviceInfo {
             is_virtual: e.is_virtual,
@@ -207,6 +239,15 @@ mod tests {
             assert!(refused(capture_node(Some(id)).unwrap_err()));
             assert!(refused(input_node(id).unwrap_err()));
             assert_eq!(mix_format(Some(id)), None);
+        }
+    }
+
+    #[test]
+    fn only_the_own_microphone_has_an_input_side() {
+        assert_eq!(paired_capture_device(OWN_MICROPHONE).as_deref(), Some(OWN_MICROPHONE));
+        for id in ["", OWN_DEVICE, "alsa_output.pci"] {
+            assert_eq!(paired_capture_device(id), None);
+            assert_eq!(mic_capture_active(id).unwrap(), None);
         }
     }
 

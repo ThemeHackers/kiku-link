@@ -14,16 +14,7 @@ failure-output = "immediate-final"
 status-level = "retry"
 final-status-level = "flaky"
 
-# nextest runs every test in a process of its own, several at a time. The
-# session agent tests look this test program up by its file name and share
-# one volume mirror, so they run one at a time.
-[test-groups]
-one-at-a-time = { max-threads = 1 }
-
-[[profile.ci.overrides]]
-filter = 'binary(session_agent)'
-test-group = 'one-at-a-time'
-
+# nextest runs every test in a process of its own, several at a time.
 # The PC audio link tests check real-time audio over loopback. With other
 # tests running beside them, CI's runner drops blocks: they run alone.
 [[profile.ci.overrides]]

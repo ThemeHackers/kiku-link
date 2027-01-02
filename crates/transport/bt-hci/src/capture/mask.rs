@@ -1013,4 +1013,121 @@ mod tests {
             }
         }
     }
+
+    mod fuzz {
+        use proptest::collection::vec;
+        use proptest::prelude::*;
+        use proptest::sample::{Index, select};
+
+        use super::*;
+
+        const NAME: &[u8] = b"Some earbuds";
+
+        fn small() -> impl Strategy<Value = u8> {
+            prop_oneof![4 => 0u8..8, 1 => any::<u8>()]
+        }
+
+        /// A packet of a type a capture looks into, more or less whole
+        fn packet() -> impl Strategy<Value = (u8, Vec<u8>)> {
+            let address =
+                || prop_oneof![3 => (1u8..4).prop_map(|n| [n, 0x71, 0xDA, 0x7D, 0x1A, 0]), 1 => any::<[u8; 6]>()];
+            let codes = [2u8, 3, 4, 5, 7, 0x0E, 0x12, 0x16, 0x17, 0x18, 0x20, 0x22, 0x2C, 0x2F, 0x31, 0x36, 0x3B];
+            let event = (select(codes.to_vec()), vec(small(), 0..4), address(), vec(small(), 0..20))
+                .prop_map(|(code, a, addr, b)| (HCI_EVENT_PACKET, [&[code, 0][..], &a, &addr, NAME, &b].concat()));
+            let le =
+                (select(vec![1u8, 2, 9, 0x0A, 0x0B, 0x0D, 0x0E]), vec(small(), 0..6), address(), vec(small(), 0..40))
+                    .prop_map(|(sub, a, addr, b)| {
+                        let data = [&[NAME.len() as u8 + 1, 9][..], NAME].concat();
+                        (HCI_EVENT_PACKET, [&[0x3E, 0, sub][..], &a, &addr, &data, &b].concat())
+                    });
+            let opcodes = [
+                0x0405u16, 0x040B, 0x040D, 0x0C13, 0x0C52, 0x2005, 0x2006, 0x2008, 0x200D, 0x2011, 0x2017, 0x2019,
+                0x201A, 0x2027, 0x2035, 0x2037, 0x2043, 0x2044, 0x2068, 0x206B, 0xFC01,
+            ];
+            let command = (select(opcodes.to_vec()), vec(small(), 0..8), address(), vec(small(), 0..40)).prop_map(
+                |(opcode, a, addr, b)| {
+                    (HCI_COMMAND_DATA_PACKET, [&opcode.to_le_bytes()[..], &[0], &a, &addr, NAME, &b].concat())
+                },
+            );
+            let signal = (select(vec![2u8, 3, 6]), 0u8..3, select(vec![0x11u8, 0x13, 0x19]), 0x40u8..0x44, 0u8..2)
+                .prop_map(|(code, id, psm, cid, result)| match code {
+                    2 => vec![2, id, 4, 0, psm, 0, cid, 0],
+                    3 => vec![3, id, 8, 0, cid, 0, cid, 0, result, 0, 0, 0],
+                    _ => vec![6, id, 4, 0, cid, 0, cid, 0],
+                });
+            let att = (small().prop_map(|c| c.wrapping_mul(2)), any::<bool>(), vec(0u8..24, 0..24))
+                .prop_map(|(code, odd, rest)| [&[code.wrapping_add(u8::from(odd))][..], &rest].concat());
+            let acl = prop_oneof![
+                signal.prop_map(|s| acl(CID_SIGNALING, &s)),
+                att.prop_map(|p| acl(CID_ATT, &p)),
+                (6u8..12, vec(any::<u8>(), 16)).prop_map(|(code, k)| acl(CID_SMP, &[&[code][..], &k].concat())),
+                (0x40u16..0x44, address(), vec(small(), 0..30))
+                    .prop_map(|(cid, a, p)| acl(cid, &[&p[..], &a, NAME].concat())),
+            ];
+            // The next fragment, now and then
+            let acl = (acl, 0u8..6).prop_map(|(mut p, f)| {
+                p[1] = if f == 0 { 0x10 } else { 0x20 };
+                (HCI_ACL_DATA_PACKET, p)
+            });
+            let known = (
+                prop_oneof![1 => event, 1 => le, 1 => command, 3 => acl],
+                vec((any::<Index>(), any::<u8>()), 0..3),
+                any::<Index>(),
+                0u8..3,
+            )
+                .prop_map(|((packet_type, mut p), changes, end, cut)| {
+                    for (at, value) in changes {
+                        let at = at.index(p.len());
+                        p[at] = value;
+                    }
+                    if cut == 0 {
+                        p.truncate(end.index(p.len() + 1));
+                    }
+                    (packet_type, p)
+                });
+            prop_oneof![8 => known, 1 => (0u8..7, vec(any::<u8>(), 0..64))]
+        }
+
+        proptest! {
+            #![proptest_config(ProptestConfig { failure_persistence: None, ..ProptestConfig::default() })]
+
+            /// The length stays; a key and a name do not
+            #[test]
+            fn any_packets(
+                packets in vec((packet(), any::<bool>()), 0..40),
+                hidden in vec(0u16..0x1818, 0..4),
+            ) {
+                let mut m = Masker::default();
+                m.know_name(NAME);
+                m.hide_local_att_values(hidden.iter().copied());
+                m.hide_att_values(1, hidden.iter().copied());
+                for ((packet_type, p), incoming) in &packets {
+                    let out = m.mask(*packet_type, *incoming, p).into_owned();
+                    prop_assert_eq!(out.len(), p.len());
+                    let looked_into =
+                        matches!(*packet_type, HCI_EVENT_PACKET | HCI_COMMAND_DATA_PACKET | HCI_ACL_DATA_PACKET);
+                    if looked_into {
+                        prop_assert!(!out.windows(NAME.len()).any(|w| w == NAME), "{:02X?}", out);
+                    }
+                }
+                // Whatever it has learnt, a key stays hidden
+                let key: Vec<u8> = (0xC1..=0xD0).collect();
+                let told = [&[0x18, 23][..], &[1, 0x71, 0xDA, 0x7D, 0x1A, 0], &key, &[4]].concat();
+                prop_assert_eq!(&m.mask(HCI_EVENT_PACKET, true, &told)[8..24], &[0; 16]);
+            }
+
+            /// The whole capture: what it holds can be read again
+            #[test]
+            fn a_flight_recorder_of_any_packets(packets in vec((packet(), any::<bool>()), 0..40)) {
+                let capture = super::super::super::HciCapture::new();
+                for ((packet_type, p), incoming) in &packets {
+                    capture.log_packet(*packet_type, *incoming, p);
+                }
+                let s = capture.lock();
+                let kept = s.recent.records();
+                let logged = packets.iter().filter(|((t, _), _)| matches!(t, 1..=5)).count();
+                prop_assert_eq!(kept.len(), logged);
+            }
+        }
+    }
 }

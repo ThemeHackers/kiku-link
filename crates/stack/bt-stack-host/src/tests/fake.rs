@@ -71,7 +71,10 @@ pub struct Behaviour {
     pub shared: bool,
     /// The controller has LE
     pub le: bool,
-    /// ... and takes SCO packets
+    /// ... with extended advertising, and the earbud is a phone: it connects
+    /// to the PC and asks its GATT server
+    pub phone: bool,
+    /// The controller takes SCO packets
     pub sco: bool,
     /// The headphones have a microphone, with these codecs (AT+BAC)
     pub codecs: Option<&'static str>,
@@ -88,8 +91,15 @@ pub struct Behaviour {
     pub slow_voice: Duration,
     /// Inquiries go on until they are cancelled
     pub endless_inquiry: bool,
+    /// The controller tells the channels a link hops over: with adaptive
+    /// hopping on (1) or off (0), and the map
+    pub channels: Option<(u8, [u8; 10])>,
     /// The chip maker's company ID; 0: Realtek's
     pub company: u16,
+    /// The controller does not list QoS Setup
+    pub no_qos_setup: bool,
+    /// ... or refuses its values with this status
+    pub refuses_qos: u8,
     /// The controller's ISO buffers; 0: 6 of them
     pub iso_packets: u8,
     /// The headphones, and the earbud, are keyboards (keyboard.rs)
@@ -114,6 +124,8 @@ pub struct World {
     link: bool,
     channels: Vec<Channel>,
     rx: Vec<u8>,
+    /// The same from the LE link
+    le_rx: Vec<u8>,
     assembler: Assembler,
     /// Media packets received
     pub media: usize,
@@ -127,6 +139,12 @@ pub struct World {
     pub pages: u32,
     pub authentications: u32,
     pub commands: Vec<u16>,
+    /// For each of them, the media packets received before it
+    pub media_before: Vec<usize>,
+    /// The scans turned on, each time that is set
+    pub scans: Vec<u8>,
+    /// What came with QoS Setup, behind the handle
+    pub qos: Vec<Vec<u8>>,
     /// The chip maker's own commands, whole
     pub vendor_commands: Vec<Vec<u8>>,
     /// ISO packets received, none of them reported completed
@@ -135,6 +153,8 @@ pub struct World {
     /// The transport has a packet; packets it was given meanwhile
     busy: bool,
     pub overruns: u32,
+    /// Packets it did not say are out ([`Behaviour::sent_is_lost`])
+    pub lost: u32,
     /// The slow way of the events
     late: Option<Sender<Vec<u8>>>,
     /// Packets not reported completed
@@ -253,7 +273,9 @@ impl HciBackend for Fake {
                 w.on_packet(packet_type, &packet);
             }
             w.busy = false;
-            if !w.how.sent_is_lost {
+            if w.how.sent_is_lost {
+                w.lost += 1;
+            } else {
                 w.pc().packet_sent();
             }
             if !first {
@@ -327,6 +349,11 @@ impl World {
         self.pc().fail("unplugged");
     }
 
+    /// They take the central's role on the link
+    pub fn leads(&mut self) {
+        self.event(0x12, &[&[0][..], &wire(), &[1]].concat());
+    }
+
     pub fn has_link(&self) -> bool {
         self.link
     }
@@ -381,6 +408,7 @@ impl World {
 
     fn on_command(&mut self, opcode: u16, params: &[u8]) {
         self.commands.push(opcode);
+        self.media_before.push(self.media);
         match opcode {
             // Create Connection
             0x0405 => {
@@ -466,6 +494,19 @@ impl World {
                 self.status(opcode);
                 self.event(0x07, &[&[0][..], &wire(), b"Fake\0"].concat());
             }
+            0x1406 if let Some((mode, map)) = self.how.channels => {
+                self.complete(opcode, &[&[0, HANDLE as u8, 0, mode][..], &map].concat());
+            }
+            0x0C1A => {
+                self.scans.push(params[0]);
+                self.complete(opcode, &[0]);
+            }
+            // QoS Setup: the values come back
+            0x0807 => {
+                self.qos.push(params[2..].to_vec());
+                self.status(opcode);
+                self.event(0x0D, &[&[self.how.refuses_qos][..], params].concat());
+            }
             0x1408 => self.complete(opcode, &[0, HANDLE as u8, 0, self.how.key_size]),
             // A Realtek adapter, over USB with its firmware loaded: without
             // it is refused there
@@ -477,8 +518,14 @@ impl World {
             // Read Encryption Key Size, and LE Audio's isochronous channels
             0x1002 => {
                 let mut commands = [0; 64];
+                // QoS Setup
+                commands[4] = u8::from(!self.how.no_qos_setup) << 6;
                 commands[20] = 1 << 4;
                 commands[41] = 1 << 5;
+                // Extended advertising
+                commands[37] = if self.how.phone { 0xE0 } else { 0 };
+                // Read AFH Channel Map
+                commands[15] = u8::from(self.how.channels.is_some()) << 6;
                 self.complete(opcode, &[&[0][..], &commands].concat());
             }
             0x1003 => {
@@ -504,7 +551,15 @@ impl World {
     fn on_acl(&mut self, packet: &[u8]) {
         let (header, data) = AclHeader::parse(packet).unwrap();
         if header.handle == earbud::HANDLE {
-            let (cid, payload) = parse_frame(data).unwrap();
+            // A long frame comes in pieces
+            let starts = header.boundary != Boundary::Continuing;
+            assert_eq!(starts, self.le_rx.is_empty(), "a frame that was not finished, or a piece of none");
+            self.le_rx.extend_from_slice(data);
+            if self.le_rx.len() < 4 + usize::from(u16::from_le_bytes([self.le_rx[0], self.le_rx[1]])) {
+                return;
+            }
+            let f = std::mem::take(&mut self.le_rx);
+            let (cid, payload) = parse_frame(&f).unwrap();
             return self.on_earbud_frame(cid, payload);
         }
         if !self.link || header.handle != HANDLE {
@@ -647,6 +702,10 @@ impl World {
     /// Takes every volume, and says how loud it is when asked to
     fn on_avrcp(&mut self, payload: &[u8]) {
         let m = avctp::Assembler::default().push(payload).unwrap().unwrap();
+        // Another profile's message is answered without a frame
+        if m.invalid_profile {
+            return;
+        }
         let Body::Vendor { pdu, params } = Frame::parse(&m.payload).unwrap().body else { return };
         match pdu {
             _ if m.response => {}

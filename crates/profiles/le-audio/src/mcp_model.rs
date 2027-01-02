@@ -65,6 +65,9 @@ pub const RESULT_COMMAND_CANNOT_BE_COMPLETED: u8 = 0x04;
 pub const ATT_ERROR_VALUE_CHANGED_DURING_READ_LONG: u8 = 0x80;
 /// Longest attribute value (ATT)
 pub const MAX_TEXT: usize = 512;
+/// The highest seeking speed forward and back, in times the normal speed
+/// (MCS 3.9)
+pub const MAX_SEEKING_SPEED: i8 = 64;
 /// 2 s off the expected position: Track Position is notified
 pub const POSITION_JUMP: i32 = 200;
 
@@ -199,6 +202,21 @@ pub fn name_from_aumid(aumid: &str) -> String {
     if s.is_empty() { "Windows".into() } else { s.into() }
 }
 
+/// The seeking speed of a player whose session does not tell that it seeks,
+/// only its playback rate: `rate` now while it plays, `normal` before. Back
+/// is always a seek. Forward is one after a Fast Forward (`forward_asked`)
+/// alone: a user may play at 2x. 0: not seeking.
+pub fn seeking_speed_from_rate(rate: f64, normal: f64, forward_asked: bool) -> i8 {
+    let max = f64::from(MAX_SEEKING_SPEED);
+    if rate < 0.0 {
+        rate.round().clamp(-max, -1.0) as i8
+    } else if forward_asked && rate > normal {
+        rate.round().clamp(1.0, max) as i8
+    } else {
+        0
+    }
+}
+
 /// The media key (Windows virtual-key code) a command becomes when Windows
 /// has no media session, as for AVRCP buttons: Play and Pause both the
 /// Play/Pause toggle; None for the others (Media Player Inactive)
@@ -229,10 +247,15 @@ pub struct MediaInfo {
     pub position: i32,
     /// [`now_ms`] of `position`
     pub updated_ms: u64,
-    /// Playback rate
+    /// Playback rate (while seeking: the one before)
     pub rate: f64,
+    /// Seeking Speed, in times the normal speed: forward, negative back. Not
+    /// 0 with STATE_SEEKING only.
+    pub seeking_speed: i8,
     /// Move Relative / Track Position writes possible
     pub can_seek: bool,
+    pub can_fast_forward: bool,
+    pub can_rewind: bool,
     /// Changes with the track (title, duration, player)
     pub track: u32,
 }
@@ -248,7 +271,10 @@ impl Default for MediaInfo {
             position: -1,
             updated_ms: 0,
             rate: 1.0,
+            seeking_speed: 0,
             can_seek: false,
+            can_fast_forward: false,
+            can_rewind: false,
             track: 0,
         }
     }
@@ -267,20 +293,26 @@ pub struct MediaChanges {
     /// Track Position (the position now)
     pub track_position: bool,
     pub playback_speed: bool,
+    pub seeking_speed: bool,
     pub opcodes_supported: bool,
 }
 
 impl MediaInfo {
-    /// Position at `now_ms` (playing: advanced since `updated_ms` at
-    /// `rate`, at most the duration), -1 unknown
+    /// Position at `now_ms` (playing or seeking: moved on since `updated_ms`
+    /// at that speed, within the track), -1 unknown
     pub fn position_now(&self, now_ms: u64) -> i32 {
         if self.position < 0 {
             return -1;
         }
         let mut p = self.position as i64;
-        if self.state == STATE_PLAYING && self.rate > 0.0 {
-            // The rate is the player's word: it may be anything, infinity too
-            p = p.saturating_add((now_ms.saturating_sub(self.updated_ms) as f64 / 10.0 * self.rate) as i64);
+        let speed = match self.state {
+            STATE_PLAYING => self.rate.max(0.0),
+            STATE_SEEKING => f64::from(self.seeking_speed),
+            _ => 0.0,
+        };
+        // The rate is the player's word: it may be anything, infinity too
+        if speed != 0.0 {
+            p = p.saturating_add((now_ms.saturating_sub(self.updated_ms) as f64 / 10.0 * speed) as i64);
         }
         if self.duration > 0 && p > self.duration as i64 {
             p = self.duration as i64;
@@ -297,7 +329,8 @@ impl MediaInfo {
     }
 
     /// Opcodes Supported: Play, Pause, Stop, Previous / Next Track, + Move
-    /// Relative if seekable
+    /// Relative if seekable, + Fast Forward / Fast Rewind if the player has
+    /// them
     pub fn opcodes_supported(&self) -> u32 {
         let mut ops = opcode_bit(OP_PLAY)
             | opcode_bit(OP_PAUSE)
@@ -306,6 +339,12 @@ impl MediaInfo {
             | opcode_bit(OP_NEXT_TRACK);
         if self.session && self.can_seek {
             ops |= opcode_bit(OP_MOVE_RELATIVE);
+        }
+        if self.session && self.can_fast_forward {
+            ops |= opcode_bit(OP_FAST_FORWARD);
+        }
+        if self.session && self.can_rewind {
+            ops |= opcode_bit(OP_FAST_REWIND);
         }
         ops
     }
@@ -329,9 +368,12 @@ impl MediaInfo {
             media_state: self.state != old.state,
             track_position: track
                 || self.state != old.state
+                // Seeking: with every look, as long as it moves (MCS 3.7.1)
+                || (self.state == STATE_SEEKING && p != old.position)
                 || (p < 0) != (q < 0)
                 || (p as i64 - q as i64).abs() > POSITION_JUMP as i64,
             playback_speed: self.playback_speed() != old.playback_speed(),
+            seeking_speed: self.seeking_speed != old.seeking_speed,
             opcodes_supported: self.opcodes_supported() != old.opcodes_supported(),
         }
     }
@@ -348,6 +390,9 @@ impl MediaInfo {
             || self.duration != next.duration
             || self.track != next.track
             || self.can_seek != next.can_seek
+            || self.can_fast_forward != next.can_fast_forward
+            || self.can_rewind != next.can_rewind
+            || self.seeking_speed != next.seeking_speed
             || self.playback_speed() != next.playback_speed()
             || (a < 0) != (b < 0)
             || (a as i64 - b as i64).abs() > POSITION_JUMP as i64
@@ -358,14 +403,15 @@ impl MediaInfo {
 /// backend (v1 McpModule::on_control_point; `value` is not empty - an
 /// empty write is ATT error 0x0D): Ok((opcode, Move Relative offset)) to
 /// carry out, or Err(result code) to notify at once: an opcode not in
-/// Opcodes Supported (Move Relative without an active seekable player:
-/// Media Player Inactive, else Opcode Not Supported), a wrong length
+/// Opcodes Supported (Move Relative, Fast Forward and Fast Rewind without an
+/// active player: Media Player Inactive, else Opcode Not Supported), a wrong length
 /// (Command Cannot Be Completed). The "media keys" setting is the
 /// module's check after this one.
 pub fn control_point_check(info: &MediaInfo, value: &[u8]) -> Result<(u8, i32), u8> {
     let Some(&op) = value.first() else { return Err(RESULT_COMMAND_CANNOT_BE_COMPLETED) };
     if info.opcodes_supported() & opcode_bit(op) == 0 {
-        let inactive = op == OP_MOVE_RELATIVE && (!info.session || info.state == STATE_INACTIVE);
+        let inactive = matches!(op, OP_MOVE_RELATIVE | OP_FAST_FORWARD | OP_FAST_REWIND)
+            && (!info.session || info.state == STATE_INACTIVE);
         tracing::debug!(
             "MCP: {} not supported now (opcodes 0x{:08X}, session {}, state {})",
             opcode_name(op),
@@ -438,7 +484,7 @@ pub const SIM_DURATION: i32 = 18000;
 /// The dry-run player (v1 MediaBackend with dry_run): a simulated player
 /// that answers like a real one, for the emulator tests: "BlueCaster test
 /// player", paused, "Test track N ..." with a long non-ASCII title, 180 s,
-/// seekable. It has no thread: `command` and `seek` act at once and call
+/// seekable, fast forward and rewind at 2x. It has no thread: `command` and `seek` act at once and call
 /// `done` / the ChangedFn before they return (the module posts its
 /// notifications to a later run loop turn, as v1 did).
 #[derive(Default)]
@@ -500,7 +546,16 @@ impl SimulatedPlayer {
         let now = now_ms();
         mi.position = mi.position_now(now);
         mi.updated_ms = now;
+        // Any command ends a seek; a new track or position goes on playing
+        if mi.state == STATE_SEEKING {
+            mi.state = STATE_PLAYING;
+            mi.seeking_speed = 0;
+        }
         match op {
+            OP_FAST_FORWARD | OP_FAST_REWIND => {
+                mi.state = STATE_SEEKING;
+                mi.seeking_speed = if op == OP_FAST_FORWARD { 2 } else { -2 };
+            }
             OP_PLAY => mi.state = STATE_PLAYING,
             OP_PAUSE => mi.state = STATE_PAUSED,
             OP_STOP => {
@@ -547,6 +602,8 @@ impl MediaBackend for SimulatedPlayer {
             player: SIM_PLAYER.into(),
             duration: SIM_DURATION,
             can_seek: true,
+            can_fast_forward: true,
+            can_rewind: true,
             updated_ms: now_ms(),
             ..MediaInfo::default()
         };
@@ -685,6 +742,57 @@ mod tests {
     }
 
     #[test]
+    fn a_seek_and_its_speed() {
+        let seek = |speed| MediaInfo { state: STATE_SEEKING, seeking_speed: speed, ..playing(500, 1.0) };
+        // 1 s later
+        assert_eq!(seek(2).position_now(6000), 700);
+        assert_eq!(seek(-2).position_now(6000), 300);
+        assert_eq!((seek(64).position_now(60000), seek(-64).position_now(60000)), (1000, 0));
+        // The speed before stays the playback speed
+        assert_eq!(seek(-2).playback_speed(), 0);
+        let ch = seek(2).changes_since(&playing(500, 1.0), 5000);
+        assert!(ch.seeking_speed && ch.media_state && ch.track_position && !ch.playback_speed);
+        assert!(seek(4).changes_since(&seek(2), 5000).seeking_speed);
+        assert!(seek(4).differs_from(&seek(2), 5000));
+        // The position while it seeks, but not while it plays or at the end
+        let told = |info: &MediaInfo, now| info.changes_since(info, now).track_position;
+        assert!(told(&seek(2), 6000) && !told(&seek(2), 5000) && !told(&playing(500, 1.0), 6000));
+        let at_the_end = MediaInfo { position: 1000, ..seek(2) };
+        assert!(!told(&at_the_end, 6000));
+        assert!(playing(500, 1.0).changes_since(&seek(2), 5000).seeking_speed);
+
+        for (rate, normal, asked, speed) in [
+            (1.0, 1.0, false, 0),
+            (1.0, 1.0, true, 0),
+            // A podcast at 2x is no seek, and a jump at 2x is none either
+            (2.0, 1.0, false, 0),
+            (2.0, 2.0, true, 0),
+            (4.0, 1.0, true, 4),
+            (1.2, 1.0, true, 1),
+            (-0.2, 1.0, false, -1),
+            (-8.0, 1.0, true, -8),
+            (f64::INFINITY, 1.0, true, 64),
+            (f64::NEG_INFINITY, 1.0, false, -64),
+            (f64::NAN, 1.0, true, 0),
+        ] {
+            assert_eq!(seeking_speed_from_rate(rate, normal, asked), speed, "{rate} {normal} {asked}");
+        }
+    }
+
+    #[test]
+    fn a_player_that_can_seek_fast() {
+        let player = MediaInfo { can_fast_forward: true, ..playing(0, 1.0) };
+        assert_eq!(player.opcodes_supported(), 0x183B);
+        assert_eq!(MediaInfo { can_rewind: true, ..player.clone() }.opcodes_supported(), 0x183F);
+        assert_eq!(control_point_check(&player, &[OP_FAST_FORWARD]), Ok((OP_FAST_FORWARD, 0)));
+        assert_eq!(control_point_check(&player, &[OP_FAST_REWIND]), Err(RESULT_OPCODE_NOT_SUPPORTED));
+        assert_eq!(control_point_check(&player, &[OP_FAST_FORWARD, 1]), Err(RESULT_COMMAND_CANNOT_BE_COMPLETED));
+        assert!(player.changes_since(&playing(0, 1.0), 5000).opcodes_supported);
+        assert!(player.differs_from(&playing(0, 1.0), 5000));
+        assert_eq!(control_point_check(&MediaInfo::default(), &[OP_FAST_REWIND]), Err(RESULT_MEDIA_PLAYER_INACTIVE));
+    }
+
+    #[test]
     fn changes_to_notify() {
         let a = playing(100, 1.0);
         // Position moved on as expected: nothing
@@ -719,9 +827,9 @@ mod tests {
             control_point_check(&player, &[OP_MOVE_RELATIVE, 0x24, 0xFA, 0xFF, 0xFF]),
             Ok((OP_MOVE_RELATIVE, -1500))
         );
-        // mcp-unsupported: fast-rewind, first-segment, 0x77, goto-track,
-        // raw 0101 (Play with a parameter)
-        for op in [OP_FAST_REWIND, 0x22, 0x77, 0x34] {
+        // mcp-unsupported: 0x20, first-segment, 0x77, goto-track, raw 0101
+        // (Play with a parameter). This player has no Fast Rewind either
+        for op in [OP_FAST_REWIND, 0x20, 0x22, 0x77, 0x34] {
             assert_eq!(control_point_check(&player, &[op]), Err(RESULT_OPCODE_NOT_SUPPORTED));
         }
         assert_eq!(control_point_check(&player, &[OP_PLAY, 0x01]), Err(RESULT_COMMAND_CANNOT_BE_COMPLETED));
@@ -769,7 +877,7 @@ mod tests {
         assert!(mi.title.starts_with("Test track 1 \u{266A} \u{DC}n\u{EF}c\u{F6}d\u{E9} t\u{ED}tl\u{E9}"));
         // "Test track 1 ♪" (16 octets) + 5 x " Ünïcödé títlé" (20 octets)
         assert_eq!(mi.title.len(), 116);
-        assert_eq!((mi.track, mi.playback_speed(), mi.opcodes_supported()), (1, 0, 0x1833));
+        assert_eq!((mi.track, mi.playback_speed(), mi.opcodes_supported()), (1, 0, 0x183F));
 
         let run = |p: &mut SimulatedPlayer, op: u8, param: i32| {
             let r = Arc::new(AtomicU8::new(0));
@@ -802,7 +910,13 @@ mod tests {
         assert_eq!(p.info().position, 5000);
         assert_eq!(run(&mut p, OP_STOP, 0), RESULT_SUCCESS);
         assert_eq!((p.info().state, p.info().position), (STATE_PAUSED, 0));
-        assert_eq!(run(&mut p, OP_FAST_FORWARD, 0), RESULT_OPCODE_NOT_SUPPORTED);
+        assert_eq!(run(&mut p, 0x20, 0), RESULT_OPCODE_NOT_SUPPORTED);
+        assert_eq!(run(&mut p, OP_FAST_FORWARD, 0), RESULT_SUCCESS);
+        assert_eq!((p.info().state, p.info().seeking_speed), (STATE_SEEKING, 2));
+        assert_eq!(run(&mut p, OP_FAST_REWIND, 0), RESULT_SUCCESS);
+        assert_eq!((p.info().state, p.info().seeking_speed), (STATE_SEEKING, -2));
+        assert_eq!(run(&mut p, OP_PAUSE, 0), RESULT_SUCCESS);
+        assert_eq!((p.info().state, p.info().seeking_speed), (STATE_PAUSED, 0));
         assert!(changes.load(Ordering::SeqCst) >= 9);
 
         p.stop();

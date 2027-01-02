@@ -7,6 +7,9 @@
 //!   files, `central.rs` those of the PC's side
 //! - `peer.rs`: the roles, and what happens to them
 //! - `keys.rs`, `reports.rs`, `obex.rs`, `inbox.rs`, `broker.rs`: no Bluetooth
+//! - `voice.rs`: the voice link and its tones
+//!
+//! A real adapter comes from `bluecaster-emu-usb`.
 //!
 //! docs/debug-peer.md describes how to use it.
 
@@ -25,6 +28,7 @@ mod obex;
 mod peer;
 mod record;
 mod reports;
+mod voice;
 
 use std::net::TcpListener;
 use std::process::ExitCode;
@@ -42,6 +46,7 @@ use crate::args::{Args, Link};
 use crate::commands::{Commands, Outcome, Runner};
 use crate::control::Service;
 use crate::peer::Peer;
+use crate::voice::VoiceLink;
 
 fn main() -> ExitCode {
     let args = match args::parse(std::env::args().skip(1)) {
@@ -93,8 +98,12 @@ fn run(args: Args) -> Result<(), String> {
         .map_err(|e| format!("{}:{}: {e}", args.listen, args.control_port))?;
 
     let link = match &args.link {
-        Link::Tcp(address) => transport::tcp(address),
-        Link::UsbIp(address) => usbip::attach(address),
+        Link::Tcp(address) | Link::Packets(address) => transport::tcp(address).map_err(|e| e.to_string()),
+        Link::UsbIp(address) => usbip::attach(address).map_err(|e| e.to_string()),
+        Link::Usb(choice) => {
+            let folder = args.firmware_dir.or_else(bluecaster_emu_usb::default_folder).unwrap_or_default();
+            bluecaster_emu_usb::open(*choice, &folder, &mut |step| println!("adapter: {step}"))
+        }
     };
     let link = link.map_err(|e| format!("{}: {e}", args.transport))?;
     let config = Config {
@@ -106,14 +115,18 @@ fn run(args: Args) -> Result<(), String> {
     let mut peer = Peer::new(args.le_name, args.name);
     let (events, lines) = channel::<String>();
     peer.record.listen(events);
+    let (speaker, voice_links) = channel::<u16>();
+    peer.voice = VoiceLink::new(speaker);
     let runtime = Runtime::start(link, Host::new(config, keys), peer, capture.transpose()?)?;
 
+    let speaking = runtime.clone();
+    std::thread::spawn(move || voice::speak(&speaking, voice_links));
     let commands = Commands {
         runtime: runtime.clone(),
         pc_address: args.pc.map(|a| a.to_string()),
         files: args.files,
         trace: args.broker_trace,
-        stand_in: matches!(args.link, Link::UsbIp(_)),
+        stand_in: matches!(args.link, Link::UsbIp(_) | Link::Packets(_)),
     };
     let (finished, wait) = channel();
     let service = Arc::new(Served { runtime: runtime.clone(), runner: Runner::new(commands, finished) });
@@ -126,5 +139,6 @@ fn run(args: Args) -> Result<(), String> {
     let _ = wait.recv();
     // The answer to "quit" still has to go out
     std::thread::sleep(Duration::from_millis(100));
+    runtime.close();
     Ok(())
 }

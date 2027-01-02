@@ -32,12 +32,24 @@
 //! three words per line: older builds and the service's copy read it.
 
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use bt_api::store::LinkKeyStore;
+
+use crate::saver::{self, Forgetting, Saver};
 
 /// The target of this module's log lines: its path from when it was in
 /// bt-host, which the diagnostics match on
 const LOG_TARGET: &str = "bt_host::link_keys";
+
+/// One change of the shared file and those beside it at a time: each begins
+/// with a read. The stack's thread makes them with a [`Saver`], and so does
+/// everybody else while there is one, so nobody waits here for a write.
+static CHANGE_LOCK: Mutex<()> = Mutex::new(());
+
+fn changing() -> MutexGuard<'static, ()> {
+    CHANGE_LOCK.lock().unwrap_or_else(|e| e.into_inner())
+}
 
 /// v1 kept at most 32 keys; the oldest goes first
 const MAX_LINK_KEYS: usize = 32;
@@ -47,7 +59,7 @@ const REPLACED_FILE: &str = "link_keys_replaced.txt";
 /// ([`LinkKeyStore::refuse_from_le`]), beside the shared file: one
 /// `XX-XX-XX-XX-XX-XX` per line, no keys in it. A device's own behaviour,
 /// so one file for every adapter; forgetting the device clears it
-/// ([`forget_except`]). Not taken to the service: learned again there.
+/// ([`forget_shared`]). Not taken to the service: learned again there.
 const REFUSED_FILE: &str = "link_keys_refused.txt";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -69,6 +81,9 @@ pub struct FileLinkKeyStore {
     /// An adapter's file: the devices whose key an LE pairing on this
     /// adapter derived (never a copied one)
     derived: Vec<[u8; 6]>,
+    /// Writes this file and those beside it. None: a change waits until they
+    /// are written.
+    saver: Option<Arc<Saver>>,
 }
 
 /// The fourth word of a line in an adapter's file whose key was copied
@@ -95,7 +110,7 @@ pub fn adapter_files(shared: &Path) -> Vec<PathBuf> {
 /// stack holds them: its own file, or the shared file for an adapter that
 /// has none yet (or an adapter not known)
 pub fn entries_for_adapter(shared: &Path, local: Option<&[u8; 6]>) -> Vec<LinkKeyEntry> {
-    let file = local.map(|l| adapter_file(shared, l)).filter(|own| own.exists());
+    let file = local.map(|l| adapter_file(shared, l)).filter(|own| saver::exists(own));
     FileLinkKeyStore::open(file.as_deref().unwrap_or(shared)).entries
 }
 
@@ -152,7 +167,13 @@ impl FileLinkKeyStore {
             |mark: &str| lines.iter().filter(|(_, m)| m.as_deref() == Some(mark)).map(|(e, _)| e.addr).collect();
         let (copied, derived) = (marked(COPIED), marked(DERIVED));
         let entries = lines.into_iter().map(|(e, _)| e).collect();
-        FileLinkKeyStore { path, entries, shared: None, copied, derived }
+        FileLinkKeyStore { path, entries, shared: None, copied, derived, saver: None }
+    }
+
+    /// Changes from now on wait for no disk
+    pub fn saved_by(mut self, saver: Option<Arc<Saver>>) -> FileLinkKeyStore {
+        self.saver = saver;
+        self
     }
 
     /// The keys of the adapter with the public address `local`: its own
@@ -160,7 +181,7 @@ impl FileLinkKeyStore {
     /// first time; its changes are written through to the shared file
     pub fn open_for_adapter(shared: &Path, local: &[u8; 6]) -> FileLinkKeyStore {
         let path = adapter_file(shared, local);
-        let mut store = if path.exists() {
+        let mut store = if saver::exists(&path) {
             let store = FileLinkKeyStore::open(&path);
             tracing::info!(target: LOG_TARGET, "link keys: the keys of this adapter, its own file");
             store
@@ -175,13 +196,16 @@ impl FileLinkKeyStore {
             store
         };
         store.shared = Some(shared.to_path_buf());
+        // Read now, before audio plays: the changes begin with them
+        read_ahead(&store.path);
+        read_ahead(shared);
         store
     }
 
     /// Where the classic keys an LE pairing replaced are kept
     /// ([`LinkKeyStore::keep_replaced`]): beside the file, in its format
     fn replaced(&self) -> FileLinkKeyStore {
-        Self::load(&self.path.with_file_name(REPLACED_FILE))
+        Self::load(&self.path.with_file_name(REPLACED_FILE)).saved_by(self.saver.clone())
     }
 
     /// `addr` taken out of the kept replaced keys; its entry if there was one
@@ -197,115 +221,8 @@ impl FileLinkKeyStore {
         &self.entries
     }
 
-    fn save(&self) {
-        let mut text = String::from("# BTstack link key database \u{2014} do not edit while app is running\n");
-        for e in &self.entries {
-            let line = format_entry(e);
-            let mark = if self.copied.contains(&e.addr) {
-                Some(COPIED)
-            } else if self.derived.contains(&e.addr) {
-                Some(DERIVED)
-            } else {
-                None
-            };
-            match mark {
-                Some(m) => text.push_str(&format!("{} {m}\n", line.trim_end())),
-                None => text.push_str(&line),
-            }
-        }
-        if let Err(e) = crate::secret_files::write(&self.path, text.as_bytes()) {
-            tracing::error!(target: LOG_TARGET, "link keys: cannot write the file: {e}");
-        }
-    }
-}
-
-/// Deletes `addr`'s key from the shared file `file` and every adapter's
-/// file while no stack holds them (a running stack:
-/// `BtHost::forget_link_key`)
-pub fn forget(file: &Path, addr: &[u8; 6]) {
-    forget_except(file, None, addr);
-}
-
-/// [`forget`], but the file `held` (the one a running stack holds and
-/// deletes from itself) is left alone. The device is no longer remembered
-/// as turning down derived keys either: forgotten, BlueCaster knows
-/// nothing of it (a factory reset also fails with the stored key).
-pub fn forget_except(file: &Path, held: Option<&Path>, addr: &[u8; 6]) {
-    for f in std::iter::once(file.to_path_buf()).chain(adapter_files(file)) {
-        if Some(f.as_path()) != held {
-            FileLinkKeyStore::open(&f).delete(addr);
-        }
-    }
-    set_refused(file, addr, false);
-}
-
-/// The devices of [`REFUSED_FILE`] beside the shared file `shared`
-fn refused(shared: &Path) -> Vec<[u8; 6]> {
-    std::fs::read_to_string(shared.with_file_name(REFUSED_FILE))
-        .unwrap_or_default()
-        .lines()
-        .filter_map(|l| bt_api::parse_addr(l.split_whitespace().next()?))
-        .collect()
-}
-
-/// Adds `addr` to or takes it out of [`REFUSED_FILE`] beside the shared
-/// file `shared`; the file is written only on a change
-fn set_refused(shared: &Path, addr: &[u8; 6], on: bool) {
-    let mut list = refused(shared);
-    if list.contains(addr) == on {
-        return;
-    }
-    list.retain(|a| a != addr);
-    if on {
-        list.push(*addr);
-    }
-    let text: String = list
-        .iter()
-        .map(|a| {
-            let a: Vec<String> = a.iter().map(|b| format!("{b:02X}")).collect();
-            format!("{}\n", a.join("-"))
-        })
-        .collect();
-    let path = shared.with_file_name(REFUSED_FILE);
-    if let Some(dir) = path.parent() {
-        let _ = std::fs::create_dir_all(dir);
-    }
-    if let Err(e) = std::fs::write(&path, text) {
-        tracing::error!(target: LOG_TARGET, "link keys: cannot write {REFUSED_FILE}: {e}");
-    }
-}
-
-/// Stores `addr`'s key in the file of the adapter with the public address
-/// `local` (and through it the shared file `file`) while no stack holds
-/// them; without an adapter in the shared file alone
-pub fn store_for_adapter(file: &Path, local: Option<&[u8; 6]>, addr: &[u8; 6], key: &[u8; 16], key_type: i32) {
-    match local {
-        Some(l) => FileLinkKeyStore::open_for_adapter(file, l).put(addr, key, key_type),
-        None => store(file, addr, key, key_type),
-    }
-}
-
-/// Stores `addr`'s key in `file` while no stack holds the file (a running
-/// stack: `BtHost::store_link_key`)
-pub fn store(file: &Path, addr: &[u8; 6], key: &[u8; 16], key_type: i32) {
-    FileLinkKeyStore::open(file).put(addr, key, key_type);
-}
-
-impl LinkKeyStore for FileLinkKeyStore {
-    fn get(&mut self, addr: &[u8; 6]) -> Option<([u8; 16], i32)> {
-        let found = self.entries.iter().find(|e| &e.addr == addr).map(|e| (e.key, e.key_type));
-        tracing::debug!(target: LOG_TARGET,
-            "link keys: lookup for {}: {}",
-            bt_api::addr_str(addr),
-            match &found {
-                Some((_, t)) => format!("found (type {t})"),
-                None => "none".into(),
-            }
-        );
-        found
-    }
-
-    fn put(&mut self, addr: &[u8; 6], key: &[u8; 16], key_type: i32) {
+    /// Under the [`CHANGE_LOCK`]
+    fn put_key(&mut self, addr: &[u8; 6], key: &[u8; 16], key_type: i32) {
         // This adapter's own key from now on, from a classic pairing (ctkd
         // marks a derived one after this)
         self.copied.retain(|a| a != addr);
@@ -329,11 +246,22 @@ impl LinkKeyStore for FileLinkKeyStore {
         tracing::debug!(target: LOG_TARGET, "link keys: key type {key_type}, {} stored in all", self.entries.len());
         // The shared file keeps the latest key of each device
         if let Some(shared) = &self.shared {
-            store(shared, addr, key, key_type);
+            FileLinkKeyStore::open(shared).saved_by(self.saver.clone()).put_key(addr, key, key_type);
         }
     }
 
-    fn delete(&mut self, addr: &[u8; 6]) {
+    /// Under the [`CHANGE_LOCK`]
+    fn drop_key(&mut self, addr: &[u8; 6]) {
+        self.drop_entry(addr);
+        // A forgotten or newly paired device has no use for an older key
+        if self.remove_replaced(addr).is_some() {
+            tracing::debug!(target: LOG_TARGET, "link keys: dropped the replaced key of {}", bt_api::addr_str(addr));
+        }
+    }
+
+    /// [`drop_key`](Self::drop_key), the replaced key stays. Under the
+    /// [`CHANGE_LOCK`]
+    fn drop_entry(&mut self, addr: &[u8; 6]) {
         let gone: Vec<LinkKeyEntry> = self.entries.iter().filter(|e| &e.addr == addr).cloned().collect();
         if !gone.is_empty() {
             let was_copied = self.copied.contains(addr);
@@ -346,19 +274,170 @@ impl LinkKeyStore for FileLinkKeyStore {
             // (another adapter's key of the device stays, and so does one
             // this adapter only copied from the shared file)
             if let Some(shared) = self.shared.as_ref().filter(|_| !was_copied) {
-                let mut s = FileLinkKeyStore::open(shared);
+                let mut s = FileLinkKeyStore::open(shared).saved_by(self.saver.clone());
                 if s.entries.iter().any(|e| gone.contains(e)) {
-                    s.delete(addr);
+                    s.drop_key(addr);
                 }
             }
         }
-        // A forgotten or newly paired device has no use for an older key
-        if self.remove_replaced(addr).is_some() {
-            tracing::debug!(target: LOG_TARGET, "link keys: dropped the replaced key of {}", bt_api::addr_str(addr));
+    }
+
+    fn save(&self) {
+        let mut text = String::from("# BTstack link key database \u{2014} do not edit while app is running\n");
+        for e in &self.entries {
+            let line = format_entry(e);
+            let mark = if self.copied.contains(&e.addr) {
+                Some(COPIED)
+            } else if self.derived.contains(&e.addr) {
+                Some(DERIVED)
+            } else {
+                None
+            };
+            match mark {
+                Some(m) => text.push_str(&format!("{} {m}\n", line.trim_end())),
+                None => text.push_str(&line),
+            }
         }
+        saver::save(self.saver.as_ref(), &self.path, text.into_bytes(), |path, data| {
+            crate::secret_files::to_disk(path, data)
+                .map_err(|e| tracing::error!(target: LOG_TARGET, "link keys: cannot write the file: {e}"))
+        });
+    }
+}
+
+/// Deletes `addr`'s key from the shared file `file` and every adapter's
+/// file while no stack holds them (a running stack:
+/// `BtHost::forget_link_key`)
+pub fn forget(file: &Path, addr: &[u8; 6]) {
+    // Dropped last, which waits for the disk
+    let saver = Saver::running();
+    let _forgetting = Forgetting::begin();
+    if saver.is_some() {
+        read_ahead(file);
+    }
+    forget_shared(file, None, addr, saver.as_ref());
+    forget_in_others(file, None, addr, saver.as_ref());
+}
+
+/// The first part of [`forget`] for a running stack, on the thread that
+/// stores its keys: right after it deleted the key from the file `held`,
+/// which it holds, so that no key it stores later is dropped here. Whichever
+/// adapter's key the shared file `file` has goes, and so does what is known
+/// of the device beside it. It is no longer remembered as turning down
+/// derived keys either: forgotten, BlueCaster knows nothing of it (a factory
+/// reset also fails with the stored key).
+pub fn forget_shared(file: &Path, held: Option<&Path>, addr: &[u8; 6], saver: Option<&Arc<Saver>>) {
+    let _one = changing();
+    if held != Some(file) {
+        FileLinkKeyStore::open(file).saved_by(saver.cloned()).drop_key(addr);
+    }
+    set_refused(file, addr, false, saver);
+}
+
+/// The second part: the files of the other adapters, which the disk may have
+/// to be read for. Not for the stack's thread. It touches nothing that a
+/// running stack writes. One [`Forgetting`] covers both parts.
+pub fn forget_in_others(file: &Path, held: Option<&Path>, addr: &[u8; 6], saver: Option<&Arc<Saver>>) {
+    for f in crate::le_bond_file::adapter_files_to_come(file) {
+        if Some(f.as_path()) != held {
+            if saver.is_some() {
+                // Into memory: nobody holds the lock while the disk is read
+                let _ = FileLinkKeyStore::load(&f);
+            }
+            let _one = changing();
+            FileLinkKeyStore::open(&f).saved_by(saver.cloned()).drop_entry(addr);
+        }
+    }
+}
+
+/// Reads a link key file and those beside it into memory, so that nobody
+/// holds the [`CHANGE_LOCK`] while the disk is read
+fn read_ahead(file: &Path) {
+    let _ = (FileLinkKeyStore::load(file), FileLinkKeyStore::load(&file.with_file_name(REPLACED_FILE)), refused(file));
+}
+
+/// The devices of [`REFUSED_FILE`] beside the shared file `shared`
+fn refused(shared: &Path) -> Vec<[u8; 6]> {
+    let bytes = saver::read(&shared.with_file_name(REFUSED_FILE), |file| std::fs::read(file)).unwrap_or_default();
+    String::from_utf8_lossy(&bytes).lines().filter_map(|l| bt_api::parse_addr(l.split_whitespace().next()?)).collect()
+}
+
+/// Adds `addr` to or takes it out of [`REFUSED_FILE`] beside the shared
+/// file `shared`; the file is written only on a change
+fn set_refused(shared: &Path, addr: &[u8; 6], on: bool, saver: Option<&Arc<Saver>>) {
+    let mut list = refused(shared);
+    if list.contains(addr) == on {
+        return;
+    }
+    list.retain(|a| a != addr);
+    if on {
+        list.push(*addr);
+    }
+    let text: String = list
+        .iter()
+        .map(|a| {
+            let a: Vec<String> = a.iter().map(|b| format!("{b:02X}")).collect();
+            format!("{}\n", a.join("-"))
+        })
+        .collect();
+    saver::save(saver, &shared.with_file_name(REFUSED_FILE), text.into_bytes(), |path, data| {
+        saver::replace(path, data)
+            .map_err(|e| tracing::error!(target: LOG_TARGET, "link keys: cannot write {REFUSED_FILE}: {e}"))
+    });
+}
+
+/// Stores `addr`'s key in the file of the adapter with the public address
+/// `local` (and through it the shared file `file`) while no stack holds
+/// them; without an adapter in the shared file alone
+pub fn store_for_adapter(file: &Path, local: Option<&[u8; 6]>, addr: &[u8; 6], key: &[u8; 16], key_type: i32) {
+    match local {
+        Some(l) => {
+            // Dropped last, which waits for the disk
+            let saver = Saver::running();
+            FileLinkKeyStore::open_for_adapter(file, l).saved_by(saver.clone()).put(addr, key, key_type);
+        }
+        None => store(file, addr, key, key_type),
+    }
+}
+
+/// Stores `addr`'s key in `file` while no stack holds the file (a running
+/// stack: `BtHost::store_link_key`)
+pub fn store(file: &Path, addr: &[u8; 6], key: &[u8; 16], key_type: i32) {
+    // Dropped last, which waits for the disk
+    let saver = Saver::running();
+    if saver.is_some() {
+        read_ahead(file);
+    }
+    let _one = changing();
+    FileLinkKeyStore::open(file).saved_by(saver.clone()).put_key(addr, key, key_type);
+}
+
+impl LinkKeyStore for FileLinkKeyStore {
+    fn get(&mut self, addr: &[u8; 6]) -> Option<([u8; 16], i32)> {
+        let found = self.entries.iter().find(|e| &e.addr == addr).map(|e| (e.key, e.key_type));
+        tracing::debug!(target: LOG_TARGET,
+            "link keys: lookup for {}: {}",
+            bt_api::addr_str(addr),
+            match &found {
+                Some((_, t)) => format!("found (type {t})"),
+                None => "none".into(),
+            }
+        );
+        found
+    }
+
+    fn put(&mut self, addr: &[u8; 6], key: &[u8; 16], key_type: i32) {
+        let _one = changing();
+        self.put_key(addr, key, key_type);
+    }
+
+    fn delete(&mut self, addr: &[u8; 6]) {
+        let _one = changing();
+        self.drop_key(addr);
     }
 
     fn keep_replaced(&mut self, addr: &[u8; 6], key: &[u8; 16], key_type: i32) {
+        let _one = changing();
         let mut kept = self.replaced();
         kept.entries.retain(|e| &e.addr != addr);
         if kept.entries.len() >= MAX_LINK_KEYS {
@@ -370,6 +449,7 @@ impl LinkKeyStore for FileLinkKeyStore {
     }
 
     fn take_replaced(&mut self, addr: &[u8; 6]) -> Option<([u8; 16], i32)> {
+        let _one = changing();
         self.remove_replaced(addr).map(|e| (e.key, e.key_type))
     }
 
@@ -390,7 +470,8 @@ impl LinkKeyStore for FileLinkKeyStore {
 
     fn refuse_from_le(&mut self, addr: &[u8; 6]) {
         let Some(shared) = self.shared.as_deref() else { return };
-        set_refused(shared, addr, true);
+        let _one = changing();
+        set_refused(shared, addr, true, self.saver.as_ref());
         tracing::info!(target: LOG_TARGET,
             "link keys: a device turned down the key its LE pairing gave: its later LE pairings leave its classic key alone"
         );
@@ -408,6 +489,7 @@ impl LinkKeyStore for FileLinkKeyStore {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::saver::busy_disk::BusyDisk;
     use crate::secret_files::for_tests;
 
     /// The lines of a link key file, decrypted
@@ -488,7 +570,7 @@ mod tests {
         on_a.delete(&dev);
         assert!(on_a.refuses_from_le(&dev));
         // Forgetting the device clears it, with a stack running or not
-        forget_except(&shared, Some(&adapter_file(&shared, &a)), &dev);
+        forget_shared(&shared, Some(&adapter_file(&shared, &a)), &dev, None);
         assert!(!on_a.refuses_from_le(&dev));
         assert!(on_a.refuses_from_le(&other));
         forget(&shared, &other);
@@ -548,6 +630,47 @@ mod tests {
         store.delete(&addr);
         assert_eq!(FileLinkKeyStore::open(&file).entries().len(), 1);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn keys_wait_for_no_disk_and_nobody_reads_older_ones() {
+        let dir = std::env::temp_dir().join(format!("bluecaster-lk-saver-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let shared = dir.join("link_keys.txt");
+        let (first, second, adapter) = ([1, 2, 3, 4, 5, 6], [2; 6], [0xA1; 6]);
+        let saver = Arc::new(Saver::start().unwrap());
+        let mut own = FileLinkKeyStore::open_for_adapter(&shared, &adapter).saved_by(Some(saver.clone()));
+        let of = |file: &Path| FileLinkKeyStore::open(file).entries;
+        let busy = BusyDisk::new(&saver);
+        // All that the stack does with keys
+        own.put(&first, &[1; 16], 4);
+        own.keep_replaced(&first, &[1; 16], 4);
+        own.put(&first, &[2; 16], 7);
+        own.mark_from_le(&first);
+        own.refuse_from_le(&first);
+        own.put(&second, &[3; 16], 4);
+        own.delete(&second);
+        assert!(!shared.exists() && !dir.join(REPLACED_FILE).exists() && !dir.join(REFUSED_FILE).exists());
+        // Read as if it were on the disk
+        let kept = [LinkKeyEntry { addr: first, key: [2; 16], key_type: 7 }];
+        let check = |own: &mut FileLinkKeyStore| {
+            assert_eq!((of(&shared), entries_for_adapter(&shared, Some(&adapter))), (kept.to_vec(), kept.to_vec()));
+            assert!(own.refuses_from_le(&first));
+            assert!(FileLinkKeyStore::open_for_adapter(&shared, &adapter).is_from_le(&first));
+        };
+        check(&mut own);
+        drop(busy);
+        saver::settle();
+        assert!(shared.exists() && dir.join(REPLACED_FILE).exists() && dir.join(REFUSED_FILE).exists());
+        check(&mut own);
+        assert_eq!(own.take_replaced(&first), Some(([1; 16], 4)));
+        assert_eq!(own.take_replaced(&first), None);
+        // Forgotten for good, whatever still waits
+        own.put(&second, &[3; 16], 4);
+        forget(&shared, &second);
+        assert_eq!((of(&shared), of(&adapter_file(&shared, &adapter))), (kept.to_vec(), kept.to_vec()));
+        drop((own, saver));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -618,6 +741,28 @@ mod tests {
             "00112233445566778899aabbccddeef 4",
         ] {
             assert!(parse_line(&format!("{addr} {bad}")).is_none(), "{bad}");
+        }
+    }
+
+    mod fuzz {
+        use proptest::prelude::*;
+
+        use super::*;
+
+        proptest! {
+            #![proptest_config(ProptestConfig { failure_persistence: None, ..ProptestConfig::default() })]
+
+            /// Any line; what is taken is written so that it is read the same
+            #[test]
+            fn any_line(line in prop_oneof![
+                "([0-9A-F]{2}[:-]){5}[0-9A-F]{2} [0-9a-fé]{31,33} -?[0-9]{1,11}\r?\n?",
+                "[ -~é#]{0,80}",
+            ]) {
+                if let Some(e) = parse_line(&line) {
+                    let again = parse_line(&format_entry(&e));
+                    prop_assert_eq!(again.map(|a| (a.addr, a.key, a.key_type)), Some((e.addr, e.key, e.key_type)));
+                }
+            }
         }
     }
 }

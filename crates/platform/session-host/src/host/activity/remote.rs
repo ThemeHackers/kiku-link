@@ -32,6 +32,20 @@ struct Recording {
     device: String,
     every_ms: u32,
     active: Arc<AtomicBool>,
+    /// The agent generation whose event set `active` last (0: none)
+    heard: u64,
+}
+
+impl Recording {
+    /// The reply to the watch's request. The agent reads the state for the
+    /// reply before it sends the watch's first event, but the hub's thread
+    /// may take that event in before the asking thread has the reply: an
+    /// event of the same agent is always the newer one.
+    fn answered(&self, generation: u64, active: bool) {
+        if self.heard != generation {
+            self.active.store(active, Ordering::Release);
+        }
+    }
 }
 
 /// The core's watches in the agent, and what the agent last reported
@@ -46,13 +60,13 @@ impl Mirror {
     fn event(&mut self, generation: u64, event: &Event) {
         match event {
             Event::Ready => {}
-            Event::Exited { pid } => {
-                if let Some(p) = self.processes.get_mut(pid) {
-                    *p = (generation, true);
-                }
-            }
+            // Also of a process not known yet: the agent reports only what
+            // it was asked to watch, and the exit may overtake the reply
+            // that says it runs
+            Event::Exited { pid } => self.watched(generation, *pid, true),
             Event::Recording { watch, active } => {
-                if let Some(r) = self.recordings.get(watch) {
+                if let Some(r) = self.recordings.get_mut(watch) {
+                    r.heard = generation;
                     r.active.store(*active, Ordering::Release);
                 }
             }
@@ -64,7 +78,10 @@ impl Mirror {
         self.processes.get(&pid).map(|(_, exited)| *exited)
     }
 
+    /// What the agent said of a process. An exit stays: a reply that says
+    /// it runs was read before.
     fn watched(&mut self, generation: u64, pid: u32, exited: bool) {
+        let exited = exited || self.process(pid) == Some(true);
         if self.processes.len() >= PRUNE_ABOVE {
             self.processes.retain(|_, (_, exited)| !*exited);
         }
@@ -150,9 +167,9 @@ fn resync(hub: &Hub) {
     for (watch, device, every_ms) in &recordings {
         let request = Request::WatchRecording { watch: *watch, device: device.clone(), every_ms: *every_ms };
         match quick::<Option<bool>>(hub, &request) {
-            Ok((Some(active), _)) => {
+            Ok((Some(active), agent)) => {
                 if let Some(r) = lock(&MIRROR).recordings.get(watch) {
-                    r.active.store(active, Ordering::Release);
+                    r.answered(agent.generation, active);
                 }
             }
             Ok((None, _)) | Err(_) => failed += 1,
@@ -208,13 +225,15 @@ impl ActivityHost for RemoteHost {
         let watch = NEXT_WATCH.fetch_add(1, Ordering::Relaxed);
         let every_ms = u32::try_from(every.as_millis()).unwrap_or(u32::MAX).max(1);
         let active = Arc::new(AtomicBool::new(false));
-        let recording = Recording { device: device_id.to_string(), every_ms, active: active.clone() };
+        let recording = Recording { device: device_id.to_string(), every_ms, active: active.clone(), heard: 0 };
         lock(&MIRROR).recordings.insert(watch, recording);
         let request = Request::WatchRecording { watch, device: device_id.to_string(), every_ms };
         let result = quick::<Option<bool>>(hub, &request);
         match result {
-            Ok((Some(now), _)) => {
-                active.store(now, Ordering::Release);
+            Ok((Some(now), agent)) => {
+                if let Some(r) = lock(&MIRROR).recordings.get(&watch) {
+                    r.answered(agent.generation, now);
+                }
                 Ok(Some(RecordingWatch(Watch::Remote { hub: hub.clone(), watch, active })))
             }
             Ok((None, _)) => {
@@ -239,17 +258,33 @@ mod tests {
         assert_eq!(m.process(10), None);
         m.watched(1, 10, false);
         assert_eq!(m.process(10), Some(false));
-        // Only watched processes are taken
-        m.event(1, &Event::Exited { pid: 11 });
-        assert_eq!(m.process(11), None);
         m.event(1, &Event::Exited { pid: 10 });
         assert_eq!(m.process(10), Some(true));
         let active = Arc::new(AtomicBool::new(false));
-        m.recordings.insert(3, Recording { device: "d".into(), every_ms: 50, active: active.clone() });
+        m.recordings.insert(3, Recording { device: "d".into(), every_ms: 50, active: active.clone(), heard: 0 });
         m.event(1, &Event::Recording { watch: 3, active: true });
         assert!(active.load(Ordering::Acquire));
         m.event(1, &Event::Recording { watch: 4, active: false });
         assert!(active.load(Ordering::Acquire));
+    }
+
+    #[test]
+    fn an_event_that_overtakes_its_reply_is_kept() {
+        let mut m = Mirror::default();
+        // The process ended right after the agent answered "runs"
+        m.event(1, &Event::Exited { pid: 10 });
+        m.watched(1, 10, false);
+        assert_eq!(m.process(10), Some(true));
+        // Someone began to record right after the agent answered "no"
+        let active = Arc::new(AtomicBool::new(false));
+        let recording = Recording { device: "d".into(), every_ms: 50, active: active.clone(), heard: 0 };
+        m.recordings.insert(3, recording);
+        m.event(1, &Event::Recording { watch: 3, active: true });
+        m.recordings[&3].answered(1, false);
+        assert!(active.load(Ordering::Acquire));
+        // The next agent's reply is newer than the last one's events
+        m.recordings[&3].answered(2, false);
+        assert!(!active.load(Ordering::Acquire));
     }
 
     #[test]

@@ -1,6 +1,7 @@
 //! The crash reports the UI shows until the user dismisses them: the
 //! `.txt` files win_sys::crash writes into `logs\crash\` for a panic or a
-//! crash of the core or the UI (`<process>-YYYYMMDD-HHMMSS-mmm.txt`).
+//! crash of the core or the UI (`<process>-YYYYMMDD-HHMMSS-mmm.txt`), and
+//! on other systems bluecaster_core::crash_report for a panic.
 //!
 //! The newest dismissed report's stamp is kept in settings.json
 //! (`crash_seen`); only newer ones are shown. Without it (the first start
@@ -18,7 +19,7 @@ use serde_json::Value;
 const SEEN_KEY: &str = "crash_seen";
 /// Without a dismissed report: reports this recent are shown
 const RECENT: Duration = Duration::from_secs(7 * 24 * 3600);
-/// At most this many are listed (win_sys::crash keeps 5 per process)
+/// At most this many are listed (5 per process are kept)
 const MAX_LISTED: usize = 3;
 /// A report's text is cut to this many characters (it goes into a URL)
 const MAX_TEXT: usize = 4000;
@@ -82,7 +83,7 @@ fn split_name(name: &str) -> Option<(&str, &str)> {
     .then_some((process, stamp))
 }
 
-/// The report's fields: its third line is the reason (win_sys::crash)
+/// The report's fields: its third line is the reason
 fn report(name: &str, process: &str, stamp: &str, text: &str) -> CrashReport {
     let time = format!(
         "{}-{}-{} {}:{}:{}",
@@ -97,7 +98,8 @@ fn report(name: &str, process: &str, stamp: &str, text: &str) -> CrashReport {
     let cut = text.chars().count() > MAX_TEXT;
     let mut text: String = text.chars().take(MAX_TEXT).collect();
     if cut {
-        text.push_str("\n... (cut: the whole report is in logs\\crash)");
+        let folder = Path::new("logs").join("crash");
+        text.push_str(&format!("\n... (cut: the whole report is in {})", folder.display()));
     }
     CrashReport { name: name.into(), process: process.into(), time, reason, text }
 }

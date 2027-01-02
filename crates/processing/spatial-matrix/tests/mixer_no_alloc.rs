@@ -116,7 +116,7 @@ fn the_mixer_and_its_changes_do_not_allocate() {
             assert!(mixer.eq_active() && !mixer.transparent());
             mixer.eq_block(&mut buf, LANES);
             for out in buf.as_chunks_mut::<LANES>().0 {
-                mixer.post(out);
+                mixer.post(out, true);
                 mixer.limit(out);
                 heard = heard.max(out[0].abs());
             }

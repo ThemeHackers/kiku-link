@@ -37,6 +37,12 @@ device_order: string,
  */
 notify_connected: boolean, 
 /**
+ * Home asks for a device report once headphones have worked without
+ * trouble for a while (Snapshot.works_report; on by default). Off:
+ * no playing time is recorded either
+ */
+ask_device_report: boolean, 
+/**
  * The low-battery notification: below this level (percent), 0: never
  */
 battery_low_percent: number, 
@@ -65,6 +71,17 @@ media_keys: boolean,
  * Off: the session ends and the adapter is released.
  */
 auto_reconnect: boolean, 
+/**
+ * Reset a stuck LE Audio device over classic Bluetooth, then retry LE
+ * (on by default). Off: a device that stops answering over LE after a
+ * failed stream is not kicked over classic.
+ */
+le_relink_via_classic: boolean, 
+/**
+ * Codec tester: seconds a forced stream must stay up before the sweep
+ * calls it stable; a drop within this window marks the preset Unstable.
+ */
+codec_test_stability_secs: number, 
 /**
  * Developer mode: pages for headphones out of range after the quick
  * attempts, "repeat" (`away_reconnect_count` of them), "unlimited" or
@@ -108,6 +125,18 @@ volume_sync: boolean,
  */
 volume_indicator: boolean, 
 /**
+ * The volume of headphones and speakers never stays above this, a
+ * percentage (0..=100); None (the default): no limit. Applied at once. A
+ * broadcast has its own, dev_debug.auracast_volume_limit.
+ */
+volume_limit: number | null, 
+/**
+ * A device made Windows' default output while connected also becomes the
+ * default communications device, for playback only (off by default).
+ * Applied at once.
+ */
+switch_calls_output: boolean, 
+/**
  * The default output device is muted while streaming, so only the
  * audio device plays (developer mode; off by default). A change
  * starts the profile in use again.
@@ -148,6 +177,11 @@ shared_radio_peers: Array<SharedRadioPeer>,
  * to be listed then
  */
 shared_radio_all: boolean, 
+/**
+ * Voice links while sharing (calls, headset microphones), for
+ * BlueCaster and Windows
+ */
+shared_radio_voice: boolean, 
 /**
  * Developer mode: overrides of the codec and media path, in force
  * while developer_mode is on (read when the next stream is set up)
@@ -288,4 +322,4 @@ own_driver: boolean,
  * ("Realtime", "High", "Above normal", "Normal", ...). Read only:
  * dev_debug.process_priority asks for one
  */
-core_priority: string, };
+core_priority: string, audio_protection: boolean, };

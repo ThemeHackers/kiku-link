@@ -41,8 +41,9 @@ use ui_model::view::stream::{self as model, BatteryTone, FixAction, QualityStatu
 pub use ui_model::view::stream::{
     FALLBACK_NOTE_MS, LinkQuality, MIC_NOTES, QUALITY_AIRTIME_MAX, QUALITY_QUEUE_BACKLOG_MS, QualityCause, abr_label,
     abr_tooltip_key, adapter_drivers, adapter_needing_driver, bitpool_text, bug_report_for, codec_details, codec_name,
-    codec_stop_text, current_profile, entry_state, error_copy_text, fallback_note_key, hidden_by_hung, is_app_fault,
-    link_quality, mic_shown, quality_label, shows_battery, state_label, status_text, voice_codec_name,
+    codec_stop_text, current_profile, device_report_for, entry_state, error_copy_text, fallback_note_key,
+    hidden_by_hung, is_app_fault, link_quality, mic_shown, quality_label, shows_battery, state_label, status_text,
+    voice_codec_name,
 };
 
 use crate::app::{self, AdapterSection, NoticeKind, Route, RouteName};
@@ -360,6 +361,8 @@ pub struct VolumeControl {
     /// While off: the level (0..127) to start the next stream at; it
     /// follows the stream's while one runs. None: disabled while off.
     preset: Option<u8>,
+    /// The slider was moved here
+    moved: bool,
 }
 
 impl VolumeControl {
@@ -385,7 +388,16 @@ impl VolumeControl {
             }
         })
         .detach();
-        VolumeControl { off, slider, held: None, last_sent: None, pending: None, release: None, preset: None }
+        VolumeControl {
+            off,
+            slider,
+            held: None,
+            last_sent: None,
+            pending: None,
+            release: None,
+            preset: None,
+            moved: false,
+        }
     }
 
     /// Settable while off, starting at `level` (0..127): see [`Self::preset`]
@@ -408,6 +420,44 @@ impl VolumeControl {
         self.preset
     }
 
+    /// The same, only once the slider was moved: for speakers whose own
+    /// volume it sets, where the full level it starts at would be loud
+    pub fn chosen(&self) -> Option<u8> {
+        self.preset.filter(|_| self.moved)
+    }
+
+    /// Bounds the slider's travel to `pct` % (the volume limit),
+    /// so its thumb cannot move past it; 100 is the whole range. The core
+    /// holds the level under the ceiling too, so a drag that would pass it is
+    /// held back whatever the slider shows.
+    pub fn set_max_percent(&mut self, pct: u32, cx: &mut Context<Self>) {
+        let pct = pct.clamp(1, 100);
+        let hi = pct as f32;
+        if self.slider.read(cx).max_value() == hi {
+            return;
+        }
+        self.slider.update(cx, |s, cx| {
+            *s = SliderState::new().min(0.).max(hi).step(1.);
+            cx.notify();
+        });
+        // The ceiling dropped: pull the level the next stream starts at
+        // (`preset`) and the percent the slider is holding (`held`) down to it
+        // too. Otherwise the thumb stops at the ceiling but the label and the
+        // next Start still use the old, louder level, even though the core has
+        // already lowered its own. Raising the ceiling leaves them be, so the
+        // volume never jumps up.
+        let ceiling = percent_to_volume(pct).min(127) as u8;
+        self.preset = self.preset.map(|p| p.min(ceiling));
+        self.held = self.held.map(|h| h.min(pct));
+        cx.notify();
+    }
+
+    /// Where the slider's travel ends, in percent
+    #[cfg(test)]
+    pub fn slider_end(&self, cx: &App) -> u32 {
+        self.slider.read(cx).max_value().round() as u32
+    }
+
     /// The card's device is (no longer) the one connected
     pub fn set_off(&mut self, off: bool, cx: &mut Context<Self>) {
         if self.off != off {
@@ -417,7 +467,14 @@ impl VolumeControl {
     }
 
     fn volume(&self, cx: &App) -> Option<u8> {
-        if self.off { self.preset } else { app::core(cx).read(cx).snap().and_then(|s| s.stream.volume) }
+        if self.off {
+            self.preset
+        } else {
+            // While a broadcast waits to start (a 5.1 on two adapters holding
+            // the front for its rear), the stream carries no level yet: the
+            // master preset keeps the slider live so the level is settable
+            app::core(cx).read(cx).snap().and_then(|s| s.stream.volume).or(self.preset)
+        }
     }
 
     fn shown(&self, cx: &App) -> u32 {
@@ -425,6 +482,9 @@ impl VolumeControl {
     }
 
     fn send(&mut self, pct: u32, cx: &mut Context<Self>) {
+        self.moved = true;
+        // Unmuting brings back a volume that may be above the limit set since
+        let pct = pct.min(self.slider.read(cx).max_value().round() as u32);
         // Off, with a preset: kept for the next stream, nothing goes out
         if self.off && self.preset.is_some() {
             self.preset = Some(percent_to_volume(pct).min(127) as u8);
@@ -465,6 +525,29 @@ impl VolumeControl {
             self.send(0, cx);
         }
     }
+}
+
+/// The volume limit of headphones and speakers; 100 %: none. Not under 10 %,
+/// where there would be next to nothing to hear.
+pub fn volume_limit(id: &'static str, s: &ipc::Settings, wide: bool) -> AnyElement {
+    let label = t("ui.dev.auracast_volume_limit");
+    let choices = (1..=10u8).rev().map(|i| ui::Choice::new(i * 10, format!("{}%", i * 10))).collect();
+    let value = s.volume_limit.unwrap_or(100);
+    let save = |v: &u8, _: &mut Window, cx: &mut App| {
+        let v = *v;
+        app::save_settings(move |s| s.volume_limit = (v < 100).then_some(v), cx);
+    };
+    if wide {
+        ui::select_wide(id, label, &value, choices, false, save).into_any_element()
+    } else {
+        ui::select_labelled(id, label, &value, choices, false, save).into_any_element()
+    }
+}
+
+/// How far the slider of the stream goes, in percent: the volume limit, which
+/// is not the broadcast's
+pub fn slider_max(snap: &ipc::Snapshot) -> u32 {
+    if snap.stream.broadcast.is_some() { 100 } else { snap.settings.volume_limit.unwrap_or(100).into() }
 }
 
 impl Render for VolumeControl {
@@ -764,13 +847,13 @@ pub fn codec_badge(opts: CodecBadge, cx: &App) -> Option<AnyElement> {
             // LE Audio: the LC3 frame, beside the microphone's (one ISO
             // interval when they match)
             .children(i.le.as_ref().and_then(|le| frame_ms(le.frame_us)).map(|f| div().child(f)))
-            .when(i.bits > 0, |d| d.child(div().child(t(&format!("bitdepth.{}", i.bits)))));
+            .when(i.bits > 0, |d| d.child(div().min_w_0().child(t(&format!("bitdepth.{}", i.bits)))));
     }
     // Last, as in the sidebar's line (issue #86)
     badge = badge
         .when(i.abr, |d| d.child(div().id("codec-abr").child(abr_label(i)).tooltip(tip(t(abr_tooltip_key(i))))))
         // LHDC V5 low latency in use (issue #543)
-        .when(i.low_latency, |d| d.child(div().child(t("ui.codec.ll_on"))))
+        .when(i.low_latency, |d| d.child(div().min_w_0().child(t("ui.codec.ll_on"))))
         // A line of its own: the others read the same for every codec (issue #86)
         .when_some(ui_model::codecdetails::live_bitpool(i), |d, bp| {
             d.child(div().id("codec-bitpool").w_full().child(bitpool_text(i).unwrap_or_default()).tooltip(tip(t!(
@@ -1194,6 +1277,14 @@ pub fn fix_for(code: Option<&str>, key: &str, cx: &App) -> Option<FixAction> {
     Some(model::fix_for(snap, code, key))
 }
 
+/// An error's text, as its panel and the flyout show it over the fix
+pub fn error_message(message: &Msg, cx: &App) -> String {
+    match app::core(cx).read(cx).snap() {
+        Some(snap) => model::error_text(snap, message),
+        None => tm(Some(message)),
+    }
+}
+
 /// Runs a fix -> done when its request (if any) ended; a failure shows as
 /// a notice
 pub fn run_fix(fix: &FixAction, window: &mut Window, cx: &mut App) -> Task<()> {
@@ -1287,7 +1378,11 @@ fn packages_note(a: &AdapterInfo, packages: &[String], also: bool, cx: &App) -> 
         .flex()
         .flex_col()
         .gap(theme::S1)
-        .child(div().child(t(if also { "ui.adapter.packages_remove_also" } else { "ui.adapter.packages_remove" })))
+        .child(div().min_w_0().child(t(if also {
+            "ui.adapter.packages_remove_also"
+        } else {
+            "ui.adapter.packages_remove"
+        })))
         .children(
             packages
                 .iter()
@@ -1343,7 +1438,7 @@ fn repair_dialog(address: String, le_audio: bool, profile: String, window: &mut 
                 .flex_col()
                 .gap(theme::S2)
                 .child(div().font_weight(FontWeight::BOLD).child(name.clone()))
-                .child(div().child(t("ui.device.repair_confirm")))
+                .child(div().min_w_0().child(t("ui.device.repair_confirm")))
                 .into_any_element()
         },
         move |_, cx| {
@@ -1418,6 +1513,42 @@ pub fn open_report(head: String, details: String, cx: &App) {
     .detach();
 }
 
+/// Opens a device report prefilled with what the core knows; Home's
+/// question for one is answered with it
+pub fn open_device_report(cx: &mut App) {
+    // As it is now: the answer takes the question away
+    let Some(snap) = snap(cx) else { return };
+    let info = diag_info(cx);
+    if snap.works_report.is_some() {
+        works_answered(cx);
+    }
+    cx.spawn(async move |cx: &mut AsyncApp| {
+        let (_, facts) = info.await;
+        let url = device_report_for(&snap, facts.and_then(|f| f.windows));
+        cx.update(|cx| host::open_url(&url, cx));
+    })
+    .detach();
+}
+
+/// Home's question for a device report goes away for good
+pub fn works_answered(cx: &mut App) {
+    drop(app::request::<serde_json::Value>(Method::ReportWorksAnswered, cx));
+}
+
+/// Opens a bug report prefilled with the diagnostic info
+pub fn open_bug_report(cx: &App) {
+    let info = diag_info(cx);
+    cx.spawn(async move |cx: &mut AsyncApp| {
+        let (info, facts) = info.await;
+        cx.update(|cx| {
+            let Some(snap) = snap(cx) else { return };
+            let extra = BugReport::default().with_facts(facts.as_ref());
+            host::open_url(&bug_report_for(&snap, &info, extra), cx);
+        });
+    })
+    .detach();
+}
+
 /// Copies an error with the log around it
 pub fn copy_error(message: &Msg, code: Option<&str>, cx: &App) {
     copy_report(error_copy_text(message, code), String::new(), cx);
@@ -1482,7 +1613,7 @@ pub fn error_panel(
     ui::banner(
         BannerKind::Error,
         Some(title.map_or_else(|| t("status.error"), str::to_owned).into()),
-        Some(div().child(ui::text(tm(Some(message)))).into_any_element()),
+        Some(div().child(ui::text(error_message(message, cx))).into_any_element()),
         Some(actions.into_any_element()),
         None,
         cx,
@@ -1584,10 +1715,10 @@ pub fn winusb_dialog(
                     if losing(cx) {
                         d.child(paired_devices_note(paired.read(cx), cx))
                     } else {
-                        d.child(div().child(t(if mode == WinusbMode::Assign {
+                        d.child(div().min_w_0().child(t(if mode == WinusbMode::Assign {
                             "ui.adapter.assign_explain"
                         } else {
-                            "ui.adapter.restore_explain"
+                            ui_model::view::adapter::restore_explain(&adapter)
                         })))
                     }
                 })
@@ -1597,7 +1728,7 @@ pub fn winusb_dialog(
                     let packages = ui_model::view::adapter::packages_for(&adapter, None);
                     d.when(!packages.is_empty(), |d| d.child(packages_note(&adapter, &packages, true, cx)))
                         .when_some(ui_model::view::adapter::restore_blocked(&adapter), |d, m| {
-                            d.child(ui::banner_line(BannerKind::Warn, m.into(), div().into_any_element(), cx))
+                            d.child(ui::banner_line(BannerKind::Warn, m.into(), None, cx))
                         })
                 })
                 .child(div().text_color(p.text_2).child(t("ui.adapter.uac_note")))

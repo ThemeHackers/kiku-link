@@ -9,18 +9,24 @@ use ipc::socket::SocketFile;
 use tokio::net::UnixListener;
 
 use super::Args;
+#[cfg(target_os = "linux")]
+use crate::system::bt_paired;
 
 /// The transport's names in the output
 pub const USB_TRANSPORT: &str = "USB";
 pub const USB_DRIVER: &str = "USB";
 
-/// What `--help` says about options this system lacks
-pub const USAGE_NOTE: &str = "
-Not available on this system yet: -l, --session-agent, --hid-inject and
---hid-helper-record. Use -d to choose the device to stream to. --scan lists nearby devices.
-
+/// What `--help` says about options this system lacks. The first lines are
+/// Linux', where BlueZ tells its paired devices.
+macro_rules! usage_note {
+    ($paired:literal, $tray:literal) => {
+        concat!(
+            $paired,
+            "
 Without --cli, BlueCaster keeps running until you stop it, and other programs
-can control it. There is no tray icon on this system.
+can control it.",
+            $tray,
+            "
 
   bluecaster-core            start BlueCaster (Ctrl+C stops it)
                              -u chooses the adapter for this run,
@@ -28,12 +34,35 @@ can control it. There is no tray icon on this system.
   bluecaster-core --quit     stop the running BlueCaster and wait until it has stopped
   bluecaster-core --resync   restart the sound of the running BlueCaster to clear a
                              delay that has built up in the headphones
-";
+"
+        )
+    };
+}
+
+#[cfg(target_os = "linux")]
+pub const USAGE_NOTE: &str = usage_note!(
+    "
+On Linux, -l lists the devices paired in your system's Bluetooth settings (BlueZ).
+Use --scan to list nearby devices.
+
+Not available on this system yet: --session-agent, --hid-inject and
+--hid-helper-record.
+",
+    " On a desktop with a system tray, BlueCaster shows an icon there."
+);
+#[cfg(not(target_os = "linux"))]
+pub const USAGE_NOTE: &str = usage_note!(
+    "
+Not available on this system yet: -l, --session-agent, --hid-inject and
+--hid-helper-record. Use -d to choose the device to stream to. --scan lists nearby devices.
+",
+    " There is no tray icon on this system."
+);
 
 /// The option of `a` this system cannot do
 pub fn unavailable(a: &Args) -> Option<&'static str> {
     [
-        (a.list, "-l"),
+        (a.list && !cfg!(target_os = "linux"), "-l"),
         (a.session_agent, "--session-agent"),
         (a.hid.helper_record, "--hid-helper-record"),
         (a.hci_socket.is_some() && !cfg!(target_os = "linux"), "--hci-socket"),
@@ -44,13 +73,49 @@ pub fn unavailable(a: &Args) -> Option<&'static str> {
     .find_map(|(asked, option)| asked.then_some(option))
 }
 
+/// -l; the exit code
+#[cfg(target_os = "linux")]
+pub fn list_paired() -> i32 {
+    match bt_paired::paired_devices() {
+        Ok(devices) => {
+            super::print_paired(&devices);
+            outln!("\nDone.");
+            0
+        }
+        Err(e) => {
+            eoutln!("Couldn't read the list of paired devices: {e}");
+            1
+        }
+    }
+}
+
 /// -l is refused before this
+#[cfg(not(target_os = "linux"))]
 pub fn list_paired() -> i32 {
     2
 }
 
-/// Without -d: the system's paired devices are not read here
+/// Without -d: the first audio device paired with BlueZ, with its name.
+/// None: what to do was printed.
+#[cfg(target_os = "linux")]
 pub fn first_paired() -> Option<([u8; 6], String)> {
+    let devices = bt_paired::paired_devices().unwrap_or_else(|e| {
+        eoutln!("Couldn't read the list of paired devices: {e}");
+        Vec::new()
+    });
+    super::print_paired(&devices);
+    let Some(d) = bt_paired::first_a2dp_sink(&devices) else { return no_device() };
+    outln!("Auto-selected device: {} ({})", d.name, d.address_string());
+    Some((d.address, d.name.clone()))
+}
+
+/// Without -d: the system's paired devices are not read here
+#[cfg(not(target_os = "linux"))]
+pub fn first_paired() -> Option<([u8; 6], String)> {
+    no_device()
+}
+
+fn no_device() -> Option<([u8; 6], String)> {
     eoutln!(
         "No device was given.\n\
          Use -d XX:XX:XX:XX:XX:XX to specify the device address.\n\
@@ -113,7 +178,7 @@ mod tests {
 
     #[test]
     fn options_that_need_windows_are_refused() {
-        assert_eq!(refused("--cli -l"), Some("-l"));
+        assert_eq!(refused("--cli -l"), (!cfg!(target_os = "linux")).then_some("-l"));
         assert_eq!(refused("--cli -d 00:A2:D0:00:00:02 --ipc"), None);
         assert_eq!(refused("--cli --test-tone --session-agent"), Some("--session-agent"));
         let inject = "--cli --hid-test 5 --hid-device 00:A2:D0:00:00:03 --hid-inject";

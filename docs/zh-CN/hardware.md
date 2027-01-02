@@ -13,7 +13,7 @@ nav_order: 2.5
 ✅ 可用 · ⚠️ 可用但有限制，或部分可用 · ❌ 不可用 · ❓ 未确认
 
 {: .note }
-在其他硬件上试过？请在 [issue](https://github.com/SeiyaFunaokaJP/BlueCaster/issues) 中告诉我们（编解码器相关请在 [#11](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/11) 中），并附上**诊断 > 复制诊断信息**的文本。
+在其他硬件上试过？请提交[设备报告](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/new?template=device_report.yml)。将**诊断 > 复制诊断信息**的文本粘贴到 Notes 栏，即可附上芯片、驱动程序和固件信息。
 
 ## 目录
 {: .no_toc .text-delta }
@@ -30,7 +30,7 @@ nav_order: 2.5
 | Realtek RTL8852BE（笔记本电脑） | Realtek RTL8852BU | 0BDA:4853 | 内置 | ✅ | 固件 `rtl8852bu` | [#81](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/81) |
 | Realtek RTL8922A（笔记本电脑） | Realtek RTL8922A | 0BDA:D922 | 内置 | ✅ | LE Audio，包括麦克风 | [#662](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/662), [#686](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/686) |
 | ASUS BT400 | Broadcom BCM20702 | 0B05:17CB | USB 适配器 | ✅ | 无需固件文件 | [#18](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/18)、[#27](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/27)、[#30](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/30) |
-| ASUS USB-BT600 | Realtek RTL8761C | 0B05:1D70 | USB 适配器 | ✅ | LE Audio 和 Auracast（最多同时两路广播） | [#498](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/498) |
+| ASUS USB-BT600 | Realtek RTL8761C | 0B05:1D70 | USB 适配器 | ✅ | LE Audio 和 Auracast（最多同时两路广播） | [#498](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/498)、[#1212](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/1212) |
 | ASUS USB-BT540 | Realtek RTL8761C | 0B05:1BEF | USB 适配器 | ✅ | LE Audio，包括麦克风 | [#498](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/498) |
 | “Realtek Bluetooth 6.0”适配器 | Realtek RTL8761B | 0BDA:A760 | USB 适配器 | ✅ | 不支持 LE Audio | [#208](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/208) |
 | Edimax Bluetooth 5.4 Nano USB Adapter | Realtek RTL8761C | 7392:F611 | USB 适配器 | ✅ | 无需固件文件。支持 LE Audio 和 Auracast（仅测试了公开广播） | [#936](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/936) |
@@ -78,10 +78,11 @@ nav_order: 2.5
 | Creative Aurvana Ace 2 | Edimax Bluetooth 5.4 Nano | ✅ aptX Adaptive · ✅ LE Audio · ✅ 游戏模式（48 kHz，6.25 ms，每声道 138 kbps） | 噪声控制可用。仅做了短时间测试 | 3.1.7-beta.2 | [#936](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/936) |
 | Creative Aurvana Ace Mimi | Edimax Bluetooth 5.4 Nano | ✅ LE Audio · ❌ 游戏模式 | 选择游戏模式时，耳机仍以普通的 10 ms 帧连接。仅做了短时间测试 | 3.1.7-beta.2 | [#936](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/936) |
 | Moondrop Pills (ZZZ edition) | Edimax Bluetooth 5.4 Nano | ⚠️ LE Audio | 需在耳机上开启 LE Audio。有短暂卡顿。这款耳机的 LE Audio 本身就不稳定 | 3.1.7-beta.2 | [#936](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/936#issuecomment-7739332558) |
+| OnePlus Bullets Wireless Z3 | ASUS USB-BT600 | ✅ AAC 250 kbps | 麦克风在自动模式下可用（六天内使用 291 次）。Windows 10 | 3.1.9 | [#1212](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/1212) |
 
 ## 尚未验证 {#not-verified-yet}
 
 - **真实耳机上的编解码器**：Opus、Opus 05、FastStream
-- **ARM64 上的 Windows**，以及 **Windows 10 上的 v2 及更高版本**
+- **ARM64 上的 Windows**
 
 另请参阅 [BlueCaster 的测试方式](advanced#test-equipment)。

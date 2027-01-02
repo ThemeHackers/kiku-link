@@ -9,27 +9,39 @@
 //! voice rate in the device's own channel layout with Windows converting
 //! the rate (AUTOCONVERTPCM); the mono sample goes to the front left and
 //! right (`upmix`). On macOS that thread owns the Core Audio stream, whose
-//! real-time callback reads the queue. What reads the queue writes silence
-//! until the queue holds the prefill, silence on an underrun (and primes
-//! again), and a slow drift control keeps the queue near the prefill. The
-//! microphone's processing ([`Processing`]) runs there too, on what is
-//! written.
+//! real-time callback reads the queue; on Linux it owns the PipeWire stream,
+//! which works the same way. What reads the queue ([`VoiceFeed`], the same on
+//! every system) writes silence until the queue holds the prefill, silence on
+//! an underrun (and primes again), and otherwise plays a little faster or
+//! slower to keep the queue near the prefill. The microphone's processing
+//! ([`Processing`]) runs there too, on what is read.
 //!
 //! What opens and feeds the device is the `output` module of each system
-//! (`src/windows/`, `src/macos/`, `src/portable/`): two thread functions with
+//! (`src/windows/`, `src/macos/`, `src/linux/`, `src/portable/`): two thread functions with
 //! the same signature. The queues, their feeding and the counters are here.
 
 #[cfg_attr(windows, path = "windows/output.rs")]
 #[cfg_attr(target_os = "macos", path = "macos/output.rs")]
-#[cfg_attr(not(any(windows, target_os = "macos")), path = "portable/output.rs")]
+#[cfg_attr(target_os = "linux", path = "linux/output.rs")]
+#[cfg_attr(not(any(windows, target_os = "macos", target_os = "linux")), path = "portable/output.rs")]
 mod output;
+
+#[path = "voice_feed.rs"]
+mod voice_feed;
+
+#[cfg(any(windows, test))]
+#[cfg_attr(not(windows), allow(dead_code))]
+#[path = "cable.rs"]
+mod cable;
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, mpsc};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
-use crate::drift::{Primed, pop_into, push_from};
+use crate::drift::{pop_into, push_from};
+
+pub use voice_feed::VoiceFeed;
 
 /// The log target this module had in voice-link, which log filters match on
 const LOG_TARGET: &str = "voice_link::render";
@@ -48,6 +60,14 @@ pub enum RenderError {
     Wasapi { context: &'static str, message: String },
     #[error("{context} failed: {message}")]
     CoreAudio { context: &'static str, message: String },
+    /// Windows: BlueCaster's own cable
+    #[error("{0}")]
+    Cable(String),
+    /// Linux: PipeWire is not running, or not installed
+    #[error("cannot connect to PipeWire")]
+    NoAudioServer,
+    #[error("{context} failed: {message}")]
+    PipeWire { context: &'static str, message: String },
     #[error("opening the audio output timed out")]
     Timeout,
     #[error("cannot start the render thread: {0}")]
@@ -80,13 +100,18 @@ pub struct RenderStats {
     pub underruns: u64,
     /// Frames pushed while the queue was full (lost)
     pub overflow: u64,
-    /// Frames dropped (queue too full) and repeated (too low) by the drift control
+    /// Frames left out because they came too late to play: more than the
+    /// prefill came before the first sound, or the device paused. Not for the
+    /// clocks' sake, which changes the speed instead ([`ratio_ppm`]).
+    ///
+    /// [`ratio_ppm`]: RenderStats::ratio_ppm
     pub dropped: u64,
+    /// No render repeats frames any more: 0, kept for what reads the counters
     pub duplicated: u64,
     /// Frames waiting in the queue now
     pub queued: u64,
-    /// The stereo render's clock correction in effect (ppm; positive: the
-    /// input is read faster than real time); 0 for the microphone's
+    /// The clock correction in effect (ppm; positive: the input is read
+    /// faster than real time)
     pub ratio_ppm: i32,
 }
 
@@ -100,7 +125,6 @@ struct Shared {
     underruns: AtomicU64,
     overflow: AtomicU64,
     dropped: AtomicU64,
-    duplicated: AtomicU64,
     queued: AtomicU64,
     ratio_ppm: std::sync::atomic::AtomicI32,
     handoff: Handoff,
@@ -114,7 +138,7 @@ impl Shared {
             underruns: self.underruns.load(Ordering::Relaxed),
             overflow: self.overflow.load(Ordering::Relaxed),
             dropped: self.dropped.load(Ordering::Relaxed),
-            duplicated: self.duplicated.load(Ordering::Relaxed),
+            duplicated: 0,
             queued: self.queued.load(Ordering::Relaxed),
             ratio_ppm: self.ratio_ppm.load(Ordering::Relaxed),
         }
@@ -260,6 +284,16 @@ impl PcmConsumer {
         n
     }
 
+    /// Drops up to `n` queued frames, neither processed nor tapped; returns
+    /// how many
+    fn discard(&mut self, n: usize) -> usize {
+        let n = n.min(self.queue.slots());
+        if let Ok(chunk) = self.queue.read_chunk(n) {
+            chunk.commit_all();
+        }
+        n
+    }
+
     /// The producer's processing, then its tap, on frames read from the queue
     fn finish(&mut self, pcm: &mut [i16]) {
         self.shared.handoff.take(&mut self.processor, &mut self.tap);
@@ -273,6 +307,16 @@ impl PcmConsumer {
 
     pub fn queued(&self) -> usize {
         self.queue.slots()
+    }
+
+    /// The most frames the queue holds
+    fn capacity(&self) -> usize {
+        self.queue.buffer().capacity()
+    }
+
+    /// The counters both ends share, for a third
+    pub fn counters(&self) -> RenderCounters {
+        RenderCounters(self.shared.clone())
     }
 
     /// The counters both ends share
@@ -289,6 +333,16 @@ impl std::fmt::Debug for PcmConsumer {
     }
 }
 
+/// The counters of a queue, for whoever has neither of its ends
+#[derive(Clone, Debug)]
+pub struct RenderCounters(Arc<Shared>);
+
+impl RenderCounters {
+    pub fn stats(&self) -> RenderStats {
+        self.0.stats()
+    }
+}
+
 /// A PCM queue of `capacity` frames without a device: what [`Renderer`]
 /// uses inside, and for tests and tools that want the decoded audio
 pub fn pcm_channel(capacity: usize) -> (PcmProducer, PcmConsumer) {
@@ -301,29 +355,13 @@ pub fn pcm_channel(capacity: usize) -> (PcmProducer, PcmConsumer) {
 }
 
 /// The device side of the render loop, so the loop can be tested without
-/// WASAPI
-#[cfg(any(windows, test))]
+/// WASAPI, and play to a file ([`crate::WavSink`])
 pub(crate) trait Endpoint {
     /// Waits for the device (at most about 100 ms) and returns how many
     /// frames it takes now (0 after a timeout)
     fn wait_space(&mut self) -> Result<usize, RenderError>;
     /// Writes `frames` to the device (at most what `wait_space` said)
     fn write(&mut self, frames: &[i16]) -> Result<(), RenderError>;
-}
-
-/// Fills all of `out` with the microphone from the queue, processed: silence
-/// until the prefill is queued, silence (and priming again) on an underrun,
-/// drift control. Counts what it did; neither blocks nor allocates.
-pub(crate) fn feed_voice(primed: &mut Primed, queue: &mut PcmConsumer, out: &mut [i16]) {
-    let r = primed.pull(&mut queue.queue, out);
-    queue.finish(out);
-    let s = &queue.shared;
-    s.frames_written.fetch_add(r.got as u64, Ordering::Relaxed);
-    s.silence_frames.fetch_add(r.zeros as u64, Ordering::Relaxed);
-    s.underruns.fetch_add(u64::from(r.underrun || r.reprimed), Ordering::Relaxed);
-    s.dropped.fetch_add(r.dropped as u64, Ordering::Relaxed);
-    s.duplicated.fetch_add(r.duplicated as u64, Ordering::Relaxed);
-    s.queued.store(queue.queue.slots() as u64, Ordering::Relaxed);
 }
 
 /// The debug line about the last [`SUMMARY_INTERVAL`](crate::SUMMARY_INTERVAL)
@@ -341,60 +379,76 @@ impl Summary {
         let w = &self.window;
         tracing::debug!(target: LOG_TARGET,
             "voice link: render last {} s: {} frames, {} silence, {} underruns, {} overflow, \
-             {} dropped / {} repeated (drift), queue {} frames",
+             {} left out (late), speed {:+} ppm, queue {} frames",
             crate::SUMMARY_INTERVAL.as_secs(),
             now.frames_written - w.frames_written,
             now.silence_frames - w.silence_frames,
             now.underruns - w.underruns,
             now.overflow - w.overflow,
             now.dropped - w.dropped,
-            now.duplicated - w.duplicated,
+            now.ratio_ppm,
             now.queued
         );
         self.window = now;
     }
+
+    /// Once the render has ended
+    fn log_totals(shared: &Shared) {
+        let s = shared.stats();
+        tracing::debug!(target: LOG_TARGET,
+            "voice link: render totals: {} frames, {} silence, {} underruns, {} overflow, {} left out (late), \
+             speed {:+} ppm",
+            s.frames_written,
+            s.silence_frames,
+            s.underruns,
+            s.overflow,
+            s.dropped,
+            s.ratio_ppm
+        );
+    }
 }
 
-/// Feeds an [`Endpoint`] from the queue ([`feed_voice`])
-#[cfg(any(windows, test))]
+/// Feeds an [`Endpoint`] at the voice rate from the queue ([`VoiceFeed`])
 pub(crate) struct Feeder {
     rate: u32,
-    primed: Primed,
-    buf: Vec<i16>,
+    feed: VoiceFeed,
+    counters: RenderCounters,
+    pcm: Vec<i16>,
     /// Frames written since the last summary
     since_summary: u64,
     summary: Summary,
 }
 
-#[cfg(any(windows, test))]
 impl Feeder {
-    /// `prefill` and `period` in frames at `rate`
-    pub fn new(rate: u32, prefill: usize, period: usize) -> Feeder {
+    /// `prefill` in frames at `rate`, which is the queue's too
+    pub fn new(rate: u32, prefill: usize, queue: PcmConsumer) -> Feeder {
+        // More than a device asks for at once
+        let most = rate as usize / 10;
         Feeder {
             rate,
-            primed: Primed::new(rate, prefill, period.max(1)),
-            buf: vec![0; (rate as usize / 10).max(period * 2)],
+            counters: queue.counters(),
+            feed: VoiceFeed::for_device(queue, rate, prefill, rate),
+            pcm: vec![0; most],
             since_summary: 0,
             summary: Summary::default(),
         }
     }
 
     /// One round: wait for the device, fill what it takes
-    pub fn step(&mut self, endpoint: &mut impl Endpoint, queue: &mut PcmConsumer) -> Result<(), RenderError> {
+    pub fn step(&mut self, endpoint: &mut impl Endpoint) -> Result<(), RenderError> {
         let space = endpoint.wait_space()?;
         if space == 0 {
             return Ok(());
         }
-        if self.buf.len() < space {
-            self.buf.resize(space, 0);
+        if self.pcm.len() < space {
+            self.pcm.resize(space, 0);
         }
-        let out = &mut self.buf[..space];
-        feed_voice(&mut self.primed, queue, out);
-        endpoint.write(out)?;
+        self.feed.fill_pcm(&mut self.pcm[..space]);
+        endpoint.write(&self.pcm[..space])?;
         self.since_summary += space as u64;
         if self.since_summary >= u64::from(self.rate) * crate::SUMMARY_INTERVAL.as_secs() {
             self.since_summary = 0;
-            self.summary.log(&queue.shared);
+            self.summary.log(&self.counters.0);
         }
         Ok(())
     }
@@ -412,10 +466,48 @@ impl Renderer {
     /// Opens the output device `device_id` (empty: the default one) for mono
     /// i16 at `rate` Hz. On Windows: WASAPI shared mode, event driven, with
     /// Windows converting; the thread "voice-render" runs at MMCSS "Audio".
-    /// On macOS: a Core Audio stream. Silence until `prefill_ms` is queued;
-    /// silence on underrun; a slow drift control drops or repeats a sample when the queue drifts
-    /// past the prefill by more than one device period.
+    /// On macOS: a Core Audio stream. On Linux: a PipeWire stream, or with
+    /// the ID `OWN_MICROPHONE` an input device that applications record.
+    /// Silence until `prefill_ms` is queued;
+    /// silence on underrun; at most 0.5 % faster or slower to follow the
+    /// device's clock ([`VoiceFeed`]).
     pub fn open(device_id: &str, rate: u32, prefill_ms: u32) -> Result<Renderer, RenderError> {
+        let id = device_id.to_owned();
+        Renderer::start(rate, prefill_ms, move |prefill, consumer, ready, shared| {
+            output::voice_thread(&id, rate, prefill, consumer, ready, shared);
+        })
+    }
+
+    /// If the output device `device_id` is the speaker of one of BlueCaster's
+    /// own cables: puts the PCM on that cable's microphone directly. The cable
+    /// then follows the PCM's clock, and no sample is dropped or repeated.
+    /// None: it is another device, or this system has no such cables. An
+    /// error: the cable cannot be taken (only administrators and services
+    /// can, one program at a time), and [`Renderer::open`] still works.
+    pub fn open_cable(device_id: &str, rate: u32, prefill_ms: u32) -> Option<Result<Renderer, RenderError>> {
+        #[cfg(windows)]
+        {
+            let microphone = audio_capture::CableMicrophone::of_output(device_id)?;
+            Some(microphone.map_err(|e| RenderError::Cable(e.to_string())).and_then(|microphone| {
+                Renderer::start(rate, prefill_ms, move |prefill, consumer, ready, shared| {
+                    cable::thread(microphone, rate, prefill, consumer, &ready, &shared);
+                })
+            }))
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = (device_id, rate, prefill_ms);
+            None
+        }
+    }
+
+    /// `run` is the render thread: it gets the prefill in frames, the queue,
+    /// where to say that the device is open, and the counters.
+    fn start(
+        rate: u32,
+        prefill_ms: u32,
+        run: impl FnOnce(usize, PcmConsumer, mpsc::SyncSender<Result<(), RenderError>>, Arc<Shared>) + Send + 'static,
+    ) -> Result<Renderer, RenderError> {
         assert!(rate > 0);
         let prefill = (rate as usize * prefill_ms as usize / 1000).max(1);
         // Room for the prefill and generous jitter on top
@@ -423,11 +515,10 @@ impl Renderer {
         let (producer, consumer) = pcm_channel(capacity);
         let shared = consumer.shared.clone();
         let (ready_tx, ready_rx) = mpsc::sync_channel(1);
-        let id = device_id.to_owned();
         let thread_shared = shared.clone();
         let thread = thread::Builder::new()
             .name("voice-render".into())
-            .spawn(move || output::voice_thread(&id, rate, prefill, consumer, ready_tx, thread_shared))
+            .spawn(move || run(prefill, consumer, ready_tx, thread_shared))
             .map_err(|e| RenderError::Thread(e.to_string()))?;
         match ready_rx.recv_timeout(OPEN_TIMEOUT) {
             Ok(Ok(())) => {}
@@ -850,6 +941,7 @@ mod tests {
     use dsp::mic_live::{MicDsp, MicSettings, Processor};
 
     use super::*;
+    use crate::drift::Primed;
 
     /// The microphone's chain at 16 kHz, as voice-link hands it over
     fn mic(settings: &MicDsp) -> Processing {
@@ -869,7 +961,8 @@ mod tests {
         packet: usize,
         /// Frames the producer owes
         credit: f64,
-        next_value: i16,
+        /// What it pushes
+        value: i16,
         written: Vec<i16>,
         events: usize,
         /// Producer silent for these events (a gap in the link)
@@ -883,12 +976,7 @@ mod tests {
             while self.credit >= self.packet as f64 {
                 self.credit -= self.packet as f64;
                 if !self.gap.contains(&self.events) {
-                    let pkt: Vec<i16> = (0..self.packet)
-                        .map(|_| {
-                            self.next_value = self.next_value.wrapping_add(1).max(1);
-                            self.next_value
-                        })
-                        .collect();
+                    let pkt = vec![self.value; self.packet];
                     self.producer.push(&pkt);
                 }
             }
@@ -902,70 +990,66 @@ mod tests {
         }
     }
 
-    fn run(speed: f64, events: usize, gap: std::ops::Range<usize>) -> (FakeDevice, PcmConsumer, Feeder) {
-        // 16 kHz, 40 ms prefill, 10 ms device period, 7.5 ms link packets
-        let (producer, mut consumer) = pcm_channel(4000);
+    /// 16 kHz, 40 ms prefill, 10 ms device period, 7.5 ms link packets
+    fn run(speed: f64, events: usize, gap: std::ops::Range<usize>) -> (FakeDevice, RenderStats) {
+        let (producer, consumer) = pcm_channel(4000);
         let mut dev = FakeDevice {
             period: 160,
             speed,
             producer,
             packet: 120,
             credit: 0.0,
-            next_value: 0,
+            value: 8192,
             written: Vec::new(),
             events: 0,
             gap,
         };
-        let mut feeder = Feeder::new(16_000, 640, 160);
+        let mut feeder = Feeder::new(16_000, 640, consumer);
         for _ in 0..events {
-            feeder.step(&mut dev, &mut consumer).unwrap();
+            feeder.step(&mut dev).unwrap();
         }
-        (dev, consumer, feeder)
+        let stats = feeder.counters.stats();
+        (dev, stats)
     }
 
     #[test]
-    fn prefill_comes_first_then_the_audio_in_order() {
-        let (dev, consumer, _) = run(1.0, 500, 0..0);
-        let s = consumer.stats();
+    fn prefill_comes_first_then_the_audio() {
+        let (dev, s) = run(1.0, 500, 0..0);
         // Silence until 640 frames were queued (about 4 events)
         let lead = dev.written.iter().take_while(|&&x| x == 0).count();
-        assert!((480..=800).contains(&lead), "lead {lead}");
-        assert_eq!(s.silence_frames as usize, lead);
-        // Then the samples in order, none lost or repeated
-        let audio = &dev.written[lead..];
-        let next = |x: i16| if x == i16::MAX { 1 } else { x + 1 };
-        assert!(audio.windows(2).all(|w| w[1] == next(w[0])), "audio out of order");
-        assert_eq!(s.underruns, 0);
-        assert_eq!((s.dropped, s.duplicated, s.overflow), (0, 0, 0));
-        assert_eq!(s.frames_written as usize, audio.len());
+        assert!((400..=800).contains(&lead), "lead {lead}");
+        assert_eq!((s.underruns, s.overflow), (0, 0));
+        // Faded in, then as it came
+        assert!(dev.written[lead + 200..].iter().all(|&x| (x - 8192).abs() <= 1));
+        let read = (s.frames_written + s.silence_frames) as usize;
+        // The filter's reach, within a block
+        assert!((500 * 160..=500 * 160 + 160).contains(&read), "{s:?}");
         // The queue holds about the prefill
-        assert!((500..=900).contains(&s.queued), "queued {}", s.queued);
+        assert!((400..=900).contains(&s.queued), "queued {}", s.queued);
     }
 
     #[test]
     fn underrun_writes_silence_and_primes_again() {
         // The link delivers nothing for 20 events (200 ms)
-        let (dev, consumer, _) = run(1.0, 300, 100..120);
-        let s = consumer.stats();
+        let (dev, s) = run(1.0, 300, 100..120);
         assert_eq!(s.underruns, 1, "{s:?}");
         // After the gap: silence until the prefill is back, then audio again
-        let tail = &dev.written[dev.written.len() - 1600..];
-        assert!(tail.iter().all(|&x| x != 0));
+        assert!(dev.written[110 * 160..118 * 160].iter().all(|&x| x == 0));
+        assert!(dev.written[dev.written.len() - 1600..].iter().all(|&x| (x - 8192).abs() <= 1));
     }
 
+    // What it sounds like: voice_feed.rs
     #[test]
-    fn drift_control_follows_a_faster_and_a_slower_device() {
+    fn the_speed_follows_a_faster_and_a_slower_device() {
         for speed in [1.002, 0.998] {
             // 60 s
-            let (_, consumer, _) = run(speed, 6000, 0..0);
-            let s = consumer.stats();
-            assert_eq!(s.underruns, 0, "speed {speed}: {s:?}");
-            assert_eq!(s.overflow, 0, "speed {speed}: {s:?}");
-            // 0.2 % of 960 000 frames, corrected one way
-            let corrected = if speed > 1.0 { s.duplicated } else { s.dropped };
-            assert!((1400..=2200).contains(&corrected), "speed {speed}: {s:?}");
-            // And the queue stays near the prefill (640) within a period or two
-            assert!((300..=1000).contains(&s.queued), "speed {speed}: {s:?}");
+            let (_, s) = run(speed, 6000, 0..0);
+            assert_eq!((s.underruns, s.overflow, s.duplicated), (0, 0, 0), "speed {speed}: {s:?}");
+            assert!(s.dropped <= 160, "speed {speed}: {s:?}");
+            // The device is 2000 ppm fast: the voice is read that much slower
+            let expected = ((1.0 / speed - 1.0) * 1e6) as i32;
+            assert!((s.ratio_ppm - expected).abs() < 1000, "speed {speed}: {s:?}");
+            assert!((400..=900).contains(&s.queued), "speed {speed}: {s:?}");
         }
     }
 
@@ -1213,8 +1297,8 @@ mod tests {
 
     #[test]
     fn the_render_thread_processes_what_it_writes_and_taps_it() {
-        // 16 kHz, 10 ms device period, 7.5 ms link packets of a full-scale ramp
-        let (mut producer, mut consumer) = pcm_channel(4000);
+        // 16 kHz, 10 ms device period, 7.5 ms link packets at full scale
+        let (mut producer, consumer) = pcm_channel(4000);
         let settings = MicDsp::new();
         settings.set(MicSettings { gain_db: -6.0, ..Default::default() });
         let tap = crate::MicTap::new();
@@ -1226,16 +1310,16 @@ mod tests {
             producer,
             packet: 120,
             credit: 0.0,
-            next_value: 0,
+            value: i16::MAX,
             written: Vec::new(),
             events: 0,
             gap: 0..0,
         };
-        let mut feeder = Feeder::new(16_000, 640, 160);
+        let mut feeder = Feeder::new(16_000, 640, consumer);
         for _ in 0..600 {
-            feeder.step(&mut dev, &mut consumer).unwrap();
+            feeder.step(&mut dev).unwrap();
         }
-        // The pushed values reach 32767; written at -6 dB they stay near half
+        // 32767 is pushed; written at -6 dB that is near half
         let peak = dev.written.iter().map(|&s| i32::from(s).abs()).max().unwrap();
         assert!((16_300..=16_500).contains(&peak), "{peak}");
         // The tap heard the processed level, not what was pushed

@@ -19,6 +19,7 @@ use crate::profile::{
     normalize_profile, own_default_output, vb_cable,
 };
 use crate::t;
+use crate::view::adapter::microphone_limit;
 
 // ---- DevicePicker -----------------------------------------------------------
 
@@ -215,7 +216,7 @@ pub fn winusb_adapter(snap: &Snapshot) -> Option<String> {
     snap.adapter
         .adapters
         .iter()
-        .find(|a| a.driver.usable() && a.address.as_deref().is_some_and(|a| !a.is_empty()))
+        .find(|a| a.usable() && a.address.as_deref().is_some_and(|a| !a.is_empty()))
         .and_then(|a| a.address.clone())
 }
 
@@ -288,6 +289,7 @@ pub fn capture_value(p: &Profile) -> String {
         "app" => format!("app:{}", p.app_exe.to_lowercase()),
         "bluetooth" => "bluetooth".into(),
         "pc_link" => "pc_link".into(),
+        "cable" => "cable".into(),
         _ => "loopback".into(),
     }
 }
@@ -337,7 +339,7 @@ pub fn capture_choices(
         output.insert(0, CaptureChoice::new(own.clone(), missing()));
     }
     let mut list: Vec<CaptureChoice> = Vec::new();
-    if !p.le_audio && apps_ok {
+    if crate::profile::captures_apps(p) && apps_ok {
         for a in apps {
             let value = format!("app:{}", a.exe.to_lowercase());
             if !list.iter().any(|c| c.value == value) {
@@ -371,6 +373,11 @@ pub fn with_capture(p: &Profile, value: &str, devices: &[AudioDevice], apps: &[A
         out.capture_mode = "bluetooth".into();
     } else if value == "pc_link" {
         out.capture_mode = "pc_link".into();
+    } else if value == "cable" {
+        out.capture_mode = "cable".into();
+        // The first cable: a number would be here
+        out.audio_device_id.clear();
+        out.audio_device_name.clear();
     } else if let Some(exe) = value.strip_prefix("app:") {
         out.capture_mode = "app".into();
         if p.app_exe.to_lowercase() != exe {
@@ -442,6 +449,9 @@ pub struct AudioLists<'a> {
     /// What other PCs send over the PC audio link is offered (developer
     /// mode, view::pc_link::as_source)
     pub pc_link: bool,
+    /// BlueCaster's own cable is offered (developer mode,
+    /// view::developer::own_cable)
+    pub own_cable: bool,
 }
 
 /// The sound devices (the Windows default first), the virtual devices and
@@ -494,6 +504,9 @@ pub fn device_sources(p: &Profile, lists: AudioLists<'_>, all: bool, mic_id: &st
     if lists.pc_link || p.capture_mode == "pc_link" {
         out.push(ListOption::new("pc_link", t("capture.pc_link")));
     }
+    if lists.own_cable || p.capture_mode == "cable" {
+        out.push(ListOption::new("cable", t("capture.cable")));
+    }
     out
 }
 
@@ -505,6 +518,7 @@ pub fn capture_hint(mode: &str) -> String {
         "app" => format!("{}\n{}", t("capture.hint_app"), t("capture.app_hint")),
         "bluetooth" => t("capture.hint_bluetooth"),
         "pc_link" => t("capture.hint_pc_link"),
+        "cable" => t("capture.hint_cable"),
         _ => t("capture.hint_loopback"),
     }
 }
@@ -535,7 +549,7 @@ pub fn first_device_profile(device: &Device, next: &DeviceFields, profiles: &[Pr
 pub fn device_profile_updates(profiles: &[&Profile], next: &DeviceFields) -> Vec<(Profile, String)> {
     profiles
         .iter()
-        .filter(|p| !(p.le_audio && next.capture_mode == "app"))
+        .filter(|p| next.capture_mode != "app" || crate::profile::captures_apps(p))
         .filter_map(|p| {
             let mut updated = (*p).clone();
             next.apply_to(&mut updated);
@@ -768,14 +782,19 @@ pub struct InputSourceView {
     pub hifi_rates: Option<(u32, u32)>,
     /// Windows plays its sound into the chosen device
     pub plays_default: bool,
+    /// On, though the adapter in use carries no classic microphone
+    /// ([`crate::view::adapter::microphone_limit`]): what to tell
+    pub adapter_limit: Option<&'static str>,
 }
 
 /// The Input Source of the device with `key`; None when it is not a saved
-/// device
+/// device. `own_microphone`: the one BlueCaster adds to the system, which
+/// goes before every cable.
 pub fn input_source_view(
     snap: &Snapshot,
     key: &str,
     devices: &[AudioDevice],
+    own_microphone: Option<&AudioDevice>,
     source: OutputSource<'_>,
     all: bool,
 ) -> Option<InputSourceView> {
@@ -785,7 +804,7 @@ pub fn input_source_view(
     // Not another device's Output Source made the default while it streams
     let default_output = own_default_output(devices, ProfilesView::from(snap));
     let looped = source_device(source.capture_mode, source.audio_device_id, &default_output);
-    let shown = match &entry.profile {
+    let mut shown = match &entry.profile {
         Some(p) => p.clone(),
         None => {
             let mut base = crate::profile::device_base(&entry.device, &snap.profiles);
@@ -799,6 +818,17 @@ pub fn input_source_view(
             }
             base
         }
+    };
+    let with_own: Vec<AudioDevice>;
+    let devices = match own_microphone {
+        Some(own) => {
+            if shown.mic_device_id.is_empty() {
+                (shown.mic_device_id, shown.mic_device_name) = (own.id.clone(), own.name.clone());
+            }
+            with_own = std::iter::once(own).chain(devices).cloned().collect();
+            &with_own
+        }
+        None => devices,
     };
     let saved = entry.profile.as_ref().map(|p| headset_mode(&p.headset_mic, developer)).unwrap_or(HeadsetMode::Off);
     let mode = if shown.mic_muted { HeadsetMode::Off } else { headset_mode(&shown.headset_mic, developer) };
@@ -822,6 +852,7 @@ pub fn input_source_view(
         loops: on && loops,
         hifi_rates: hifi_rates.filter(|_| on),
         plays_default: on && plays_default,
+        adapter_limit: (on && !entry.le_audio).then(|| microphone_limit(&snap.adapter, &snap.settings)).flatten(),
         modes: headset_modes(developer),
         entry,
         shown,

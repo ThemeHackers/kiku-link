@@ -206,9 +206,6 @@ struct Evidence {
 }
 
 pub fn run(stage: &Stage, case: &HidCase) -> Result<Outcome, String> {
-    if stage.options.python_peer {
-        return Err("tools/emu/run_test.py --hid runs these cases with the Python devices".into());
-    }
     match case.special {
         Special::KeptDescriptor => kept_descriptor(stage, case),
         Special::Scan => scan(stage, case),
@@ -265,8 +262,13 @@ fn device(stage: &Stage, case: &HidCase, run: &str) -> Result<(Vec<Running>, Cli
         (_, Kind::Classic) => "just-works",
     };
     let more = ["--pc", BLUECASTER_ADDRESS, "--pairing", pairing, "--name", "BlueCaster Test HID"];
-    let more = [&more[..], &["--le-name", "BC LE Keyboard"]].concat();
-    let (peer, client) = start(stage, &format!("{run}hid"), 0, Some(&local(ports[1])), &more)?;
+    let mut more = [&more[..], &["--le-name", "BC LE Keyboard"]].concat();
+    // The same device in both runs: it still knows BlueCaster in the second
+    let keys = stage.out.join("hid_keys.json").to_string_lossy().into_owned();
+    if case.special == Special::KeptDescriptor {
+        more.extend(["--keys", &keys]);
+    }
+    let (peer, client) = start(stage, &format!("{run}hid"), &local(ports[1]), &more)?;
     Ok((vec![peer, controllers], client, ports[0]))
 }
 

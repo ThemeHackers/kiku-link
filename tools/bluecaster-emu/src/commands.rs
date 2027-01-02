@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use bt_virtual_controller::{
     Controller, ControllerId, Counters, Fault, FaultId, LeLinkState, LeStreamState, Link, LinkState, Mode, Note, Role,
-    Rule, What,
+    Rule, SyncLinkState, What,
 };
 use serde_json::{Value, json};
 
@@ -176,6 +176,7 @@ fn controller(link: &Link, id: ControllerId) -> Value {
         "discoverable": discoverable,
         "connectable": connectable,
         "links": c.links().map(|l| link_json(&l)).collect::<Vec<_>>(),
+        "voice": c.sync_links().map(|l| sync_link_json(&l)).collect::<Vec<_>>(),
         "le": le(c),
         "counters": counters(c.counters()),
     })
@@ -238,6 +239,17 @@ fn link_json(link: &LinkState) -> Value {
     })
 }
 
+fn sync_link_json(link: &SyncLinkState) -> Value {
+    json!({
+        "peer": link.peer.to_string(),
+        "handle": link.handle,
+        "type": if link.extended { "esco" } else { "sco" },
+        "air_mode": link.air_mode,
+        "interval": link.interval,
+        "buffers_used": link.buffers_used,
+    })
+}
+
 fn counters(c: Counters) -> Value {
     json!({
         "commands": c.commands,
@@ -247,6 +259,10 @@ fn counters(c: Counters) -> Value {
         "acl_to_host": c.acl_to_host,
         "acl_dropped": c.acl_dropped,
         "acl_completed": c.acl_completed,
+        "sco_from_host": c.sco_from_host,
+        "sco_to_host": c.sco_to_host,
+        "sco_dropped": c.sco_dropped,
+        "sco_completed": c.sco_completed,
         "iso_from_host": c.iso_from_host,
         "iso_to_host": c.iso_to_host,
         "iso_dropped": c.iso_dropped,
@@ -269,9 +285,14 @@ pub fn note(note: &Note) -> Value {
             json!({"peer": peer.to_string(), "handle": handle, "role": role(*r)})
         }
         What::Disconnected { peer, handle, reason }
+        | What::SyncDown { peer, handle, reason }
         | What::LeDisconnected { peer, handle, reason }
         | What::LeStreamDown { peer, handle, reason } => {
             json!({"peer": peer.to_string(), "handle": handle, "reason": reason})
+        }
+        What::SyncUp { peer, handle, extended, air_mode } => {
+            let kind = if *extended { "esco" } else { "sco" };
+            json!({"peer": peer.to_string(), "handle": handle, "type": kind, "air_mode": air_mode})
         }
         What::Encryption { peer, on } | What::LeEncryption { peer, on } => {
             json!({"peer": peer.to_string(), "on": on})
@@ -282,6 +303,16 @@ pub fn note(note: &Note) -> Value {
         What::LeStreamUp { peer, handle, group, stream } => {
             json!({"peer": peer.to_string(), "handle": handle, "group": group, "stream": stream})
         }
+        What::BigCreated { big, set, streams, sdu_interval, max_sdu, retransmissions, encrypted } => json!({
+            "big": big,
+            "set": set,
+            "streams": streams,
+            "sdu_interval": seconds(*sdu_interval),
+            "max_sdu": max_sdu,
+            "retransmissions": retransmissions,
+            "encrypted": encrypted,
+        }),
+        What::BigEnded { big, reason } => json!({"big": big, "reason": reason}),
         What::LeSduLate { handle, sequence, by, count } => {
             json!({"handle": handle, "sequence": sequence, "by": seconds(*by), "count": count})
         }

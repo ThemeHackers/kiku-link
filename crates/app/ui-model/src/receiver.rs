@@ -1,6 +1,6 @@
 //! The peer receiver test's logic, as v1's dialog (wx_receiver_dialog.cpp
 //! at b819893): the six OK / NG steps of a measurement and the comparison of
-//! what this PC sent with what the receiver (tools/linux_sink) counted. The
+//! what this PC sent with what the receiver (tools/bluecaster-sink) counted. The
 //! screen (the window's screens/receiver_test.rs) feeds it the core's ReceiverState, the
 //! stream status and the last link sample; everything here is plain data so
 //! the tests can drive it without a core.

@@ -1,0 +1,24 @@
+Package: bluecaster-core
+Source: bluecaster
+Version: @VERSION@
+Architecture: @ARCH@
+Maintainer: @MAINTAINER@
+Installed-Size: @SIZE@
+Section: non-free/sound
+Priority: optional
+Homepage: https://seiyafunaokajp.github.io/BlueCaster/
+Depends: @DEPENDS@, libcap2-bin
+Recommends: pipewire, wireplumber, default-dbus-session-bus | dbus-session-bus, rtkit
+Suggests: bluecaster
+Breaks: bluecaster (<< 3.2.0~beta.1.alpha.2-2)
+Replaces: bluecaster (<< 3.2.0~beta.1.alpha.2-2)
+Description: Hi-Fi Bluetooth audio - background program and command line
+ BlueCaster turns your Bluetooth adapter into a Hi-Fi audio transmitter. It
+ streams Hi-Fi codecs like LDAC, LHDC V5 and aptX Adaptive to your headphones
+ and earbuds.
+ .
+ This package contains the program that plays the audio. The program runs in
+ the background or from the command line and does not need a desktop. To use
+ BlueCaster in a window, install the bluecaster package.
+ .
+ Support for Linux is experimental.

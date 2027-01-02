@@ -2,6 +2,8 @@
 //! 2402 + n MHz (79 channels), a Wi-Fi channel spreads +-11 MHz around its
 //! center (the same width bt-host's afh module avoids).
 
+use std::collections::BTreeSet;
+
 pub const BT_CHANNELS: usize = 79;
 pub const BT_FIRST_MHZ: u32 = 2402;
 pub const WIFI_HALF_WIDTH_MHZ: u32 = 11;
@@ -37,13 +39,19 @@ pub fn parse_wifi_channels(s: &str) -> Vec<u32> {
 
 /// The non-overlapping Wi-Fi channel (1, 6 or 11) whose Bluetooth channels
 /// the link leaves out most, when it leaves out at least half of them:
-/// where the interference most likely is.
-pub fn busiest_wifi_channel(in_use: Option<&[bool]>) -> Option<u32> {
+/// where the interference most likely is. The Bluetooth channels in `avoided`
+/// are left out on request and say nothing about interference; a Wi-Fi
+/// channel with more than half its width among them is not judged.
+pub fn busiest_wifi_channel(in_use: Option<&[bool]>, avoided: &BTreeSet<usize>) -> Option<u32> {
     let in_use = in_use?;
     let mut best = None;
     let mut best_share = 0.5;
     for ch in WIFI_CLEAR_CHANNELS {
-        let covered = wifi_covers(ch);
+        let all = wifi_covers(ch);
+        let covered: Vec<usize> = all.iter().copied().filter(|n| !avoided.contains(n)).collect();
+        if covered.len() * 2 < all.len() {
+            continue;
+        }
         let left_out = covered.iter().filter(|&&n| !in_use.get(n).copied().unwrap_or(false)).count();
         let share = left_out as f64 / covered.len() as f64;
         if share >= best_share {
@@ -94,19 +102,38 @@ mod tests {
 
     #[test]
     fn names_the_wifi_channel_the_link_leaves_out_most() {
-        assert_eq!(busiest_wifi_channel(None), None);
-        assert_eq!(busiest_wifi_channel(channels_in_use(Some(&ALL)).as_deref()), None);
+        let none = BTreeSet::new();
+        assert_eq!(busiest_wifi_channel(None, &none), None);
+        assert_eq!(busiest_wifi_channel(channels_in_use(Some(&ALL)).as_deref(), &none), None);
         let mut in_use = channels_in_use(Some(&ALL)).unwrap();
         for n in wifi_covers(11) {
             in_use[n] = false;
         }
-        assert_eq!(busiest_wifi_channel(Some(&in_use)), Some(11));
+        assert_eq!(busiest_wifi_channel(Some(&in_use), &none), Some(11));
         // Under half of a channel's width left out is not named
         let mut few = channels_in_use(Some(&ALL)).unwrap();
         for n in wifi_covers(1).into_iter().take(5) {
             few[n] = false;
         }
-        assert_eq!(busiest_wifi_channel(Some(&few)), None);
+        assert_eq!(busiest_wifi_channel(Some(&few), &none), None);
+    }
+
+    // Issue #1256: Wi-Fi channels 4-9 avoided by hand were reported as
+    // interference around channel 6
+    #[test]
+    fn channels_avoided_on_request_are_not_interference() {
+        let avoided: BTreeSet<usize> = (4..=9).flat_map(wifi_covers).collect();
+        assert_eq!((avoided.first(), avoided.last()), (Some(&14), Some(&61)));
+        let mut in_use = channels_in_use(Some(&ALL)).unwrap();
+        for &n in &avoided {
+            in_use[n] = false;
+        }
+        assert_eq!(busiest_wifi_channel(Some(&in_use), &avoided), None);
+        // Interference elsewhere is still named
+        for n in wifi_covers(1) {
+            in_use[n] = false;
+        }
+        assert_eq!(busiest_wifi_channel(Some(&in_use), &avoided), Some(1));
     }
 
     #[test]

@@ -299,8 +299,11 @@ impl<B: Backend> Handler for Volumes<B> {
     fn request(&mut self, body: Value) -> Result<Value, WireError> {
         match decode(body)? {
             Request::WatchDefault => {
-                let device = self.shared.backend.default_output();
-                lock(&self.shared.state).default = Some(device.clone());
+                let mut state = lock(&self.shared.state);
+                // Watched already: what the core was told last. A new
+                // reading would hide a change from the watcher.
+                let device = state.default.get_or_insert_with(|| self.shared.backend.default_output()).clone();
+                drop(state);
                 self.watching();
                 reply(device)
             }

@@ -8,9 +8,9 @@ use std::process::Command;
 
 use tokio::net::UnixStream;
 
-/// The system's name, for the diagnostic bundle
+/// The system's name and version, for the diagnostic bundle
 pub(crate) fn version() -> String {
-    std::env::consts::OS.into()
+    bluecaster_core::environment::os_text()
 }
 
 /// No program opens a console window here
@@ -21,6 +21,9 @@ pub(crate) fn detach(cmd: &mut Command) {
     use std::os::unix::process::CommandExt;
     cmd.process_group(0);
 }
+
+/// The system decides which window comes to the front
+pub(crate) fn allow_foreground() {}
 
 /// Where this user's core of `instance` with the data folder `data_dir` is
 /// reached: its socket
@@ -33,8 +36,10 @@ pub(crate) async fn open_core(address: &Path) -> io::Result<UnixStream> {
     ipc::socket::connect(address).await
 }
 
-/// The start with the system: Windows' entry for it. session-host refuses to
-/// write one here.
+/// The start with the system, which session-host has an entry for on Linux and
+/// macOS and refuses elsewhere. It is written when the setting changes only,
+/// not when the core starts: a user who deletes the entry in the desktop's
+/// settings has turned it off.
 pub(crate) mod autostart {
     use std::path::{Path, PathBuf};
 
@@ -42,7 +47,21 @@ pub(crate) mod autostart {
 
     pub(crate) const VALUE_NAME: &str = "BlueCaster";
 
+    /// What the entry starts, for the core `exe`. On macOS that is the window
+    /// beside it, without `args`: the item in the menu bar belongs to the
+    /// window's process, which starts the core. It has no start without a
+    /// window yet, so the window opens.
+    ///
+    /// On Linux `args` say whether only the tray icon shows (start.rs,
+    /// `TRAY`). The core looks for the desktop's tray at each start, so the
+    /// entry stays right when the tray comes or goes later. Otherwise it is
+    /// the window there too, as this core opens none when it starts.
+    /// Without the window's package, the core starts alone.
     pub(crate) fn command_line(exe: &Path, args: &str) -> String {
+        let window = exe.with_file_name("bluecaster");
+        if cfg!(target_os = "macos") || (args.is_empty() && window.exists()) {
+            return format!("\"{}\"", window.display());
+        }
         format!("\"{}\" {args}", exe.display())
     }
 
@@ -50,9 +69,36 @@ pub(crate) mod autostart {
     pub(crate) fn program_of(command: &str) -> Option<PathBuf> {
         command.trim().strip_prefix('"')?.split_once('"').map(|(program, _)| program.into())
     }
+
+    #[cfg(test)]
+    #[test]
+    fn the_entry_starts_the_program_that_shows_something() {
+        let command = command_line(Path::new("/opt/blue caster/bluecaster-core"), "--tray");
+        let expected = if cfg!(target_os = "macos") {
+            r#""/opt/blue caster/bluecaster""#
+        } else {
+            r#""/opt/blue caster/bluecaster-core" --tray"#
+        };
+        assert_eq!(command, expected);
+        #[cfg(target_os = "linux")]
+        {
+            let folder = std::env::temp_dir().join(format!("bluecaster-entry-{}", std::process::id()));
+            std::fs::create_dir_all(&folder).unwrap();
+            let starts = |args| program_of(&command_line(&folder.join("bluecaster-core"), args)).unwrap();
+            assert_eq!(starts(""), folder.join("bluecaster-core"), "no window to open");
+            std::fs::write(folder.join("bluecaster"), "").unwrap();
+            assert_eq!(starts(""), folder.join("bluecaster"));
+            assert_eq!(starts("--tray"), folder.join("bluecaster-core"));
+            std::fs::remove_dir_all(&folder).unwrap();
+        }
+    }
 }
 
+#[cfg(target_os = "linux")]
+pub(crate) mod bt_paired;
+
 /// The devices paired with the system's own Bluetooth: not read here
+#[cfg(not(target_os = "linux"))]
 pub(crate) mod bt_paired {
     use std::convert::Infallible;
 

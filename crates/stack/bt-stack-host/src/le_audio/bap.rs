@@ -379,8 +379,8 @@ impl Counter {
 const START_STEP_TIMEOUT_MS: u32 = 8000;
 const STOP_STEP_TIMEOUT_MS: u32 = 3000;
 /// While stopping, the ASEs that are not there yet are read again this
-/// often: a server's notifications may arrive out of order (the emulator's
-/// Bumble sent Idle before Releasing), leaving a stale state that only the
+/// often: a server's notifications may arrive out of order (one
+/// emulated headset sent Idle before Releasing), leaving a stale state that only the
 /// step timeout would end
 const REFRESH_MS: u32 = 500;
 /// After the CIS are up, the ASEs that are not Streaming yet are read again

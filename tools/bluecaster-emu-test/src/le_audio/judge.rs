@@ -16,12 +16,6 @@ const END_GAP_S: f64 = 0.3;
 const LOST_WITH_LINK: u64 = 8;
 /// SDUs of a stream that BlueCaster may give up as too late
 const GIVEN_UP: u32 = 2;
-/// How a late SDU is told. A case with only these runs once more
-const LATE: &str = "reached the controller after their SDU interval began";
-
-pub fn only_late(failures: &[String]) -> bool {
-    !failures.is_empty() && failures.iter().all(|f| f.contains(LATE))
-}
 
 /// A report of `bluecaster_decode --le-audio`, summed over its streams
 #[derive(Debug, Default, PartialEq)]
@@ -184,12 +178,7 @@ pub fn judge(
             detail.extend(judge_tones(case, &received.wavs, failures));
         }
     }
-    for (handle, (count, worst)) in &left.late {
-        failures.push(format!(
-            "CIS 0x{handle:X}: {count} SDU(s) {LATE} (worst {:.1} ms; the queue of a real controller would have run empty)",
-            worst * 1000.0
-        ));
-    }
+    failures.extend(left.late.failures());
     let config = sent.map(|s| s.config.as_str()).unwrap_or_default();
     detail.extend(judge_pace(case, seconds, &left.bluecaster, config, failures));
     judge_log(case, &left.bluecaster, failures);
@@ -203,8 +192,9 @@ fn judge_tones(case: &LeAudioCase, wavs: &[PathBuf], failures: &mut Vec<String>)
     let mut details = Vec::new();
     for (i, path) in wavs.iter().enumerate() {
         let label = if wavs.len() > 1 { format!("stream {}: ", i + 1) } else { String::new() };
+        let end_gap = if i + 1 < wavs.len() { END_GAP_S + case.plays_on } else { END_GAP_S };
         let (ok, notes) = wav::read(path)
-            .map_or_else(|e| (false, e), |s| tone::check_stream_of(&s, tones, [case.start_gap, END_GAP_S]));
+            .map_or_else(|e| (false, e), |s| tone::check_stream_of(&s, tones, [case.start_gap, end_gap]));
         if !ok {
             failures.push(format!("{label}test tone: {notes}"));
         }
@@ -238,12 +228,18 @@ fn judge_pace(case: &LeAudioCase, seconds: u32, log: &str, config: &str, failure
 
 /// The steps of every stream that ended in order
 fn judge_log(case: &LeAudioCase, log: &str, failures: &mut Vec<String>) {
-    for step in ["Streaming LE Audio:", "unicast: Disable", "unicast: Release", "CIG 1 removed"] {
+    // Its service for calls is there for every device
+    let calls = "LE Audio: CCP: GTBS handles";
+    // The app's session has other lines than the command line's flow, and
+    // no statistics
+    let app = case.args.contains(&"--le-app");
+    let streaming = if app { "LE Audio streaming:" } else { "Streaming LE Audio:" };
+    for step in [streaming, "unicast: Disable", "unicast: Release", "CIG 1 removed", calls] {
         if !log.contains(step) {
             failures.push(format!("bluecaster.log: no \"{step}\""));
         }
     }
-    if !regex(r"LE Audio: \d+ SDU sets sent .*?\d+ underruns").is_match(log) {
+    if !app && !regex(r"LE Audio: \d+ SDU sets sent .*?\d+ underruns").is_match(log) {
         failures.push("no LE Audio statistics line".into());
     }
     if case.lossy {
@@ -323,9 +319,14 @@ mod tests {
         least_audio: None,
         error: None,
         bond_first: false,
+        first_only: false,
+        plays_on: 0.0,
+        microphone: None,
         special: &[],
+        client: None,
     };
     const LOG: &str = "\
+LE Audio: CCP: GTBS handles 0x1-0x9
 Streaming LE Audio: x
 LE Audio: no audio for SDU set 480
 unicast: Disable
@@ -337,7 +338,7 @@ CIG 1 removed
 ";
 
     fn left(log: &str) -> Left {
-        Left { bluecaster: log.into(), sinks: Vec::new(), addresses: Vec::new(), late: Late::new() }
+        Left { bluecaster: log.into(), sinks: Vec::new(), addresses: Vec::new(), late: Late::default() }
     }
 
     fn judged(case: &LeAudioCase, log: &str) -> Vec<String> {
@@ -353,6 +354,7 @@ CIG 1 removed
             ("0 late", "3 late", "CIS 0x60: 3 SDUs dropped as late"),
             ("unicast: Release", "Release timed out", "bluecaster.log: no \"unicast: Release\""),
             ("CIG 1", "CIG 2", "bluecaster.log: no \"CIG 1 removed\""),
+            ("GTBS", "", "bluecaster.log: no \"LE Audio: CCP: GTBS handles\""),
             ("stopped sending", "went on", "no \"LE Audio: stopped sending\""),
             ("sets sent", "sets", "no LE Audio statistics line"),
             ("CIS 0x60", "", "no per-CIS counters"),
@@ -366,11 +368,10 @@ CIG 1 removed
 
     #[test]
     fn late_sdus_fail_on_their_own() {
-        let late = Late::from([(0x60, (2, 0.0051))]);
+        let mut late = Late::default();
+        late.add(0x60, 0.0051);
         let failures = judge(&CASE, 5, &Left { late, ..left(LOG) }, None, None).failures;
-        assert!(failures.len() == 1 && failures[0].starts_with("CIS 0x60: 2 SDU(s)"), "{failures:?}");
-        assert!(only_late(&failures) && !only_late(&[]));
-        assert!(!only_late(&[failures[0].clone(), "x".into()]));
+        assert!(failures.len() == 1 && failures[0].starts_with("stream 0x60: 1 SDU(s)"), "{failures:?}");
     }
 
     #[test]

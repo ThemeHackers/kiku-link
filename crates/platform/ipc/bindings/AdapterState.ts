@@ -59,4 +59,10 @@ shared_radio?: SharedRadioStatus | null,
  * (not the PC's own ports) with a 2.4 GHz receiver of a wireless mouse
  * or keyboard: Home suggests moving the adapter while the link is poor
  */
-near_receiver: Array<string>, };
+near_receiver: Array<string>, 
+/**
+ * The way to the adapters that the command line set in place of
+ * Settings::adapter_way ("auto", "direct" or "system"), until the core
+ * ends; None: the setting counts
+ */
+way_forced?: string | null, };

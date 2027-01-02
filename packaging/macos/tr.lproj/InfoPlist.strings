@@ -1,0 +1,3 @@
+"NSAudioCaptureUsageDescription" = "BlueCaster, Mac’inizin sesini Bluetooth kulaklığınıza gönderir.";
+"NSLocalNetworkUsageDescription" = "BlueCaster, ağınızdaki diğer bilgisayarlarla ses paylaşır.";
+"NSMicrophoneUsageDescription" = "BlueCaster, mikrofondan veya başka bir ses girişinden gelen sesi Bluetooth kulaklığınıza gönderir.";

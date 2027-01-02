@@ -20,6 +20,7 @@ repository. The Rust crates are pinned in `Cargo.lock`.
 | Component | Pinned version | License (SPDX) | Copyright | Usage | In |
 |-----------|----------------|----------------|-----------|-------|----|
 | libldac (AOSP) | `android-15.0.0_r36-4-geeee1a3` (commit `eeee1a3`) | Apache-2.0 | Sony Corporation | LDAC audio encoding | `bluecaster-core.exe` |
+| libldacdec | commit `7f3bd6c` | MIT | Dirk Helbig (hegdi) | LDAC decoding for the A2DP sink tool (developer mode), §28 | `bluecaster-core.exe` |
 | libopenaptx | 0.2.0 (tag `0.2.0`, commit `2459ed4`) | LGPL-2.1-or-later | Aurelien Jacobs, Pali Rohár | aptX / aptX HD / aptX LL audio encoding, and decoding for the A2DP sink tool (developer mode; also in `bluecaster_decode`, §14) | `bluecaster-core.exe` |
 | fdk-aac | `v3.0.0` (commit `a68a51a`) | FDK-AAC | Fraunhofer-Gesellschaft | AAC-LC audio encoding, and decoding for the A2DP sink tool (developer mode; also in `bluecaster_decode`, §14) | `bluecaster-core.exe` |
 | BTstack | `v1.8.3-39-g9edb5d82e` (master, commit `9edb5d82e`) | LicenseRef-BTstack (BSD-3-Clause-style **with a non-commercial clause**) | BlueKitchen GmbH; Matthias Ringwald | User-mode Bluetooth stack | `bluecaster-core.exe` |
@@ -30,13 +31,14 @@ repository. The Rust crates are pinned in `Cargo.lock`.
 | liblc3 (lc3-google, bundled in BTstack) | as in BTstack `9edb5d82e` (`3rd-party/lc3-google/`) | Apache-2.0 | Google LLC | LC3 encoding for the experimental LE Audio support (decoding in `bluecaster_decode`, §14), §17 | `bluecaster-core.exe` |
 | micro-ecc (bundled in BTstack) | as in BTstack `9edb5d82e` (`3rd-party/micro-ecc/`) | BSD-2-Clause | Kenneth MacKay | P-256 for LE Secure Connections (experimental LE Audio), §18 | `bluecaster-core.exe` |
 | LHDC-V5-Encoder (C port of the AOSP LHDC V5 encoder) | commit `3f9d198` | Apache-2.0; `src/lhdcv5_fft.c` BSD-3-Clause | The Android Open Source Project; Mark Borgerding (KISS FFT) | LHDC V5 audio encoding, §8 | `bluecaster-core.exe` |
+| LHDC-V5-Decoder (LHDC V5 decoder) | commit `cf857ce` | Apache-2.0 | Ngoc Viet Ho (WillyBilly06) | LHDC V5 decoding for the A2DP sink tool (developer mode), §29 | `bluecaster-core.exe` |
 | libopus | 1.6.1 (tag `v1.6.1`, commit `22244de`) | BSD-3-Clause | Xiph.Org, Skype Limited, Octasic, Jean-Marc Valin, Timothy B. Terriberry, CSIRO, Gregory Maxwell, Mark Borgerding, Erik de Castro Lopo, Mozilla, Amazon | Opus audio encoding, and decoding for the A2DP sink tool (developer mode; also in `bluecaster_decode`, §14), §16 | `bluecaster-core.exe` |
 | SSC encoder (samsung-ssc-encoder) | commit `94f1896` | BSD-3-Clause | William Ho; Xiph.Org, Skype Limited, Octasic, Jean-Marc Valin, Timothy B. Terriberry, CSIRO, Gregory Maxwell, Mark Borgerding, Erik de Castro Lopo (parts from libopus 1.1) | SSC (Samsung Scalable / Seamless Codec) audio encoding, and decoding for the A2DP sink tool (developer mode; also in `bluecaster_decode`, §14), §24 | `bluecaster-core.exe` |
 | aptx-adaptive (AKS-Logic/aptx-adaptive-linux, vendored) | upstream commit `25099004b2d3` (2026-10-22), crate 0.1.0 | MIT | Prateek Mittal (AKS-Logic) | aptX Adaptive encoding, §19 | `bluecaster-core.exe` |
 | HFreebuds (protocol description, packet cutting and test vectors) | commit `dab1f7e` | MIT | N2K02 | Huawei earbuds' sound quality and low latency modes (`crates/profiles/vendor-control/src/huawei.rs`), §20 | `bluecaster-core.exe` |
 | LHDC-Switch (protocol use, packet cutting and test vector) | commit `b33a758` | MIT | LHDC Switch contributors | OPPO earbuds' Hi-Res mode (`crates/profiles/vendor-control/src/oppo.rs`), §21 | `bluecaster-core.exe` |
 | vivo-tws (protocol description and packet cutting) | commit `1394938` | MIT | ex1side | vivo earbuds' game mode (`crates/profiles/vendor-control/src/vivo.rs`), §25 | `bluecaster-core.exe` |
-| SonyHeadphonesClient (protocol description) | branch `v1-compat` (December 2026) | MIT | mos9527, Amr Satrio and other contributors | Sony headphones' connection mode (`crates/profiles/vendor-control/src/sony.rs`), §26 | `bluecaster-core.exe` |
+| SonyHeadphonesClient (protocol description) | branch `v1-compat` (December 2026) | MIT | mos9527, Amr Satrio and other contributors | Sony headphones' connection mode and LE Audio connection quality (`crates/profiles/vendor-control/src/sony.rs`, `sony_le.rs`), §26 | `bluecaster-core.exe` |
 | nada and nadamas (protocol descriptions) | as read in December 2026 | MIT | chukfinley (nada); SoaOaoS and ezvk (nadamas) | Nothing earbuds' hi-res codec setting (`crates/profiles/vendor-control/src/nothing.rs`), §27 | `bluecaster-core.exe` |
 | SpanDSP G.722 encoder, ported to Rust | `g722_encode.c` 1.14 (2006) | Public domain | Steve Underwood; CMU (Chengxiang Lu, Alex Hauptmann) | G.722 encoding for ASHA hearing aids (proof of concept, `crates/codecs/codec-g722/src/lib.rs`), §23 | `bluecaster-core.exe` |
 | Rust crates (GPUI, tokio, serde, windows, nusb, wasapi, tray-icon, ...) | `Cargo.lock` | Apache-2.0, MIT and other permissive licenses; MPL-2.0 for one (§9) | their authors | Everything written in Rust that is not BlueCaster's own | all three programs |
@@ -87,6 +89,18 @@ BTstack Bluetooth stack, rijndael, tinydir or micro-ecc: on macOS, BlueCaster us
 Bluetooth stack. The headset microphone's voice codecs still include three BTstack files
 (`btstack_sbc_bluedroid.c`, `btstack_sbc_plc.c` and `btstack_cvsd_plc.c`), so BTstack's
 non-commercial condition still applies and `BTstack-LICENSE.txt` is included.
+
+`packaging/linux/build-deb.sh` makes two Debian packages. Each one has its `licenses`
+folder in `/usr/share/doc/<package>`, and its `rust-crates.txt` lists the crates of its
+own programs in the Linux build:
+
+- `bluecaster-core` contains `bluecaster-core` and the helper `bluecaster-hci-open`. For
+  BTstack, the same applies as on macOS. PipeWire is a library of the system. The programs
+  contain only small inline functions of its headers, whose license is in
+  `pipewire-copyright.txt`.
+- `bluecaster` contains the window, and the licenses of the Fluent UI System Icons and the
+  Lucide icons. It contains none of the C libraries above. The desktop's libraries
+  (Wayland, X11, xkbcommon, Vulkan, EGL) are the system's.
 
 The tinydir (§7) and KISS FFT (§8) notices have no file of their own; their
 license texts are reproduced in this document.
@@ -677,74 +691,25 @@ notices) apply, in the same way as for `bluecaster-core.exe`.
 
 ---
 
-## 15. Test environment: tools/emu and tools/linux_sink (Python)
+## 15. Test tools: tools/bluecaster-sink and tools/bluecaster-lea-probe
 
-`tools/emu/` runs `bluecaster-core.exe --cli` against a virtual Bluetooth sink, and
-`tools/linux_sink/` is a measuring A2DP receiver run on a second PC (see
-[docs/building.md](docs/building.md) and [docs/usage.md](docs/usage.md)).
-Both are test tooling only:
+`tools/bluecaster-sink/` is the measuring A2DP receiver for a second PC (see
+[docs/advanced.md](docs/advanced.md#receiver)). `tools/bluecaster-lea-probe/`
+records what an LE Audio source sets up and sends. Both are test tools only:
 
-- **Nothing from them is linked into or shipped with the BlueCaster programs** or
-  the release. BlueCaster only talks to them over the network: to the virtual
-  controller over TCP (development CLI option `--hci-tcp`) and to the
-  receiver's statistics over TCP / UDP (JSON).
-- `tools/linux_sink/requirements.txt` (installed by `setup.sh`) holds the same pinned set for
-  `tools/linux_sink/.venv` (git-ignored; verified: `pip freeze` of it equals
-  the pinned set, Bumble 0.0.234 on Python 3.14 / Linux). On Linux,
-  `bluecaster_sink.py` also loads the distribution's libsbc, libfreeaptx and
-  libfdk-aac at run time if installed (ctypes, see below); they are not part
-  of this repository.
-- The packages are **not included in this repository**. `setup_env.py`
-  downloads them from PyPI into `tools/emu/.venv` (git-ignored), at the exact
-  versions pinned in `tools/emu/requirements.txt`. Their licenses apply to
-  that local environment.
-- The repository's own tools/emu and tools/linux_sink scripts are
-  `Apache-2.0 OR MIT` (§13). `emu_sink.py` and `emu_vhci.py` subclass Bumble's `Controller`, and
-  `bluecaster_sink.py` uses Bumble's API, without copying Bumble code.
+- **Neither is linked into or shipped with the BlueCaster programs** or the
+  release.
+- Their code is `Apache-2.0 OR MIT` (§13). Their Rust crates are covered by
+  `cargo deny check`.
+- `bluecaster-lea-probe` contains liblc3 (§17) to decode LC3 audio. On Linux, it
+  loads the distribution's ALSA library for playback (see below).
 
-This is the complete set that `setup_env.py` installs (`pip freeze` of
-`tools/emu/.venv` equals `requirements.txt`). It follows Bumble 0.0.234's own
-`Requires-Dist`; later Bumble versions have different dependencies.
+#### Libraries these tools load at run time
 
-| Package | Pinned version | License (SPDX) | Determined from | Required by |
-|---------|----------------|----------------|-----------------|-------------|
-| [Bumble](https://github.com/google/bumble) | 0.0.234 | Apache-2.0 | metadata `License-Expression`; Apache License 2.0 text in the wheel; sources state "Copyright Google LLC" | tools/emu (virtual controllers, link, A2DP sink), tools/linux_sink (host stack, A2DP sink) |
-| cffi | 2.1.1 | MIT-0; its extension module statically contains **libffi** (MIT) \*\*\* | metadata `License-Expression`; libffi symbols defined in `_cffi_backend` (Linux `nm -D`: `T ffi_...`; Windows: libffi strings) | cryptography |
-| click | 8.5.0 | BSD-3-Clause | metadata `License-Expression` | Bumble |
-| cryptography | 50.0.1 | Apache-2.0 OR BSD-3-Clause; its Rust extension statically contains **OpenSSL 4.0.2** (Apache-2.0, as all OpenSSL since 3.0) \*\*\* | metadata `License-Expression`; OpenSSL version string in `_rust.pyd` (Windows) and `_rust.abi3.so` (Linux) | Bumble |
-| importlib_resources | 7.1.0 | Apache-2.0 | metadata `License-Expression` | libusb-package |
-| libusb-package | 1.0.26.4 | Apache-2.0 (Python code); the bundled `libusb-1.0.dll` (Windows) / `libusb-1.0.so` (Linux) is LGPL-2.1 per the package ("licensed with LGPLv2.1"; upstream libusb sources say version 2.1 or later) | metadata `License: Apache 2.0`; Apache LICENSE file in the wheel; "License" section of the package description | Bumble (USB transport, not used by tools/emu) |
-| libusb1 | 3.4.0 | LGPL-2.1-or-later | metadata `License-Expression`; COPYING / COPYING.LESSER in the wheel | Bumble (USB transport, not used by tools/emu) |
-| platformdirs | 4.11.12 | MIT | metadata `License-Expression` | Bumble |
-| prompt_toolkit | 3.0.53 | BSD-3-Clause \* | LICENSE file in the wheel (metadata: classifier "BSD License" only) | Bumble |
-| pycparser | 3.0 | BSD-3-Clause | metadata `License-Expression` | cffi |
-| pyee | 14.0.0 | MIT | metadata `License: MIT` | Bumble |
-| pyserial | 3.5 | BSD \*\* | metadata `License: BSD` only; the wheel ships no license file | Bumble, pyserial-asyncio |
-| pyserial-asyncio | 0.6 | BSD-3-Clause \* | LICENSE.txt in the wheel (metadata: `License: BSD`) | Bumble |
-| pyusb | 1.3.1 | BSD-3-Clause \* | LICENSE file in the wheel (metadata: classifier "BSD License" only) | Bumble |
-| typing_extensions | 4.16.0 | PSF-2.0 | metadata `License-Expression` | cryptography, pyee |
-| wcwidth | 0.9.1 | MIT \* | LICENSE file in the wheel (metadata: classifier "MIT License" only) | prompt_toolkit |
-| websockets | 17.1 | BSD-3-Clause | metadata `License-Expression` | Bumble |
-
-\* The package metadata gives no SPDX expression; the SPDX identifier was
-determined from the license text shipped in the wheel (BSD-3-Clause: the three
-conditions including "Neither the name ..."; MIT: the MIT permission notice).
-
-\*\* Not normalized to an SPDX identifier: the metadata only says "BSD" and
-the wheel contains no license text. The upstream pySerial repository's
-LICENSE.txt is BSD-3-Clause.
-
-\*\*\* Statically linked into the wheel's binary by its upstream build; the
-wheel ships no license text of the bundled library. Checked in both the
-Windows (tools/emu) and the Linux (tools/linux_sink) wheels of the pinned
-versions.
-
-#### Libraries tools/linux_sink loads at run time
-
-`bluecaster_sink.py` decodes the received audio with the Linux distribution's
-shared libraries when they are installed (ctypes); without them it only
-checks frame headers. They are neither in this repository nor shipped with
-BlueCaster; the script works with whichever version the distribution provides.
+`bluecaster-sink` decodes the received audio with the Linux distribution's
+shared libraries when they are installed; without them it only checks frame
+headers. It is not linked against them. They are neither in this repository nor
+shipped with BlueCaster; the program works with whichever version the distribution provides.
 Licenses were verified for these versions (Ubuntu 26.04):
 
 | Library | Version checked | License (SPDX) | Determined from | Used for |
@@ -752,8 +717,13 @@ Licenses were verified for these versions (Ubuntu 26.04):
 | libsbc (BlueZ SBC) | 2.1 (package 2.1-1build1, `libsbc.so.1.3.1`) | LGPL-2.1-or-later | `SPDX-License-Identifier` in all 17 library sources of the upstream sbc-2.1 tarball (kernel.org), COPYING.LIB. The Debian copyright's `Files: *` GPL-2+ covers the command line tools (sbcdec, sbcenc, ...), not the library | SBC decoding |
 | libfreeaptx | 0.2.2 (package 0.2.2-1build1, `libfreeaptx.so.0.2.2`) | LGPL-2.1-or-later | headers of freeaptx.c / freeaptx.h in the upstream 0.2.2 tag; Debian copyright `Files: *` LGPL-2.1+ | aptX, aptX HD, aptX LL decoding |
 | libfdk-aac | 2.0.2 (package 2.0.2-3~ubuntu5, multiverse; not installed on the test PC) | Fraunhofer FDK AAC license (LicenseRef-FDK-AAC) | Debian copyright `Files: *` License: Fraunhofer-FDK-AAC-for-Android (read from the downloaded package) | AAC decoding (optional) |
+| libopus | the distribution's (`libopus.so.0`) | BSD-3-Clause | §16 | Opus decoding |
 
-When changing `requirements.txt`, re-check and update this table.
+`bluecaster-lea-probe` loads ALSA's library for `--play` in the same way:
+
+| Library | Version checked | License (SPDX) | Determined from | Used for |
+|---------|-----------------|----------------|-----------------|----------|
+| alsa-lib | 1.2.11 (Ubuntu 24.04, package 1.2.11-1ubuntu0.6, `libasound.so.2.0.0`) | LGPL-2.1-or-later | Debian copyright `Files: *` LGPL-2.1+ | Playback |
 
 ---
 
@@ -837,7 +807,8 @@ no terms of its own.
   them statically into `bluecaster-core.exe`; `src/lc3.c` is compiled through a
   generated wrapper that only drops its `dllexport` (so that the executable
   exports no `lc3_*` functions). BTstack's `btstack_lc3_google.c` glue is not
-  used. LC3 decoding in `bluecaster_decode` (§14)
+  used. LC3 decoding in `bluecaster_decode` (§14) and in the test tool
+  `bluecaster-lea-probe` (§15)
 
 No NOTICE file is present.
 
@@ -1020,8 +991,8 @@ where the original has one, and `src/bt_hci_iso.c` states what was changed
 ## 23. SpanDSP G.722 encoder (ported to Rust)
 
 - **Source**: `g722_encode.c` of SpanDSP (revision 1.14, 2006), ported to Rust in
-  `crates/codecs/codec-g722/src/lib.rs`. `tools/emu/g722.py` is a decoder written
-  after the same code, for the emulator checks only.
+  `crates/codecs/codec-g722/src/lib.rs`. `tools/bluecaster-emu-test/src/g722.rs`
+  is a decoder written after the same code, for the emulator checks only.
 - **License**: Public domain. The file's header says: "I place my own
   contributions to this code in the public domain for the benefit of all
   mankind". It is based on a G.722 codec of Carnegie Mellon University
@@ -1205,7 +1176,8 @@ SOFTWARE.
 - **Path in project**: `crates/profiles/vendor-control/src/sony.rs`: the control services, the
   frame layout, escaping, checksum and acknowledgement rules, the two protocol generations,
   the function list and the connection mode and alert commands come from its protocol
-  description. The code is written in Rust for BlueCaster
+  description; in `sony_le.rs`, the Bluetooth LE service and the LE Audio connection mode
+  commands. The code is written in Rust for BlueCaster
 - **License**: MIT
 - **Copyright**: Copyright (c) 2026 mos9527, Amr Satrio and other contributors
 
@@ -1273,6 +1245,8 @@ SOFTWARE.
 | BlueCaster (project) | Apache-2.0 OR MIT | — | Project license (dual; user chooses) |
 | libldac | Apache-2.0 | Yes | Permissive; NOTICE must accompany binaries |
 | LHDC-V5-Encoder | Apache-2.0 AND BSD-3-Clause | Yes | Permissive; KISS FFT notice reproduced in §8 |
+| LHDC-V5-Decoder | Apache-2.0 | Yes | Permissive; full text shipped as `licenses/third-party/Apache-2.0.txt` (§29) |
+| libldacdec | MIT | Yes | Permissive; notice shipped as `licenses/third-party/libldacdec-LICENSE.txt` (§28) |
 | libopus | BSD-3-Clause | Yes | Permissive; notice shipped as `licenses/third-party/opus-COPYING.txt` (§16) |
 | SSC encoder | BSD-3-Clause | Yes | Permissive; notices shipped as `licenses/third-party/ssc-enc-LICENSE.txt` (§24) |
 | aptx-adaptive | MIT | Yes | Permissive; notice shipped as `licenses/third-party/aptx-adaptive-LICENSE.txt` (§19) |
@@ -1309,3 +1283,35 @@ LGPL-2.1 §6 as follows:
    rebuild `bluecaster-core.exe` against a modified libopenaptx (the `openaptx-sys`
    crate compiles `extern/libopenaptx/openaptx.c`). The source is offered from
    the same place (GitHub) as the binary, in the sense of LGPL-2.1 §6(d).
+
+## 28. libldacdec (reverse-engineered LDAC decoder)
+
+- **Source**: <https://github.com/hegdi/libldacdec>
+- **Pinned version**: commit `7f3bd6cc1586b764b02f2e4f20b16c7ff18758b9`
+- **License**: MIT (Copyright (c) 2021 Dirk Helbig)
+- **Path in project**: `extern/libldacdec/` (git submodule), built by
+  `crates/codecs/ldacdec-sys/` and used by `a2dp-sink` for the A2DP sink
+  tool's LDAC decoding (developer mode).
+
+`ldacdec-sys` adds bounds checks to the sources at build time. The MIT license
+text is in `extern/libldacdec/LICENSE` and is shipped as
+`licenses/third-party/libldacdec-LICENSE.txt`. This is a reverse-engineered
+decoder, not Sony's library.
+
+## 29. LHDC-V5-Decoder (LHDC V5 decoder)
+
+- **Source**: <https://github.com/WillyBilly06/LHDC-V5-Decoder>
+- **Pinned version**: commit `cf857ce1a1429965e161e54adbc3f293fd9ce273`
+- **License**: Apache License 2.0, as the License section of the repository's
+  README says. The repository has no license file, and its sources have no
+  license header. The full text is shipped as
+  `licenses/third-party/Apache-2.0.txt`.
+- **Path in project**: `crates/codecs/lhdcv5-dec-sys/decoder/` (a copy of the
+  repository's `decoder/` folder, unchanged), used by `a2dp-sink` for the A2DP
+  sink tool's LHDC V5 decoding (developer mode).
+
+The decoder is an independent implementation of Savitech's LHDC V5 codec;
+Apache-2.0 grants no rights to the LHDC codec itself or its trademarks.
+BlueCaster is a free, non-commercial application and is not certified by
+Savitech or the HWA alliance. Its LHDC V5 support is an interoperability
+feature.

@@ -332,6 +332,28 @@ impl Commands {
         }
     }
 
+    pub fn broker_wait(&self, mut a: Arguments) -> Outcome {
+        let mut fields = Vec::new();
+        for name in ["to", "event", "opcode", "status"] {
+            fields.extend(a.text(name)?.map(|value| (name, value)));
+        }
+        let count = a.count("count")?.unwrap_or(1);
+        let seconds = a.seconds("seconds")?.unwrap_or(TEN_SECONDS);
+        a.end()?;
+        let trace = self.trace.as_ref().ok_or("start the peer with --broker-trace")?;
+        let until = Instant::now() + seconds;
+        loop {
+            let told = crate::broker::told(&crate::broker::read(trace, 0)?, &fields);
+            if told >= count {
+                return Ok(json!({"told": told}));
+            }
+            if Instant::now() >= until {
+                return Err(format!("{told} of {count} such packets went out"));
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+
     pub fn broker(&self, mut a: Arguments) -> Outcome {
         let since = a.count("since")?.unwrap_or(0) as u64;
         let (source, opcode) = (a.text("source")?, a.text("opcode")?);

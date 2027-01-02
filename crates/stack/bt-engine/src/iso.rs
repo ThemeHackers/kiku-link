@@ -15,7 +15,7 @@ use std::time::Duration;
 
 use bt_proto::BdAddr;
 use bt_proto::hci::iso::{
-    self, BigCreated, BigParams, CigParams, CisEstablished, Direction, Fragment, IsoCommand, IsoHeader,
+    self, BigCreated, BigParams, CigParams, CisEstablished, CisRequest, Direction, Fragment, IsoCommand, IsoHeader,
 };
 use bt_proto::hci::{Command, Event as HciEvent, LeCommand, LeEvent, opcode, status};
 
@@ -41,7 +41,11 @@ pub enum Event {
     GroupRemoved { cig_id: u8, status: u8 },
     /// What a stream runs with; [`Event::Stream`] follows
     Established(CisEstablished),
-    /// One stream of [`Iso::create_streams`] is up, or failed (HCI status)
+    /// A device wants to send a stream over the link it made to this side:
+    /// [`Iso::accept`] or [`Iso::reject`] is waited for
+    Asked(CisRequest),
+    /// One stream of [`Iso::create_streams`] or [`Iso::accept`] is up, or
+    /// failed (HCI status)
     Stream { handle: u16, status: u8 },
     /// A stream that was up ended (HCI reason)
     StreamDown { handle: u16, reason: u8 },
@@ -50,7 +54,7 @@ pub enum Event {
     Broadcast { big_handle: u8, result: Result<Vec<u16>, u8> },
     /// A broadcast ended, asked for or not
     BroadcastEnded { big_handle: u8 },
-    /// The advertising of a broadcast could not be set up (HCI status)
+    /// The advertising of a broadcast, or for a device to connect, could not be set up (HCI status)
     AdvertisingFailed { set: u8, status: u8 },
     /// So many SDUs of a stream left the controller
     Completed { handle: u16, sdus: u16 },
@@ -90,6 +94,17 @@ pub struct Advertising {
     pub periodic_data: Vec<u8>,
 }
 
+/// The advertising a device connects to this side by
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Connectable {
+    pub set: u8,
+    /// A static random address of its own
+    pub addr: BdAddr,
+    /// In 0.625 ms
+    pub interval: (u16, u16),
+    pub data: Vec<u8>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum State {
     /// In a group, not connected
@@ -111,6 +126,8 @@ struct Stream {
     /// Its CIG or BIG
     group: u8,
     broadcast: bool,
+    /// Of a device's group, not one of this side's: gone once it is down
+    accepted: bool,
     state: State,
     /// The LE link it goes with
     acl: u16,
@@ -131,6 +148,7 @@ impl Stream {
             handle,
             group,
             broadcast,
+            accepted: false,
             state,
             acl: 0,
             sends: true,
@@ -140,6 +158,11 @@ impl Stream {
             partial: None,
             received: Vec::new(),
         }
+    }
+
+    /// Whether it is of this group, which this side made
+    fn is_of_group(&self, cig_id: u8) -> bool {
+        !self.broadcast && !self.accepted && self.group == cig_id
     }
 }
 
@@ -199,8 +222,8 @@ impl Iso {
     /// Makes a group: [`Event::Group`] follows
     pub fn create_group(&mut self, params: CigParams) {
         let cig_id = params.cig_id;
-        let taken = self.groups.iter().any(|g| g.cig_id == cig_id)
-            || self.streams.iter().any(|s| !s.broadcast && s.group == cig_id);
+        let taken =
+            self.groups.iter().any(|g| g.cig_id == cig_id) || self.streams.iter().any(|s| s.is_of_group(cig_id));
         if taken {
             return self.event(Event::Group { cig_id, result: Err(status::CONNECTION_ALREADY_EXISTS) });
         }
@@ -224,6 +247,25 @@ impl Iso {
         if !known.is_empty() {
             self.send(IsoCommand::CreateCis { streams: known });
         }
+    }
+
+    /// Takes the stream of [`Event::Asked`], to receive it: [`Event::Stream`]
+    /// follows
+    pub fn accept(&mut self, now: Time, r: CisRequest) {
+        // One of an earlier link whose end was not told
+        if let Some(i) = self.index(r.cis_handle) {
+            self.clear(i);
+            self.streams.remove(i);
+        }
+        let mut s = Stream::new(r.cis_handle, r.cig_id, false, State::Creating(now + CREATE_TIMEOUT));
+        (s.accepted, s.acl, s.sends, s.receives) = (true, r.acl_handle, false, true);
+        self.streams.push(s);
+        self.send(IsoCommand::AcceptCis { handle: r.cis_handle });
+    }
+
+    /// Refuses the stream of [`Event::Asked`]
+    pub fn reject(&mut self, handle: u16) {
+        self.send(IsoCommand::RejectCis { handle, reason: status::REJECTED_LIMITED_RESOURCES });
     }
 
     /// Ends a stream: [`Event::StreamDown`] follows, or [`Event::Stream`]
@@ -261,7 +303,11 @@ impl Iso {
             State::Closing(_, Some(status)) => Some(status),
         };
         s.state = State::Idle;
+        let accepted = s.accepted;
         self.clear(i);
+        if accepted {
+            self.streams.remove(i);
+        }
         self.event(match failed {
             Some(status) => Event::Stream { handle, status },
             None => Event::StreamDown { handle, reason },
@@ -334,6 +380,7 @@ impl Iso {
             sid: a.sid,
             interval: a.interval,
             random: a.addr.is_some(),
+            connectable: false,
         });
         if let Some(addr) = a.addr {
             self.send(IsoCommand::SetAdvertisingAddress { set, addr });
@@ -345,6 +392,27 @@ impl Iso {
         self.set_periodic_data(set, &a.periodic_data);
         self.send(IsoCommand::SetPeriodicEnable { set, on: true });
         self.send(IsoCommand::SetAdvertisingEnable { set, on: true });
+    }
+
+    /// Lets a device connect to this side, once: after it has, the
+    /// controller stops, and this starts it again. Only a failure is told
+    /// ([`Event::AdvertisingFailed`]).
+    pub fn advertise_connectable(&mut self, a: Connectable) {
+        let Connectable { set, addr, interval, data } = a;
+        self.failed_sets.retain(|s| *s != set);
+        self.send(IsoCommand::SetAdvertisingParameters { set, sid: 0, interval, random: true, connectable: true });
+        self.send(IsoCommand::SetAdvertisingAddress { set, addr });
+        for part in iso::advertising_parts(&data) {
+            self.send(IsoCommand::SetAdvertisingData { set, part });
+        }
+        self.send(IsoCommand::SetAdvertisingEnable { set, on: true });
+    }
+
+    pub fn stop_connectable(&mut self, set: u8) {
+        // As in Iso::stop_advertising
+        self.failed_sets.push(set);
+        self.send(IsoCommand::SetAdvertisingEnable { set, on: false });
+        self.send(IsoCommand::RemoveAdvertisingSet { set });
     }
 
     /// Replaces the periodic data, also while the advertising runs: it is
@@ -532,6 +600,7 @@ impl Iso {
     pub fn on_event(&mut self, now: Time, event: &HciEvent) {
         match event {
             HciEvent::Le(LeEvent::CisEstablished(e)) => self.on_established(now, e.clone()),
+            HciEvent::Le(LeEvent::CisRequest(r)) => self.event(Event::Asked(*r)),
             HciEvent::Le(LeEvent::BigCreated(b)) => self.on_broadcast(b.clone()),
             HciEvent::Le(LeEvent::BigTerminated { big_handle, .. }) => self.on_broadcast_ended(*big_handle),
             HciEvent::RemoteVersion { status: status::SUCCESS, handle, company, .. } => {
@@ -596,7 +665,7 @@ impl Iso {
     fn group_gone(&mut self, cig_id: u8, status: u8) {
         // One the controller does not know is gone as well
         if status == status::SUCCESS || status == status::UNKNOWN_CONNECTION {
-            while let Some(i) = self.streams.iter().position(|s| !s.broadcast && s.group == cig_id) {
+            while let Some(i) = self.streams.iter().position(|s| s.is_of_group(cig_id)) {
                 self.clear(i);
                 self.streams.remove(i);
             }
@@ -625,6 +694,11 @@ impl Iso {
                     if let Some(i) = self.index(*handle) {
                         self.on_down(i, code);
                     }
+                }
+            }
+            IsoCommand::AcceptCis { handle } => {
+                if let Some(i) = self.index(*handle) {
+                    self.on_down(i, code);
                 }
             }
             IsoCommand::SetupDataPath { handle, .. } => {
@@ -658,7 +732,9 @@ impl Iso {
                     self.event(Event::AdvertisingFailed { set: *set, status: code });
                 }
             }
-            IsoCommand::SetHostFeature { .. } | IsoCommand::RemoveAdvertisingSet { .. } => {}
+            IsoCommand::SetHostFeature { .. }
+            | IsoCommand::RemoveAdvertisingSet { .. }
+            | IsoCommand::RejectCis { .. } => {}
         }
     }
 
@@ -674,11 +750,10 @@ impl Iso {
     }
 
     pub fn on_timeout(&mut self, now: Time) {
-        for i in 0..self.streams.len() {
+        let due = |s: &Stream| Iso::deadline(s).is_some_and(|t| t <= now);
+        // None is due any more after either: it closes, or is down
+        while let Some(i) = self.streams.iter().position(due) {
             let s = &self.streams[i];
-            if Iso::deadline(s).is_none_or(|t| t > now) {
-                continue;
-            }
             match s.state {
                 // Told once the controller has given it up as well
                 State::Creating(_) => self.close(now, s.handle, Some(status::CONNECTION_TIMEOUT)),
@@ -844,6 +919,45 @@ pub(crate) mod tests {
         // A stream that is no idle one of a group
         i.create_streams(T0, vec![(0x70, 0x40)]);
         assert_eq!(events(&mut i), [failed(0x70, 2)]);
+    }
+
+    #[test]
+    fn a_devices_stream_is_taken_and_received() {
+        // Its numbers may be those of a group of this side
+        let asked = CisRequest { acl_handle: 0x42, cis_handle: 0x70, cig_id: 1, cis_id: 1 };
+        let ask = HciEvent::Le(LeEvent::CisRequest(asked));
+        let accept = || command(IsoCommand::AcceptCis { handle: 0x70 });
+        let mut i = up();
+        i.on_event(T0, &ask);
+        assert_eq!(out(&mut i), [Output::Event(Event::Asked(asked))]);
+        i.reject(0x70);
+        assert_eq!(out(&mut i), [command(IsoCommand::RejectCis { handle: 0x70, reason: 0x0D })]);
+        i.accept(T0, asked);
+        assert_eq!(out(&mut i), [accept()]);
+        established(&mut i, 0x70, 0);
+        assert_eq!(out(&mut i)[1..], [command(path(0x70, Direction::Output))]);
+        answered(&mut i, path(0x70, Direction::Output), &[]);
+        assert_eq!(events(&mut i), [Event::Stream { handle: 0x70, status: 0 }]);
+        i.on_data(&[0x70, 0x20, 6, 0, 1, 0, 2, 0, 7, 8]);
+        assert_eq!(events(&mut i), [Event::Sdu { handle: 0x70, sequence: 1, status: 0, data: vec![7, 8] }]);
+        assert!(!i.send_sdu(0x70, 0, &[1]));
+        // The group of this side goes without it
+        answered(&mut i, IsoCommand::RemoveCig { cig_id: 1 }, &[]);
+        assert!(i.has(0x70) && !i.has(0x60));
+        down(&mut i, 0x70);
+        assert_eq!(events(&mut i)[1..], [Event::StreamDown { handle: 0x70, reason: 0x13 }]);
+        assert!(!i.has(0x70));
+        // The controller refuses, or nothing comes of it
+        i.accept(T0, asked);
+        refused(&mut i, IsoCommand::AcceptCis { handle: 0x70 }, 0x0C);
+        assert_eq!(events(&mut i), [Event::Stream { handle: 0x70, status: 0x0C }]);
+        i.accept(T0, asked);
+        i.accept(T0, asked);
+        assert_eq!(out(&mut i).len(), 2);
+        i.on_timeout(CREATE_TIMEOUT);
+        i.on_timeout(CREATE_TIMEOUT + CLOSE_TIMEOUT);
+        assert_eq!(events(&mut i), [Event::Stream { handle: 0x70, status: status::CONNECTION_TIMEOUT }]);
+        assert_eq!((i.next_timeout(), i.has(0x70)), (None, false));
     }
 
     #[test]

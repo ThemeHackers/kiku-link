@@ -24,11 +24,20 @@ impl Shared {
             Detail::Channels { adaptive, map } => {
                 // Adaptive hopping off: all of them
                 let all = [0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x7F];
+                let answered = map.is_some();
+                let read = map.filter(|_| *adaptive);
                 let map = map.map(|m| if *adaptive { m } else { all });
                 let in_use = map.map(|m| m.iter().map(|b| b.count_ones()).sum::<u32>());
                 tracing::debug!("radio: AFH mode {}, {in_use:?} channels in use", u8::from(*adaptive));
                 if self.update(|s| s.is_target(addr)) {
-                    self.stats.with_radio(|r| (r.afh_in_use, r.afh_map) = (in_use, map));
+                    // Where the packets' tries tell which map is in force, that one
+                    let shown = self.afh.by_tries().filter(|_| answered).or(map);
+                    let in_use = shown.map(|m| m.iter().map(|b| b.count_ones()).sum::<u32>());
+                    self.stats.with_radio(|r| (r.afh_in_use, r.afh_map) = (in_use, shown));
+                    if answered && self.afh.on_map(addr, read.as_ref()) {
+                        self.update(|s| s.afh_in_force = true);
+                        self.changed.notify_all();
+                    }
                 }
                 return;
             }
@@ -110,7 +119,11 @@ fn note(l: &mut Link, detail: &Detail) {
             d.mode = mode;
             d.sniff_interval_slots = sniff.then_some(interval);
         }
-        Detail::Rssi(_) | Detail::Channels { .. } | Detail::StaysCentral(_) => {}
+        Detail::Rssi(_)
+        | Detail::Channels { .. }
+        | Detail::StaysCentral(_)
+        | Detail::ShortPoll(_)
+        | Detail::PacketTypes(..) => {}
     }
 }
 
@@ -137,6 +150,11 @@ fn log(detail: &Detail, playing: bool) {
             } else {
                 tracing::debug!("mode change of the link: {mode:?}, interval {interval} slots");
             }
+        }
+        Detail::ShortPoll(0) => tracing::info!("link details: poll interval of 7.5 ms accepted"),
+        Detail::ShortPoll(s) => tracing::info!("link details: short poll interval refused (0x{s:02X})"),
+        Detail::PacketTypes(s, types) => {
+            tracing::info!("ACL packet types of the link: 0x{types:04x} (status 0x{s:02X})")
         }
         Detail::StaysCentral(None) => tracing::info!("role switch to central: no answer within 1000 ms"),
         Detail::StaysCentral(Some(s)) => tracing::info!("role switch to central not taken (0x{s:02X})"),

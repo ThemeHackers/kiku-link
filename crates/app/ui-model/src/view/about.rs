@@ -45,6 +45,8 @@ pub enum ServiceKind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SetupOutcome {
     Done,
+    /// Removed, but not all of its data
+    DataLeft,
     Declined,
     /// The set-up tool's exit code
     Failed(u32),
@@ -55,6 +57,7 @@ pub enum SetupOutcome {
 pub fn setup_error(outcome: SetupOutcome) -> Option<String> {
     match outcome {
         SetupOutcome::Done => None,
+        SetupOutcome::DataLeft => Some(t("ui.service.data_left")),
         SetupOutcome::Declined => Some(t("error.admin_declined")),
         SetupOutcome::Failed(code) => Some(t!("ui.service.failed", code)),
         SetupOutcome::NotStarted => Some(t("ui.service.not_started")),
@@ -268,6 +271,7 @@ mod tests {
     #[test]
     fn setup_errors() {
         assert_eq!(setup_error(SetupOutcome::Done), None);
+        assert_eq!(setup_error(SetupOutcome::DataLeft), Some(t("ui.service.data_left")));
         assert_eq!(setup_error(SetupOutcome::Declined), Some(t("error.admin_declined")));
         assert_eq!(setup_error(SetupOutcome::Failed(7)), Some(t!("ui.service.failed", 7)));
         assert_eq!(setup_error(SetupOutcome::NotStarted), Some(t("ui.service.not_started")));

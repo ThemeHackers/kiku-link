@@ -1,0 +1,3 @@
+"NSAudioCaptureUsageDescription" = "BlueCaster 会将 Mac 的声音发送到你的蓝牙耳机。";
+"NSLocalNetworkUsageDescription" = "BlueCaster 会与网络上的其他电脑共享声音。";
+"NSMicrophoneUsageDescription" = "BlueCaster 会将麦克风或其他音频输入的声音发送到你的蓝牙耳机。";

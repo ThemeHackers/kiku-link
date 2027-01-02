@@ -32,6 +32,8 @@
  * Usage: bluecaster_decode <capture.pklg> [-o <output prefix>] [--no-wav] [--received]
  *        bluecaster_decode --le-audio <capture.pklg>... [-o <prefix>] [--no-wav] [--received]
  *        (LE Audio: LC3 over CIS, le_audio_decode.cpp)
+ *        bluecaster_decode --broadcast <capture.pklg> [-o <prefix>] [--no-wav] [--received]
+ *        (Auracast: LC3 over BIS, broadcast_decode.cpp)
  * Exit:  0 = no problems found, 1 = problems found, 2 = usage / file error
  */
 
@@ -1277,6 +1279,9 @@ private:
 int le_audio_decode_main(const std::vector<std::string> &inputs, const std::string &prefix, bool write_wav,
                          bool received);
 
+/* broadcast_decode.cpp */
+int broadcast_decode_main(const std::string &input, const std::string &prefix, bool write_wav, bool received);
+
 static void usage() {
     fprintf(stderr,
         "Usage: bluecaster_decode <capture.pklg> [-o <output prefix>] [--no-wav] [--received]\n"
@@ -1285,28 +1290,33 @@ static void usage() {
         "HCI capture. Decoded audio is written to <prefix>.<n>.<codec>.wav\n"
         "(default prefix: the capture path without its extension).\n"
         "--received analyses the media the capturing host received instead of sent\n"
-        "(e.g. the capture of the tools/emu test sink).\n"
+        "(e.g. the capture of bluecaster-emu-headset).\n"
         "\n"
         "bluecaster_decode --le-audio <capture.pklg>... [-o <prefix>] [--no-wav] [--received]\n"
         "checks and decodes the LE Audio stream (LC3 over CIS) instead; several captures\n"
-        "(one per sink of a group) are read together. Audio: <prefix>.<n>.lc3.wav\n");
+        "(one per sink of a group) are read together. Audio: <prefix>.<n>.lc3.wav\n"
+        "\n"
+        "bluecaster_decode --broadcast <capture.pklg> [-o <prefix>] [--no-wav] [--received]\n"
+        "checks and decodes LE Audio broadcasts (LC3 over BIS) instead.\n"
+        "Audio: <prefix>.<n>.bis<BIS>.lc3.wav, one file per BIS\n");
 }
 
 int main(int argc, char **argv) {
     std::string input, prefix;
     std::vector<std::string> inputs;
-    bool write_wav = true, received = false, le_audio = false;
+    bool write_wav = true, received = false, le_audio = false, broadcast = false;
     for (int i = 1; i < argc; i++) {
         std::string a = argv[i];
         if (a == "-o" && i + 1 < argc) prefix = argv[++i];
         else if (a == "--no-wav") write_wav = false;
         else if (a == "--received") received = true;
         else if (a == "--le-audio") le_audio = true;
+        else if (a == "--broadcast") broadcast = true;
         else if (a == "-h" || a == "--help") { usage(); return 2; }
         else if (a[0] != '-') inputs.push_back(a);
         else { usage(); return 2; }
     }
-    if (inputs.empty() || (inputs.size() > 1 && !le_audio)) { usage(); return 2; }
+    if (inputs.empty() || (inputs.size() > 1 && !le_audio) || (le_audio && broadcast)) { usage(); return 2; }
     input = inputs[0];
     if (prefix.empty()) {
         prefix = input;
@@ -1315,6 +1325,7 @@ int main(int argc, char **argv) {
         if (dot != std::string::npos && (sep == std::string::npos || dot > sep)) prefix.erase(dot);
     }
 
+    if (broadcast) return broadcast_decode_main(input, prefix, write_wav, received);
     if (le_audio) return le_audio_decode_main(inputs, prefix, write_wav, received);
 
     FILE *f = fopen(input.c_str(), "rb");

@@ -44,6 +44,14 @@ pub trait LeUnicast: Send + Sync {
     /// `duplex_refused` is worth another try
     fn le_duplex_failed(&self) -> bool;
 
+    /// The last [`LeUnicast::le_start_stream`] failed while setting up the
+    /// vendor Game Mode duplex the planner streams on its own (game_48 next
+    /// to game_mic): the same request with `vendor_duplex_refused` is worth
+    /// another try. Never set together with [`LeUnicast::le_duplex_failed`].
+    fn le_vendor_duplex_failed(&self) -> bool {
+        false
+    }
+
     /// The last [`LeUnicast::le_start_stream`] failed with a device's two
     /// channels over two CIS, and a preset fits them into one: the same
     /// request with `one_cis_per_device` is worth another try

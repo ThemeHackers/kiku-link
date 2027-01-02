@@ -7,9 +7,6 @@ use crate::le_pairing::LinkKey::{Derived, Dropped, Unchanged};
 use crate::le_pairing::Run::{Classic, Le, Seed, SeedAuthenticated};
 use crate::le_pairing::{LePairingCase, SEEDED};
 
-/// Behind the ports of the other suites, as in `run_test.py`
-const FIRST_PORT: u16 = 500;
-
 /// They advertise LE Audio at the classic address
 const SINK: &[&str] = &["--codecs", "sbc", "--dual-mode", "--le-audio-adv", "--check-link-key", "--log-level", "INFO"];
 const WITH_LINK_KEY: &[&str] = &["--le-link-key", "on"];
@@ -132,10 +129,9 @@ pub const CASES: &[(&str, LePairingCase)] = &[
 ];
 
 pub fn suite() -> Suite {
-    let case = |(&(name, case), index): (&(&'static str, LePairingCase), u16)| Case {
+    let case = |&(name, case): &(&'static str, LePairingCase)| Case {
         name,
         folder: format!("lepair-{name}"),
-        port: FIRST_PORT + index,
         skip: None,
         steps: Steps::LePairing(case),
     };
@@ -144,6 +140,6 @@ pub fn suite() -> Suite {
         title: "LE pairing cases",
         one_at_a_time: false,
         needs: Needs { controllers: true, headset: true, ..Needs::default() },
-        cases: CASES.iter().zip(0..).map(case).collect(),
+        cases: CASES.iter().map(case).collect(),
     }
 }

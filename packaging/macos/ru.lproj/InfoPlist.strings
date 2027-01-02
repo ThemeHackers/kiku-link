@@ -1,0 +1,3 @@
+"NSAudioCaptureUsageDescription" = "BlueCaster передаёт звук с Mac на наушники Bluetooth.";
+"NSLocalNetworkUsageDescription" = "BlueCaster передаёт звук между этим Mac и другими компьютерами в сети.";
+"NSMicrophoneUsageDescription" = "BlueCaster передаёт звук с микрофона или другого аудиовхода на наушники Bluetooth.";

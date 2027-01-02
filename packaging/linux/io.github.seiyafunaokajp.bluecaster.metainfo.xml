@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- No releases are listed: there is none for Linux yet. -->
+<component type="desktop-application">
+  <id>io.github.seiyafunaokajp.bluecaster</id>
+  <name>BlueCaster</name>
+  <summary>Hi-Fi Bluetooth audio</summary>
+  <metadata_license>MIT</metadata_license>
+  <!-- The source code is Apache-2.0 OR MIT. The program also contains files
+       of BTstack, which allows non-commercial use only. -->
+  <project_license>(Apache-2.0 OR MIT) AND LicenseRef-BTstack=https://github.com/SeiyaFunaokaJP/BlueCaster/blob/main/THIRD_PARTY_LICENSES.md</project_license>
+  <developer id="io.github.seiyafunaokajp">
+    <name>Seiya Funaoka</name>
+  </developer>
+  <description>
+    <p>
+      BlueCaster turns your Bluetooth adapter into a Hi-Fi audio transmitter.
+      It streams Hi-Fi codecs like LDAC, LHDC V5 and aptX Adaptive to your
+      headphones and earbuds.
+    </p>
+    <p>
+      Support for Linux is experimental.
+    </p>
+  </description>
+  <launchable type="desktop-id">io.github.seiyafunaokajp.bluecaster.desktop</launchable>
+  <icon type="stock">io.github.seiyafunaokajp.bluecaster</icon>
+  <url type="homepage">https://seiyafunaokajp.github.io/BlueCaster/</url>
+  <url type="help">https://seiyafunaokajp.github.io/BlueCaster/setup#linux</url>
+  <url type="bugtracker">https://github.com/SeiyaFunaokaJP/BlueCaster/issues</url>
+  <url type="vcs-browser">https://github.com/SeiyaFunaokaJP/BlueCaster</url>
+  <categories>
+    <category>AudioVideo</category>
+    <category>Audio</category>
+  </categories>
+  <provides>
+    <binary>bluecaster</binary>
+  </provides>
+  <content_rating type="oars-1.1"/>
+</component>

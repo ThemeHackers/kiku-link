@@ -48,7 +48,7 @@ Até a versão 2.0.x, o pipe se chamava `\\.\pipe\a2dpwb-<user SID>`. O BlueCast
 
 ### O socket no Linux e no macOS {#socket}
 
-O suporte ao Linux e ao macOS é experimental, e no Linux ainda não há janela nem ícone na área de notificação. Inicie o núcleo com `bluecaster-core` e encerre-o com `bluecaster-core --quit`. O núcleo escuta em um socket de domínio Unix do tipo stream:
+O suporte ao Linux e ao macOS é experimental. Inicie o núcleo com `bluecaster-core` e encerre-o com `bluecaster-core --quit`. O núcleo escuta em um socket de domínio Unix do tipo stream:
 
 | Sistema | Caminho |
 |:-------|:-----|
@@ -112,7 +112,7 @@ Quadros com mais de 4 MiB são recusados.
    {"type": "welcome", "protocol": 1, "server": "bluecaster-core/3.1.9", "features": ["rfcomm", "media_button", "tool_controls", ...]}
    {"type": "reject", "reason": "protocol 2 not supported (core speaks 1)"}
    ```
-3. O núcleo envia um `snapshot` com todo o seu estado e, depois, `event`s.
+3. Quando está pronto, o núcleo envia um `snapshot` com todo o seu estado e, depois, `event`s. Se o núcleo acabou de ser iniciado, isso pode levar alguns segundos. Aguarde o `snapshot` antes de enviar solicitações.
 
 A versão do protocolo precisa corresponder exatamente. Acréscimos compatíveis com versões anteriores são anunciados em `features` (consulte [Compatibilidade](#compatibility)).
 
@@ -155,7 +155,7 @@ O cliente não precisa manter um estado próprio. Basta guardar o último snapsh
 | `update` | `update` |
 | `capture` | `capture` |
 | `hid_check` | `hid_checks` e `hid_rolled_back` |
-| `v1_running`, `verbose`, `crashes`, `hotkeys_failed`, `audio_endpoints`, `outputs`, `outputs_channel`, `sink`, `pc_link`, `gaia`, `rate_test`, `hid_devices`, `hid_candidates`, `hid_passkey`, `hid_health` | o campo com esse nome |
+| `v1_running`, `verbose`, `crashes`, `works_report`, `hotkeys_failed`, `tray`, `tray_menu`, `audio_endpoints`, `outputs`, `outputs_channel`, `sink`, `le_sink`, `pc_link`, `gaia`, `rate_test`, `hid_devices`, `hid_candidates`, `hid_passkey`, `hid_health` | o campo com esse nome |
 
 - `stream.state` é um destes valores: `idle`, `connecting`, `streaming`, `reconnecting`, `error`.
 - `stream.message` informa o motivo na forma de uma [chave de mensagem](#errors-and-messages).
@@ -193,11 +193,13 @@ O cliente não precisa manter um estado próprio. Basta guardar o último snapsh
 - Cada evento de estado traz a revisão seguinte (`rev` + 1).
 - Um salto na numeração significa que um evento foi perdido: envie `state.snapshot` para receber um snapshot novo.
 - Se um cliente ler devagar demais, o núcleo também envia a esse cliente um novo `snapshot` por conta própria.
-- Eventos que não são de estado (`link`, `log`, `receiver`, `rfcomm_data`, `rfcomm_closed`, `gatt_notification`, `gatt_closed`, `media_button`, `ui_close`) trazem a revisão atual e não a avançam.
+- Eventos que não são de estado (`link`, `log`, `receiver`, `rfcomm_data`, `rfcomm_closed`, `gatt_notification`, `gatt_closed`, `media_button`, `notification`, `ui_close`) trazem a revisão atual e não a avançam.
 
 Ao ser encerrado, o núcleo envia o evento `bye` e fecha o pipe.
 
 `ui_close` pede que a janela do BlueCaster seja fechada enquanto o núcleo continua em execução como serviço. As ferramentas podem ignorar esse evento.
+
+`notification` traz uma mensagem que a janela do BlueCaster mostra como notificação do macOS. As ferramentas podem ignorar esse evento.
 
 ## Solicitações {#requests}
 
@@ -397,7 +399,7 @@ Disponível quando `welcome.features` contém `"media_button"`. Todos os cliente
 | `le_audio` | `true` quando o evento veio de fones LE Audio |
 
 - Os fones enviam `play` ou `pause` conforme acreditam que há áudio tocando ou não. Essa suposição pode estar desatualizada. Para alternar a reprodução, trate os dois da mesma forma.
-- O BlueCaster continua enviando ao Windows os comandos reproduzir/pausar, próxima, anterior e parar como teclas de mídia. Se a sua ferramenta tratar os botões por conta própria, peça ao usuário que desative **Dispositivos de áudio > Controlar a reprodução pelos botões do dispositivo de áudio**. Os eventos continuam chegando com essa opção desativada.
+- O BlueCaster continua enviando ao Windows os comandos reproduzir/pausar, próxima, anterior e parar como teclas de mídia. No Linux, esses botões controlam diretamente o player de mídia. No macOS, o BlueCaster ainda não repassa esses comandos. Se a sua ferramenta tratar os botões por conta própria, peça ao usuário que desative **Dispositivos de áudio > Controlar a reprodução pelos botões do dispositivo de áudio**. Os eventos continuam chegando com essa opção desativada.
 
 ## Controles rápidos {#quick-controls}
 
@@ -436,6 +438,7 @@ Uma alteração incompatível nesses métodos substitui `"tool_controls"` por um
 - **Solicitações desconhecidas.** Uma solicitação que o núcleo não consegue interpretar (um método desconhecido, parâmetros inválidos) é respondida com o erro `ipc.bad_request`, e a conexão continua aberta.
   - Núcleos anteriores à 2.0.2-beta.10 fecham a conexão nesse caso.
   - Qualquer outro quadro ilegível fecha a conexão.
+- **Solicitações durante a inicialização.** Antes do `snapshot`, cada cliente pode ter até 16 solicitações em espera, com no máximo 256 KiB no total. O núcleo responde às que excederem o limite com o erro `ipc.busy`. Uma única solicitação com mais de 256 KiB não recebe esse erro: o núcleo a responde depois de iniciado.
 - **Campos novos.** O núcleo acrescenta campos ao estado e aos eventos com o tempo.
   - Ignore campos desconhecidos; não rejeite uma mensagem por causa deles.
   - Novos tipos de evento são acrescentados da mesma forma: ignore eventos cujo `kind` você não conhece.

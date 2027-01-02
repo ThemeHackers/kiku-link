@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=BlueCaster
+Comment=Hi-Fi Bluetooth audio
+Icon=io.github.seiyafunaokajp.bluecaster
+TryExec=bluecaster
+Exec=bluecaster
+Terminal=false
+# A second start brings the open window to the front
+SingleMainWindow=true
+Categories=AudioVideo;Audio;
+Keywords=Bluetooth;headphones;earbuds;LDAC;aptX;

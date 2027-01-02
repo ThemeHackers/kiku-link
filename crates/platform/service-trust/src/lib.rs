@@ -38,3 +38,7 @@ pub use server::{server_trusted, service_program, service_server_trusted};
 #[cfg(windows)]
 pub use service_state::*;
 pub use state::{ServiceRecord, ServiceState};
+
+/// The set-up tool's exit code for a service that was removed while some of
+/// its data could not be deleted: the window tells it from a failed removal
+pub const EXIT_DATA_LEFT: i32 = 27;

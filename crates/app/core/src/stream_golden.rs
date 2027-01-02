@@ -53,7 +53,7 @@ fn aptxad(r2: bool, rates: Option<u8>) -> Vec<u8> {
     v
 }
 
-/// The emulator's sinks (tools/emu/emu_sink.py) and variants
+/// The emulator's sinks and variants
 fn fixtures() -> Vec<(&'static str, RemoteCaps)> {
     let aac =
         AacCapabilities { object_types: 0xC0, sampling_frequency: 0x018, channels: 0x0C, bit_rate: 320_000, vbr: true };

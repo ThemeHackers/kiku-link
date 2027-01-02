@@ -1,0 +1,21 @@
+LHDC-V5-Decoder, vendored for BlueCaster
+========================================
+
+Source: https://github.com/WillyBilly06/LHDC-V5-Decoder, commit
+cf857ce1a1429965e161e54adbc3f293fd9ce273, by Ngoc Viet Ho (WillyBilly06).
+License: Apache-2.0, as the License section of its README says. The
+repository has no license file and its sources carry no license header:
+LICENSE here is the standard text.
+
+Copied: decoder/, unchanged. Left out: the ESP-IDF snapshot with its A2DP
+integration, the test programs and the README. A git submodule would bring
+all of that (about 550 MB, with paths too long for Windows).
+
+build.rs compiles the .c files with LHDC_HOST_BUILD. csrc/ is BlueCaster's:
+- shim.c: the handle and workspace, 16-bit output
+- hosted.h: forced into every file; the decoder's debug output (printf) goes
+  nowhere and its debug settings (getenv) are never set
+- msvc_compat.h: what MSVC lacks
+
+To update: copy decoder/ from the new commit, change the commit here and in
+THIRD_PARTY_LICENSES.md, and run the tests of lhdcv5-dec-sys and a2dp-sink.

@@ -187,6 +187,18 @@ pub enum ReconnectError {
     CodecGone,
 }
 
+/// What a stream that takes much of the radio time wants of the link before
+/// its first Start ([`A2dpSource::set_busy_start`])
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BusyStart {
+    /// The longest wait for adaptive frequency hopping (AFH)
+    pub afh_wait: std::time::Duration,
+    /// Leave out channels that lose packets for as long as the stream has the
+    /// link. So far only on an RTL8761BU, and with BlueCaster's
+    /// own stack only in developer mode.
+    pub leave_bad_channels: bool,
+}
+
 /// The A2DP stream to the headphones: the connection and its capability
 /// discovery, SET_CONFIGURATION, Start and Suspend, and the queue the encoded
 /// media goes to. One stream at a time; [`crate::Outputs`] are the further
@@ -215,6 +227,11 @@ pub trait A2dpSource: Send + Sync {
     /// SET_CONFIGURATION and wait for the stream. Returns the media payload
     /// size to encode for.
     fn configure(&self, config: &SetConfiguration) -> Result<u16, ConfigureError>;
+
+    /// How the streams set up from now on start, reconnects included: with
+    /// `busy`, the first Start after a SET_CONFIGURATION waits for what it
+    /// asks for. None: at once. A stack that cannot tell starts at once.
+    fn set_busy_start(&self, _busy: Option<BusyStart>) {}
 
     /// AVDTP Start; waits until it is acknowledged
     fn start_stream(&self) -> bool;

@@ -27,13 +27,13 @@ const MAX_PATH: usize = if cfg!(target_os = "linux") { 107 } else { 103 };
 /// Linux: `$XDG_RUNTIME_DIR/bluecaster/core<suffix>.sock`. macOS, and Linux
 /// without that variable: `<data_dir>/run/core<suffix>.sock`.
 pub fn path(data_dir: &Path, suffix: &str) -> PathBuf {
-    let runtime = if cfg!(target_os = "macos") { None } else { std::env::var_os("XDG_RUNTIME_DIR") };
-    path_in(runtime.map(PathBuf::from), data_dir, suffix)
+    path_in(std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from), data_dir, suffix)
 }
 
-/// `runtime` counts only when it is an absolute path, by the XDG rules
-fn path_in(runtime: Option<PathBuf>, data_dir: &Path, suffix: &str) -> PathBuf {
-    let folder = match runtime.filter(|d| d.is_absolute()) {
+/// [`path`] of a core whose XDG_RUNTIME_DIR is `runtime`. It counts only when
+/// it is an absolute path, by the XDG rules, and never on macOS.
+pub fn path_in(runtime: Option<PathBuf>, data_dir: &Path, suffix: &str) -> PathBuf {
+    let folder = match runtime.filter(|d| d.is_absolute() && !cfg!(target_os = "macos")) {
         Some(d) => d.join("bluecaster"),
         None => data_dir.join("run"),
     };
@@ -178,10 +178,8 @@ mod tests {
         let data = Path::new("/data");
         assert_eq!(path_in(None, data, ""), Path::new("/data/run/core.sock"));
         assert_eq!(path_in(None, data, "-emu"), Path::new("/data/run/core-emu.sock"));
-        assert_eq!(
-            path_in(Some("/run/user/1".into()), data, "-emu"),
-            Path::new("/run/user/1/bluecaster/core-emu.sock")
-        );
+        let runtime = if cfg!(target_os = "macos") { "/data/run" } else { "/run/user/1/bluecaster" };
+        assert_eq!(path_in(Some("/run/user/1".into()), data, "-emu"), Path::new(runtime).join("core-emu.sock"));
         assert_eq!(path_in(Some("run".into()), data, ""), Path::new("/data/run/core.sock"));
         assert_eq!(path_in(Some("".into()), data, ""), Path::new("/data/run/core.sock"));
     }

@@ -1352,3 +1352,73 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod fuzz {
+    use super::*;
+    use crate::fuzz;
+    use crate::fuzz::byte;
+    use proptest::prelude::*;
+
+    const SOURCE: &str = include_str!("bowers_wilkins.rs");
+
+    fn known() -> Vec<Vec<u8>> {
+        // The headphones' classic address, as bytes
+        let address = [&[0xC4, 6], &CLASSIC[..]].concat();
+        [fuzz::byte_strings(SOURCE), vec![address]].concat()
+    }
+
+    fn reply(sent: &[u8], own: Option<(u16, u8)>, payload: &[u8]) -> Vec<u8> {
+        let mut f = match own {
+            Some((c, _)) => vec![REPORT, WITH_VALUE, c as u8, (c >> 8) as u8],
+            None => vec![REPLY, WITH_VALUE, byte(sent, 3), byte(sent, 4), 0, 0],
+        };
+        f.extend((payload.len() as u16).to_le_bytes());
+        f.extend(payload);
+        f
+    }
+
+    const CLASSIC: [u8; 6] = [0x00, 0x11, 0x22, 0x33, 0x44, 0x55];
+
+    #[test]
+    fn any_answer() {
+        // Models with noise control and without
+        for tag in [0, MODELS.len() as u16 - 1] {
+            let place = Place::Gatt(GattPlace { uuids: Some(&UUIDS), classic: CLASSIC, tag, ..GattPlace::BASE });
+            let made = || {
+                let mut p = (CONTROL.protocol)(&[]);
+                p.opened(&place);
+                p
+            };
+            fuzz::earbuds_that_answer_anything(made, known(), &reply);
+        }
+    }
+
+    #[test]
+    fn pieces() {
+        fuzz::pieces_read_as_the_whole(SOURCE, &reply, |pieces| {
+            let mut r = Frames::default();
+            pieces.iter().flat_map(|p| r.feed(p)).collect()
+        });
+    }
+
+    proptest::proptest! {
+        #![proptest_config(fuzz::config())]
+
+        #[test]
+        fn values(b in fuzz::payload(fuzz::byte_strings(SOURCE))) {
+            if let Some((_, used)) = decode(&b) {
+                proptest::prop_assert!((1..=b.len()).contains(&used));
+            }
+        }
+    }
+
+    proptest! {
+        #![proptest_config(fuzz::config())]
+
+        #[test]
+        fn any_advert(adv in fuzz::payload(vec![b"\x02\x01\x06\x0A\xFF\x01\x02FP45330".to_vec()])) {
+            prop_assert!(product_code(&adv).is_none_or(|c| c <= 99_999));
+        }
+    }
+}

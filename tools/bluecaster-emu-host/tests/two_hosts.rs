@@ -6,8 +6,8 @@ use bluecaster_emu_host::gatt_server::{Characteristic, Service, property};
 use bluecaster_emu_host::keys::KeyStore;
 use bluecaster_emu_host::sdp::{self, Element, Record, attribute, uuid};
 use bluecaster_emu_host::{
-    Address, Advertising, Config, Event, Failure, Host, Identity, IoCapability, IsoDirection, KeyRefusal,
-    LeChannelLimits, LeKeys, OwnAddress, PairingRules, Reply, Ticket, Uuid, data,
+    Address, Advertising, ChannelAnswer, Config, Event, Extended, Failure, Host, Identity, IoCapability, IsoDirection,
+    KeyRefusal, LeChannelLimits, LeKeys, OwnAddress, PairingRules, Reply, Ticket, Uuid, Voice, data,
 };
 use bt_virtual_controller::{BdAddr, Config as ControllerConfig, ControllerId, LeConfig, Link};
 
@@ -38,6 +38,7 @@ impl Two {
                 le: Some(le),
                 acl_length: 100,
                 acl_packets: 2,
+                sco: Some((60, 8)),
                 ..ControllerConfig::new(BdAddr(address))
             };
             let id = link.add(config).expect("an address of its own");
@@ -274,6 +275,108 @@ fn streams_carry_more_than_the_window() {
 }
 
 #[test]
+fn the_application_decides_on_channels() {
+    let mut two = Two::new([JUST_WORKS; 2]);
+    let link = two.connect();
+    two.hosts[1].listen(0x19);
+    two.hosts[1].ask_about_channels();
+    let mut ask = |answer: Option<ChannelAnswer>| {
+        two.events[1].clear();
+        let ticket = two.hosts[0].open_channel(link, 0x19);
+        two.run();
+        let request = two.events[1].iter().find_map(|e| match e {
+            Event::ChannelRequested(request) => Some(*request),
+            _ => None,
+        });
+        let request = request.expect("it is asked");
+        assert_eq!(request.psm, 0x19);
+        if let Some(answer) = answer {
+            two.hosts[1].answer_channel(request, answer);
+            two.run();
+        }
+        (two.hosts[0].result(ticket), two.has(1, |e| matches!(e, Event::ChannelOpened { .. })))
+    };
+    assert_eq!(ask(Some(ChannelAnswer::Refuse(4))), (Some(Err(Failure::ChannelRefused(4))), false));
+    assert_eq!(ask(None), (None, false));
+    assert_eq!(ask(Some(ChannelAnswer::LeaveUnconfigured)), (None, false));
+    let (result, opened) = ask(Some(ChannelAnswer::Accept));
+    assert!(matches!(result, Some(Ok(Reply::Channel(_)))) && opened, "{result:?}");
+}
+
+#[test]
+fn a_close_can_be_confirmed_late() {
+    let mut two = Two::new([JUST_WORKS; 2]);
+    let link = two.connect();
+    two.hosts[1].listen(0x11);
+    two.hosts[1].hold_next_close(0x11);
+    let Ok(Reply::Channel(channel)) = two.ask(0, |h| h.open_channel(link, 0x11)) else { panic!("no channel") };
+    let ticket = two.hosts[0].close_channel(channel);
+    two.run();
+    assert_eq!(two.hosts[0].result(ticket), None);
+    let held = two.events[1].iter().find_map(|e| if let Event::CloseHeld(held) = e { Some(*held) } else { None });
+    assert!(!two.has(1, |e| matches!(e, Event::ChannelClosed { .. })));
+    two.hosts[1].confirm_close(held.expect("it is told"));
+    two.run();
+    assert_eq!(two.hosts[0].result(ticket), Some(Ok(Reply::Done)));
+    // Only that one
+    let Ok(Reply::Channel(channel)) = two.ask(0, |h| h.open_channel(link, 0x11)) else { panic!("no channel") };
+    assert_eq!(two.ask(0, |h| h.close_channel(channel)), Ok(Reply::Done));
+}
+
+#[test]
+fn a_search_is_told_once_answered() {
+    let mut two = Two::new([JUST_WORKS; 2]);
+    let link = two.connect();
+    assert!(!two.has(1, |e| matches!(e, Event::Searched(_))));
+    two.ask(0, |h| h.find_services(link, uuid::OBJECT_PUSH)).unwrap();
+    assert!(two.has(1, |e| matches!(e, Event::Searched(_))));
+}
+
+#[test]
+fn early_data_comes_with_the_first_credits() {
+    let mut two = Two::new([JUST_WORKS; 2]);
+    let link = two.connect();
+    two.hosts[1].listen_rfcomm(9);
+    two.hosts[1].send_early(9, b"AT\r");
+    let Ok(Reply::Stream(stream)) = two.ask(0, |h| h.open_stream(link, 9)) else { panic!("no stream") };
+    assert!(two.has(1, |e| matches!(e, Event::EarlySent { credits: 1.., .. })));
+    assert!(two.has(0, |e| *e == Event::StreamData { stream, data: b"AT\r".to_vec() }), "{:?}", two.events[0]);
+    // The credits hold for what comes after it
+    let sent = vec![7; 20_000];
+    two.hosts[0].write(stream, &sent);
+    two.run();
+    let received = two.events[1]
+        .iter()
+        .filter_map(|e| if let Event::StreamData { data, .. } = e { Some(data.len()) } else { None });
+    assert_eq!(received.sum::<usize>(), sent.len());
+}
+
+#[test]
+fn a_device_can_keep_its_name_from_inquiries() {
+    let mut two = Two::new([JUST_WORKS; 2]);
+    two.hosts[1].set_inquiry_data(&[]);
+    two.hosts[1].set_visible(true);
+    two.hosts[0].inquire(4);
+    two.sleep(8);
+    let nameless = |e: &Event| matches!(e, Event::InquiryResult { data, .. } if data::name(data).is_none());
+    assert!(two.has(0, nameless));
+    assert_eq!(two.ask(0, |h| h.remote_name(Address::public(B))), Ok(Reply::Bytes(b"Host 1".to_vec())));
+}
+
+#[test]
+fn a_host_that_ignores_a_link_answers_nothing_on_it() {
+    let mut two = Two::new([JUST_WORKS; 2]);
+    let link = two.connect();
+    two.hosts[1].listen(0x11);
+    let other = two.other_link();
+    two.hosts[1].ignore_data(other);
+    let ticket = two.hosts[0].open_channel(link, 0x11);
+    two.sleep(5);
+    assert_eq!(two.hosts[0].result(ticket), None);
+    assert!(!two.has(1, |e| matches!(e, Event::ChannelOpened { .. })));
+}
+
+#[test]
 fn a_lost_link_ends_what_waits() {
     let mut two = Two::new([JUST_WORKS; 2]);
     let link = two.connect();
@@ -493,6 +596,61 @@ fn gatt_values_are_protected_and_told() {
     two.hosts[1].notify(other, 3, &[8, 9]);
     two.run();
     assert!(two.has(0, |e| matches!(e, Event::Notified { handle: 3, value, .. } if *value == [8, 9])));
+}
+
+#[test]
+fn the_application_can_answer_writes_and_indicate() {
+    let mut two = Two::new([JUST_WORKS; 2]);
+    let changed = two.hosts[1].add_generic_attribute_service(true);
+    let value = Characteristic {
+        uuid: 0x2B7E,
+        properties: property::READ | property::WRITE | property::NOTIFY,
+        protected: false,
+        value: vec![5; 40],
+        descriptors: Vec::new(),
+    };
+    let handle = two.hosts[1].add_service(Service { uuid: 0x1844, characteristics: vec![value] })[0];
+    assert_eq!((changed, handle), (3, 11));
+    two.hosts[1].ask_before_writing(handle);
+    two.hosts[1].set_own_mtu(30);
+    let (link, _) = two.connect_le(OwnAddress::Public);
+    let ask = |two: &mut Two, request: &[u8]| match two.ask(0, |h| h.att_request(link, request)) {
+        Ok(Reply::Bytes(answer)) => answer,
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(ask(&mut two, &[2, 200, 0]), [3, 30, 0]);
+    assert_eq!(ask(&mut two, &[0x0A, 11, 0]).len(), 30, "as much as fits");
+    assert!(two.has(1, |e| matches!(e, Event::Read { handle: 11, .. })));
+    // The answer is the application's, and so is the value
+    for (result, answer) in [(Err(0x80), &[1, 0x12, 11, 0, 0x80][..]), (Ok(()), &[0x13])] {
+        let ticket = two.hosts[0].att_request(link, &[0x12, 11, 0, 4, 9]);
+        two.run();
+        assert_eq!(two.hosts[0].result(ticket), None);
+        assert!(two.has(1, |e| matches!(e, Event::WriteAsked { handle: 11, value, .. } if *value == [4, 9])));
+        let other = two.other_link();
+        two.hosts[1].answer_write(other, 11, result);
+        two.run();
+        assert_eq!(two.hosts[0].result(ticket), Some(Ok(Reply::Bytes(answer.to_vec()))));
+    }
+    two.hosts[1].store_value(11, &[1]);
+    assert_eq!(ask(&mut two, &[0x0A, 11, 0]), [0x0B, 1]);
+
+    assert_eq!(ask(&mut two, &[0x12, 4, 0, 2, 0]), [0x13]);
+    assert!(two.has(1, |e| matches!(e, Event::Subscribed { handle: 3, on: true, .. })));
+    let other = two.other_link();
+    two.hosts[1].indicate(other, changed, &[1, 0, 0xFF, 0xFF]);
+    two.run();
+    assert!(two.has(0, |e| matches!(e, Event::Notified { handle: 3, value, .. } if *value == [1, 0, 0xFF, 0xFF])));
+    // The hash changes with the services
+    let first = ask(&mut two, &[0x0A, 8, 0]);
+    two.hosts[1].add_service(Service { uuid: 0xFFF0, characteristics: Vec::new() });
+    let second = ask(&mut two, &[0x0A, 8, 0]);
+    assert!(first.len() == 17 && second.len() == 17 && first != second);
+    two.hosts[1].ignore_att_requests();
+    assert_eq!(ask(&mut two, &[2, 200, 0]), [3, 30, 0]);
+    let ticket = two.hosts[0].att_request(link, &[0x0A, 11, 0]);
+    two.run();
+    assert_eq!(two.hosts[0].result(ticket), None);
 }
 
 /// As by an adapter that is shared: the command itself is refused
@@ -756,9 +914,138 @@ fn a_stream_is_asked_for_and_carries_data() {
     two.sleep(1);
     let data = Event::IsoData { stream: theirs, sequence: 0, data: vec![7; 100] };
     assert!(two.has(1, |e| *e == data), "{:?}", two.events[1]);
+    assert!(two.has(0, |e| *e == Event::IsoSent { stream, count: 1 }));
     // It ends with its link
     two.ask(0, |h| h.disconnect(link, 0x13)).unwrap();
     assert!(two.has(1, |e| matches!(e, Event::IsoDown { stream, .. } if *stream == theirs)));
+}
+
+/// A BASE is longer than one report of periodic advertising
+const TRAIN: [u8; 251] = [7; 251];
+
+/// Host 0 broadcasts one stream of 40 bytes, by commands of its own; host 1
+/// found its periodic advertising
+fn broadcast() -> (Two, u16) {
+    let mut two = Two::new([JUST_WORKS; 2]);
+    let mut command = |opcode: u16, parameters: &[u8]| {
+        let command = [&opcode.to_le_bytes()[..], &[parameters.len() as u8], parameters].concat();
+        let Ok(Reply::Bytes(answer)) = two.ask(0, |h| h.raw_command(&command)) else { panic!("no answer") };
+        // Command Status, or Command Complete
+        assert_eq!(if answer[0] == 0x0F { answer[2] } else { answer[5] }, 0, "{opcode:04X}: {answer:02X?}");
+    };
+    // Set 1: nobody can connect, SID 5; its train every 100 ms
+    let set = [&[1, 0, 0, 0xA0, 0, 0, 0xA0, 0, 0, 7, 0][..], &[0; 8], &[0x7F, 1, 0, 2, 5, 0]].concat();
+    command(0x2036, &set);
+    let name = data::field(data::NAME, b"Broadcast");
+    command(0x2037, &[&[1, 3, 1, name.len() as u8], name.as_slice()].concat());
+    command(0x203E, &[1, 80, 0, 80, 0, 0, 0]);
+    command(0x203F, &[&[1, 3, 251][..], &TRAIN].concat());
+    command(0x2039, &[1, 1, 1, 0, 0, 0]);
+    command(0x2040, &[1, 1]);
+    // One stream every 10 ms on the 2M PHY, encrypted with zeros and a 9
+    let mut code = [0; 16];
+    code[0] = 9;
+    command(0x2068, &[&[3, 1, 1, 0x10, 0x27, 0, 40, 0, 20, 0, 2, 2, 0, 0, 1][..], &code].concat());
+    two.hosts[0].open_data_path(1, IsoDirection::Send);
+
+    two.hosts[1].listen_to_broadcasts();
+    two.hosts[1].find_train(Address::public(A), 5, Duration::from_secs(1));
+    let ticket = two.hosts[1].set_scanning(true, false);
+    two.sleep(1);
+    assert_eq!(two.hosts[1].result(ticket).map(|r| r.is_ok()), Some(true));
+    let found = |e: &Event| match *e {
+        Event::TrainFound { train, advertiser, sid: 5 } if advertiser == Address::public(A) => Some(train),
+        _ => None,
+    };
+    let train = two.events[1].iter().find_map(found).expect("the train");
+    let heard = |e: &Event| {
+        matches!(e, Event::Advertisement { extended: Some(Extended { sid: 5, scannable: false }), connectable: false,
+            data, .. } if data::name(data).as_deref() == Some("Broadcast"))
+    };
+    assert!(two.has(1, heard));
+    assert!(two.has(1, |e| *e == Event::TrainData { train, data: TRAIN.to_vec() }), "whole");
+    (two, train)
+}
+
+#[test]
+fn a_broadcast_is_listened_to() {
+    let (mut two, train) = broadcast();
+    let told = |e: &Event| match e {
+        Event::GroupTold { train: t, info } if *t == train => Some(*info),
+        _ => None,
+    };
+    let info = two.events[1].iter().find_map(told).expect("it tells of its group");
+    assert_eq!((info.streams, info.sdu_interval, info.max_sdu, info.encrypted), (1, 10_000, 40, true));
+    // Without the code it cannot be heard
+    let mut code = [0; 16];
+    two.hosts[1].join_group(7, train, None, &[1]);
+    two.sleep(1);
+    assert!(two.has(1, |e| *e == Event::GroupDown { group: 7, reason: 0x25 }));
+    code[0] = 9;
+    two.hosts[1].join_group(7, train, Some(code), &[1]);
+    two.sleep(1);
+    let up = |e: &Event| if let Event::GroupUp { group: 7, streams } = e { Some(streams.clone()) } else { None };
+    let streams = two.events[1].iter().find_map(up).expect("the group");
+    two.hosts[1].open_data_path(streams[0], IsoDirection::Receive);
+    two.run();
+    two.hosts[0].send_iso(1, 0, &[1; 40]);
+    two.sleep(1);
+    let data = Event::IsoData { stream: streams[0], sequence: 0, data: vec![1; 40] };
+    assert!(two.has(1, |e| *e == data));
+
+    // The broadcaster is gone, and its train a second later
+    two.hosts[0].raw_command(&[3, 0x0C, 0]);
+    two.sleep(2);
+    assert!(two.has(1, |e| *e == Event::GroupDown { group: 7, reason: 8 }));
+    assert!(two.has(1, |e| *e == Event::TrainLost { train }));
+    two.assert_no_problems();
+}
+
+#[test]
+fn a_host_that_listens_can_be_found() {
+    let mut two = Two::new([JUST_WORKS; 2]);
+    two.hosts[1].listen_to_broadcasts();
+    two.hosts[1].start_advertising(&Advertising {
+        own: OwnAddress::Public,
+        data: data::field(data::NAME, b"Receiver"),
+        scan_response: Vec::new(),
+    });
+    two.hosts[0].listen_to_broadcasts();
+    two.hosts[0].set_scanning(true, false);
+    two.sleep(1);
+    let seen = |e: &Event| {
+        matches!(e, Event::Advertisement { address, connectable: true, extended: None, data, .. }
+            if *address == Address::public(B) && data::name(data).as_deref() == Some("Receiver"))
+    };
+    assert!(two.has(0, seen), "{:?}", two.events[0]);
+    two.assert_no_problems();
+}
+
+#[test]
+fn a_listener_can_leave() {
+    let (mut two, train) = broadcast();
+    let mut code = [0; 16];
+    code[0] = 9;
+    two.hosts[1].join_group(7, train, Some(code), &[1]);
+    two.sleep(1);
+    two.hosts[1].leave_group(7);
+    two.hosts[1].leave_train(train);
+    two.hosts[1].find_train(Address::public(A), 6, Duration::from_secs(1));
+    two.hosts[1].stop_finding_train();
+    two.run();
+    two.events[1].clear();
+    // The broadcast ends, then its train
+    two.hosts[0].raw_command(&[0x6A, 0x20, 2, 3, 0x13]);
+    two.hosts[0].raw_command(&[0x40, 0x20, 2, 0, 1]);
+    two.sleep(2);
+    let scanned = two.events[1].iter().all(|e| matches!(e, Event::Advertisement { .. }));
+    assert!(scanned, "{:?}", two.events[1]);
+    // It can be connected to with the commands it uses now
+    two.hosts[1].set_scanning(false, false);
+    let (link, address) = two.connect_le(OwnAddress::Public);
+    assert_eq!(address, Address::public(B));
+    two.ask(0, |h| h.disconnect(link, 0x13)).unwrap();
+    two.assert_no_problems();
 }
 
 #[test]
@@ -776,4 +1063,99 @@ fn a_key_can_be_refused_once() {
             two.ask(0, |h| h.disconnect(link, 0x13)).unwrap();
         }
     }
+}
+
+#[test]
+fn voice_goes_both_ways_as_fast_as_the_air_takes_it() {
+    let mut two = Two::new([JUST_WORKS; 2]);
+    let link = two.connect();
+    assert_eq!(two.ask(0, |h| h.open_voice(link, Voice::Cvsd)), Err(Failure::Status(0x0D)));
+    assert!(two.has(0, |e| matches!(e, Event::VoiceFailed { reason: 0x0D, .. })), "nobody takes voice");
+
+    two.hosts[1].take_voice();
+    let opened = two.hosts[0].open_voice(link, Voice::Cvsd);
+    let again = two.hosts[0].open_voice(link, Voice::Cvsd);
+    assert!(matches!(two.hosts[0].result(again), Some(Err(Failure::Other(_)))), "one at a time");
+    two.run();
+    assert!(two.has(1, |e| matches!(e, Event::VoiceAsked { extended: true, .. })));
+    two.hosts[1].accept_voice(Address::public(A), Voice::Cvsd);
+    two.run();
+    let voice = [0, 1].map(|i| {
+        let up = two.events[i].iter().find_map(|e| match e {
+            Event::VoiceUp { voice, air_mode: 2, .. } => Some(*voice),
+            _ => None,
+        });
+        up.expect("a voice connection")
+    });
+    assert_eq!(two.hosts[0].result(opened), Some(Ok(Reply::Link(voice[0]))));
+
+    let mut sent = 0;
+    while two.hosts[1].takes_more_voice() {
+        two.hosts[1].send_voice(voice[1], &[sent; 60]);
+        sent += 1;
+    }
+    assert_eq!(sent, 8, "the controller's buffers");
+    two.sleep(1);
+    assert!(two.hosts[1].takes_more_voice());
+    let heard = two.events[0].iter().filter_map(|e| match e {
+        Event::VoiceData { voice: v, status: 0, data } if *v == voice[0] && data.len() == 60 => Some(data[0]),
+        _ => None,
+    });
+    assert_eq!(heard.collect::<Vec<u8>>(), (0..sent).collect::<Vec<u8>>());
+
+    two.hosts[0].end_voice(voice[0]);
+    two.run();
+    for (i, voice) in voice.into_iter().enumerate() {
+        assert!(two.has(i, |e| matches!(e, Event::VoiceDown { voice: v, .. } if *v == voice)));
+    }
+    assert!(!two.has(1, |e| matches!(e, Event::Disconnected { .. })), "the link stays");
+    two.assert_no_problems();
+}
+
+#[test]
+fn a_service_may_take_longer_payloads() {
+    const LONG: u16 = 0x0019;
+    const USUAL: u16 = 0x001B;
+    let mut two = Two::new([JUST_WORKS; 2]);
+    two.hosts[1].listen(USUAL);
+    two.hosts[1].listen_with_mtu(LONG, 48);
+    // The later one counts
+    two.hosts[1].listen_with_mtu(LONG, 1500);
+    let link = two.connect();
+    let mtu = |two: &mut Two, psm| {
+        let Ok(Reply::Channel(channel)) = two.ask(0, |h| h.open_channel(link, psm)) else { panic!("no channel") };
+        (channel, two.hosts[0].channel_mtu(channel))
+    };
+    let (usual, usual_mtu) = mtu(&mut two, USUAL);
+    let (long, long_mtu) = mtu(&mut two, LONG);
+    assert_eq!(long_mtu, 1500);
+    assert_ne!((usual, usual_mtu), (long, long_mtu));
+    two.hosts[0].send(long, &[7; 1500]);
+    two.run();
+    assert!(two.has(1, |e| matches!(e, Event::ChannelData { data, .. } if *data == [7; 1500])));
+    two.assert_no_problems();
+}
+
+#[test]
+fn le_stays_off_when_not_wanted() {
+    let mut link = Link::new();
+    let le = LeConfig { buffers: Some((27, 3)), ..LeConfig::default() };
+    let id = link.add(ControllerConfig { le: Some(le), ..ControllerConfig::new(BdAddr(A)) }).unwrap();
+    link.connect_host(id);
+    let config = Config {
+        name: "Host".into(),
+        class_of_device: 0x2540,
+        pairing: JUST_WORKS,
+        identity: Identity { address: None, key: [1; 16] },
+    };
+    let mut host = Host::new(config, KeyStore::in_memory()).without_le();
+    while let Some(packet) = host.to_controller() {
+        // The group of the LE commands is 8 (Core Vol 4 Part E, 7.8)
+        assert!(packet[2] >> 2 != 8, "{packet:02X?}");
+        // Write LE Host Support
+        assert!(packet[1..3] != [0x6D, 0x0C] || packet[4] == 0, "{packet:02X?}");
+        link.from_host(id, &packet).unwrap();
+        link.to_host(id).for_each(|p| host.from_controller(&p));
+    }
+    assert!(host.is_ready());
 }

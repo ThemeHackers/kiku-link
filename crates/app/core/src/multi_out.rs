@@ -62,6 +62,7 @@ use pipeline::channels::{MapHandle, Pick};
 use pipeline::{BufferPreset, CaptureInput, InputFormat, Pipeline, PipelineConfig, SampleType};
 
 use crate::stream::StreamRequest;
+use crate::volume_limit::{Guard, StartHold, held};
 
 pub use multi_output::{Budget, MAX_SHIFT_US, Pair, added_delays, auto_codec};
 
@@ -375,7 +376,7 @@ impl MultiOut {
     }
 
     /// A headphone's volume (0..127, AVRCP): one added with its AVRCP up
-    /// (a TWS pair's); false otherwise. The stream's own: stream.set_volume.
+    /// (a TWS pair's), within the volume limit; false otherwise. The stream's own: stream.set_volume.
     pub fn set_volume(&self, addr: [u8; 6], volume: u8) -> bool {
         let (host, slot) = {
             let s = self.lock();
@@ -384,7 +385,7 @@ impl MultiOut {
             (host, slot)
         };
         let Some(slot) = slot else { return false };
-        host.output_set_volume(slot, volume);
+        host.output_set_volume(slot, held(volume));
         true
     }
 
@@ -624,6 +625,8 @@ fn follow_volumes(
     let primary = a.host.remote_volume();
     let linked = status.lock().is_ok_and(|s| s.tws.is_some_and(|p| p.linked));
     set_phase(a, status, |s| s.volume = added);
+    // Above the limit each is on its way down to it: no change to follow
+    let (primary, added) = (primary.map(held), added.map(held));
     if linked && let (Some(p), Some(v)) = (primary, added) {
         if seen.added.is_some_and(|was| was != v) && v != p {
             tracing::info!("more headphones: TWS pair: the second's volume {v}, the stream's follows");
@@ -716,7 +719,10 @@ fn play(
     }
     let paired = paired || rear;
     // Silent at its own volume 0, as the stream's at theirs (issue #86)
-    let zero = Arc::new(AtomicBool::new(false));
+    // and until its volume is known to be within the limit
+    let mut start = StartHold::start();
+    let zero = Arc::new(AtomicBool::new(start.silent(None)));
+    let mut limit = Guard::default();
     let mute: Option<Box<dyn Fn() -> bool + Send>> = paired.then(|| {
         let zero = zero.clone();
         Box::new(move || zero.load(Ordering::Relaxed) || crate::mute_output::key_silenced())
@@ -779,7 +785,11 @@ fn play(
         if !link.connected || !link.streaming {
             break;
         }
-        zero.store(link.volume == Some(0), Ordering::Relaxed);
+        let volume = link.volume.filter(|_| link.avrcp);
+        zero.store(link.volume == Some(0) || start.silent(volume), Ordering::Relaxed);
+        if let Some(to) = limit.check(volume) {
+            a.host.output_set_volume(slot, to);
+        }
         let (sent, dropped) = (out.stats.packets_sent.load(Ordering::Relaxed), out.stats.dropped());
         if sent != stuck.0 || dropped == stuck.1 {
             stuck = (sent, dropped, Instant::now());

@@ -71,7 +71,7 @@ pub use a2dp_caps::{AutoOrder, CodecKind, Quality, UiCard, UiQuality, dev};
 pub use codec_api::{
     Accept, BudgetLevel, Codec, Encoded, Encoder, EncoderConfig, EncoderDetails, EncoderError, FamilyPeer, Listed,
     Negotiate, Offer, PacketLayout, PacketRules, PacketState, PayloadLimits, Pcm, PcmFormat, PeerInputs, PeerParams,
-    RateSteps, Refusal, Retry, Setup, SinkFormat, StreamAsk, abr, packet,
+    RadioLoad, RateSteps, Refusal, Retry, Setup, SinkFormat, StreamAsk, abr, packet,
 };
 pub use codec_api::{CodecOptions, OptionDef, OptionKind, OptionValue};
 

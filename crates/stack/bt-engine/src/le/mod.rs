@@ -1,7 +1,7 @@
 //! Bluetooth LE, with this side as the central: advertisers around
 //! ([`scan`]), links ([`link`]) and what devices offer on them ([`att`]),
-//! with [`crate::smp`] for pairing. This side advertises nothing, so it is
-//! never a peripheral.
+//! with [`crate::smp`] for pairing. It is the peripheral of the links it
+//! accepts only ([`Le::accept`]).
 //!
 //! Which device to connect to, which stored key to use and what to do when
 //! one is refused is decided above: here every call is one step, and
@@ -55,6 +55,21 @@ pub enum Event {
         peer: LeAddr,
         interval: u16,
     },
+    /// A device connected to this side ([`Le::accept`]). It may pair and
+    /// encrypt the link: [`Event::Paired`], [`Event::Encrypted`].
+    Accepted {
+        handle: u16,
+        peer: LeAddr,
+        interval: u16,
+    },
+    /// That device encrypts the link with a stored key of this name:
+    /// [`Le::reply_key`] is waited for
+    KeyAsked {
+        handle: u16,
+        peer: LeAddr,
+        ediv: u16,
+        rand: [u8; 8],
+    },
     ConnectFailed {
         peer: LeAddr,
         failure: ConnectFailure,
@@ -64,14 +79,15 @@ pub enum Event {
         handle: u16,
         reason: u8,
     },
-    /// The end of [`Le::encrypt`] (HCI status)
+    /// The end of [`Le::encrypt`] (HCI status), or the device's doing
     Encrypted {
         handle: u16,
         result: Result<(), u8>,
     },
-    /// The end of [`Le::pair`]
+    /// The end of [`Le::pair`], or of a pairing `by_device`
     Paired {
         handle: u16,
+        by_device: bool,
         result: Result<Bond, smp::Failure>,
     },
     /// The device asks to be paired or encrypted
@@ -251,8 +267,20 @@ impl Le {
     pub fn pair(&mut self, now: Time, handle: u16, display: bool) {
         if !self.smp.pair(now, handle, Transport::Le { cross: self.cross_keys }, display) {
             let result = Err(smp::Failure::LinkDown(bt_proto::hci::status::UNKNOWN_CONNECTION));
-            self.event(Event::Paired { handle, result });
+            self.event(Event::Paired { handle, by_device: false, result });
         }
+    }
+
+    /// Takes one link a device makes to this address, which is advertised:
+    /// [`Event::Accepted`]. None: no more.
+    pub fn accept(&mut self, local: Option<LeAddr>) {
+        self.links.accept(local);
+    }
+
+    /// Answers [`Event::KeyAsked`]; None: there is no such key, and the
+    /// device may pair again
+    pub fn reply_key(&mut self, handle: u16, key: Option<Key>) {
+        self.links.reply_key(handle, key);
     }
 
     /// The link stays without security, and the device is told if it asks
@@ -401,8 +429,12 @@ impl Le {
                     self.links.on_signal(handle, payload);
                 }
             }
-            // A central is asked for security, not for a pairing
-            smp_pdu::CID => self.smp.on_message(now, handle, payload, None),
+            // A central is asked for security, not for a pairing. The keys
+            // are for the address advertised, so none are for BR/EDR.
+            smp_pdu::CID => {
+                let respond = self.links.is_accepted(handle).then_some(Transport::Le { cross: false });
+                self.smp.on_message(now, handle, payload, respond);
+            }
             _ => self.coc.on_data(handle, cid),
         }
     }
@@ -455,15 +487,32 @@ impl Le {
         }
     }
 
+    fn up(&mut self, handle: u16, local: LeAddr, peer: LeAddr) {
+        self.att.on_link_up(handle);
+        self.smp.on_link_up(handle, true, local, peer);
+        self.out.push_back(Output::Up { handle });
+    }
+
     fn on_link(&mut self, now: Time, output: link::Output) {
         match output {
             link::Output::Command(c) => self.out.push_back(Output::Command(c)),
             link::Output::Up { handle, peer, interval } => {
                 self.scanner.pause(false);
-                self.att.on_link_up(handle);
-                self.smp.on_link_up(handle, true, self.local, peer);
-                self.out.push_back(Output::Up { handle });
+                self.up(handle, self.local, peer);
                 self.event(Event::Connected { handle, peer, interval });
+            }
+            link::Output::Accepted { handle, peer, interval, local } => {
+                self.up(handle, local, peer);
+                self.event(Event::Accepted { handle, peer, interval });
+            }
+            link::Output::KeyAsked { handle, ediv, rand } => {
+                if self.smp.is_pairing(handle) {
+                    self.links.reply_key(handle, self.smp.responder_key(handle));
+                } else if let Some(peer) = self.smp.peer(handle) {
+                    self.event(Event::KeyAsked { handle, peer, ediv, rand });
+                } else {
+                    self.links.reply_key(handle, None);
+                }
             }
             link::Output::ConnectFailed { peer, failure } => {
                 // Another one still runs
@@ -528,7 +577,7 @@ impl Le {
                     if result.is_ok() {
                         self.att.on_secured(now, handle);
                     }
-                    self.event(Event::Paired { handle, result });
+                    self.event(Event::Paired { handle, by_device, result });
                 }
             }
         }

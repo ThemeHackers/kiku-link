@@ -95,4 +95,11 @@ out_db: Array<number>,
 /**
  * The front pair, the rear pair or all four outputs play their mean
  */
-mono_front: boolean, mono_rear: boolean, mono_all: boolean, };
+mono_front: boolean, mono_rear: boolean, mono_all: boolean, 
+/**
+ * Tools > TWS, set by ear and not saved: the front pair's loudness balance
+ * (mdB, positive: the right earbud louder, at most ±12 dB) and time shift
+ * (us, positive: the left earbud later, at most 100 ms), on top of the matrix's own levels and delays,
+ * and a Mono fold while setting them
+ */
+pair_balance_mdb: number, pair_shift_us: number, pair_mono: boolean, };

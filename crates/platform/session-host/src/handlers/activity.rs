@@ -155,6 +155,12 @@ impl<B: Backend> Handler for Activity<B> {
             },
             Request::MicRecorders { device } => reply(backend.mic_recorders(&device)),
             Request::WatchRecording { watch, device, every_ms } => {
+                // Asked again (a new agent's watches cross with a new
+                // watch): what the core was told last. A new reading would
+                // hide a change from the watcher.
+                if let Some(last) = lock(&self.shared.state).recordings.get(&watch).and_then(|w| w.last) {
+                    return reply(Some(last));
+                }
                 let now = match backend.open_recording(&device) {
                     Ok(Some(r)) => r.active(),
                     Ok(None) => return reply(None::<bool>),

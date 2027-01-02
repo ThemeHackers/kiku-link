@@ -5,7 +5,7 @@
 use std::collections::{HashMap, VecDeque};
 
 pub use bt_api::le::{LeGattChar as GattChar, LeGattService as GattService};
-use bt_stack::{GattAnswer, Operation};
+use bt_stack::{GattAnswer, NO_ANSWER, Operation};
 
 use super::core::LeCtx;
 use crate::le::service;
@@ -38,11 +38,30 @@ struct Op {
     done: Done,
 }
 
+impl Op {
+    /// What it asks for, for the log
+    fn describe(&self) -> String {
+        match &self.operation {
+            Some(Operation::Read { value }) => format!("read of 0x{value:04X}"),
+            Some(Operation::Write { value, .. } | Operation::WriteCommand { value, .. }) => {
+                format!("write to 0x{value:04X}")
+            }
+            Some(Operation::ReadByType { uuid, .. }) => format!("read of type 0x{uuid:04X}"),
+            Some(Operation::Subscribe { value, .. }) => format!("subscription to 0x{value:04X}"),
+            Some(Operation::Discover) => "discovery of the primary services".into(),
+            None => "barrier".into(),
+        }
+    }
+}
+
 #[derive(Default)]
 struct Conn {
     queue: VecDeque<Op>,
     /// The first of the queue was given to the stack, with this id
     running: Option<u32>,
+    /// The first operation the device did not answer, in time or before its
+    /// link went. The stack sends nothing more on this link.
+    unanswered: Option<String>,
     listeners: HashMap<u16, Vec<GattNotify>>,
 }
 
@@ -126,19 +145,13 @@ impl GattClient {
         }
     }
 
-    /// For the log: what `con` waits for
+    /// For the log: what `con` waits for, or what the device never answered
     pub fn waiting_for(&self, con: u16) -> Option<String> {
         let c = self.conns.get(&con)?;
-        let what = match &c.queue.front()?.operation {
-            Some(Operation::Read { value }) => format!("read of 0x{value:04X}"),
-            Some(Operation::Write { value, .. } | Operation::WriteCommand { value, .. }) => {
-                format!("write to 0x{value:04X}")
-            }
-            Some(Operation::ReadByType { uuid, .. }) => format!("read of type 0x{uuid:04X}"),
-            Some(Operation::Subscribe { value, .. }) => format!("subscription to 0x{value:04X}"),
-            Some(Operation::Discover) => "discovery of the primary services".into(),
-            None => "barrier".into(),
-        };
+        if let Some(what) = &c.unanswered {
+            return Some(format!("{what} (sent, no answer), {} queued", c.queue.len()));
+        }
+        let what = c.queue.front()?.describe();
         let state = if c.running.is_some() { "sent, no answer" } else { "not sent yet" };
         Some(format!("{what} ({state}), {} queued", c.queue.len()))
     }
@@ -199,6 +212,9 @@ impl GattClient {
         let Some(c) = self.conns.get_mut(&con).filter(|c| c.running == Some(id)) else { return };
         c.running = None;
         if let Some(op) = c.queue.pop_front() {
+            if matches!(result, Err(NO_ANSWER | ATT_ERROR_HCI_DISCONNECT_RECEIVED)) {
+                c.unanswered.get_or_insert_with(|| op.describe());
+            }
             self.ready.extend(finish(op.done, result));
         }
     }
@@ -264,6 +280,35 @@ mod tests {
         assert!(summary(&mut g).is_empty());
         assert!(g.take_starts().is_empty());
         assert_eq!(summary(&mut g), ["done 0x00"]);
+        assert_eq!(g.waiting_for(0x40), None);
+    }
+
+    #[test]
+    fn an_operation_without_an_answer_is_still_named() {
+        let mut g = GattClient::default();
+        g.attach(0x40);
+        g.discover_all(0x40, Box::new(|_, _, _| {}));
+        g.read(0x40, 5, Box::new(|_, _, _| {}));
+        let id = g.take_starts()[0].1;
+        g.on_done(0x40, id, Err(NO_ANSWER));
+        let discovery = "discovery of the primary services (sent, no answer)";
+        assert_eq!(g.waiting_for(0x40), Some(format!("{discovery}, 1 queued")));
+        // Refused at once, as nothing is sent any more: not the cause
+        let id = g.take_starts()[0].1;
+        g.on_done(0x40, id, Err(NO_ANSWER));
+        assert_eq!(g.waiting_for(0x40), Some(format!("{discovery}, 0 queued")));
+        g.attach(0x40);
+        assert_eq!(g.waiting_for(0x40), None);
+        // The operation's end is told before that of its link
+        g.read(0x40, 5, Box::new(|_, _, _| {}));
+        let id = g.take_starts()[0].1;
+        g.on_done(0x40, id, Err(ATT_ERROR_HCI_DISCONNECT_RECEIVED));
+        assert_eq!(g.waiting_for(0x40).unwrap(), "read of 0x0005 (sent, no answer), 0 queued");
+        g.attach(0x40);
+        // Another error is an answer
+        g.read(0x40, 5, Box::new(|_, _, _| {}));
+        let id = g.take_starts()[0].1;
+        g.on_done(0x40, id, Err(0x0A));
         assert_eq!(g.waiting_for(0x40), None);
     }
 

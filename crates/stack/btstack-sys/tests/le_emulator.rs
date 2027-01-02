@@ -1,5 +1,5 @@
-//! LE against the virtual LE Audio sink of tools/emu (emu_le_audio_sink.py),
-//! H4 over TCP: with LE unhidden, HCI init completes, LE Read Buffer Size v2
+//! LE against emulated LE Audio headphones (bluecaster-emu and
+//! bluecaster-emu-le-headset), H4 over TCP: with LE unhidden, HCI init completes, LE Read Buffer Size v2
 //! reports ISO buffers, the sink is found by an LE scan, connected, paired
 //! (LE Secure Connections, Just Works, bond in a TLV file) and its GATT
 //! services are discovered; with LE hidden (the default), init completes
@@ -8,7 +8,8 @@
 //! Needs the emulator, so it is ignored by default:
 //!
 //! ```text
-//! tools\emu\.venv\Scripts\python.exe tools\emu\emu_le_audio_sink.py --port 9311
+//! bluecaster-emu --controller 9311 00:A2:D0:00:00:01 --le --le-iso-buffers 960 24 --controller 9312 00:A2:D0:00:00:12 --le --le-iso-buffers 960 24
+//! bluecaster-emu-le-headset --transport tcp:127.0.0.1:9312
 //! set BLUECASTER_EMU_LE=127.0.0.1:9311
 //! cargo test -p btstack-sys --test le_emulator -- --ignored --nocapture --test-threads 1
 //! ```
@@ -210,7 +211,7 @@ impl App for LeApp {
 }
 
 fn emulator() -> String {
-    std::env::var("BLUECASTER_EMU_LE").expect("set BLUECASTER_EMU_LE=host:port of emu_le_audio_sink.py")
+    std::env::var("BLUECASTER_EMU_LE").expect("set BLUECASTER_EMU_LE=host:port of bluecaster-emu")
 }
 
 fn wait_for(rx: &mpsc::Receiver<Ev>, mut what: impl FnMut(&Ev) -> bool, secs: u64, seen: &mut Vec<Ev>) -> bool {
@@ -272,7 +273,7 @@ fn start(
 }
 
 #[test]
-#[ignore = "needs tools/emu/emu_le_audio_sink.py (BLUECASTER_EMU_LE)"]
+#[ignore = "needs emulated LE Audio headphones (BLUECASTER_EMU_LE)"]
 fn le_unhidden_init_scan_pair_discover() {
     let sent = Arc::new(Mutex::new(Vec::new()));
     let (rx, remote, thread) = start(false, true, sent.clone());
@@ -304,15 +305,15 @@ fn le_unhidden_init_scan_pair_discover() {
     // PACS and ASCS
     assert!(uuids.contains(&0x1850) && uuids.contains(&0x184E), "{uuids:x?}");
     let sent = sent.lock().unwrap();
-    // (Write LE Host Supported is not sent to Bumble's controller: it does
-    // not list it as supported)
-    for op in [HCI_OPCODE_LE_READ_BUFFER_SIZE_V2, HCI_OPCODE_LE_SET_SCAN_PARAMETERS, HCI_OPCODE_LE_SET_CIG_PARAMETERS] {
+    for op in [HCI_OPCODE_LE_READ_BUFFER_SIZE_V2, HCI_OPCODE_LE_SET_CIG_PARAMETERS] {
         assert!(sent.contains(&op), "0x{op:04x} not sent: {sent:x?}");
     }
+    // LE Set Scan Parameters, or the extended command on an adapter that has it
+    assert!(sent.contains(&HCI_OPCODE_LE_SET_SCAN_PARAMETERS) || sent.contains(&0x2041), "no scan: {sent:x?}");
 }
 
 #[test]
-#[ignore = "needs tools/emu/emu_le_audio_sink.py (BLUECASTER_EMU_LE)"]
+#[ignore = "needs emulated LE Audio headphones (BLUECASTER_EMU_LE)"]
 fn le_hidden_init() {
     let sent = Arc::new(Mutex::new(Vec::new()));
     let (rx, remote, thread) = start(true, false, sent.clone());
@@ -332,7 +333,7 @@ fn le_hidden_init() {
 }
 
 #[test]
-#[ignore = "needs tools/emu/emu_le_audio_sink.py (BLUECASTER_EMU_LE)"]
+#[ignore = "needs emulated LE Audio headphones (BLUECASTER_EMU_LE)"]
 fn le_unhidden_twice_in_one_process() {
     // LE setup, teardown (SM, ATT server, TLV store) and setup again
     for run in 0..2 {

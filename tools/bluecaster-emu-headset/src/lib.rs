@@ -9,20 +9,32 @@
 //! - [`codecs`]: what they list for each codec
 //! - [`avdtp`]: their side of AVDTP; [`media`]: the packets that arrive
 //! - [`records`]: their SDP records; [`low_energy`]: their LE side
-//! - [`earbuds`]: the protocols of the makers' apps
+//! - [`earbuds`]: the protocols of the makers' apps; [`tozo`]: the one over LE
+//! - [`buttons`]: AVRCP; [`hands_free`]: HFP, and its [`voice`]
 //! - [`headset`]: all of it on a host; [`jobs`]: what happens later
+//! - [`links`]: what they do with links and A2DP by themselves
+//!
+//! [`phone`] is another device: a phone that plays to BlueCaster.
 //!
 //! Written from the specifications (AVDTP 1.3, A2DP 1.3, BAP, PACS, ASCS).
-//! Only the makers' protocols are those of `tools/emu/emu_sink.py`.
+//! Only the makers' protocols have no public specification.
 
 #![forbid(unsafe_code)]
 
 pub mod avdtp;
+pub mod buttons;
 pub mod codecs;
 pub mod description;
 pub mod earbuds;
+pub mod hands_free;
 pub mod headset;
 pub mod jobs;
+pub mod links;
 pub mod low_energy;
 pub mod media;
+pub mod phone;
 pub mod records;
+pub mod speech;
+pub mod tozo;
+pub mod voice;
+mod voice_frames;

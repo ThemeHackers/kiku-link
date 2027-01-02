@@ -94,7 +94,13 @@ pub struct WireInfo {
     /// How long ago `position` was read (ms), None: never
     pub age_ms: Option<u64>,
     pub rate: f64,
+    #[serde(default)]
+    pub seeking_speed: i8,
     pub can_seek: bool,
+    #[serde(default)]
+    pub can_fast_forward: bool,
+    #[serde(default)]
+    pub can_rewind: bool,
     pub track: u32,
 }
 
@@ -110,7 +116,10 @@ impl WireInfo {
             position: mi.position,
             age_ms: (mi.updated_ms > 0).then(|| now_ms.saturating_sub(mi.updated_ms)),
             rate: mi.rate,
+            seeking_speed: mi.seeking_speed,
             can_seek: mi.can_seek,
+            can_fast_forward: mi.can_fast_forward,
+            can_rewind: mi.can_rewind,
             track: mi.track,
         }
     }
@@ -126,7 +135,10 @@ impl WireInfo {
             position: self.position,
             updated_ms: 0,
             rate: self.rate,
+            seeking_speed: self.seeking_speed,
             can_seek: self.can_seek,
+            can_fast_forward: self.can_fast_forward,
+            can_rewind: self.can_rewind,
             track: self.track,
         };
         if let Some(age) = self.age_ms {
@@ -172,6 +184,13 @@ pub fn send_media_key(key: Key, dry_run: bool) {
     crate::host().send_media_key(key, dry_run)
 }
 
+/// The user turned the headphones' buttons on: macOS asks for the permission
+/// that they need. Other systems need none.
+pub fn ask_for_media_keys() {
+    #[cfg(target_os = "macos")]
+    system::ask_for_media_keys();
+}
+
 /// A media key in this process: pressed (SendInput), or only logged
 pub(crate) fn press_key(key: Key, dry_run: bool) {
     if dry_run {
@@ -196,7 +215,7 @@ impl MediaHost for LocalHost {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use le_audio::mcp_model::STATE_PLAYING;
+    use le_audio::mcp_model::{STATE_PLAYING, STATE_SEEKING};
 
     #[test]
     fn requests_have_a_stable_shape() {
@@ -228,6 +247,10 @@ mod tests {
         // The receiver's clock is younger than the age: position moved on
         let young = wire.to_info(500);
         assert_eq!(young.position_now(young.updated_ms), 1200);
+        // A seek crosses too
+        let seek = MediaInfo { state: STATE_SEEKING, seeking_speed: -4, can_rewind: true, ..mi };
+        let back = WireInfo::from_info(&seek, 5_000).to_info(5_000);
+        assert_eq!(back, seek);
         // Never read
         let none = WireInfo::from_info(&MediaInfo::default(), 7_000);
         assert_eq!(none.age_ms, None);

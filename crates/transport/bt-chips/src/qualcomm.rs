@@ -681,7 +681,7 @@ pub fn from_windows_driver(name: &str) -> Option<Vec<u8>> {
     let package = |n: &str| n.starts_with("atheros_bth.inf") || n.starts_with("btfilter.inf");
     crate::driver_files::find(&windows, crate::driver_files::Names::Exact(&names), &package, &[]).iter().find_map(
         |path| {
-            let data = std::fs::read(path).ok().filter(|d| !d.is_empty())?;
+            let data = crate::driver_files::read(path).filter(|d| !d.is_empty())?;
             tracing::info!(target: LOG_TARGET,
                 "qualcomm: {name} from Qualcomm's driver ({}), {} bytes",
                 crate::driver_files::file_name(path),
@@ -694,14 +694,14 @@ pub fn from_windows_driver(name: &str) -> Option<Vec<u8>> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::collections::HashMap;
 
     use super::*;
     use crate::bringup::sim::{self, SimController};
 
     /// A rampatch file for `rom` with this patch version and body size
-    fn rampatch(rom: u32, patch: u16, body: usize) -> Vec<u8> {
+    pub(crate) fn rampatch(rom: u32, patch: u16, body: usize) -> Vec<u8> {
         let r = ROMS.iter().find(|r| r.version == rom).unwrap();
         let mut f = vec![0u8; r.rampatch_header];
         f[0] = TYPE_RAMPATCH;
@@ -719,7 +719,7 @@ mod tests {
         f
     }
 
-    fn nvm(body: usize) -> Vec<u8> {
+    pub(crate) fn nvm(body: usize) -> Vec<u8> {
         let mut f = vec![TYPE_NVM];
         f.extend_from_slice(&(body as u32).to_le_bytes()[..3]);
         f.extend((0..body).map(|n| (n * 7) as u8));
@@ -836,6 +836,12 @@ mod tests {
                 other => panic!("unexpected control transfer {other:?}"),
             }
         }
+    }
+
+    /// A chip that takes the files, and the loader with them (crate::fuzz)
+    pub(crate) fn working() -> (Box<dyn SimController>, Box<dyn crate::bringup::ChipLoader>) {
+        let files = rome_files();
+        (Box::new(Chip::new(ROME)), Box::new(Loader::new(Box::new(move |name| files.get(name).cloned()))))
     }
 
     fn run(chip: &mut Chip, files: HashMap<String, Vec<u8>>) -> sim::SimRun {

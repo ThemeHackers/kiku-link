@@ -1,5 +1,5 @@
 //! Scenario files: steps for one or more debug peers (docs/debug-peer.md).
-//! The format is that of `tools/emu/peer/scenario.py`. A step is one of
+//! A step is one of
 //!
 //! ```json
 //! {"do": "<command>", ..., "expect": {...}, "expect_error": "...", "save": "<name>", "timeout": 60}
@@ -198,7 +198,7 @@ mod tests {
 
     #[test]
     fn the_scenarios_of_the_repository_load() {
-        let folder = crate::args::Options::default().python_folder.join("peer").join("scenarios");
+        let folder = crate::args::Options::default().scenarios;
         let files = std::fs::read_dir(folder).expect("the folder of the scenarios");
         let loaded: Vec<_> = files.map(|f| Scenario::load(&f.expect("a file").path()).expect("a scenario")).collect();
         assert!(loaded.len() >= 7);

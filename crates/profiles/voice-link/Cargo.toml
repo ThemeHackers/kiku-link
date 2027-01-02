@@ -8,13 +8,14 @@ publish.workspace = true
 
 [dependencies]
 audio-capture.workspace = true
+# The control that keeps the uplink's queue even (uplink.rs)
+audio-driver-proto.workspace = true
 # The microphone's render, WAV writer and tap (re-exported)
 audio-render.workspace = true
 # The microphone's processing (re-exported)
 dsp.workspace = true
 sbc-voice-sys.workspace = true
 lc3-sys.workspace = true
-rtrb.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
 

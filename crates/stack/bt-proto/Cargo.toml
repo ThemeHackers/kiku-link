@@ -8,5 +8,9 @@ publish.workspace = true
 
 [dependencies]
 
+[dev-dependencies]
+# fuzz.rs: arbitrary bytes and values
+proptest = "1"
+
 [lints]
 workspace = true

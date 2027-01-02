@@ -12,14 +12,14 @@ use std::env;
 use std::path::PathBuf;
 
 /// Bluedroid SBC encoder (Apache-2.0): mSBC for the headset microphone, and
-/// the reference of feature "sbc-reference"
+/// the reference of feature "sbc-reference". Without sbc_dct_coeffs.c and
+/// sbc_enc_coeffs.c: with these options they are empty (the tables of the
+/// slow DCT and of another window), which macOS' ranlib warns about.
 const SBC_ENCODER: &[&str] = &[
     "sbc_analysis.c",
     "sbc_dct.c",
-    "sbc_dct_coeffs.c",
     "sbc_enc_bit_alloc_mono.c",
     "sbc_enc_bit_alloc_ste.c",
-    "sbc_enc_coeffs.c",
     "sbc_encoder.c",
     "sbc_packing.c",
 ];

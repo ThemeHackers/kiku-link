@@ -173,7 +173,7 @@ impl Index {
             if !name.to_ascii_lowercase().starts_with("oem") {
                 continue;
             }
-            let Ok(data) = std::fs::read(&path) else { continue };
+            let Ok(data) = inf::read(&path) else { continue };
             if let Some(&i) = by_content.get(&content_key(&data)) {
                 index.listed[i].published.get_or_insert(name);
                 index.published += 1;
@@ -238,7 +238,7 @@ impl Index {
     fn read(&mut self, path: &Path, folder: Option<PathBuf>) -> Option<(Listed, (u64, usize))> {
         let name = crate::driver_files::file_name(path);
         self.infs += 1;
-        let data = match std::fs::read(path) {
+        let data = match inf::read(path) {
             Ok(d) => d,
             Err(e) => {
                 self.unread.push(Unread { inf: name, why: format!("not readable ({})", e.kind()) });

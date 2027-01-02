@@ -1,0 +1,29 @@
+[package]
+name = "bluecaster-sink"
+description = "A Bluetooth receiver for a second PC that measures the stream BlueCaster sends: what arrives, what is lost, and when"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# None of BlueCaster's crates but the emulated devices' Bluetooth host: a
+# mistake they shared would never show in the measurements
+[dependencies]
+bluecaster-emu-headset.workspace = true
+bluecaster-emu-host.workspace = true
+ctrlc = { version = "3", features = ["termination"] }
+jiff = "1"
+# The decoders of the system, if it has them
+libloading = "0.8"
+serde.workspace = true
+serde_json.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", features = ["system"] }
+
+[dev-dependencies]
+# The times in the test's files to the last bit
+serde_json = { workspace = true, features = ["float_roundtrip"] }
+
+[lints]
+workspace = true

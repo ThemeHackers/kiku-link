@@ -128,7 +128,8 @@ pub unsafe extern "C" fn evt_file_cleanup(file: WDFFILEOBJECT) {
     let count = ctx.lock().state().table.interface_count;
     for index in 0..count.min(MAX_INTERFACES) {
         if claimed.has(index) {
-            crate::ioctl::reset_interface(ctx, index);
+            // Nobody is left to tell: the handle is closed
+            let _ = crate::ioctl::reset_interface(ctx, index);
         }
     }
 }

@@ -563,7 +563,7 @@ mod tests {
         save_le(&dir, "C0:00:00:00:00:01", "Buds").unwrap();
         // Not known as one set yet: two entries
         save_le(&dir, "C0:00:00:00:00:03", "Other").unwrap();
-        crate::le_sets::remember(&dir, &["C0:00:00:00:00:01".into(), "C0:00:00:00:00:02".into()]).unwrap();
+        crate::le_sets::remember(&dir, &["C0:00:00:00:00:01".into(), "C0:00:00:00:00:02".into()], &[]).unwrap();
         save_le(&dir, "c0:00:00:00:00:02", "Buds").unwrap();
         let le: Vec<_> = load_le(&dir).into_iter().map(|d| d.address).collect();
         assert_eq!(le, ["C0:00:00:00:00:01", "C0:00:00:00:00:03"]);

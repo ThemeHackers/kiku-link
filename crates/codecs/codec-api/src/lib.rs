@@ -138,6 +138,10 @@ pub struct PeerParams {
     /// reconnect sets the encoder up again when it changed, as when one
     /// flat setup held every codec's fields
     pub listed_key: u64,
+    /// The most bytes one radio packet of the link takes, L2CAP and RTP
+    /// headers included, for a codec that keeps each frame within one
+    /// ([`Codec::fits_radio_packet`]; 0: no limit)
+    pub radio_packet: u16,
     /// A stream timed by the link's clock ([`Codec::timed_by_link_clock`]):
     /// the piconet clock in µs and when it was read (None: no reading, the
     /// encoder is unavailable)
@@ -330,6 +334,20 @@ pub enum BudgetLevel {
     Low,
 }
 
+/// How much of a classic link's radio time a stream takes
+/// ([`Codec::radio_load`])
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum RadioLoad {
+    /// Nothing the link has to be ready for
+    #[default]
+    Light,
+    /// Much of it, in the codec's low latency mode
+    LowLatency,
+    /// Most of it, all the time: at 200 full 2-DH5 packets a second, three
+    /// quarters of the slots before anything is sent again
+    Full,
+}
+
 /// What a bit rate test can step for a stream ([`Codec::rate_steps`])
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RateSteps {
@@ -386,6 +404,12 @@ pub trait Codec: Negotiate {
         false
     }
 
+    /// Each frame should fit one radio packet: the encoder keeps to
+    /// [`PeerParams::radio_packet`]
+    fn fits_radio_packet(&self) -> bool {
+        false
+    }
+
     /// The stream's adaptive bit rate, by the profile (`ask`) and the
     /// configuration's `asks`: by default the profile's switch where the
     /// encoder has one ([`Negotiate::abr_capable`])
@@ -408,6 +432,13 @@ pub trait Codec: Negotiate {
     /// log); None when it does not
     fn low_latency(&self, _peer: &PeerParams) -> Option<&'static str> {
         None
+    }
+
+    /// How much of the radio time a stream set up as `config` takes, with its
+    /// encoder at `kbps`: the core has the stack get the link ready for a
+    /// heavy one before it starts
+    fn radio_load(&self, _config: &EncoderConfig, _kbps: u32) -> RadioLoad {
+        RadioLoad::Light
     }
 
     /// What a bit rate test can step for a stream set up as `config`; None

@@ -3,4 +3,4 @@
 /**
  * The kind of [`AdapterHealth`]
  */
-export type AdapterIssue = "disabled" | "restart_pending" | "start_failed" | "problem" | "wrong_node" | "generated_package" | "own_driver_off" | "own_driver_outdated";
+export type AdapterIssue = "disabled" | "restart_pending" | "start_failed" | "problem" | "not_responding" | "wrong_node" | "generated_package" | "own_driver_off" | "own_driver_outdated" | "not_bluetooth";

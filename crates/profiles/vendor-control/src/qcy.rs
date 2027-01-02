@@ -1837,3 +1837,45 @@ mod tests {
         assert_eq!(find_characteristics(&s), None);
     }
 }
+
+#[cfg(test)]
+mod fuzz {
+    use super::*;
+    use crate::fuzz;
+    use crate::fuzz::byte;
+    use proptest::prelude::*;
+
+    const SOURCE: &str = include_str!("qcy.rs");
+
+    fn known() -> Vec<Vec<u8>> {
+        let more = [NOISE_CANCELLING.to_vec(), NOISE_TRANSPARENCY.to_vec(), vec![0x64, 0xE4, 0x32]];
+        [fuzz::byte_strings(SOURCE), more.to_vec()].concat()
+    }
+
+    fn reply(sent: &[u8], own: Option<(u16, u8)>, payload: &[u8]) -> Vec<u8> {
+        // Notifications are lists of items
+        let item = own.map_or_else(|| byte(sent, 4), |(c, _)| c as u8);
+        let body = [&[item, payload.len() as u8], payload].concat();
+        [&[START, body.len() as u8], &body[..]].concat()
+    }
+
+    #[test]
+    fn any_answer() {
+        fuzz::earbuds_that_answer_anything(|| Box::new(Qcy { model: Some(0x5D45), ..Qcy::new() }), known(), &reply);
+    }
+
+    proptest! {
+        #![proptest_config(fuzz::config())]
+
+        #[test]
+        fn any_advert(
+            adv in fuzz::payload(vec![[&[2, 1, 6, 9, 0xFF], &COMPANY.to_le_bytes()[..], &[0x5D, 0x45, 0, 1, 2, 3]].concat()]),
+            addr in any::<[u8; 6]>(),
+        ) {
+            if let Some(data) = manufacturer_data(&adv, COMPANY) {
+                model_id(data);
+                names_classic(data, addr);
+            }
+        }
+    }
+}

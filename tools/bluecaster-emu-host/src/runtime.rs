@@ -101,6 +101,23 @@ impl<A: Application> Runtime<A> {
         self.update(|state| use_them(&mut state.app, &mut state.host))
     }
 
+    /// Ends the capture and waits until its file is complete: for the end of
+    /// the program
+    pub fn end_capture(&self) {
+        let capture = self.lock().capture.take();
+        drop(capture);
+    }
+
+    /// Gives the controller back, and waits until it is: for the end of the
+    /// program
+    pub fn close(&self) {
+        // Without a sender, the thread that writes ends, and with it the way
+        // to the controller
+        self.lock().to_controller = channel().0;
+        self.wait_until(Duration::from_secs(5), |_, _| None::<()>);
+        self.end_capture();
+    }
+
     /// Why the controller is gone, once it is
     pub fn lost(&self) -> Option<String> {
         self.lock().lost.clone()
@@ -142,11 +159,8 @@ impl<A: Application> Runtime<A> {
 
 impl<A: Application> State<A> {
     fn capture(&mut self, packet: &[u8], from_controller: bool) {
-        if let Some(capture) = &mut self.capture
-            && capture.write(packet, from_controller).is_err()
-        {
-            // A full disk must not end the test it is only a record of
-            self.capture = None;
+        if let Some(capture) = &mut self.capture {
+            capture.write(packet, from_controller);
         }
     }
 

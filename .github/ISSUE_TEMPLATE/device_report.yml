@@ -19,6 +19,13 @@ body:
       required: true
 
   - type: input
+    id: windows
+    attributes:
+      label: Windows version
+      description: Optional. Press Win + R and run `winver` to see it.
+      placeholder: e.g. Windows 11 24H2 (build 26100)
+
+  - type: input
     id: adapter
     attributes:
       label: USB Bluetooth adapter
@@ -75,6 +82,26 @@ body:
         - label: SBC
         - label: FastStream
 
+  - type: dropdown
+    id: le_audio
+    attributes:
+      label: Did LE Audio work?
+      options:
+        - "Yes"
+        - "Partly"
+        - "No"
+        - Not tried or not supported
+
+  - type: dropdown
+    id: sleep_reconnect
+    attributes:
+      label: Do the headphones reconnect after the PC wakes from sleep?
+      options:
+        - "Yes, every time"
+        - "Sometimes"
+        - "No"
+        - Not tried
+
   - type: textarea
     id: verification
     attributes:
@@ -87,4 +114,4 @@ body:
       label: Notes
       description: |
         Dropouts, latency, stability, sample rate, impressions — anything you noticed. For dropouts, the checks in [Dropouts and Connection Problems](https://seiyafunaokajp.github.io/BlueCaster/wireless) tell the radio from the app.
-        Logs are welcome. **Diagnostics → Copy Diagnostics** masks Bluetooth addresses; files from the log folder are not masked.
+        No need to look up driver or firmware details: **Diagnostics → Copy Diagnostics** includes them, so just paste the text here. Bluetooth addresses are masked in that text, but not in files from the log folder.

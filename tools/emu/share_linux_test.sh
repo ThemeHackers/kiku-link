@@ -1,20 +1,25 @@
 #!/bin/bash
-# share_linux_test.py in a virtual machine: for WSL, whose kernel has neither
-# /dev/vhci nor /dev/uhid, and for not touching this computer's Bluetooth.
+# The suite share-linux of bluecaster-emu-test in a virtual machine: for WSL,
+# whose kernel has neither /dev/vhci nor /dev/uhid, and for not touching this
+# computer's Bluetooth.
 #
 #   ROOT=<folder> tools/emu/share_linux_test.sh [case ...]
+#
+# It also runs the suites usb and hci-socket when they are named. They need
+# release builds of bluecaster-sink and bluecaster-lea-probe, too.
 #
 # It needs, on the machine that runs it:
 #   - root, /dev/kvm and qemu-system-x86_64 (package qemu-system-x86);
 #   - ROOT, the files of a Linux system: this one's (/, the default), or
 #     another one's, such as the mounted layers of an installation image
-#     (docs/shared-radio-dev.md). It has BlueZ, D-Bus, Python and libcap's
-#     setcap, and the kernel modules of KERNEL: hci_vhci, uhid, hidp,
-#     hid-generic, 9p, overlay, and btusb and vhci-hcd for the case system.
-#     It is only read;
+#     (docs/shared-radio-dev.md). It has BlueZ, D-Bus and libcap's setcap, and
+#     the kernel modules of KERNEL: hci_vhci, uhid, hidp, hid-generic, 9p,
+#     overlay, btusb and vhci-hcd. It is only read;
 #   - KERNEL, that system's kernel. The default is the newest of ROOT/boot;
-#   - what share_linux_test.py needs. Its folders come from the environment:
-#     CARGO_TARGET_DIR, BLUECASTER_EMU_VENV, BUILD_DIR (the decoder's), OUT.
+#   - debug builds of bluecaster-core and bluecaster-hci-open, release builds
+#     of bluecaster-emu, bluecaster-emu-headset, bluecaster-emu-peer and
+#     bluecaster-emu-test, and the decoder. Their folders come from the
+#     environment: CARGO_TARGET_DIR, BUILD_DIR (the decoder's), OUT.
 #
 # The machine has no network, and writes to OUT and its own memory alone.
 set -eu
@@ -22,7 +27,6 @@ repo=$(cd "$(dirname "$0")/../.." && pwd)
 root=$(cd "${ROOT:-/}" && pwd)
 kernel=${KERNEL:-$(ls -v "$root"/boot/vmlinuz-* | tail -1)}
 target=${CARGO_TARGET_DIR:-$repo/target}
-venv=${BLUECASTER_EMU_VENV:-$repo/tools/emu/.venv}
 build=${BUILD_DIR:-$repo/build}
 out=${OUT:-$repo/tools/emu/out/share-linux}
 [ "$(id -u)" = 0 ] || { echo "share_linux_test.sh needs root" >&2; exit 1; }
@@ -72,8 +76,8 @@ chmod +x "$work/first/init"
 
 # The system itself
 cat > "$out/.start.sh" <<START
-export PATH=/usr/sbin:/usr/bin:/sbin:/bin HOME=/root PYTHONPYCACHEPREFIX=/run/pyc LANG=C.UTF-8
-export BLUECASTER_EMU_VENV='$venv' CARGO_TARGET_DIR='$target' TMPDIR=/run/t
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin HOME=/root LANG=C.UTF-8
+export TMPDIR=/run/t
 mount -t proc proc /proc
 mount -t sysfs sys /sys
 mount -t tmpfs run /run
@@ -82,12 +86,14 @@ mkdir -p /run/t /run/dbus /run/lock
 [ -e /var/run ] || ln -s /run /var/run
 ip link set lo up
 # This machine's folders, where they are there
-for folder in '$repo' '$target' '$venv' '$build'; do
+for folder in '$repo' '$target' '$build'; do
     [ -e "\$folder" ] && [ "\$(stat -c %i "\$folder")" = "\$(stat -c %i "/media\$folder")" ] && continue
     mkdir -p "\$folder" && mount --bind "/media\$folder" "\$folder"
 done
 [ -s /etc/machine-id ] || echo 0123456789abcdef0123456789abcdef > /etc/machine-id
-"\$BLUECASTER_EMU_VENV/bin/python" '$repo/tools/emu/${SCRIPT:-share_linux_test.py}' --build-dir '$build' --out /srv $* 2>&1 \\
+'$target/release/bluecaster-emu-test' --system --decoder '$build/a2dp_decode/bluecaster_decode' \\
+    --bluecaster '$target/debug/bluecaster-core' --hci-open '$target/debug/bluecaster-hci-open' \\
+    --out /srv ${*:-'share-linux/*'} 2>&1 \\
     || echo failed >> /srv/failed
 dmesg > /srv/dmesg.txt
 echo done > /srv/done

@@ -8,8 +8,9 @@
 //! (`RAMPatchFileName`, a .hex file; [`ADAPTERS`]), and its install copies
 //! the files into System32\drivers. Everything below comes from those INFs,
 //! the .hex files and the driver binary; no other driver's source was used.
-//! A user's own .hcd in the firmware folder still goes BTstack's way (app.rs
-//! does not start this loader then).
+//! A user's own .hcd in the firmware folder goes before it: BTstack uploads
+//! that itself (bt-host does not start this loader then), BlueCaster's own
+//! stack with crate::broadcom_hcd.
 //!
 //! The .hex file is Intel HEX: records `:LLAAAATT<data>CC` with a checksum
 //! (the two's complement of the sum of the other bytes), type 00 (data at
@@ -1029,7 +1030,7 @@ pub fn from_windows_driver(name: &str) -> Option<Vec<u8>> {
     }
     let windows = std::env::var_os("SystemRoot").map(PathBuf::from)?;
     driver_files(&windows, name).iter().find_map(|path| {
-        let data = std::fs::read(path).ok().filter(|d| parse_hex(d).is_ok())?;
+        let data = driver_files::read(path).filter(|d| parse_hex(d).is_ok())?;
         tracing::info!(target: LOG_TARGET, "broadcom: {name} from Broadcom's driver ({}), {} bytes", file_name(path), data.len());
         driver_files::note_driver_file(name, path);
         Some(data)
@@ -1037,7 +1038,7 @@ pub fn from_windows_driver(name: &str) -> Option<Vec<u8>> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::collections::BTreeMap;
 
     use super::*;
@@ -1055,7 +1056,7 @@ mod tests {
 
     /// A patch: data at 0x0009_0000 (300 bytes in two records) and one
     /// record at 0x0021_0010, out of address order as some real files are
-    fn sample_hex() -> Vec<u8> {
+    pub(crate) fn sample_hex() -> Vec<u8> {
         let mut f = record(0x04, 0, &[0x00, 0x21]);
         f += &record(0x00, 0x0010, &[0xC1; 12]);
         f += &record(0x04, 0, &[0x00, 0x09]);
@@ -1193,6 +1194,11 @@ mod tests {
     }
 
     /// Runs the loader with these files of the driver
+    /// A chip that takes the files, and the loader with them (crate::fuzz)
+    pub(crate) fn working() -> (Box<dyn SimController>, Box<dyn crate::bringup::ChipLoader>) {
+        (Box::new(Chip::rom(BT400, 0x1000)), Box::new(loader(&[(BT400_FILE, sample_hex())])))
+    }
+
     fn run(chip: &mut Chip, files: &[(&'static str, Vec<u8>)]) -> sim::SimRun {
         sim::run(&mut loader(files), chip)
     }
